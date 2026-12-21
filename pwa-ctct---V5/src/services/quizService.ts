@@ -13,7 +13,7 @@ export const quizService = {
     return apiClient.patch<Question>(`/api/quiz/questions/${id}`, updates);
   },
   async getQuestions(): Promise<Question[]> {
-    // Ôn tập is intentionally the only flow that may use the static CDS question file directly.
+    // Ôn tập dùng bộ câu hỏi luyện tập biên dịch sẵn; không tải file câu hỏi công khai.
     if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getQuestions();
     return apiClient.get<Question[]>("/api/quiz/questions");
   },

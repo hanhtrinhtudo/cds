@@ -5,6 +5,7 @@ import { learningService, MaterialQuizQuestion } from "../services/learningServi
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
+import { cleanLessonSummary, cleanReference, normalizeSearchText, stripFileNames } from "../utils/display";
 
 
 interface LearningCenterProps {
@@ -81,7 +82,7 @@ export default function LearningCenter({
   const openTopicDetail = async (topic: LearningTopic, shouldStartProgress = true) => {
     const prog = getTopicProgress(topic.id);
     if (shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
-      onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 10);
+      onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
     }
     setDetailTopic(topic);
     setDetailLoading(true);
@@ -223,14 +224,20 @@ export default function LearningCenter({
       (selectedStatus === "completed" && status === LearningStatus.COMPLETED) ||
       (selectedStatus === "need_review" && status === LearningStatus.NEED_REVIEW);
 
-    const matchesSearch = t.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-      t.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+    const needle = normalizeSearchText(searchQuery);
+    const matchesSearch = !needle ||
+      normalizeSearchText(`${t.title} ${t.description} ${t.category} ${t.tags.join(" ")}`).includes(needle);
 
     return matchesCategory && matchesStatus && matchesSearch;
   });
 
-  const categoriesList = ["All", ...Object.values(TopicCategory)];
+  // Chỉ hiện bộ lọc có bài học thật để tránh chọn vào kết quả trống.
+  const presentCategories = new Set(topics.map(topic => topic.category));
+  const categoriesList = [
+    "All",
+    ...Object.values(TopicCategory).filter(category => presentCategories.has(category)),
+    ...[...presentCategories].filter(category => !Object.values(TopicCategory).includes(category))
+  ];
 
   if (detailTopic) {
     const prog = getTopicProgress(detailTopic.id);
@@ -273,11 +280,13 @@ export default function LearningCenter({
             {detailTopic.category}
           </span>
           <h1 className="text-sm font-extrabold text-white mt-2 leading-snug">
-            {detailTopic.title}
+            {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
+          {stripFileNames(detailTopic.description) && (
           <p className="text-caption text-yellow-100 mt-1.5 leading-relaxed">
-            {detailTopic.description}
+            {stripFileNames(detailTopic.description)}
           </p>
+          )}
         </div>
 
         {detailLoading && (
@@ -329,18 +338,22 @@ export default function LearningCenter({
 
           <div className="p-3 bg-slate-50 border border-[var(--app-color-divider)] rounded-xl text-body-s leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
             <p className="font-extrabold text-[var(--app-color-brand-primary-dark)] uppercase tracking-wider mb-0.5">Mục tiêu học tập:</p>
-            <p className="italic font-bold">"{detailTopic.objective}"</p>
+            <p className="italic font-bold">"{stripFileNames(detailTopic.objective)}"</p>
           </div>
 
-          {detailSummary && (
+          {cleanLessonSummary(detailSummary) && (
             <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-body-s leading-relaxed text-amber-950 font-medium">
               <p className="font-extrabold uppercase tracking-wider mb-1">Tóm tắt nội dung</p>
-              <p className="whitespace-pre-line">{detailSummary}</p>
+              <p className="whitespace-pre-line">{cleanLessonSummary(detailSummary)}</p>
             </div>
           )}
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
-            {detailTopic.content}
+            {cleanLessonSummary(detailTopic.content || "")
+              .split("\n")
+              .filter(line => !/https?:\/\//i.test(line) && !/google drive/i.test(line))
+              .join("\n")
+              .trim()}
           </div>
 
           {detailSections.length > 0 && (
@@ -348,8 +361,8 @@ export default function LearningCenter({
               <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Mục nội dung từ tài liệu</h4>
               {detailSections.map((section, index) => (
                 <div key={section.id || index} className="p-3 rounded-xl bg-slate-50 border border-[var(--app-color-divider)] text-body-s text-[var(--app-color-text-secondary)]">
-                  <p className="font-extrabold text-[var(--app-color-text-primary)]">{section.title || `Mục ${index + 1}`}</p>
-                  {section.content && <p className="mt-1 whitespace-pre-line leading-relaxed">{section.content}</p>}
+                  <p className="font-extrabold text-[var(--app-color-text-primary)]">{stripFileNames(section.title) || `Mục ${index + 1}`}</p>
+                  {cleanLessonSummary(section.content) && <p className="mt-1 whitespace-pre-line leading-relaxed">{cleanLessonSummary(section.content)}</p>}
                 </div>
               ))}
             </div>
@@ -370,14 +383,31 @@ export default function LearningCenter({
           {detailTopic.references && detailTopic.references.length > 0 && (
             <div className="mt-4 pt-4 border-t border-[var(--app-color-divider)]">
               <h4 className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase tracking-wider mb-1.5">Tài liệu tham khảo đối chiếu:</h4>
-              <ul className="space-y-1">
-                {detailTopic.references.map((ref, idx) => (
-                  <li key={idx} className="text-caption text-[var(--app-color-text-muted)] flex items-start gap-1.5">
-                    <ExternalLink size={10} className="text-[var(--app-color-text-muted)] mt-0.5 shrink-0" />
-                    <span>{ref}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="flex flex-wrap gap-2">
+                {detailTopic.references.map((ref, idx) => {
+                  const isUrl = /^https?:\/\//i.test(ref);
+                  if (isUrl) {
+                    return (
+                      <a
+                        key={idx}
+                        href={ref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-extrabold text-red-800 hover:bg-red-100"
+                      >
+                        <ExternalLink size={13} />
+                        Mở tài liệu học tập{detailTopic.references.length > 1 ? ` ${idx + 1}` : ""}
+                      </a>
+                    );
+                  }
+                  const label = cleanReference(ref);
+                  return label ? (
+                    <span key={idx} className="inline-flex min-h-11 items-center rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-[var(--app-color-text-secondary)]">
+                      {label}
+                    </span>
+                  ) : null;
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -616,7 +646,7 @@ export default function LearningCenter({
       </div>
 
       {/* Grid List of Topics - Styled as Duolingo Lesson Paths / Cards */}
-      <div className="space-y-2" id="learning-topics-list-grid">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" id="learning-topics-list-grid">
         {filteredTopics.length > 0 ? (
           filteredTopics.map(topic => {
             const prog = getTopicProgress(topic.id);
@@ -633,8 +663,8 @@ export default function LearningCenter({
             return (
               <LearningCard
                 key={topic.id}
-                title={topic.title}
-                description={topic.description}
+                title={stripFileNames(topic.title) || topic.title}
+                description={stripFileNames(topic.description)}
                 category={topic.category}
                 required={topic.required}
                 estimatedMinutes={topic.estimatedMinutes}

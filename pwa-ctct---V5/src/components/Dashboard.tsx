@@ -22,6 +22,8 @@ import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState, SectionHead
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
+import { displayPersonName, formatPercentVi, friendlySourceName, overallLearningPercent } from "../utils/display";
+import { dedupeNews, filterRelevantNews, prioritizeNews } from "../services/newsService";
 
 interface DashboardProps {
   user: User;
@@ -178,63 +180,19 @@ export default function Dashboard({
 
   const priorityTask = getPriorityTask();
 
-  const totalAssigned = topics.filter(t => t.required).length;
-  const completedAssigned = topics.filter(t => {
-    if (!t.required) return false;
-    const prog = getTopicProgress(t.id);
-    return prog?.status === LearningStatus.COMPLETED;
-  }).length;
-
-  const completionRate =
-    totalAssigned > 0 ? Math.round((completedAssigned / totalAssigned) * 100) : 0;
+  const completionRate = overallLearningPercent(topics, progress, user.id);
 
   const weakTopics = topics.filter(t => {
     const prog = getTopicProgress(t.id);
     return prog?.status === LearningStatus.NEED_REVIEW;
   });
 
-    const normalizeNewsText = (value?: string) =>
-    String(value || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d")
-      .replace(/[^a-z0-9\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-  const getNewsDuplicateKey = (item: News) => {
-  const title = normalizeNewsText(item.title);
-  const summary = normalizeNewsText(item.summary);
-  const source = normalizeNewsText(item.source);
-
-  const titleWords = title.split(" ").filter(Boolean);
-  const summaryWords = summary.split(" ").filter(Boolean);
-
-  const titleKey = titleWords.slice(0, 12).join(" ");
-  const summaryKey = summaryWords.slice(0, 10).join(" ");
-
-  if (titleKey) return `${titleKey}_${source}`;
-  if (summaryKey) return `${summaryKey}_${source}`;
-
-  const link = String((item as any).externalUrl || (item as any).link || "")
-    .split("?")[0]
-    .trim()
-    .toLowerCase();
-
-  return link || item.id;
-};
-
-  const uniqueNews = Array.from(
-  new Map(
-    news
-      .filter(item => item?.title)
-      .map(item => [getNewsDuplicateKey(item), {
-        ...item,
-        imageUrl: getNewsImageUrl(item)
-      }])
-  ).values()
-);
+  const uniqueNews = prioritizeNews(
+    filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
+      ...item,
+      imageUrl: getNewsImageUrl(item)
+    }))
+  );
 
   const latestNotices = uniqueNews
     .filter(n => n.category === "Thông báo đơn vị" || n.category === "Tin tức huấn luyện")
@@ -267,17 +225,15 @@ export default function Dashboard({
             </AppHeading>
 
             <AppHeading level="h3" variant="headingM" className="text-yellow-300 leading-snug break-words">
-              {user.fullName}
+              {displayPersonName(user.fullName)}
             </AppHeading>
 
             <AppCaption color="inverse" className="text-red-50 mt-1 leading-relaxed">
-              Hôm nay là{" "}
-              {new Date().toLocaleDateString("vi-VN", {
+              {`Hôm nay là ${new Date().toLocaleDateString("vi-VN", {
                 weekday: "long",
                 day: "numeric",
                 month: "numeric"
-              })}
-              . Hãy hoàn thành các nội dung học tập, ôn luyện và kiểm tra theo kế hoạch.
+              })}. Hãy hoàn thành các nội dung học tập, ôn luyện và kiểm tra theo kế hoạch.`}
             </AppCaption>
           </div>
 
@@ -287,7 +243,7 @@ export default function Dashboard({
                 Tiến độ học tập
               </AppCaption>
               <p className="text-xl leading-none font-extrabold text-yellow-300 mt-1">
-                {completionRate}%
+                {formatPercentVi(completionRate)}
               </p>
             </div>
 
@@ -296,7 +252,7 @@ export default function Dashboard({
                 Kết quả gần nhất
               </AppCaption>
               <p className="text-xl leading-none font-extrabold text-white mt-1">
-                {averageScore > 0 ? averageScore.toFixed(1) : "--"}
+                {averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}
               </p>
             </div>
           </div>
@@ -357,7 +313,7 @@ export default function Dashboard({
       <div className="pixel-surface space-y-2.5 p-3" id="quick-actions">
         <SectionHeader title="Truy cập nhanh" compact />
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <button
             onClick={() => onNavigate("learning")}
             className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
@@ -474,6 +430,7 @@ export default function Dashboard({
               title={notice.title}
               summary={notice.summary}
               category={notice.category}
+              source={friendlySourceName((notice as any).source)}
               imageUrl={getNewsImageUrl(notice)}
               compact
               className="bg-slate-50 shadow-none hover:border-red-100 hover:bg-red-50/40"

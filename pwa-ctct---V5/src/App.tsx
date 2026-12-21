@@ -698,6 +698,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     }
   };
 
+  const mainViewportRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    mainViewportRef.current?.scrollTo({ top: 0, behavior: "auto" });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [activeTab]);
+
   const handleNavigate = (tab: string, arg?: any) => {
     if (!permissionService.canAccessRoute(currentUser, tab)) {
       console.warn("Không có quyền truy cập:", tab);
@@ -780,7 +787,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   return (
     <div className="w-screen min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)] overflow-x-hidden" id="app-root-shell">
-      <div className="w-screen md:max-w-[428px] h-dvh min-h-dvh bg-[var(--app-color-bg)] flex flex-col overflow-hidden relative">
+      <div className="w-screen md:max-w-[720px] lg:max-w-[960px] xl:max-w-[1120px] h-dvh min-h-dvh bg-[var(--app-color-bg)] flex flex-col overflow-hidden relative">
         
         {/* 1. TOP APP BAR */}
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden" : "flex"}`}>
@@ -867,7 +874,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </header>
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`flex-1 min-h-0 overflow-x-hidden px-2.5 select-text bg-[var(--app-color-bg)] scrollbar-none ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0" : "overflow-y-auto pb-2.5 pt-2.5"}`} id="app-main-viewport">
+        <div className={`flex-1 min-h-0 overflow-x-hidden px-2.5 select-text bg-[var(--app-color-bg)] scrollbar-none ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0" : "overflow-y-auto pb-2.5 pt-2.5"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -1060,10 +1067,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             {/* Tab 2: Học tập */}
             <button
               onClick={() => handleNavigate("learning")}
-              aria-current={activeTab === "learning" || activeTab === "news" || activeTab === "news_detail" || activeTab === "legal" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "learning" || activeTab === "news" || activeTab === "news_detail" || activeTab === "legal" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
+              aria-current={activeTab === "learning" ? "page" : undefined}
+              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "learning" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
             >
-              <GraduationCap size={18} className={activeTab === "learning" || activeTab === "news" || activeTab === "news_detail" || activeTab === "legal" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
+              <GraduationCap size={18} className={activeTab === "learning" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
               <AppCaption as="span" className="font-bold tracking-tight">Học tập</AppCaption>
             </button>
 

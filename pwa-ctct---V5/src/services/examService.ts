@@ -2,6 +2,7 @@ import { apiClient } from "./apiClient";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
+import { cleanExamTitle, cleanExplanation } from "../utils/display";
 
 export interface ExamTarget {
   key: string;
@@ -133,7 +134,7 @@ export const getMockExamApiUrl = () => env("VITE_MOCK_EXAM_API_URL") || env("VIT
 
 const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official") => {
   const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
-  if (!base) throw new Error(apiSource === "mock" ? "VITE_MOCK_EXAM_API_URL chưa được cấu hình" : "VITE_EXAM_API_URL chưa được cấu hình");
+  if (!base) throw new Error("Chưa cấu hình kết nối kiểm tra.");
   const url = new URL(base);
   url.searchParams.set("action", action);
   Object.entries(params).forEach(([key, value]) => {
@@ -148,15 +149,15 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
 
 const getJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
-  if (!response.ok) throw new Error(`Exam Apps Script trả về HTTP ${response.status}`);
+  if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   const payload = await response.json() as T & { ok?: boolean; error?: string };
-  if (payload?.ok === false) throw new Error(payload.error || `Exam action ${action} thất bại`);
+  if (payload?.ok === false) throw new Error("Không thể tải nội dung kiểm tra.");
   return payload;
 };
 
 const getText = async (action: string, params: Record<string, unknown>, apiSource: "official" | "mock") => {
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
-  if (!response.ok) throw new Error(`Exam Apps Script trả về HTTP ${response.status}`);
+  if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   return response.text();
 };
 
@@ -186,10 +187,10 @@ export const normalizeMockBanks = (
   return rows.map((item, index) => {
     const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const fileId = String(row.id || row.fileId || row.bankId || "");
-    const title = String(row.title || row.name || `Ngân hàng thi thử ${target.label}`);
+    const title = cleanExamTitle(row.title || row.name, `Thi thử ${target.label}`);
     const bank: ExamBank = {
       bankId: `mock_${target.key}_${fileId || index + 1}`,
-      title: `Thi thử ${target.label} — ${title}`,
+      title: title.toLocaleLowerCase("vi").startsWith("thi thử") ? title : `Thi thử ${target.label} — ${title}`,
       folderId: target.folderId,
       mode: "mock",
       status: "open",
@@ -285,7 +286,7 @@ const fallbackBanks = async (): Promise<ExamBank[]> => {
   const official = await cdsLegacyService.getOfficialExam();
   const toBank = (exam: Exam): ExamBank => ({
     bankId: "fallback_official_bank",
-    title: exam.title,
+    title: cleanExamTitle(exam.title),
     folderId: "",
     mode: "exam",
     status: exam.status === "active" ? "open" : exam.status === "expired" ? "closed" : "upcoming",
@@ -306,8 +307,8 @@ const fallbackBanks = async (): Promise<ExamBank[]> => {
 const bankToExam = (bank: ExamBank): ExamWithBank => ({
   id: bank.bankId,
   bankId: bank.bankId,
-  title: bank.title,
-  description: bank.mode === "mock" ? "Thi thử từ ngân hàng đề CDS trực tuyến" : "Kiểm tra nhận thức chính thức từ ngân hàng đề CDS trực tuyến",
+  title: cleanExamTitle(bank.title),
+  description: bank.mode === "mock" ? "Bài thi thử để tự đánh giá kết quả ôn luyện." : "Bài kiểm tra nhận thức theo kế hoạch của đơn vị.",
   topicIds: [],
   durationMinutes: Math.max(1, Math.ceil(Number(bank.durationSec || 0) / 60)),
   questionCount: Number(bank.totalOverride || bank.questionCount || 0),
@@ -334,7 +335,7 @@ const fallbackQuestions = async (bankId: string, target?: string): Promise<ExamQ
   return {
     ok: true,
     bankId,
-    title: bankId === "fallback_mock_bank" ? "Thi thử dự phòng" : "Kiểm tra nhận thức dự phòng",
+    title: bankId === "fallback_mock_bank" ? "Thi thử" : "Kiểm tra nhận thức",
     durationSec: 30 * 60,
     total: staticQuestions.length,
     target,
@@ -355,18 +356,18 @@ export const toUiQuestion = (question: LegacyExamQuestion, bankId: string): Ques
   questionText: question.text,
   options: Array.isArray(question.opts) ? question.opts : [],
   correctAnswers: [Number(question.correct)],
-  explanation: question.topic ? `Chủ đề: ${question.topic}` : "Đáp án từ ngân hàng câu hỏi CDS.",
+  explanation: cleanExplanation((question as any).explanation) || (question.topic ? `Chủ đề: ${question.topic}` : ""),
   difficulty: "Trung bình",
-  reference: `CDS bank: ${bankId}`,
-  tags: [question.topic || "CDS exam"]
+  reference: "",
+  tags: [question.topic || "Kiểm tra"]
 });
 
 export const examService = {
   async getBanks(): Promise<ExamBank[]> {
     try {
       const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks");
-      const banks = Array.isArray(payload.banks) ? payload.banks.map(bank => ({ ...bank, apiSource: "official" as const })) : [];
-      if (!banks.length) throw new Error("Apps Script không trả về ngân hàng đề");
+      const banks = Array.isArray(payload.banks) ? payload.banks.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const })) : [];
+      if (!banks.length) throw new Error("Chưa có kỳ kiểm tra.");
       fallbackUsed = false;
       return banks;
     } catch (error) {
@@ -379,13 +380,13 @@ export const examService = {
   async getMockExams(): Promise<ExamBank[]> {
     try {
       const folders = mockFolders();
-      if (!folders.length) throw new Error("Chưa cấu hình VITE_BANK_DQTV/VITE_BANK_LLTT");
+      if (!folders.length) throw new Error("Chưa cấu hình nội dung thi thử.");
       const payloads = await Promise.all(folders.map(async folder => ({
         folder,
         payload: await getJson<unknown>("listBanks", { folderId: folder.folderId }, "mock")
       })));
       const banks = payloads.flatMap(({ folder, payload }) => normalizeMockBanks(payload, folder));
-      if (!banks.length) throw new Error("Apps Script Thi thử không trả về ngân hàng đề");
+      if (!banks.length) throw new Error("Chưa có kỳ thi thử.");
       mockApiError = false;
       return banks;
     } catch (error) {
@@ -405,7 +406,7 @@ export const examService = {
       await this.getMockExams();
       bank = mockBankRegistry.get(bankId);
     }
-    if (!bank?.mockFileId) throw new Error("Không tìm thấy tệp ngân hàng Thi thử");
+    if (!bank?.mockFileId) throw new Error("Không tìm thấy nội dung thi thử.");
     const isXlsx = bank.mockFileType === "xlsx" || /spreadsheetml|xlsx/i.test(bank.mockFileType);
     const payload = isXlsx
       ? await getJson<unknown>("questionsXlsx", { fileId: bank.mockFileId, tab: "Câu hỏi" }, "mock")

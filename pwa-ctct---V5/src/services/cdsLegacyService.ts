@@ -5,12 +5,10 @@ import {
   LearningTopic,
   News,
   Question,
-  QuestionType,
   User,
   AuditLog
 } from "../types";
 import {
-  CDS_LEGACY_TOPIC_ID,
   legacyAuditLogs,
   legacyExamAttempts,
   legacyExams,
@@ -26,12 +24,7 @@ import {
   legacyUsers
 } from "../data/cdsLegacyData";
 import { RankingEntry } from "./reportService";
-
-type CdsQuestionRow = {
-  question?: string;
-  options?: string[] | Record<string, string>;
-  answer?: string | number;
-};
+import { friendlySourceName } from "../utils/display";
 
 const apiUrl = (key: string) => (import.meta as any).env?.[key] || "";
 const defaultLegacyApi = () =>
@@ -73,40 +66,6 @@ const callLegacyAction = async <T>(action: string, payload: Record<string, unkno
   return result as T;
 };
 
-const normalizeOptions = (options: CdsQuestionRow["options"]): string[] => {
-  if (Array.isArray(options)) return options;
-  if (options && typeof options === "object") {
-    return ["A", "B", "C", "D"].map(key => options[key]).filter(Boolean);
-  }
-  return [];
-};
-
-const answerToIndex = (answer: CdsQuestionRow["answer"], options: string[]) => {
-  if (typeof answer === "number") return answer;
-  if (!answer) return 0;
-  const normalized = String(answer).trim();
-  if (/^[A-D]$/i.test(normalized)) return normalized.toUpperCase().charCodeAt(0) - 65;
-  const exact = options.findIndex(option => option === normalized);
-  return exact >= 0 ? exact : 0;
-};
-
-const mapCdsQuestion = (row: CdsQuestionRow, index: number): Question => {
-  const options = normalizeOptions(row.options);
-  const correctIndex = answerToIndex(row.answer, options);
-  return {
-    id: `cds_static_q_${String(index + 1).padStart(3, "0")}`,
-    topicId: CDS_LEGACY_TOPIC_ID,
-    type: QuestionType.SINGLE,
-    questionText: row.question || `Câu hỏi CDS ${index + 1}`,
-    options: options.length ? options : ["A", "B", "C", "D"],
-    correctAnswers: [correctIndex],
-    explanation: "Dữ liệu kế thừa từ CDS. Bản Netlify static hiển thị giải thích an toàn; giải thích chi tiết có thể bổ sung từ nguồn chính thức ở giai đoạn biên tập nội dung.",
-    difficulty: "Trung bình" as Question["difficulty"],
-    reference: "public/data/questions.json",
-    tags: ["CDS", "Ôn trắc nghiệm", "Kiểm tra nhận thức"]
-  };
-};
-
 const mapNewsRows = (rows: any[]): News[] =>
   rows
     .filter(Boolean)
@@ -120,6 +79,7 @@ const mapNewsRows = (rows: any[]): News[] =>
       visibility: "public",
       status: "published",
       authorId: "legacy_apps_script",
+      source: friendlySourceName(row.source || row.nguon || ""),
       publishedAt: row.publishedAt || row.date || row.createdAt || new Date().toISOString(),
       createdAt: row.createdAt || row.date || new Date().toISOString()
     }));
@@ -157,17 +117,16 @@ export const cdsLegacyService = {
       title: String(row.title || row.name || row.ten || legacyTopics[0].title),
       description: String(row.description || row.summary || row.moTa || legacyTopics[0].description),
       content: String(row.content || row.noiDung || row.description || legacyTopics[0].content),
-      references: [row.url || row.link || "Legacy CDS materials API"].filter(Boolean),
+      references: [row.url || row.link || ""].filter(Boolean),
       createdAt: row.createdAt || legacyTopics[0].createdAt,
       updatedAt: row.updatedAt || legacyTopics[0].updatedAt
     }));
   },
 
   async getQuestions(): Promise<Question[]> {
-    const staticRows = await safeFetchJson<CdsQuestionRow[]>("/data/questions.json");
-    if (Array.isArray(staticRows) && staticRows.length) {
-      return staticRows.map(mapCdsQuestion);
-    }
+    // Không tải ngân hàng câu hỏi từ file tĩnh công khai (lộ đáp án).
+    // Bộ ôn tập biên dịch sẵn chỉ dùng cho luyện tập; kiểm tra chính thức
+    // phải lấy đề và chấm điểm qua API phía máy chủ.
     return legacyQuestions;
   },
 

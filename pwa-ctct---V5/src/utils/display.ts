@@ -1,0 +1,321 @@
+// Nhãn hiển thị thân thiện cho học viên: không lộ mã kỹ thuật, slug, tên file hay đường dẫn nội bộ.
+
+export const normalizeSearchText = (value?: unknown): string =>
+  String(value || "")
+    .toLocaleLowerCase("vi")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const TECHNICAL_PATTERN =
+  /(public\/data|questions\.json|apps script|netlify|fallback|legacy|kế thừa|bản dựng|static|drive\.google|\.xlsx?\b|\.json\b|cds bank|ngân hàng câu hỏi cds)/i;
+
+export const isTechnicalText = (value?: unknown): boolean =>
+  TECHNICAL_PATTERN.test(String(value || ""));
+
+/** Giải thích đáp án: bỏ nội dung kỹ thuật nội bộ, không bịa căn cứ. */
+export const cleanExplanation = (value?: unknown): string => {
+  const text = String(value || "").trim();
+  if (!text || isTechnicalText(text)) return "";
+  return text;
+};
+
+/** Tài liệu tham khảo: chỉ giữ nhãn văn bản thật, bỏ đường dẫn/tên file/mã kỹ thuật. */
+export const cleanReference = (value?: unknown): string => {
+  const text = String(value || "").trim();
+  if (!text || isTechnicalText(text) || /^https?:\/\//i.test(text)) return "";
+  return text;
+};
+
+/** Tên kỳ thi/bài kiểm tra: bỏ đuôi file và mã kỹ thuật. */
+export const cleanExamTitle = (value?: unknown, fallback = "Kỳ kiểm tra"): string => {
+  const text = String(value || "")
+    .replace(/\.(xlsx?|docx?|pptx?|pdf|json)$/i, "")
+    .replace(/\s*\(\d+\s*câu\)\s*$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text || isTechnicalText(text)) return fallback;
+  return text;
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  "nguoi-dua-tin": "Người Đưa Tin",
+  "nguoiduatin": "Người Đưa Tin",
+  "vnexpress": "VnExpress",
+  "vn-express": "VnExpress",
+  "chinhphu": "Cổng Thông tin điện tử Chính phủ",
+  "chinh-phu": "Cổng Thông tin điện tử Chính phủ",
+  "dangcongsan": "Báo điện tử Đảng Cộng sản Việt Nam",
+  "dangcongsan.hoatdong": "Báo điện tử Đảng Cộng sản Việt Nam",
+  "dangcongsan.xaydung": "Báo điện tử Đảng Cộng sản Việt Nam",
+  "qdnd": "Báo Quân đội nhân dân",
+  "quandoinhandan": "Báo Quân đội nhân dân",
+  "baochinhphu": "Báo điện tử Chính phủ",
+  "nhandan": "Báo Nhân Dân",
+  "tuoitre": "Tuổi Trẻ",
+  "thanhnien": "Thanh Niên",
+  "dantri": "Dân trí",
+  "vietnamnet": "VietNamNet",
+  "laodong": "Lao Động",
+  "tienphong": "Tiền Phong",
+  "giaoduc": "Giáo dục và Thời đại",
+  "phapluat": "Pháp Luật",
+  "legacy_apps_script": "Ban Biên tập",
+  "cds": "Ban Biên tập"
+};
+
+/** Tên nguồn tin chính thức thay cho slug. */
+export const friendlySourceName = (value?: unknown): string => {
+  const raw = String(value || "").trim();
+  if (!raw) return "Ban Biên tập";
+  const key = raw.toLocaleLowerCase("vi").replace(/\s+/g, "-");
+  if (SOURCE_LABELS[key]) return SOURCE_LABELS[key];
+  const bare = key.replace(/\.(vn|com|net|org)$/, "");
+  if (SOURCE_LABELS[bare]) return SOURCE_LABELS[bare];
+  // Slug còn lại (chữ thường nối gạch/chấm, không dấu cách): không hiển thị thô.
+  if (/^[a-z0-9]+([.-][a-z0-9]+)+$/.test(key)) return "Ban Biên tập";
+  return raw;
+};
+
+const POLICY_TYPE_LABELS: Record<string, string> = {
+  NGHI_DINH: "Nghị định",
+  THONG_TU: "Thông tư",
+  QUYET_DINH: "Quyết định",
+  CONG_VAN: "Công văn",
+  CHI_THI: "Chỉ thị",
+  NGHI_QUYET: "Nghị quyết",
+  LUAT: "Luật",
+  PHAP_LENH: "Pháp lệnh",
+  KE_HOACH: "Kế hoạch",
+  HUONG_DAN: "Hướng dẫn",
+  QUY_DINH: "Quy định",
+  THONG_BAO: "Thông báo"
+};
+
+/** Mã loại văn bản -> nhãn tiếng Việt; mã lạ -> "Văn bản khác". */
+export const policyTypeLabel = (value?: unknown): string => {
+  const raw = String(value || "").trim();
+  if (!raw) return "Văn bản khác";
+  const key = raw.toUpperCase().replace(/[\s-]+/g, "_");
+  if (POLICY_TYPE_LABELS[key]) return POLICY_TYPE_LABELS[key];
+  if (/^[A-Z0-9_]+$/.test(key)) return "Văn bản khác";
+  return raw;
+};
+
+/** Đơn vị hiển thị: thiếu/không rõ/mã kỹ thuật -> trạng thái cập nhật, không in mã thô. */
+export const displayUnitName = (value?: unknown): string => {
+  const raw = String(value || "").trim();
+  if (!raw) return "Đang cập nhật đơn vị";
+  const normalized = normalizeSearchText(raw);
+  if (
+    ["chua xac dinh", "unknown", "undefined", "null", "cds legacy unit"].includes(normalized) ||
+    /^[a-z0-9]+([_-][a-z0-9]+)+$/i.test(raw)
+  ) {
+    return "Đang cập nhật đơn vị";
+  }
+  return raw;
+};
+
+/** Avatar: một chữ cái đầu của từ cuối họ tên. */
+export const avatarInitial = (fullName?: unknown): string => {
+  const parts = String(fullName || "")
+    .replace(/[•*]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const last = parts[parts.length - 1] || "";
+  return (last.charAt(0) || "Đ").toLocaleUpperCase("vi");
+};
+
+const VI_DIACRITICS = /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+
+/** Viết hoa chữ cái đầu mỗi từ của họ tên tiếng Việt, giữ dấu; "đồng chí" giữ nguyên cụm. */
+export const titleCaseVietnameseName = (value: string): string => {
+  const words = value.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  return words
+    .map((word, index) => {
+      const lower = word.toLocaleLowerCase("vi");
+      // Cụm xưng hô đứng đầu tên không viết hoa từng từ ("Đồng chí Nguyễn…").
+      if (index === 0 && lower === "đồng" && words[1]?.toLocaleLowerCase("vi") === "chí") return "Đồng";
+      if (index === 1 && lower === "chí" && words[0]?.toLocaleLowerCase("vi") === "đồng") return "chí";
+      return lower
+        .split("-")
+        .map(part => (part ? part.charAt(0).toLocaleUpperCase("vi") + part.slice(1) : part))
+        .join("-");
+    })
+    .join(" ");
+};
+
+/**
+ * Nhãn thân thiện khi dữ liệu chỉ có tài khoản đăng nhập/email:
+ * chỉ lộ tối đa một phần ngắn của phần tên tài khoản, không lộ toàn bộ username/email.
+ * Ví dụ "nguyen.van.an" -> "Học viên Nguyen •••", "trana123@gmail.com" -> "Học viên Tra•••".
+ */
+const maskedAccountLabel = (account: string): string => {
+  const localPart = account.split("@")[0].trim();
+  const segments = localPart.split(/[._-]+/).map(part => part.replace(/\d+$/g, "")).filter(Boolean);
+  const first = segments[0] || "";
+  if (segments.length > 1 && first.length >= 2 && /^[a-z]+$/i.test(first)) {
+    return `Học viên ${titleCaseVietnameseName(first)} •••`;
+  }
+  const letters = first.replace(/[^a-z]/gi, "");
+  if (letters.length >= 3) {
+    return `Học viên ${titleCaseVietnameseName(letters.slice(0, 3))}•••`;
+  }
+  return "Học viên";
+};
+
+/** Trông như username/email/slug chứ không phải họ tên thật. */
+const looksLikeAccount = (raw: string): boolean => {
+  if (raw.includes("@")) return true;
+  if (/\s/.test(raw)) return false;
+  if (/[._-]/.test(raw) || /\d/.test(raw)) return true;
+  // Một từ duy nhất không dấu (vd "nguyenvana", "NGUYEN") thường là tài khoản;
+  // một từ có dấu (vd "Ân") có thể là tên thật nên giữ lại.
+  return !VI_DIACRITICS.test(raw);
+};
+
+/**
+ * Tên người hiển thị (bảng xếp hạng, trang chủ, cá nhân): chuẩn hóa viết hoa họ tên thật,
+ * không lộ username/email; dữ liệu chỉ có tài khoản thì hiển thị nhãn ẩn một phần.
+ */
+export const displayPersonName = (value?: unknown, username?: unknown): string => {
+  const raw = String(value || "").replace(/\s+/g, " ").trim();
+  const account = String(username || "").trim();
+  if (!raw) return account ? maskedAccountLabel(account) : "Học viên";
+  if (account && raw.toLocaleLowerCase("vi") === account.toLocaleLowerCase("vi")) {
+    return maskedAccountLabel(account);
+  }
+  if (looksLikeAccount(raw)) return maskedAccountLabel(raw);
+  // Bỏ số/đuôi kỹ thuật dính cuối tên thật, vd "Nguyễn Văn An 123".
+  const cleaned = raw.replace(/\s+\d+$/g, "").trim();
+  return titleCaseVietnameseName(cleaned || raw);
+};
+
+/**
+ * Ngày hiển thị dd/mm/yyyy từ ISO (yyyy-mm-dd, có thể kèm giờ), dd/mm/yyyy hoặc dd-mm-yyyy.
+ * Không suy đoán: giá trị rỗng/không phải ngày hợp lệ trả "" để nơi hiển thị ẩn trường.
+ */
+export const formatViDate = (value?: unknown): string => {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const pad = (part: string | number) => String(part).padStart(2, "0");
+  const valid = (day: number, month: number, year: number) => {
+    if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return "";
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCDate() !== day || date.getUTCMonth() !== month - 1) return "";
+    return `${pad(day)}/${pad(month)}/${year}`;
+  };
+  const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+  if (iso) return valid(Number(iso[3]), Number(iso[2]), Number(iso[1]));
+  const vi = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s.*)?$/);
+  if (vi) return valid(Number(vi[1]), Number(vi[2]), Number(vi[3]));
+  return "";
+};
+
+const FILE_EXTENSION = "(?:pdf|docx?|pptx?|xlsx?|zip|rar|txt|mp3|mp4)";
+
+/**
+ * Gỡ tên file/đuôi file khỏi văn bản hiển thị (tóm tắt, tiêu đề, mô tả bài học):
+ * "Tóm tắt file Bai_1_Ky_luat.pdf: …" -> "Tóm tắt: …"; giữ nguyên nội dung còn lại.
+ */
+export const stripFileNames = (value?: unknown): string => {
+  let text = String(value || "");
+  if (!text.trim()) return "";
+  // Cụm "file/tệp/tài liệu <tên>.pdf" (kể cả trong ngoặc kép/ngoặc đơn) bỏ cả cụm.
+  text = text.replace(
+    new RegExp(`\\b(?:file|tệp|tài liệu)\\s*[:\\-]?\\s*["'“”‘’\\(\\[]?[^\\s"'“”‘’\\)\\]]+\\.${FILE_EXTENSION}\\b["'“”‘’\\)\\]]?`, "gi"),
+    " "
+  );
+  // Tên file đứng riêng: token dạng slug/mã (gạch dưới, số, đường dẫn) bỏ cả tên;
+  // từ thường dính đuôi file (tên file có dấu cách, vd "Điều lệnh đội ngũ.pdf")
+  // chỉ bỏ đuôi để không ăn mất từ cuối của tiêu đề.
+  text = text.replace(
+    new RegExp(`([^\\s/\\\\]+)\\.${FILE_EXTENSION}\\b`, "gi"),
+    (match, base: string) => {
+      const looksLikeFileName =
+        /[_0-9]/.test(base) ||
+        base.includes("/") ||
+        base.includes("\\") ||
+        (/^[a-z]+$/i.test(base) && base.length >= 14) ||
+        (/^[a-z]+(?:-[a-z0-9]+)+$/i.test(base) && !VI_DIACRITICS.test(base));
+      return looksLikeFileName ? " " : base;
+    }
+  );
+  // Đuôi file sót lại sau dấu cách, vd "Bài học .pdf".
+  text = text.replace(new RegExp(`\\s*\\.${FILE_EXTENSION}\\b`, "gi"), " ");
+  return text
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s+([,.;:!?%)\]])/g, "$1")
+    .replace(/([(\[])\s+/g, "$1")
+    .replace(/^[\s:;,\-–—]+/, "")
+    .replace(/:\s*:/g, ":")
+    .trim();
+};
+
+/** Tóm tắt bài học hiển thị: bỏ tên file, bỏ dòng chỉ còn nhãn kỹ thuật. */
+export const cleanLessonSummary = (value?: unknown): string => {
+  const lines = String(value || "")
+    .split("\n")
+    .map(line => stripFileNames(line))
+    .filter(line => line && !isTechnicalText(line));
+  return lines.join("\n").trim();
+};
+
+export interface OverallProgressTopic {
+  id: string;
+  required?: boolean;
+}
+
+export interface OverallProgressRecord {
+  userId: string;
+  topicId: string;
+  status?: string;
+  progressPercent?: number;
+}
+
+/**
+ * Tiến độ học tập tổng thể dùng chung cho trang chủ và trang cá nhân:
+ * trung bình phần trăm của từng bài bắt buộc (bài đang học dở tính theo % của bài đó,
+ * bài hoàn thành tính 100, chưa học tính 0) để khớp với tiến độ từng bài học.
+ * Không có bài bắt buộc thì tính trên toàn bộ bài học.
+ */
+export const overallLearningPercent = (
+  topics: OverallProgressTopic[],
+  progress: OverallProgressRecord[],
+  userId: string
+): number => {
+  const required = topics.filter(topic => topic.required);
+  const basis = required.length ? required : topics;
+  if (!basis.length) return 0;
+  const byTopic = new Map(
+    progress.filter(record => record.userId === userId).map(record => [record.topicId, record])
+  );
+  const total = basis.reduce((sum, topic) => {
+    const record = byTopic.get(topic.id);
+    if (!record) return sum;
+    if (String(record.status || "").toUpperCase() === "COMPLETED") return sum + 100;
+    const percent = Number(record.progressPercent || 0);
+    return sum + Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
+  }, 0);
+  return total / basis.length;
+};
+
+/**
+ * Nhãn phần trăm không làm tròn mất tiến độ nhỏ: đang học dở (vd 1% của một bài)
+ * không hiển thị thành 0%, và chưa xong toàn bộ không hiển thị thành 100%.
+ */
+export const formatPercentVi = (value: number): string => {
+  if (!Number.isFinite(value) || value <= 0) return "0%";
+  if (value >= 100) return "100%";
+  if (value < 1) {
+    if (value < 0.05) return "<0,1%";
+    return `${value.toFixed(1).replace(".", ",")}%`;
+  }
+  const rounded = Math.round(value);
+  return `${rounded >= 100 ? 99 : rounded}%`;
+};

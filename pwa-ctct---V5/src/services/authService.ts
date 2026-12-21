@@ -66,8 +66,11 @@ const mapLegacyStatus = (status: unknown): AccountStatus => {
   const normalized = String(status || "").trim().toLowerCase();
   if (["suspended", "locked", "khóa", "khoa"].includes(normalized)) return AccountStatus.SUSPENDED;
   if (["rejected", "denied", "từ chối", "tu choi"].includes(normalized)) return AccountStatus.REJECTED;
-  if (["pending", "chờ duyệt", "cho duyet"].includes(normalized)) return AccountStatus.PENDING;
-  return AccountStatus.ACTIVE;
+  if (["active", "approved", "đã duyệt", "da duyet", "hoạt động", "hoat dong", "kích hoạt", "kich hoat"].includes(normalized)) {
+    return AccountStatus.ACTIVE;
+  }
+  // Trạng thái thiếu/không rõ mặc định chờ phê duyệt, không tự coi là đã kích hoạt.
+  return AccountStatus.PENDING;
 };
 
 const pickLegacyUser = (payload: any): any => {
@@ -100,7 +103,7 @@ const normalizeLegacyUser = (payload: any): User => {
 
 const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, any> = {}) => {
   if (!LEGACY_AUTH_API_URL) {
-    throw new Error("Thiếu VITE_LEGACY_AUTH_API_URL cho chế độ legacy_apps_script.");
+    throw new Error("Chưa cấu hình kết nối đăng nhập.");
   }
 
   const url = new URL(LEGACY_AUTH_API_URL);
@@ -116,10 +119,10 @@ const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, a
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error("Apps Script trả về dữ liệu không phải JSON.");
+    throw new Error("Không thể kết nối hệ thống đăng nhập.");
   }
   if (json?.ok === false || json?.success === false || json?.error) {
-    throw new Error(json.error || json.message || "Yêu cầu Apps Script thất bại.");
+    throw new Error("Yêu cầu chưa được xử lý. Vui lòng thử lại.");
   }
   return json;
 };
@@ -141,7 +144,7 @@ export const authService = {
         unit,
         password: data.password,
       });
-      return { message: payload.message || "Tạo tài khoản thành công. Vui lòng đăng nhập.", user: normalizeLegacyUser(payload) };
+      return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ Ban Chỉ huy/quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
     }
     return apiClient.post<{ message: string; user: User }>("/api/auth/register", data);
   },
@@ -151,9 +154,14 @@ export const authService = {
     if (LEGACY_AUTH_MODE) {
       const payload = await legacyRequest("login", { username: emailOrPhone, account: emailOrPhone, password });
       const token = tokenFromLegacy(payload);
-      if (!token) throw new Error("Apps Script không trả về token phiên đăng nhập.");
+      if (!token) throw new Error("Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.");
       const user = normalizeLegacyUser(payload);
-      if (user.accountStatus !== AccountStatus.ACTIVE) throw new Error("Tài khoản chưa hoạt động.");
+      if (user.accountStatus === AccountStatus.PENDING) {
+        throw new Error("Tài khoản đang chờ phê duyệt. Vui lòng liên hệ Ban Chỉ huy/quản trị để được kích hoạt.");
+      }
+      if (user.accountStatus !== AccountStatus.ACTIVE) {
+        throw new Error("Tài khoản chưa được kích hoạt. Vui lòng liên hệ Ban Chỉ huy/quản trị.");
+      }
       return persistLegacyLogin({ message: payload.message || "Đăng nhập thành công.", token, user });
     }
 

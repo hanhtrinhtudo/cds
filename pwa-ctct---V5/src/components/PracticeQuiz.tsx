@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { User, LearningTopic, Question, LearningStatus, QuestionType, QuizAttempt } from "../types";
 import { Award, CheckCircle, XCircle, ArrowLeft, HelpCircle, MessageSquare, BookOpen, ChevronRight, AlertTriangle } from "lucide-react";
 import { reviewService, ReviewPack } from "../services/reviewService";
+import { cleanExplanation, cleanReference } from "../utils/display";
 
 interface PracticeQuizProps {
   user: User;
@@ -64,8 +65,12 @@ export default function PracticeQuiz({
     }
 
     if (list.length === 0) {
-      // Fallback if no questions found
       list = allQuestions.slice(0, 3);
+    }
+    if (list.length === 0) {
+      setQuestions([]);
+      setQuizMode("setup");
+      return;
     }
 
     setQuestions(list);
@@ -178,7 +183,7 @@ export default function PracticeQuiz({
             correctText: correctIndex >= 0 ? question.options[correctIndex] || "" : "",
             ok: isAnswerCorrect(question),
             topic: question.tags?.[0] || question.topicId,
-            explain: question.explanation
+            explain: cleanExplanation(question.explanation)
           };
         })
       };
@@ -314,7 +319,7 @@ export default function PracticeQuiz({
                   className="w-full py-3 px-5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-xl transition shadow active:scale-95 flex items-center justify-center gap-1 cursor-pointer min-h-[44px]"
                   id="btn-quiz-next"
                 >
-                  <span>{currentIdx < questions.length - 1 ? "Đọc tiếp câu sau" : "Hoàn thành & Gửi kết quả"}</span>
+                  <span>{currentIdx < questions.length - 1 ? "Câu tiếp theo" : "Hoàn thành & Gửi kết quả"}</span>
                   <ChevronRight size={14} />
                 </button>
               )}
@@ -330,11 +335,11 @@ export default function PracticeQuiz({
                 <span>Giải thích lý thuyết chính trị viên:</span>
               </p>
               <p className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed font-medium">
-                {currentQuestion.explanation}
+                {cleanExplanation(currentQuestion.explanation) || "Đồng chí đối chiếu đáp án đúng với nội dung tài liệu học tập của chuyên đề."}
               </p>
-              {currentQuestion.reference && (
+              {cleanReference(currentQuestion.reference) && (
                 <p className="text-caption text-[var(--app-color-text-muted)] font-bold italic border-t border-amber-100 pt-1">
-                  Cơ sở pháp lý: {currentQuestion.reference}
+                  Tài liệu tham khảo: {cleanReference(currentQuestion.reference)}
                 </p>
               )}
             </div>
@@ -436,6 +441,8 @@ export default function PracticeQuiz({
     );
   }
 
+  const topicsWithQuestions = topics.filter(topic => allQuestions.some(question => question.topicId === topic.id));
+
   // Setup view / Selection view
   return (
     <div className="space-y-6" id="quiz-setup-view">
@@ -508,7 +515,7 @@ export default function PracticeQuiz({
                 onChange={(e) => setSelectedTopicId(e.target.value)}
                 className="w-full p-2.5 bg-slate-50 border border-[var(--app-color-border)] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-red-800 transition"
               >
-                {topics.map(t => (
+                {(topicsWithQuestions.length ? topicsWithQuestions : topics).map(t => (
                   <option key={t.id} value={t.id}>
                     [{t.category}] {t.title}
                   </option>
@@ -517,9 +524,15 @@ export default function PracticeQuiz({
             </div>
           )}
 
+          {allQuestions.length === 0 && (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
+            </p>
+          )}
           <button
             onClick={() => startQuiz(quizType)}
-            className="w-full py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-xl transition shadow flex items-center justify-center gap-1 cursor-pointer"
+            disabled={allQuestions.length === 0}
+            className="w-full py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow flex items-center justify-center gap-1 cursor-pointer"
             id="btn-quiz-start"
           >
             <span>Bắt đầu tự luyện trắc nghiệm</span>

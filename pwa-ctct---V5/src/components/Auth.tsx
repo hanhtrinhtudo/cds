@@ -3,6 +3,7 @@ import { AccountStatus, Unit, User } from "../types";
 import { authService } from "../services/authService";
 import { AlertTriangle, CheckCircle, Home, Key, Shield, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
+import { displayUnitName } from "../utils/display";
 
 interface AuthProps {
   currentUser: User | null;
@@ -26,6 +27,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [submitting, setSubmitting] = useState<"login" | "register" | "changePassword" | null>(null);
 
   const switchTab = (tab: "login" | "register") => {
     setActiveTab(tab);
@@ -33,26 +35,38 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
     if (tab === "login") setSuccessMsg("");
   };
 
+  const friendlyAuthError = (error: unknown, fallback: string) => {
+    const message = error instanceof Error ? error.message : "";
+    if (/chờ phê duyệt|chưa được kích hoạt/i.test(message)) return message;
+    return fallback;
+  };
+
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError("");
+    setSuccessMsg("");
 
     if (!username.trim() || !password) {
       setError("Vui lòng nhập tài khoản và mật khẩu.");
       return;
     }
 
+    setSubmitting("login");
     authService
       .login(username.trim(), password)
       .then((res) => onLogin(res.user))
-      .catch(() => {
-        setError("Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.");
-      });
+      .catch((error) => {
+        setError(friendlyAuthError(error, "Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại."));
+      })
+      .finally(() => setSubmitting(null));
   };
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError("");
+    setSuccessMsg("");
 
     const name = regName.trim();
     const account = regUsername.trim();
@@ -70,8 +84,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Vui lòng nhập đơn vị.");
       return;
     }
-    if (!regPassword || regPassword.length < 6) {
-      setError("Mật khẩu phải ít nhất 6 ký tự.");
+    if (!regPassword || regPassword.length < 8) {
+      setError("Mật khẩu phải ít nhất 8 ký tự.");
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -79,6 +93,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       return;
     }
 
+    setSubmitting("register");
     authService
       .register({
         name,
@@ -86,8 +101,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         unit,
         password: regPassword,
       })
-      .then(() => {
-        setSuccessMsg("Tạo tài khoản thành công. Vui lòng đăng nhập.");
+      .then((res) => {
+        setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ Ban Chỉ huy/quản trị phê duyệt trước khi đăng nhập.");
         setActiveTab("login");
         setRegName("");
         setRegUsername("");
@@ -96,12 +111,14 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         setRegConfirmPassword("");
       })
       .catch(() => {
-        setError("Không thể tạo tài khoản. Vui lòng thử lại.");
-      });
+        setError("Không thể đăng ký tài khoản. Vui lòng thử lại.");
+      })
+      .finally(() => setSubmitting(null));
   };
 
   const handleRequiredPasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError("");
     if (!password || !newPassword) {
       setError("Vui lòng nhập mật khẩu được cấp và mật khẩu mới.");
@@ -111,6 +128,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Mật khẩu mới và xác nhận mật khẩu không trùng khớp.");
       return;
     }
+    setSubmitting("changePassword");
     try {
       const res = await authService.changePassword(password, newPassword);
       setPassword("");
@@ -119,6 +137,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       onLogin(res.user);
     } catch {
       setError("Không thể đổi mật khẩu. Vui lòng thử lại.");
+    } finally {
+      setSubmitting(null);
     }
   };
 
@@ -130,8 +150,9 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         </div>
         <AppHeading level="h2" variant="headingXl" className="font-bold text-[var(--app-color-text-primary)] mb-2">Đang chờ phê duyệt</AppHeading>
         <AppText className="text-[var(--app-color-text-secondary)] max-w-md mb-6">
-          Tài khoản của đồng chí <strong>{currentUser.fullName}</strong> đã được đăng ký thành công vào đơn vị{" "}
-          <strong>{units.find((u) => u.id === currentUser.unitId)?.name || currentUser.unitId}</strong>.
+          Tài khoản của đồng chí <strong>{currentUser.fullName}</strong> đã được đăng ký vào đơn vị{" "}
+          <strong>{displayUnitName(units.find((u) => u.id === currentUser.unitId)?.name || currentUser.unitId)}</strong>.
+          Tài khoản chỉ đăng nhập được sau khi Ban Chỉ huy/quản trị phê duyệt và xác nhận đơn vị công tác.
         </AppText>
         <Button type="button" onClick={() => onLogin(null)} variant="secondary" id="btn-back-to-login">
           Quay lại Đăng nhập
@@ -225,7 +246,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 onChange={setConfirmNewPassword}
                 minLength={8}
               />
-              <PrimaryButton label="Đổi mật khẩu và tiếp tục" />
+              <PrimaryButton label={submitting === "changePassword" ? "Đang đổi mật khẩu..." : "Đổi mật khẩu và tiếp tục"} loading={submitting === "changePassword"} disabled={Boolean(submitting)} />
             </form>
           ) : activeTab === "login" ? (
             <form onSubmit={handleLogin} className="space-y-4" id="login-form" autoComplete="on" noValidate>
@@ -246,14 +267,14 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setError("Vui lòng liên hệ quản trị viên để được hỗ trợ khôi phục mật khẩu.")}
+                  onClick={() => setError("Để khôi phục mật khẩu, đồng chí liên hệ trực tiếp Ban Chỉ huy/quản trị hệ thống của đơn vị, chuẩn bị họ tên, đơn vị và tài khoản đăng nhập để xác minh. Không gửi mật khẩu qua tin nhắn.")}
                   className="min-h-11 px-1 text-xs font-bold text-red-800 hover:underline"
                 >
                   Quên mật khẩu?
                 </button>
               </div>
 
-              <PrimaryButton label="Đăng nhập" id="btn-login-submit" />
+              <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
             </form>
           ) : (
             <form onSubmit={handleRegister} className="space-y-3" id="register-form" autoComplete="on" noValidate>
@@ -267,16 +288,19 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 icon={<UserIcon size={16} />}
               />
               <TextInput label="Đơn vị" name="unit" placeholder="Ví dụ: Phòng Chính trị..." value={regUnit} onChange={setRegUnit} icon={<Home size={16} />} />
-              <PasswordInput label="Mật khẩu" placeholder="Tạo mật khẩu (≥ 6 ký tự)" value={regPassword} onChange={setRegPassword} minLength={6} />
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-900">
+                Tài khoản đăng ký sẽ ở trạng thái chờ phê duyệt. Ban Chỉ huy/quản trị xác nhận họ tên và đơn vị công tác trước khi kích hoạt.
+              </p>
+              <PasswordInput label="Mật khẩu" placeholder="Tạo mật khẩu (ít nhất 8 ký tự)" value={regPassword} onChange={setRegPassword} minLength={8} />
               <PasswordInput
                 label="Nhập lại mật khẩu"
                 name="password2"
                 placeholder="Nhập lại mật khẩu"
                 value={regConfirmPassword}
                 onChange={setRegConfirmPassword}
-                minLength={6}
+                minLength={8}
               />
-              <PrimaryButton label="Tạo tài khoản" id="btn-register-submit" />
+              <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký chờ phê duyệt"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
             </form>
           )}
         </div>
@@ -344,13 +368,15 @@ function PasswordInput({
   );
 }
 
-function PrimaryButton({ label, id }: { label: string; id?: string }) {
+function PrimaryButton({ label, id, loading, disabled }: { label: string; id?: string; loading?: boolean; disabled?: boolean }) {
   return (
     <Button
       type="submit"
       id={id}
       fullWidth
       size="lg"
+      loading={loading}
+      disabled={disabled}
       className="app-shadow-high shadow-red-900/20"
     >
       {label}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, Sparkles, Trash2 } from "lucide-react";
 import { AIChatMessage, LearningStatus, LearningTopic, User } from "../types";
 import {
+  AIError,
   aiService,
   PoliticalAIMode,
   PoliticalAIRequest,
@@ -30,15 +31,7 @@ type TutorMessage = AIChatMessage & {
 const FAILURE_MESSAGE =
   "AI Chính trị viên chưa sẵn sàng. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.";
 
-const welcomeMessage = (user: User): TutorMessage => ({
-  id: "welcome",
-  userId: user.id,
-  role: "model",
-  content:
-    "Xin chào đồng chí.\n" +
-    "AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp.",
-  createdAt: new Date().toISOString()
-});
+type AIStatus = "unconfigured" | "unverified" | "available" | "unavailable";
 
 const fileIdFromTopic = (topic?: LearningTopic) =>
   topic?.id.startsWith("cds_material_") ? topic.id.replace(/^cds_material_/, "") : "";
@@ -75,7 +68,37 @@ export default function AITutor({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
-  const gatewayConfigured = aiService.isConfigured();
+  // Trạng thái ban đầu luôn là "chưa kiểm chứng": chỉ khi AI trả lời thành
+  // công mới được ghi là đang hoạt động, không suy ra từ cấu hình phía client.
+  const [aiStatus, setAiStatus] = useState<AIStatus>("unverified");
+  const [aiErrorCode, setAiErrorCode] = useState("");
+  const aiEnabled = aiStatus !== "unconfigured";
+  const statusCaption =
+    aiStatus === "available"
+      ? "Đang hoạt động"
+      : aiStatus === "unverified"
+        ? "Đã có cấu hình, chưa kiểm chứng"
+        : aiStatus === "unavailable"
+          ? aiErrorCode === "AI_KEY_INVALID" || aiErrorCode === "AI_KEY_MISPLACED"
+            ? "Cần quản trị kiểm tra khóa AI"
+            : aiErrorCode === "AI_QUOTA"
+              ? "Đã chạm hạn mức AI"
+              : aiErrorCode === "AI_MODEL_UNAVAILABLE"
+                ? "Model AI chưa khả dụng"
+                : "Tạm thời chưa khả dụng"
+          : "Chưa được kích hoạt";
+
+  useEffect(() => {
+    let cancelled = false;
+    // Kiểm tra nhẹ máy chủ đã có khóa AI chưa; kết quả mơ hồ không chặn gửi
+    // câu hỏi và cũng không được coi là đã kết nối thành công.
+    void aiService.probeConfiguration().then(probe => {
+      if (!cancelled && probe === "not_configured") setAiStatus("unconfigured");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const selectedTopic = useMemo(
     () => topics.find(topic => topic.id === selectedTopicId),
@@ -284,7 +307,7 @@ export default function AITutor({
     event?.preventDefault();
 
     const question = (customPrompt || inputText).trim();
-    if (!question || loading || !gatewayConfigured) return;
+    if (!question || loading || !aiEnabled) return;
 
     const requestMode = customMode || detectMode(question);
 
@@ -313,6 +336,8 @@ export default function AITutor({
 
     try {
       const response = await requestAI(buildRequest(question, requestMode));
+      setAiStatus("available");
+      setAiErrorCode("");
       onAnalyticsEvent?.("AI_RESPONSE", {
         resourceType: "ai",
         resourceId: selectedTopic?.id,
@@ -339,8 +364,13 @@ export default function AITutor({
           createdAt: new Date().toISOString()
         }
       ]);
-    } catch {
-      setErrorMsg(FAILURE_MESSAGE);
+    } catch (error) {
+      const notConfigured = error instanceof AIError && error.code === "AI_NOT_CONFIGURED";
+      setAiStatus(notConfigured ? "unconfigured" : "unavailable");
+      setAiErrorCode(error instanceof AIError ? error.code : "AI_UPSTREAM");
+      setErrorMsg(error instanceof AIError ? error.userMessage : FAILURE_MESSAGE);
+      // Giữ lại câu hỏi để đồng chí gửi lại mà không phải gõ lại.
+      setInputText(previous => previous || question);
     } finally {
       setLoading(false);
     }
@@ -391,14 +421,14 @@ export default function AITutor({
               <div className="flex items-center gap-2 min-w-0">
                 <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-700 text-white">
                   <Sparkles size={14} className="text-yellow-300" />
-                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white bg-[var(--app-color-brand-primary)]" />
+                  <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white ${aiStatus === "available" ? "bg-green-500" : aiStatus === "unverified" ? "bg-yellow-400" : "bg-slate-400"}`} />
                 </div>
 
                 <div className="min-w-0">
                   <AppHeading level="h3" variant="title" truncate className="leading-none">
                     AI Chính trị viên
                   </AppHeading>
-                  <AppCaption className="text-[var(--app-color-text-muted)] leading-none">Sẵn sàng hỗ trợ</AppCaption>
+                  <AppCaption className="text-[var(--app-color-text-muted)] leading-none">{statusCaption}</AppCaption>
                 </div>
               </div>
 
@@ -433,9 +463,19 @@ export default function AITutor({
               </div>
             </div>
 
-            {!gatewayConfigured && (
+            {aiStatus === "unconfigured" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                AI Chính trị viên hiện chưa được kích hoạt.
+                AI Chính trị viên hiện chưa được kích hoạt. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.
+              </div>
+            )}
+            {aiStatus === "unverified" && (
+              <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
+                Máy chủ đã có cấu hình khóa AI nhưng chưa kiểm chứng khóa, quota và model. Trạng thái chỉ được xác nhận sau khi AI trả lời thành công câu hỏi đầu tiên.
+              </div>
+            )}
+            {aiStatus === "unavailable" && (
+              <div className="px-3 py-1.5 border-b border-red-100 bg-red-50 text-xs font-semibold text-red-800">
+                {errorMsg || "AI Chính trị viên tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập."}
               </div>
             )}
           </>
@@ -446,8 +486,9 @@ export default function AITutor({
               value={inputText}
               onChange={setInputText}
               onSubmit={handleSendMessage}
-              disabled={!gatewayConfigured}
+              disabled={!aiEnabled}
               loading={loading}
+              placeholder={aiEnabled ? undefined : "AI chưa được kích hoạt"}
               presets={hasUserMessage ? [] : presets.map(preset => ({ label: preset.label, value: preset.label }))}
               showDisclaimer={!hasUserMessage}
               onPresetClick={preset => {
@@ -471,7 +512,11 @@ export default function AITutor({
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-body font-semibold leading-relaxed text-[var(--app-color-text-primary)]">
-                Xin chào đồng chí. AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp.
+                {aiStatus === "available"
+                  ? "Xin chào đồng chí. AI Chính trị viên đang hoạt động, hỗ trợ học tập, ôn luyện và giải đáp."
+                  : aiStatus === "unverified"
+                    ? "Xin chào đồng chí. Kết nối AI chưa được kiểm chứng; hãy đặt câu hỏi đầu tiên để kiểm tra."
+                    : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
               </p>
             </div>
           )}
