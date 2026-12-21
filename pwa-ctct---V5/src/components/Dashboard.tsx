@@ -207,7 +207,7 @@ export default function Dashboard({
         <AppStack gap="md" className="pb-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5">
       {/* Greeting */}
       <div
-        className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-700 via-red-800 to-red-950 p-3 lg:col-span-2 lg:p-7 text-white"
+        className="relative overflow-hidden rounded-[14px] border border-[#d8b978]/35 bg-[linear-gradient(125deg,#641418_0%,#8f1d22_48%,#10233f_100%)] p-4 text-white shadow-[0_14px_34px_rgba(10,23,43,.16)] lg:col-span-2 lg:p-7"
         id="dashboard-banner"
       >
         <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-y-4 translate-x-3">
@@ -216,7 +216,7 @@ export default function Dashboard({
 
         <div className="relative space-y-2">
           <div>
-            <AppCaption as="span" overline className="inline-flex items-center px-2.5 py-0.5 bg-yellow-300 text-red-950 font-extrabold rounded-full tracking-wide">
+            <AppCaption as="span" overline className="inline-flex items-center rounded-[7px] border border-[#d8b978]/60 bg-[#10233f]/55 px-2.5 py-1 font-extrabold uppercase tracking-[0.12em] text-[#f3dfae]">
               Nhiệm vụ hôm nay
             </AppCaption>
 
@@ -224,7 +224,7 @@ export default function Dashboard({
               Chào đồng chí,
             </AppHeading>
 
-            <AppHeading level="h3" variant="headingM" className="text-yellow-300 leading-snug break-words">
+            <AppHeading level="h3" variant="headingM" className="leading-snug text-[#f3dfae] break-words">
               {displayPersonName(user.fullName)}
             </AppHeading>
 
@@ -237,21 +237,21 @@ export default function Dashboard({
             </AppCaption>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 bg-red-950/35 rounded-2xl p-1.5">
-            <div className="text-center">
-              <AppCaption overline className="text-yellow-200 uppercase font-extrabold tracking-wide">
+          <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-[11px] border border-white/15 bg-[#0a172b]/42">
+            <div className="px-4 py-3 text-left">
+              <AppCaption overline className="font-extrabold uppercase tracking-[0.12em] text-[#e3c47c]">
                 Tiến độ học tập
               </AppCaption>
-              <p className="text-xl leading-none font-extrabold text-yellow-300 mt-1">
+              <p className="mt-1.5 text-2xl font-extrabold leading-none text-white">
                 {formatPercentVi(completionRate)}
               </p>
             </div>
 
-            <div className="text-center border-l border-white/15">
-              <AppCaption overline className="text-yellow-200 uppercase font-extrabold tracking-wide">
+            <div className="border-l border-white/15 px-4 py-3 text-left">
+              <AppCaption overline className="font-extrabold uppercase tracking-[0.12em] text-[#e3c47c]">
                 Kết quả gần nhất
               </AppCaption>
-              <p className="text-xl leading-none font-extrabold text-white mt-1">
+              <p className="mt-1.5 text-2xl font-extrabold leading-none text-white">
                 {averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}
               </p>
             </div>
@@ -260,7 +260,7 @@ export default function Dashboard({
       </div>
 
       {/* Priority task */}
-      <div className="pixel-surface space-y-2.5 p-3 lg:p-5" id="priority-task-box">
+      <div className="pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-primary)] p-4 lg:p-5" id="priority-task-box">
         <div className="flex items-center justify-between gap-2">
           <AppCaption overline className="font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">
             Hôm nay cần làm gì?
@@ -271,7 +271,7 @@ export default function Dashboard({
           </Badge>
         </div>
 
-        <div className="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-2xl">
+        <div className="flex items-start gap-3 rounded-[11px] border border-[var(--app-color-divider)] bg-[var(--app-color-section)] p-3.5">
           <div
             className={`p-2.5 rounded-2xl shrink-0 ${
               priorityTask.type === "exam"
@@ -310,15 +310,15 @@ export default function Dashboard({
       </div>
 
       {/* Quick actions */}
-      <div className="pixel-surface space-y-2.5 p-3 lg:col-span-2 lg:p-5" id="quick-actions">
+      <div className="pixel-surface space-y-3 p-4 lg:col-span-2 lg:p-5" id="quick-actions">
         <SectionHeader title="Truy cập nhanh" compact />
 
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <button
             onClick={() => onNavigate("learning")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
+            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
           >
-            <div className="p-1.5 bg-red-100 text-red-700 rounded-xl shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#f7e8e8] text-[var(--app-color-brand-primary)]">
               <BookOpen size={16} />
             </div>
             <div className="min-w-0">
@@ -329,9 +329,9 @@ export default function Dashboard({
 
           <button
             onClick={() => onNavigate("quiz")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
+            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
           >
-            <div className="p-1.5 bg-blue-100 text-blue-700 rounded-xl shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#e8eef7] text-[var(--app-color-brand-navy)]">
               <HelpCircle size={16} />
             </div>
             <div className="min-w-0">
@@ -342,9 +342,9 @@ export default function Dashboard({
 
           <button
             onClick={() => onNavigate("exams")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
+            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
           >
-            <div className="p-1.5 bg-amber-100 text-amber-700 rounded-xl shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#f6ead2] text-[#7a5a16]">
               <Calendar size={16} />
             </div>
             <div className="min-w-0">
@@ -355,9 +355,9 @@ export default function Dashboard({
 
           <button
             onClick={() => onNavigate("aitutor")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
+            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
           >
-            <div className="p-1.5 bg-rose-100 text-rose-700 rounded-xl shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#e8eef7] text-[var(--app-color-brand-navy)]">
               <MessageSquare size={16} />
             </div>
             <div className="min-w-0">
@@ -369,7 +369,7 @@ export default function Dashboard({
       </div>
 
       {/* Weak topics */}
-      <div className="pixel-surface space-y-2.5 p-3 lg:p-5" id="weak-topics-box">
+      <div className="pixel-surface space-y-3 p-4 lg:p-5" id="weak-topics-box">
         <SectionHeader title="Nội dung cần củng cố" compact action={<AlertTriangle className="text-orange-500" size={16} />} />
 
         {weakTopics.length > 0 ? (
@@ -409,7 +409,7 @@ export default function Dashboard({
       </div>
 
       {/* News */}
-      <div className="pixel-surface space-y-2 p-3 lg:col-span-2 lg:p-5" id="notices-box">
+      <div className="pixel-surface space-y-3 p-4 lg:col-span-2 lg:p-5" id="notices-box">
         <SectionHeader
           title="Tin tức và thông báo"
           compact

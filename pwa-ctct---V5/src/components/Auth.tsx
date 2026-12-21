@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { AccountStatus, Unit, User } from "../types";
 import { authService } from "../services/authService";
-import { AlertTriangle, CheckCircle, Home, Key, Shield, User as UserIcon } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, ShieldCheck, Trophy, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
 
@@ -144,8 +144,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
   if (currentUser && currentUser.accountStatus === AccountStatus.PENDING) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[80vh] px-4 py-8 text-center" id="auth-pending-screen">
-        <div className="p-4 bg-amber-50 text-amber-800 rounded-full mb-4 motion-status-change">
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--app-color-bg)] px-4 py-8 text-center" id="auth-pending-screen">
+        <div className="mb-5 border border-amber-200 bg-amber-50 p-4 text-amber-800 shadow-sm motion-status-change" style={{ borderRadius: 14 }}>
           <AlertTriangle size={48} />
         </div>
         <AppHeading level="h2" variant="headingXl" className="font-bold text-[var(--app-color-text-primary)] mb-2">Đang chờ phê duyệt</AppHeading>
@@ -161,83 +161,127 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
     );
   }
 
-  return (
-    <main
-      className="min-h-dvh px-4 py-6 lg:px-10 lg:py-10 flex items-center justify-center bg-[radial-gradient(circle_at_top,#fff7d6_0,#fff7ed_34%,#f8fafc_70%)]"
-      id="auth-container"
-    >
-      <section className="app-overlay w-full max-w-md overflow-hidden lg:grid lg:max-w-5xl lg:grid-cols-[1.05fr_0.95fr]">
-        <div className="relative bg-gradient-to-br from-[#A41919] via-[#8B1616] to-[#5f1010] px-6 pt-7 pb-6 text-white lg:flex lg:min-h-[640px] lg:flex-col lg:justify-center lg:p-12">
-          <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#FFD966]/20 blur-sm" />
-          <div className="absolute -bottom-12 -left-10 h-32 w-32 rounded-full bg-white/10 blur-sm" />
-          <div className="relative">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#FFD966]/40 bg-white/10 shadow-inner">
-                <Shield className="text-yellow-200" size={30} />
-              </div>
-              <div>
-                <AppHeading level="h1" variant="headingM" color="inverse" className="font-extrabold tracking-tight">BAN CHỈ HUY PTKV3</AppHeading>
-                <AppCaption color="inverse" className="font-semibold text-yellow-100">Trung tâm Giáo dục Chính trị số</AppCaption>
-              </div>
-            </div>
-            <AppText variant="body" color="inverse" className="text-red-50">
-              Đăng nhập để học tập, ôn luyện, kiểm tra và theo dõi kết quả.
-            </AppText>
-          </div>
-        </div>
+  const capabilities = [
+    { icon: BookOpen, title: "Học tập theo kế hoạch", description: "Bài học, tài liệu và tiến độ được tổ chức tập trung." },
+    { icon: ClipboardCheck, title: "Ôn luyện và kiểm tra", description: "Tự luyện có giải thích, kiểm tra và theo dõi kết quả." },
+    { icon: Scale, title: "Tra cứu chính sách", description: "Văn bản, quy định và tin tức chính trị - quốc phòng." },
+    { icon: MessageCircleCode, title: "AI Chính trị viên", description: "Hỗ trợ giải thích, tóm tắt và định hướng ôn tập." },
+  ];
 
-        <div className="p-5 lg:flex lg:flex-col lg:justify-center lg:p-10">
-          <div className="mb-5 grid grid-cols-2 rounded-2xl bg-red-50 p-1" role="tablist">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={`rounded-xl ${
-                activeTab === "login" ? "bg-white text-red-800 app-shadow-low" : "text-red-700/70"
-              }`}
-              onClick={() => switchTab("login")}
-              id="btn-switch-login"
-            >
-              Đăng nhập
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={`rounded-xl ${
-                activeTab === "register" ? "bg-white text-red-800 app-shadow-low" : "text-red-700/70"
-              }`}
-              onClick={() => switchTab("register")}
-              id="btn-switch-register"
-            >
-              Đăng ký
-            </Button>
+  return (
+    <main className="auth-shell min-h-dvh" id="auth-container">
+      <div className="auth-top-rule" aria-hidden="true" />
+      <section className="auth-card" aria-label="Đăng nhập Trung tâm Giáo dục Chính trị số">
+        <aside className="auth-intro">
+          <div className="auth-intro-pattern" aria-hidden="true" />
+          <div className="auth-identity">
+            <div className="auth-emblem" aria-hidden="true">
+              <span className="auth-emblem-star">★</span>
+              <span className="auth-emblem-line" />
+            </div>
+            <div>
+              <p className="auth-unit">BAN CHỈ HUY PTKV3</p>
+              <h1>Trung tâm Giáo dục<br />Chính trị số</h1>
+            </div>
           </div>
+
+          <div className="auth-mission">
+            <p className="auth-eyebrow">Học tập · Rèn luyện · Sẵn sàng</p>
+            <p>
+              Môi trường số hỗ trợ giáo dục chính trị, quản lý nhiệm vụ học tập
+              và đánh giá kết quả trong đơn vị.
+            </p>
+          </div>
+
+          <ul className="auth-capabilities" aria-label="Năng lực chính của hệ thống">
+            {capabilities.map(({ icon: Icon, title, description }) => (
+              <li key={title}>
+                <span className="auth-capability-icon"><Icon size={19} aria-hidden="true" /></span>
+                <span>
+                  <strong>{title}</strong>
+                  <small>{description}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="auth-security-note">
+            <ShieldCheck size={19} aria-hidden="true" />
+            <p>
+              <strong>Sử dụng nội bộ.</strong> Chỉ đăng nhập bằng tài khoản được cấp;
+              không chia sẻ mật khẩu và đăng xuất khi dùng thiết bị chung.
+            </p>
+          </div>
+
+          <footer className="auth-intro-footer">
+            <span>Đơn vị quản trị: Ban Chỉ huy PTKV3</span>
+            <span>Phiên bản nội bộ</span>
+          </footer>
+        </aside>
+
+        <div className="auth-form-panel">
+          <div className="auth-form-heading">
+            <p className="auth-form-kicker">Cổng truy cập học viên</p>
+            <h2>{currentUser?.mustChangePassword ? "Đổi mật khẩu lần đầu" : activeTab === "login" ? "Đăng nhập hệ thống" : "Đăng ký tài khoản"}</h2>
+            <p>
+              {currentUser?.mustChangePassword
+                ? "Thiết lập mật khẩu cá nhân trước khi vào hệ thống."
+                : activeTab === "login"
+                  ? "Nhập tài khoản được cấp để tiếp tục nhiệm vụ học tập."
+                  : "Thông tin đăng ký sẽ được Ban Chỉ huy/quản trị xác nhận trước khi kích hoạt."}
+            </p>
+          </div>
+
+          {!currentUser?.mustChangePassword && (
+            <div className="auth-tabs" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "login"}
+                className={activeTab === "login" ? "is-active" : ""}
+                onClick={() => switchTab("login")}
+                id="btn-switch-login"
+              >
+                Đăng nhập
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "register"}
+                className={activeTab === "register" ? "is-active" : ""}
+                onClick={() => switchTab("register")}
+                id="btn-switch-register"
+              >
+                Đăng ký
+              </button>
+            </div>
+          )}
 
           {successMsg && (
-            <Alert className="mb-4" variant="success" icon={<CheckCircle className="text-green-600" size={16} />} description={successMsg} />
+            <Alert className="mb-4" variant="success" icon={<CheckCircle className="text-green-700" size={17} />} description={successMsg} />
           )}
 
           {error && (
-            <Alert className="mb-4" variant="danger" icon={<AlertTriangle className="text-red-600" size={16} />} description={error} />
+            <Alert className="mb-4" variant="danger" icon={<AlertTriangle className="text-red-700" size={17} />} description={error} />
           )}
 
           {currentUser?.mustChangePassword ? (
-            <form onSubmit={handleRequiredPasswordChange} className="space-y-4" id="required-password-change-form">
-              <AppHeading level="h2" variant="title" className="border-b pb-2 font-semibold text-[var(--app-color-text-primary)]">Đổi mật khẩu lần đầu</AppHeading>
+            <form onSubmit={handleRequiredPasswordChange} className="auth-form" id="required-password-change-form">
               <PasswordInput
                 label="Mật khẩu được cấp"
                 placeholder="Nhập mật khẩu được cấp"
                 value={password}
                 onChange={setPassword}
                 minLength={6}
+                autoComplete="current-password"
               />
               <PasswordInput
                 label="Mật khẩu mới"
-                placeholder="Mật khẩu mới (ít nhất 8 ký tự)"
+                placeholder="Ít nhất 8 ký tự"
                 value={newPassword}
                 onChange={setNewPassword}
                 minLength={8}
+                autoComplete="new-password"
               />
               <PasswordInput
                 label="Xác nhận mật khẩu mới"
@@ -245,53 +289,68 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 value={confirmNewPassword}
                 onChange={setConfirmNewPassword}
                 minLength={8}
+                autoComplete="new-password"
               />
               <PrimaryButton label={submitting === "changePassword" ? "Đang đổi mật khẩu..." : "Đổi mật khẩu và tiếp tục"} loading={submitting === "changePassword"} disabled={Boolean(submitting)} />
             </form>
           ) : activeTab === "login" ? (
-            <form onSubmit={handleLogin} className="space-y-4" id="login-form" autoComplete="on" noValidate>
+            <form onSubmit={handleLogin} className="auth-form" id="login-form" autoComplete="on" noValidate>
               <TextInput
                 label="Tài khoản"
                 name="username"
-                placeholder="Nhập tài khoản"
+                placeholder="Nhập tài khoản được cấp"
                 value={username}
                 onChange={setUsername}
-                icon={<UserIcon size={16} />}
+                icon={<UserIcon size={17} />}
+                autoComplete="username"
               />
-              <PasswordInput label="Mật khẩu" placeholder="Nhập mật khẩu" value={password} onChange={setPassword} minLength={6} />
+              <PasswordInput
+                label="Mật khẩu"
+                placeholder="Nhập mật khẩu"
+                value={password}
+                onChange={setPassword}
+                minLength={6}
+                autoComplete="current-password"
+              />
 
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--app-color-text-muted)]">
-                  <input type="checkbox" className="h-5 w-5 rounded border-[var(--app-color-border-strong)] text-red-800 focus:ring-red-800" />
+              <div className="auth-form-options">
+                <label className="auth-remember">
+                  <input type="checkbox" />
                   <span>Ghi nhớ đăng nhập</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setError("Để khôi phục mật khẩu, đồng chí liên hệ trực tiếp Ban Chỉ huy/quản trị hệ thống của đơn vị, chuẩn bị họ tên, đơn vị và tài khoản đăng nhập để xác minh. Không gửi mật khẩu qua tin nhắn.")}
-                  className="min-h-11 px-1 text-xs font-bold text-red-800 hover:underline"
+                  className="auth-text-button"
                 >
                   Quên mật khẩu?
                 </button>
               </div>
 
               <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
+              <p className="auth-support-note">
+                <LockKeyhole size={15} aria-hidden="true" />
+                Chưa có tài khoản hoặc tài khoản chờ phê duyệt, đồng chí liên hệ quản trị đơn vị để được xác nhận.
+              </p>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-3" id="register-form" autoComplete="on" noValidate>
-              <TextInput label="Họ và tên" name="name" placeholder="Họ và tên đầy đủ" value={regName} onChange={setRegName} icon={<UserIcon size={16} />} />
+            <form onSubmit={handleRegister} className="auth-form auth-form-register" id="register-form" autoComplete="on" noValidate>
+              <TextInput label="Họ và tên" name="name" placeholder="Họ và tên đầy đủ" value={regName} onChange={setRegName} icon={<UserIcon size={17} />} autoComplete="name" />
               <TextInput
                 label="Tài khoản đăng nhập"
                 name="username"
                 placeholder="Ví dụ: nguyenvana"
                 value={regUsername}
                 onChange={setRegUsername}
-                icon={<UserIcon size={16} />}
+                icon={<UserIcon size={17} />}
+                autoComplete="username"
               />
-              <TextInput label="Đơn vị" name="unit" placeholder="Ví dụ: Phòng Chính trị..." value={regUnit} onChange={setRegUnit} icon={<Home size={16} />} />
-              <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-900">
-                Tài khoản đăng ký sẽ ở trạng thái chờ phê duyệt. Ban Chỉ huy/quản trị xác nhận họ tên và đơn vị công tác trước khi kích hoạt.
+              <TextInput label="Đơn vị" name="unit" placeholder="Ví dụ: Phòng Chính trị..." value={regUnit} onChange={setRegUnit} icon={<Home size={17} />} autoComplete="organization" />
+              <p className="auth-approval-note">
+                <Trophy size={16} aria-hidden="true" />
+                <span>Tài khoản ở trạng thái <strong>chờ phê duyệt</strong> cho đến khi Ban Chỉ huy/quản trị xác nhận họ tên và đơn vị công tác.</span>
               </p>
-              <PasswordInput label="Mật khẩu" placeholder="Tạo mật khẩu (ít nhất 8 ký tự)" value={regPassword} onChange={setRegPassword} minLength={8} />
+              <PasswordInput label="Mật khẩu" placeholder="Tạo mật khẩu (ít nhất 8 ký tự)" value={regPassword} onChange={setRegPassword} minLength={8} autoComplete="new-password" />
               <PasswordInput
                 label="Nhập lại mật khẩu"
                 name="password2"
@@ -299,12 +358,14 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 value={regConfirmPassword}
                 onChange={setRegConfirmPassword}
                 minLength={8}
+                autoComplete="new-password"
               />
               <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký chờ phê duyệt"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
             </form>
           )}
         </div>
       </section>
+      <p className="auth-page-footer">Trung tâm Giáo dục Chính trị số · Sử dụng đúng mục đích, đúng phạm vi được giao</p>
     </main>
   );
 }
@@ -316,6 +377,7 @@ function TextInput({
   value,
   onChange,
   icon,
+  autoComplete,
 }: {
   label: string;
   name: string;
@@ -323,6 +385,7 @@ function TextInput({
   value: string;
   onChange: (value: string) => void;
   icon: React.ReactNode;
+  autoComplete?: string;
 }) {
   return (
     <Input
@@ -333,6 +396,7 @@ function TextInput({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       leftIcon={icon}
+      autoComplete={autoComplete}
       required
     />
   );
@@ -345,6 +409,7 @@ function PasswordInput({
   value,
   onChange,
   minLength,
+  autoComplete,
 }: {
   label: string;
   name?: string;
@@ -352,16 +417,31 @@ function PasswordInput({
   value: string;
   onChange: (value: string) => void;
   minLength: number;
+  autoComplete?: string;
 }) {
+  const [visible, setVisible] = useState(false);
   return (
     <Input
       label={label}
       name={name}
-      type="password"
+      type={visible ? "text" : "password"}
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      leftIcon={<Key size={16} />}
+      leftIcon={<Key size={17} />}
+      rightIcon={(
+        <button
+          type="button"
+          className="auth-password-toggle"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+          aria-pressed={visible}
+          title={visible ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+        >
+          {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      )}
+      autoComplete={autoComplete}
       required
       minLength={minLength}
     />
@@ -377,7 +457,7 @@ function PrimaryButton({ label, id, loading, disabled }: { label: string; id?: s
       size="lg"
       loading={loading}
       disabled={disabled}
-      className="app-shadow-high shadow-red-900/20"
+      className="auth-primary-button"
     >
       {label}
     </Button>
