@@ -100,7 +100,7 @@ export function ExamCard({
   ].filter(Boolean).join(" · ");
 
   return (
-    <Card variant="default" className={["space-y-3 border-t-[3px] border-t-[var(--app-color-brand-navy)] p-4 lg:p-5", className].filter(Boolean).join(" ")}>
+    <Card variant="default" className={["space-y-3 p-4 lg:p-5", className].filter(Boolean).join(" ")}>
       <div className="flex justify-between gap-2">
         <Badge variant={statusVariant[status]}>{statusLabel || defaultStatusLabel[status]}</Badge>
         {metricText && <AppCaption className="font-bold text-[var(--app-color-text-muted)]">{metricText}</AppCaption>}
@@ -108,9 +108,14 @@ export function ExamCard({
 
       <div>
         <AppText variant="bodyS" weight="black" className="leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
-        {description && <AppCaption className="mt-1 line-clamp-3 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
-        {timeWindowLabel && <AppCaption className="mt-1 text-[var(--app-color-text-secondary)]">{timeWindowLabel}</AppCaption>}
-        {targetAudienceLabel && <AppCaption className="mt-1 text-[var(--app-color-text-secondary)]">Đối tượng: {displayTargetLabel(targetAudienceLabel)}</AppCaption>}
+        {description && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
+        {(timeWindowLabel || targetAudienceLabel) && (
+          <details className="mt-2 text-sm text-[var(--app-color-text-secondary)]">
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold">Chi tiết</summary>
+            {timeWindowLabel && <AppCaption>{timeWindowLabel}</AppCaption>}
+            {targetAudienceLabel && <AppCaption>Đối tượng: {displayTargetLabel(targetAudienceLabel)}</AppCaption>}
+          </details>
+        )}
       </div>
 
       {targetOptions.length > 0 && onTargetChange && (
