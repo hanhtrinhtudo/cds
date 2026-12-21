@@ -8,6 +8,8 @@ export interface LearningCardProps {
   category?: string;
   required?: boolean;
   estimatedMinutes?: number;
+  difficulty?: string;
+  statusLabel?: string;
   progressPercent?: number;
   hasQuiz?: boolean;
   pdfAvailable?: boolean;
@@ -27,6 +29,8 @@ export function LearningCard({
   category,
   required,
   estimatedMinutes,
+  difficulty,
+  statusLabel,
   progressPercent,
   hasQuiz,
   pdfAvailable,
@@ -73,14 +77,23 @@ export function LearningCard({
       <div className="flex flex-wrap gap-1">
         {category && <Badge variant="neutral">{category}</Badge>}
         {displaysBookmark && required && <Badge variant="warning">Cần học</Badge>}
+        {statusLabel && <Badge variant={statusLabel === "Đã hoàn thành" ? "completed" : statusLabel === "Cần ôn lại" ? "review" : statusLabel === "Đang học" ? "info" : "neutral"}>{statusLabel}</Badge>}
+        {difficulty && <Badge variant="neutral">Mức độ: {difficulty}</Badge>}
         {hasQuiz && <Badge variant="review">Có ôn tập</Badge>}
         {pdfAvailable && <Badge variant="info">Tài liệu</Badge>}
       </div>
 
       {(typeof progressPercent === "number" || estimatedMinutes) && (
-        <div className="flex items-center justify-between gap-2 text-[var(--app-color-text-muted)]">
-          {typeof progressPercent === "number" && <AppCaption>Tiến độ {Math.round(progressPercent)}%</AppCaption>}
-          {estimatedMinutes && <AppCaption className="inline-flex items-center gap-1"><Clock size={12} /> {estimatedMinutes} phút</AppCaption>}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[var(--app-color-text-muted)]">
+            {typeof progressPercent === "number" && <AppCaption>Tiến độ {Math.round(progressPercent)}%</AppCaption>}
+            {estimatedMinutes && <AppCaption className="inline-flex items-center gap-1"><Clock size={12} /> Khoảng {estimatedMinutes} phút</AppCaption>}
+          </div>
+          {typeof progressPercent === "number" && (
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Tiến độ ${Math.round(progressPercent)} phần trăm`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)}>
+              <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} />
+            </div>
+          )}
         </div>
       )}
 
