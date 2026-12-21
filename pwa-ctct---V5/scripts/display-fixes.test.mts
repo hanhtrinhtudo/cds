@@ -1,0 +1,143 @@
+// Kiểm tra hồi quy các lỗi hiển thị: lọc tin, tên xếp hạng, văn bản chính sách,
+// tóm tắt bài học, dấu cách trang chủ, trạng thái kỳ kiểm tra, nhất quán tiến độ.
+// Chạy: npm run test:display (tsx, không chạm dữ liệu thật).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  cleanLessonSummary,
+  displayPersonName,
+  formatPercentVi,
+  formatViDate,
+  overallLearningPercent,
+  stripFileNames
+} from "../src/utils/display";
+import { filterRelevantNews, isRelevantNews } from "../src/utils/newsRelevance";
+import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc";
+
+// 1. Tin theo thời gian: loại tin không liên quan, giữ tin chính trị/quốc phòng/đơn vị.
+const news = [
+  { title: "Tai nạn giao thông trên quốc lộ, hai người tử vong", summary: "Đơn vị chức năng đang điều tra vụ việc." },
+  { title: "Khởi tố bị can trong vụ án lừa đảo chiếm đoạt tài sản", summary: "" },
+  { title: "Đội tuyển bóng đá Việt Nam thắng trận mở màn giải đấu", summary: "Huấn luyện viên hài lòng với cầu thủ." },
+  { title: "Ca sĩ nổi tiếng ra mắt phim mới", summary: "Showbiz cuối tuần." },
+  { title: "Giá vàng tăng mạnh, chứng khoán khởi sắc", summary: "" },
+  { title: "Tổng Bí thư chủ trì họp Bộ Chính trị về công tác xây dựng Đảng", summary: "" },
+  { title: "Ban CHQS xã tổ chức huấn luyện dân quân tự vệ", summary: "Sẵn sàng chiến đấu." },
+  { title: "Chính phủ ban hành nghị định về chính sách đối với quân nhân", summary: "", source: "Cổng Thông tin điện tử Chính phủ" },
+  { title: "Tòa án quân sự xét xử vụ án vi phạm kỷ luật", summary: "" },
+  { title: "Bộ đội biên phòng cứu hộ người dân trong vụ sạt lở", summary: "" },
+  { title: "Hội nghị triển khai nhiệm vụ giáo dục chính trị tại đơn vị", summary: "" }
+];
+const keptTitles = filterRelevantNews(news).map(item => item.title);
+assert.equal(keptTitles.length, 6, `tin giữ lại: ${keptTitles.join(" | ")}`);
+assert.ok(!keptTitles.some(title => title.includes("Tai nạn")));
+assert.ok(!keptTitles.some(title => title.includes("bóng đá")));
+assert.equal(isRelevantNews({ title: "Bệnh viện Quân y khám sức khỏe cho chiến sĩ" }), true);
+
+// 2. Bảng xếp hạng: chuẩn hóa viết hoa, không lộ username/email, ẩn một phần khi chỉ có tài khoản.
+assert.equal(displayPersonName("NGUYỄN VĂN AN"), "Nguyễn Văn An");
+assert.equal(displayPersonName("trần thị bích"), "Trần Thị Bích");
+assert.equal(displayPersonName("Lê VĂN cường"), "Lê Văn Cường");
+assert.equal(displayPersonName("Nguyen Van An"), "Nguyen Van An");
+assert.equal(displayPersonName("đồng chí PHẠM VĂN DŨNG"), "Đồng chí Phạm Văn Dũng");
+assert.equal(displayPersonName("nguyen.van.an", "nguyen.van.an"), "Học viên Nguyen •••");
+assert.equal(displayPersonName("trana123@gmail.com"), "Học viên Tra•••");
+assert.equal(displayPersonName("", "phamvand999"), "Học viên Pha•••");
+assert.equal(displayPersonName(""), "Học viên");
+assert.ok(!displayPersonName("nguyenvana123").includes("nguyenvana"));
+
+// 3. Tra cứu chính sách: ngày dd/mm/yyyy, suy cơ quan/lĩnh vực/loại, khử trùng, ẩn trường thiếu.
+assert.equal(formatViDate("2026-03-15T00:00:00.000Z"), "15/03/2026");
+assert.equal(formatViDate("2026-3-5"), "05/03/2026");
+assert.equal(formatViDate("5/3/2026"), "05/03/2026");
+assert.equal(formatViDate(""), "");
+assert.equal(formatViDate("không rõ"), "");
+assert.equal(formatViDate("2026-02-31"), "");
+
+const decree = normalizePolicyDoc({
+  so: "12/2026/NĐ-CP",
+  title: "Nghị định quy định về chính sách đối với dân quân tự vệ",
+  date: "2026-01-20T17:00:00.000Z",
+  link: "https://example.invalid/van-ban?utm=1"
+});
+assert.equal(decree.coquan, "Chính phủ");
+assert.equal(decree.loai, "Nghị định");
+assert.equal(decree.date, "20/01/2026");
+assert.equal(decree.linhvuc, "Quốc phòng");
+
+const circular = normalizePolicyDoc({
+  so: "05/2026/TT-BQP",
+  title: "Thông tư hướng dẫn huấn luyện quân sự",
+  date: "01/02/2026"
+});
+assert.equal(circular.coquan, "Bộ Quốc phòng");
+assert.equal(circular.loai, "Thông tư");
+
+const sparse = normalizePolicyDoc({ title: "Quy định chấp hành kỷ luật và điều lệnh trong đơn vị", category: "Tra cứu văn bản chính sách" });
+assert.equal(sparse.coquan, "");
+assert.equal(sparse.date, "");
+assert.equal(sparse.loai, "Quy định");
+assert.equal(sparse.linhvuc, "Kỷ luật, điều lệnh");
+
+const deduped = dedupePolicyDocs([
+  decree,
+  normalizePolicyDoc({
+    so: "12/2026/NĐ-CP",
+    title: "Nghị định quy định về chính sách đối với dân quân tự vệ",
+    summary: "Tóm tắt bổ sung.",
+    link: "https://example.invalid/van-ban"
+  }),
+  normalizePolicyDoc({ so: "01/QĐ-UBND", coquan: "Ủy ban nhân dân tỉnh A", title: "Quyết định về kế hoạch năm" }),
+  normalizePolicyDoc({ so: "01/QĐ-UBND", coquan: "Ủy ban nhân dân tỉnh B", title: "Quyết định về ngân sách năm" })
+]);
+assert.equal(deduped.length, 3, "trùng số hiệu khác cơ quan phải giữ cả hai");
+assert.equal(deduped[0].summary, "Tóm tắt bổ sung.", "bản trùng bổ sung trường thiếu");
+
+// 4. Tóm tắt bài học: gỡ tên/đuôi file.
+assert.equal(
+  cleanLessonSummary("Tóm tắt file Bai_1_Ky_luat.pdf: Nội dung về kỷ luật quân đội."),
+  "Tóm tắt: Nội dung về kỷ luật quân đội."
+);
+assert.equal(stripFileNames("Bài học Điều lệnh đội ngũ.pdf"), "Bài học Điều lệnh đội ngũ");
+assert.equal(cleanLessonSummary("Nội dung chính gồm ba phần (xem thêm tài liệu.pdf)."), "Nội dung chính gồm ba phần (xem thêm tài liệu).");
+assert.ok(!cleanLessonSummary("Tài liệu: huong-dan.docx\nPhần một: khái niệm.").includes(".docx"));
+
+// 5 + 6. Dấu cách trang chủ và trạng thái kỳ kiểm tra (kiểm tra mã nguồn hiển thị).
+const root = process.cwd();
+const dashboard = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
+assert.match(dashboard, /Hôm nay là \$\{/);
+assert.ok(!dashboard.includes('Hôm nay là{" "}'));
+const examCard = readFileSync(join(root, "src/components/product/ExamCard.tsx"), "utf8");
+assert.match(examCard, /closed: "Kỳ kiểm tra đã kết thúc"/);
+assert.match(examCard, /scheduled: "Kỳ kiểm tra chưa diễn ra"/);
+assert.ok(!examCard.includes("Kỳ kiểm tra hiện chưa diễn ra"));
+const officialExam = readFileSync(join(root, "src/components/OfficialExam.tsx"), "utf8");
+assert.match(officialExam, /bankStatus === "upcoming"/);
+assert.match(officialExam, /"closed" as const/);
+
+// 7. Tiến độ nhất quán: bài đang học 1% thì tổng thể > 0, không làm tròn thành 0% hay 100%.
+const topics = [
+  { id: "t1", required: true },
+  { id: "t2", required: true },
+  { id: "t3", required: true },
+  { id: "t4", required: false }
+];
+const progress = [{ userId: "u1", topicId: "t1", status: "IN_PROGRESS", progressPercent: 1 }];
+const overall = overallLearningPercent(topics, progress, "u1");
+assert.ok(overall > 0 && overall < 1, `overall=${overall}`);
+assert.equal(formatPercentVi(overall), "0,3%");
+assert.equal(formatPercentVi(0), "0%");
+assert.equal(formatPercentVi(0.01), "<0,1%");
+assert.equal(formatPercentVi(99.7), "99%");
+assert.equal(formatPercentVi(100), "100%");
+assert.equal(
+  overallLearningPercent(topics, [
+    { userId: "u1", topicId: "t1", status: "COMPLETED", progressPercent: 40 },
+    { userId: "u1", topicId: "t2", status: "COMPLETED", progressPercent: 100 },
+    { userId: "u1", topicId: "t3", status: "COMPLETED", progressPercent: 100 }
+  ], "u1"),
+  100
+);
+
+console.log("display-fixes: tất cả kiểm tra đạt");
