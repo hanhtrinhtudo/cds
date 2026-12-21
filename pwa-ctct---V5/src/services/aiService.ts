@@ -57,6 +57,18 @@ const env = (key: string) => String((import.meta as any).env?.[key] || "").trim(
 const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
 
 export const getAIGatewayUrl = () => env("VITE_AI_GATEWAY_URL");
+
+/** Chỉ coi là đã cấu hình khi URL hợp lệ http/https và không phải placeholder. */
+export const isAIGatewayConfigured = (): boolean => {
+  const url = getAIGatewayUrl();
+  if (!url || /example\.invalid|replace-me/i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
 export const getAIProvider = () => env("VITE_AI_PROVIDER") || "openai";
 export const getAIModel = () => env("VITE_AI_MODEL") || "gpt-4.1";
 
@@ -78,9 +90,13 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
 
 const callGateway = async (action: "ai.chat" | "ai.summary" | "ai.explainQuestion", request: PoliticalAIRequest): Promise<PoliticalAIResponse> => {
   const gatewayUrl = getAIGatewayUrl();
-  if (!gatewayUrl) throw new Error("AI_GATEWAY_NOT_CONFIGURED");
+  if (!isAIGatewayConfigured()) throw new Error("AI_GATEWAY_NOT_CONFIGURED");
 
-  const response = await fetch(gatewayUrl, {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 45000);
+  let response: Response;
+  try {
+    response = await fetch(gatewayUrl, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=UTF-8" },
     body: JSON.stringify({
@@ -99,8 +115,12 @@ const callGateway = async (action: "ai.chat" | "ai.summary" | "ai.explainQuestio
         }
       }
     }),
-    cache: "no-store"
-  });
+      cache: "no-store",
+      signal: controller.signal
+    });
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   if (!response.ok) throw new Error(`AI_GATEWAY_HTTP_${response.status}`);
   const result = await response.json() as GatewayResponse;
@@ -142,7 +162,7 @@ export const toPoliticalAIUser = (user: User, unitName?: string): PoliticalAIUse
 
 export const aiService = {
   isConfigured(): boolean {
-    return Boolean(getAIGatewayUrl());
+    return isAIGatewayConfigured();
   },
 
   async chatWithPoliticalAI(payload: PoliticalAIRequest): Promise<PoliticalAIResponse> {
