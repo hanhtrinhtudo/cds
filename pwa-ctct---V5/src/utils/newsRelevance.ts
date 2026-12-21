@@ -6,6 +6,7 @@ import { normalizeSearchText } from "./display";
 export interface NewsRelevanceItem {
   title?: string;
   summary?: string;
+  content?: string;
   category?: string;
   source?: string;
 }
@@ -57,6 +58,31 @@ const EXCLUDED_KEYWORDS = [
   "thoi tiet", "du bao mua", "khuyen mai", "mua sam"
 ];
 
+/**
+ * Sự cố dân sự/án mạng trong tiêu đề là loại trừ cứng. Chỉ giữ khi tiêu đề
+ * thể hiện rõ vai trò quốc phòng/cứu hộ của lực lượng vũ trang hoặc chỉ đạo
+ * của lãnh đạo Đảng/Nhà nước; vài từ khóa lõi chung trong tóm tắt không đủ.
+ */
+const HARD_INCIDENT_KEYWORDS = [
+  "chay", "hoa hoan", "tai nan", "va cham", "lat xe", "dam xe", "sat lo",
+  "duoi nuoc", "no khi", "tu vong", "thiet mang", "chet nguoi", "thi the",
+  "an mang", "giet nguoi", "cuop", "trom cap", "lua dao", "bat coc",
+  "ma tuy", "danh bac", "hiep dam", "xam hai", "khoi to", "truy to",
+  "bi can", "vu an"
+];
+
+const INCIDENT_RESCUE_MARKERS = [
+  "quan doi", "bo doi", "dan quan", "tu ve", "ban chi huy quan su",
+  "bo chi huy quan su", "chqs", "phong thu khu vuc", "bo quoc phong",
+  "luc luong vu trang", "canh sat bien", "bo doi bien phong",
+  "toa an quan su", "vien kiem sat quan su"
+];
+
+const INCIDENT_LEADERSHIP_MARKERS = [
+  "tong bi thu", "bo chinh tri", "ban bi thu", "thu tuong", "chu tich nuoc",
+  "chinh phu chi dao", "lanh dao dang", "lanh dao nha nuoc"
+];
+
 /** Nguồn/chuyên mục chính thống tự thân đã thuộc phạm vi chính trị - chính sách. */
 const TRUSTED_SOURCE_MARKERS = [
   "dang cong san", "chinh phu", "quan doi nhan dan", "bao nhan dan",
@@ -73,7 +99,7 @@ const countKeywords = (normalizedText: string, keywords: string[]): number =>
 /** Điểm liên quan để sắp xếp: tiêu đề nặng hơn tóm tắt, từ khóa lõi nặng hơn từ khóa phụ. */
 export const newsRelevanceScore = (item: NewsRelevanceItem): number => {
   const title = normalizeSearchText(item.title);
-  const body = normalizeSearchText(`${item.summary || ""} ${item.category || ""}`);
+  const body = normalizeSearchText(`${item.summary || ""} ${item.content || ""} ${item.category || ""}`);
   return (
     countKeywords(title, CORE_KEYWORDS) * 4 +
     countKeywords(body, CORE_KEYWORDS) * 2 +
@@ -85,7 +111,7 @@ export const newsRelevanceScore = (item: NewsRelevanceItem): number => {
 export const isRelevantNews = (item: NewsRelevanceItem): boolean => {
   // "huấn luyện viên" là thể thao, không tính là huấn luyện quân sự.
   const title = normalizeSearchText(item.title).replace(/huan luyen vien/g, "hlv");
-  const body = normalizeSearchText(`${item.summary || ""} ${item.category || ""}`).replace(
+  const body = normalizeSearchText(`${item.summary || ""} ${item.content || ""} ${item.category || ""}`).replace(
     /huan luyen vien/g,
     "hlv"
   );
@@ -97,6 +123,13 @@ export const isRelevantNews = (item: NewsRelevanceItem): boolean => {
   const excluded =
     countKeywords(title, EXCLUDED_KEYWORDS) > 0 || countKeywords(body, EXCLUDED_KEYWORDS) > 0;
   const trustedSource = TRUSTED_SOURCE_MARKERS.some(marker => sourceText.includes(marker));
+
+  const hardIncidentInTitle = countKeywords(title, HARD_INCIDENT_KEYWORDS) > 0;
+  if (hardIncidentInTitle) {
+    const rescueRole = INCIDENT_RESCUE_MARKERS.some(marker => title.includes(marker));
+    const leadershipDirection = INCIDENT_LEADERSHIP_MARKERS.some(marker => title.includes(marker));
+    return rescueRole || leadershipDirection;
+  }
 
   if (excluded) {
     // Chỉ giữ khi liên quan lõi rõ ràng: từ khóa lõi ngay trong tiêu đề,
