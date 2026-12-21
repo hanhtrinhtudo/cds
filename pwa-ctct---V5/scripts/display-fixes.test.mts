@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  cleanExamTitle,
   cleanLessonSummary,
+  cleanNewsText,
   displayPersonName,
   formatPercentVi,
   formatViDate,
@@ -152,6 +154,22 @@ assert.equal(
   100
 );
 
+// 9. Đợt sửa điểm chưa phù hợp.
+assert.equal(cleanExamTitle("Đề thi thử: Đề thi thử: Chính trị"), "Đề thi thử: Chính trị");
+assert.equal(cleanExamTitle("Thi thử: Đề thi thử: Pháp luật"), "Thi thử: Pháp luật");
+assert.equal(cleanNewsText("[Ảnh] VnExpress - Hội nghị tại đơn vị", "vnexpress"), "Hội nghị tại đơn vị");
+assert.equal(normalizePolicyDoc({ title: "Hội nghị triển khai chính sách mới", source: "chinhphu", category: "Chính sách mới" }).documentKind, "related");
+assert.equal(normalizePolicyDoc({ so: "12/2026/NĐ-CP", title: "Nghị định về chính sách" }).documentKind, "official");
+const learningCenter = readFileSync(join(root, "src/components/LearningCenter.tsx"), "utf8");
+assert.match(learningCenter, /All: topics\.length/);
+assert.ok(!learningCenter.includes("Tất cả ()"));
+const results = readFileSync(join(root, "src/components/ResultsAndRanking.tsx"), "utf8");
+assert.match(results, /Toàn đơn vị/);
+assert.match(results, /Đơn vị của tôi/);
+assert.ok(!results.includes("Cả đơn vị"));
+const aiTutor = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
+assert.ok(!/quota|model AI|khóa AI/i.test(aiTutor.replace(/\/\/.*$/gm, "")), "Hỏi AI không lộ chữ kỹ thuật");
+
 console.log("display-fixes: tất cả kiểm tra đạt");
 
 
@@ -175,5 +193,5 @@ const aiServiceSource = readFileSync(join(root, "src/services/aiService.ts"), "u
 for (const code of ["AI_KEY_MISPLACED", "AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_UPSTREAM"]) {
   assert.ok(aiServiceSource.includes(`"${code}"`), `frontend thiếu mã lỗi ${code}`);
 }
-assert.match(aiServiceSource, /khóa OpenAI\/ChatGPT/);
+assert.ok(!/quota\/billing|kiểm tra khóa OpenAI|Model AI cấu hình/.test(aiServiceSource), "thông điệp AI cho học viên không lộ thuật ngữ kỹ thuật");
 assert.match(aiServiceSource, /upstreamStatus/);

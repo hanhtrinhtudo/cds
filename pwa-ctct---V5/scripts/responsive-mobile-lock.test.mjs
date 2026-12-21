@@ -58,6 +58,8 @@ assert.match(css, /overflow-x:\s*hidden/);
 assert.match(css, /html\.dark-mode/);
 assert.match(css, /@media \(min-width: 1024px\)/);
 assert.match(css, /@media \(min-width: 1280px\)/);
+assert.match(css, /@media \(min-width: 1440px\)/);
+assert.match(css, /\.app-chip-scroll/);
 assert.match(css, /\.app-desktop-sidebar/);
 assert.match(css, /width:\s*288px/);
 assert.match(css, /--app-content-max-width:\s*1440px/);
