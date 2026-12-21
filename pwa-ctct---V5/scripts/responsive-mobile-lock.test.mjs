@@ -46,10 +46,13 @@ assert.match(app, /id="bottom-navigation-dock"/);
 assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
-assert.match(dashboard, /id="dashboard-banner"/);
+assert.match(dashboard, /Nhiệm vụ hôm nay/);
+assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
 assert.match(dashboard, /id="quick-actions"/);
-assert.match(dashboard, /lg:grid-cols-4/);
+assert.match(dashboard, /grid-cols-3/);
+assert.match(app, /desktopMoreItems/);
+assert.match(app, /Khám phá/);
 
 assert.match(css, /width:\s*100vw/);
 assert.match(css, /min-height:\s*100dvh/);

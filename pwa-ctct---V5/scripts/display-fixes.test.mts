@@ -120,7 +120,7 @@ assert.ok(!cleanLessonSummary("Tài liệu: huong-dan.docx\nPhần một: khái 
 // 5 + 6. Dấu cách trang chủ và trạng thái kỳ kiểm tra (kiểm tra mã nguồn hiển thị).
 const root = process.cwd();
 const dashboard = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
-assert.match(dashboard, /Hôm nay là \$\{/);
+assert.match(dashboard, /Chào đồng chí/);
 assert.ok(!dashboard.includes('Hôm nay là{" "}'));
 const examCard = readFileSync(join(root, "src/components/product/ExamCard.tsx"), "utf8");
 assert.match(examCard, /closed: "Kỳ kiểm tra đã kết thúc"/);
@@ -164,7 +164,7 @@ const learningCenter = readFileSync(join(root, "src/components/LearningCenter.ts
 assert.match(learningCenter, /All: topics\.length/);
 assert.ok(!learningCenter.includes("Tất cả ()"));
 const results = readFileSync(join(root, "src/components/ResultsAndRanking.tsx"), "utf8");
-assert.match(results, /Toàn đơn vị/);
+assert.match(results, /Toàn bộ/);
 assert.match(results, /Đơn vị của tôi/);
 assert.ok(!results.includes("Cả đơn vị"));
 const aiTutor = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
