@@ -14,8 +14,8 @@ export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
 }
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus:ring-red-800/25",
-  secondary: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-primary)] hover:bg-[var(--app-color-section)] focus:ring-slate-400/30",
+  primary: "border border-[#641418] bg-[var(--app-color-brand-primary)] text-white shadow-[0_5px_14px_rgba(100,20,24,.16)] hover:bg-[var(--app-color-brand-primary-dark)] focus:ring-red-800/25",
+  secondary: "border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-brand-navy)] hover:bg-[var(--app-color-surface-soft)] focus:ring-slate-400/30",
   ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus:ring-slate-400/30",
   danger: "bg-[var(--app-color-danger)] text-white hover:bg-red-800 focus:ring-red-700/25",
   warning: "bg-[var(--app-color-warning)] text-white hover:bg-amber-700 focus:ring-amber-600/25",
@@ -23,9 +23,9 @@ const variantClass: Record<ButtonVariant, string> = {
 };
 
 const sizeClass: Record<ButtonSize, string> = {
-  sm: "min-h-11 px-3 py-2 text-button rounded-xl",
-  md: "min-h-11 px-4 py-2.5 text-button rounded-2xl",
-  lg: "min-h-12 px-5 py-3 text-button rounded-2xl"
+  sm: "min-h-11 px-3.5 py-2 text-button rounded-[9px]",
+  md: "min-h-11 px-4 py-2.5 text-button rounded-[10px]",
+  lg: "min-h-12 px-5 py-3 text-button rounded-[10px]"
 };
 
 export function Button({
@@ -46,7 +46,7 @@ export function Button({
       {...props}
       disabled={isDisabled}
       className={[
-        "motion-interactive inline-flex items-center justify-center gap-2 font-semibold focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "motion-interactive inline-flex items-center justify-center gap-2 font-bold focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
         variantClass[variant],
         sizeClass[size],
         fullWidth ? "w-full" : "",

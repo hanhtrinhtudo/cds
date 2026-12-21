@@ -24,7 +24,7 @@ const variantClass: Record<AlertVariant, string> = {
 
 export function Alert({ variant = "neutral", title, description, icon, onDismiss, className = "", children, ...props }: AlertProps) {
   return (
-    <div {...props} className={["motion-status flex items-start gap-2 rounded-2xl border p-3", variantClass[variant], className].filter(Boolean).join(" ")}>
+    <div {...props} className={["motion-status flex items-start gap-2.5 rounded-[10px] border border-l-4 p-3.5 shadow-[var(--app-shadow-low)]", variantClass[variant], className].filter(Boolean).join(" ")}>
       {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
       <div className="min-w-0 flex-1">
         {title && <AppText variant="bodyS" weight="bold" className="text-current">{title}</AppText>}

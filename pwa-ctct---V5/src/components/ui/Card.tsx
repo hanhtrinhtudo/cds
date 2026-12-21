@@ -19,15 +19,15 @@ function Root({ variant = "default", className = "", ...props }: CardProps) {
 }
 
 function Header({ className = "", ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...props} className={["px-3 pt-3 pb-2", className].filter(Boolean).join(" ")} />;
+  return <div {...props} className={["px-4 pt-4 pb-2 lg:px-5 lg:pt-5", className].filter(Boolean).join(" ")} />;
 }
 
 function Body({ className = "", ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...props} className={["p-3", className].filter(Boolean).join(" ")} />;
+  return <div {...props} className={["p-4 lg:p-5", className].filter(Boolean).join(" ")} />;
 }
 
 function Footer({ className = "", ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...props} className={["px-3 pt-2 pb-3", className].filter(Boolean).join(" ")} />;
+  return <div {...props} className={["px-4 pt-2 pb-4 lg:px-5 lg:pb-5", className].filter(Boolean).join(" ")} />;
 }
 
 export const Card = Object.assign(Root, { Header, Body, Footer });
