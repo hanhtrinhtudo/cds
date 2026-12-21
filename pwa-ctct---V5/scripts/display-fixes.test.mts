@@ -155,19 +155,25 @@ assert.equal(
 console.log("display-fixes: tất cả kiểm tra đạt");
 
 
-// 8. AI vòng 3: phân loại lỗi an toàn, status chưa kiểm chứng, fallback model,
-// không lộ message gốc/khóa cho trình duyệt (kiểm tra mã nguồn).
+// 8. AI vòng 4: OpenAI/ChatGPT là mặc định phía server, Gemini là dự phòng;
+// phân loại lỗi an toàn, status chưa kiểm chứng, không lộ khóa/message gốc.
 const aiFunction = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
-for (const code of ["AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_TIMEOUT", "AI_UPSTREAM"]) {
-  assert.ok(aiFunction.includes(`"${code}"`), `thiếu mã lỗi ${code}`);
+const aiProvider = readFileSync(join(root, "netlify/functions/aiProvider.ts"), "utf8");
+for (const code of ["AI_KEY_MISPLACED", "AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_TIMEOUT", "AI_UPSTREAM"]) {
+  assert.ok(aiProvider.includes(`"${code}"`), `thiếu mã lỗi ${code}`);
 }
-assert.match(aiFunction, /verified: false/);
-assert.match(aiFunction, /verification: "not_checked"/);
-assert.match(aiFunction, /gemini-2\.5-flash-lite/);
-assert.match(aiFunction, /x-goog-api-key/);
+assert.match(aiProvider, /OPENAI_API_KEY/);
+assert.match(aiProvider, /CHATGPT_API_KEY/);
+assert.match(aiProvider, /api\.openai\.com\/v1\/responses/);
+assert.match(aiProvider, /gpt-4\.1-mini/);
+assert.match(aiProvider, /rename_gemini_key_to_openai/);
+assert.match(aiProvider, /verified: false/);
+assert.match(aiProvider, /verification: "not_checked"/);
 assert.ok(!aiFunction.includes("upstreamMessage"));
+assert.ok(!aiProvider.includes("upstreamMessage"));
 const aiServiceSource = readFileSync(join(root, "src/services/aiService.ts"), "utf8");
-for (const code of ["AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_UPSTREAM"]) {
+for (const code of ["AI_KEY_MISPLACED", "AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_UPSTREAM"]) {
   assert.ok(aiServiceSource.includes(`"${code}"`), `frontend thiếu mã lỗi ${code}`);
 }
+assert.match(aiServiceSource, /khóa OpenAI\/ChatGPT/);
 assert.match(aiServiceSource, /upstreamStatus/);
