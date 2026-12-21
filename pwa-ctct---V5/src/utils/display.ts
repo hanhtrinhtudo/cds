@@ -32,13 +32,35 @@ export const cleanReference = (value?: unknown): string => {
 
 /** Tên kỳ thi/bài kiểm tra: bỏ đuôi file và mã kỹ thuật. */
 export const cleanExamTitle = (value?: unknown, fallback = "Kỳ kiểm tra"): string => {
-  const text = String(value || "")
+  let text = String(value || "")
     .replace(/\.(xlsx?|docx?|pptx?|pdf|json)$/i, "")
     .replace(/\s*\(\d+\s*câu\)\s*$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  // Bỏ tiền tố lặp do dữ liệu nguồn, vd "Đề thi thử: Đề thi thử: Chính trị".
+  const repeatedPrefix = /^(đề thi thử|thi thử|kiểm tra chính thức|kiểm tra)\s*:\s*\1\s*:\s*/i;
+  while (repeatedPrefix.test(text)) text = text.replace(repeatedPrefix, "$1: ").trim();
+  text = text.replace(/^(đề thi thử|thi thử)\s*:\s*(đề thi thử|thi thử)\s*:\s*/i, "Thi thử: ");
   if (!text || isTechnicalText(text)) return fallback;
+  return text;
+};
+
+/** Làm sạch nội dung tin: bỏ nhãn [Ảnh], nguồn lặp ở đầu/cuối và khoảng trắng thừa. */
+export const cleanNewsText = (value?: unknown, source?: unknown): string => {
+  let text = String(value || "")
+    .replace(/\[\s*(ảnh|hình ảnh|video|infographic)\s*\]/gi, " ")
+    .replace(/\(\s*(ảnh|hình ảnh)\s*:[^)]*\)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sourceName = friendlySourceName(source);
+  const sourcePattern = sourceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (sourceName && sourceName !== "Ban Biên tập") {
+    text = text
+      .replace(new RegExp(`^${sourcePattern}\\s*[-–—:|]\\s*`, "i"), "")
+      .replace(new RegExp(`\\s*[-–—|]\\s*${sourcePattern}$`, "i"), "")
+      .trim();
+  }
   return text;
 };
 
