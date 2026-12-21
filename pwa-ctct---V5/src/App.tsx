@@ -809,16 +809,19 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const isAdminRole = ["admin", "political_officer", "instructor", "chi-huy", "chi_huy"].includes(String(currentUser.role));
   const desktopNavItems = [
-    { tab: "dashboard", label: "Trang chủ", description: "Nhiệm vụ và tiến độ", icon: Home },
-    { tab: "learning", label: "Học tập", description: "Bài học và tài liệu", icon: GraduationCap },
-    { tab: "quiz", label: "Luyện tập", description: "Ôn câu hỏi trắc nghiệm", icon: FileQuestion },
-    { tab: "exams", label: "Kiểm tra", description: "Thi thử và kiểm tra chính thức", icon: ClipboardCheck },
-    { tab: "legal", label: "Tra cứu chính sách", description: "Văn bản và quy định", icon: Scale },
-    { tab: "news", label: "Tin tức", description: "Tin chính trị - quốc phòng", icon: Newspaper },
-    { tab: "aitutor", label: "Hỏi AI", description: "Trao đổi với AI Chính trị viên", icon: MessageCircleCode },
-    { tab: "ranking", label: "Cá nhân & thi đua", description: "Kết quả và xếp hạng", icon: Trophy },
-    ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", description: "Khu vực chỉ huy", icon: Shield }] : [])
+    { tab: "dashboard", label: "Trang chủ", icon: Home },
+    { tab: "learning", label: "Học tập", icon: GraduationCap },
+    { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
+    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
+    { tab: "ranking", label: "Cá nhân", icon: Trophy }
   ];
+  const desktopMoreItems = [
+    { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
+    { tab: "legal", label: "Pháp luật", icon: Scale },
+    { tab: "news", label: "Tin tức", icon: Newspaper },
+    ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
+  ];
+  const allDesktopNavItems = [...desktopNavItems, ...desktopMoreItems];
 
   if (isAdminRole) {
     return (
@@ -858,33 +861,31 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <nav className="app-desktop-nav">
             {desktopNavItems.map(item => {
               const Icon = item.icon;
-              const active = activeTab === item.tab || (item.tab === "news" && activeTab === "news_detail");
+              const active = activeTab === item.tab;
               return (
-                <button
-                  key={item.tab}
-                  type="button"
-                  onClick={() => handleNavigate(item.tab)}
-                  aria-current={active ? "page" : undefined}
-                  className={`app-desktop-nav-item ${active ? "is-active" : ""}`}
-                >
-                  <Icon size={20} aria-hidden="true" />
-                  <span className="min-w-0 text-left">
-                    <span className="block truncate font-bold">{item.label}</span>
-                    <span className="app-desktop-nav-description">{item.description}</span>
-                  </span>
+                <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item ${active ? "is-active" : ""}`}>
+                  <Icon size={20} aria-hidden="true" /><span className="font-bold">{item.label}</span>
                 </button>
               );
             })}
+            <details className="app-desktop-more" open={desktopMoreItems.some(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail")) || undefined}>
+              <summary>Khám phá</summary>
+              {desktopMoreItems.map(item => {
+                const Icon = item.icon;
+                const active = activeTab === item.tab || (item.tab === "news" && activeTab === "news_detail");
+                return (
+                  <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item app-desktop-nav-item-secondary ${active ? "is-active" : ""}`}>
+                    <Icon size={18} aria-hidden="true" /><span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </details>
           </nav>
-          <div className="app-desktop-system-note">
-            <Shield size={16} aria-hidden="true" />
-            <span>Sử dụng nội bộ · Bảo mật tài khoản</span>
-          </div>
           <div className="app-desktop-user">
             <div className="app-desktop-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{currentUser.fullName}</p>
-              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"} · Đang đăng nhập</p>
+              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
             </div>
             <button type="button" onClick={() => setShowLogoutConfirm(true)} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
               <LogOut size={18} />
@@ -911,7 +912,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             <div className="hidden min-w-0 lg:block">
               <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#e3c47c]">Trung tâm Giáo dục Chính trị số</p>
               <p className="mt-0.5 truncate text-lg font-extrabold leading-tight text-white">
-                {desktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}
+                {allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}
               </p>
             </div>
           </div>

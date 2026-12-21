@@ -1474,3 +1474,78 @@ html.dark-mode .app-main-viewport .bg-orange-50 {
   .app-main-viewport { padding-inline: 40px; }
   .app-top-bar { padding-inline: 40px; }
 }
+
+
+/* Tối giản thương mại: một nhiệm vụ chính, ít lớp trang trí */
+:root {
+  --app-color-bg: #f7f7f5;
+  --app-color-section: #f7f7f5;
+  --app-color-surface-soft: #f3f4f6;
+  --app-color-border: #e5e7eb;
+  --app-color-divider: #eceff1;
+  --app-radius-card: 12px;
+  --app-radius-compact: 10px;
+  --app-radius-sheet: 14px;
+  --app-radius-overlay: 14px;
+  --app-shadow-low: none;
+  --app-shadow-medium: 0 4px 16px rgba(16,35,63,.08);
+  --app-shadow-card: none;
+  --app-page-padding: 16px;
+  --app-section-gap: 16px;
+}
+.pixel-surface, .pixel-surface-flat, .app-card, .app-surface, .app-surface-section {
+  border: 1px solid var(--app-color-border) !important;
+  border-radius: 12px !important;
+  background: var(--app-color-surface) !important;
+  box-shadow: none !important;
+}
+.app-main-viewport { background: var(--app-color-bg) !important; }
+.app-top-bar {
+  background: var(--app-color-surface) !important;
+  color: var(--app-color-text-primary) !important;
+  border-bottom: 1px solid var(--app-color-divider) !important;
+  box-shadow: none !important;
+}
+.app-top-bar .text-white, .app-top-bar [class*="text-[#f3dfae]"], .app-top-bar [class*="text-[#e3c47c]"] { color: var(--app-color-text-primary) !important; }
+.app-top-bar button { border-color: var(--app-color-border) !important; background: transparent !important; color: var(--app-color-text-secondary) !important; }
+.app-desktop-sidebar {
+  background: var(--app-color-surface) !important;
+  border-right: 1px solid var(--app-color-divider) !important;
+  box-shadow: none !important;
+  color: var(--app-color-text-primary);
+}
+.app-desktop-brand { border-bottom-color: var(--app-color-divider) !important; }
+.app-desktop-brand-title { color: var(--app-color-text-primary) !important; }
+.app-desktop-brand-subtitle { color: var(--app-color-text-muted) !important; }
+.app-desktop-brand-mark { background: var(--app-color-brand-primary) !important; border-color: transparent !important; color: #fff !important; }
+.app-desktop-nav-item { color: var(--app-color-text-secondary) !important; border: 0 !important; border-radius: 10px !important; box-shadow: none !important; }
+.app-desktop-nav-item::before { display: none !important; }
+.app-desktop-nav-item:hover { background: var(--app-color-surface-soft) !important; }
+.app-desktop-nav-item.is-active { background: #f7e8e8 !important; color: var(--app-color-brand-primary-dark) !important; }
+.app-desktop-more { margin-top: 12px; border-top: 1px solid var(--app-color-divider); padding-top: 8px; }
+.app-desktop-more summary { min-height: 44px; cursor: pointer; padding: 11px 12px; font-size: 13px; font-weight: 800; color: var(--app-color-text-muted); list-style: none; }
+.app-desktop-more summary::-webkit-details-marker { display: none; }
+.app-desktop-nav-item-secondary { width: 100%; }
+.app-desktop-user { border-top: 1px solid var(--app-color-divider); color: var(--app-color-text-primary); }
+.app-desktop-avatar { background: #f7e8e8 !important; color: var(--app-color-brand-primary-dark) !important; }
+.app-bottom-nav { box-shadow: none !important; }
+.auth-shell { background: var(--app-color-bg) !important; }
+.auth-card { max-width: 980px !important; border-radius: 14px !important; box-shadow: 0 8px 32px rgba(16,35,63,.08) !important; }
+.auth-intro { background: var(--app-color-brand-primary-dark) !important; justify-content: center !important; }
+.auth-intro-pattern { display: none !important; }
+.auth-security-note { border: 0 !important; background: transparent !important; padding-inline: 0 !important; }
+.auth-primary-button { background: var(--app-color-brand-primary) !important; border-color: transparent !important; box-shadow: none !important; }
+.auth-support-note, .auth-approval-note { border: 0 !important; background: var(--app-color-surface-soft) !important; }
+@media (max-width: 1023px) {
+  .auth-intro { padding: 22px 20px 18px !important; }
+  .auth-security-note { margin-top: 14px !important; }
+  .app-main-viewport { padding-inline: 14px !important; }
+}
+@media (min-width: 1024px) {
+  .app-desktop-sidebar { width: 248px !important; flex-basis: 248px !important; }
+  .app-top-bar { min-height: 60px !important; }
+  .app-main-viewport { padding: 28px 32px !important; }
+}
+html.dark-mode .app-top-bar, html.dark-mode .app-desktop-sidebar { background: var(--app-color-surface) !important; }
+html.dark-mode .app-desktop-nav-item.is-active { background: #3a2024 !important; color: #f3c6c8 !important; }
+html.dark-mode .auth-intro { background: #4a1014 !important; }
