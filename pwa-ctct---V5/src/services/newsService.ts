@@ -4,6 +4,11 @@ import { isLegacyAppsScriptAuthMode } from "./authService";
 import { legacyNews, legacyPolicyDocs } from "../data/cdsLegacyData";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { friendlySourceName, normalizeSearchText, policyTypeLabel } from "../utils/display";
+import { filterRelevantNews, newsRelevanceScore } from "../utils/newsRelevance";
+import { dedupePolicyDocs, normalizePolicyDoc, PolicyDoc } from "../utils/policyDoc";
+
+export type { PolicyDoc };
+export { dedupePolicyDocs, filterRelevantNews };
 
 export type NewsSource =
   | "vnexpress"
@@ -22,18 +27,6 @@ export interface PolicySearchParams {
   type?: string;
   range?: string;
   limit?: number;
-}
-
-export interface PolicyDoc {
-  so: string;
-  loai: string;
-  coquan: string;
-  date: string;
-  title: string;
-  summary: string;
-  linhvuc: string;
-  link: string;
-  pdf: string;
 }
 
 let fallbackUsed = false;
@@ -116,21 +109,10 @@ export const dedupeNews = <T extends AppsScriptNews>(items: T[]): T[] => {
   });
 };
 
-const PRIORITY_KEYWORDS = [
-  "quoc phong", "quan su", "quan doi", "don vi", "giao duc chinh tri", "ctd ctct",
-  "cong tac dang", "cong tac chinh tri", "ky luat", "dieu lenh", "huan luyen",
-  "san sang chien dau", "dan quan", "tu ve", "nghia vu quan su", "chinh tri vien",
-  "ban chi huy", "ptkv", "luc luong vu trang", "bao ve to quoc", "xay dung dang"
-];
-
-/** Ưu tiên tin chính trị/quốc phòng/đơn vị; chỉ sắp xếp lại, không loại tin. */
+/** Ưu tiên tin chính trị/quốc phòng/đơn vị lên trước; việc loại tin không liên quan do filterRelevantNews. */
 export const prioritizeNews = <T extends AppsScriptNews>(items: T[]): T[] =>
   [...items].sort((a, b) => {
-    const score = (item: T) => {
-      const text = normalizeSearchText(`${item.title} ${item.summary} ${item.category}`);
-      return PRIORITY_KEYWORDS.reduce((sum, keyword) => sum + (text.includes(keyword) ? 1 : 0), 0);
-    };
-    const byScore = score(b) - score(a);
+    const byScore = newsRelevanceScore(b) - newsRelevanceScore(a);
     if (byScore !== 0) return byScore;
     return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
   });
@@ -167,40 +149,10 @@ const fallbackNews = (source?: string): AppsScriptNews[] => {
 };
 
 const mapPolicyRows = (rows: any[]): PolicyDoc[] =>
-  rows.filter(Boolean).map(row => ({
-    so: String(row.so || row.number || row.soHieu || ""),
-    loai: policyTypeLabel(row.loai || row.type || row.loaiVanBan || ""),
-    coquan: String(row.coquan || row.authority || row.coQuan || ""),
-    date: String(row.date || row.ngay || row.ngayBanHanh || ""),
-    title: String(row.title || row.ten || row.tenVanBan || "Văn bản chính sách"),
-    summary: String(row.summary || row.tomtat || row.tomTat || row.description || ""),
-    linhvuc: String(row.linhvuc || row.field || row.linhVuc || ""),
-    link: String(row.link || row.url || ""),
-    pdf: String(row.pdf || row.pdfUrl || row.file || "")
-  }));
+  rows.filter(Boolean).map(row => normalizePolicyDoc(row));
 
 const fallbackPolicyDocs = (): PolicyDoc[] =>
-  legacyPolicyDocs.map((item: any) => ({
-    so: String(item.so || item.number || ""),
-    loai: policyTypeLabel(item.loai || item.type || item.category || ""),
-    coquan: String(item.coquan || item.authority || ""),
-    date: String(item.date || item.publishedAt || ""),
-    title: String(item.title || "Văn bản chính sách"),
-    summary: String(item.summary || ""),
-    linhvuc: String(item.linhvuc || item.field || item.category || ""),
-    link: String(item.link || item.url || ""),
-    pdf: String(item.pdf || item.pdfUrl || "")
-  }));
-
-const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
-  const seen = new Set<string>();
-  return docs.filter(doc => {
-    const key = normalizeSearchText(`${doc.so} ${doc.title}`) || doc.link;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-};
+  legacyPolicyDocs.map((item: any) => normalizePolicyDoc(item));
 
 const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams): PolicyDoc[] => {
   const query = normalizeSearchText(params.q || "");
@@ -218,11 +170,11 @@ const getRemoteNews = async (source?: string): Promise<AppsScriptNews[]> => {
     const mapped = mapNewsRows(rows, source);
     if (!mapped.length) throw new Error("Chưa có bản tin.");
     fallbackUsed = false;
-    return prioritizeNews(dedupeNews(mapped));
+    return prioritizeNews(filterRelevantNews(dedupeNews(mapped)));
   } catch (error) {
     console.warn("[newsService] Dùng dữ liệu tin dự phòng:", error instanceof Error ? error.message : error);
     fallbackUsed = true;
-    return prioritizeNews(dedupeNews(fallbackNews(source)));
+    return prioritizeNews(filterRelevantNews(dedupeNews(fallbackNews(source))));
   }
 };
 
@@ -230,7 +182,8 @@ export const newsService = {
   async getNews(source?: NewsSource): Promise<AppsScriptNews[]> {
     if (isLegacyAppsScriptAuthMode()) return getRemoteNews(source);
     if (source) return getRemoteNews(source);
-    return apiClient.get<News[]>("/api/news") as Promise<AppsScriptNews[]>;
+    const items = await apiClient.get<News[]>("/api/news");
+    return prioritizeNews(filterRelevantNews(dedupeNews(items as AppsScriptNews[])));
   },
 
   async getLatestNews(): Promise<AppsScriptNews[]> {
@@ -252,7 +205,7 @@ export const newsService = {
       const mapped = mapPolicyRows(rows);
       if (!mapped.length) throw new Error("Chưa có văn bản phù hợp.");
       fallbackUsed = false;
-      return dedupePolicyDocs(filterPolicyDocs(mapped, params));
+      return dedupePolicyDocs(filterPolicyDocs(mapped, params)).slice(0, params.limit ?? 20);
     } catch (error) {
       console.warn("[newsService] Dùng dữ liệu văn bản dự phòng:", error instanceof Error ? error.message : error);
       fallbackUsed = true;

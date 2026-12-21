@@ -2,6 +2,7 @@ import { apiClient } from "./apiClient";
 import { LearningTopic, LearningProgress, LearningAssignment, LearningStatus, TopicCategory } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
+import { cleanLessonSummary, stripFileNames } from "../utils/display";
 
 type LegacyMaterialRow = Record<string, any>;
 type LegacyMaterialQuizRow = Record<string, any>;
@@ -44,7 +45,8 @@ const legacyLearningAction = async <T>(action: string, payload: Record<string, u
   return (json?.data ?? json) as T;
 };
 
-const cleanTitle = (value: unknown) => String(value || "Tài liệu học tập").replace(/\.(pdf|docx?|pptx?|xlsx?)$/i, "").trim();
+const cleanTitle = (value: unknown) =>
+  stripFileNames(String(value || "").replace(/_+/g, " ")) || "Tài liệu học tập";
 const drivePreviewUrl = (fileId: string) => fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview` : "";
 const driveOpenUrl = (fileId: string) => fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : "";
 
@@ -66,7 +68,8 @@ const mapMaterialToTopic = (row: LegacyMaterialRow, index: number, hasQuiz = fal
   const fileId = materialFileId(row, index);
   const title = cleanTitle(row["tieu-de"] || row.title || row.name || row.ten);
   const topicLabel = String(row["chu-de"] || row.topic || row.category || "Tài liệu học tập").trim();
-  const description = String(row.description || row.summary || row.moTa || topicLabel || "Tài liệu học tập.");
+  const description =
+    stripFileNames(row.description || row.summary || row.moTa || "") || topicLabel || "Tài liệu học tập.";
   const preview = drivePreviewUrl(fileId);
   const open = driveOpenUrl(fileId);
   return {
@@ -159,8 +162,8 @@ const getLegacySections = async (topic: LearningTopic): Promise<any[]> => {
     return rows.map((row, index) => ({
       id: String(row.id || row.key || `${topic.id}_section_${index + 1}`),
       topicId: topic.id,
-      title: String(row.title || row.heading || row.name || `Mục ${index + 1}`),
-      content: String(row.content || row.text || row.summary || row.html || ""),
+      title: stripFileNames(row.title || row.heading || row.name || "") || `Mục ${index + 1}`,
+      content: cleanLessonSummary(row.content || row.text || row.summary || row.html || ""),
       order: Number(row.order || index + 1),
       required: true
     }));
@@ -198,7 +201,7 @@ export const learningService = {
     const fileId = fileIdFromTopicId(topicId);
     if (!fileId || fileId === topicId) return "";
     const payload = await legacyLearningAction<any>("ai.tom-tat", { fileId });
-    return String(payload?.summary || payload?.tomtat || payload?.answer || payload?.text || "").trim();
+    return cleanLessonSummary(payload?.summary || payload?.tomtat || payload?.answer || payload?.text || "");
   },
 
   async getTopicById(id: string): Promise<LearningTopic & { sections: any[]; progress: LearningProgress | null }> {

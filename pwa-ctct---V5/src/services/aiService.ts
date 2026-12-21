@@ -45,20 +45,49 @@ export interface PoliticalAIResponse {
   warnings: string[];
 }
 
-interface GatewayResponse {
-  ok?: boolean;
-  data?: Partial<PoliticalAIResponse> & { content?: string };
-  answer?: string;
-  content?: string;
-  error?: string;
+export type AIErrorCode =
+  | "AI_NOT_CONFIGURED"
+  | "AI_ENDPOINT_NOT_FOUND"
+  | "AI_UNAUTHORIZED"
+  | "AI_RATE_LIMITED"
+  | "AI_TIMEOUT"
+  | "AI_NETWORK"
+  | "AI_EMPTY_ANSWER"
+  | "AI_PROVIDER_ERROR";
+
+export class AIError extends Error {
+  code: AIErrorCode;
+  status?: number;
+  /** Thông điệp tiếng Việt an toàn để hiển thị cho người học. */
+  userMessage: string;
+
+  constructor(code: AIErrorCode, userMessage: string, status?: number) {
+    super(code);
+    this.name = "AIError";
+    this.code = code;
+    this.userMessage = userMessage;
+    this.status = status;
+  }
 }
 
 const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
 const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
 
+/**
+ * Đường chính: Netlify Function cùng origin (netlify/functions/api.ts) giữ
+ * GEMINI_API_KEY phía server. Gọi thẳng /.netlify/functions/... để không phụ
+ * thuộc redirect /api/* (hiện netlify.toml/_redirects chỉ có SPA fallback,
+ * nên /api/* có thể trả index.html với HTTP 200).
+ * Khóa AI không bao giờ đi qua biến VITE_* xuống trình duyệt.
+ */
+export const AI_FUNCTION_ENDPOINT = "/.netlify/functions/api/ai/chat";
+export const AI_FUNCTION_STATUS_ENDPOINT = "/.netlify/functions/api/ai/status";
+/** Đường dự phòng khi chạy server Express local hoặc khi quản trị đã cấu hình redirect /api/*. */
+const AI_API_ENDPOINT = "/api/ai/chat";
+
 export const getAIGatewayUrl = () => env("VITE_AI_GATEWAY_URL");
 
-/** Chỉ coi là đã cấu hình khi URL hợp lệ http/https và không phải placeholder. */
+/** Gateway ngoài (Apps Script...) chỉ còn là đường dự phòng, không bắt buộc. */
 export const isAIGatewayConfigured = (): boolean => {
   const url = getAIGatewayUrl();
   if (!url || /example\.invalid|replace-me/i.test(url)) return false;
@@ -69,15 +98,18 @@ export const isAIGatewayConfigured = (): boolean => {
     return false;
   }
 };
-export const getAIProvider = () => env("VITE_AI_PROVIDER") || "openai";
-export const getAIModel = () => env("VITE_AI_MODEL") || "gpt-4.1";
+
+// Provider/model phía client chỉ là gợi ý cho gateway dự phòng; phía server
+// (Netlify Function) tự quyết định model từ biến môi trường server.
+export const getAIProvider = () => env("VITE_AI_PROVIDER") || "gemini";
+export const getAIModel = () => env("VITE_AI_MODEL");
 
 const normalizeSources = (value: unknown): PoliticalAISource[] => {
   if (!Array.isArray(value)) return [];
   return value.map(item => {
-    const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
     const sourceType = ["learning", "policy", "exam", "review"].includes(String(row.type))
-      ? String(row.type) as AISourceType
+      ? (String(row.type) as AISourceType)
       : "learning";
     return {
       type: sourceType,
@@ -88,56 +120,209 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
   });
 };
 
-const callGateway = async (action: "ai.chat" | "ai.summary" | "ai.explainQuestion", request: PoliticalAIRequest): Promise<PoliticalAIResponse> => {
-  const gatewayUrl = getAIGatewayUrl();
-  if (!isAIGatewayConfigured()) throw new Error("AI_GATEWAY_NOT_CONFIGURED");
+const asRecord = (value: unknown): Record<string, any> =>
+  value && typeof value === "object" ? (value as Record<string, any>) : {};
 
+/**
+ * Chuẩn hóa nhiều định dạng trả lời gặp trong thực tế:
+ * {ok,data:{answer}}, {answer}, {content}, {text}, {result}, {data:"..."},
+ * OpenAI {choices:[{message:{content}}]}, Gemini {candidates:[{content:{parts:[{text}]}}]}.
+ */
+const extractAnswer = (result: unknown): { answer: string; data: Record<string, any> } => {
+  if (typeof result === "string") return { answer: result.trim(), data: {} };
+  const root = asRecord(result);
+  const data = typeof root.data === "string" ? {} : asRecord(root.data);
+  const choice = asRecord(Array.isArray(root.choices) ? root.choices[0] : undefined);
+  const candidate = asRecord(Array.isArray(root.candidates) ? root.candidates[0] : undefined);
+  const candidateParts = asRecord(candidate.content).parts;
+  const candidateText = Array.isArray(candidateParts)
+    ? candidateParts.map(part => String(asRecord(part).text || "")).join("")
+    : "";
+  const answer = String(
+    data.answer ||
+      data.content ||
+      data.text ||
+      root.answer ||
+      root.content ||
+      root.text ||
+      root.result ||
+      (typeof root.data === "string" ? root.data : "") ||
+      asRecord(choice.message).content ||
+      choice.text ||
+      candidateText ||
+      ""
+  ).trim();
+  return { answer, data: Object.keys(data).length ? data : root };
+};
+
+const errorFromStatus = (status: number, serverCode?: string): AIError => {
+  if (serverCode === "AI_NOT_CONFIGURED" || status === 503) {
+    return new AIError(
+      "AI_NOT_CONFIGURED",
+      "AI Chính trị viên chưa được kích hoạt phía máy chủ. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.",
+      status
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new AIError(
+      "AI_UNAUTHORIZED",
+      "Phiên đăng nhập chưa được máy chủ AI chấp nhận. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.",
+      status
+    );
+  }
+  if (status === 429) {
+    return new AIError(
+      "AI_RATE_LIMITED",
+      "AI đang quá tải hoặc đã chạm giới hạn lượt hỏi. Đồng chí chờ ít phút rồi thử lại.",
+      status
+    );
+  }
+  if (status === 404 || status === 405 || status === 501) {
+    return new AIError(
+      "AI_ENDPOINT_NOT_FOUND",
+      "Chưa tìm thấy điểm kết nối AI trên máy chủ. Đồng chí thử lại sau hoặc báo quản trị kiểm tra triển khai.",
+      status
+    );
+  }
+  if (status === 504) {
+    return new AIError("AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ. Đồng chí thử lại với câu hỏi ngắn hơn.", status);
+  }
+  return new AIError(
+    "AI_PROVIDER_ERROR",
+    "Dịch vụ AI tạm thời chưa khả dụng. Đồng chí thử lại sau hoặc tiếp tục học tài liệu, ôn tập.",
+    status
+  );
+};
+
+const buildPayload = (action: string, request: PoliticalAIRequest) => ({
+  action,
+  // Trường cấp cao nhất để tương thích gateway/Apps Script đọc trực tiếp,
+  // đồng thời giữ payload lồng nhau như định dạng cũ.
+  question: request.question,
+  message: request.question,
+  mode: request.mode,
+  provider: getAIProvider(),
+  model: getAIModel() || undefined,
+  payload: {
+    ...request,
+    provider: getAIProvider(),
+    model: getAIModel() || undefined,
+    context: {
+      currentMaterial: {},
+      recentReview: {},
+      weakTopics: [],
+      policyDocs: [],
+      questionBank: [],
+      ...(request.context || {})
+    }
+  }
+});
+
+const postAI = async (
+  url: string,
+  action: string,
+  request: PoliticalAIRequest,
+  options: { sameOrigin: boolean }
+): Promise<PoliticalAIResponse> => {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 45000);
   let response: Response;
   try {
-    response = await fetch(gatewayUrl, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=UTF-8" },
-    body: JSON.stringify({
-      action,
-      payload: {
-        ...request,
-        provider: getAIProvider(),
-        model: getAIModel(),
-        context: {
-          currentMaterial: {},
-          recentReview: {},
-          weakTopics: [],
-          policyDocs: [],
-          questionBank: [],
-          ...(request.context || {})
-        }
-      }
-    }),
+    const headers: Record<string, string> = {
+      // text/plain tránh CORS preflight với gateway Apps Script; phía
+      // Netlify Function/Express vẫn parse JSON từ body như thường.
+      "Content-Type": options.sameOrigin ? "application/json" : "text/plain;charset=UTF-8"
+    };
+    if (options.sameOrigin) {
+      // Chỉ gửi token phiên cho máy chủ cùng origin, không gửi cho gateway ngoài.
+      const token = window.localStorage?.getItem("app_auth_token");
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(buildPayload(action, request)),
       cache: "no-store",
       signal: controller.signal
     });
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError") {
+      throw new AIError("AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ. Đồng chí thử lại với câu hỏi ngắn hơn.");
+    }
+    throw new AIError("AI_NETWORK", "Không kết nối được tới dịch vụ AI. Đồng chí kiểm tra đường truyền rồi thử lại.");
   } finally {
     window.clearTimeout(timeout);
   }
 
-  if (!response.ok) throw new Error(`AI_GATEWAY_HTTP_${response.status}`);
-  const result = await response.json() as GatewayResponse;
-  if (result.ok === false) throw new Error(result.error || "AI_GATEWAY_REJECTED");
+  const rawText = await response.text().catch(() => "");
+  const contentType = response.headers.get("content-type") || "";
+  // SPA fallback trả index.html (HTTP 200) khi endpoint/function không tồn tại:
+  // phải coi là "không tìm thấy endpoint", không phải câu trả lời AI.
+  if (/text\/html/i.test(contentType) || /^\s*<!doctype html/i.test(rawText) || /^\s*<html[\s>]/i.test(rawText)) {
+    throw errorFromStatus(404);
+  }
 
-  const data = result.data || {};
-  const answer = String(data.answer || data.content || result.answer || result.content || "").trim();
-  if (!answer) throw new Error("AI_GATEWAY_EMPTY_ANSWER");
+  let result: unknown = null;
+  if (rawText) {
+    try {
+      result = JSON.parse(rawText);
+    } catch {
+      result = rawText;
+    }
+  }
+  const root = asRecord(result);
+  const serverCode = String(root.code || root.errorCode || asRecord(root.error).code || "");
+
+  if (!response.ok || root.ok === false || root.success === false) {
+    throw errorFromStatus(response.status || 502, serverCode || undefined);
+  }
+
+  const { answer, data } = extractAnswer(result);
+  if (!answer) {
+    throw new AIError("AI_EMPTY_ANSWER", "AI chưa trả về nội dung cho câu hỏi này. Đồng chí thử đặt câu hỏi cụ thể hơn.");
+  }
 
   return {
     answer,
     sources: normalizeSources(data.sources),
     mode: (data.mode || request.mode) as PoliticalAIMode,
-    model: String(data.model || getAIModel()),
+    model: String(data.model || getAIModel() || ""),
     provider: String(data.provider || getAIProvider()),
     warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : []
   };
+};
+
+/**
+ * Chỉ chuyển đường dự phòng khi yêu cầu chắc chắn chưa tới được dịch vụ AI
+ * (endpoint không tồn tại / chưa cấu hình khóa), tránh gọi trùng gây tốn quota
+ * khi lỗi nằm ở nhà cung cấp, giới hạn lượt hoặc hết thời gian chờ.
+ */
+const shouldFallback = (error: unknown): boolean =>
+  error instanceof AIError && (error.code === "AI_ENDPOINT_NOT_FOUND" || error.code === "AI_NOT_CONFIGURED");
+
+const callAI = async (
+  action: "ai.chat" | "ai.summary" | "ai.explainQuestion",
+  request: PoliticalAIRequest
+): Promise<PoliticalAIResponse> => {
+  const attempts: Array<{ url: string; sameOrigin: boolean }> = [
+    { url: AI_FUNCTION_ENDPOINT, sameOrigin: true },
+    { url: AI_API_ENDPOINT, sameOrigin: true }
+  ];
+  if (isAIGatewayConfigured()) {
+    attempts.push({ url: getAIGatewayUrl(), sameOrigin: false });
+  }
+
+  let lastError: unknown = null;
+  for (let index = 0; index < attempts.length; index += 1) {
+    try {
+      return await postAI(attempts[index].url, action, request, attempts[index]);
+    } catch (error) {
+      lastError = error;
+      const isLast = index === attempts.length - 1;
+      if (isLast || !shouldFallback(error)) throw error;
+    }
+  }
+  throw lastError;
 };
 
 const logDevelopmentError = (operation: string, error: unknown) => {
@@ -160,29 +345,63 @@ export const toPoliticalAIUser = (user: User, unitName?: string): PoliticalAIUse
   role: user.role
 });
 
+export type AIConfigurationProbe = "configured" | "not_configured" | "unknown";
+
 export const aiService = {
+  /**
+   * Luôn cho phép thử gửi: đường chính là Netlify Function cùng origin nên
+   * không cần biến VITE_* nào. Đây KHÔNG phải khẳng định AI đang hoạt động;
+   * trạng thái chỉ được xác nhận sau câu trả lời thành công đầu tiên.
+   */
   isConfigured(): boolean {
-    return isAIGatewayConfigured();
+    return true;
+  },
+
+  /**
+   * Kiểm tra nhẹ phía máy chủ đã có khóa AI hay chưa (không gọi model,
+   * không lộ khóa). Chỉ kết luận "not_configured" khi máy chủ trả lời rõ
+   * ràng; mọi trường hợp mơ hồ đều là "unknown" để không chặn người học.
+   */
+  async probeConfiguration(): Promise<AIConfigurationProbe> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(AI_FUNCTION_STATUS_ENDPOINT, {
+        method: "GET",
+        cache: "no-store",
+        signal: controller.signal
+      });
+      const contentType = response.headers.get("content-type") || "";
+      if (!/application\/json/i.test(contentType)) return "unknown";
+      const data = asRecord(await response.json().catch(() => null));
+      if (data.configured === true) return "configured";
+      if (data.configured === false) return isAIGatewayConfigured() ? "unknown" : "not_configured";
+      return "unknown";
+    } catch {
+      return "unknown";
+    } finally {
+      window.clearTimeout(timeout);
+    }
   },
 
   async chatWithPoliticalAI(payload: PoliticalAIRequest): Promise<PoliticalAIResponse> {
-    return withSafeLogging("chat", () => callGateway("ai.chat", payload));
+    return withSafeLogging("chat", () => callAI("ai.chat", payload));
   },
 
   async summarizeMaterial(fileId: string, payload: Omit<PoliticalAIRequest, "mode" | "fileId">): Promise<PoliticalAIResponse> {
-    return withSafeLogging("summary", () => callGateway("ai.summary", { ...payload, mode: "FAST", fileId }));
+    return withSafeLogging("summary", () => callAI("ai.summary", { ...payload, mode: "FAST", fileId }));
   },
 
   async explainQuestion(payload: Omit<PoliticalAIRequest, "mode">): Promise<PoliticalAIResponse> {
-    return withSafeLogging("explainQuestion", () => callGateway("ai.explainQuestion", { ...payload, mode: "EXPLAIN" }));
+    return withSafeLogging("explainQuestion", () => callAI("ai.explainQuestion", { ...payload, mode: "EXPLAIN" }));
   },
 
   async generateStudyPlan(payload: Omit<PoliticalAIRequest, "mode">): Promise<PoliticalAIResponse> {
-    return withSafeLogging("studyPlan", () => callGateway("ai.chat", { ...payload, mode: "STUDY_PLAN" }));
+    return withSafeLogging("studyPlan", () => callAI("ai.chat", { ...payload, mode: "STUDY_PLAN" }));
   },
 
   async askPolicyQuestion(payload: Omit<PoliticalAIRequest, "mode">): Promise<PoliticalAIResponse> {
-    return withSafeLogging("policy", () => callGateway("ai.chat", { ...payload, mode: "POLICY" }));
+    return withSafeLogging("policy", () => callAI("ai.chat", { ...payload, mode: "POLICY" }));
   }
 };
 
