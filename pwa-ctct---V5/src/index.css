@@ -1418,3 +1418,59 @@ html.dark-mode .app-desktop-sidebar { background: linear-gradient(180deg, #0d1b3
 }
 html.dark-mode .bg-green-50 { background-color: #0c2b1a !important; }
 html.dark-mode .bg-orange-50 { background-color: #33210a !important; }
+
+/* Đợt sửa điểm chưa phù hợp: chip cuộn, tương phản tối, desktop/máy chiếu */
+.app-chip-scroll {
+  position: relative;
+  scroll-padding-inline: 12px;
+  mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 28px), transparent 100%);
+}
+.auth-field-hint {
+  margin-top: -6px;
+  color: var(--app-color-text-muted);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.55;
+}
+.auth-field-hint.is-error { color: #b42318; }
+html.dark-mode .auth-field-hint.is-error { color: #fda29b; }
+html.dark-mode .app-main-viewport a,
+html.dark-mode .app-main-viewport button.text-red-800,
+html.dark-mode .app-main-viewport button.text-red-700,
+html.dark-mode .app-main-viewport .text-\[var\(--app-color-brand-primary\)\] {
+  color: #f3c6c8 !important;
+}
+html.dark-mode .app-main-viewport button.bg-white,
+html.dark-mode .app-main-viewport a.bg-white {
+  background-color: var(--app-color-surface-soft) !important;
+  color: #f3f4f6 !important;
+  border-color: var(--app-color-border) !important;
+}
+html.dark-mode .app-main-viewport .bg-red-50,
+html.dark-mode .app-main-viewport .bg-blue-50,
+html.dark-mode .app-main-viewport .bg-green-50,
+html.dark-mode .app-main-viewport .bg-amber-50,
+html.dark-mode .app-main-viewport .bg-orange-50 {
+  color: var(--app-color-text-primary);
+}
+@media (min-width: 1024px) {
+  .app-shell { width: 100%; max-width: none; }
+  .app-desktop-sidebar { height: 100dvh; }
+  .app-main-viewport { min-width: 0; }
+  .app-main-viewport > div { width: 100%; }
+  #ai-chat-screen-layout { max-width: 1180px; margin-inline: auto; }
+  #results-and-ranking-tab .pixel-surface,
+  #results-and-ranking-tab .pixel-surface-flat { min-width: 0; }
+}
+@media (min-width: 1280px) {
+  :root { --app-content-max-width: 1440px; }
+  .app-desktop-sidebar { width: 288px; flex-basis: 288px; }
+  .app-main-viewport { padding-inline: 32px; }
+  .app-top-bar { padding-inline: 32px; }
+}
+@media (min-width: 1440px) {
+  .app-desktop-sidebar { width: 304px; flex-basis: 304px; }
+  .app-main-viewport { padding-inline: 40px; }
+  .app-top-bar { padding-inline: 40px; }
+}

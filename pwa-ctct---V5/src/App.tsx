@@ -42,6 +42,7 @@ import {
 } from "./services/persistenceService";
 import { offlineSyncQueue } from "./services/offlineSyncQueue";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
+import { scrollAppToTop } from "./utils/scroll";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -68,6 +69,32 @@ const LEGACY_AUTH_UNITS: Unit[] = [
   }
 ];
 
+const HASH_ROUTES: Record<string, string> = {
+  "": "dashboard",
+  "trang-chu": "dashboard",
+  "hoc-tap": "learning",
+  "luyen-tap": "quiz",
+  "kiem-tra": "exams",
+  "chinh-sach": "legal",
+  "tin-tuc": "news",
+  "hoi-ai": "aitutor",
+  "ca-nhan": "ranking",
+  "quan-tri": "admin"
+};
+const TAB_HASHES: Record<string, string> = {
+  dashboard: "trang-chu",
+  learning: "hoc-tap",
+  quiz: "luyen-tap",
+  exams: "kiem-tra",
+  legal: "chinh-sach",
+  news: "tin-tuc",
+  news_detail: "tin-tuc",
+  aitutor: "hoi-ai",
+  ranking: "ca-nhan",
+  admin: "quan-tri"
+};
+const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split("/")[0]] || "dashboard";
+
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
   // App state
@@ -89,10 +116,12 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Layout navigation states
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [activeTab, setActiveTab] = useState<string>(() => tabFromHash());
+  const [navigationSequence, setNavigationSequence] = useState(0);
   const [navArg, setNavArg] = useState<any>(null); // auxiliary argument passed across modules
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   // Streak & Performance variables (derived / persistent)
   const [userStreak, setUserStreak] = useState(5);
@@ -437,6 +466,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setNavArg(null);
     setActiveTab("dashboard");
     setMobileMenuOpen(false);
+    setShowLogoutConfirm(false);
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/trang-chu`);
     setPersistenceAvailable(false);
     setAnalyticsAvailable(false);
     setBookmarkedTopicIds([]);
@@ -702,8 +733,21 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   React.useEffect(() => {
     mainViewportRef.current?.scrollTo({ top: 0, behavior: "auto" });
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [activeTab]);
+    scrollAppToTop();
+  }, [activeTab, navigationSequence]);
+
+  React.useEffect(() => {
+    const onHashChange = () => {
+      const tab = tabFromHash();
+      if (!currentUser || !permissionService.canAccessRoute(currentUser, tab)) return;
+      setActiveTab(tab);
+      setNavArg(null);
+      setMobileMenuOpen(false);
+      setNavigationSequence(previous => previous + 1);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [currentUser]);
 
   const handleNavigate = (tab: string, arg?: any) => {
     if (!permissionService.canAccessRoute(currentUser, tab)) {
@@ -713,6 +757,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setActiveTab(tab);
     setNavArg(arg || null);
     setMobileMenuOpen(false);
+    setNavigationSequence(previous => previous + 1);
+    const nextHash = `#/${TAB_HASHES[tab] || "trang-chu"}`;
+    if (window.location.hash !== nextHash) window.history.pushState(null, "", nextHash);
+    scrollAppToTop();
     logAnalyticsEvent("TAB_OPEN", {
       resourceType: "tab",
       resourceId: tab,
@@ -764,10 +812,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "dashboard", label: "Trang chủ", description: "Nhiệm vụ và tiến độ", icon: Home },
     { tab: "learning", label: "Học tập", description: "Bài học và tài liệu", icon: GraduationCap },
     { tab: "quiz", label: "Luyện tập", description: "Ôn câu hỏi trắc nghiệm", icon: FileQuestion },
-    { tab: "exams", label: "Kiểm tra", description: "Kỳ kiểm tra và thi thử", icon: ClipboardCheck },
+    { tab: "exams", label: "Kiểm tra", description: "Thi thử và kiểm tra chính thức", icon: ClipboardCheck },
     { tab: "legal", label: "Tra cứu chính sách", description: "Văn bản và quy định", icon: Scale },
     { tab: "news", label: "Tin tức", description: "Tin chính trị - quốc phòng", icon: Newspaper },
-    { tab: "aitutor", label: "Hỏi AI", description: "AI Chính trị viên", icon: MessageCircleCode },
+    { tab: "aitutor", label: "Hỏi AI", description: "Trao đổi với AI Chính trị viên", icon: MessageCircleCode },
     { tab: "ranking", label: "Cá nhân & thi đua", description: "Kết quả và xếp hạng", icon: Trophy },
     ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", description: "Khu vực chỉ huy", icon: Shield }] : [])
   ];
@@ -838,7 +886,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <p className="truncate font-bold">{currentUser.fullName}</p>
               <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"} · Đang đăng nhập</p>
             </div>
-            <button type="button" onClick={handleLogout} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
+            <button type="button" onClick={() => setShowLogoutConfirm(true)} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
               <LogOut size={18} />
             </button>
           </div>
@@ -868,7 +916,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {/* Admin toggle if instructor */}
             {isAdminRole && (
               <button
@@ -885,6 +933,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <button
                 type="button"
                 aria-label={notifications.length ? `Thông báo, có ${notifications.length} thông báo` : "Thông báo"}
+                title="Thông báo"
                 aria-expanded={showNotificationPanel}
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
                 className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
@@ -931,11 +980,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             <button
               type="button"
               aria-label="Đăng xuất"
-              onClick={handleLogout}
-                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
+              onClick={() => setShowLogoutConfirm(true)}
+              className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
             >
               <LogOut size={14} />
+              <span className="hidden text-xs font-extrabold lg:inline">Đăng xuất</span>
             </button>
           </div>
         </header>
@@ -944,7 +994,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         <div className={`app-main-viewport flex-1 min-h-0 overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeTab}
+              key={`${activeTab}-${navigationSequence}`}
               initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }}
@@ -1116,6 +1166,22 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </motion.div>
           </AnimatePresence>
         </div>
+
+        {showLogoutConfirm && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+            <div className="app-overlay w-full max-w-sm space-y-4 p-5 text-center">
+              <LogOut className="mx-auto text-[var(--app-color-brand-primary)]" size={30} aria-hidden="true" />
+              <div>
+                <h2 id="logout-confirm-title" className="text-base font-extrabold text-[var(--app-color-text-primary)]">Đăng xuất khỏi hệ thống?</h2>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-muted)]">Đồng chí cần đăng nhập lại để tiếp tục nhiệm vụ học tập.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setShowLogoutConfirm(false)} className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ở lại</button>
+                <button type="button" onClick={() => void handleLogout()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 text-xs font-extrabold text-white">Đăng xuất</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 3. HIGH FIDELITY BOTTOM PERSISTENT NAVIGATION RAILS (Exactly 5 Tabs) */}
         <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock">
