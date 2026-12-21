@@ -88,17 +88,17 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
 
   return (
     <div className="flex h-dvh min-h-dvh w-screen flex-col overflow-hidden bg-[var(--app-color-bg)] text-[var(--app-color-text-primary)]" id="admin-command-shell">
-      <header className="shrink-0 bg-[var(--app-color-brand-primary-dark)] px-3 py-2 text-white md:px-5" id="admin-command-topbar">
+      <header className="shrink-0 border-b border-[#b9975b]/50 bg-[linear-gradient(90deg,#641418,#8f1d22_52%,#10233f)] px-3 py-2 text-white shadow-[0_2px_12px_rgba(10,23,43,.16)] md:px-5" id="admin-command-topbar">
         <div className="mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--app-color-brand-gold)] text-red-950">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#d8b978]/70 bg-[#641418] text-[#e3c47c]">
               <ShieldCheck size={22} />
             </div>
             <div className="min-w-0">
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wide">
                 BAN CHỈ HUY PTKV3
               </AppHeading>
-              <AppCaption color="inverse" truncate className="text-yellow-100">
+              <AppCaption color="inverse" truncate className="text-[#f3dfae]">
                 Trung tâm Chỉ huy Giáo dục Chính trị số
               </AppCaption>
             </div>
@@ -107,7 +107,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
           <div className="flex shrink-0 items-center gap-2">
             <div className="hidden text-right sm:block">
               <AppCaption color="inverse" className="block font-bold">{adminProps.currentUser.fullName}</AppCaption>
-              <Badge className="mt-1 border-yellow-300/30 bg-yellow-300/15 text-yellow-100">
+              <Badge className="mt-1 border-[#d8b978]/45 bg-white/10 text-[#f3dfae]">
                 {roleLabel[String(adminProps.currentUser.role)] || "Cán bộ quản lý"}
               </Badge>
             </div>
@@ -117,7 +117,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
               size="sm"
               onClick={onLogout}
               aria-label="Đăng xuất"
-              className="text-white hover:bg-white/10"
+              className="border border-white/15 bg-white/10 text-white hover:bg-white/15"
               leftIcon={<LogOut size={17} />}
             >
               <span className="hidden sm:inline">Đăng xuất</span>
