@@ -47,6 +47,7 @@ export interface PoliticalAIResponse {
 
 export type AIErrorCode =
   | "AI_NOT_CONFIGURED"
+  | "AI_KEY_MISPLACED"
   | "AI_KEY_INVALID"
   | "AI_QUOTA"
   | "AI_MODEL_UNAVAILABLE"
@@ -81,7 +82,8 @@ const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
 
 /**
  * Đường chính: Netlify Function cùng origin (netlify/functions/api.ts) giữ
- * GEMINI_API_KEY phía server. Gọi thẳng /.netlify/functions/... để không phụ
+ * OPENAI_API_KEY/CHATGPT_API_KEY phía server (Gemini chỉ là dự phòng khi
+ * quản trị cấu hình rõ AI_PROVIDER=gemini hoặc chỉ có GEMINI_API_KEY). Gọi thẳng /.netlify/functions/... để không phụ
  * thuộc redirect /api/* (hiện netlify.toml/_redirects chỉ có SPA fallback,
  * nên /api/* có thể trả index.html với HTTP 200).
  * Khóa AI không bao giờ đi qua biến VITE_* xuống trình duyệt.
@@ -107,8 +109,8 @@ export const isAIGatewayConfigured = (): boolean => {
 
 // Provider/model phía client chỉ là gợi ý cho gateway dự phòng; phía server
 // (Netlify Function) tự quyết định model từ biến môi trường server.
-export const getAIProvider = () => env("VITE_AI_PROVIDER") || "gemini";
-export const getAIModel = () => env("VITE_AI_MODEL");
+export const getAIProvider = () => env("VITE_AI_PROVIDER") || "openai";
+export const getAIModel = () => env("VITE_AI_MODEL") || "gpt-4.1-mini";
 
 const normalizeSources = (value: unknown): PoliticalAISource[] => {
   if (!Array.isArray(value)) return [];
@@ -162,10 +164,18 @@ const extractAnswer = (result: unknown): { answer: string; data: Record<string, 
 };
 
 const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number): AIError => {
+  if (serverCode === "AI_KEY_MISPLACED") {
+    return new AIError(
+      "AI_KEY_MISPLACED",
+      "Khóa OpenAI/ChatGPT đang đặt nhầm tên biến phía máy chủ. Đồng chí báo quản trị đổi đúng tên biến khóa OpenAI trên Netlify rồi triển khai lại; không gửi khóa qua chat.",
+      status,
+      upstreamStatus
+    );
+  }
   if (serverCode === "AI_KEY_INVALID") {
     return new AIError(
       "AI_KEY_INVALID",
-      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Đồng chí báo quản trị kiểm tra khóa Gemini, quyền API và trạng thái dự án; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
+      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Đồng chí báo quản trị kiểm tra khóa OpenAI/ChatGPT, quyền API, quota/billing và model; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
       status,
       upstreamStatus
     );
@@ -250,11 +260,11 @@ const buildPayload = (action: string, request: PoliticalAIRequest) => ({
   message: request.question,
   mode: request.mode,
   provider: getAIProvider(),
-  model: getAIModel() || undefined,
+  model: getAIModel(),
   payload: {
     ...request,
     provider: getAIProvider(),
-    model: getAIModel() || undefined,
+    model: getAIModel(),
     context: {
       currentMaterial: {},
       recentReview: {},
