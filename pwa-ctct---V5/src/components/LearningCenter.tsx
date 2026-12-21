@@ -5,7 +5,8 @@ import { learningService, MaterialQuizQuestion } from "../services/learningServi
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanLessonSummary, cleanReference, normalizeSearchText, stripFileNames } from "../utils/display";
+import { cleanLessonSummary, cleanReference, formatPercentVi, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
 
 
 interface LearningCenterProps {
@@ -54,6 +55,7 @@ export default function LearningCenter({
   const [quizScore, setQuizScore] = useState<number | null>(null);
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
@@ -85,6 +87,8 @@ export default function LearningCenter({
       onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
     }
     setDetailTopic(topic);
+    setPdfLoading(Boolean(topic.pdfUrl));
+    scrollAppToTop();
     setDetailLoading(true);
     setDetailSections([]);
     setDetailSummary("");
@@ -132,6 +136,7 @@ export default function LearningCenter({
   const handleBackToList = () => {
     setDetailTopic(null);
     onClearTopicArg();
+    scrollAppToTop();
   };
 
   const startMaterialQuiz = async () => {
@@ -232,7 +237,7 @@ export default function LearningCenter({
   });
 
   const statusCounts = {
-    all: topics.length,
+    All: topics.length,
     not_started: topics.filter(topic => (getTopicProgress(topic.id)?.status || LearningStatus.NOT_STARTED) === LearningStatus.NOT_STARTED).length,
     in_progress: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS).length,
     completed: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.COMPLETED).length,
@@ -297,7 +302,7 @@ export default function LearningCenter({
           <span className="px-2 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] font-extrabold rounded text-caption uppercase tracking-wide">
             {detailTopic.category}
           </span>
-          <h1 className="text-sm font-extrabold text-white mt-2 leading-snug">
+          <h1 className="text-sm font-extrabold text-white mt-2 leading-snug line-clamp-3">
             {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
           {stripFileNames(detailTopic.description) && (
@@ -387,12 +392,20 @@ export default function LearningCenter({
           )}
 
           {detailTopic.pdfUrl && (
-            <div className="mt-4 rounded-2xl overflow-hidden border border-[var(--app-color-border)] bg-slate-50">
+            <div className="relative mt-4 min-h-[420px] overflow-hidden rounded-2xl border border-[var(--app-color-border)] bg-slate-50" aria-busy={pdfLoading}>
+              {pdfLoading && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[var(--app-color-surface)]/95 p-6 text-center" role="status">
+                  <span className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--app-color-border)] border-t-[var(--app-color-brand-primary)]" aria-hidden="true" />
+                  <p className="text-xs font-extrabold text-[var(--app-color-text-primary)]">Đang tải tài liệu PDF...</p>
+                  <p className="max-w-sm text-[11px] font-semibold leading-relaxed text-[var(--app-color-text-muted)]">Nếu tài liệu tải chậm, đồng chí chờ thêm hoặc mở tài liệu học tập ở phần tham khảo.</p>
+                </div>
+              )}
               <iframe
                 title={detailTopic.title}
                 src={detailTopic.pdfUrl}
                 className="w-full min-h-[420px] bg-white"
                 allow="autoplay"
+                onLoad={() => setPdfLoading(false)}
               />
             </div>
           )}
@@ -604,7 +617,7 @@ export default function LearningCenter({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="learning-overview-title" className="text-base font-extrabold text-[var(--app-color-text-primary)]">Học tập theo nhiệm vụ</h2>
-            <p className="mt-1 max-w-2xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">Ưu tiên bài cần ôn và bài đang học dở, sau đó hoàn thành các bài bắt buộc còn lại.</p>
+            <p className="mt-1 max-w-2xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">Ưu tiên bài cần ôn và bài đang học dở, sau đó hoàn thành các bài bắt buộc còn lại. Tiến độ bài bắt buộc hiện tại: <strong className="text-[var(--app-color-text-primary)]">{formatPercentVi(overallLearningPercent(topics, progress, user.id))}</strong> (trung bình tiến độ từng bài bắt buộc).</p>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center" aria-label="Tổng quan trạng thái học tập">
             <div className="min-w-[76px] rounded-[10px] bg-[var(--app-color-section)] px-2 py-2"><p className="text-base font-extrabold">{statusCounts.completed}/{topics.length}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Đã hoàn thành</p></div>
@@ -646,7 +659,7 @@ export default function LearningCenter({
         {/* Category horizontal scroll */}
         <div className="space-y-1.5">
           <label className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] block">Bộ lọc chuyên đề</label>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
+          <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
             {categoriesList.map(cat => (
               <button
                 key={cat}
@@ -659,7 +672,7 @@ export default function LearningCenter({
                     : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
-                {cat === "All" ? "Tất cả chuyên đề" : cat}
+                {cat === "All" ? `Tất cả chuyên đề (${topics.length})` : `${cat} (${topics.filter(topic => topic.category === cat).length})`}
               </button>
             ))}
           </div>
@@ -668,7 +681,7 @@ export default function LearningCenter({
         {/* Status filters */}
         <div className="flex items-center gap-1.5 pt-1 text-body-s">
           <span className="text-[var(--app-color-text-muted)] font-bold shrink-0">Trạng thái:</span>
-          <div className="flex gap-1 overflow-x-auto scrollbar-none">
+          <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none">
             {[
               { id: "All", name: "Tất cả" },
               { id: "not_started", name: "Chưa học" },

@@ -3,6 +3,7 @@ import { User, LearningTopic, Question, LearningStatus, QuestionType, QuizAttemp
 import { Award, CheckCircle, XCircle, ArrowLeft, HelpCircle, MessageSquare, BookOpen, ChevronRight, AlertTriangle } from "lucide-react";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { cleanExplanation, cleanReference } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
 
 interface PracticeQuizProps {
   user: User;
@@ -83,6 +84,7 @@ export default function PracticeQuiz({
     setAnswersHistory({});
     setLastReviewPack(null);
     setQuizMode("running");
+    scrollAppToTop();
   };
 
   const handleOptionClick = (idx: number, type: QuestionType) => {
@@ -125,6 +127,7 @@ export default function PracticeQuiz({
       setCurrentIdx(prev => prev + 1);
       setSelectedAnswers([]);
       setCheckedAnswer(false);
+      scrollAppToTop();
     } else {
       // End Quiz
       const finalAnswers = {
@@ -142,6 +145,7 @@ export default function PracticeQuiz({
       const calculatedScore = Math.round((finalCorrect / questions.length) * 10);
       setQuizScore(calculatedScore);
       setQuizMode("ended");
+      scrollAppToTop();
 
       // Save quiz attempt record to parent state
       const finalAttempt: QuizAttempt = {
@@ -204,6 +208,7 @@ export default function PracticeQuiz({
   const handleExitQuiz = () => {
     setQuizMode("setup");
     onClearTopicArg();
+    scrollAppToTop();
   };
   if (quizMode === "running") {
     const currentQuestion = questions[currentIdx];
@@ -299,7 +304,7 @@ export default function PracticeQuiz({
                 {isCurrentCorrect() ? (
                   <>
                     <CheckCircle size={15} className="text-green-600" />
-                    <span>Học tập tốt! Đáp án chính xác. (+1 điểm)</span>
+                    <span>Chính xác. Đồng chí đọc giải thích để củng cố nội dung.</span>
                   </>
                 ) : (
                   <>
@@ -310,7 +315,7 @@ export default function PracticeQuiz({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3">
+            <div className="sticky bottom-2 z-20 flex items-center justify-end gap-3 rounded-[12px] border border-[var(--app-color-divider)] bg-[var(--app-color-surface)]/95 p-2 shadow-[0_10px_28px_rgba(10,23,43,.16)] backdrop-blur">
               {!checkedAnswer ? (
                 <button
                   onClick={handleCheckAnswer}
@@ -326,7 +331,7 @@ export default function PracticeQuiz({
                   className="w-full py-3 px-5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-xl transition shadow active:scale-95 flex items-center justify-center gap-1 cursor-pointer min-h-[44px]"
                   id="btn-quiz-next"
                 >
-                  <span>{currentIdx < questions.length - 1 ? "Câu tiếp theo" : "Hoàn thành & Gửi kết quả"}</span>
+                  <span>{currentIdx < questions.length - 1 ? "Câu tiếp theo" : "Nộp bài tự luyện"}</span>
                   <ChevronRight size={14} />
                 </button>
               )}
@@ -465,7 +470,7 @@ export default function PracticeQuiz({
           <span>Hệ thống Trắc nghiệm Tự luyện</span>
         </h2>
         <p className="text-xs text-blue-100/90 mt-1 max-w-md leading-relaxed">
-          Hãy ôn tập kiến thức định kỳ để nâng cao bản lĩnh lý luận chính trị và nắm chắc quy định pháp luật. Kết quả trắc nghiệm sẽ giúp AI đánh giá chủ đề yếu của đồng chí.
+          Hãy ôn tập kiến thức định kỳ để nâng cao bản lĩnh lý luận chính trị và nắm chắc quy định pháp luật. Kết quả tự luyện giúp xác định nội dung cần củng cố.
         </p>
       </div>
 
@@ -502,7 +507,7 @@ export default function PracticeQuiz({
                     : "bg-slate-50 border-[var(--app-color-border)] hover:bg-slate-100 text-[var(--app-color-text-secondary)]"
                 }`}
               >
-                <span className="text-xs font-bold">Sát hạch ngẫu nhiên</span>
+                <span className="text-xs font-bold">Luyện ngẫu nhiên</span>
                 <span className="text-caption text-[var(--app-color-text-muted)]">Trộn các câu hỏi từ hệ thống</span>
               </button>
 

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { User, LearningTopic, TopicCategory } from "../types";
 import { BookOpen, Search, Scale, ShieldAlert, MessageSquare, HelpCircle, ChevronRight, AlertCircle, Bookmark } from "lucide-react";
 import { normalizeSearchText } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
 
 interface LegalCenterProps {
   user: User;
@@ -79,7 +80,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           </span>
           <h2 className="text-base font-extrabold tracking-tight mt-1">Tủ sách Pháp luật Quân sự</h2>
           <p className="text-caption text-blue-100/95 leading-relaxed max-w-xs">
-            Cung cấp thông tin chính thống, giải nghĩa điều luật cùng AI Chính trị viên, góp phần nâng cao ý thức chấp hành pháp luật nhà nước và kỷ luật quân đội.
+            Chuyên đề và tình huống học tập pháp luật. Văn bản chính thức được tra cứu riêng tại mục Tin tức, phần Tra cứu văn bản chính sách.
           </p>
         </div>
 
@@ -110,10 +111,10 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           <div className="flex items-start justify-between gap-2 border-b border-blue-100 pb-2">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="text-blue-700 shrink-0" size={16} />
-              <h4 className="text-xs font-extrabold text-blue-900 line-clamp-1">{selectedScenario.title}</h4>
+              <h4 className="text-xs font-extrabold text-blue-900 line-clamp-3">{selectedScenario.title}</h4>
             </div>
             <button
-              onClick={() => setSelectedScenario(null)}
+              onClick={() => { setSelectedScenario(null); scrollAppToTop(); }}
               className="text-caption font-extrabold uppercase text-blue-800 hover:text-blue-950 p-1"
             >
               Đóng
@@ -178,19 +179,19 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       <div className="space-y-2">
         <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1 flex items-center gap-1.5">
           <ShieldAlert size={14} className="text-blue-800" />
-          <span>Giải quyết tình huống thực tế</span>
+          <span>Tình huống học tập pháp luật</span>
         </h3>
 
         <div className="pixel-surface space-y-2.5 p-4">
           <p className="text-caption text-[var(--app-color-text-muted)] font-medium leading-relaxed">
-            Chọn một vướng mắc pháp luật quân sự dân sự thường gặp ở cơ sở để tra cứu hướng ứng xử chuẩn xác:
+            Chọn một tình huống học tập để nắm căn cứ và cách ứng xử; khi áp dụng chính thức cần đối chiếu văn bản hiện hành.
           </p>
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredScenarios.map(sc => (
               <button
                 key={sc.id}
-                onClick={() => setSelectedScenario(sc)}
+                onClick={() => { setSelectedScenario(sc); scrollAppToTop(); }}
                 className={`w-full p-3.5 rounded-2xl text-left text-xs transition border cursor-pointer min-h-[50px] flex items-center justify-between gap-2 active:scale-98 ${
                   selectedScenario?.id === sc.id
                     ? "bg-blue-50 border-blue-300 text-blue-950 font-bold app-shadow-low"
@@ -206,10 +207,20 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
         </div>
       </div>
 
+      <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Tra cứu văn bản chính thức">
+        <div>
+          <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức và tin liên quan</h3>
+          <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">Kết quả tra cứu được tách rõ văn bản chính thức với bài viết, tin tức liên quan để tránh nhầm lẫn khi đối chiếu.</p>
+        </div>
+        <button type="button" onClick={() => onNavigate("news", { category: "Tra cứu văn bản chính sách" })} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white hover:bg-[var(--app-color-brand-primary-dark)]">
+          Tra cứu văn bản <ChevronRight size={15} />
+        </button>
+      </section>
+
       {/* Legal topics */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Văn bản Pháp luật trọng tâm</h3>
+          <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Chuyên đề pháp luật trọng tâm</h3>
           <span className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase">{filteredTopics.length} CHUYÊN ĐỀ</span>
         </div>
 
@@ -226,7 +237,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                   <Scale size={12} className="text-blue-600" />
                   <span className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">{t.category}</span>
                 </div>
-                <h4 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-snug">
+                <h4 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-snug line-clamp-3">
                   {t.title}
                 </h4>
                 <p className="text-caption text-[var(--app-color-text-muted)] line-clamp-2 leading-relaxed font-medium">

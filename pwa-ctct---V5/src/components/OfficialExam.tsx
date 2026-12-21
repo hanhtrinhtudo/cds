@@ -13,6 +13,7 @@ import { Alert, Button, EmptyState } from "./ui";
 import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { cleanExamTitle } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
 
 interface OfficialExamProps {
   user: User;
@@ -67,6 +68,7 @@ export default function OfficialExam({
   const [examsLoading, setExamsLoading] = useState(true);
   const [examsLoadError, setExamsLoadError] = useState(false);
   const [startError, setStartError] = useState("");
+  const [showHistory, setShowHistory] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let active = true;
@@ -156,6 +158,7 @@ export default function OfficialExam({
       setTimeLeft(Number(response.durationSec || exam.durationSec || 1800));
       setSelectedExam(exam);
       setExamMode("runner");
+      scrollAppToTop();
       setActiveAttempt({
         id: `ea_${Date.now()}`,
         examId: exam.bankId,
@@ -305,6 +308,7 @@ export default function OfficialExam({
     setActiveAttempt(finishedAttempt);
     setConfirmSubmitModal(false);
     setExamMode("result");
+    scrollAppToTop();
   };
 
   const answeredQuestionCount = Object.values(runnerAnswers).filter(answer => answer.length > 0).length;
@@ -313,7 +317,7 @@ export default function OfficialExam({
     .filter((value): value is number => value !== null);
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   const getUserAttempt = (examId: string) => activeAttempt?.examId === examId ? activeAttempt : attempts.find(attempt => attempt.userId === user.id && attempt.examId === examId);
-  const handleBackToList = () => { setSelectedExam(null); setExamMode("list"); onClearExamArg(); };
+  const handleBackToList = () => { setSelectedExam(null); setExamMode("list"); onClearExamArg(); scrollAppToTop(); };
 
   if (examMode === "runner" && selectedExam) {
     const currentQuestion = examQuestions[currentQIdx];
@@ -325,7 +329,7 @@ export default function OfficialExam({
         {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
         {submitError && <Alert variant="danger" title="Chưa nộp được bài" description={`${submitError}. Bài làm vẫn đang được giữ trên màn hình để thử lại.`} />}
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
+          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
           <div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs shrink-0"><Timer size={13} />{formatTime(timeLeft)}</div>
         </div>
         <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1" role="status"><span>Đã trả lời {answeredQuestionCount}/{examQuestions.length} · Còn {unansweredQuestionNumbers.length} câu trống</span><span>TIẾN ĐỘ {Math.round(((currentQIdx + 1) / examQuestions.length) * 100)}%</span></div>
@@ -368,7 +372,7 @@ export default function OfficialExam({
         {submitError && <Alert variant="warning" description={`Kết quả được giữ trên thiết bị để xem lại nhưng chưa được ghi nhận: ${submitError}`} />}
         <div className="pixel-surface space-y-3 p-3 text-center">
           <Award size={42} className={attempt?.passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
-          <div><h2 className="text-base font-extrabold">Kết quả {selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
+          <div><h2 className="text-base font-extrabold">Kết quả {selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
           <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
             <p><span className="font-extrabold">Mã lượt làm:</span> {attempt?.id || "—"}</p>
             <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "—"}</p>
@@ -399,13 +403,13 @@ export default function OfficialExam({
 
   const grouped = [
     { mode: "mock", title: "Thi thử" },
-    { mode: "exam", title: "Kiểm tra" }
+    { mode: "exam", title: "Kiểm tra chính thức" }
   ];
   return (
     <AppPage variant="plain" id="official-exam-tab-content">
       <AppContainer bleed>
         <AppStack gap="xl">
-      <div className="flex items-center gap-3 rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-800 via-rose-900 to-rose-950 p-3 text-white"><ClipboardList size={34} /><div><h2 className="text-base font-extrabold">Thi thử và Kiểm tra</h2><p className="text-caption text-red-100 mt-0.5">Chọn nội dung phù hợp để bắt đầu làm bài.</p></div></div>
+      <div className="flex items-center gap-3 rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-800 via-rose-900 to-rose-950 p-3 text-white"><ClipboardList size={34} /><div><h2 className="text-base font-extrabold">Thi thử và Kiểm tra chính thức</h2><p className="text-caption text-red-100 mt-0.5">Chọn nội dung phù hợp để bắt đầu làm bài.</p></div></div>
       {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
       {mockApiUnavailable && !examsLoadError && <Alert variant="warning" description="Hiện chưa thể tải nội dung Thi thử. Vui lòng thử lại." />}
       {startError && <Alert variant="danger" title="Chưa mở được bài" description={startError} />}
@@ -421,7 +425,7 @@ export default function OfficialExam({
       )}
       {examsLoading && (
         <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status">
-          Đang tải danh sách Thi thử và Kiểm tra...
+          Đang tải danh sách Thi thử và Kiểm tra chính thức...
         </div>
       )}
       {!examsLoading && examsLoadError && availableExams.length === 0 && (
@@ -433,73 +437,87 @@ export default function OfficialExam({
         />
       )}
       {!examsLoading && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
-        const groupExams = availableExams.filter(exam => exam.bankMode === group.mode);
+        const statusOf = (exam: ExamWithBank) => {
+          const now = Date.now();
+          const startTime = new Date(exam.startDate).getTime();
+          const endTime = new Date(exam.endDate).getTime();
+          if (exam.bankStatus === "open") return "active" as const;
+          if (exam.bankStatus === "closed" || exam.bankStatus === "expired" || (Number.isFinite(endTime) && endTime < now)) return "closed" as const;
+          if (exam.bankStatus === "upcoming" || exam.bankStatus === "scheduled" || (Number.isFinite(startTime) && startTime > now)) return "scheduled" as const;
+          return "unavailable" as const;
+        };
+        const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
+        const groupExams = availableExams
+          .filter(exam => exam.bankMode === group.mode)
+          .sort((a, b) => {
+            const byStatus = statusOrder[statusOf(a)] - statusOrder[statusOf(b)];
+            if (byStatus !== 0) return byStatus;
+            return new Date(b.startDate).getTime() - new Date(a.startDate).getTime();
+          });
+        const currentExams = groupExams.filter(exam => statusOf(exam) !== "closed");
+        const historyExams = groupExams.filter(exam => statusOf(exam) === "closed");
+        const renderExamCard = (exam: ExamWithBank) => {
+          const attempt = getUserAttempt(exam.bankId);
+          const cardStatus = statusOf(exam);
+          const examKey = `${exam.apiSource}:${exam.bankId}`;
+          const target = selectedTargets[examKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key || "";
+          return (
+            <ExamCard
+              key={examKey}
+              title={cleanExamTitle(exam.title)}
+              description={exam.description}
+              mode={group.mode === "mock" ? "mock" : "exam"}
+              status={cardStatus}
+              statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
+              durationMinutes={Math.ceil(exam.durationSec / 60)}
+              questionCount={exam.questionCount}
+              timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}`}
+              selectedTarget={target}
+              targetOptions={exam.targets?.map(item => ({
+                value: item.key,
+                label: targetLabel(item.label || item.key)
+              })) || []}
+              onTargetChange={value => setSelectedTargets(previous => ({ ...previous, [examKey]: value }))}
+              loading={startingExamKey === examKey}
+              resultSummary={attempt ? (
+                <Button
+                  type="button"
+                  onClick={event => {
+                    event.stopPropagation();
+                    setSelectedExam(exam);
+                    setActiveAttempt(attempt);
+                    setExamMode("result");
+                    scrollAppToTop();
+                  }}
+                  variant="secondary"
+                  size="sm"
+                >
+                  Xem kết quả
+                </Button>
+              ) : undefined}
+              onStart={event => {
+                event.stopPropagation();
+                void handleStartExam(exam);
+              }}
+            />
+          );
+        };
         return (
           <section key={group.mode} className="space-y-3">
-            <h3 className="text-body-s font-extrabold uppercase text-[var(--app-color-text-secondary)]">{group.title}</h3>
-            {groupExams.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">{groupExams.map(exam => {
-              const attempt = getUserAttempt(exam.bankId);
-              const open = exam.bankStatus === "open";
-              // Trạng thái thật từ nguồn: open/upcoming/closed; thiếu thì suy từ khung thời gian.
-              const now = Date.now();
-              const startTime = new Date(exam.startDate).getTime();
-              const endTime = new Date(exam.endDate).getTime();
-              const cardStatus = open
-                ? "active" as const
-                : exam.bankStatus === "closed" || exam.bankStatus === "expired" || (Number.isFinite(endTime) && endTime < now)
-                  ? "closed" as const
-                  : exam.bankStatus === "upcoming" || exam.bankStatus === "scheduled" || (Number.isFinite(startTime) && startTime > now)
-                    ? "scheduled" as const
-                    : "unavailable" as const;
-              const examKey = `${exam.apiSource}:${exam.bankId}`;
-              const target = selectedTargets[examKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key || "";
-              return (
-                <ExamCard
-                  key={examKey}
-                  title={cleanExamTitle(exam.title)}
-                  description={exam.description}
-                  mode={group.mode === "mock" ? "mock" : "exam"}
-                  status={cardStatus}
-                  statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
-                  durationMinutes={Math.ceil(exam.durationSec / 60)}
-                  questionCount={exam.questionCount}
-                  timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}`}
-                  selectedTarget={target}
-                  targetOptions={exam.targets?.map(item => ({
-                    value: item.key,
-                    label: targetLabel(item.label || item.key)
-                  })) || []}
-                  onTargetChange={value => setSelectedTargets(previous => ({ ...previous, [examKey]: value }))}
-                  loading={startingExamKey === examKey}
-                  resultSummary={attempt ? (
-                    <Button
-                      type="button"
-                      onClick={event => {
-                        event.stopPropagation();
-                        setSelectedExam(exam);
-                        setActiveAttempt(attempt);
-                        setExamMode("result");
-                      }}
-                      variant="secondary"
-                      size="sm"
-                    >
-                      Xem kết quả
-                    </Button>
-                  ) : undefined}
-                  onStart={event => {
-                    event.stopPropagation();
-                    void handleStartExam(exam);
-                  }}
-                />
-              );
-            })}</div> : (
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h3 className="text-body-s font-extrabold uppercase text-[var(--app-color-text-secondary)]">{group.title}</h3>
+              <p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">{currentExams.length} kỳ đang/sắp mở · {historyExams.length} kỳ đã kết thúc</p>
+            </div>
+            {currentExams.length ? (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">{currentExams.map(renderExamCard)}</div>
+            ) : (
               <EmptyState
                 variant={group.mode === "mock" ? "exam" : "default"}
                 icon={<FileText size={24} />}
-                title={group.mode === "mock" ? "Hiện chưa có kỳ thi thử đang mở" : "Hiện chưa có kỳ kiểm tra đang mở"}
+                title={group.mode === "mock" ? "Hiện chưa có kỳ thi thử đang hoặc sắp mở" : "Hiện chưa có kỳ kiểm tra chính thức đang hoặc sắp mở"}
                 description={group.mode === "mock"
                   ? "Khi đơn vị mở kỳ thi thử, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu."
-                  : "Khi đơn vị mở kỳ kiểm tra, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu và quay lại sau."}
+                  : "Khi đơn vị mở kỳ kiểm tra chính thức, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu và quay lại sau."}
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
@@ -507,6 +525,24 @@ export default function OfficialExam({
                   </div>
                 )}
               />
+            )}
+            {historyExams.length > 0 && (
+              <div className="pixel-surface-flat overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={Boolean(showHistory[group.mode])}
+                  onClick={() => setShowHistory(previous => ({ ...previous, [group.mode]: !previous[group.mode] }))}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-extrabold text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)]"
+                >
+                  <span>Lịch sử {group.title.toLocaleLowerCase("vi")} đã kết thúc ({historyExams.length} kỳ)</span>
+                  <span aria-hidden="true">{showHistory[group.mode] ? "Thu gọn" : "Mở lịch sử"}</span>
+                </button>
+                {showHistory[group.mode] && (
+                  <div className="grid grid-cols-1 gap-3 border-t border-[var(--app-color-divider)] p-3 lg:grid-cols-2 xl:grid-cols-3">
+                    {historyExams.map(renderExamCard)}
+                  </div>
+                )}
+              </div>
             )}
           </section>
         );

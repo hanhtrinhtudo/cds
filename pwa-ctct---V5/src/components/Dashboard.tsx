@@ -20,7 +20,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   RotateCcw,
-  Target
+  Target,
+  Newspaper,
+  Scale,
+  Trophy
 } from "lucide-react";
 import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState, SectionHeader, Skeleton } from "./ui";
 import { NewsItem } from "./product";
@@ -241,7 +244,7 @@ export default function Dashboard({
               Chào đồng chí,
             </AppHeading>
 
-            <AppHeading level="h3" variant="headingM" className="leading-snug text-[#f3dfae] break-words">
+            <AppHeading level="h3" variant="headingM" color="inverse" className="leading-snug !text-[#ffe9a8] break-words [text-shadow:0_1px_2px_rgba(0,0,0,.35)]">
               {displayPersonName(user.fullName)}
             </AppHeading>
 
@@ -257,7 +260,7 @@ export default function Dashboard({
           <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-[11px] border border-white/15 bg-[#0a172b]/42">
             <div className="px-4 py-3 text-left">
               <AppCaption overline className="font-extrabold uppercase tracking-[0.12em] text-[#e3c47c]">
-                Tiến độ học tập
+                Tiến độ bài bắt buộc
               </AppCaption>
               <p className="mt-1.5 text-2xl font-extrabold leading-none text-white">
                 {formatPercentVi(completionRate)}
@@ -274,14 +277,15 @@ export default function Dashboard({
             </div>
           </div>
 
-          <div className="space-y-1.5" aria-label={`Tiến độ học tập ${formatPercentVi(completionRate)}`}>
+          <div className="space-y-1.5" aria-label={`Tiến độ bài bắt buộc ${formatPercentVi(completionRate)}`}>
             <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-red-50">
-              <span>{completedRequired}/{requiredTopics.length} bài bắt buộc đã hoàn thành</span>
+              <span>{completedRequired}/{requiredTopics.length} bài bắt buộc đã hoàn thành · {inProgressCount} bài đang học</span>
               <span>{remainingRequired > 0 ? `Còn ${remainingRequired} bài` : "Đã hoàn thành mục tiêu bắt buộc"}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-white/20" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(completionRate)}>
               <div className="h-full rounded-full bg-[#e3c47c] transition-all" style={{ width: `${Math.min(100, Math.max(0, completionRate))}%` }} />
             </div>
+            <p className="text-[11px] font-semibold leading-relaxed text-red-50">Tỷ lệ là trung bình tiến độ của từng bài bắt buộc; bài đang học dở được tính theo phần trăm của bài đó.</p>
           </div>
         </div>
       </div>
@@ -373,58 +377,27 @@ export default function Dashboard({
       <div className="pixel-surface space-y-3 p-4 lg:col-span-2 lg:p-5" id="quick-actions">
         <SectionHeader title="Truy cập nhanh" compact />
 
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <button
-            onClick={() => onNavigate("learning")}
-            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#f7e8e8] text-[var(--app-color-brand-primary)]">
-              <BookOpen size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Học tập</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Mở tài liệu</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("quiz")}
-            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#e8eef7] text-[var(--app-color-brand-navy)]">
-              <HelpCircle size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Ôn trắc nghiệm</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Tự luyện câu hỏi</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("exams")}
-            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#f6ead2] text-[#7a5a16]">
-              <Calendar size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Kiểm tra</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Thi thử, kiểm tra</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("aitutor")}
-            className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99]"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] bg-[#e8eef7] text-[var(--app-color-brand-navy)]">
-              <MessageSquare size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">AI Chính trị viên</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Hỏi, tóm tắt, giải thích</AppCaption>
-            </div>
-          </button>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+          {[
+            { tab: "learning", label: "Học tập", detail: "Mở tài liệu", icon: BookOpen, tone: "bg-[#f7e8e8] text-[var(--app-color-brand-primary)]" },
+            { tab: "quiz", label: "Ôn trắc nghiệm", detail: "Tự luyện câu hỏi", icon: HelpCircle, tone: "bg-[#e8eef7] text-[var(--app-color-brand-navy)]" },
+            { tab: "exams", label: "Kiểm tra", detail: "Thi thử, kiểm tra chính thức", icon: Calendar, tone: "bg-[#f6ead2] text-[#7a5a16]" },
+            { tab: "aitutor", label: "Hỏi AI", detail: "AI Chính trị viên", icon: MessageSquare, tone: "bg-[#e8eef7] text-[var(--app-color-brand-navy)]" },
+            { tab: "news", label: "Tin tức", detail: "Tin chính trị - quốc phòng", icon: Newspaper, tone: "bg-[#f7e8e8] text-[var(--app-color-brand-primary)]" },
+            { tab: "legal", label: "Pháp luật/Chính sách", detail: "Tra cứu văn bản", icon: Scale, tone: "bg-[#e8eef7] text-[var(--app-color-brand-navy)]" },
+            { tab: "ranking", label: "Xếp hạng", detail: "Kết quả và thi đua", icon: Trophy, tone: "bg-[#f6ead2] text-[#7a5a16]" }
+          ].map(action => {
+            const Icon = action.icon;
+            return (
+              <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className="flex min-h-[64px] items-center gap-3 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] ${action.tone}`}><Icon size={16} aria-hidden="true" /></span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{action.label}</span>
+                  <AppCaption className="line-clamp-2 text-[var(--app-color-text-muted)]">{action.detail}</AppCaption>
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -445,7 +418,7 @@ export default function Dashboard({
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-2 h-2 bg-orange-500 rounded-full shrink-0" />
-                  <p className="font-bold text-[var(--app-color-text-primary)] truncate">{t.title}</p>
+                  <p className="font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{t.title}</p>
                 </div>
 
                 <button

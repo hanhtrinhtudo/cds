@@ -22,7 +22,8 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, overallLearningPercent } from "../utils/display";
+import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, normalizeSearchText, overallLearningPercent } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
 
 type ExamOption = {
   key: string;
@@ -96,22 +97,17 @@ export default function ResultsAndRanking({
       entry.fullName || entry.name || entry.displayName || entry.hoTen || entry.userName,
       entry.username || entry.account || entry.email
     );
-    const topName = displayPersonName(entry.topName || entry.bestName || entry.topUser || entry.bestUser, entry.topUsername);
-    const unitName = leaderboardScope === "unit"
-      ? String(topName !== "Học viên" ? `Dẫn đầu: ${topName}` : unitText)
-      : unitText;
+    const unitName = unitText;
     const pct = entry.pct ?? entry.percent ?? entry.scorePct ?? entry.avgPct ?? entry.percentAvg ?? entry.bestPct ?? entry.score ?? 0;
     return {
       rank: Number(entry.rank || entry.position || entry.stt || index + 1),
       userId: String(entry.userId || entry.id || entry.username || entry.userName || entry.unitId || entry.unit || `remote_${index}`),
-      fullName: String(leaderboardScope === "unit" ? displayUnitName(entry.unit || entry.unitName || "") : nameText),
+      fullName: String(nameText),
       unitId: String(entry.unitId || entry.userUnit || entry.unit || ""),
       unitName,
       points: Number(pct),
       completionRate: Number(entry.completionPct ?? entry.completionRate ?? pct ?? 0),
-      badge: leaderboardScope === "unit"
-        ? `${entry.members || entry.count || entry.totalUsers || 0} thành viên`
-        : `${entry.attempts || entry.attemptsUsed || entry.count || 0} lượt`
+      badge: `${entry.attempts || entry.attemptsUsed || entry.count || 0} lượt`
     };
   };
 
@@ -173,7 +169,7 @@ export default function ResultsAndRanking({
     const bank = selectedOption?.bank || selectedBank;
     Promise.all([
       examService.getResultSummary({ bank, user: user.fullName, unit: unitName, apiSource }),
-      examService.getLeaderboard({ bank, scope: leaderboardScope === "unit" ? "unit" : "user", limit: leaderboardScope === "unit" ? 3 : 10, apiSource })
+      examService.getLeaderboard({ bank, scope: "user", limit: 50, apiSource })
     ]).then(([resultPayload, leaderboardPayload]) => {
       if (!active) return;
       const results = extractRows(resultPayload);
@@ -267,16 +263,18 @@ export default function ResultsAndRanking({
     e => e.userId === user.id || e.fullName === displayPersonName(user.fullName)
   );
 
-  const filteredLeaderboard = !remoteFallback ? leaderboard : leaderboardScope === "unit"
-    ? leaderboard.filter(e => {
-        return e.unitId === user.unitId;
+  const myUnitName = units.find(unit => unit.id === user.unitId)?.name || user.organizationName || "";
+  const filteredLeaderboard = leaderboardScope === "unit"
+    ? leaderboard.filter(entry => {
+        const entryUnit = normalizeSearchText(entry.unitName || entry.unitId);
+        return entry.unitId === user.unitId || entryUnit === normalizeSearchText(myUnitName) || entryUnit === normalizeSearchText(user.unitId);
       })
     : leaderboard;
 
   const reviewSourceLabel: Record<ReviewSourceType, string> = {
     practice: "Ôn trắc nghiệm",
     mock: "Thi thử",
-    official: "Kiểm tra",
+    official: "Kiểm tra chính thức",
     learningQuiz: "Ôn tập bài học"
   };
 
@@ -300,7 +298,7 @@ export default function ResultsAndRanking({
       {/* Dynamic Sub-tab selector */}
       <div className="pixel-surface-flat flex shrink-0 p-1 text-center text-xs font-bold">
         <button
-          onClick={() => setSubTab("profile")}
+          onClick={() => { setSubTab("profile"); scrollAppToTop(); }}
           className={`flex-1 py-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "profile" 
               ? "bg-[var(--app-color-brand-primary)] text-white" 
@@ -311,7 +309,7 @@ export default function ResultsAndRanking({
           <span>Hồ sơ cá nhân</span>
         </button>
         <button
-          onClick={() => setSubTab("leaderboard")}
+          onClick={() => { setSubTab("leaderboard"); scrollAppToTop(); }}
           className={`flex-1 py-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "leaderboard" 
               ? "bg-[var(--app-color-brand-primary)] text-white" 
@@ -338,8 +336,8 @@ export default function ResultsAndRanking({
           onChange={event => setSelectedBank(event.target.value)}
           className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs"
         >
-          <option value="">Tất cả kỳ thi</option>
-          {examOptions.map(option => <option key={option.key} value={option.key}>{option.apiSource === "mock" ? "Thi thử — " : ""}{option.title}</option>)}
+          <option value="">Tất cả kỳ kiểm tra</option>
+          {examOptions.map(option => <option key={option.key} value={option.key}>{option.apiSource === "mock" ? "Thi thử — " : "Kiểm tra chính thức — "}{cleanExamTitle(option.title)}</option>)}
         </select>
         {remoteLoading && <p className="text-caption text-[var(--app-color-text-muted)]">Đang tải kết quả...</p>}
       </div>
@@ -353,7 +351,7 @@ export default function ResultsAndRanking({
               {remoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-extrabold text-[var(--app-color-text-primary)] truncate">{cleanExamTitle(result.bankTitle || result.title || result.bank || "Kỳ kiểm tra")}</p>
+                    <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{cleanExamTitle(result.bankTitle || result.title || result.bank || "Kỳ kiểm tra")}</p>
                     {formatViDate(result.ts || result.date || result.submittedAt) && (
                       <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(result.ts || result.date || result.submittedAt)}</p>
                     )}
@@ -422,10 +420,10 @@ export default function ResultsAndRanking({
             {/* Required Lesson Progress Circular Circle */}
             <div className="pixel-surface flex items-center justify-between gap-3 p-3">
               <div className="space-y-1.5">
-                <p className="text-caption font-extrabold tracking-wider uppercase text-[var(--app-color-text-muted)]">CHỦ ĐỀ BẮT BUỘC</p>
+                <p className="text-caption font-extrabold tracking-wider uppercase text-[var(--app-color-text-muted)]">TIẾN ĐỘ BÀI BẮT BUỘC</p>
                 <h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-tight">Hoàn thành bài</h3>
                 <p className="text-caption text-[var(--app-color-text-muted)] leading-tight">
-                  Đã hoàn thành {completedRequired} trên tổng số {totalRequired} bài bắt buộc
+                  Đã hoàn thành {completedRequired} trên tổng số {totalRequired} bài bắt buộc; tỷ lệ là trung bình tiến độ từng bài
                   {inProgressCount > 0 ? `, đang học dở ${inProgressCount} bài` : ""}.
                 </p>
               </div>
@@ -464,9 +462,9 @@ export default function ResultsAndRanking({
             {/* Quick stats grid */}
             <div className="pixel-surface grid grid-cols-2 gap-3 p-3">
               <div className="space-y-0.5">
-                <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">TỔNG ĐIỂM THI ĐUA</span>
-                <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{currentRankEntry?.points || 0} Điểm</p>
-                <p className="text-caption text-[var(--app-color-text-muted)]">{currentRankEntry ? `Hạng ${currentRankEntry.rank} trong bảng xếp hạng` : "Chưa xếp hạng"}</p>
+                <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">ĐIỂM XẾP HẠNG</span>
+                <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{currentRankEntry ? `${currentRankEntry.points} điểm` : "Chưa có điểm"}</p>
+                <p className="text-caption leading-relaxed text-[var(--app-color-text-muted)]">{currentRankEntry ? `Hạng ${currentRankEntry.rank} theo kỳ/nội dung đang chọn. Điểm do hệ thống kết quả ghi nhận, không phải tiến độ bài học.` : "Chưa có kết quả xếp hạng cho kỳ/nội dung đang chọn."}</p>
               </div>
               <div className="space-y-0.5">
                 <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">LUYỆN TẬP</span>
@@ -534,7 +532,7 @@ export default function ResultsAndRanking({
                       const topic = topics.find(t => t.id === attempt.topicId);
                       return (
                         <div key={attempt.id} className="p-2 bg-slate-50 rounded-xl text-body-s flex justify-between items-center gap-2">
-                          <span className="font-bold text-[var(--app-color-text-primary)] truncate leading-none">{topic?.title || "Ôn tập tổng hợp"}</span>
+                          <span className="font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{topic?.title || "Ôn tập tổng hợp"}</span>
                           <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase shrink-0 ${
                             attempt.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
                           }`}>
@@ -553,7 +551,7 @@ export default function ResultsAndRanking({
               <div className="pixel-surface space-y-2 p-3">
                 <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider pb-1 flex items-center gap-1.5">
                   <Calendar size={12} className="text-red-700" />
-                  <span>Sát hạch chính thức ({userExamAttempts.length})</span>
+                  <span>Kiểm tra chính thức ({userExamAttempts.length})</span>
                 </p>
                 {userExamAttempts.length > 0 ? (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -599,6 +597,7 @@ export default function ResultsAndRanking({
                       onClick={() => {
                         setSelectedReview(pack);
                         setReviewFilter("all");
+                        scrollAppToTop();
                       }}
                       className={`min-w-[172px] text-left p-2.5 rounded-2xl text-xs ${
                         selectedReview?.attemptId === pack.attemptId
@@ -607,7 +606,7 @@ export default function ResultsAndRanking({
                       }`}
                     >
                       <p className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">{reviewSourceLabel[pack.sourceType]}</p>
-                      <p className="font-extrabold truncate mt-1">{pack.title}</p>
+                      <p className="font-extrabold leading-snug line-clamp-2 mt-1">{pack.title}</p>
                       <p className="text-caption mt-1">Điểm {pack.score}/10 • {pack.correct}/{pack.total} đúng</p>
                       <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{new Date(pack.submittedAt).toLocaleString("vi-VN")}</p>
                     </button>
@@ -671,7 +670,7 @@ export default function ResultsAndRanking({
               <EmptyState
                 variant="results"
                 title="Chưa có bài xem lại"
-                description="Sau khi nộp bài ôn tập, Thi thử hoặc Kiểm tra, nội dung xem lại sẽ xuất hiện ở đây."
+                description="Sau khi nộp bài ôn tập, Thi thử hoặc Kiểm tra chính thức, nội dung xem lại sẽ xuất hiện ở đây."
               />
             )}
           </div>
@@ -749,7 +748,7 @@ export default function ResultsAndRanking({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] uppercase">Bảng xếp hạng học tập</h3>
-                <p className="text-caption text-[var(--app-color-text-muted)] mt-0.5">Xếp hạng theo kết quả học tập, ôn luyện và kiểm tra.</p>
+                <p className="text-caption text-[var(--app-color-text-muted)] mt-0.5">“Toàn đơn vị” gồm mọi học viên có kết quả; “Đơn vị của tôi” chỉ gồm học viên cùng đơn vị với đồng chí.</p>
               </div>
 
               {/* Scope filter chips */}
@@ -757,22 +756,22 @@ export default function ResultsAndRanking({
                 <button
                   type="button"
                   aria-pressed={leaderboardScope === "overall"}
-                  onClick={() => setLeaderboardScope("overall")}
+                  onClick={() => { setLeaderboardScope("overall"); scrollAppToTop(); }}
                   className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
                     leaderboardScope === "overall" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
                   }`}
                 >
-                  Cả đơn vị
+                  Toàn đơn vị
                 </button>
                 <button
                   type="button"
                   aria-pressed={leaderboardScope === "unit"}
-                  onClick={() => setLeaderboardScope("unit")}
+                  onClick={() => { setLeaderboardScope("unit"); scrollAppToTop(); }}
                   className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
                     leaderboardScope === "unit" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
                   }`}
                 >
-                  Đơn vị
+                  Đơn vị của tôi
                 </button>
               </div>
             </div>
@@ -796,12 +795,23 @@ export default function ResultsAndRanking({
                 />
               );
             })}
-            {!remoteLoading && (remoteLeaderboardEmpty || remoteFallback) && filteredLeaderboard.length === 0 && (
+            {!remoteLoading && filteredLeaderboard.length === 0 && (
               <EmptyState
                 variant="ranking"
-                title="Chưa có kết quả xếp hạng"
-                description="Hiện chưa có kết quả xếp hạng cho nội dung đã chọn."
-                className="bg-white"
+                title={leaderboardScope === "unit" ? "Đơn vị của tôi chưa có kết quả xếp hạng" : "Chưa có kết quả xếp hạng"}
+                description={remoteFallback
+                  ? "Chưa cập nhật được dữ liệu xếp hạng. Đồng chí thử lại sau hoặc tiếp tục học tập, ôn luyện."
+                  : leaderboardScope === "unit"
+                    ? "Chưa có học viên cùng đơn vị có kết quả trong kỳ/nội dung đang chọn. Đồng chí có thể xem Toàn đơn vị hoặc tham gia Thi thử, Kiểm tra chính thức khi kỳ được mở."
+                    : "Chưa có học viên có kết quả trong kỳ/nội dung đang chọn. Bảng xếp hạng sẽ xuất hiện sau khi có bài nộp được ghi nhận."}
+                action={(
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {leaderboardScope === "unit" && <Button type="button" variant="secondary" size="sm" onClick={() => setLeaderboardScope("overall")}>Xem Toàn đơn vị</Button>}
+                    <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("exams")}>Xem kỳ kiểm tra</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
+                  </div>
+                )}
+                className="bg-white lg:col-span-2 xl:col-span-3"
               />
             )}
           </div>

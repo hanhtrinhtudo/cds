@@ -28,10 +28,13 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [submitting, setSubmitting] = useState<"login" | "register" | "changePassword" | null>(null);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [registerTouched, setRegisterTouched] = useState(false);
 
   const switchTab = (tab: "login" | "register") => {
     setActiveTab(tab);
     setError("");
+    setShowForgotPassword(false);
     if (tab === "login") setSuccessMsg("");
   };
 
@@ -64,6 +67,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
+    setRegisterTouched(true);
     if (submitting) return;
     setError("");
     setSuccessMsg("");
@@ -80,12 +84,16 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Vui lòng nhập tài khoản đăng nhập.");
       return;
     }
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(account)) {
+      setError("Tài khoản gồm 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không có dấu cách.");
+      return;
+    }
     if (!unit) {
       setError("Vui lòng nhập đơn vị.");
       return;
     }
-    if (!regPassword || regPassword.length < 8) {
-      setError("Mật khẩu phải ít nhất 8 ký tự.");
+    if (!regPassword || regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) {
+      setError("Mật khẩu phải ít nhất 8 ký tự, gồm cả chữ và số.");
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -320,13 +328,21 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setError("Để khôi phục mật khẩu, đồng chí liên hệ trực tiếp Ban Chỉ huy/quản trị hệ thống của đơn vị, chuẩn bị họ tên, đơn vị và tài khoản đăng nhập để xác minh. Không gửi mật khẩu qua tin nhắn.")}
+                  onClick={() => { setError(""); setShowForgotPassword(previous => !previous); }}
                   className="auth-text-button"
                 >
                   Quên mật khẩu?
                 </button>
               </div>
 
+              {showForgotPassword && (
+                <section className="auth-support-note" aria-label="Hướng dẫn khôi phục mật khẩu">
+                  <LockKeyhole size={15} aria-hidden="true" />
+                  <span>
+                    <strong>Khôi phục mật khẩu:</strong> đồng chí liên hệ trực tiếp Ban Chỉ huy hoặc quản trị hệ thống của đơn vị, chuẩn bị họ tên, đơn vị công tác và tài khoản đăng nhập để xác minh. Không gửi mật khẩu qua tin nhắn. Sau khi được cấp lại, đăng nhập và đổi mật khẩu cá nhân ngay.
+                  </span>
+                </section>
+              )}
               <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
               <p className="auth-support-note">
                 <LockKeyhole size={15} aria-hidden="true" />
@@ -345,12 +361,26 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 icon={<UserIcon size={17} />}
                 autoComplete="username"
               />
-              <TextInput label="Đơn vị" name="unit" placeholder="Ví dụ: Phòng Chính trị..." value={regUnit} onChange={setRegUnit} icon={<Home size={17} />} autoComplete="organization" />
+              <TextInput label="Đơn vị công tác" name="unit" placeholder="Ví dụ: Ban CHQS xã Yên Thế" value={regUnit} onChange={setRegUnit} icon={<Home size={17} />} autoComplete="organization" list="auth-unit-suggestions" />
+              <datalist id="auth-unit-suggestions">
+                {units.map(unit => <option key={unit.id} value={displayUnitName(unit.name)} />)}
+                <option value="Ban CHQS xã" />
+                <option value="Phòng Chính trị" />
+                <option value="Phòng Tham mưu" />
+                <option value="Phòng Hậu cần - Kỹ thuật" />
+              </datalist>
+              <p className="auth-field-hint">Ghi đúng tên/mã đơn vị được giao, ví dụ “Ban CHQS xã Yên Thế” hoặc “Phòng Chính trị”. Quản trị sẽ xác nhận trước khi kích hoạt.</p>
+              <p className="auth-field-hint">Tài khoản: 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không dùng dấu cách.</p>
               <p className="auth-approval-note">
                 <Trophy size={16} aria-hidden="true" />
                 <span>Tài khoản ở trạng thái <strong>chờ phê duyệt</strong> cho đến khi Ban Chỉ huy/quản trị xác nhận họ tên và đơn vị công tác.</span>
               </p>
-              <PasswordInput label="Mật khẩu" placeholder="Tạo mật khẩu (ít nhất 8 ký tự)" value={regPassword} onChange={setRegPassword} minLength={8} autoComplete="new-password" />
+              <PasswordInput label="Mật khẩu" placeholder="Ít nhất 8 ký tự, gồm chữ và số" value={regPassword} onChange={setRegPassword} minLength={8} autoComplete="new-password" />
+              <p className={`auth-field-hint ${registerTouched && regPassword && (regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) ? "is-error" : ""}`} role="status">
+                {regPassword.length >= 8 && /[A-Za-z]/.test(regPassword) && /[0-9]/.test(regPassword)
+                  ? "Mật khẩu đạt quy tắc tối thiểu."
+                  : "Mật khẩu tối thiểu 8 ký tự, gồm cả chữ và số; không dùng họ tên, ngày sinh hoặc mật khẩu của hệ thống khác."}
+              </p>
               <PasswordInput
                 label="Nhập lại mật khẩu"
                 name="password2"
@@ -360,6 +390,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 minLength={8}
                 autoComplete="new-password"
               />
+              {registerTouched && regConfirmPassword && regPassword !== regConfirmPassword && <p className="auth-field-hint is-error" role="alert">Mật khẩu nhập lại chưa khớp.</p>}
               <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký chờ phê duyệt"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
             </form>
           )}
@@ -378,6 +409,7 @@ function TextInput({
   onChange,
   icon,
   autoComplete,
+  list,
 }: {
   label: string;
   name: string;
@@ -386,6 +418,7 @@ function TextInput({
   onChange: (value: string) => void;
   icon: React.ReactNode;
   autoComplete?: string;
+  list?: string;
 }) {
   return (
     <Input
@@ -397,6 +430,7 @@ function TextInput({
       onChange={(e) => onChange(e.target.value)}
       leftIcon={icon}
       autoComplete={autoComplete}
+      list={list}
       required
     />
   );

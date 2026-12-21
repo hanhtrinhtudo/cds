@@ -71,21 +71,15 @@ export default function AITutor({
   // Trạng thái ban đầu luôn là "chưa kiểm chứng": chỉ khi AI trả lời thành
   // công mới được ghi là đang hoạt động, không suy ra từ cấu hình phía client.
   const [aiStatus, setAiStatus] = useState<AIStatus>("unverified");
-  const [aiErrorCode, setAiErrorCode] = useState("");
+  const [, setAiErrorCode] = useState("");
   const aiEnabled = aiStatus !== "unconfigured";
   const statusCaption =
     aiStatus === "available"
-      ? "Đang hoạt động"
+      ? "Sẵn sàng hỗ trợ"
       : aiStatus === "unverified"
-        ? "Đã có cấu hình, chưa kiểm chứng"
+        ? "Sẵn sàng tiếp nhận câu hỏi"
         : aiStatus === "unavailable"
-          ? aiErrorCode === "AI_KEY_INVALID" || aiErrorCode === "AI_KEY_MISPLACED"
-            ? "Cần quản trị kiểm tra khóa AI"
-            : aiErrorCode === "AI_QUOTA"
-              ? "Đã chạm hạn mức AI"
-              : aiErrorCode === "AI_MODEL_UNAVAILABLE"
-                ? "Model AI chưa khả dụng"
-                : "Tạm thời chưa khả dụng"
+          ? "Tạm thời chưa sẵn sàng"
           : "Chưa được kích hoạt";
 
   useEffect(() => {
@@ -470,7 +464,7 @@ export default function AITutor({
             )}
             {aiStatus === "unverified" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                Máy chủ đã có cấu hình khóa AI nhưng chưa kiểm chứng khóa, quota và model. Trạng thái chỉ được xác nhận sau khi AI trả lời thành công câu hỏi đầu tiên.
+                AI Chính trị viên sẵn sàng tiếp nhận câu hỏi. Đồng chí đặt câu hỏi ngắn, rõ nội dung cần trao đổi.
               </div>
             )}
             {aiStatus === "unavailable" && (
@@ -515,11 +509,11 @@ export default function AITutor({
                 {aiStatus === "available"
                   ? "Xin chào đồng chí. AI Chính trị viên đang hoạt động, hỗ trợ học tập, ôn luyện và giải đáp."
                   : aiStatus === "unverified"
-                    ? "Xin chào đồng chí. Kết nối AI chưa được kiểm chứng; hãy đặt câu hỏi đầu tiên để kiểm tra."
+                    ? "Xin chào đồng chí. AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp."
                     : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
               </p>
               <p className="mt-2 max-w-xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">
-                Chọn tài liệu ở góc trên nếu câu hỏi gắn với bài học. Không nhập nội dung mật, thông tin cá nhân nhạy cảm hoặc dữ liệu nội bộ chưa được phép chia sẻ; đối chiếu câu trả lời với văn bản, tài liệu chính thức trước khi vận dụng.
+                Chọn tài liệu nếu câu hỏi gắn với bài học. Không nhập nội dung mật hoặc dữ liệu nhạy cảm; đối chiếu câu trả lời với tài liệu chính thức.
               </p>
               <div className="mt-4 grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
