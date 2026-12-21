@@ -801,7 +801,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
         <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
           <div className="app-desktop-brand">
-            <div className="app-desktop-brand-mark" aria-hidden="true">★</div>
+            <div className="app-desktop-brand-mark" aria-hidden="true"><span>★</span></div>
             <div className="min-w-0">
               <p className="app-desktop-brand-title">BAN CHỈ HUY PTKV3</p>
               <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số</p>
@@ -828,11 +828,15 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               );
             })}
           </nav>
+          <div className="app-desktop-system-note">
+            <Shield size={16} aria-hidden="true" />
+            <span>Sử dụng nội bộ · Bảo mật tài khoản</span>
+          </div>
           <div className="app-desktop-user">
             <div className="app-desktop-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{currentUser.fullName}</p>
-              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
+              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"} · Đang đăng nhập</p>
             </div>
             <button type="button" onClick={handleLogout} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
               <LogOut size={18} />
@@ -845,16 +849,22 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="flex items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
-            <div className="w-6 h-6 bg-red-600 rounded flex items-center justify-center shadow-inner border border-red-500 text-yellow-300 font-extrabold text-caption motion-status-change shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-[#641418] text-lg font-black text-[#e3c47c] shadow-inner lg:hidden" aria-hidden="true">
               ★
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 lg:hidden">
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
                 BAN CHỈ HUY PTKV3
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="text-yellow-100 mt-0.5 font-bold leading-tight max-w-[210px] lg:max-w-none">
+              <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[210px] font-bold leading-tight text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
+            </div>
+            <div className="hidden min-w-0 lg:block">
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#e3c47c]">Trung tâm Giáo dục Chính trị số</p>
+              <p className="mt-0.5 truncate text-lg font-extrabold leading-tight text-white">
+                {desktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}
+              </p>
             </div>
           </div>
           
@@ -874,11 +884,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             <div className="relative shrink-0">
               <button
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
-                className="w-11 h-11 bg-red-950/35 hover:bg-red-950/50 rounded-xl transition cursor-pointer flex items-center justify-center"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
               >
                 <Bell size={14} />
                 {notifications.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[var(--app-color-brand-gold)] text-overline text-red-950 font-bold flex items-center justify-center rounded-full border border-red-900">
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#641418] bg-[#e3c47c] px-1 text-[10px] font-extrabold text-[#641418]">
                     {notifications.length}
                   </span>
                 )}
@@ -917,7 +927,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             {/* Logout Trigger */}
             <button
               onClick={handleLogout}
-                className="w-11 h-11 bg-red-950/35 hover:bg-red-950/50 rounded-xl transition text-yellow-100 hover:text-white cursor-pointer flex items-center justify-center"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
             >
               <LogOut size={14} />
