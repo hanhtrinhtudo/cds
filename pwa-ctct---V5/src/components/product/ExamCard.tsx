@@ -100,7 +100,7 @@ export function ExamCard({
   ].filter(Boolean).join(" · ");
 
   return (
-    <Card variant="default" className={["space-y-2.5 p-3", className].filter(Boolean).join(" ")}>
+    <Card variant="default" className={["space-y-3 border-t-[3px] border-t-[var(--app-color-brand-navy)] p-4 lg:p-5", className].filter(Boolean).join(" ")}>
       <div className="flex justify-between gap-2">
         <Badge variant={statusVariant[status]}>{statusLabel || defaultStatusLabel[status]}</Badge>
         {metricText && <AppCaption className="font-bold text-[var(--app-color-text-muted)]">{metricText}</AppCaption>}

@@ -27,14 +27,14 @@ export function RankingRow({ rank, fullName, unit, score, correct, total, submit
   return (
     <div className={[
       "app-card-compact flex min-h-14 items-center justify-between gap-2.5 text-xs transition",
-      compact ? "p-2" : "p-2.5",
-      highlight ? "bg-[var(--app-color-warning-soft)] font-bold" : "bg-white",
+      compact ? "p-2.5" : "p-3 lg:px-4",
+      highlight ? "border-[var(--app-color-brand-brass)] bg-[#fffaf0] font-bold" : "bg-white",
     ].filter(Boolean).join(" ")}>
       <div className="flex items-center gap-2.5 min-w-0">
-        <span className={`w-7 h-7 rounded-xl font-extrabold text-xs flex items-center justify-center shrink-0 border ${rankClass(rank)}`}>
+        <span className={`w-8 h-8 rounded-[8px] font-extrabold text-xs flex items-center justify-center shrink-0 border ${rankClass(rank)}`}>
           {rank}
         </span>
-        <div className="w-8 h-8 rounded-full bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] border border-[var(--app-color-border)] font-extrabold text-caption flex items-center justify-center shrink-0">
+        <div className="w-9 h-9 rounded-[9px] bg-[var(--app-color-surface-soft)] text-[var(--app-color-brand-primary)] border border-[var(--app-color-border)] font-extrabold text-caption flex items-center justify-center shrink-0">
           {avatarInitial(displayPersonName(fullName))}
         </div>
         <div className="min-w-0">

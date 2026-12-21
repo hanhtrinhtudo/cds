@@ -31,7 +31,7 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
 
   useEffect(() => setImageFailed(false), [resolvedImage]);
   return (
-    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2" : "p-2.5", className].filter(Boolean).join(" ")} onClick={onOpen}>
+    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2.5" : "p-3.5 lg:p-4", className].filter(Boolean).join(" ")} onClick={onOpen}>
       <div className={compact ? "flex min-h-11 gap-2" : "space-y-2.5"}>
         {resolvedImage && !imageFailed ? (
           <img
@@ -43,14 +43,14 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
             onError={() => setImageFailed(true)}
             width={compact ? 48 : 640}
             height={compact ? 44 : 320}
-            className={compact ? "h-11 w-12 rounded-xl object-cover shrink-0 bg-[var(--app-color-surface-soft)]" : "aspect-[2/1] h-auto max-h-40 w-full rounded-2xl object-cover bg-[var(--app-color-surface-soft)]"}
+            className={compact ? "h-11 w-12 rounded-[9px] object-cover shrink-0 bg-[var(--app-color-surface-soft)]" : "aspect-[2/1] h-auto max-h-40 w-full rounded-[10px] object-cover bg-[var(--app-color-surface-soft)]"}
           />
         ) : (
           <div
             aria-hidden="true"
             className={compact
-              ? "h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-red-800 to-red-950 px-1.5 text-white flex items-end pb-1.5"
-              : "aspect-[2/1] max-h-36 w-full overflow-hidden rounded-2xl bg-gradient-to-br from-red-700 via-red-900 to-red-950 p-3 text-white flex items-end"}
+              ? "h-11 w-12 shrink-0 overflow-hidden rounded-[9px] bg-gradient-to-br from-[#10233f] to-[#641418] px-1.5 text-white flex items-end pb-1.5"
+              : "aspect-[2/1] max-h-36 w-full overflow-hidden rounded-[10px] bg-gradient-to-br from-[#10233f] via-[#641418] to-[#8f1d22] p-3 text-white flex items-end"}
           >
             <span className={compact ? "line-clamp-2 text-[10px] font-bold leading-tight" : "line-clamp-2 text-sm font-bold leading-snug"}>
               {placeholderLabel}

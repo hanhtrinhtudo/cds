@@ -42,7 +42,7 @@ export function LearningCard({
   const displaysBookmark = showBookmark && Boolean(onToggleBookmark);
 
   return (
-    <Card variant="interactive" className={["relative space-y-2.5 p-3", className].filter(Boolean).join(" ")} onClick={onOpen}>
+    <Card variant="interactive" className={["relative space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5", className].filter(Boolean).join(" ")} onClick={onOpen}>
       <div className="flex items-start justify-between gap-2.5">
         <div className={["min-w-0", displaysBookmark ? "pr-10" : ""].filter(Boolean).join(" ")}>
           <AppText variant="bodyS" weight="black" className="text-[var(--app-color-text-primary)]">{title}</AppText>
