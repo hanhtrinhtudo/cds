@@ -16,7 +16,11 @@ import {
   ChevronRight,
   MessageSquare,
   HelpCircle,
-  Star
+  Star,
+  CheckCircle2,
+  ClipboardCheck,
+  RotateCcw,
+  Target
 } from "lucide-react";
 import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState, SectionHeader, Skeleton } from "./ui";
 import { NewsItem } from "./product";
@@ -182,6 +186,19 @@ export default function Dashboard({
 
   const completionRate = overallLearningPercent(topics, progress, user.id);
 
+  const requiredTopics = topics.filter(topic => topic.required);
+  const completedRequired = requiredTopics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.COMPLETED).length;
+  const inProgressCount = topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS).length;
+  const needReviewCount = topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW).length;
+  const remainingRequired = Math.max(0, requiredTopics.length - completedRequired);
+  const nextStepText = priorityTask.type === "exam"
+    ? "Ưu tiên hoàn thành kỳ kiểm tra đang mở trước khi chuyển sang nội dung khác."
+    : priorityTask.type === "review"
+      ? "Ôn lại nội dung chưa vững, sau đó làm bài trắc nghiệm để kiểm chứng kết quả."
+      : remainingRequired > 0
+        ? `Còn ${remainingRequired} bài bắt buộc chưa hoàn thành. Hoàn thành bài ưu tiên rồi tự ôn để củng cố.`
+        : "Các bài bắt buộc đã hoàn thành. Duy trì ôn luyện và theo dõi kết quả gần nhất.";
+
   const weakTopics = topics.filter(t => {
     const prog = getTopicProgress(t.id);
     return prog?.status === LearningStatus.NEED_REVIEW;
@@ -256,6 +273,16 @@ export default function Dashboard({
               </p>
             </div>
           </div>
+
+          <div className="space-y-1.5" aria-label={`Tiến độ học tập ${formatPercentVi(completionRate)}`}>
+            <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-red-50">
+              <span>{completedRequired}/{requiredTopics.length} bài bắt buộc đã hoàn thành</span>
+              <span>{remainingRequired > 0 ? `Còn ${remainingRequired} bài` : "Đã hoàn thành mục tiêu bắt buộc"}</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-white/20" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(completionRate)}>
+              <div className="h-full rounded-full bg-[#e3c47c] transition-all" style={{ width: `${Math.min(100, Math.max(0, completionRate))}%` }} />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -297,6 +324,11 @@ export default function Dashboard({
           </div>
         </div>
 
+        <p className="flex items-start gap-2 rounded-[10px] bg-[var(--app-color-section)] px-3 py-2.5 text-xs font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
+          <Target size={15} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
+          <span><strong className="text-[var(--app-color-text-primary)]">Bước tiếp theo:</strong> {nextStepText}</span>
+        </p>
+
         <Button
           type="button"
           onClick={() => onNavigate(priorityTask.target, priorityTask.targetArg)}
@@ -308,6 +340,34 @@ export default function Dashboard({
           {priorityTask.actionText}
         </Button>
       </div>
+
+      <section className="pixel-surface space-y-3 p-4 lg:p-5" id="learning-path" aria-labelledby="learning-path-title">
+        <SectionHeader title="Lộ trình học tập" compact />
+        <p id="learning-path-title" className="sr-only">Lộ trình học tập</p>
+        <ol className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+          {[
+            { label: "1. Học tài liệu", detail: inProgressCount ? `${inProgressCount} bài đang học` : `${remainingRequired} bài bắt buộc còn lại`, tab: "learning", icon: BookOpen, done: remainingRequired === 0 && requiredTopics.length > 0 },
+            { label: "2. Tự ôn", detail: needReviewCount ? `${needReviewCount} nội dung cần củng cố` : "Kiểm chứng kiến thức", tab: "quiz", icon: RotateCcw, done: false },
+            { label: "3. Kiểm tra", detail: exams.some(exam => exam.status === "active") ? "Có kỳ đang diễn ra" : "Theo lịch của đơn vị", tab: "exams", icon: ClipboardCheck, done: false },
+            { label: "4. Xem kết quả", detail: averageScore > 0 ? `Gần nhất ${averageScore.toFixed(1)}/10` : "Chưa có kết quả", tab: "ranking", icon: Award, done: averageScore > 0 }
+          ].map(step => {
+            const Icon = step.icon;
+            return (
+              <li key={step.label}>
+                <button type="button" onClick={() => onNavigate(step.tab)} className="flex min-h-[76px] w-full items-start gap-2.5 rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 text-left transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] ${step.done ? "bg-green-50 text-green-700" : "bg-[#f7e8e8] text-[var(--app-color-brand-primary)]"}`}>
+                    {step.done ? <CheckCircle2 size={17} /> : <Icon size={17} />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-extrabold text-[var(--app-color-text-primary)]">{step.label}</span>
+                    <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-[var(--app-color-text-muted)]">{step.detail}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
       {/* Quick actions */}
       <div className="pixel-surface space-y-3 p-4 lg:col-span-2 lg:p-5" id="quick-actions">

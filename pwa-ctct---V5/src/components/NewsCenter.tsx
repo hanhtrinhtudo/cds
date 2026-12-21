@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Search, Share2, Sparkles, User } from "lucide-react";
 import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterRelevantNews, newsService, PolicyDoc, prioritizeNews } from "../services/newsService";
-import { formatViDate, friendlySourceName } from "../utils/display";
+import { formatViDate, friendlySourceName, normalizeSearchText } from "../utils/display";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
@@ -46,6 +46,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   const [limit, setLimit] = useState(20);
   const [policyDocs, setPolicyDocs] = useState<PolicyDoc[]>([]);
   const [policyLoading, setPolicyLoading] = useState(false);
+  const [newsQuery, setNewsQuery] = useState("");
 
   useEffect(() => {
     if (activeNewsArg) setSelectedNews(activeNewsArg as AppsScriptNews);
@@ -124,8 +125,14 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   }, [newsCategory]);
 
   const displayedNews = useMemo(
-    () => prioritizeNews(filterRelevantNews(dedupeNews(onlineNews))),
-    [onlineNews]
+    () => {
+      const relevant = prioritizeNews(filterRelevantNews(dedupeNews(onlineNews)));
+      const needle = normalizeSearchText(newsQuery);
+      return needle
+        ? relevant.filter(item => normalizeSearchText(`${item.title} ${item.summary || ""} ${item.category || ""} ${item.source || ""}`).includes(needle))
+        : relevant;
+    },
+    [onlineNews, newsQuery]
   );
 
   const displayedPolicyDocs = useMemo(() => dedupePolicyDocs(policyDocs), [policyDocs]);
@@ -140,7 +147,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     return (
       <AppPage variant="plain" id="news-detail-view-layout">
         <AppContainer bleed>
-          <AppStack gap="md" className="motion-fade-in">
+          <AppStack gap="md" className="motion-fade-in mx-auto w-full max-w-[920px]">
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
           <button onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
             <ArrowLeft size={16} />
@@ -199,7 +206,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <label className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)] pl-1">Tin tức và chính sách</label>
         <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {categories.map(category => (
-            <button key={category} onClick={() => void loadCategory(category)} className={`px-3 py-1.5 rounded-full text-caption font-bold whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${newsCategory === category ? "bg-red-800 text-white" : "bg-slate-50 text-[var(--app-color-text-muted)] hover:bg-slate-100"}`}>
+            <button key={category} type="button" aria-pressed={newsCategory === category} onClick={() => void loadCategory(category)} className={`px-3 py-1.5 rounded-full text-caption font-bold whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${newsCategory === category ? "bg-red-800 text-white" : "bg-slate-50 text-[var(--app-color-text-muted)] hover:bg-slate-100"}`}>
               {category}
             </button>
           ))}
@@ -209,6 +216,17 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       {fallback && (
         <div role="status" className="bg-amber-50 rounded-2xl p-2.5 text-body-s font-bold text-amber-900">
           Không thể cập nhật tin tức mới. Đang hiển thị nội dung đã lưu.
+        </div>
+      )}
+
+      {newsCategory !== "Tra cứu văn bản chính sách" && (
+        <div className="pixel-surface-flat space-y-2 p-3">
+          <label className="block text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]" htmlFor="news-local-search">Tìm trong chuyên mục đang xem</label>
+          <div className="flex gap-2">
+            <input id="news-local-search" type="search" value={newsQuery} onChange={event => setNewsQuery(event.target.value)} placeholder="Nhập từ khóa tiêu đề, nội dung hoặc nguồn..." className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs outline-none focus:border-red-700" />
+            {newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="min-h-11 shrink-0 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Xóa</button>}
+          </div>
+          <p className="text-[11px] font-semibold text-[var(--app-color-text-muted)]" role="status">Hiển thị {displayedNews.length} tin phù hợp trong chuyên mục {newsCategory}.</p>
         </div>
       )}
 
@@ -225,11 +243,13 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <option value="all">Tất cả thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
               </select>
             </div>
+            <p className="text-[11px] font-semibold text-[var(--app-color-text-muted)]" role="status">{policyLoading ? "Đang tra cứu văn bản..." : `Tìm thấy ${displayedPolicyDocs.length} văn bản phù hợp.`}</p>
             <div className="flex gap-2">
               <select aria-label="Số kết quả" value={limit} onChange={event => setLimit(Number(event.target.value))} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
                 <option value={10}>10 kết quả</option><option value={20}>20 kết quả</option><option value={50}>50 kết quả</option>
               </select>
               <button disabled={policyLoading} type="submit" className="flex-1 min-h-11 rounded-xl bg-red-800 text-white text-xs font-extrabold disabled:opacity-60">{policyLoading ? "Đang tìm..." : "Tìm kiếm"}</button>
+              {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); }} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
             </div>
           </form>
 
@@ -288,7 +308,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               onOpen={() => setSelectedNews(item)}
             />
           ))}
-          {!loading && displayedNews.length === 0 && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]">Hiện chưa có tin tức trong chuyên mục này.</div>}
+          {!loading && displayedNews.length === 0 && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
         </div>
       )}
         </AppStack>

@@ -208,6 +208,7 @@ export default function PracticeQuiz({
   if (quizMode === "running") {
     const currentQuestion = questions[currentIdx];
     const percentage = Math.round(((currentIdx + 1) / questions.length) * 100);
+    const answeredCount = Object.values(answersHistory).filter(answer => answer.length > 0).length;
 
     return (
       <div className="space-y-4" id="quiz-runner-box">
@@ -220,15 +221,19 @@ export default function PracticeQuiz({
             </span>
           </div>
           <button
+            type="button"
             onClick={handleExitQuiz}
-            className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)] cursor-pointer p-1"
+            className="min-h-11 px-2 text-caption font-extrabold uppercase text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)] cursor-pointer"
           >
             Thoát học tập
           </button>
         </div>
 
-        {/* Progress Bar indicator */}
-        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden shadow-inner">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-extrabold text-[var(--app-color-text-muted)]" role="status">
+          <span>Đã kiểm tra {answeredCount}/{questions.length} câu</span>
+          <span>Còn {Math.max(0, questions.length - answeredCount)} câu chưa kiểm tra</span>
+        </div>
+        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden shadow-inner" role="progressbar" aria-label={`Đang ở câu ${currentIdx + 1} trên ${questions.length}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
           <div className="h-full bg-gradient-to-r from-[var(--app-color-brand-primary)] to-[var(--app-color-brand-gold)] transition-all duration-300" style={{ width: `${percentage}%` }}></div>
         </div>
 
@@ -267,6 +272,8 @@ export default function PracticeQuiz({
               return (
                 <button
                   key={idx}
+                  type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleOptionClick(idx, currentQuestion.type)}
                   disabled={checkedAnswer}
                   className={`w-full p-4 rounded-2xl text-left text-xs border transition flex items-start gap-3 min-h-[52px] cursor-pointer ${optionStyle}`}
@@ -286,7 +293,7 @@ export default function PracticeQuiz({
           <div className="pt-3.5 border-t border-[var(--app-color-divider)] flex flex-col gap-3">
             
             {checkedAnswer && (
-              <div className={`p-3 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              <div role="status" className={`p-3 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
                 isCurrentCorrect() ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
               }`}>
                 {isCurrentCorrect() ? (
@@ -442,6 +449,12 @@ export default function PracticeQuiz({
   }
 
   const topicsWithQuestions = topics.filter(topic => allQuestions.some(question => question.topicId === topic.id));
+  const previewQuestionCount = quizType === "topic"
+    ? allQuestions.filter(question => question.topicId === selectedTopicId).length
+    : quizType === "weak"
+      ? allQuestions.filter(question => question.difficulty === "Khó" || question.topicId === "t5" || question.topicId === "t2").length
+      : Math.min(4, allQuestions.length);
+  const selectedTopicTitle = topics.find(topic => topic.id === selectedTopicId)?.title;
 
   // Setup view / Selection view
   return (
@@ -467,6 +480,7 @@ export default function PracticeQuiz({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
+                aria-pressed={quizType === "topic"}
                 onClick={() => setQuizType("topic")}
                 className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "topic"
@@ -480,6 +494,7 @@ export default function PracticeQuiz({
 
               <button
                 type="button"
+                aria-pressed={quizType === "random"}
                 onClick={() => setQuizType("random")}
                 className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "random"
@@ -493,6 +508,7 @@ export default function PracticeQuiz({
 
               <button
                 type="button"
+                aria-pressed={quizType === "weak"}
                 onClick={() => setQuizType("weak")}
                 className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "weak"
@@ -524,6 +540,12 @@ export default function PracticeQuiz({
             </div>
           )}
 
+          <div className="grid gap-2 rounded-[11px] border border-[var(--app-color-divider)] bg-[var(--app-color-section)] p-3.5 text-xs leading-relaxed text-[var(--app-color-text-secondary)] sm:grid-cols-3" aria-label="Thông tin trước khi bắt đầu">
+            <p><strong className="block text-[var(--app-color-text-primary)]">{previewQuestionCount || "Chưa có"} câu dự kiến</strong>{quizType === "topic" && selectedTopicTitle ? selectedTopicTitle : quizType === "random" ? "Chọn ngẫu nhiên từ ngân hàng câu hỏi" : "Ưu tiên nội dung khó hoặc cần củng cố"}</p>
+            <p><strong className="block text-[var(--app-color-text-primary)]">Phản hồi ngay</strong>Mỗi câu có đáp án và giải thích sau khi kiểm tra.</p>
+            <p><strong className="block text-[var(--app-color-text-primary)]">Tự luyện</strong>Kết quả hỗ trợ ôn tập, không thay thế kỳ kiểm tra chính thức.</p>
+          </div>
+
           {allQuestions.length === 0 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
               Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
@@ -552,6 +574,9 @@ export default function PracticeQuiz({
             </p>
             <p>
               3. <strong>AI Chính trị viên:</strong> Đồng chí có thể trao đổi bất kỳ lúc nào để nhận phân tích chi tiết cho từng tình huống.
+            </p>
+            <p>
+              4. <strong>Sau bài luyện:</strong> Xem lại câu sai, đọc giải thích và quay lại tài liệu của chuyên đề trước khi luyện lại.
             </p>
           </div>
         </div>

@@ -438,7 +438,7 @@ export default function AITutor({
                   <select
                     value={selectedTopicId}
                     onChange={event => setSelectedTopicId(event.target.value)}
-                    className="h-10 max-w-[104px] appearance-none rounded-full border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700"
+                    className="min-h-11 max-w-[132px] appearance-none rounded-full border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:max-w-[240px] lg:max-w-[340px]"
                     aria-label="Tài liệu đang học"
                   >
                     <option value="">Tài liệu</option>
@@ -507,7 +507,7 @@ export default function AITutor({
           id="ai-messages-viewport"
         >
           {!hasUserMessage && messages.length === 0 && (
-            <div className="mx-auto flex min-h-[42%] max-w-[84%] flex-col items-center justify-center text-center">
+            <div className="mx-auto flex min-h-[42%] w-full max-w-[760px] flex-col items-center justify-center px-2 py-6 text-center">
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
@@ -518,6 +518,23 @@ export default function AITutor({
                     ? "Xin chào đồng chí. Kết nối AI chưa được kiểm chứng; hãy đặt câu hỏi đầu tiên để kiểm tra."
                     : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
               </p>
+              <p className="mt-2 max-w-xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">
+                Chọn tài liệu ở góc trên nếu câu hỏi gắn với bài học. Không nhập nội dung mật, thông tin cá nhân nhạy cảm hoặc dữ liệu nội bộ chưa được phép chia sẻ; đối chiếu câu trả lời với văn bản, tài liệu chính thức trước khi vận dụng.
+              </p>
+              <div className="mt-4 grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
+                {presets.map(preset => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={!aiEnabled || loading}
+                    onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode)}
+                    className="min-h-[64px] rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
+                  >
+                    <span className="block text-xs font-extrabold text-[var(--app-color-brand-primary)]">{preset.label}</span>
+                    <span className="mt-1 block text-xs font-medium leading-relaxed text-[var(--app-color-text-secondary)]">{preset.prompt}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { User, LearningTopic, TopicCategory } from "../types";
 import { BookOpen, Search, Scale, ShieldAlert, MessageSquare, HelpCircle, ChevronRight, AlertCircle, Bookmark } from "lucide-react";
+import { normalizeSearchText } from "../utils/display";
 
 interface LegalCenterProps {
   user: User;
@@ -56,9 +57,12 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
     }
   ];
 
-  const filteredTopics = legalTopics.filter(t => 
-    t.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    t.description.toLowerCase().includes(searchQuery.toLowerCase())
+  const needle = normalizeSearchText(searchQuery);
+  const filteredTopics = legalTopics.filter(t =>
+    !needle || normalizeSearchText(`${t.title} ${t.description} ${t.category} ${t.tags.join(" ")}`).includes(needle)
+  );
+  const filteredScenarios = mockScenarios.filter(scenario =>
+    !needle || normalizeSearchText(`${scenario.title} ${scenario.situation} ${scenario.question} ${scenario.lawCitation}`).includes(needle)
   );
 
   return (
@@ -85,13 +89,19 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             <Search size={14} />
           </span>
           <input
-            type="text"
+            type="search"
+            aria-label="Tìm kiếm văn bản và tình huống pháp luật"
             placeholder="Tìm kiếm luật nghĩa vụ, dân quân..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-transparent rounded-2xl focus:outline-none focus:ring-2 focus:ring-red-800 shadow-inner"
           />
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
+        <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Tìm thấy {filteredScenarios.length} tình huống và {filteredTopics.length} chuyên đề phù hợp.</p>
+        {searchQuery.trim() && <button type="button" onClick={() => { setSearchQuery(""); setSelectedScenario(null); }} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm</button>}
       </div>
 
       {/* Embedded interactive accordion detail */}
@@ -177,7 +187,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           </p>
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-            {mockScenarios.map(sc => (
+            {filteredScenarios.map(sc => (
               <button
                 key={sc.id}
                 onClick={() => setSelectedScenario(sc)}
@@ -192,22 +202,24 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </button>
             ))}
           </div>
+          {filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Chưa có tình huống phù hợp với từ khóa. Đồng chí thử từ khóa ngắn hơn hoặc xóa tìm kiếm.</p>}
         </div>
       </div>
 
-      {/* Mobile-first Stacked List of Legal Topics */}
+      {/* Legal topics */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Văn bản Pháp luật trọng tâm</h3>
           <span className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase">{filteredTopics.length} CHUYÊN ĐỀ</span>
         </div>
 
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {filteredTopics.map(t => (
-            <div
+            <button
+              type="button"
               key={t.id}
               onClick={() => onNavigate("learning", t)}
-              className="pixel-surface flex cursor-pointer flex-col justify-between p-4 transition hover:border-blue-200"
+              className="pixel-surface flex min-h-11 cursor-pointer flex-col justify-between p-4 text-left transition hover:border-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1">
@@ -229,9 +241,10 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                   <ChevronRight size={12} />
                 </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
+        {filteredTopics.length === 0 && <div className="pixel-surface p-5 text-center"><p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa có chuyên đề pháp luật phù hợp.</p><button type="button" onClick={() => setSearchQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Xem tất cả chuyên đề</button></div>}
       </div>
 
     </div>

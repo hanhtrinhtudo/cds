@@ -242,6 +242,15 @@ export default function ResultsAndRanking({
   };
 
   const weakTopics = getWeakTopics();
+  const latestQuizAttempt = [...userQuizAttempts].sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)))[0];
+  const latestExamAttempt = [...userExamAttempts].sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)))[0];
+  const nextGoal = weakTopics.length
+    ? { title: "Củng cố nội dung chưa vững", detail: weakTopics[0].topic.title, action: "Ôn lại bài", tab: "learning", arg: weakTopics[0].topic }
+    : completedRequired < totalRequired
+      ? { title: "Hoàn thành bài bắt buộc còn lại", detail: `Đã hoàn thành ${completedRequired}/${totalRequired} bài bắt buộc.`, action: "Vào học tập", tab: "learning", arg: undefined }
+      : userQuizAttempts.length === 0
+        ? { title: "Làm bài tự luyện đầu tiên", detail: "Kết quả tự luyện giúp xác định nội dung cần củng cố.", action: "Bắt đầu tự luyện", tab: "quiz", arg: undefined }
+        : { title: "Duy trì ôn luyện định kỳ", detail: "Xem lại câu sai gần nhất và luyện thêm để giữ vững kiến thức.", action: "Luyện trắc nghiệm", tab: "quiz", arg: undefined };
 
   const fallbackLeaderboard = rankingEntries.map(entry => {
       let badgeLabel = "Chiến sĩ Tập sự";
@@ -386,6 +395,27 @@ export default function ResultsAndRanking({
             </div>
           </div>
 
+          <section className="pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5" aria-labelledby="next-goal-title">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Mục tiêu tiếp theo</p>
+                <h3 id="next-goal-title" className="mt-1 text-sm font-extrabold text-[var(--app-color-text-primary)]">{nextGoal.title}</h3>
+                <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">{nextGoal.detail}</p>
+              </div>
+              <Button type="button" onClick={() => onNavigate(nextGoal.tab, nextGoal.arg)}>{nextGoal.action}</Button>
+            </div>
+            <div className="grid gap-2 text-xs sm:grid-cols-2">
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                <p className="font-extrabold text-[var(--app-color-text-primary)]">Tự luyện gần nhất</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestQuizAttempt ? `${latestQuizAttempt.score}/10 · ${latestQuizAttempt.correctCount}/${latestQuizAttempt.totalQuestions} câu đúng` : "Chưa có lượt tự luyện."}</p>
+              </div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                <p className="font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra gần nhất</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.score}/10 · ${latestExamAttempt.passed ? "Đạt" : "Chưa đạt"}` : "Chưa có kết quả kiểm tra."}</p>
+              </div>
+            </div>
+          </section>
+
           {/* Bento Grid: Circular progress & Learning Stats */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             
@@ -515,7 +545,7 @@ export default function ResultsAndRanking({
                     })}
                   </div>
                 ) : (
-                  <p className="text-center text-caption text-[var(--app-color-text-muted)] py-4">Chưa thực hiện tự luyện nào</p>
+                  <div className="py-3 text-center"><p className="text-caption text-[var(--app-color-text-muted)]">Chưa thực hiện tự luyện nào.</p><button type="button" onClick={() => onNavigate("quiz")} className="mt-1 min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Bắt đầu tự luyện</button></div>
                 )}
               </div>
 
@@ -539,7 +569,7 @@ export default function ResultsAndRanking({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-center text-caption text-[var(--app-color-text-muted)] py-4">Chưa có kết quả Kiểm tra</p>
+                  <div className="py-3 text-center"><p className="text-caption text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra.</p><button type="button" onClick={() => onNavigate("exams")} className="mt-1 min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xem kỳ kiểm tra</button></div>
                 )}
               </div>
             </div>
@@ -725,6 +755,8 @@ export default function ResultsAndRanking({
               {/* Scope filter chips */}
               <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-caption font-extrabold uppercase tracking-wide">
                 <button
+                  type="button"
+                  aria-pressed={leaderboardScope === "overall"}
                   onClick={() => setLeaderboardScope("overall")}
                   className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
                     leaderboardScope === "overall" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
@@ -733,6 +765,8 @@ export default function ResultsAndRanking({
                   Cả đơn vị
                 </button>
                 <button
+                  type="button"
+                  aria-pressed={leaderboardScope === "unit"}
                   onClick={() => setLeaderboardScope("unit")}
                   className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
                     leaderboardScope === "unit" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
