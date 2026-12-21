@@ -27,12 +27,24 @@ const news = [
   { title: "Chính phủ ban hành nghị định về chính sách đối với quân nhân", summary: "", source: "Cổng Thông tin điện tử Chính phủ" },
   { title: "Tòa án quân sự xét xử vụ án vi phạm kỷ luật", summary: "" },
   { title: "Bộ đội biên phòng cứu hộ người dân trong vụ sạt lở", summary: "" },
-  { title: "Hội nghị triển khai nhiệm vụ giáo dục chính trị tại đơn vị", summary: "" }
+  { title: "Hội nghị triển khai nhiệm vụ giáo dục chính trị tại đơn vị", summary: "" },
+  {
+    title: "Cháy nhà trong đêm, ba người tử vong",
+    summary: "Chính phủ, nhân dân và chính quyền địa phương đang làm rõ nguyên nhân."
+  },
+  {
+    title: "Hỏa hoạn tại khu dân cư khiến hai người thiệt mạng",
+    summary: "Lực lượng chức năng bảo vệ an ninh, chính trị địa phương."
+  },
+  { title: "Ban CHQS xã huy động dân quân chữa cháy, cứu hộ người dân", summary: "" },
+  { title: "Thủ tướng chỉ đạo khắc phục hậu quả vụ cháy, hỗ trợ người dân", summary: "" }
 ];
 const keptTitles = filterRelevantNews(news).map(item => item.title);
-assert.equal(keptTitles.length, 6, `tin giữ lại: ${keptTitles.join(" | ")}`);
+assert.equal(keptTitles.length, 8, `tin giữ lại: ${keptTitles.join(" | ")}`);
 assert.ok(!keptTitles.some(title => title.includes("Tai nạn")));
 assert.ok(!keptTitles.some(title => title.includes("bóng đá")));
+assert.ok(!keptTitles.some(title => title.includes("Cháy nhà")));
+assert.ok(!keptTitles.some(title => title.includes("Hỏa hoạn")));
 assert.equal(isRelevantNews({ title: "Bệnh viện Quân y khám sức khỏe cho chiến sĩ" }), true);
 
 // 2. Bảng xếp hạng: chuẩn hóa viết hoa, không lộ username/email, ẩn một phần khi chỉ có tài khoản.
@@ -141,3 +153,21 @@ assert.equal(
 );
 
 console.log("display-fixes: tất cả kiểm tra đạt");
+
+
+// 8. AI vòng 3: phân loại lỗi an toàn, status chưa kiểm chứng, fallback model,
+// không lộ message gốc/khóa cho trình duyệt (kiểm tra mã nguồn).
+const aiFunction = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
+for (const code of ["AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_TIMEOUT", "AI_UPSTREAM"]) {
+  assert.ok(aiFunction.includes(`"${code}"`), `thiếu mã lỗi ${code}`);
+}
+assert.match(aiFunction, /verified: false/);
+assert.match(aiFunction, /verification: "not_checked"/);
+assert.match(aiFunction, /gemini-2\.5-flash-lite/);
+assert.match(aiFunction, /x-goog-api-key/);
+assert.ok(!aiFunction.includes("upstreamMessage"));
+const aiServiceSource = readFileSync(join(root, "src/services/aiService.ts"), "utf8");
+for (const code of ["AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_UNAVAILABLE", "AI_UPSTREAM"]) {
+  assert.ok(aiServiceSource.includes(`"${code}"`), `frontend thiếu mã lỗi ${code}`);
+}
+assert.match(aiServiceSource, /upstreamStatus/);
