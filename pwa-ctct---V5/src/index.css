@@ -1395,3 +1395,26 @@ html.dark-mode .app-desktop-sidebar { background: linear-gradient(180deg, #0d1b3
   .app-desktop-system-note { display: none; }
   .app-desktop-user { margin-top: auto; }
 }
+
+
+/* Cải tiến trải nghiệm học tập: chạm, đọc và chuyển đổi mobile/desktop */
+.app-main-viewport { scroll-padding-bottom: calc(var(--app-bottom-nav-height) + 16px); }
+.app-main-viewport button,
+.app-main-viewport a,
+.app-main-viewport input,
+.app-main-viewport select { -webkit-tap-highlight-color: transparent; }
+.app-main-viewport input,
+.app-main-viewport select,
+.app-main-viewport textarea { font-size: max(16px, 1em); }
+@media (min-width: 1024px) {
+  .app-main-viewport input,
+  .app-main-viewport select,
+  .app-main-viewport textarea { font-size: 14px; }
+  .app-main-viewport { scrollbar-gutter: stable; }
+}
+@media (max-width: 420px) {
+  .app-main-viewport { padding-inline: 8px; }
+  .app-bottom-nav .text-caption { font-size: 10.5px; }
+}
+html.dark-mode .bg-green-50 { background-color: #0c2b1a !important; }
+html.dark-mode .bg-orange-50 { background-color: #33210a !important; }

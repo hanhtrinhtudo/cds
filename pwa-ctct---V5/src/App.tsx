@@ -883,6 +883,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             {/* Notification Bell with indicator */}
             <div className="relative shrink-0">
               <button
+                type="button"
+                aria-label={notifications.length ? `Thông báo, có ${notifications.length} thông báo` : "Thông báo"}
+                aria-expanded={showNotificationPanel}
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
                 className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
               >
@@ -926,6 +929,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
             {/* Logout Trigger */}
             <button
+              type="button"
+              aria-label="Đăng xuất"
               onClick={handleLogout}
                 className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
@@ -1118,6 +1123,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             
             {/* Tab 1: Trang chủ */}
             <button
+              type="button"
+              aria-label="Trang chủ"
               onClick={() => handleNavigate("dashboard")}
               aria-current={activeTab === "dashboard" ? "page" : undefined}
               className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "dashboard" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
@@ -1128,6 +1135,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
             {/* Tab 2: Học tập */}
             <button
+              type="button"
+              aria-label="Học tập"
               onClick={() => handleNavigate("learning")}
               aria-current={activeTab === "learning" ? "page" : undefined}
               className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "learning" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
@@ -1138,6 +1147,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
             {/* Tab 3: Kiểm tra */}
             <button
+              type="button"
+              aria-label="Kiểm tra"
               onClick={() => handleNavigate("exams")}
               aria-current={activeTab === "exams" ? "page" : undefined}
               className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "exams" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
@@ -1148,6 +1159,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
             {/* Tab 4: AI Assistant */}
             <button
+              type="button"
+              aria-label="Hỏi AI"
               onClick={() => handleNavigate("aitutor")}
               aria-current={activeTab === "aitutor" ? "page" : undefined}
               className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "aitutor" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
@@ -1158,6 +1171,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
             {/* Tab 5: Cá nhân / Thi đua */}
             <button
+              type="button"
+              aria-label="Cá nhân"
               onClick={() => handleNavigate("ranking")}
               aria-current={activeTab === "ranking" ? "page" : undefined}
               className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "ranking" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
