@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Search, Share2, Sparkles, User } from "lucide-react";
-import { AppsScriptNews, dedupeNews, newsService, PolicyDoc } from "../services/newsService";
+import { AppsScriptNews, dedupeNews, newsService, PolicyDoc, prioritizeNews } from "../services/newsService";
+import { friendlySourceName, policyTypeLabel } from "../utils/display";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
@@ -123,7 +124,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   }, [newsCategory]);
 
   const displayedNews = useMemo(
-    () => dedupeNews(onlineNews).sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()),
+    () => prioritizeNews(dedupeNews(onlineNews)),
     [onlineNews]
   );
 
@@ -163,7 +164,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           <div className="p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-[var(--app-color-text-muted)] pb-1 font-extrabold uppercase">
               <span className="flex items-center gap-1"><Calendar size={11} />{new Date(selectedNews.publishedAt).toLocaleString("vi-VN")}</span>
-              <span className="flex items-center gap-1"><User size={11} />{selectedNews.source || "Ban Biên tập"}</span>
+              <span className="flex items-center gap-1"><User size={11} />{friendlySourceName(selectedNews.source)}</span>
             </div>
             {selectedNews.summary && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-xl leading-relaxed">{selectedNews.summary}</p>}
             <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed whitespace-pre-line font-medium">{selectedNews.content || "Nội dung chi tiết được cung cấp tại nguồn tin."}</div>
@@ -230,12 +231,12 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             </div>
           </form>
 
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {policyDocs.map((doc, index) => (
               <article key={`${doc.so}-${doc.link}-${index}`} className="pixel-surface-flat space-y-2 p-3">
                 <div className="flex items-start gap-2"><FileText size={16} className="text-red-800 mt-0.5 shrink-0" /><h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-snug">{doc.title}</h3></div>
                 <div className="text-caption text-[var(--app-color-text-muted)] space-y-1">
-                  <p><b>Số:</b> {doc.so || "—"} · <b>Loại:</b> {doc.loai || "—"}</p>
+                  <p><b>Số:</b> {doc.so || "—"} · <b>Loại:</b> {policyTypeLabel(doc.loai)}</p>
                   <p><b>Cơ quan:</b> {doc.coquan || "—"} · <b>Ngày:</b> {doc.date || "—"}</p>
                   <p><b>Lĩnh vực:</b> {doc.linhvuc || "—"}</p>
                 </div>
@@ -246,11 +247,11 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 </div>
               </article>
             ))}
-            {!policyLoading && policyDocs.length === 0 && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản phù hợp.</div>}
+            {!policyLoading && policyDocs.length === 0 && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản phù hợp. Đồng chí thử từ khóa ngắn hơn, bỏ dấu hoặc chọn “Tất cả loại”.</div>}
           </div>
         </section>
       ) : (
-        <div className="space-y-2" id="news-grid-list">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]">Đang tải tin tức...</div>}
           {!loading && displayedNews.map(item => (
             <NewsItem

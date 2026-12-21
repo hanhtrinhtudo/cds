@@ -12,6 +12,7 @@ import { reviewService, ReviewPack } from "../services/reviewService";
 import { Alert, Button, EmptyState } from "./ui";
 import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
+import { cleanExamTitle } from "../utils/display";
 
 interface OfficialExamProps {
   user: User;
@@ -63,9 +64,13 @@ export default function OfficialExam({
   const [lastReviewPack, setLastReviewPack] = useState<ReviewPack | null>(null);
   const [availableExams, setAvailableExams] = useState<ExamWithBank[]>(exams as ExamWithBank[]);
   const [mockApiUnavailable, setMockApiUnavailable] = useState(false);
+  const [examsLoading, setExamsLoading] = useState(true);
+  const [examsLoadError, setExamsLoadError] = useState(false);
+  const [startError, setStartError] = useState("");
 
   useEffect(() => {
     let active = true;
+    setExamsLoading(true);
     Promise.all([examService.getMockExams(), examService.getOfficialExams()])
       .then(([mockBanks, officialBanks]) => {
         if (!active) return;
@@ -73,7 +78,7 @@ export default function OfficialExam({
         const resolved = [...mockBanks, ...officialBanks].map(bank => byId.get(bank.bankId) || ({
           id: bank.bankId,
           bankId: bank.bankId,
-          title: bank.title,
+          title: cleanExamTitle(bank.title),
           description: bank.mode === "mock" ? "Bài thi thử" : "Bài kiểm tra",
           topicIds: [],
           durationMinutes: Math.max(1, Math.ceil(bank.durationSec / 60)),
@@ -97,8 +102,14 @@ export default function OfficialExam({
         } as ExamWithBank));
         setAvailableExams(resolved);
         setMockApiUnavailable(examService.hasMockApiError());
+        setExamsLoadError(false);
       })
-      .catch(() => active && setMockApiUnavailable(true));
+      .catch(() => {
+        if (!active) return;
+        setMockApiUnavailable(true);
+        setExamsLoadError(true);
+      })
+      .finally(() => active && setExamsLoading(false));
     return () => { active = false; };
   }, [exams]);
 
@@ -127,8 +138,10 @@ export default function OfficialExam({
   const handleStartExam = async (exam: ExamWithBank) => {
     if (exam.bankStatus !== "open") return;
     const startKey = `${exam.apiSource}:${exam.bankId}`;
+    if (startingExamKey) return;
     setStartingExamKey(startKey);
     setSubmitError("");
+    setStartError("");
     try {
       const target = selectedTargets[startKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key;
       const response = exam.apiSource === "mock"
@@ -155,6 +168,8 @@ export default function OfficialExam({
         status: "in_progress",
         answers: {}
       });
+    } catch {
+      setStartError("Chưa thể mở bài kiểm tra. Vui lòng thử lại khi kết nối ổn định.");
     } finally {
       setStartingExamKey(null);
     }
@@ -306,7 +321,7 @@ export default function OfficialExam({
         {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
         {submitError && <Alert variant="danger" title="Chưa nộp được bài" description={`${submitError}. Bài làm vẫn đang được giữ trên màn hình để thử lại.`} />}
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{selectedExam.title}</h3></div>
+          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
           <div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs shrink-0"><Timer size={13} />{formatTime(timeLeft)}</div>
         </div>
         <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1"><span>Đã trả lời {Object.keys(runnerAnswers).length}/{examQuestions.length}</span><span>TIẾN ĐỘ {Math.round(((currentQIdx + 1) / examQuestions.length) * 100)}%</span></div>
@@ -341,7 +356,7 @@ export default function OfficialExam({
         {submitError && <Alert variant="warning" description={`Kết quả được giữ trên thiết bị để xem lại nhưng chưa được ghi nhận: ${submitError}`} />}
         <div className="pixel-surface space-y-3 p-3 text-center">
           <Award size={42} className={attempt?.passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
-          <div><h2 className="text-base font-extrabold">Kết quả {selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{selectedExam.title}</p></div>
+          <div><h2 className="text-base font-extrabold">Kết quả {selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra"}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
           <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
             <p><span className="font-extrabold">Mã lượt làm:</span> {attempt?.id || "—"}</p>
             <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "—"}</p>
@@ -376,13 +391,27 @@ export default function OfficialExam({
         <AppStack gap="xl">
       <div className="flex items-center gap-3 rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-800 via-rose-900 to-rose-950 p-3 text-white"><ClipboardList size={34} /><div><h2 className="text-base font-extrabold">Thi thử và Kiểm tra</h2><p className="text-caption text-red-100 mt-0.5">Chọn nội dung phù hợp để bắt đầu làm bài.</p></div></div>
       {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
-      {mockApiUnavailable && <Alert variant="warning" description="Hiện chưa thể tải nội dung Thi thử. Vui lòng thử lại." />}
-      {grouped.map(group => {
+      {mockApiUnavailable && !examsLoadError && <Alert variant="warning" description="Hiện chưa thể tải nội dung Thi thử. Vui lòng thử lại." />}
+      {startError && <Alert variant="danger" title="Chưa mở được bài" description={startError} />}
+      {examsLoading && (
+        <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status">
+          Đang tải danh sách Thi thử và Kiểm tra...
+        </div>
+      )}
+      {!examsLoading && examsLoadError && availableExams.length === 0 && (
+        <EmptyState
+          icon={<FileText size={24} />}
+          title="Chưa tải được danh sách kiểm tra"
+          description="Kết nối chưa ổn định nên chưa xác định được kỳ kiểm tra đang mở. Đồng chí có thể ôn trắc nghiệm, vào học tập và quay lại sau."
+          action={<Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>}
+        />
+      )}
+      {!examsLoading && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const groupExams = availableExams.filter(exam => exam.bankMode === group.mode);
         return (
           <section key={group.mode} className="space-y-3">
             <h3 className="text-body-s font-extrabold uppercase text-[var(--app-color-text-secondary)]">{group.title}</h3>
-            {groupExams.length ? groupExams.map(exam => {
+            {groupExams.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{groupExams.map(exam => {
               const attempt = getUserAttempt(exam.bankId);
               const open = exam.bankStatus === "open";
               const examKey = `${exam.apiSource}:${exam.bankId}`;
@@ -390,7 +419,7 @@ export default function OfficialExam({
               return (
                 <ExamCard
                   key={examKey}
-                  title={exam.title}
+                  title={cleanExamTitle(exam.title)}
                   description={exam.description}
                   mode={group.mode === "mock" ? "mock" : "exam"}
                   status={open ? "active" : "unavailable"}
@@ -426,12 +455,20 @@ export default function OfficialExam({
                   }}
                 />
               );
-            }) : (
+            })}</div> : (
               <EmptyState
                 variant={group.mode === "mock" ? "exam" : "default"}
                 icon={<FileText size={24} />}
-                title={group.mode === "mock" ? "Hiện chưa có kỳ thi thử" : "Hiện chưa có kỳ kiểm tra"}
-                description={group.mode === "mock" ? "Nội dung Thi thử sẽ hiển thị khi được ban hành." : "Nội dung Kiểm tra sẽ hiển thị khi được ban hành."}
+                title={group.mode === "mock" ? "Hiện chưa có kỳ thi thử đang mở" : "Hiện chưa có kỳ kiểm tra đang mở"}
+                description={group.mode === "mock"
+                  ? "Khi đơn vị mở kỳ thi thử, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu."
+                  : "Khi đơn vị mở kỳ kiểm tra, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu và quay lại sau."}
+                action={(
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("learning")}>Vào học tập</Button>
+                  </div>
+                )}
               />
             )}
           </section>
