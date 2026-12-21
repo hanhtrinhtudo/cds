@@ -19,7 +19,8 @@
     "test:migration:staging": "node scripts/staging-migration.test.mjs",
     "test:migration:reconcile": "node scripts/staging-reconciliation.test.mjs",
     "demo:rc1:seed": "node scripts/demo-rc1-seed.mjs",
-    "demo:rc1:smoke": "node scripts/demo-rc1-smoke.test.mjs"
+    "demo:rc1:smoke": "node scripts/demo-rc1-smoke.test.mjs",
+    "test:display": "tsx scripts/display-fixes.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
