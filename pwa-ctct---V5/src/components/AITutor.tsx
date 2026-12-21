@@ -71,14 +71,21 @@ export default function AITutor({
   // Trạng thái ban đầu luôn là "chưa kiểm chứng": chỉ khi AI trả lời thành
   // công mới được ghi là đang hoạt động, không suy ra từ cấu hình phía client.
   const [aiStatus, setAiStatus] = useState<AIStatus>("unverified");
+  const [aiErrorCode, setAiErrorCode] = useState("");
   const aiEnabled = aiStatus !== "unconfigured";
   const statusCaption =
     aiStatus === "available"
       ? "Đang hoạt động"
       : aiStatus === "unverified"
-        ? "Chưa kiểm chứng kết nối"
+        ? "Đã có cấu hình, chưa kiểm chứng"
         : aiStatus === "unavailable"
-          ? "Tạm thời chưa khả dụng"
+          ? aiErrorCode === "AI_KEY_INVALID"
+            ? "Cần quản trị kiểm tra khóa AI"
+            : aiErrorCode === "AI_QUOTA"
+              ? "Đã chạm hạn mức AI"
+              : aiErrorCode === "AI_MODEL_UNAVAILABLE"
+                ? "Model AI chưa khả dụng"
+                : "Tạm thời chưa khả dụng"
           : "Chưa được kích hoạt";
 
   useEffect(() => {
@@ -330,6 +337,7 @@ export default function AITutor({
     try {
       const response = await requestAI(buildRequest(question, requestMode));
       setAiStatus("available");
+      setAiErrorCode("");
       onAnalyticsEvent?.("AI_RESPONSE", {
         resourceType: "ai",
         resourceId: selectedTopic?.id,
@@ -359,6 +367,7 @@ export default function AITutor({
     } catch (error) {
       const notConfigured = error instanceof AIError && error.code === "AI_NOT_CONFIGURED";
       setAiStatus(notConfigured ? "unconfigured" : "unavailable");
+      setAiErrorCode(error instanceof AIError ? error.code : "AI_UPSTREAM");
       setErrorMsg(error instanceof AIError ? error.userMessage : FAILURE_MESSAGE);
       // Giữ lại câu hỏi để đồng chí gửi lại mà không phải gõ lại.
       setInputText(previous => previous || question);
@@ -461,12 +470,12 @@ export default function AITutor({
             )}
             {aiStatus === "unverified" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                Kết nối AI chưa được kiểm chứng. Trạng thái chỉ được xác nhận sau khi AI trả lời thành công câu hỏi đầu tiên.
+                Máy chủ đã có cấu hình khóa AI nhưng chưa kiểm chứng khóa, quota và model. Trạng thái chỉ được xác nhận sau khi AI trả lời thành công câu hỏi đầu tiên.
               </div>
             )}
             {aiStatus === "unavailable" && (
               <div className="px-3 py-1.5 border-b border-red-100 bg-red-50 text-xs font-semibold text-red-800">
-                AI Chính trị viên tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập.
+                {errorMsg || "AI Chính trị viên tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập."}
               </div>
             )}
           </>
