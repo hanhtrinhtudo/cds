@@ -652,7 +652,7 @@ export default function AdminPanel({
                 <p><strong>Kết quả:</strong> {migrationResult.message}</p>
                 <p>Tạo mới: {migrationResult.createdLinks} • Bỏ qua: {migrationResult.skippedExisting}</p>
                 {migrationResult.backendPatchRequired && (
-                  <p className="mt-1 font-extrabold text-amber-800">Cần triển khai Apps Script patch để ghi dữ liệu thật.</p>
+                  <p className="mt-1 font-extrabold text-amber-800">Cần kết nối máy chủ để ghi dữ liệu thật.</p>
                 )}
                 {migrationResult.unresolvedUnits.length > 0 && (
                   <p className="mt-1">Đơn vị chưa khớp: {migrationResult.unresolvedUnits.join(", ")}</p>
@@ -1328,7 +1328,7 @@ export default function AdminPanel({
 
             {!analyticsAvailable && !analyticsLoading && (
               <p className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                Phần hiển thị phân tích đã sẵn sàng ở frontend. Cần triển khai dispatcher analytics trên Apps Script để ghi và đọc dữ liệu thật.
+                Phần hiển thị phân tích đã sẵn sàng. Cần kết nối kho phân tích để ghi và đọc dữ liệu thật.
               </p>
             )}
           </div>

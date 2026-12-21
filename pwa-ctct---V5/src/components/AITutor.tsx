@@ -30,15 +30,7 @@ type TutorMessage = AIChatMessage & {
 const FAILURE_MESSAGE =
   "AI Chính trị viên chưa sẵn sàng. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.";
 
-const welcomeMessage = (user: User): TutorMessage => ({
-  id: "welcome",
-  userId: user.id,
-  role: "model",
-  content:
-    "Xin chào đồng chí.\n" +
-    "AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp.",
-  createdAt: new Date().toISOString()
-});
+type AIStatus = "unconfigured" | "unverified" | "available" | "unavailable";
 
 const fileIdFromTopic = (topic?: LearningTopic) =>
   topic?.id.startsWith("cds_material_") ? topic.id.replace(/^cds_material_/, "") : "";
@@ -76,6 +68,15 @@ export default function AITutor({
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
   const gatewayConfigured = aiService.isConfigured();
+  const [aiStatus, setAiStatus] = useState<AIStatus>(gatewayConfigured ? "unverified" : "unconfigured");
+  const statusCaption =
+    aiStatus === "available"
+      ? "Đang hoạt động"
+      : aiStatus === "unverified"
+        ? "Đã thiết lập kết nối"
+        : aiStatus === "unavailable"
+          ? "Tạm thời chưa khả dụng"
+          : "Chưa được kích hoạt";
 
   const selectedTopic = useMemo(
     () => topics.find(topic => topic.id === selectedTopicId),
@@ -313,6 +314,7 @@ export default function AITutor({
 
     try {
       const response = await requestAI(buildRequest(question, requestMode));
+      setAiStatus("available");
       onAnalyticsEvent?.("AI_RESPONSE", {
         resourceType: "ai",
         resourceId: selectedTopic?.id,
@@ -340,6 +342,7 @@ export default function AITutor({
         }
       ]);
     } catch {
+      setAiStatus("unavailable");
       setErrorMsg(FAILURE_MESSAGE);
     } finally {
       setLoading(false);
@@ -391,14 +394,14 @@ export default function AITutor({
               <div className="flex items-center gap-2 min-w-0">
                 <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-700 text-white">
                   <Sparkles size={14} className="text-yellow-300" />
-                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white bg-[var(--app-color-brand-primary)]" />
+                  <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white ${aiStatus === "available" ? "bg-green-500" : aiStatus === "unverified" ? "bg-yellow-400" : "bg-slate-400"}`} />
                 </div>
 
                 <div className="min-w-0">
                   <AppHeading level="h3" variant="title" truncate className="leading-none">
                     AI Chính trị viên
                   </AppHeading>
-                  <AppCaption className="text-[var(--app-color-text-muted)] leading-none">Sẵn sàng hỗ trợ</AppCaption>
+                  <AppCaption className="text-[var(--app-color-text-muted)] leading-none">{statusCaption}</AppCaption>
                 </div>
               </div>
 
@@ -433,9 +436,19 @@ export default function AITutor({
               </div>
             </div>
 
-            {!gatewayConfigured && (
+            {aiStatus === "unconfigured" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                AI Chính trị viên hiện chưa được kích hoạt.
+                AI Chính trị viên hiện chưa được kích hoạt. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.
+              </div>
+            )}
+            {aiStatus === "unverified" && (
+              <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
+                Đã thiết lập kết nối AI; trạng thái hoạt động được xác nhận khi gửi câu hỏi đầu tiên.
+              </div>
+            )}
+            {aiStatus === "unavailable" && (
+              <div className="px-3 py-1.5 border-b border-red-100 bg-red-50 text-xs font-semibold text-red-800">
+                AI Chính trị viên tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập.
               </div>
             )}
           </>
@@ -448,6 +461,7 @@ export default function AITutor({
               onSubmit={handleSendMessage}
               disabled={!gatewayConfigured}
               loading={loading}
+              placeholder={gatewayConfigured ? undefined : "AI chưa được kích hoạt"}
               presets={hasUserMessage ? [] : presets.map(preset => ({ label: preset.label, value: preset.label }))}
               showDisclaimer={!hasUserMessage}
               onPresetClick={preset => {
@@ -471,7 +485,11 @@ export default function AITutor({
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-body font-semibold leading-relaxed text-[var(--app-color-text-primary)]">
-                Xin chào đồng chí. AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp.
+                {aiStatus === "available"
+                  ? "Xin chào đồng chí. AI Chính trị viên đang hoạt động, hỗ trợ học tập, ôn luyện và giải đáp."
+                  : aiStatus === "unverified"
+                    ? "Xin chào đồng chí. Hãy đặt câu hỏi đầu tiên để xác nhận kết nối AI Chính trị viên."
+                    : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
               </p>
             </div>
           )}
