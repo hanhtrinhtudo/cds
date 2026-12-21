@@ -22,8 +22,8 @@ import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState, SectionHead
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { friendlySourceName } from "../utils/display";
-import { dedupeNews, prioritizeNews } from "../services/newsService";
+import { displayPersonName, formatPercentVi, friendlySourceName, overallLearningPercent } from "../utils/display";
+import { dedupeNews, filterRelevantNews, prioritizeNews } from "../services/newsService";
 
 interface DashboardProps {
   user: User;
@@ -180,15 +180,7 @@ export default function Dashboard({
 
   const priorityTask = getPriorityTask();
 
-  const totalAssigned = topics.filter(t => t.required).length;
-  const completedAssigned = topics.filter(t => {
-    if (!t.required) return false;
-    const prog = getTopicProgress(t.id);
-    return prog?.status === LearningStatus.COMPLETED;
-  }).length;
-
-  const completionRate =
-    totalAssigned > 0 ? Math.round((completedAssigned / totalAssigned) * 100) : 0;
+  const completionRate = overallLearningPercent(topics, progress, user.id);
 
   const weakTopics = topics.filter(t => {
     const prog = getTopicProgress(t.id);
@@ -196,7 +188,7 @@ export default function Dashboard({
   });
 
   const uniqueNews = prioritizeNews(
-    dedupeNews(news.filter(item => item?.title) as any[]).map(item => ({
+    filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
       ...item,
       imageUrl: getNewsImageUrl(item)
     }))
@@ -233,17 +225,15 @@ export default function Dashboard({
             </AppHeading>
 
             <AppHeading level="h3" variant="headingM" className="text-yellow-300 leading-snug break-words">
-              {user.fullName}
+              {displayPersonName(user.fullName)}
             </AppHeading>
 
             <AppCaption color="inverse" className="text-red-50 mt-1 leading-relaxed">
-              Hôm nay là{" "}
-              {new Date().toLocaleDateString("vi-VN", {
+              {`Hôm nay là ${new Date().toLocaleDateString("vi-VN", {
                 weekday: "long",
                 day: "numeric",
                 month: "numeric"
-              })}
-              . Hãy hoàn thành các nội dung học tập, ôn luyện và kiểm tra theo kế hoạch.
+              })}. Hãy hoàn thành các nội dung học tập, ôn luyện và kiểm tra theo kế hoạch.`}
             </AppCaption>
           </div>
 
@@ -253,7 +243,7 @@ export default function Dashboard({
                 Tiến độ học tập
               </AppCaption>
               <p className="text-xl leading-none font-extrabold text-yellow-300 mt-1">
-                {completionRate}%
+                {formatPercentVi(completionRate)}
               </p>
             </div>
 

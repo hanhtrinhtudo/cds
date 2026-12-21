@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, Sparkles, Trash2 } from "lucide-react";
 import { AIChatMessage, LearningStatus, LearningTopic, User } from "../types";
 import {
+  AIError,
   aiService,
   PoliticalAIMode,
   PoliticalAIRequest,
@@ -67,16 +68,30 @@ export default function AITutor({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
-  const gatewayConfigured = aiService.isConfigured();
-  const [aiStatus, setAiStatus] = useState<AIStatus>(gatewayConfigured ? "unverified" : "unconfigured");
+  // Trạng thái ban đầu luôn là "chưa kiểm chứng": chỉ khi AI trả lời thành
+  // công mới được ghi là đang hoạt động, không suy ra từ cấu hình phía client.
+  const [aiStatus, setAiStatus] = useState<AIStatus>("unverified");
+  const aiEnabled = aiStatus !== "unconfigured";
   const statusCaption =
     aiStatus === "available"
       ? "Đang hoạt động"
       : aiStatus === "unverified"
-        ? "Đã thiết lập kết nối"
+        ? "Chưa kiểm chứng kết nối"
         : aiStatus === "unavailable"
           ? "Tạm thời chưa khả dụng"
           : "Chưa được kích hoạt";
+
+  useEffect(() => {
+    let cancelled = false;
+    // Kiểm tra nhẹ máy chủ đã có khóa AI chưa; kết quả mơ hồ không chặn gửi
+    // câu hỏi và cũng không được coi là đã kết nối thành công.
+    void aiService.probeConfiguration().then(probe => {
+      if (!cancelled && probe === "not_configured") setAiStatus("unconfigured");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const selectedTopic = useMemo(
     () => topics.find(topic => topic.id === selectedTopicId),
@@ -285,7 +300,7 @@ export default function AITutor({
     event?.preventDefault();
 
     const question = (customPrompt || inputText).trim();
-    if (!question || loading || !gatewayConfigured) return;
+    if (!question || loading || !aiEnabled) return;
 
     const requestMode = customMode || detectMode(question);
 
@@ -341,9 +356,12 @@ export default function AITutor({
           createdAt: new Date().toISOString()
         }
       ]);
-    } catch {
-      setAiStatus("unavailable");
-      setErrorMsg(FAILURE_MESSAGE);
+    } catch (error) {
+      const notConfigured = error instanceof AIError && error.code === "AI_NOT_CONFIGURED";
+      setAiStatus(notConfigured ? "unconfigured" : "unavailable");
+      setErrorMsg(error instanceof AIError ? error.userMessage : FAILURE_MESSAGE);
+      // Giữ lại câu hỏi để đồng chí gửi lại mà không phải gõ lại.
+      setInputText(previous => previous || question);
     } finally {
       setLoading(false);
     }
@@ -443,7 +461,7 @@ export default function AITutor({
             )}
             {aiStatus === "unverified" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                Đã thiết lập kết nối AI; trạng thái hoạt động được xác nhận khi gửi câu hỏi đầu tiên.
+                Kết nối AI chưa được kiểm chứng. Trạng thái chỉ được xác nhận sau khi AI trả lời thành công câu hỏi đầu tiên.
               </div>
             )}
             {aiStatus === "unavailable" && (
@@ -459,9 +477,9 @@ export default function AITutor({
               value={inputText}
               onChange={setInputText}
               onSubmit={handleSendMessage}
-              disabled={!gatewayConfigured}
+              disabled={!aiEnabled}
               loading={loading}
-              placeholder={gatewayConfigured ? undefined : "AI chưa được kích hoạt"}
+              placeholder={aiEnabled ? undefined : "AI chưa được kích hoạt"}
               presets={hasUserMessage ? [] : presets.map(preset => ({ label: preset.label, value: preset.label }))}
               showDisclaimer={!hasUserMessage}
               onPresetClick={preset => {
@@ -488,7 +506,7 @@ export default function AITutor({
                 {aiStatus === "available"
                   ? "Xin chào đồng chí. AI Chính trị viên đang hoạt động, hỗ trợ học tập, ôn luyện và giải đáp."
                   : aiStatus === "unverified"
-                    ? "Xin chào đồng chí. Hãy đặt câu hỏi đầu tiên để xác nhận kết nối AI Chính trị viên."
+                    ? "Xin chào đồng chí. Kết nối AI chưa được kiểm chứng; hãy đặt câu hỏi đầu tiên để kiểm tra."
                     : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
               </p>
             </div>

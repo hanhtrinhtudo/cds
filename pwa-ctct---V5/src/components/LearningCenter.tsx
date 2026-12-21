@@ -5,7 +5,7 @@ import { learningService, MaterialQuizQuestion } from "../services/learningServi
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanReference, normalizeSearchText } from "../utils/display";
+import { cleanLessonSummary, cleanReference, normalizeSearchText, stripFileNames } from "../utils/display";
 
 
 interface LearningCenterProps {
@@ -280,11 +280,13 @@ export default function LearningCenter({
             {detailTopic.category}
           </span>
           <h1 className="text-sm font-extrabold text-white mt-2 leading-snug">
-            {detailTopic.title}
+            {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
+          {stripFileNames(detailTopic.description) && (
           <p className="text-caption text-yellow-100 mt-1.5 leading-relaxed">
-            {detailTopic.description}
+            {stripFileNames(detailTopic.description)}
           </p>
+          )}
         </div>
 
         {detailLoading && (
@@ -336,18 +338,18 @@ export default function LearningCenter({
 
           <div className="p-3 bg-slate-50 border border-[var(--app-color-divider)] rounded-xl text-body-s leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
             <p className="font-extrabold text-[var(--app-color-brand-primary-dark)] uppercase tracking-wider mb-0.5">Mục tiêu học tập:</p>
-            <p className="italic font-bold">"{detailTopic.objective}"</p>
+            <p className="italic font-bold">"{stripFileNames(detailTopic.objective)}"</p>
           </div>
 
-          {detailSummary && (
+          {cleanLessonSummary(detailSummary) && (
             <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-body-s leading-relaxed text-amber-950 font-medium">
               <p className="font-extrabold uppercase tracking-wider mb-1">Tóm tắt nội dung</p>
-              <p className="whitespace-pre-line">{detailSummary}</p>
+              <p className="whitespace-pre-line">{cleanLessonSummary(detailSummary)}</p>
             </div>
           )}
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
-            {String(detailTopic.content || "")
+            {cleanLessonSummary(detailTopic.content || "")
               .split("\n")
               .filter(line => !/https?:\/\//i.test(line) && !/google drive/i.test(line))
               .join("\n")
@@ -359,8 +361,8 @@ export default function LearningCenter({
               <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Mục nội dung từ tài liệu</h4>
               {detailSections.map((section, index) => (
                 <div key={section.id || index} className="p-3 rounded-xl bg-slate-50 border border-[var(--app-color-divider)] text-body-s text-[var(--app-color-text-secondary)]">
-                  <p className="font-extrabold text-[var(--app-color-text-primary)]">{section.title || `Mục ${index + 1}`}</p>
-                  {section.content && <p className="mt-1 whitespace-pre-line leading-relaxed">{section.content}</p>}
+                  <p className="font-extrabold text-[var(--app-color-text-primary)]">{stripFileNames(section.title) || `Mục ${index + 1}`}</p>
+                  {cleanLessonSummary(section.content) && <p className="mt-1 whitespace-pre-line leading-relaxed">{cleanLessonSummary(section.content)}</p>}
                 </div>
               ))}
             </div>
@@ -661,8 +663,8 @@ export default function LearningCenter({
             return (
               <LearningCard
                 key={topic.id}
-                title={topic.title}
-                description={topic.description}
+                title={stripFileNames(topic.title) || topic.title}
+                description={stripFileNames(topic.description)}
                 category={topic.category}
                 required={topic.required}
                 estimatedMinutes={topic.estimatedMinutes}
