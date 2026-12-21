@@ -409,20 +409,13 @@ export default function OfficialExam({
     <AppPage variant="plain" id="official-exam-tab-content">
       <AppContainer bleed>
         <AppStack gap="xl">
-      <div className="flex items-center gap-3 rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-800 via-rose-900 to-rose-950 p-3 text-white"><ClipboardList size={34} /><div><h2 className="text-base font-extrabold">Thi thử và Kiểm tra chính thức</h2><p className="text-caption text-red-100 mt-0.5">Chọn nội dung phù hợp để bắt đầu làm bài.</p></div></div>
+      <header>
+        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h2>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn kỳ kiểm tra đang mở.</p>
+      </header>
       {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
       {mockApiUnavailable && !examsLoadError && <Alert variant="warning" description="Hiện chưa thể tải nội dung Thi thử. Vui lòng thử lại." />}
       {startError && <Alert variant="danger" title="Chưa mở được bài" description={startError} />}
-      {!examsLoading && availableExams.length > 0 && (
-        <section className="pixel-surface space-y-3 p-4 lg:p-5" aria-label="Tổng quan kỳ kiểm tra">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-[10px] bg-[var(--app-color-section)] px-2 py-2.5"><p className="text-base font-extrabold">{availableExams.filter(exam => exam.bankStatus === "open").length}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Đang mở</p></div>
-            <div className="rounded-[10px] bg-[var(--app-color-section)] px-2 py-2.5"><p className="text-base font-extrabold">{availableExams.filter(exam => exam.bankStatus !== "open" && exam.bankStatus !== "closed" && exam.bankStatus !== "expired").length}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Chưa mở</p></div>
-            <div className="rounded-[10px] bg-[var(--app-color-section)] px-2 py-2.5"><p className="text-base font-extrabold">{availableExams.filter(exam => exam.bankStatus === "closed" || exam.bankStatus === "expired").length}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Đã kết thúc</p></div>
-          </div>
-          <p className="text-xs font-medium leading-relaxed text-[var(--app-color-text-secondary)]"><strong>Trước khi bắt đầu:</strong> kiểm tra đúng đối tượng, số câu và thời gian làm bài trên từng thẻ. Trong khi làm bài, dùng bảng số câu để rà soát câu trống trước khi nộp.</p>
-        </section>
-      )}
       {examsLoading && (
         <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status">
           Đang tải danh sách Thi thử và Kiểm tra chính thức...

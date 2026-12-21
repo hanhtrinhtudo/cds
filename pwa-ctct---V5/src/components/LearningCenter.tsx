@@ -295,18 +295,15 @@ export default function LearningCenter({
         </div>
 
         {/* Visual Topic Banner */}
-        <div className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-tr from-[var(--app-color-brand-primary-dark)] to-[var(--app-color-brand-primary)] p-5 text-white app-shadow-low">
-          <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none transform translate-y-3">
-            <BookOpen size={120} />
-          </div>
-          <span className="px-2 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] font-extrabold rounded text-caption uppercase tracking-wide">
+        <div className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
+          <span className="text-xs font-bold text-[var(--app-color-brand-primary)]">
             {detailTopic.category}
           </span>
-          <h1 className="text-sm font-extrabold text-white mt-2 leading-snug line-clamp-3">
+          <h1 className="mt-2 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
             {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
           {stripFileNames(detailTopic.description) && (
-          <p className="text-caption text-yellow-100 mt-1.5 leading-relaxed">
+          <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
             {stripFileNames(detailTopic.description)}
           </p>
           )}
@@ -318,57 +315,27 @@ export default function LearningCenter({
           </div>
         )}
 
-        {/* Lesson metadata metrics */}
-        <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-4 grid grid-cols-2 gap-3.5 text-body-s app-shadow-low">
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Thời gian tự học</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] flex items-center gap-1 mt-0.5">
-              <Clock size={12} className="text-[var(--app-color-text-muted)]" />
-              <span>{detailTopic.estimatedMinutes} phút</span>
-            </p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Hình thức học</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] mt-0.5">
-              {detailTopic.required ? "Bắt buộc chính khóa" : "Tự học mở rộng"}
-            </p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Cấp độ lý luận</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] mt-0.5">{detailTopic.difficulty}</p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Tiến trình</p>
-            <span className={`inline-block px-2 py-0.5 rounded-full font-extrabold text-caption mt-0.5 ${
-              status === LearningStatus.COMPLETED ? "bg-green-100 text-green-800" :
-              status === LearningStatus.IN_PROGRESS ? "bg-blue-100 text-blue-800" :
-              status === LearningStatus.NEED_REVIEW ? "bg-orange-100 text-orange-800" :
-              "bg-slate-100 text-[var(--app-color-text-secondary)]"
-            }`}>
-              {status === LearningStatus.COMPLETED ? "Hoàn thành" :
-               status === LearningStatus.IN_PROGRESS ? `Đang học (${progressPercent}%)` :
-               status === LearningStatus.NEED_REVIEW ? "Cần ôn tập lại" : "Chưa học"}
-            </span>
-          </div>
-        </div>
+        <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
+          {[detailTopic.required ? "Bắt buộc" : "Tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học"].join(" · ")}
+        </p>
 
         {/* Primary reading resource doc */}
         <div className="pixel-surface space-y-4 p-4">
           <div className="flex items-center gap-1 text-[var(--app-color-brand-primary)] font-extrabold text-xs border-b pb-2">
             <FileText size={14} />
-            <span>TÀI LIỆU CHÍNH QUY (VĂN BẢN)</span>
+            <span>Tài liệu học tập</span>
           </div>
 
-          <div className="p-3 bg-slate-50 border border-[var(--app-color-divider)] rounded-xl text-body-s leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
-            <p className="font-extrabold text-[var(--app-color-brand-primary-dark)] uppercase tracking-wider mb-0.5">Mục tiêu học tập:</p>
-            <p className="italic font-bold">"{stripFileNames(detailTopic.objective)}"</p>
-          </div>
+          <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">Mục tiêu học tập</summary>
+            <p className="pb-3 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">{stripFileNames(detailTopic.objective)}</p>
+          </details>
 
           {cleanLessonSummary(detailSummary) && (
-            <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-body-s leading-relaxed text-amber-950 font-medium">
-              <p className="font-extrabold uppercase tracking-wider mb-1">Tóm tắt nội dung</p>
-              <p className="whitespace-pre-line">{cleanLessonSummary(detailSummary)}</p>
-            </div>
+            <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1">
+              <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">Tóm tắt nội dung</summary>
+              <p className="whitespace-pre-line pb-3 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">{cleanLessonSummary(detailSummary)}</p>
+            </details>
           )}
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
@@ -526,11 +493,8 @@ export default function LearningCenter({
         )}
 
         {/* Bottom Interactive Learning Panel */}
-        <div className="bg-slate-50 rounded-2xl p-5 border border-[var(--app-color-divider)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-[var(--app-color-text-muted)] uppercase">Cập nhật tiến độ của đồng chí</p>
-            <p className="text-xs text-[var(--app-color-text-muted)]">Sau khi đã nghiên cứu kỹ tài liệu bài đọc, hãy đánh dấu hoàn thành hoặc thi thử sức.</p>
-          </div>
+        <div className="sticky bottom-2 z-20 flex flex-col gap-3 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] md:flex-row md:items-center md:justify-between">
+          <p className="text-sm font-bold text-[var(--app-color-text-primary)]">Hoàn thành bài học</p>
           
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -538,7 +502,7 @@ export default function LearningCenter({
               className="min-h-11 py-2 px-4 bg-white hover:bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-xs rounded-xl transition border border-[var(--app-color-border)] flex items-center gap-1.5 cursor-pointer"
             >
               <MessageSquare size={14} className="text-[var(--app-color-brand-primary)]" />
-              <span>Trao đổi với AI Chính trị viên</span>
+              <span>Hỏi AI</span>
             </button>
 
             {detailHasQuiz && (
@@ -547,7 +511,7 @@ export default function LearningCenter({
                 className="min-h-11 py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Award size={14} />
-                <span>Làm bài ôn tập tài liệu</span>
+                <span>Ôn tập</span>
               </button>
             )}
 
@@ -557,7 +521,7 @@ export default function LearningCenter({
                 className="min-h-11 py-2 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-xl transition shadow flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle size={14} />
-                <span>Đánh dấu hoàn thành bài</span>
+                <span>Hoàn thành bài</span>
               </button>
             )}
           </div>
@@ -613,31 +577,22 @@ export default function LearningCenter({
         </div>
       )}
 
-      <section className="pixel-surface space-y-3 p-4 lg:p-5" aria-labelledby="learning-overview-title">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id="learning-overview-title" className="text-base font-extrabold text-[var(--app-color-text-primary)]">Học tập theo nhiệm vụ</h2>
-            <p className="mt-1 max-w-2xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">Ưu tiên bài cần ôn và bài đang học dở, sau đó hoàn thành các bài bắt buộc còn lại. Tiến độ bài bắt buộc hiện tại: <strong className="text-[var(--app-color-text-primary)]">{formatPercentVi(overallLearningPercent(topics, progress, user.id))}</strong> (trung bình tiến độ từng bài bắt buộc).</p>
+      <header className="pt-1">
+        <h2 id="learning-overview-title" className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Học tập</h2>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {formatPercentVi(overallLearningPercent(topics, progress, user.id))}</p>
+      </header>
+      {continueTopic && (
+        <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Tiếp tục học</p>
+            <p className="mt-1 text-base font-extrabold leading-snug text-[var(--app-color-text-primary)]">{stripFileNames(continueTopic.title) || continueTopic.title}</p>
+            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">{continueTopic.estimatedMinutes} phút</p>
           </div>
-          <div className="grid grid-cols-3 gap-2 text-center" aria-label="Tổng quan trạng thái học tập">
-            <div className="min-w-[76px] rounded-[10px] bg-[var(--app-color-section)] px-2 py-2"><p className="text-base font-extrabold">{statusCounts.completed}/{topics.length}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Đã hoàn thành</p></div>
-            <div className="min-w-[76px] rounded-[10px] bg-[var(--app-color-section)] px-2 py-2"><p className="text-base font-extrabold">{statusCounts.in_progress}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Đang học</p></div>
-            <div className="min-w-[76px] rounded-[10px] bg-[var(--app-color-section)] px-2 py-2"><p className="text-base font-extrabold">{statusCounts.need_review}</p><p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">Cần ôn lại</p></div>
-          </div>
-        </div>
-        {continueTopic && (
-          <div className="flex flex-col gap-3 rounded-[11px] border border-[var(--app-color-divider)] bg-[var(--app-color-section)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Tiếp tục học</p>
-              <p className="mt-1 text-sm font-extrabold leading-snug text-[var(--app-color-text-primary)]">{stripFileNames(continueTopic.title) || continueTopic.title}</p>
-              <p className="mt-1 text-xs font-semibold text-[var(--app-color-text-muted)]">{continueTopic.category} · Khoảng {continueTopic.estimatedMinutes} phút · Mức độ {continueTopic.difficulty}</p>
-            </div>
-            <button type="button" onClick={() => handleStartTopic(continueTopic)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
-              Mở bài ưu tiên <ChevronRight size={15} />
-            </button>
-          </div>
-        )}
-      </section>
+          <button type="button" onClick={() => handleStartTopic(continueTopic)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+            Mở bài <ChevronRight size={15} />
+          </button>
+        </section>
+      )}
 
       {/* Search and Category Filters */}
       <div className="pixel-surface space-y-3 p-3">
@@ -649,7 +604,7 @@ export default function LearningCenter({
           <input
             type="search"
             aria-label="Tìm kiếm bài học"
-            placeholder="Tìm kiếm chuyên đề chính trị, pháp luật..."
+            placeholder="Tìm bài học"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full min-h-11 pl-9.5 pr-4 py-2.5 text-xs bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
@@ -658,7 +613,6 @@ export default function LearningCenter({
 
         {/* Category horizontal scroll */}
         <div className="space-y-1.5">
-          <label className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] block">Bộ lọc chuyên đề</label>
           <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
             {categoriesList.map(cat => (
               <button
@@ -672,15 +626,14 @@ export default function LearningCenter({
                     : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
-                {cat === "All" ? `Tất cả chuyên đề (${topics.length})` : `${cat} (${topics.filter(topic => topic.category === cat).length})`}
+                {cat === "All" ? "Tất cả" : cat}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Status filters */}
-        <div className="flex items-center gap-1.5 pt-1 text-body-s">
-          <span className="text-[var(--app-color-text-muted)] font-bold shrink-0">Trạng thái:</span>
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-[var(--app-color-text-secondary)]">Lọc theo trạng thái</summary>
           <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none">
             {[
               { id: "All", name: "Tất cả" },
@@ -700,15 +653,15 @@ export default function LearningCenter({
                     : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
-                {st.name} ({statusCounts[st.id as keyof typeof statusCounts]})
+                {st.name}
               </button>
             ))}
           </div>
-        </div>
+        </details>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
-        <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Hiển thị {filteredTopics.length} trong {topics.length} bài học</p>
+        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{filteredTopics.length} bài học</p>
         {hasActiveFilter && <button type="button" onClick={clearFilters} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm và bộ lọc</button>}
       </div>
 

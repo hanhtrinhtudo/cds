@@ -218,39 +218,18 @@ export default function PracticeQuiz({
     return (
       <div className="space-y-4" id="quiz-runner-box">
         {/* Top Header Panel */}
-        <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-4 app-shadow-low flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 bg-[var(--app-color-brand-primary)] rounded-full motion-status-change" />
-            <span className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">
-              CÂU {currentIdx + 1} / {questions.length}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleExitQuiz}
-            className="min-h-11 px-2 text-caption font-extrabold uppercase text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)] cursor-pointer"
-          >
-            Thoát học tập
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-extrabold text-[var(--app-color-text-muted)]" role="status">
-          <span>Đã kiểm tra {answeredCount}/{questions.length} câu</span>
-          <span>Còn {Math.max(0, questions.length - answeredCount)} câu chưa kiểm tra</span>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">Câu {currentIdx + 1}/{questions.length}</p>
+          <button type="button" onClick={handleExitQuiz} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-primary)]">Thoát</button>
         </div>
         <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden shadow-inner" role="progressbar" aria-label={`Đang ở câu ${currentIdx + 1} trên ${questions.length}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
-          <div className="h-full bg-gradient-to-r from-[var(--app-color-brand-primary)] to-[var(--app-color-brand-gold)] transition-all duration-300" style={{ width: `${percentage}%` }}></div>
+          <div className="h-full bg-[var(--app-color-brand-primary)] transition-all duration-300" style={{ width: `${percentage}%` }}></div>
         </div>
 
         {/* Primary Question Container Card */}
         <div className="pixel-surface space-y-4 p-5">
           <div className="space-y-2">
-            <span className="inline-flex px-2 py-0.5 bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] text-caption font-extrabold rounded uppercase tracking-wide">
-              {currentQuestion.type === QuestionType.SINGLE ? "Một đáp án đúng" :
-               currentQuestion.type === QuestionType.MULTIPLE ? "Nhiều đáp án đúng" :
-               currentQuestion.type === QuestionType.TRUE_FALSE ? "Lựa chọn Đúng/Sai" : "Bài tập tình huống"}
-            </span>
-            <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)] leading-snug">
+            <h3 className="text-base font-bold text-[var(--app-color-text-primary)] leading-relaxed lg:text-lg">
               {currentQuestion.questionText}
             </h3>
           </div>
@@ -281,7 +260,7 @@ export default function PracticeQuiz({
                   aria-pressed={isSelected}
                   onClick={() => handleOptionClick(idx, currentQuestion.type)}
                   disabled={checkedAnswer}
-                  className={`w-full p-4 rounded-2xl text-left text-xs border transition flex items-start gap-3 min-h-[52px] cursor-pointer ${optionStyle}`}
+                  className={`flex min-h-[52px] w-full cursor-pointer items-start gap-3 rounded-[10px] border p-4 text-left text-sm transition ${optionStyle}`}
                 >
                   <span className={`w-5 h-5 rounded-full flex items-center justify-center font-extrabold text-caption shrink-0 ${
                     isSelected ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-white border text-[var(--app-color-text-muted)]"
@@ -304,12 +283,12 @@ export default function PracticeQuiz({
                 {isCurrentCorrect() ? (
                   <>
                     <CheckCircle size={15} className="text-green-600" />
-                    <span>Chính xác. Đồng chí đọc giải thích để củng cố nội dung.</span>
+                    <span>Chính xác.</span>
                   </>
                 ) : (
                   <>
                     <XCircle size={15} className="text-red-600" />
-                    <span>Lý thuyết chưa chính xác, hãy đọc giải thích!</span>
+                    <span>Chưa chính xác.</span>
                   </>
                 )}
               </div>
@@ -344,7 +323,7 @@ export default function PracticeQuiz({
             <div className="p-4 bg-amber-50/70 border border-amber-200/50 rounded-2xl space-y-2 motion-fade-in" id="quiz-explanation-box">
               <p className="text-caption font-extrabold uppercase tracking-widest text-amber-900 flex items-center gap-1">
                 <HelpCircle size={13} />
-                <span>Giải thích lý thuyết chính trị viên:</span>
+                <span>Giải thích</span>
               </p>
               <p className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed font-medium">
                 {cleanExplanation(currentQuestion.explanation) || "Đồng chí đối chiếu đáp án đúng với nội dung tài liệu học tập của chuyên đề."}
@@ -372,7 +351,6 @@ export default function PracticeQuiz({
             <Award size={48} />
           </div>
           <h2 className="text-xl font-extrabold text-[var(--app-color-text-primary)]">Bài luyện tập hoàn tất!</h2>
-          <p className="text-xs text-[var(--app-color-text-muted)]">Hệ thống đã tự động chấm điểm và đánh giá tiến độ của đồng chí.</p>
         </div>
 
         {/* Scorecard */}
@@ -391,26 +369,7 @@ export default function PracticeQuiz({
           </div>
         </div>
 
-        {/* Evaluation Message */}
-        <div className="p-4 rounded-xl border text-xs leading-relaxed">
-          {passed ? (
-            <div className="text-green-800 bg-green-50/40 border-green-200">
-              <p className="font-bold mb-1 flex items-center gap-1 justify-center">
-                <CheckCircle size={14} />
-                <span>ĐẠT TIÊU CHUẨN</span>
-              </p>
-              <p className="font-medium text-[var(--app-color-text-secondary)]">Đồng chí đã nắm vững kiến thức lý luận cơ bản của chuyên đề này. Kết quả được ghi nhận vào thành tích học tập của đơn vị.</p>
-            </div>
-          ) : (
-            <div className="text-orange-800 bg-orange-50/40 border-orange-200">
-              <p className="font-bold mb-1 flex items-center gap-1 justify-center">
-                <AlertTriangle size={14} />
-                <span>CẦN ÔN TẬP LẠI (DƯỚI 6.0 ĐIỂM)</span>
-              </p>
-              <p className="font-medium text-[var(--app-color-text-secondary)]">Bài tự luyện chưa đạt yêu cầu tối thiểu. Chuyên đề này đã được đánh dấu trạng thái <strong>Cần ôn tập</strong> để đồng chí dễ dàng tìm đọc lại.</p>
-            </div>
-          )}
-        </div>
+        <p className={`text-sm font-bold ${passed ? "text-green-700" : "text-orange-700"}`}>{passed ? "Đạt yêu cầu" : "Cần ôn lại"}</p>
 
         {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-2 pt-2">
@@ -464,20 +423,14 @@ export default function PracticeQuiz({
   // Setup view / Selection view
   return (
     <div className="space-y-6" id="quiz-setup-view">
-      <div className="bg-gradient-to-r from-blue-800 to-indigo-900 p-5 rounded-2xl text-white shadow">
-        <h2 className="text-lg font-bold tracking-tight flex items-center gap-1.5">
-          <Award className="text-yellow-400" size={24} />
-          <span>Hệ thống Trắc nghiệm Tự luyện</span>
-        </h2>
-        <p className="text-xs text-blue-100/90 mt-1 max-w-md leading-relaxed">
-          Hãy ôn tập kiến thức định kỳ để nâng cao bản lĩnh lý luận chính trị và nắm chắc quy định pháp luật. Kết quả tự luyện giúp xác định nội dung cần củng cố.
-        </p>
-      </div>
+      <header>
+        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Luyện tập</h2>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn nội dung và bắt đầu.</p>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="mx-auto max-w-[760px]">
         {/* Setup Configuration Card */}
-        <div className="md:col-span-2 bg-white border border-[var(--app-color-divider)] rounded-2xl p-5 app-shadow-low space-y-4">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--app-color-text-muted)] border-b pb-2">Cấu hình bài tự luyện</h3>
+        <div className="pixel-surface space-y-4 p-4 lg:p-5">
 
           {/* Mode selections */}
           <div className="space-y-2">
@@ -494,7 +447,6 @@ export default function PracticeQuiz({
                 }`}
               >
                 <span className="text-xs font-bold">Luyện theo chuyên đề</span>
-                <span className="text-caption text-[var(--app-color-text-muted)]">Tập trung một bài học nhất định</span>
               </button>
 
               <button
@@ -508,7 +460,6 @@ export default function PracticeQuiz({
                 }`}
               >
                 <span className="text-xs font-bold">Luyện ngẫu nhiên</span>
-                <span className="text-caption text-[var(--app-color-text-muted)]">Trộn các câu hỏi từ hệ thống</span>
               </button>
 
               <button
@@ -522,7 +473,6 @@ export default function PracticeQuiz({
                 }`}
               >
                 <span className="text-xs font-bold">Khắc phục điểm yếu</span>
-                <span className="text-caption text-[var(--app-color-text-muted)]">Các chủ đề có kết quả thấp</span>
               </button>
             </div>
           </div>
@@ -545,11 +495,7 @@ export default function PracticeQuiz({
             </div>
           )}
 
-          <div className="grid gap-2 rounded-[11px] border border-[var(--app-color-divider)] bg-[var(--app-color-section)] p-3.5 text-xs leading-relaxed text-[var(--app-color-text-secondary)] sm:grid-cols-3" aria-label="Thông tin trước khi bắt đầu">
-            <p><strong className="block text-[var(--app-color-text-primary)]">{previewQuestionCount || "Chưa có"} câu dự kiến</strong>{quizType === "topic" && selectedTopicTitle ? selectedTopicTitle : quizType === "random" ? "Chọn ngẫu nhiên từ ngân hàng câu hỏi" : "Ưu tiên nội dung khó hoặc cần củng cố"}</p>
-            <p><strong className="block text-[var(--app-color-text-primary)]">Phản hồi ngay</strong>Mỗi câu có đáp án và giải thích sau khi kiểm tra.</p>
-            <p><strong className="block text-[var(--app-color-text-primary)]">Tự luyện</strong>Kết quả hỗ trợ ôn tập, không thay thế kỳ kiểm tra chính thức.</p>
-          </div>
+          <p className="text-sm text-[var(--app-color-text-muted)]">{previewQuestionCount || "Chưa có"} câu · Có giải thích sau mỗi câu</p>
 
           {allQuestions.length === 0 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
@@ -562,29 +508,11 @@ export default function PracticeQuiz({
             className="w-full py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow flex items-center justify-center gap-1 cursor-pointer"
             id="btn-quiz-start"
           >
-            <span>Bắt đầu tự luyện trắc nghiệm</span>
+            <span>Bắt đầu luyện tập</span>
             <ChevronRight size={14} />
           </button>
         </div>
 
-        {/* Review Instructions / History */}
-        <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-5 app-shadow-low space-y-4">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--app-color-text-muted)] border-b pb-2">Hướng dẫn tự học</h3>
-          <div className="text-xs space-y-3 text-[var(--app-color-text-secondary)] leading-relaxed">
-            <p>
-              1. <strong>Tự kiểm tra khách quan:</strong> Kết quả tự luyện giúp chiến sĩ kiểm tra lỗ hổng kiến thức để bổ sung kịp thời.
-            </p>
-            <p>
-              2. <strong>Học từ sai lầm:</strong> Trình kiểm tra sẽ giải thích luật pháp chi tiết và chỉ dẫn văn bản gốc ngay khi chiến sĩ trả lời chưa đúng.
-            </p>
-            <p>
-              3. <strong>AI Chính trị viên:</strong> Đồng chí có thể trao đổi bất kỳ lúc nào để nhận phân tích chi tiết cho từng tình huống.
-            </p>
-            <p>
-              4. <strong>Sau bài luyện:</strong> Xem lại câu sai, đọc giải thích và quay lại tài liệu của chuyên đề trước khi luyện lại.
-            </p>
-          </div>
-        </div>
       </div>
     </div>
   );

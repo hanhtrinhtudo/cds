@@ -165,22 +165,21 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
           <button onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
             <ArrowLeft size={16} />
-            <span>QUAY LẠI BẢN TIN</span>
+            <span>Quay lại</span>
           </button>
-          <span className="text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase tracking-wide">{selectedNews.category}</span>
         </div>
 
         <div className="pixel-surface overflow-hidden">
           <div className="h-36 bg-slate-900 relative">
             {selectedImageUrl ? (
-              <NewsImage src={selectedImageUrl} alt={selectedNews.title} className="w-full h-full object-cover opacity-75" />
+              <NewsImage src={selectedImageUrl} alt={selectedNews.title} className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-end bg-gradient-to-br from-red-700 via-red-900 to-red-950 p-4 text-white">
-                <p className="text-sm font-bold">Tin tức và chính sách</p>
+                <p className="text-sm font-bold">Tin tức</p>
               </div>
             )}
             <div className="absolute bottom-3 left-4 right-4 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-1 rounded-lg">
-              <h1 className="text-xs font-extrabold text-white leading-snug line-clamp-3">{cleanNewsText(selectedNews.title, selectedNews.source)}</h1>
+              <h1 className="text-base font-extrabold text-white leading-snug line-clamp-3 lg:text-xl">{cleanNewsText(selectedNews.title, selectedNews.source)}</h1>
             </div>
           </div>
 
@@ -198,7 +197,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             )}
             <div className="pt-1 flex flex-col gap-1.5">
               <button onClick={() => onNavigate("aitutor", { title: `Góc nhìn bản tin: ${selectedNews.title}`, category: selectedNews.category, description: selectedNews.summary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
-                <Sparkles size={13} className="text-yellow-300 fill-current" /> Trao đổi với AI Chính trị viên
+                <Sparkles size={13} className="text-yellow-300 fill-current" /> Hỏi AI
               </button>
               <button type="button" onClick={() => void navigator.clipboard?.writeText(selectedNews.link || window.location.href)} className="w-full py-2.5 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11">
                 <Share2 size={13} /> Sao chép liên kết bản tin
@@ -216,8 +215,8 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     <AppPage variant="plain" id="news-center-tab-content">
       <AppContainer bleed>
         <AppStack gap="md">
-      <div className="pixel-surface-flat space-y-1.5 p-2.5">
-        <label className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)] pl-1">Tin tức và chính sách</label>
+      <header><h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Tin tức</h2></header>
+      <div>
         <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {categories.map(category => (
             <button key={category} type="button" aria-pressed={newsCategory === category} onClick={() => void loadCategory(category)} className={`px-3 py-1.5 rounded-full text-caption font-bold whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${newsCategory === category ? "bg-red-800 text-white" : "bg-slate-50 text-[var(--app-color-text-muted)] hover:bg-slate-100"}`}>
@@ -235,20 +234,18 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
 
       {newsCategory !== "Tra cứu văn bản chính sách" && (
         <div className="pixel-surface-flat space-y-2 p-3">
-          <label className="block text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]" htmlFor="news-local-search">Tìm trong chuyên mục đang xem</label>
           <div className="flex gap-2">
-            <input id="news-local-search" type="search" value={newsQuery} onChange={event => setNewsQuery(event.target.value)} placeholder="Nhập từ khóa tiêu đề, nội dung hoặc nguồn..." className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs outline-none focus:border-red-700" />
+            <input id="news-local-search" type="search" value={newsQuery} onChange={event => setNewsQuery(event.target.value)} placeholder="Tìm tin tức" aria-label="Tìm tin tức" className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs outline-none focus:border-red-700" />
             {newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="min-h-11 shrink-0 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Xóa</button>}
           </div>
-          <p className="text-[11px] font-semibold text-[var(--app-color-text-muted)]" role="status">Hiển thị {displayedNews.length} tin phù hợp trong chuyên mục {newsCategory}.</p>
         </div>
       )}
 
       {newsCategory === "Tra cứu văn bản chính sách" ? (
         <section className="space-y-3" aria-label="Tra cứu văn bản chính sách">
           <form onSubmit={searchPolicy} className="pixel-surface-flat space-y-2.5 p-3">
-            <div className="flex items-center gap-2 text-sm font-extrabold text-red-900"><Search size={16} /> Tra cứu văn bản chính sách</div>
-            <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Nhập số hoặc tên văn bản..." className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-xs outline-none focus:border-red-700" />
+            <div className="text-base font-extrabold text-[var(--app-color-text-primary)]">Tra cứu văn bản</div>
+            <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Số hoặc tên văn bản" aria-label="Số hoặc tên văn bản" className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-xs outline-none focus:border-red-700" />
             <div className="grid grid-cols-2 gap-2">
               <select value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
                 <option value="all">Tất cả loại</option><option value="NGHI_DINH">Nghị định</option><option value="THONG_TU">Thông tư</option><option value="QUYET_DINH">Quyết định</option><option value="CONG_VAN">Công văn</option>
@@ -257,7 +254,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <option value="all">Tất cả thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
               </select>
             </div>
-            <p className="text-[11px] font-semibold text-[var(--app-color-text-muted)]" role="status">{policyLoading ? "Đang tra cứu văn bản..." : `Tìm thấy ${displayedPolicyDocs.filter(doc => doc.documentKind === "official").length} văn bản chính thức và ${displayedPolicyDocs.filter(doc => doc.documentKind === "related").length} tin liên quan.`}</p>
+            {policyLoading && <p className="text-sm text-[var(--app-color-text-muted)]" role="status">Đang tìm…</p>}
             <div className="flex gap-2">
               <select aria-label="Số kết quả" value={limit} onChange={event => setLimit(Number(event.target.value))} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
                 <option value={10}>10 kết quả</option><option value={20}>20 kết quả</option><option value={50}>50 kết quả</option>
@@ -278,7 +275,6 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <div className="flex flex-wrap items-end justify-between gap-2 px-1">
                   <div>
                     <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{group.title} ({groupDocs.length})</h3>
-                    <p className="mt-0.5 text-[11px] font-semibold text-[var(--app-color-text-muted)]">{group.description}</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
@@ -296,19 +292,19 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                         <div className="flex items-start gap-2">
                           <FileText size={16} className="mt-0.5 shrink-0 text-red-800" aria-hidden="true" />
                           <div className="min-w-0">
-                            <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${group.kind === "official" ? "bg-red-50 text-red-800" : "bg-blue-50 text-blue-800"}`}>{group.title}</span>
-                            <h4 className="mt-1.5 text-xs font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
+                            <h4 className="text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
                           </div>
                         </div>
                         {metaRows.length > 0 && (
-                          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-[10px] bg-[var(--app-color-section)] p-2.5 text-[11px] leading-relaxed">
+                          <details><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Thông tin văn bản</summary>
+                          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">
                             {metaRows.map(([label, value]) => (
                               <React.Fragment key={label}>
                                 <dt className="font-extrabold text-[var(--app-color-text-muted)]">{label}:</dt>
                                 <dd className="min-w-0 font-semibold text-[var(--app-color-text-secondary)]">{value}</dd>
                               </React.Fragment>
                             ))}
-                          </dl>
+                          </dl></details>
                         )}
                         {doc.summary && <p className="text-body-s leading-relaxed text-[var(--app-color-text-secondary)] line-clamp-3">{cleanNewsText(doc.summary, doc.sourceLabel)}</p>}
                         {(doc.link || doc.pdf) && (

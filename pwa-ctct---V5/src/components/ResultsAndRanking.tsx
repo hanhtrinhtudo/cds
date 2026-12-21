@@ -306,7 +306,7 @@ export default function ResultsAndRanking({
           }`}
         >
           <Award size={14} />
-          <span>Hồ sơ cá nhân</span>
+          <span>Cá nhân</span>
         </button>
         <button
           onClick={() => { setSubTab("leaderboard"); scrollAppToTop(); }}
@@ -317,7 +317,7 @@ export default function ResultsAndRanking({
           }`}
         >
           <Star size={14} />
-          <span>Bảng xếp hạng</span>
+          <span>Xếp hạng</span>
         </button>
       </div>
 
@@ -344,7 +344,7 @@ export default function ResultsAndRanking({
       )}
 
       {subTab === "profile" ? (
-        <div className="space-y-3 motion-fade-in" id="profile-subtab-container">
+        <div className="mx-auto max-w-[820px] space-y-3 motion-fade-in" id="profile-subtab-container">
           {remoteResults.length > 0 && (
             <div className="pixel-surface space-y-2 p-3">
               <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi</h3>
@@ -383,12 +383,9 @@ export default function ResultsAndRanking({
             </div>
 
             <div className="min-w-0">
-              <span className="px-1.5 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] font-extrabold rounded text-caption uppercase tracking-wide">
-                {currentRankEntry && currentRankEntry.points > 0 ? currentRankEntry.badge : "Học viên"}
-              </span>
-              <h2 className="text-sm font-extrabold text-[var(--app-color-text-primary)] mt-1 leading-tight">{displayPersonName(user.fullName)}</h2>
-              <p className="text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase mt-0.5 truncate">
-                ĐƠN VỊ: {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || user.unitId)}
+              <h2 className="text-lg font-extrabold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
+              <p className="mt-0.5 truncate text-sm text-[var(--app-color-text-muted)]">
+                {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || user.unitId)}
               </p>
             </div>
           </div>
@@ -414,67 +411,19 @@ export default function ResultsAndRanking({
             </div>
           </section>
 
-          {/* Bento Grid: Circular progress & Learning Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            
-            {/* Required Lesson Progress Circular Circle */}
-            <div className="pixel-surface flex items-center justify-between gap-3 p-3">
-              <div className="space-y-1.5">
-                <p className="text-caption font-extrabold tracking-wider uppercase text-[var(--app-color-text-muted)]">TIẾN ĐỘ BÀI BẮT BUỘC</p>
-                <h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-tight">Hoàn thành bài</h3>
-                <p className="text-caption text-[var(--app-color-text-muted)] leading-tight">
-                  Đã hoàn thành {completedRequired} trên tổng số {totalRequired} bài bắt buộc; tỷ lệ là trung bình tiến độ từng bài
-                  {inProgressCount > 0 ? `, đang học dở ${inProgressCount} bài` : ""}.
-                </p>
-              </div>
-
-              {/* SVG Ring charts */}
-              <div className="relative w-16 h-16 shrink-0">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 80 80">
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r={radius}
-                    className="text-white/85"
-                    strokeWidth="8"
-                    stroke="currentColor"
-                    fill="transparent"
-                  />
-                  <circle
-                    cx="40"
-                    cy="40"
-                    r={radius}
-                    className="text-[var(--app-color-brand-primary)]"
-                    strokeWidth="8"
-                    strokeDasharray={circumference}
-                    strokeDashoffset={strokeDashoffset}
-                    strokeLinecap="round"
-                    stroke="currentColor"
-                    fill="transparent"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-xs font-extrabold text-[var(--app-color-text-primary)]">{formatPercentVi(reqCompletionPercent)}</span>
-                </div>
-              </div>
+          <section className="pixel-surface p-4" aria-label="Tiến độ học tập">
+            <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+              <span>Tiến độ bài bắt buộc</span>
+              <span>{completedRequired}/{totalRequired} bài · {formatPercentVi(reqCompletionPercent)}</span>
             </div>
-
-            {/* Quick stats grid */}
-            <div className="pixel-surface grid grid-cols-2 gap-3 p-3">
-              <div className="space-y-0.5">
-                <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">ĐIỂM XẾP HẠNG</span>
-                <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{currentRankEntry ? `${currentRankEntry.points} điểm` : "Chưa có điểm"}</p>
-                <p className="text-caption leading-relaxed text-[var(--app-color-text-muted)]">{currentRankEntry ? `Hạng ${currentRankEntry.rank} theo kỳ/nội dung đang chọn. Điểm do hệ thống kết quả ghi nhận, không phải tiến độ bài học.` : "Chưa có kết quả xếp hạng cho kỳ/nội dung đang chọn."}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">LUYỆN TẬP</span>
-                <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{avgQuizScore} / 10</p>
-                <p className="text-caption text-[var(--app-color-text-muted)]">Trung bình {userQuizAttempts.length} lượt luyện tập</p>
-              </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(reqCompletionPercent)}>
+              <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, reqCompletionPercent))}%` }} />
             </div>
+          </section>
 
-          </div>
-
+          <details className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
+            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử, xem lại và cài đặt</summary>
+            <div className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
           {/* Weak Topics & Smart Recommendations Section */}
           <div className="pixel-surface space-y-2.5 p-3">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
@@ -495,7 +444,7 @@ export default function ResultsAndRanking({
                       className="inline-flex items-center gap-1 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)] hover:text-[var(--app-color-brand-primary-dark)] bg-white px-2.5 py-1 rounded-full cursor-pointer"
                     >
                       <Sparkles size={10} />
-                      <span>Trao đổi với AI Chính trị viên</span>
+                      <span>Hỏi AI</span>
                     </button>
                   </div>
                 ))}
@@ -679,7 +628,7 @@ export default function ResultsAndRanking({
           <div className="pixel-surface space-y-3 p-3">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
               <Settings size={14} className="text-[var(--app-color-text-muted)] shrink-0" />
-              <span>Thiết lập ứng dụng quân nhân</span>
+              <span>Cài đặt</span>
             </h4>
 
             <div className="space-y-3">
@@ -738,17 +687,17 @@ export default function ResultsAndRanking({
               </div>
             </div>
           </div>
-
+            </div>
+          </details>
         </div>
       ) : (
-        <div className="space-y-3 motion-fade-in" id="leaderboard-subtab-container">
+        <div className="mx-auto max-w-[820px] space-y-3 motion-fade-in" id="leaderboard-subtab-container">
           
           {/* Header & Leaderboard scale scope switcher */}
           <div className="pixel-surface space-y-2.5 p-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] uppercase">Bảng xếp hạng học tập</h3>
-                <p className="text-caption text-[var(--app-color-text-muted)] mt-0.5">“Toàn đơn vị” gồm mọi học viên có kết quả; “Đơn vị của tôi” chỉ gồm học viên cùng đơn vị với đồng chí.</p>
+                <h3 className="text-lg font-extrabold text-[var(--app-color-text-primary)]">Xếp hạng</h3>
               </div>
 
               {/* Scope filter chips */}
@@ -761,7 +710,7 @@ export default function ResultsAndRanking({
                     leaderboardScope === "overall" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
                   }`}
                 >
-                  Toàn đơn vị
+                  Toàn bộ
                 </button>
                 <button
                   type="button"
@@ -778,7 +727,7 @@ export default function ResultsAndRanking({
           </div>
 
           {/* Leaderboard mobile scroll list */}
-          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2">
             {filteredLeaderboard.map((entry) => {
               const isSelf = entry.userId === user.id;
               
@@ -811,7 +760,7 @@ export default function ResultsAndRanking({
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
                   </div>
                 )}
-                className="bg-white lg:col-span-2 xl:col-span-3"
+                className="bg-[var(--app-color-surface)]"
               />
             )}
           </div>

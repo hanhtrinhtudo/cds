@@ -69,39 +69,25 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   return (
     <div className="space-y-4" id="legal-center-tab-content">
       
-      {/* Search and Title in cohesive MD3 Hero Card */}
-      <div className="relative overflow-hidden rounded-[var(--app-radius-sheet)] bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-950 p-5 text-white app-shadow-medium space-y-3">
-        <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none transform translate-y-3">
-          <Scale size={100} />
-        </div>
-        <div className="space-y-1">
-          <span className="inline-block px-2 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] text-caption font-extrabold rounded uppercase tracking-wide">
-            Giáo dục pháp luật
-          </span>
-          <h2 className="text-base font-extrabold tracking-tight mt-1">Tủ sách Pháp luật Quân sự</h2>
-          <p className="text-caption text-blue-100/95 leading-relaxed max-w-xs">
-            Chuyên đề và tình huống học tập pháp luật. Văn bản chính thức được tra cứu riêng tại mục Tin tức, phần Tra cứu văn bản chính sách.
-          </p>
-        </div>
-
-        {/* Unified Search Input bar */}
-        <div className="relative text-[var(--app-color-text-primary)] z-10 pt-1">
+      <header>
+        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Pháp luật</h2>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chuyên đề và tình huống học tập.</p>
+      </header>
+      <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
             <Search size={14} />
           </span>
           <input
             type="search"
             aria-label="Tìm kiếm văn bản và tình huống pháp luật"
-            placeholder="Tìm kiếm luật nghĩa vụ, dân quân..."
+            placeholder="Tìm chuyên đề hoặc tình huống"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-transparent rounded-2xl focus:outline-none focus:ring-2 focus:ring-red-800 shadow-inner"
+            className="min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] py-2.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--app-color-brand-primary)]"
           />
-        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
-        <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Tìm thấy {filteredScenarios.length} tình huống và {filteredTopics.length} chuyên đề phù hợp.</p>
         {searchQuery.trim() && <button type="button" onClick={() => { setSearchQuery(""); setSelectedScenario(null); }} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm</button>}
       </div>
 
@@ -160,7 +146,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                 className="w-full py-3 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-xl transition app-shadow-low flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
               >
                 <MessageSquare size={13} />
-                <span>Trao đổi với AI Chính trị viên</span>
+                <span>Hỏi AI</span>
               </button>
               
               <button
@@ -168,7 +154,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                 className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11"
               >
                 <HelpCircle size={13} />
-                <span>Kiểm tra trắc nghiệm nhanh</span>
+                <span>Luyện tập</span>
               </button>
             </div>
           </div>
@@ -177,15 +163,12 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
 
       {/* Scenario-Based Learning List */}
       <div className="space-y-2">
-        <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1 flex items-center gap-1.5">
+        <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)] flex items-center gap-1.5">
           <ShieldAlert size={14} className="text-blue-800" />
-          <span>Tình huống học tập pháp luật</span>
+          <span>Tình huống</span>
         </h3>
 
         <div className="pixel-surface space-y-2.5 p-4">
-          <p className="text-caption text-[var(--app-color-text-muted)] font-medium leading-relaxed">
-            Chọn một tình huống học tập để nắm căn cứ và cách ứng xử; khi áp dụng chính thức cần đối chiếu văn bản hiện hành.
-          </p>
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredScenarios.map(sc => (
@@ -208,10 +191,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       </div>
 
       <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Tra cứu văn bản chính thức">
-        <div>
-          <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức và tin liên quan</h3>
-          <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">Kết quả tra cứu được tách rõ văn bản chính thức với bài viết, tin tức liên quan để tránh nhầm lẫn khi đối chiếu.</p>
-        </div>
+        <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức</h3>
         <button type="button" onClick={() => onNavigate("news", { category: "Tra cứu văn bản chính sách" })} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white hover:bg-[var(--app-color-brand-primary-dark)]">
           Tra cứu văn bản <ChevronRight size={15} />
         </button>
@@ -220,8 +200,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       {/* Legal topics */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Chuyên đề pháp luật trọng tâm</h3>
-          <span className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase">{filteredTopics.length} CHUYÊN ĐỀ</span>
+          <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Chuyên đề</h3>
         </div>
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
@@ -233,11 +212,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               className="pixel-surface flex min-h-11 cursor-pointer flex-col justify-between p-4 text-left transition hover:border-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
             >
               <div className="space-y-1.5">
-                <div className="flex items-center gap-1">
-                  <Scale size={12} className="text-blue-600" />
-                  <span className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">{t.category}</span>
-                </div>
-                <h4 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-snug line-clamp-3">
+                <h4 className="text-sm font-bold text-[var(--app-color-text-primary)] leading-snug line-clamp-3">
                   {t.title}
                 </h4>
                 <p className="text-caption text-[var(--app-color-text-muted)] line-clamp-2 leading-relaxed font-medium">
@@ -245,13 +220,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                 </p>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-[var(--app-color-divider)] flex items-center justify-between text-caption font-bold">
-                <span className="text-[var(--app-color-text-muted)]">Mức độ: {t.difficulty}</span>
-                <span className="text-blue-800 font-extrabold flex items-center gap-0.5">
-                  <span>Học điều luật</span>
-                  <ChevronRight size={12} />
-                </span>
-              </div>
+              <span className="mt-3 inline-flex items-center gap-0.5 text-sm font-bold text-[var(--app-color-brand-primary)]">Mở bài <ChevronRight size={14} /></span>
             </button>
           ))}
         </div>

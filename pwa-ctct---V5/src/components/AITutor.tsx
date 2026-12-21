@@ -459,12 +459,7 @@ export default function AITutor({
 
             {aiStatus === "unconfigured" && (
               <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                AI Chính trị viên hiện chưa được kích hoạt. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.
-              </div>
-            )}
-            {aiStatus === "unverified" && (
-              <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                AI Chính trị viên sẵn sàng tiếp nhận câu hỏi. Đồng chí đặt câu hỏi ngắn, rõ nội dung cần trao đổi.
+                AI chưa được kích hoạt.
               </div>
             )}
             {aiStatus === "unavailable" && (
@@ -505,16 +500,8 @@ export default function AITutor({
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
-              <p className="text-body font-semibold leading-relaxed text-[var(--app-color-text-primary)]">
-                {aiStatus === "available"
-                  ? "Xin chào đồng chí. AI Chính trị viên đang hoạt động, hỗ trợ học tập, ôn luyện và giải đáp."
-                  : aiStatus === "unverified"
-                    ? "Xin chào đồng chí. AI Chính trị viên sẵn sàng hỗ trợ học tập, ôn luyện và giải đáp."
-                    : "Xin chào đồng chí. AI Chính trị viên hiện chưa được kích hoạt; đồng chí vẫn có thể học tài liệu và ôn tập."}
-              </p>
-              <p className="mt-2 max-w-xl text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">
-                Chọn tài liệu nếu câu hỏi gắn với bài học. Không nhập nội dung mật hoặc dữ liệu nhạy cảm; đối chiếu câu trả lời với tài liệu chính thức.
-              </p>
+              <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
+              <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Không nhập thông tin mật. Đối chiếu câu trả lời với tài liệu chính thức.</p>
               <div className="mt-4 grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
                   <button
@@ -522,10 +509,9 @@ export default function AITutor({
                     type="button"
                     disabled={!aiEnabled || loading}
                     onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode)}
-                    className="min-h-[64px] rounded-[11px] border border-[var(--app-color-border)] bg-white p-3 transition hover:border-[var(--app-color-brand-brass)] hover:bg-[var(--app-color-section)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
+                    className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                   >
-                    <span className="block text-xs font-extrabold text-[var(--app-color-brand-primary)]">{preset.label}</span>
-                    <span className="mt-1 block text-xs font-medium leading-relaxed text-[var(--app-color-text-secondary)]">{preset.prompt}</span>
+                    <span className="block text-sm font-bold text-[var(--app-color-text-primary)]">{preset.label}</span>
                   </button>
                 ))}
               </div>

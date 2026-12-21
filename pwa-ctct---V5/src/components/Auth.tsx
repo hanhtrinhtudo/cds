@@ -169,12 +169,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
     );
   }
 
-  const capabilities = [
-    { icon: BookOpen, title: "Học tập theo kế hoạch", description: "Bài học, tài liệu và tiến độ được tổ chức tập trung." },
-    { icon: ClipboardCheck, title: "Ôn luyện và kiểm tra", description: "Tự luyện có giải thích, kiểm tra và theo dõi kết quả." },
-    { icon: Scale, title: "Tra cứu chính sách", description: "Văn bản, quy định và tin tức chính trị - quốc phòng." },
-    { icon: MessageCircleCode, title: "AI Chính trị viên", description: "Hỗ trợ giải thích, tóm tắt và định hướng ôn tập." },
-  ];
 
   return (
     <main className="auth-shell min-h-dvh" id="auth-container">
@@ -193,38 +187,15 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
             </div>
           </div>
 
-          <div className="auth-mission">
-            <p className="auth-eyebrow">Học tập · Rèn luyện · Sẵn sàng</p>
-            <p>
-              Môi trường số hỗ trợ giáo dục chính trị, quản lý nhiệm vụ học tập
-              và đánh giá kết quả trong đơn vị.
-            </p>
-          </div>
 
-          <ul className="auth-capabilities" aria-label="Năng lực chính của hệ thống">
-            {capabilities.map(({ icon: Icon, title, description }) => (
-              <li key={title}>
-                <span className="auth-capability-icon"><Icon size={19} aria-hidden="true" /></span>
-                <span>
-                  <strong>{title}</strong>
-                  <small>{description}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
 
           <div className="auth-security-note">
             <ShieldCheck size={19} aria-hidden="true" />
             <p>
-              <strong>Sử dụng nội bộ.</strong> Chỉ đăng nhập bằng tài khoản được cấp;
-              không chia sẻ mật khẩu và đăng xuất khi dùng thiết bị chung.
+              <strong>Sử dụng nội bộ.</strong> Không chia sẻ mật khẩu.
             </p>
           </div>
 
-          <footer className="auth-intro-footer">
-            <span>Đơn vị quản trị: Ban Chỉ huy PTKV3</span>
-            <span>Phiên bản nội bộ</span>
-          </footer>
         </aside>
 
         <div className="auth-form-panel">
@@ -235,8 +206,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               {currentUser?.mustChangePassword
                 ? "Thiết lập mật khẩu cá nhân trước khi vào hệ thống."
                 : activeTab === "login"
-                  ? "Nhập tài khoản được cấp để tiếp tục nhiệm vụ học tập."
-                  : "Thông tin đăng ký sẽ được Ban Chỉ huy/quản trị xác nhận trước khi kích hoạt."}
+                  ? "Đăng nhập bằng tài khoản được cấp."
+                  : "Tài khoản cần được quản trị phê duyệt."}
             </p>
           </div>
 
@@ -339,15 +310,11 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 <section className="auth-support-note" aria-label="Hướng dẫn khôi phục mật khẩu">
                   <LockKeyhole size={15} aria-hidden="true" />
                   <span>
-                    <strong>Khôi phục mật khẩu:</strong> đồng chí liên hệ trực tiếp Ban Chỉ huy hoặc quản trị hệ thống của đơn vị, chuẩn bị họ tên, đơn vị công tác và tài khoản đăng nhập để xác minh. Không gửi mật khẩu qua tin nhắn. Sau khi được cấp lại, đăng nhập và đổi mật khẩu cá nhân ngay.
+                    <strong>Khôi phục mật khẩu:</strong> liên hệ quản trị đơn vị. Không gửi mật khẩu qua tin nhắn.
                   </span>
                 </section>
               )}
               <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
-              <p className="auth-support-note">
-                <LockKeyhole size={15} aria-hidden="true" />
-                Chưa có tài khoản hoặc tài khoản chờ phê duyệt, đồng chí liên hệ quản trị đơn vị để được xác nhận.
-              </p>
             </form>
           ) : (
             <form onSubmit={handleRegister} className="auth-form auth-form-register" id="register-form" autoComplete="on" noValidate>
@@ -369,17 +336,15 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 <option value="Phòng Tham mưu" />
                 <option value="Phòng Hậu cần - Kỹ thuật" />
               </datalist>
-              <p className="auth-field-hint">Ghi đúng tên/mã đơn vị được giao, ví dụ “Ban CHQS xã Yên Thế” hoặc “Phòng Chính trị”. Quản trị sẽ xác nhận trước khi kích hoạt.</p>
-              <p className="auth-field-hint">Tài khoản: 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không dùng dấu cách.</p>
               <p className="auth-approval-note">
                 <Trophy size={16} aria-hidden="true" />
-                <span>Tài khoản ở trạng thái <strong>chờ phê duyệt</strong> cho đến khi Ban Chỉ huy/quản trị xác nhận họ tên và đơn vị công tác.</span>
+                <span>Tài khoản sẽ <strong>chờ phê duyệt</strong>.</span>
               </p>
               <PasswordInput label="Mật khẩu" placeholder="Ít nhất 8 ký tự, gồm chữ và số" value={regPassword} onChange={setRegPassword} minLength={8} autoComplete="new-password" />
               <p className={`auth-field-hint ${registerTouched && regPassword && (regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) ? "is-error" : ""}`} role="status">
                 {regPassword.length >= 8 && /[A-Za-z]/.test(regPassword) && /[0-9]/.test(regPassword)
                   ? "Mật khẩu đạt quy tắc tối thiểu."
-                  : "Mật khẩu tối thiểu 8 ký tự, gồm cả chữ và số; không dùng họ tên, ngày sinh hoặc mật khẩu của hệ thống khác."}
+                  : "Tối thiểu 8 ký tự, gồm chữ và số."}
               </p>
               <PasswordInput
                 label="Nhập lại mật khẩu"
@@ -396,7 +361,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
           )}
         </div>
       </section>
-      <p className="auth-page-footer">Trung tâm Giáo dục Chính trị số · Sử dụng đúng mục đích, đúng phạm vi được giao</p>
     </main>
   );
 }
