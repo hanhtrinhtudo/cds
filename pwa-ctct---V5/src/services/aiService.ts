@@ -47,6 +47,10 @@ export interface PoliticalAIResponse {
 
 export type AIErrorCode =
   | "AI_NOT_CONFIGURED"
+  | "AI_KEY_INVALID"
+  | "AI_QUOTA"
+  | "AI_MODEL_UNAVAILABLE"
+  | "AI_UPSTREAM"
   | "AI_ENDPOINT_NOT_FOUND"
   | "AI_UNAUTHORIZED"
   | "AI_RATE_LIMITED"
@@ -58,15 +62,17 @@ export type AIErrorCode =
 export class AIError extends Error {
   code: AIErrorCode;
   status?: number;
+  upstreamStatus?: number;
   /** Thông điệp tiếng Việt an toàn để hiển thị cho người học. */
   userMessage: string;
 
-  constructor(code: AIErrorCode, userMessage: string, status?: number) {
+  constructor(code: AIErrorCode, userMessage: string, status?: number, upstreamStatus?: number) {
     super(code);
     this.name = "AIError";
     this.code = code;
     this.userMessage = userMessage;
     this.status = status;
+    this.upstreamStatus = upstreamStatus;
   }
 }
 
@@ -155,42 +161,84 @@ const extractAnswer = (result: unknown): { answer: string; data: Record<string, 
   return { answer, data: Object.keys(data).length ? data : root };
 };
 
-const errorFromStatus = (status: number, serverCode?: string): AIError => {
+const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number): AIError => {
+  if (serverCode === "AI_KEY_INVALID") {
+    return new AIError(
+      "AI_KEY_INVALID",
+      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Đồng chí báo quản trị kiểm tra khóa Gemini, quyền API và trạng thái dự án; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
+      status,
+      upstreamStatus
+    );
+  }
+  if (serverCode === "AI_QUOTA") {
+    return new AIError(
+      "AI_QUOTA",
+      "AI đã chạm giới hạn lượt dùng hoặc hạn mức của dự án. Quản trị cần kiểm tra quota/billing; đồng chí vui lòng thử lại sau.",
+      status,
+      upstreamStatus
+    );
+  }
+  if (serverCode === "AI_MODEL_UNAVAILABLE") {
+    return new AIError(
+      "AI_MODEL_UNAVAILABLE",
+      "Model AI cấu hình hiện không khả dụng với khóa/dự án này. Đồng chí báo quản trị kiểm tra tên model và quyền model phía máy chủ.",
+      status,
+      upstreamStatus
+    );
+  }
   if (serverCode === "AI_NOT_CONFIGURED" || status === 503) {
     return new AIError(
       "AI_NOT_CONFIGURED",
       "AI Chính trị viên chưa được kích hoạt phía máy chủ. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.",
-      status
+      status,
+      upstreamStatus
     );
   }
   if (status === 401 || status === 403) {
     return new AIError(
       "AI_UNAUTHORIZED",
       "Phiên đăng nhập chưa được máy chủ AI chấp nhận. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.",
-      status
+      status,
+      upstreamStatus
     );
   }
-  if (status === 429) {
+  if (serverCode === "AI_RATE_LIMITED" || status === 429) {
     return new AIError(
       "AI_RATE_LIMITED",
       "AI đang quá tải hoặc đã chạm giới hạn lượt hỏi. Đồng chí chờ ít phút rồi thử lại.",
-      status
+      status,
+      upstreamStatus
     );
   }
   if (status === 404 || status === 405 || status === 501) {
     return new AIError(
       "AI_ENDPOINT_NOT_FOUND",
       "Chưa tìm thấy điểm kết nối AI trên máy chủ. Đồng chí thử lại sau hoặc báo quản trị kiểm tra triển khai.",
-      status
+      status,
+      upstreamStatus
     );
   }
-  if (status === 504) {
-    return new AIError("AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ. Đồng chí thử lại với câu hỏi ngắn hơn.", status);
+  if (serverCode === "AI_TIMEOUT" || status === 504) {
+    return new AIError(
+      "AI_TIMEOUT",
+      "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ. Đồng chí thử lại với câu hỏi ngắn hơn.",
+      status,
+      upstreamStatus
+    );
+  }
+  if (serverCode === "AI_EMPTY_ANSWER") {
+    return new AIError(
+      "AI_EMPTY_ANSWER",
+      "AI chưa trả về nội dung cho câu hỏi này. Đồng chí thử đặt câu hỏi cụ thể hơn.",
+      status,
+      upstreamStatus
+    );
   }
   return new AIError(
-    "AI_PROVIDER_ERROR",
+    "AI_UPSTREAM",
     "Dịch vụ AI tạm thời chưa khả dụng. Đồng chí thử lại sau hoặc tiếp tục học tài liệu, ôn tập.",
-    status
+    status,
+    upstreamStatus
   );
 };
 
@@ -272,9 +320,10 @@ const postAI = async (
   }
   const root = asRecord(result);
   const serverCode = String(root.code || root.errorCode || asRecord(root.error).code || "");
+  const upstreamStatus = Number(root.upstreamStatus || asRecord(root.error).upstreamStatus || 0) || undefined;
 
   if (!response.ok || root.ok === false || root.success === false) {
-    throw errorFromStatus(response.status || 502, serverCode || undefined);
+    throw errorFromStatus(response.status || 502, serverCode || undefined, upstreamStatus);
   }
 
   const { answer, data } = extractAnswer(result);
@@ -359,7 +408,8 @@ export const aiService = {
 
   /**
    * Kiểm tra nhẹ phía máy chủ đã có khóa AI hay chưa (không gọi model,
-   * không lộ khóa). Chỉ kết luận "not_configured" khi máy chủ trả lời rõ
+   * không lộ khóa, không xác chứng khóa/quota/model). Chỉ kết luận
+   * "not_configured" khi máy chủ trả lời rõ
    * ràng; mọi trường hợp mơ hồ đều là "unknown" để không chặn người học.
    */
   async probeConfiguration(): Promise<AIConfigurationProbe> {
