@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Badge, Card, AppCaption, AppText } from "../ui";
 import { getNewsImageUrl } from "../../utils/newsImage";
-import { friendlySourceName } from "../../utils/display";
+import { cleanNewsText, friendlySourceName, normalizeSearchText } from "../../utils/display";
 
 export interface NewsItemProps {
   title: string;
@@ -27,7 +27,11 @@ export interface NewsItemProps {
 export function NewsItem({ title, summary, category, source, imageUrl, thumbnailUrl, thumbnail, image, coverUrl, cover, photoUrl, photo, featuredImage, mediaUrl, publishedAt, onOpen, compact = false, className = "" }: NewsItemProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const resolvedImage = getNewsImageUrl({ imageUrl, thumbnailUrl, thumbnail, image, coverUrl, cover, photoUrl, photo, featuredImage, mediaUrl });
-  const placeholderLabel = category || (source ? friendlySourceName(source) : "Tin tức");
+  const sourceLabel = source ? friendlySourceName(source) : "";
+  const showSource = Boolean(sourceLabel && normalizeSearchText(sourceLabel) !== normalizeSearchText(category || ""));
+  const placeholderLabel = category || sourceLabel || "Tin tức";
+  const cleanTitle = cleanNewsText(title, sourceLabel);
+  const cleanSummary = cleanNewsText(summary, sourceLabel);
 
   useEffect(() => setImageFailed(false), [resolvedImage]);
   return (
@@ -61,10 +65,10 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
         <div className="min-w-0">
           <div className={compact ? "mb-0.5 flex flex-wrap gap-1" : "mb-1 flex flex-wrap gap-1.5"}>
             {category && <Badge variant="neutral">{category}</Badge>}
-            {source && <Badge variant="info">{friendlySourceName(source)}</Badge>}
+            {showSource && <Badge variant="info">{sourceLabel}</Badge>}
           </div>
-          <AppText variant="bodyS" weight="black" className={compact ? "line-clamp-1 text-[var(--app-color-text-primary)]" : "line-clamp-2 text-[var(--app-color-text-primary)]"}>{title}</AppText>
-          {summary && <AppCaption className={compact ? "mt-0.5 line-clamp-1 text-[var(--app-color-text-secondary)]" : "mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]"}>{summary}</AppCaption>}
+          <AppText variant="bodyS" weight="black" className={compact ? "line-clamp-2 text-[var(--app-color-text-primary)]" : "line-clamp-3 text-[var(--app-color-text-primary)]"}>{cleanTitle}</AppText>
+          {cleanSummary && <AppCaption className={compact ? "mt-0.5 line-clamp-2 text-[var(--app-color-text-secondary)]" : "mt-1 line-clamp-3 text-[var(--app-color-text-secondary)]"}>{cleanSummary}</AppCaption>}
           {publishedAt && !compact && <AppCaption className="mt-1 text-[var(--app-color-text-muted)]">{publishedAt}</AppCaption>}
         </div>
       </div>

@@ -59,9 +59,9 @@ const footerStatusLabel = {
 
 const modeLabel = {
   mock: "Bắt đầu thi thử",
-  exam: "Bắt đầu kiểm tra",
+  exam: "Bắt đầu kiểm tra chính thức",
   practice: "Bắt đầu luyện tập",
-  unknown: "Bắt đầu kiểm tra"
+  unknown: "Bắt đầu kiểm tra chính thức"
 } as const;
 
 const displayTargetLabel = (label: string) => {
@@ -107,8 +107,8 @@ export function ExamCard({
       </div>
 
       <div>
-        <AppText variant="bodyS" weight="black" className="text-[var(--app-color-text-primary)]">{title}</AppText>
-        {description && <AppCaption className="mt-1 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
+        <AppText variant="bodyS" weight="black" className="leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
+        {description && <AppCaption className="mt-1 line-clamp-3 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
         {timeWindowLabel && <AppCaption className="mt-1 text-[var(--app-color-text-secondary)]">{timeWindowLabel}</AppCaption>}
         {targetAudienceLabel && <AppCaption className="mt-1 text-[var(--app-color-text-secondary)]">Đối tượng: {displayTargetLabel(targetAudienceLabel)}</AppCaption>}
       </div>

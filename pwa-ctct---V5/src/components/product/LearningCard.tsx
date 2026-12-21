@@ -49,8 +49,8 @@ export function LearningCard({
     <Card variant="interactive" className={["relative space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5", className].filter(Boolean).join(" ")} onClick={onOpen}>
       <div className="flex items-start justify-between gap-2.5">
         <div className={["min-w-0", displaysBookmark ? "pr-10" : ""].filter(Boolean).join(" ")}>
-          <AppText variant="bodyS" weight="black" className="text-[var(--app-color-text-primary)]">{title}</AppText>
-          {description && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
+          <AppText variant="bodyS" weight="black" className="leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
+          {description && <AppCaption className="mt-1 line-clamp-3 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
         </div>
         {!displaysBookmark && required && <Badge variant="warning">Cần học</Badge>}
       </div>
