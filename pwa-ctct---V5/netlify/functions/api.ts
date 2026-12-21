@@ -1,5 +1,6 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
+import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -138,9 +139,10 @@ function createResponse(): { res: any; done: Promise<any> } {
 // AI Chính trị viên: endpoint tự chứa trong Netlify Function.
 //
 // Trước đây frontend chỉ gọi gateway ngoài (VITE_AI_GATEWAY_URL) còn backend
-// Gemini trong server.ts không được gọi tới, và function này lại import bản
+// AI trong server.ts không được gọi tới, và function này lại import bản
 // bundle Express không export app. Nay route AI chạy độc lập tại đây:
-// GEMINI_API_KEY chỉ đọc phía server, không bao giờ trả về trình duyệt.
+// OPENAI_API_KEY/CHATGPT_API_KEY (hoặc GEMINI_API_KEY khi cấu hình Gemini)
+// chỉ đọc phía server, không bao giờ trả về trình duyệt.
 // Frontend gọi POST /.netlify/functions/api/ai/chat (không cần redirect /api/*).
 //
 // Lưu ý xác thực: phiên đăng nhập hiện tại có thể là token Apps Script
@@ -183,22 +185,6 @@ const aiError = (
     ...(details.upstreamStatus ? { upstreamStatus: details.upstreamStatus } : {}),
     ...(details.retryable !== undefined ? { retryable: details.retryable } : {})
   });
-
-/** Làm sạch khóa dán từ bảng cấu hình: bỏ khoảng trắng/xuống dòng và cặp dấu nháy bao quanh. */
-const cleanEnvSecret = (value: unknown): string => {
-  let cleaned = String(value || "").trim();
-  if (
-    cleaned.length >= 2 &&
-    ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
-      (cleaned.startsWith("'") && cleaned.endsWith("'")))
-  ) {
-    cleaned = cleaned.slice(1, -1).trim();
-  }
-  return cleaned.replace(/\s+/g, "");
-};
-
-const getGeminiApiKey = (): string =>
-  cleanEnvSecret(process.env.GEMINI_API_KEY) || cleanEnvSecret(process.env.GOOGLE_API_KEY);
 
 const headerValue = (event: NetlifyEvent, name: string): string => {
   const headers = event.headers || {};
@@ -243,27 +229,6 @@ const truncate = (value: unknown, maxLength: number): string => String(value ?? 
 
 const asRecord = (value: unknown): Record<string, any> =>
   value && typeof value === "object" ? (value as Record<string, any>) : {};
-
-/**
- * Model do server quyết định: GEMINI_MODEL/AI_MODEL (server) trước, sau đó
- * VITE_AI_MODEL nếu đúng họ gemini-* (biến Netlify dùng chung cho function),
- * cuối cùng là mặc định. VITE_AI_PROVIDER/VITE_AI_MODEL kiểu openai/gpt-*
- * bị bỏ qua vì khóa phía server hiện có là GEMINI_API_KEY.
- */
-const modelCandidates = (): string[] => {
-  const configured = [process.env.GEMINI_MODEL, process.env.AI_MODEL, process.env.VITE_AI_MODEL]
-    .map(value => String(value || "").trim())
-    .filter(value => /^gemini-[\w.-]+$/i.test(value));
-  return [
-    ...new Set([
-      ...configured,
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
-      "gemini-flash-latest",
-      "gemini-2.0-flash"
-    ])
-  ];
-};
 
 const buildSystemInstruction = (mode: AIMode): string =>
   [
@@ -313,106 +278,26 @@ const parseRequestBody = (event: NetlifyEvent): Record<string, any> | null => {
   }
 };
 
-type GeminiFailureCode =
-  | "AI_KEY_INVALID"
-  | "AI_QUOTA"
-  | "AI_MODEL_UNAVAILABLE"
-  | "AI_UPSTREAM";
-
-type GeminiResult = {
-  status: number;
-  answer?: string;
-  blocked?: boolean;
-  finishReason?: string;
-  code?: GeminiFailureCode;
-  upstreamStatus?: number;
-  retryable?: boolean;
-  fallbackModel?: boolean;
-  simplifiedRetry?: boolean;
-};
-
-const safeUpstreamReason = (data: any): string => {
-  const details = Array.isArray(data?.error?.details) ? data.error.details : [];
-  const reason = details
-    .map((item: any) => String(item?.reason || ""))
-    .find((item: string) => /^[A-Z][A-Z0-9_]{2,80}$/.test(item));
-  return reason || String(data?.error?.status || "").replace(/[^A-Z0-9_]/gi, "").slice(0, 80);
-};
-
-/**
- * Phân loại lỗi Gemini thành mã an toàn. Không trả message gốc của nhà cung
- * cấp cho trình duyệt và không ghi khóa/câu hỏi vào log.
- */
-const classifyGeminiFailure = (status: number, data: any, model: string): GeminiResult => {
-  const reason = safeUpstreamReason(data).toUpperCase();
-  const message = String(data?.error?.message || "").toLowerCase();
-  const modelMentioned = message.includes(model.toLowerCase()) || /\bmodel\b/.test(message);
-  let code: GeminiFailureCode = "AI_UPSTREAM";
-  let retryable = status >= 500;
-  let fallbackModel = false;
-  let simplifiedRetry = false;
-
-  if (status === 429 || reason === "RESOURCE_EXHAUSTED" || /quota|rate limit|resource exhausted/.test(message)) {
-    code = "AI_QUOTA";
-    retryable = true;
-  } else if (
-    status === 401 ||
-    reason === "API_KEY_INVALID" ||
-    reason === "ACCESS_TOKEN_TYPE_UNSUPPORTED" ||
-    /api key not valid|api_key_invalid|invalid api key|key.*leaked|reported as leaked/.test(message)
-  ) {
-    code = "AI_KEY_INVALID";
-  } else if (
-    status === 404 ||
-    /model.*(not found|not supported|unavailable|does not exist)|not found.*model/.test(message)
-  ) {
-    code = "AI_MODEL_UNAVAILABLE";
-    fallbackModel = true;
-  } else if (status === 403 || reason === "PERMISSION_DENIED") {
-    // Quyền bị chặn riêng cho một model thì thử model dự phòng; chặn khóa/API
-    // nói chung phải báo quản trị, thử thêm model chỉ tốn thời gian/quota.
-    if (modelMentioned && /permission|access|not available|not enabled|unsupported/.test(message)) {
-      code = "AI_MODEL_UNAVAILABLE";
-      fallbackModel = true;
-    } else {
-      code = "AI_KEY_INVALID";
-    }
-  } else if (status === 400) {
-    // INVALID_ARGUMENT có thể do lịch sử hội thoại/ngữ cảnh; thử lại một lần
-    // với payload tối giản trước khi kết luận lỗi phía nhà cung cấp.
-    simplifiedRetry = true;
-  }
-
-  console.error(
-    `[ai] Gemini failure code=${code} upstreamStatus=${status} model=${model}` +
-      (reason ? ` reason=${reason}` : "")
-  );
-  return { status, code, upstreamStatus: status, retryable, fallbackModel, simplifiedRetry };
-};
-
-/** Gemini yêu cầu contents bắt đầu bằng user và luân phiên user/model. */
+/** Chuẩn hóa lịch sử hội thoại dùng chung cho OpenAI/Gemini phía server. */
 const normalizeConversation = (
   payload: Record<string, any>,
-  question: string,
-  simplified: boolean
-): Array<{ role: string; parts: Array<{ text: string }> }> => {
-  if (simplified) return [{ role: "user", parts: [{ text: question }] }];
-
+  question: string
+): AIMessage[] => {
   const context = asRecord(payload.context);
   const conversation = Array.isArray(context.conversation) ? context.conversation.slice(-6) : [];
-  const normalized: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+  const normalized: AIMessage[] = [];
 
   for (const item of conversation) {
     const row = asRecord(item);
-    const role = row.role === "model" || row.role === "assistant" ? "model" : "user";
-    const text = truncate(row.content || row.text, 1000).trim();
-    if (!text) continue;
-    if (!normalized.length && role === "model") continue;
+    const role = row.role === "model" || row.role === "assistant" ? "assistant" : "user";
+    const content = truncate(row.content || row.text, 1000).trim();
+    if (!content) continue;
+    if (!normalized.length && role === "assistant") continue;
     const previous = normalized[normalized.length - 1];
     if (previous?.role === role) {
-      previous.parts[0].text = `${previous.parts[0].text}\n${text}`.slice(0, 2000);
+      previous.content = `${previous.content}\n${content}`.slice(0, 2000);
     } else {
-      normalized.push({ role, parts: [{ text }] });
+      normalized.push({ role, content });
     }
   }
 
@@ -422,78 +307,17 @@ const normalizeConversation = (
     : question;
   const previous = normalized[normalized.length - 1];
   if (previous?.role === "user") {
-    previous.parts[0].text = `${previous.parts[0].text}\n\n${finalText}`.slice(0, 11000);
+    previous.content = `${previous.content}\n\n${finalText}`.slice(0, 11000);
   } else {
-    normalized.push({ role: "user", parts: [{ text: finalText }] });
+    normalized.push({ role: "user", content: finalText });
   }
   return normalized;
 };
 
-async function callGemini(
-  apiKey: string,
-  model: string,
-  mode: AIMode,
-  payload: Record<string, any>,
-  question: string,
-  timeoutMs: number,
-  simplified = false
-): Promise<GeminiResult> {
-  const contents = normalizeConversation(payload, question, simplified);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
-  let response: Response;
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: buildSystemInstruction(mode) }] },
-          contents,
-          generationConfig: { temperature: 0.6, maxOutputTokens: 2048 }
-        }),
-        signal: controller.signal
-      }
-    );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const data: any = await response.json().catch(() => null);
-  if (!response.ok) return classifyGeminiFailure(response.status, data, model);
-
-  const candidate = Array.isArray(data?.candidates) ? data.candidates[0] : undefined;
-  const parts = candidate?.content?.parts;
-  const answer = Array.isArray(parts)
-    ? parts
-        .filter((part: any) => !part?.thought)
-        .map((part: any) => String(part?.text || ""))
-        .join("")
-        .trim()
-    : "";
-  const finishReason = String(candidate?.finishReason || "");
-  const blocked =
-    Boolean(data?.promptFeedback?.blockReason) ||
-    ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST"].includes(finishReason);
-  return { status: response.status, answer, blocked, finishReason };
-}
-
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
-    const configured = Boolean(getGeminiApiKey());
-    return jsonResponse(200, {
-      ok: true,
-      configured,
-      // Có khóa không đồng nghĩa khóa/quota/model còn dùng được. Không gọi
-      // model tại endpoint status để tránh tốn quota; chỉ câu trả lời thành
-      // công mới xác chứng kết nối.
-      verified: false,
-      verification: "not_checked",
-      provider: "gemini",
-      model: modelCandidates()[0]
-    });
+    return jsonResponse(200, getAIStatus());
   }
 
   if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message") {
@@ -514,11 +338,6 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     });
   }
 
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    return aiError(503, "AI_NOT_CONFIGURED", "AI chưa được kích hoạt phía máy chủ (thiếu cấu hình khóa AI).");
-  }
-
   const body = parseRequestBody(event);
   if (!body) return aiError(400, "AI_BAD_REQUEST", "Dữ liệu gửi tới AI không đúng định dạng JSON.");
   // Chấp nhận cả {question|message, mode, context} và định dạng cũ {action, payload:{...}}.
@@ -529,111 +348,55 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
-  const deadline = Date.now() + 25000;
-  const queue = [...modelCandidates()];
-  const transientRetries = new Map<string, number>();
-  let simplifiedRetryUsed = false;
-  let lastFailure: GeminiResult | null = null;
-
-  while (queue.length) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs < 2000) {
-      return aiError(504, "AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ.", {
-        upstreamStatus: lastFailure?.upstreamStatus,
-        retryable: true
-      });
-    }
-
-    const model = queue.shift() as string;
-    try {
-      const result = await callGemini(
-        apiKey,
-        model,
+  try {
+    const generated = await generateAIText({
+      systemInstruction: buildSystemInstruction(mode),
+      messages: normalizeConversation(payload, question)
+    });
+    return jsonResponse(200, {
+      ok: true,
+      verified: true,
+      data: {
+        answer: generated.text,
+        sources: [],
         mode,
-        payload,
-        question,
-        Math.min(12000, remainingMs - 500),
-        simplifiedRetryUsed
-      );
-
-      if (result.status === 200 && result.blocked && !result.answer) {
-        const answer =
-          "AI chưa thể trả lời nội dung này. Đồng chí thử diễn đạt lại câu hỏi theo hướng học tập, ôn luyện hoặc tra cứu văn bản chính thức.";
-        return jsonResponse(200, {
-          ok: true,
-          verified: true,
-          data: { answer, sources: [], mode, model, provider: "gemini", warnings: ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."] },
-          answer,
-          content: answer
-        });
-      }
-
-      if (result.status === 200 && result.answer) {
-        return jsonResponse(200, {
-          ok: true,
-          verified: true,
-          data: { answer: result.answer, sources: [], mode, model, provider: "gemini", warnings: [] },
-          answer: result.answer,
-          content: result.answer
-        });
-      }
-
-      if (result.status === 200 && !result.answer) {
-        // Model suy luận có thể dùng hết token hoặc trả rỗng; thử model dự
-        // phòng thay vì báo thành công rỗng cho học viên.
-        console.error(`[ai] Gemini empty answer model=${model} finishReason=${result.finishReason || "unknown"}`);
-        lastFailure = {
-          status: 502,
-          code: "AI_UPSTREAM",
-          upstreamStatus: 200,
-          retryable: true,
-          fallbackModel: true
-        };
-        continue;
-      }
-
-      lastFailure = result;
-      if (result.simplifiedRetry && !simplifiedRetryUsed) {
-        simplifiedRetryUsed = true;
-        queue.unshift(model);
-        continue;
-      }
-      if (result.fallbackModel) continue;
-      if (result.retryable && result.code === "AI_UPSTREAM") {
-        const retries = transientRetries.get(model) || 0;
-        if (retries < 1 && deadline - Date.now() > 4000) {
-          transientRetries.set(model, retries + 1);
-          await new Promise(resolve => setTimeout(resolve, 400));
-          queue.unshift(model);
-          continue;
-        }
-        // Lỗi tạm thời ở model này: còn model dự phòng thì thử tiếp trong
-        // cùng ngân sách thời gian, không retry vô hạn.
-        if (queue.length && deadline - Date.now() > 4000) continue;
-      }
-      break;
-    } catch (error) {
-      if ((error as Error)?.name === "AbortError") {
-        lastFailure = { status: 504, code: "AI_UPSTREAM", retryable: true, fallbackModel: true };
-        console.error(`[ai] Gemini timeout model=${model}`);
-        if (queue.length && deadline - Date.now() > 4000) continue;
-        return aiError(504, "AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ.", {
-          retryable: true
-        });
-      }
-      console.error("[ai] Gemini request failed:", (error as Error)?.name || "unknown");
-      lastFailure = { status: 502, code: "AI_UPSTREAM", retryable: true, fallbackModel: true };
-      if (queue.length && deadline - Date.now() > 4000) continue;
-      break;
-    }
+        model: generated.model,
+        provider: generated.provider,
+        warnings: generated.blocked
+          ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
+          : []
+      },
+      answer: generated.text,
+      content: generated.text
+    });
+  } catch (error: any) {
+    const failure = {
+      code: String(error?.code || "AI_UPSTREAM"),
+      upstreamStatus: Number(error?.upstreamStatus || 0) || undefined,
+      retryable: Boolean(error?.retryable)
+    };
+  if (failure.code === "AI_KEY_MISPLACED") {
+    return aiError(
+      503,
+      "AI_KEY_MISPLACED",
+      "Khóa OpenAI/ChatGPT đang đặt nhầm tên biến GEMINI_API_KEY. Quản trị cần đổi tên biến thành OPENAI_API_KEY trên Netlify rồi triển khai lại; không gửi khóa qua chat.",
+      { retryable: false }
+    );
   }
-
-  const failure = lastFailure || { status: 502, code: "AI_UPSTREAM" as const, retryable: true };
+  if (failure.code === "AI_NOT_CONFIGURED") {
+    return aiError(503, "AI_NOT_CONFIGURED", "AI chưa được kích hoạt phía máy chủ (thiếu OPENAI_API_KEY hoặc cấu hình provider tương ứng).");
+  }
+  if (failure.code === "AI_TIMEOUT") {
+    return aiError(504, "AI_TIMEOUT", "AI trả lời quá lâu nên yêu cầu đã hết thời gian chờ.", {
+      upstreamStatus: failure.upstreamStatus,
+      retryable: true
+    });
+  }
   if (failure.code === "AI_KEY_INVALID") {
     return aiError(
       503,
       "AI_KEY_INVALID",
-      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Quản trị cần kiểm tra khóa Gemini, quyền API và trạng thái dự án.",
+      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Quản trị cần kiểm tra khóa OpenAI/ChatGPT, quyền API, quota/billing và model phía máy chủ.",
       { upstreamStatus: failure.upstreamStatus, retryable: false }
     );
   }
@@ -657,6 +420,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     upstreamStatus: failure.upstreamStatus,
     retryable: true
   });
+  }
 }
 
 export async function handler(event: NetlifyEvent, _context: NetlifyContext) {
