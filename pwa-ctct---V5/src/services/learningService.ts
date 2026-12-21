@@ -22,7 +22,7 @@ const learningApiUrl = () => env("VITE_LEARNING_API_URL") || env("VITE_MATERIALS
 
 const legacyLearningAction = async <T>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
   const base = learningApiUrl();
-  if (!base) throw new Error("Thiếu VITE_LEARNING_API_URL cho chế độ học tập CDS.");
+  if (!base) throw new Error("Chưa cấu hình kết nối học tập.");
 
   const url = new URL(base);
   url.searchParams.set("action", action);
@@ -38,9 +38,9 @@ const legacyLearningAction = async <T>(action: string, payload: Record<string, u
     : fetch(url.toString(), { method: "GET", cache: "no-store" });
 
   const response = await request;
-  if (!response.ok) throw new Error(`Hoctap Apps Script trả về HTTP ${response.status}`);
+  if (!response.ok) throw new Error("Không thể tải nội dung học tập.");
   const json = await response.json();
-  if (json?.ok === false || json?.success === false) throw new Error(json.error || json.message || `Hoctap action ${action} thất bại`);
+  if (json?.ok === false || json?.success === false) throw new Error("Không thể tải nội dung học tập.");
   return (json?.data ?? json) as T;
 };
 
@@ -49,9 +49,12 @@ const drivePreviewUrl = (fileId: string) => fileId ? `https://drive.google.com/f
 const driveOpenUrl = (fileId: string) => fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : "";
 
 const categoryFromMaterial = (row: LegacyMaterialRow): TopicCategory => {
-  const text = `${row["chu-de"] || ""} ${row.category || ""} ${row.type || ""}`.toLocaleLowerCase("vi");
+  const text = `${row["chu-de"] || ""} ${row.category || ""} ${row.type || ""} ${row.title || ""} ${row["tieu-de"] || ""}`.toLocaleLowerCase("vi");
+  if (text.includes("kỷ luật")) return TopicCategory.MILITARY_DISCIPLINE;
+  if (text.includes("điều lệnh") || text.includes("quy định")) return TopicCategory.REGULATIONS;
+  if (text.includes("pháp luật đại chúng") || text.includes("pháp luật phổ thông")) return TopicCategory.PUBLIC_LEGAL;
   if (text.includes("pháp") || text.includes("luật") || text.includes("chính sách")) return TopicCategory.LEGAL;
-  if (text.includes("đảng")) return TopicCategory.PARTY_WORK;
+  if (text.includes("đảng") || text.includes("ctđ") || text.includes("ctct") || text.includes("chính trị viên")) return TopicCategory.PARTY_WORK;
   if (text.includes("thời sự")) return TopicCategory.CURRENT_AFFAIRS;
   return TopicCategory.POLITICAL;
 };
@@ -63,7 +66,7 @@ const mapMaterialToTopic = (row: LegacyMaterialRow, index: number, hasQuiz = fal
   const fileId = materialFileId(row, index);
   const title = cleanTitle(row["tieu-de"] || row.title || row.name || row.ten);
   const topicLabel = String(row["chu-de"] || row.topic || row.category || "Tài liệu học tập").trim();
-  const description = String(row.description || row.summary || row.moTa || topicLabel || "Tài liệu học tập kế thừa từ CDS.");
+  const description = String(row.description || row.summary || row.moTa || topicLabel || "Tài liệu học tập.");
   const preview = drivePreviewUrl(fileId);
   const open = driveOpenUrl(fileId);
   return {
@@ -72,18 +75,14 @@ const mapMaterialToTopic = (row: LegacyMaterialRow, index: number, hasQuiz = fal
     category: categoryFromMaterial(row),
     description,
     objective: `Nghiên cứu tài liệu: ${title}`,
-    content: [
-      description,
-      "",
-      "Nguồn: CDS Hoctap / Google Drive.",
-      open ? `Liên kết tài liệu: ${open}` : ""
-    ].filter(Boolean).join("\n"),
+    // Không in liên kết tài liệu dạng chữ thô; tài liệu mở qua nút/khung xem.
+    content: description,
     contentType: "pdf",
     estimatedMinutes: Number(row.estimatedMinutes || row.minutes || 20),
     required: true,
     difficulty: "Trung bình",
-    tags: [topicLabel, "CDS", "Tài liệu học tập", hasQuiz ? "Có câu hỏi ôn tập" : "Chưa xác nhận câu hỏi"].filter(Boolean),
-    references: [open || "CDS Hoctap", row.thumbnail].filter(Boolean),
+    tags: [topicLabel, "Tài liệu học tập", hasQuiz ? "Có câu hỏi ôn tập" : "Chưa xác nhận câu hỏi"].filter(Boolean),
+    references: [open].filter(Boolean),
     createdBy: "legacy_apps_script",
     createdAt: String(row.createdAt || row.created || new Date().toISOString()),
     updatedAt: String(row.updatedAt || row.updated || new Date().toISOString()),
@@ -139,7 +138,7 @@ const getLegacyLearningTopics = async (): Promise<LearningTopic[]> => {
   try {
     const payload = await legacyLearningAction<{ items?: LegacyMaterialRow[] }>("tailieu.danh-sach", { "tu-khoa": "" });
     const rows = Array.isArray(payload?.items) ? payload.items : [];
-    if (!rows.length) throw new Error("Hoctap không trả về tài liệu.");
+    if (!rows.length) throw new Error("Chưa có tài liệu học tập.");
     fallbackUsed = false;
     // Resolve quiz availability lazily when a material is opened. Probing every
     // row here delayed first render with one extra Apps Script call per item.
@@ -241,7 +240,7 @@ export const learningService = {
         userId: "legacy_user",
         topicId,
         status: LearningStatus.IN_PROGRESS,
-        progressPercent: 10,
+        progressPercent: 1,
         startedAt: new Date().toISOString(),
         lastAccessedAt: new Date().toISOString(),
         needReview: false
