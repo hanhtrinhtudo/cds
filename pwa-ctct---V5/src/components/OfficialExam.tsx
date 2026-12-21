@@ -411,7 +411,7 @@ export default function OfficialExam({
         return (
           <section key={group.mode} className="space-y-3">
             <h3 className="text-body-s font-extrabold uppercase text-[var(--app-color-text-secondary)]">{group.title}</h3>
-            {groupExams.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{groupExams.map(exam => {
+            {groupExams.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">{groupExams.map(exam => {
               const attempt = getUserAttempt(exam.bankId);
               const open = exam.bankStatus === "open";
               // Trạng thái thật từ nguồn: open/upcoming/closed; thiếu thì suy từ khung thời gian.

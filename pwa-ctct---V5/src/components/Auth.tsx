@@ -163,11 +163,11 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
   return (
     <main
-      className="min-h-[calc(100vh-7rem)] px-4 py-6 flex items-center justify-center bg-[radial-gradient(circle_at_top,#fff7d6_0,#fff7ed_34%,#f8fafc_70%)]"
+      className="min-h-dvh px-4 py-6 lg:px-10 lg:py-10 flex items-center justify-center bg-[radial-gradient(circle_at_top,#fff7d6_0,#fff7ed_34%,#f8fafc_70%)]"
       id="auth-container"
     >
-      <section className="app-overlay w-full max-w-md overflow-hidden">
-        <div className="relative bg-gradient-to-br from-[#A41919] via-[#8B1616] to-[#5f1010] px-6 pt-7 pb-6 text-white">
+      <section className="app-overlay w-full max-w-md overflow-hidden lg:grid lg:max-w-5xl lg:grid-cols-[1.05fr_0.95fr]">
+        <div className="relative bg-gradient-to-br from-[#A41919] via-[#8B1616] to-[#5f1010] px-6 pt-7 pb-6 text-white lg:flex lg:min-h-[640px] lg:flex-col lg:justify-center lg:p-12">
           <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#FFD966]/20 blur-sm" />
           <div className="absolute -bottom-12 -left-10 h-32 w-32 rounded-full bg-white/10 blur-sm" />
           <div className="relative">
@@ -186,7 +186,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
           </div>
         </div>
 
-        <div className="p-5">
+        <div className="p-5 lg:flex lg:flex-col lg:justify-center lg:p-10">
           <div className="mb-5 grid grid-cols-2 rounded-2xl bg-red-50 p-1" role="tablist">
             <Button
               type="button"

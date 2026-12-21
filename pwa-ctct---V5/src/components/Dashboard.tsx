@@ -204,10 +204,10 @@ export default function Dashboard({
   return (
     <AppPage variant="plain" id="dashboard-tab-content">
       <AppContainer bleed>
-        <AppStack gap="md" className="pb-3">
+        <AppStack gap="md" className="pb-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5">
       {/* Greeting */}
       <div
-        className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-700 via-red-800 to-red-950 p-3 text-white"
+        className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-700 via-red-800 to-red-950 p-3 lg:col-span-2 lg:p-7 text-white"
         id="dashboard-banner"
       >
         <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-y-4 translate-x-3">
@@ -260,7 +260,7 @@ export default function Dashboard({
       </div>
 
       {/* Priority task */}
-      <div className="pixel-surface space-y-2.5 p-3" id="priority-task-box">
+      <div className="pixel-surface space-y-2.5 p-3 lg:p-5" id="priority-task-box">
         <div className="flex items-center justify-between gap-2">
           <AppCaption overline className="font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">
             Hôm nay cần làm gì?
@@ -310,7 +310,7 @@ export default function Dashboard({
       </div>
 
       {/* Quick actions */}
-      <div className="pixel-surface space-y-2.5 p-3" id="quick-actions">
+      <div className="pixel-surface space-y-2.5 p-3 lg:col-span-2 lg:p-5" id="quick-actions">
         <SectionHeader title="Truy cập nhanh" compact />
 
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -369,7 +369,7 @@ export default function Dashboard({
       </div>
 
       {/* Weak topics */}
-      <div className="pixel-surface space-y-2.5 p-3" id="weak-topics-box">
+      <div className="pixel-surface space-y-2.5 p-3 lg:p-5" id="weak-topics-box">
         <SectionHeader title="Nội dung cần củng cố" compact action={<AlertTriangle className="text-orange-500" size={16} />} />
 
         {weakTopics.length > 0 ? (
@@ -409,7 +409,7 @@ export default function Dashboard({
       </div>
 
       {/* News */}
-      <div className="pixel-surface space-y-2 p-3" id="notices-box">
+      <div className="pixel-surface space-y-2 p-3 lg:col-span-2 lg:p-5" id="notices-box">
         <SectionHeader
           title="Tin tức và thông báo"
           compact
@@ -423,7 +423,7 @@ export default function Dashboard({
           </button>}
         />
 
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:space-y-0">
           {dashboardNotices.map(notice => (
             <NewsItem
               key={notice.id}

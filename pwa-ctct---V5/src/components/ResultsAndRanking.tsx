@@ -745,7 +745,7 @@ export default function ResultsAndRanking({
           </div>
 
           {/* Leaderboard mobile scroll list */}
-          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 xl:grid-cols-3">
             {filteredLeaderboard.map((entry) => {
               const isSelf = entry.userId === user.id;
               

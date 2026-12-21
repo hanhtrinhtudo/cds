@@ -646,7 +646,7 @@ export default function LearningCenter({
       </div>
 
       {/* Grid List of Topics - Styled as Duolingo Lesson Paths / Cards */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" id="learning-topics-list-grid">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
         {filteredTopics.length > 0 ? (
           filteredTopics.map(topic => {
             const prog = getTopicProgress(topic.id);

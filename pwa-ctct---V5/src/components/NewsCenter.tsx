@@ -233,7 +233,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             </div>
           </form>
 
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
             {displayedPolicyDocs.map((doc, index) => {
               const metaRows = [
                 [
@@ -274,7 +274,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           </div>
         </section>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" id="news-grid-list">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]">Đang tải tin tức...</div>}
           {!loading && displayedNews.map(item => (
             <NewsItem

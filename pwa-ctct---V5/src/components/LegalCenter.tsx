@@ -118,7 +118,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
               <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Câu hỏi pháp lý</span>
               <p className="font-bold text-[var(--app-color-text-primary)] bg-white/60 p-2.5 rounded-xl border border-[var(--app-color-divider)]">
                 {selectedScenario.question}
@@ -176,7 +176,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             Chọn một vướng mắc pháp luật quân sự dân sự thường gặp ở cơ sở để tra cứu hướng ứng xử chuẩn xác:
           </p>
 
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {mockScenarios.map(sc => (
               <button
                 key={sc.id}
