@@ -859,3 +859,77 @@ iframe {
     transform: none !important;
   }
 }
+
+/* ===== Chế độ tối thật (class dark-mode trên <html>, lưu lựa chọn) ===== */
+html.dark-mode {
+  --brand-warm: #2a2118;
+  --text-main: #f3f4f6;
+  --text-muted: #a1a1aa;
+  --border-default: #3f3f46;
+  --bg-app: #101012;
+  --app-color-bg: #101012;
+  --app-color-section: #17171a;
+  --app-color-surface: #1c1c20;
+  --app-color-surface-soft: #232329;
+  --app-color-text-primary: #f3f4f6;
+  --app-color-text-secondary: #d4d4d8;
+  --app-color-text-muted: #a1a1aa;
+  --app-color-border: #34343c;
+  --app-color-border-strong: #45454f;
+  --app-color-divider: #2b2b32;
+  --app-color-success-soft: #0c2b1a;
+  --app-color-warning-soft: #33210a;
+  --app-color-danger-soft: #331114;
+  --app-color-info-soft: #10233f;
+  color-scheme: dark;
+}
+
+html.dark-mode body {
+  background: var(--app-color-bg);
+  color: var(--app-color-text-primary);
+}
+
+/* Các utility màu sáng hard-code thường gặp */
+html.dark-mode .bg-white { background-color: var(--app-color-surface) !important; }
+html.dark-mode .bg-slate-50 { background-color: var(--app-color-surface-soft) !important; }
+html.dark-mode .bg-slate-100 { background-color: #26262d !important; }
+html.dark-mode .bg-red-50 { background-color: #331114 !important; }
+html.dark-mode .bg-amber-50 { background-color: #33210a !important; }
+html.dark-mode .bg-green-50 { background-color: #0c2b1a !important; }
+html.dark-mode .bg-blue-50 { background-color: #10233f !important; }
+html.dark-mode .bg-orange-50 { background-color: #33210a !important; }
+html.dark-mode .text-slate-800,
+html.dark-mode .text-slate-900 { color: var(--app-color-text-primary) !important; }
+html.dark-mode input,
+html.dark-mode select,
+html.dark-mode textarea {
+  background-color: var(--app-color-surface-soft);
+  color: var(--app-color-text-primary);
+  border-color: var(--app-color-border);
+}
+html.dark-mode input::placeholder,
+html.dark-mode textarea::placeholder { color: var(--app-color-text-muted); }
+
+/* ===== Màn hình rộng / máy chiếu ===== */
+@media (min-width: 768px) {
+  :root {
+    --app-content-max-width: 720px;
+    --app-page-padding: 14px;
+    --app-section-gap: 14px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --app-content-max-width: 960px;
+    --font-body-size: 17px;
+    --font-body-s-size: 16px;
+    --font-caption-size: 13px;
+  }
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --app-content-max-width: 1120px;
+  }
+}
