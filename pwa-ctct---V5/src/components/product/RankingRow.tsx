@@ -1,5 +1,6 @@
 import React from "react";
 import { Badge, AppCaption, AppText } from "../ui";
+import { avatarInitial, displayPersonName } from "../../utils/display";
 
 export interface RankingRowProps {
   rank: number;
@@ -34,11 +35,11 @@ export function RankingRow({ rank, fullName, unit, score, correct, total, submit
           {rank}
         </span>
         <div className="w-8 h-8 rounded-full bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] border border-[var(--app-color-border)] font-extrabold text-caption flex items-center justify-center shrink-0">
-          {fullName.split(" ").pop()?.substring(0, 2).toUpperCase() || "PT"}
+          {avatarInitial(displayPersonName(fullName))}
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1">
-            <AppText variant="bodyS" weight="black" truncate className="text-[var(--app-color-text-primary)]">{fullName}</AppText>
+            <AppText variant="bodyS" weight="black" truncate className="text-[var(--app-color-text-primary)]">{displayPersonName(fullName)}</AppText>
             {highlight && <Badge variant="warning">Tôi</Badge>}
           </div>
           <AppCaption truncate className="text-[var(--app-color-text-muted)]">{[unit, badge, submittedAt].filter(Boolean).join(" · ")}</AppCaption>
