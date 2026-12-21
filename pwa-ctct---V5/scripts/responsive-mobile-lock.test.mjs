@@ -20,9 +20,10 @@ const requiredViewports = [
 
 assert.match(app, /id="app-root-shell"/);
 assert.match(app, /w-screen min-h-dvh/);
-assert.match(app, /md:max-w-\[720px\]/);
-assert.match(app, /lg:max-w-\[960px\]/);
-assert.match(app, /xl:max-w-\[1120px\]/);
+assert.match(app, /app-desktop-sidebar hidden lg:flex/);
+assert.match(app, /desktopNavItems/);
+assert.match(app, /max-w-\[1440px\]/);
+assert.equal(app.includes("lg:max-w-[960px]"), false);
 assert.match(app, /h-dvh min-h-dvh/);
 // Chuyển mục cuộn về đầu trang.
 assert.match(app, /mainViewportRef\.current\?\.scrollTo\(\{ top: 0/);
@@ -42,7 +43,7 @@ for (const forbidden of [
 assert.match(app, /id="app-main-viewport"/);
 assert.match(app, /overflow-x-hidden/);
 assert.match(app, /id="bottom-navigation-dock"/);
-assert.match(app, /sticky bottom-0/);
+assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
 assert.match(dashboard, /id="dashboard-banner"/);
@@ -57,5 +58,8 @@ assert.match(css, /overflow-x:\s*hidden/);
 assert.match(css, /html\.dark-mode/);
 assert.match(css, /@media \(min-width: 1024px\)/);
 assert.match(css, /@media \(min-width: 1280px\)/);
+assert.match(css, /\.app-desktop-sidebar/);
+assert.match(css, /width:\s*288px/);
+assert.match(css, /--app-content-max-width:\s*1440px/);
 
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
