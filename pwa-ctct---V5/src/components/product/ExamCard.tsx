@@ -45,7 +45,16 @@ const defaultStatusLabel = {
   scheduled: "Sắp diễn ra",
   completed: "Hoàn thành",
   closed: "Đã kết thúc",
-  unavailable: "Chưa diễn ra"
+  unavailable: "Chưa mở"
+} as const;
+
+/** Dòng trạng thái ở chân thẻ phải khớp trạng thái thật của kỳ kiểm tra. */
+const footerStatusLabel = {
+  active: "Kỳ kiểm tra đang diễn ra",
+  scheduled: "Kỳ kiểm tra chưa diễn ra",
+  completed: "Kỳ kiểm tra đã hoàn thành",
+  closed: "Kỳ kiểm tra đã kết thúc",
+  unavailable: "Kỳ kiểm tra hiện chưa mở"
 } as const;
 
 const modeLabel = {
@@ -127,7 +136,7 @@ export function ExamCard({
               {modeLabel[mode]}
             </Button>
           ) : (
-            <AppCaption className="font-bold text-[var(--app-color-text-muted)]">Kỳ kiểm tra hiện chưa diễn ra</AppCaption>
+            <AppCaption className="font-bold text-[var(--app-color-text-muted)]">{footerStatusLabel[status]}</AppCaption>
           )
         )}
       </div>
