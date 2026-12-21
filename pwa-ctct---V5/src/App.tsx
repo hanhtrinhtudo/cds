@@ -12,7 +12,7 @@ import AdminPanel from "./components/AdminPanel";
 import AdminCommandShell from "./components/admin/AdminCommandShell";
 import NewsCenter from "./components/NewsCenter";
 import { AppCaption, AppHeading, AppLabel } from "./components/ui";
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2 } from "lucide-react";
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient } from "./services/apiClient";
@@ -760,6 +760,17 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   const isAdminRole = ["admin", "political_officer", "instructor", "chi-huy", "chi_huy"].includes(String(currentUser.role));
+  const desktopNavItems = [
+    { tab: "dashboard", label: "Trang chủ", description: "Nhiệm vụ và tiến độ", icon: Home },
+    { tab: "learning", label: "Học tập", description: "Bài học và tài liệu", icon: GraduationCap },
+    { tab: "quiz", label: "Luyện tập", description: "Ôn câu hỏi trắc nghiệm", icon: FileQuestion },
+    { tab: "exams", label: "Kiểm tra", description: "Kỳ kiểm tra và thi thử", icon: ClipboardCheck },
+    { tab: "legal", label: "Tra cứu chính sách", description: "Văn bản và quy định", icon: Scale },
+    { tab: "news", label: "Tin tức", description: "Tin chính trị - quốc phòng", icon: Newspaper },
+    { tab: "aitutor", label: "Hỏi AI", description: "AI Chính trị viên", icon: MessageCircleCode },
+    { tab: "ranking", label: "Cá nhân & thi đua", description: "Kết quả và xếp hạng", icon: Trophy },
+    ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", description: "Khu vực chỉ huy", icon: Shield }] : [])
+  ];
 
   if (isAdminRole) {
     return (
@@ -787,10 +798,51 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   return (
     <div className="w-screen min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)] overflow-x-hidden" id="app-root-shell">
-      <div className="w-screen md:max-w-[720px] lg:max-w-[960px] xl:max-w-[1120px] h-dvh min-h-dvh bg-[var(--app-color-bg)] flex flex-col overflow-hidden relative">
+      <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
+        <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
+          <div className="app-desktop-brand">
+            <div className="app-desktop-brand-mark" aria-hidden="true">★</div>
+            <div className="min-w-0">
+              <p className="app-desktop-brand-title">BAN CHỈ HUY PTKV3</p>
+              <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số</p>
+            </div>
+          </div>
+          <nav className="app-desktop-nav">
+            {desktopNavItems.map(item => {
+              const Icon = item.icon;
+              const active = activeTab === item.tab || (item.tab === "news" && activeTab === "news_detail");
+              return (
+                <button
+                  key={item.tab}
+                  type="button"
+                  onClick={() => handleNavigate(item.tab)}
+                  aria-current={active ? "page" : undefined}
+                  className={`app-desktop-nav-item ${active ? "is-active" : ""}`}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                  <span className="min-w-0 text-left">
+                    <span className="block truncate font-bold">{item.label}</span>
+                    <span className="app-desktop-nav-description">{item.description}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="app-desktop-user">
+            <div className="app-desktop-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{currentUser.fullName}</p>
+              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
+            </div>
+            <button type="button" onClick={handleLogout} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
+              <LogOut size={18} />
+            </button>
+          </div>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
         {/* 1. TOP APP BAR */}
-        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden" : "flex"}`}>
+        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="flex items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
             <div className="w-6 h-6 bg-red-600 rounded flex items-center justify-center shadow-inner border border-red-500 text-yellow-300 font-extrabold text-caption motion-status-change shrink-0">
@@ -800,7 +852,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
                 BAN CHỈ HUY PTKV3
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="text-yellow-100 mt-0.5 font-bold leading-tight max-w-[210px]">
+              <AppCaption as="p" color="inverse" truncate className="text-yellow-100 mt-0.5 font-bold leading-tight max-w-[210px] lg:max-w-none">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
@@ -874,7 +926,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </header>
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`flex-1 min-h-0 overflow-x-hidden px-2.5 select-text bg-[var(--app-color-bg)] scrollbar-none ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0" : "overflow-y-auto pb-2.5 pt-2.5"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -882,7 +934,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
-              className={activeTab === "aitutor" ? "h-full min-h-0" : "pb-2"}
+              className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1440px] pb-2"}
             >
               {(() => {
                 // Filter topics assigned to current user if member
@@ -1051,7 +1103,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </div>
 
         {/* 3. HIGH FIDELITY BOTTOM PERSISTENT NAVIGATION RAILS (Exactly 5 Tabs) */}
-        <nav className="app-bottom-nav sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock">
+        <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock">
           <div className="px-2 py-0.5 flex items-center justify-between text-center min-h-[52px]">
             
             {/* Tab 1: Trang chủ */}
@@ -1106,7 +1158,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
           </div>
         </nav>
-
+        </div>
       </div>
     </div>
   );
