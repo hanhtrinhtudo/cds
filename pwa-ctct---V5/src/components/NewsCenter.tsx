@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Search, Share2, Sparkles, User } from "lucide-react";
-import { AppsScriptNews, dedupeNews, newsService, PolicyDoc, prioritizeNews } from "../services/newsService";
-import { friendlySourceName, policyTypeLabel } from "../utils/display";
+import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterRelevantNews, newsService, PolicyDoc, prioritizeNews } from "../services/newsService";
+import { formatViDate, friendlySourceName } from "../utils/display";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
@@ -124,9 +124,11 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   }, [newsCategory]);
 
   const displayedNews = useMemo(
-    () => prioritizeNews(dedupeNews(onlineNews)),
+    () => prioritizeNews(filterRelevantNews(dedupeNews(onlineNews))),
     [onlineNews]
   );
+
+  const displayedPolicyDocs = useMemo(() => dedupePolicyDocs(policyDocs), [policyDocs]);
 
   const handleBackToList = () => {
     setSelectedNews(null);
@@ -232,21 +234,42 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           </form>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {policyDocs.map((doc, index) => (
+            {displayedPolicyDocs.map((doc, index) => {
+              const metaRows = [
+                [
+                  doc.so ? <span key="so"><b>Số:</b> {doc.so}</span> : null,
+                  doc.loai ? <span key="loai"><b>Loại:</b> {doc.loai}</span> : null
+                ].filter(Boolean),
+                [
+                  doc.coquan ? <span key="coquan"><b>Cơ quan:</b> {doc.coquan}</span> : null,
+                  formatViDate(doc.date) ? <span key="ngay"><b>Ngày:</b> {formatViDate(doc.date)}</span> : null
+                ].filter(Boolean),
+                [
+                  doc.linhvuc ? <span key="linhvuc"><b>Lĩnh vực:</b> {doc.linhvuc}</span> : null
+                ].filter(Boolean)
+              ].filter(row => row.length > 0);
+              return (
               <article key={`${doc.so}-${doc.link}-${index}`} className="pixel-surface-flat space-y-2 p-3">
                 <div className="flex items-start gap-2"><FileText size={16} className="text-red-800 mt-0.5 shrink-0" /><h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-snug">{doc.title}</h3></div>
+                {metaRows.length > 0 && (
                 <div className="text-caption text-[var(--app-color-text-muted)] space-y-1">
-                  <p><b>Số:</b> {doc.so || "—"} · <b>Loại:</b> {policyTypeLabel(doc.loai)}</p>
-                  <p><b>Cơ quan:</b> {doc.coquan || "—"} · <b>Ngày:</b> {doc.date || "—"}</p>
-                  <p><b>Lĩnh vực:</b> {doc.linhvuc || "—"}</p>
+                  {metaRows.map((row, rowIndex) => (
+                    <p key={rowIndex}>
+                      {row.map((cell, cellIndex) => (
+                        <React.Fragment key={cellIndex}>{cellIndex > 0 ? " · " : ""}{cell}</React.Fragment>
+                      ))}
+                    </p>
+                  ))}
                 </div>
+                )}
                 {doc.summary && <p className="text-body-s leading-relaxed text-[var(--app-color-text-secondary)]">{doc.summary}</p>}
                 <div className="flex gap-2 pt-1">
                   {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="text-caption font-extrabold text-red-800 flex items-center gap-1"><ExternalLink size={11} /> Văn bản</a>}
                   {doc.pdf && <a href={doc.pdf} target="_blank" rel="noopener noreferrer" className="text-caption font-extrabold text-red-800 flex items-center gap-1"><FileText size={11} /> PDF</a>}
                 </div>
               </article>
-            ))}
+              );
+            })}
             {!policyLoading && policyDocs.length === 0 && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản phù hợp. Đồng chí thử từ khóa ngắn hơn, bỏ dấu hoặc chọn “Tất cả loại”.</div>}
           </div>
         </section>

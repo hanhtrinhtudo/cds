@@ -22,7 +22,7 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName } from "../utils/display";
+import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, overallLearningPercent } from "../utils/display";
 
 type ExamOption = {
   key: string;
@@ -211,7 +211,8 @@ export default function ResultsAndRanking({
     return p && p.status === LearningStatus.COMPLETED;
   }).length;
 
-  const reqCompletionPercent = totalRequired > 0 ? Math.round((completedRequired / totalRequired) * 100) : 100;
+  // Cùng công thức với trang chủ: trung bình % từng bài bắt buộc, bài đang học dở cũng được tính.
+  const reqCompletionPercent = overallLearningPercent(topics, progress, user.id);
 
   // Average quiz scores
   const totalQuizScore = userQuizAttempts.reduce((acc, q) => acc + q.score, 0);
@@ -253,7 +254,9 @@ export default function ResultsAndRanking({
     .map(normalizeLeaderboardRow)
     .sort((a, b) => (a.rank - b.rank) || (b.points - a.points));
   const leaderboard = remoteFallback ? [] : liveLeaderboard;
-  const currentRankEntry = leaderboard.find(e => e.userId === user.id || e.fullName === user.fullName);
+  const currentRankEntry = leaderboard.find(
+    e => e.userId === user.id || e.fullName === displayPersonName(user.fullName)
+  );
 
   const filteredLeaderboard = !remoteFallback ? leaderboard : leaderboardScope === "unit"
     ? leaderboard.filter(e => {
@@ -342,7 +345,9 @@ export default function ResultsAndRanking({
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-extrabold text-[var(--app-color-text-primary)] truncate">{cleanExamTitle(result.bankTitle || result.title || result.bank || "Kỳ kiểm tra")}</p>
-                    <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{result.ts || result.date || result.submittedAt || ""}</p>
+                    {formatViDate(result.ts || result.date || result.submittedAt) && (
+                      <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(result.ts || result.date || result.submittedAt)}</p>
+                    )}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-extrabold text-red-800">{result.pct ?? result.percentAvg ?? (result.total ? Math.round((Number(result.correct || 0) / Number(result.total)) * 100) : 0)}%</p>
@@ -367,14 +372,14 @@ export default function ResultsAndRanking({
             
             {/* User Avatar Badge with initial letters */}
             <div className="w-12 h-12 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-base rounded-2xl flex items-center justify-center shrink-0">
-              {avatarInitial(user.fullName)}
+              {avatarInitial(displayPersonName(user.fullName))}
             </div>
 
             <div className="min-w-0">
               <span className="px-1.5 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] font-extrabold rounded text-caption uppercase tracking-wide">
                 {currentRankEntry && currentRankEntry.points > 0 ? currentRankEntry.badge : "Học viên"}
               </span>
-              <h2 className="text-sm font-extrabold text-[var(--app-color-text-primary)] mt-1 leading-tight">{user.fullName}</h2>
+              <h2 className="text-sm font-extrabold text-[var(--app-color-text-primary)] mt-1 leading-tight">{displayPersonName(user.fullName)}</h2>
               <p className="text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase mt-0.5 truncate">
                 ĐƠN VỊ: {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || user.unitId)}
               </p>
@@ -389,7 +394,10 @@ export default function ResultsAndRanking({
               <div className="space-y-1.5">
                 <p className="text-caption font-extrabold tracking-wider uppercase text-[var(--app-color-text-muted)]">CHỦ ĐỀ BẮT BUỘC</p>
                 <h3 className="text-xs font-extrabold text-[var(--app-color-text-primary)] leading-tight">Hoàn thành bài</h3>
-                <p className="text-caption text-[var(--app-color-text-muted)] leading-tight">Đã học {completedRequired} trên tổng số {totalRequired} bài bắt buộc chỉ định.</p>
+                <p className="text-caption text-[var(--app-color-text-muted)] leading-tight">
+                  Đã hoàn thành {completedRequired} trên tổng số {totalRequired} bài bắt buộc
+                  {inProgressCount > 0 ? `, đang học dở ${inProgressCount} bài` : ""}.
+                </p>
               </div>
 
               {/* SVG Ring charts */}
@@ -418,7 +426,7 @@ export default function ResultsAndRanking({
                   />
                 </svg>
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-xs font-extrabold text-[var(--app-color-text-primary)]">{reqCompletionPercent}%</span>
+                  <span className="text-xs font-extrabold text-[var(--app-color-text-primary)]">{formatPercentVi(reqCompletionPercent)}</span>
                 </div>
               </div>
             </div>

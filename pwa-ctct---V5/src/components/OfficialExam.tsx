@@ -414,6 +414,17 @@ export default function OfficialExam({
             {groupExams.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{groupExams.map(exam => {
               const attempt = getUserAttempt(exam.bankId);
               const open = exam.bankStatus === "open";
+              // Trạng thái thật từ nguồn: open/upcoming/closed; thiếu thì suy từ khung thời gian.
+              const now = Date.now();
+              const startTime = new Date(exam.startDate).getTime();
+              const endTime = new Date(exam.endDate).getTime();
+              const cardStatus = open
+                ? "active" as const
+                : exam.bankStatus === "closed" || exam.bankStatus === "expired" || (Number.isFinite(endTime) && endTime < now)
+                  ? "closed" as const
+                  : exam.bankStatus === "upcoming" || exam.bankStatus === "scheduled" || (Number.isFinite(startTime) && startTime > now)
+                    ? "scheduled" as const
+                    : "unavailable" as const;
               const examKey = `${exam.apiSource}:${exam.bankId}`;
               const target = selectedTargets[examKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key || "";
               return (
@@ -422,8 +433,8 @@ export default function OfficialExam({
                   title={cleanExamTitle(exam.title)}
                   description={exam.description}
                   mode={group.mode === "mock" ? "mock" : "exam"}
-                  status={open ? "active" : "unavailable"}
-                  statusLabel={open ? "Đang diễn ra" : exam.bankStatus === "scheduled" ? "Sắp diễn ra" : "Đã kết thúc"}
+                  status={cardStatus}
+                  statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
                   durationMinutes={Math.ceil(exam.durationSec / 60)}
                   questionCount={exam.questionCount}
                   timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}`}
