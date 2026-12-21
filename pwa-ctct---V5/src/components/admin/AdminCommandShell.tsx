@@ -132,7 +132,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
           onChange={next => selectSection(next, next === "force" ? "force" : next === "quality" ? "quality" : next === "reports" ? "reports" : "dashboard")}
         />
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
-          <div className="mx-auto w-full max-w-[1200px] p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:p-5">
+          <div className="mx-auto w-full max-w-[1440px] p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:p-5 lg:p-8">
             {renderSection()}
           </div>
         </main>
