@@ -79,7 +79,7 @@ export default function AITutor({
       : aiStatus === "unverified"
         ? "Đã có cấu hình, chưa kiểm chứng"
         : aiStatus === "unavailable"
-          ? aiErrorCode === "AI_KEY_INVALID"
+          ? aiErrorCode === "AI_KEY_INVALID" || aiErrorCode === "AI_KEY_MISPLACED"
             ? "Cần quản trị kiểm tra khóa AI"
             : aiErrorCode === "AI_QUOTA"
               ? "Đã chạm hạn mức AI"
