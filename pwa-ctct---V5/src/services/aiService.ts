@@ -167,7 +167,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_KEY_MISPLACED") {
     return new AIError(
       "AI_KEY_MISPLACED",
-      "Khóa OpenAI/ChatGPT đang đặt nhầm tên biến phía máy chủ. Đồng chí báo quản trị đổi đúng tên biến khóa OpenAI trên Netlify rồi triển khai lại; không gửi khóa qua chat.",
+      "AI Chính trị viên tạm thời chưa sẵn sàng. Đồng chí báo quản trị kiểm tra cấu hình hệ thống; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
       status,
       upstreamStatus
     );
@@ -175,7 +175,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_KEY_INVALID") {
     return new AIError(
       "AI_KEY_INVALID",
-      "AI chưa dùng được do khóa hoặc quyền truy cập phía máy chủ. Đồng chí báo quản trị kiểm tra khóa OpenAI/ChatGPT, quyền API, quota/billing và model; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
+      "AI Chính trị viên tạm thời chưa sẵn sàng. Đồng chí báo quản trị kiểm tra cấu hình hệ thống; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
       status,
       upstreamStatus
     );
@@ -183,7 +183,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_QUOTA") {
     return new AIError(
       "AI_QUOTA",
-      "AI đã chạm giới hạn lượt dùng hoặc hạn mức của dự án. Quản trị cần kiểm tra quota/billing; đồng chí vui lòng thử lại sau.",
+      "AI Chính trị viên tạm thời chưa sẵn sàng. Đồng chí vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập.",
       status,
       upstreamStatus
     );
@@ -191,7 +191,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_MODEL_UNAVAILABLE") {
     return new AIError(
       "AI_MODEL_UNAVAILABLE",
-      "Model AI cấu hình hiện không khả dụng với khóa/dự án này. Đồng chí báo quản trị kiểm tra tên model và quyền model phía máy chủ.",
+      "AI Chính trị viên tạm thời chưa sẵn sàng. Đồng chí báo quản trị kiểm tra cấu hình hệ thống; trong lúc chờ vẫn có thể học tài liệu, ôn tập.",
       status,
       upstreamStatus
     );
@@ -199,7 +199,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_NOT_CONFIGURED" || status === 503) {
     return new AIError(
       "AI_NOT_CONFIGURED",
-      "AI Chính trị viên chưa được kích hoạt phía máy chủ. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.",
+      "AI Chính trị viên hiện chưa được kích hoạt. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.",
       status,
       upstreamStatus
     );
@@ -215,7 +215,7 @@ const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: n
   if (serverCode === "AI_RATE_LIMITED" || status === 429) {
     return new AIError(
       "AI_RATE_LIMITED",
-      "AI đang quá tải hoặc đã chạm giới hạn lượt hỏi. Đồng chí chờ ít phút rồi thử lại.",
+      "AI Chính trị viên đang bận. Đồng chí chờ ít phút rồi thử lại.",
       status,
       upstreamStatus
     );
