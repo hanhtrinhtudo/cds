@@ -2029,3 +2029,23 @@ html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
   .profile-area-results { grid-area: results; }
   .profile-area-history { grid-area: history; min-width: 0; }
 }
+
+/* Điều hướng chính mobile: 6 mục, nhãn ngắn, vùng chạm đủ lớn. */
+.app-bottom-nav button {
+  min-width: 0;
+  min-height: 58px;
+}
+.app-bottom-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-overflow: clip;
+}
+@media (max-width: 380px) {
+  .app-bottom-nav-label { font-size: 10.5px; }
+}
+@media (max-width: 340px) {
+  .app-bottom-nav-label { font-size: 10px; }
+}

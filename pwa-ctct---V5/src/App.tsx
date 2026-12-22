@@ -826,13 +826,21 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const desktopNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
     { tab: "learning", label: "Học tập", icon: GraduationCap },
+    { tab: "quality", label: "Chất lượng", icon: Target },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
     { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
     { tab: "ranking", label: "Cá nhân", icon: Trophy }
   ];
+  const mobileNavItems = [
+    { tab: "dashboard", label: "Trang chủ", icon: Home },
+    { tab: "learning", label: "Học tập", icon: GraduationCap },
+    { tab: "quality", label: "Chất lượng", icon: Target },
+    { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
+    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
+    { tab: "ranking", label: "Cá nhân", icon: UserSquare2 }
+  ];
   const desktopMoreItems = [
     { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
-    { tab: "quality", label: "Chất lượng", icon: Target },
     { tab: "legal", label: "Pháp luật", icon: Scale },
     { tab: "news", label: "Tin tức", icon: Newspaper },
     ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
@@ -1223,70 +1231,26 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </div>
         )}
 
-        {/* 3. HIGH FIDELITY BOTTOM PERSISTENT NAVIGATION RAILS (Exactly 5 Tabs) */}
-        <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock">
-          <div className="px-2 py-0.5 flex items-center justify-between text-center min-h-[52px]">
-            
-            {/* Tab 1: Trang chủ */}
-            <button
-              type="button"
-              aria-label="Trang chủ"
-              onClick={() => handleNavigate("dashboard")}
-              aria-current={activeTab === "dashboard" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "dashboard" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <Home size={18} className={activeTab === "dashboard" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Trang chủ</AppCaption>
-            </button>
-
-            {/* Tab 2: Học tập */}
-            <button
-              type="button"
-              aria-label="Học tập"
-              onClick={() => handleNavigate("learning")}
-              aria-current={activeTab === "learning" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "learning" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <GraduationCap size={18} className={activeTab === "learning" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Học tập</AppCaption>
-            </button>
-
-            {/* Tab 3: Kiểm tra */}
-            <button
-              type="button"
-              aria-label="Kiểm tra"
-              onClick={() => handleNavigate("exams")}
-              aria-current={activeTab === "exams" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "exams" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <ClipboardCheck size={18} className={activeTab === "exams" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Kiểm tra</AppCaption>
-            </button>
-
-            {/* Tab 4: AI Assistant */}
-            <button
-              type="button"
-              aria-label="Hỏi AI"
-              onClick={() => handleNavigate("aitutor")}
-              aria-current={activeTab === "aitutor" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "aitutor" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <MessageCircleCode size={18} className={activeTab === "aitutor" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="whitespace-nowrap font-bold tracking-tight">Hỏi AI</AppCaption>
-            </button>
-
-            {/* Tab 5: Cá nhân / Thi đua */}
-            <button
-              type="button"
-              aria-label="Cá nhân"
-              onClick={() => handleNavigate("ranking")}
-              aria-current={activeTab === "ranking" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "ranking" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <UserSquare2 size={18} className={activeTab === "ranking" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Cá nhân</AppCaption>
-            </button>
-
+        {/* 3. Điều hướng chính trên điện thoại: 6 mục, Chất lượng luôn hiển thị. */}
+        <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock" aria-label="Điều hướng chính">
+          <div className="grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
+            {mobileNavItems.map(item => {
+              const Icon = item.icon;
+              const active = activeTab === item.tab;
+              return (
+                <button
+                  key={item.tab}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => handleNavigate(item.tab)}
+                  aria-current={active ? "page" : undefined}
+                  className={`motion-nav-item flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${active ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
+                >
+                  <Icon size={18} className={active ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} aria-hidden="true" />
+                  <AppCaption as="span" className="app-bottom-nav-label whitespace-nowrap font-bold tracking-tight">{item.label}</AppCaption>
+                </button>
+              );
+            })}
           </div>
         </nav>
         </div>
