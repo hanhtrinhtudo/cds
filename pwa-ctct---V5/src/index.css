@@ -1866,3 +1866,145 @@ html.dark-mode {
 }
 html.dark-mode .auth-shell { background: linear-gradient(145deg, #0b1220, #15151a 58%, #0d1524) !important; }
 html.dark-mode .auth-intro { background: linear-gradient(180deg, #641418, #4a1014) !important; }
+
+/* Phong cách quân đội trang trọng: ảnh hoạt họa lớp học giáo dục chính trị số là nhận diện chính,
+   bố cục thẳng hàng, màu đỏ thẫm/xanh rêu/navy/vàng đồng tiết chế. */
+:root {
+  --military-red: #7f1d1d;
+  --military-red-dark: #641418;
+  --military-olive: #44543a;
+  --military-navy: #16283f;
+  --military-brass: #c9a45c;
+  --app-color-brand-primary: #8f1d22;
+  --app-color-brand-primary-dark: #641418;
+  --app-color-bg: #f3f4f1;
+  --app-color-border: #d8ddd4;
+  --app-color-divider: #e4e7e0;
+}
+.auth-shell {
+  padding: 24px 20px;
+  background:
+    linear-gradient(90deg, rgba(100,20,24,.08), transparent 38%),
+    linear-gradient(145deg, #edf0ea 0%, #f7f5ef 55%, #e9edf2 100%) !important;
+}
+.auth-top-rule { background: linear-gradient(90deg, var(--military-red-dark), var(--military-brass), var(--military-olive)); }
+.auth-card {
+  width: min(100%, 1240px) !important;
+  max-width: 1240px !important;
+  grid-template-columns: minmax(0, 1.34fr) minmax(400px, .86fr);
+  border: 1px solid #cfd5cc !important;
+  border-radius: 12px !important;
+  box-shadow: 0 18px 46px rgba(22,40,63,.16) !important;
+}
+.auth-intro {
+  position: relative;
+  isolation: isolate;
+  min-height: 660px;
+  overflow: hidden;
+  padding: 0 !important;
+  background: var(--military-navy) !important;
+}
+.auth-intro::before, .auth-intro::after { display: none !important; }
+.auth-photo, .auth-photo img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+.auth-photo img { display: block; object-fit: cover; object-position: 63% 50%; }
+.auth-photo-shade {
+  position: absolute; inset: 0; z-index: 1;
+  background:
+    linear-gradient(180deg, rgba(10,22,38,.02) 38%, rgba(10,22,38,.18) 62%, rgba(64,13,17,.90) 100%),
+    linear-gradient(90deg, rgba(64,13,17,.34), transparent 48%);
+}
+.auth-identity {
+  position: absolute; z-index: 2; left: 38px; right: 38px; bottom: 34px;
+  align-items: center; gap: 16px; color: #fff;
+  text-shadow: 0 2px 14px rgba(0,0,0,.38);
+}
+.auth-emblem {
+  width: 58px; height: 58px; flex-basis: 58px; border-radius: 10px;
+  border: 1px solid rgba(227,196,124,.82);
+  background: rgba(100,20,24,.88);
+  box-shadow: inset 0 0 0 3px rgba(255,255,255,.08);
+}
+.auth-emblem-star { color: #f2cf72; font-size: 26px; }
+.auth-emblem-line { background: var(--military-brass); }
+.auth-unit { margin-bottom: 6px; color: #f2cf72; font-size: 13px; font-weight: 800; letter-spacing: .14em; }
+.auth-identity h1 { font-size: clamp(32px, 3vw, 42px); line-height: 1.13; font-weight: 750; }
+.auth-form-panel { padding: 46px 44px; background: #fff; }
+.auth-form-heading h2 { color: var(--military-navy); }
+.auth-tabs { border-radius: 9px; }
+.auth-primary-button {
+  background: linear-gradient(180deg, #9b2228, var(--military-red-dark)) !important;
+  border-bottom: 3px solid var(--military-brass) !important;
+  border-radius: 9px !important;
+}
+.dashboard-identity-banner {
+  height: 132px; margin: 0; overflow: hidden;
+  border: 1px solid #cfd5cc; border-bottom: 3px solid var(--military-brass);
+  border-radius: 11px; background: var(--military-navy);
+}
+.dashboard-identity-banner img {
+  display: block; width: 100%; height: 100%; object-fit: cover; object-position: 58% 34%;
+}
+.pixel-surface, .pixel-surface-flat, .app-card, .app-surface, .app-surface-section {
+  border-radius: 10px !important;
+}
+.app-top-bar {
+  border-top: 3px solid var(--military-red-dark) !important;
+  border-bottom: 1px solid #d8ddd4 !important;
+}
+@media (min-width: 1024px) {
+  .app-desktop-sidebar {
+    width: 258px !important; flex-basis: 258px !important;
+    background: linear-gradient(180deg, #182b43 0%, #122136 72%, #1d2d24 100%) !important;
+    border-right: 1px solid #0d1a2b !important;
+    color: #eef2f6 !important;
+  }
+  .app-desktop-brand { border-bottom: 1px solid rgba(201,164,92,.42) !important; }
+  .app-desktop-brand-mark {
+    border: 1px solid rgba(227,196,124,.8) !important; border-radius: 9px !important;
+    background: var(--military-red-dark) !important; color: #f2cf72 !important;
+  }
+  .app-desktop-brand-title { color: #fff !important; }
+  .app-desktop-brand-subtitle { color: #c7d2df !important; }
+  .app-desktop-nav-item {
+    position: relative; border-radius: 8px !important; color: #dbe4ee !important;
+  }
+  .app-desktop-nav-item:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
+  .app-desktop-nav-item.is-active {
+    background: linear-gradient(90deg, #8f1d22, #74181d) !important; color: #fff !important;
+    box-shadow: inset 3px 0 0 var(--military-brass) !important;
+  }
+  .app-desktop-nav-item.is-active svg { color: #f2cf72 !important; }
+  .app-desktop-more { border-top-color: rgba(255,255,255,.16) !important; }
+  .app-desktop-more summary { color: #aebccb !important; }
+  .app-desktop-more summary:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
+  .dashboard-identity-banner { height: 156px; }
+}
+@media (max-width: 1023px) {
+  .auth-shell { padding: 12px 10px 18px; }
+  .auth-card { max-width: 600px !important; grid-template-columns: 1fr; border-radius: 11px !important; }
+  .auth-intro { min-height: 0; aspect-ratio: 16 / 8.6; }
+  .auth-photo img { object-position: 58% 42%; }
+  .auth-photo-shade {
+    background:
+      linear-gradient(180deg, transparent 34%, rgba(64,13,17,.86) 100%),
+      linear-gradient(90deg, rgba(64,13,17,.30), transparent 48%);
+  }
+  .auth-identity { left: 20px; right: 20px; bottom: 18px; gap: 12px; }
+  .auth-emblem { width: 48px; height: 48px; flex-basis: 48px; border-radius: 9px; }
+  .auth-emblem-star { font-size: 22px; }
+  .auth-unit { font-size: 11px; letter-spacing: .11em; }
+  .auth-identity h1 { font-size: 25px; line-height: 1.16; }
+  .auth-form-panel { padding: 26px 22px 28px; }
+  .dashboard-identity-banner { height: 104px; border-radius: 10px; }
+  .dashboard-identity-banner img { object-position: 58% 32%; }
+}
+@media (max-width: 420px) {
+  .auth-intro { aspect-ratio: 16 / 9.4; }
+  .auth-identity { left: 16px; right: 16px; bottom: 14px; }
+  .auth-emblem { width: 44px; height: 44px; flex-basis: 44px; }
+  .auth-identity h1 { font-size: 22px; }
+  .auth-form-panel { padding-inline: 18px; }
+  .dashboard-identity-banner { height: 92px; }
+}
+html.dark-mode .auth-form-panel { background: var(--app-color-surface); }
+html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
