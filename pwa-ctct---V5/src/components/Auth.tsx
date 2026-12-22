@@ -4,15 +4,17 @@ import { authService } from "../services/authService";
 import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, Trophy, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
+import { DemoAccountRole, isDemoAccountsEnabled } from "../services/demoAccountService";
 
 interface AuthProps {
   currentUser: User | null;
   onLogin: (user: User | null) => void;
   onRegister: (userData: any) => void;
+  onDemoLogin?: (role: DemoAccountRole) => void;
   units: Unit[];
 }
 
-export default function Auth({ currentUser, onLogin, units }: AuthProps) {
+export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthProps) {
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -313,6 +315,16 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 </section>
               )}
               <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
+              {isDemoAccountsEnabled() && onDemoLogin && (
+                <section className="mt-5 border-t border-[var(--app-color-divider)] pt-4" aria-label="Tài khoản trình diễn">
+                  <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">Tài khoản trình diễn</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-muted)]">Chỉ dùng trên bản xem trước với dữ liệu minh họa tách riêng. Không đồng bộ hồ sơ chính thức.</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <button type="button" onClick={() => onDemoLogin("learner")} className="min-h-11 rounded-[10px] border border-[var(--app-color-brand-primary)] bg-white px-3 text-sm font-extrabold text-[var(--app-color-brand-primary)]">Người học trình diễn</button>
+                    <button type="button" onClick={() => onDemoLogin("political_officer")} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 text-sm font-extrabold text-white">Chính trị viên trình diễn</button>
+                  </div>
+                </section>
+              )}
             </form>
           ) : (
             <form onSubmit={handleRegister} className="auth-form auth-form-register" id="register-form" autoComplete="on" noValidate>

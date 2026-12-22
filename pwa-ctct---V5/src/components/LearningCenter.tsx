@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
+import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt, Question } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
 import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
@@ -20,6 +20,7 @@ interface LearningCenterProps {
   topics: LearningTopic[];
   progress: LearningProgress[];
   quizAttempts: QuizAttempt[];
+  demoQuestions?: Question[];
   onUpdateProgress: (topicId: string, status: LearningStatus, percent: number) => void;
   onSaveQuizAttempt: (attempt: QuizAttempt) => void;
   onSaveReview: (review: ReviewPack) => void;
@@ -35,6 +36,7 @@ export default function LearningCenter({
   topics,
   progress,
   quizAttempts,
+  demoQuestions = [],
   onUpdateProgress,
   onSaveQuizAttempt,
   onSaveReview,
@@ -107,6 +109,15 @@ export default function LearningCenter({
     setReflectionResponse("");
     setReflectionCommitment("");
     setReflectionMessage("");
+    if (user.isDemoAccount) {
+      setDetailTopic(topic);
+      setDetailSections([{ title: "Nội dung cốt lõi", content: topic.content }]);
+      setDetailHasQuiz(demoQuestions.some(question => question.topicId === topic.id));
+      setDetailSummary(topic.description);
+      setLearningFallback(false);
+      setDetailLoading(false);
+      return;
+    }
     try {
       const detail = await learningService.getTopicById(topic.id);
       setDetailTopic(detail);
@@ -125,7 +136,7 @@ export default function LearningCenter({
 
   const saveReflection = () => {
     if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
-    const records = educationQualityService.load();
+    const records = educationQualityService.load(user.isDemoAccount ? "demo" : undefined);
     educationQualityService.save({
       ...records,
       reflections: [{
@@ -138,7 +149,7 @@ export default function LearningCenter({
         commitment: reflectionCommitment.trim(),
         createdAt: new Date().toISOString()
       }, ...records.reflections]
-    });
+    }, user.isDemoAccount ? "demo" : undefined);
     setReflectionResponse("");
     setReflectionCommitment("");
     setReflectionMessage("Đã ghi nội dung thảo luận, liên hệ thực tiễn trên thiết bị này.");
@@ -180,7 +191,16 @@ export default function LearningCenter({
     setQuizScore(null);
     setQuizAnswers({});
     try {
-      const questions = await learningService.getMaterialQuiz(detailTopic.id, 10);
+      const questions = user.isDemoAccount
+        ? demoQuestions.filter(question => question.topicId === detailTopic.id).map(question => ({
+            id: question.id,
+            question: question.questionText,
+            options: question.options,
+            answer: question.options[question.correctAnswers[0]] || "",
+            explanation: question.explanation,
+            topic: detailTopic.title
+          }))
+        : await learningService.getMaterialQuiz(detailTopic.id, 10);
       setQuizQuestions(questions);
       if (!questions.length) setQuizError("Chưa có câu hỏi ôn tập cho tài liệu này.");
     } catch {

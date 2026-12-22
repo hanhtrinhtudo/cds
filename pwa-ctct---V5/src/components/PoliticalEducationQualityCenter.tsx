@@ -75,7 +75,7 @@ export default function PoliticalEducationQualityCenter({
   onNavigate
 }: Props) {
   const [tab, setTab] = useState<QualityTab>("overview");
-  const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
+  const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load(user.isDemoAccount ? "demo" : undefined));
   const [message, setMessage] = useState("");
   const canManageQuality = !previewAsLearner && permissionService.canViewUnitQuality(user);
   const canManageRemediation = canManageQuality && permissionService.canManageRemediation(user);
@@ -128,7 +128,7 @@ export default function PoliticalEducationQualityCenter({
 
   const persist = (next: EducationQualityRecords, success: string) => {
     setRecords(next);
-    educationQualityService.save(next);
+    educationQualityService.save(next, user.isDemoAccount ? "demo" : undefined);
     setMessage(success);
   };
 

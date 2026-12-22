@@ -86,6 +86,10 @@ export default function AITutor({
           : "Chưa được kích hoạt";
 
   useEffect(() => {
+    if (user.isDemoAccount) {
+      setAiStatus("available");
+      return;
+    }
     let cancelled = false;
     // Kiểm tra nhẹ máy chủ đã có khóa AI chưa; kết quả mơ hồ không chặn gửi
     // câu hỏi và cũng không được coi là đã kết nối thành công.
@@ -95,7 +99,7 @@ export default function AITutor({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user.isDemoAccount]);
 
   const selectedTopic = useMemo(
     () => topics.find(topic => topic.id === selectedTopicId),
@@ -273,6 +277,16 @@ export default function AITutor({
   };
 
   const requestAI = async (payload: PoliticalAIRequest) => {
+    if (user.isDemoAccount) {
+      return {
+        answer: `Câu trả lời minh họa cho tài khoản trình diễn. Nội dung cần nắm: xác định mục tiêu học tập, liên hệ với nhiệm vụ tại địa phương, tự kiểm tra sau bài học và đối chiếu tài liệu chính thức trước khi kết luận. Câu hỏi của đồng chí: ${payload.question}`,
+        sources: [],
+        mode: payload.mode,
+        model: "trình diễn cục bộ",
+        provider: "dữ liệu minh họa",
+        warnings: ["Tài khoản trình diễn: câu trả lời minh họa, không gọi dịch vụ AI thật và không đồng bộ dữ liệu."]
+      };
+    }
     if (payload.mode === "FAST" && payload.fileId) {
       const { mode: _mode, fileId, ...summaryPayload } = payload;
       return aiService.summarizeMaterial(fileId, summaryPayload);
