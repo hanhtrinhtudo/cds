@@ -180,6 +180,9 @@ export const authService = {
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<{ message: string; user: User }> {
+    if (LEGACY_AUTH_MODE) {
+      throw new Error("Đổi mật khẩu chưa được nối với hệ thống tài khoản Apps Script. Vui lòng liên hệ đầu mối quản trị hệ thống xác thực.");
+    }
     const res = await apiClient.post<LoginResponse>("/api/auth/change-password", {
       currentPassword,
       newPassword,

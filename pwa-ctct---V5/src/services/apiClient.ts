@@ -145,6 +145,17 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (endpoint === "/api/auth/logout") {
     return {} as T;
   }
+  if (
+    (method === "POST" && endpoint === "/api/users") ||
+    (method === "PATCH" && /^\/api\/users\/[^/]+$/.test(endpoint)) ||
+    (method === "POST" && /^\/api\/users\/[^/]+\/reset-password$/.test(endpoint)) ||
+    endpoint === "/api/auth/change-password"
+  ) {
+    throw new ApiError(
+      "Chức năng này chưa được nối với hệ thống tài khoản Apps Script. Hãy đăng ký tài khoản thật, chờ phê duyệt; quản trị viên hiện hữu gán vai trò trong mục Quản lý tài khoản.",
+      501
+    );
+  }
   return undefined;
 };
 
