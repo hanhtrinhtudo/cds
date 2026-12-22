@@ -70,5 +70,6 @@ assert.match(css, /\.app-top-bar \{ min-height: 64px !important; height: 64px;/)
 
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
 
-assert.match(css, /\.auth-illustration img/);
-assert.match(css, /aspect-ratio: 1200 \/ 430/);
+assert.match(css, /\.auth-photo img/);
+assert.match(css, /\.dashboard-identity-banner img/);
+assert.match(dashboard, /political-education-digital\.webp/);

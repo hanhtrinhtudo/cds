@@ -213,7 +213,8 @@ for (const rel of [
   assert.ok(!/thường trực/i.test(source), `${rel} không hiện nhãn thường trực trên giao diện`);
 }
 const authSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
-assert.match(authSource, /auth-illustration\.svg/);
+assert.match(authSource, /political-education-digital\.webp/);
+assert.match(authSource, /political-education-digital-mobile\.webp/);
 assert.match(authSource, /<span>Trung tâm Giáo dục<\/span><span>Chính trị số<\/span>/);
 const aiFunctionForAudience = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
 assert.match(aiFunctionForAudience, /Ban CHQS xã Yên Thế/);
