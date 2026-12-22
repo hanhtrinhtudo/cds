@@ -372,3 +372,54 @@ assert.match(qualityCenter, /canAssessLearners && <form/);
 assert.match(qualityAppSource, /Đồng chí không có quyền truy cập khu vực này/);
 assert.match(qualityAppSource, /Chế độ xem trước giao diện người học/);
 assert.match(adminShell, /Xem trước người học/);
+
+// 13. Hai tài khoản trình diễn: chỉ bản xem trước/localhost, dữ liệu minh họa
+// tách riêng, người học bị chặn quản trị, chính trị viên thấy quản lý.
+import {
+  createDemoDataset,
+  getDemoAccountUser,
+  isDemoAccountsEnabled
+} from "../src/services/demoAccountService";
+
+assert.equal(isDemoAccountsEnabled("cdspct.netlify.app"), false, "Bản chính thức không có tài khoản trình diễn");
+assert.equal(isDemoAccountsEnabled("deploy-preview-2--cdspct.netlify.app"), true);
+assert.equal(isDemoAccountsEnabled("localhost"), true);
+assert.equal(isDemoAccountsEnabled("example.com"), false);
+const demoLearner = getDemoAccountUser("learner");
+const demoPoliticalOfficer = getDemoAccountUser("political_officer");
+assert.equal(demoLearner.isDemoAccount, true);
+assert.equal(demoPoliticalOfficer.isDemoAccount, true);
+assert.equal(permissionService.canAccessRoute(demoLearner, "admin"), false);
+assert.equal(permissionService.canViewUnitQuality(demoLearner), false);
+assert.equal(permissionService.canAccessRoute(demoPoliticalOfficer, "admin"), true);
+assert.equal(permissionService.canViewUnitQuality(demoPoliticalOfficer), true);
+assert.equal(permissionService.canApproveAccounts(demoPoliticalOfficer), true);
+assert.equal(permissionService.canManageUsers(demoPoliticalOfficer), false, "Chính trị viên trình diễn không đổi vai trò hệ thống");
+const demoDataset = createDemoDataset();
+assert.ok(demoDataset.users.some(user => user.accountStatus === AccountStatus.PENDING));
+assert.ok(demoDataset.topics.every(topic => topic.assignedUnitIds?.includes("demo-unit-yen-the")));
+assert.ok(demoDataset.news.every(item => /minh họa|trình diễn/i.test(`${item.title} ${item.summary} ${item.source}`)));
+assert.ok(demoDataset.qualityRecords.effectiveness.every(item => /minh họa/i.test(item.note)));
+const demoAuthSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
+assert.match(demoAuthSource, /Tài khoản trình diễn/);
+assert.match(demoAuthSource, /Người học trình diễn/);
+assert.match(demoAuthSource, /Chính trị viên trình diễn/);
+assert.match(demoAuthSource, /Không đồng bộ hồ sơ chính thức/);
+const demoAppSource = readFileSync(join(root, "src/App.tsx"), "utf8");
+assert.match(demoAppSource, /handleSwitchDemoAccount/);
+assert.match(demoAppSource, /Tài khoản trình diễn — dữ liệu minh họa tách riêng/);
+for (const rel of [
+  "src/services/apiClient.ts",
+  "src/services/authService.ts",
+  "src/services/analyticsService.ts",
+  "src/services/persistenceService.ts",
+  "src/services/organizationService.ts",
+  "src/services/learningService.ts",
+  "src/services/newsService.ts",
+  "src/services/examService.ts",
+  "src/services/aiService.ts"
+]) {
+  assert.match(readFileSync(join(root, rel), "utf8"), /assertNotDemoSession\(\)/, `${rel} phải chặn đồng bộ thật trong phiên trình diễn`);
+}
+assert.match(readFileSync(join(root, "src/services/cdsLegacyService.ts"), "utf8"), /isDemoSessionActive\(\)/);
+assert.match(readFileSync(join(root, "src/services/educationQualityService.ts"), "utf8"), /cdspct_demo_education_quality_v1/);
