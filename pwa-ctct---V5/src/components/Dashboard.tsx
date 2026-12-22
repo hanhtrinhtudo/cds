@@ -199,12 +199,12 @@ export default function Dashboard({
   return (
     <AppPage variant="plain" id="dashboard-tab-content">
       <AppContainer bleed>
-        <AppStack gap="lg" className="mx-auto max-w-[920px] pb-4">
+        <AppStack gap="lg" className="mx-auto max-w-[1180px] pb-4">
           <header className="pt-2 lg:pt-4">
             <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
               {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" })}
             </p>
-            <h2 className="mt-1 text-2xl font-extrabold leading-tight text-[var(--app-color-text-primary)] lg:text-3xl">
+            <h2 className="mt-1 text-2xl font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-[28px]">
               Chào đồng chí {displayPersonName(user.fullName)}
             </h2>
           </header>
@@ -237,6 +237,11 @@ export default function Dashboard({
             >
               {priorityTask.type === "exam" ? "Bắt đầu kiểm tra" : priorityTask.type === "done" ? "Hỏi AI" : "Tiếp tục học"}
             </Button>
+            <aside className="mt-6 grid grid-cols-3 gap-3 border-t border-[var(--app-color-divider)] pt-5 lg:grid-cols-3" aria-label="Tổng quan học tập">
+              <div><p className="text-sm text-[var(--app-color-text-muted)]">Bài còn lại</p><p className="mt-1 text-2xl font-bold">{remainingRequired}</p></div>
+              <div><p className="text-sm text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-1 text-2xl font-bold">{completedRequired}/{requiredTopics.length}</p></div>
+              <div><p className="text-sm text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-1 text-2xl font-bold">{averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}</p></div>
+            </aside>
           </section>
 
           <nav className="grid grid-cols-3 gap-2 lg:gap-3" id="quick-actions" aria-label="Lối tắt chính">
