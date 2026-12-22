@@ -798,7 +798,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     return (
       <div className="min-h-screen bg-[var(--app-color-brand-primary-dark)] flex flex-col items-center justify-center text-white" id="app-loading-screen">
         <div className="w-12 h-12 border-4 border-[var(--app-color-brand-gold)] border-t-transparent rounded-full motion-spinner mb-4"></div>
-        <p className="text-sm font-bold font-sans tracking-wide">ĐANG ĐỒNG BỘ CƠ SỞ DỮ LIỆU BAN CHỈ HUY...</p>
+        <p className="text-sm font-bold font-sans tracking-wide">ĐANG ĐỒNG BỘ DỮ LIỆU BAN CHQS XÃ YÊN THẾ...</p>
       </div>
     );
   }
@@ -855,8 +855,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <div className="app-desktop-brand">
             <div className="app-desktop-brand-mark" aria-hidden="true"><span>★</span></div>
             <div className="min-w-0">
-              <p className="app-desktop-brand-title">BAN CHỈ HUY PTKV3</p>
-              <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số</p>
+              <p className="app-desktop-brand-title">BAN CHQS XÃ YÊN THẾ</p>
+              <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số · DQTV</p>
             </div>
           </div>
           <nav className="app-desktop-nav">
@@ -894,7 +894,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
             <div className="min-w-0 lg:hidden">
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
-                BAN CHỈ HUY PTKV3
+                BAN CHQS XÃ YÊN THẾ
               </AppHeading>
               <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[210px] font-bold leading-tight text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
@@ -945,7 +945,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               {showNotificationPanel && (
                 <div className="absolute right-0 mt-2 w-64 app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
                   <div className="flex justify-between items-center border-b pb-1">
-                    <AppLabel as="span" color="muted" uppercase>Thông báo quân số</AppLabel>
+                    <AppLabel as="span" color="muted" uppercase>Thông báo DQTV</AppLabel>
                     <button onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
                   </div>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -975,7 +975,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <div className="app-top-avatar" aria-hidden="true">{avatarInitial(displayPersonName(currentUser.fullName))}</div>
               <div className="min-w-0 leading-tight">
                 <p className="max-w-[190px] truncate text-sm font-bold">{currentUser.fullName}</p>
-                <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
+                <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Ban CHQS xã Yên Thế · DQTV"}</p>
               </div>
             </div>
             {/* Logout Trigger */}
