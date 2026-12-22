@@ -15,14 +15,16 @@ const items: Array<{ id: AdminCommandSection; label: string; icon: React.Compone
 
 export interface AdminCommandNavProps {
   active: AdminCommandSection;
+  allowedSections?: AdminCommandSection[];
   onChange: (section: AdminCommandSection) => void;
 }
 
-export default function AdminCommandNav({ active, onChange }: AdminCommandNavProps) {
+export default function AdminCommandNav({ active, allowedSections, onChange }: AdminCommandNavProps) {
+  const visibleItems = allowedSections ? items.filter(item => allowedSections.includes(item.id)) : items;
   return (
     <nav aria-label="Điều hướng khu vực chỉ huy" className="shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
       <div className="no-scrollbar flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3">
-        {items.map(item => {
+        {visibleItems.map(item => {
           const Icon = item.icon;
           const selected = active === item.id;
           return (

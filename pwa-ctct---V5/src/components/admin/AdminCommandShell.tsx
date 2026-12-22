@@ -1,5 +1,5 @@
 import React from "react";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { Eye, LogOut, ShieldCheck } from "lucide-react";
 import AdminPanel, { AdminPanelProps, AdminPanelSection } from "../AdminPanel";
 import { AppCaption, AppHeading, Badge, Button } from "../ui";
 import AdminCommandDashboard from "./AdminCommandDashboard";
@@ -8,9 +8,11 @@ import { PoliticalEducationCenter } from "./education";
 import { ForceManagement } from "./force";
 import PoliticalEducationQualityCenter from "../PoliticalEducationQualityCenter";
 import { useCommandWorkflow } from "./workflow/useCommandWorkflow";
+import { permissionService } from "../../services/permissionService";
 
 export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSection" | "embedded"> {
   onLogout: () => void | Promise<void>;
+  onPreviewLearner?: () => void;
 }
 
 const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, AdminPanelSection> = {
@@ -31,12 +33,21 @@ const roleLabel: Record<string, string> = {
   chi_huy: "Chỉ huy"
 };
 
-export default function AdminCommandShell({ onLogout, ...adminProps }: AdminCommandShellProps) {
+export default function AdminCommandShell({ onLogout, onPreviewLearner, ...adminProps }: AdminCommandShellProps) {
   const { workflow, selectSection, openLearnerProfile, openEvent, openRiskDetail } = useCommandWorkflow();
   const section = workflow.selectedSection;
+  const appRole = permissionService.roleOf(adminProps.currentUser);
+  const allowedSections: AdminCommandSection[] = appRole === "admin"
+    ? ["overview", "quality", "force", "education", "reports", "system"]
+    : appRole === "leader"
+      ? ["overview", "quality", "force", "reports"]
+      : appRole === "political_officer"
+        ? ["overview", "quality", "force", "education", "reports"]
+        : ["overview", "quality", "force", "education", "reports"];
+  const effectiveSection = allowedSections.includes(section) ? section : "overview";
 
   const renderSection = () => {
-    if (section === "overview") {
+    if (effectiveSection === "overview") {
       return (
         <AdminCommandDashboard
           users={adminProps.users}
@@ -48,9 +59,10 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
       );
     }
 
-    if (section === "force") {
+    if (effectiveSection === "force") {
       return (
         <ForceManagement
+          currentUser={adminProps.currentUser}
           users={adminProps.users}
           units={adminProps.units}
           topics={adminProps.topics}
@@ -63,7 +75,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
       );
     }
 
-    if (section === "education") {
+    if (effectiveSection === "education") {
       return (
         <PoliticalEducationCenter
           users={adminProps.users}
@@ -74,7 +86,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
       );
     }
 
-    if (section === "quality") {
+    if (effectiveSection === "quality") {
       return (
         <PoliticalEducationQualityCenter
           user={adminProps.currentUser}
@@ -91,10 +103,10 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
     return (
       <div className="space-y-4">
         <div>
-          <AppHeading level="h1" variant="headingL">{sectionTitle[section]}</AppHeading>
+          <AppHeading level="h1" variant="headingL">{sectionTitle[effectiveSection]}</AppHeading>
           <AppCaption>Phạm vi quản lý theo quyền của tài khoản hiện tại.</AppCaption>
         </div>
-        <AdminPanel {...adminProps} activeSection={panelSection[section]} embedded />
+        <AdminPanel {...adminProps} activeSection={panelSection[effectiveSection]} embedded />
       </div>
     );
   };
@@ -124,6 +136,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
                 {roleLabel[String(adminProps.currentUser.role)] || "Cán bộ quản lý"}
               </Badge>
             </div>
+            {onPreviewLearner && <Button type="button" variant="ghost" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="border border-white/15 bg-white/10 text-white hover:bg-white/15" leftIcon={<Eye size={17} />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
             <Button
               type="button"
               variant="ghost"
@@ -141,7 +154,8 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <AdminCommandNav
-          active={section}
+          active={effectiveSection}
+          allowedSections={allowedSections}
           onChange={next => selectSection(next, next === "force" ? "force" : next === "quality" ? "quality" : next === "reports" ? "reports" : "dashboard")}
         />
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
