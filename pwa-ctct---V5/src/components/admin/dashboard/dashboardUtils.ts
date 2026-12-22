@@ -74,7 +74,7 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean): Comma
     { id: "averageScore", label: "Điểm trung bình", value: summary.averageScore, tone: Number(summary.averageScore || 0) >= 8 ? "good" : Number(summary.averageScore || 0) > 0 ? "warning" : "neutral", description: "Điểm trung bình từ kết quả có dữ liệu." },
     { id: "weakLearners", label: "Học viên cần hỗ trợ", value: summary.weakLearners, tone: Number(summary.weakLearners || 0) > 0 ? "warning" : "neutral", description: "Học viên có tín hiệu cần theo dõi." },
     { id: "slowUnits", label: "Đơn vị chậm tiến độ", value: slowUnits, tone: Number(slowUnits || 0) > 0 ? "danger" : "neutral", description: "Đơn vị có tiến độ dưới ngưỡng theo dõi." },
-    { id: "peqiAverage", label: "PEQI trung bình", value: peqiAverage, tone: Number(peqiAverage || 0) >= 80 ? "good" : Number(peqiAverage || 0) >= 50 ? "warning" : "neutral", description: "Chỉ số chất lượng giáo dục chính trị toàn phạm vi." }
+    { id: "peqiAverage", label: "Chỉ số theo dõi trung bình", value: peqiAverage, tone: Number(peqiAverage || 0) >= 80 ? "good" : Number(peqiAverage || 0) >= 50 ? "warning" : "neutral", description: "Chỉ số theo dõi học tập thử nghiệm, cần đối chiếu với đánh giá của cán bộ phụ trách." }
   ];
 };
 

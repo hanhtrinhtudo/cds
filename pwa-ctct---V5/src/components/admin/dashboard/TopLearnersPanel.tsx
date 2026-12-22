@@ -22,14 +22,14 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
       <div className="flex items-center justify-between gap-3">
         <div>
           <AppHeading level="h2" variant="title">Top học viên</AppHeading>
-          <AppCaption>Xếp hạng theo PEQI, tiến độ, điểm số hoặc hoạt động học tập.</AppCaption>
+          <AppCaption>Xếp hạng theo chỉ số theo dõi, tiến độ, điểm số hoặc hoạt động học tập.</AppCaption>
         </div>
         <Medal size={18} className="text-amber-500" />
       </div>
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /></div>}
       {!loading && !available && <EmptyState className="mt-3" title="Kho phân tích chưa sẵn sàng" description="Chưa thể xếp hạng học viên." />}
-      {!loading && available && ranked.length === 0 && <EmptyState className="mt-3" title="Chưa có tín hiệu xếp hạng học viên" description="Cần thêm hoạt động học tập, kết quả hoặc PEQI để hiển thị." />}
+      {!loading && available && ranked.length === 0 && <EmptyState className="mt-3" title="Chưa có tín hiệu xếp hạng học viên" description="Cần thêm hoạt động học tập hoặc kết quả để hiển thị." />}
 
       {!loading && available && ranked.length > 0 && (
         <div className="mt-3 space-y-2">
@@ -38,7 +38,7 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{learner.fullName}</AppText>
-                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • PEQI {metricText(learner.peqi)} • Điểm {metricText(learner.averageScore)}</AppCaption>
+                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Chỉ số theo dõi {metricText(learner.peqi)} • Điểm {metricText(learner.averageScore)}</AppCaption>
               </div>
               <AppCaption className="shrink-0 text-right">{formatTime(learner.latestActivity)}</AppCaption>
             </button>
