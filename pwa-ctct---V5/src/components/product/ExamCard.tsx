@@ -68,8 +68,8 @@ const displayTargetLabel = (label: string) => {
   const normalized = label.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (["sq", "siquan"].includes(normalized)) return "SQ";
   if (normalized === "qncn") return "QNCN";
-  if (["dqtv", "danquantuve"].includes(normalized)) return "DQTV";
-  if (["all", "cbqncn", "canboqncn", "canbo"].includes(normalized)) return "CB, QNCN";
+  if (["dqtv", "danquantuve"].includes(normalized)) return "Dân quân tự vệ (DQTV)";
+  if (["all", "cbqncn", "canboqncn", "canbo", "lltt", "lucluongthuongtruc"].includes(normalized)) return "Tham khảo lực lượng thường trực";
   return label.replace(/\s*\(\d+\s*câu\)\s*$/i, "").trim();
 };
 

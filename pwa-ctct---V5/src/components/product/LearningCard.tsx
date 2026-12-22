@@ -6,6 +6,7 @@ export interface LearningCardProps {
   title: string;
   description?: string;
   category?: string;
+  audienceLabel?: string;
   required?: boolean;
   estimatedMinutes?: number;
   difficulty?: string;
@@ -27,6 +28,7 @@ export function LearningCard({
   title,
   description,
   category,
+  audienceLabel,
   required,
   estimatedMinutes,
   difficulty,
@@ -74,7 +76,7 @@ export function LearningCard({
         />
       )}
 
-      <AppCaption className="font-semibold text-[var(--app-color-text-muted)]">{[statusLabel, required ? "Bắt buộc" : "", estimatedMinutes ? `${estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")}</AppCaption>
+      <AppCaption className="font-semibold text-[var(--app-color-text-muted)]">{[audienceLabel, statusLabel, required ? "Bắt buộc" : "", estimatedMinutes ? `${estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")}</AppCaption>
 
       {typeof progressPercent === "number" && progressPercent > 0 && progressPercent < 100 && (
         <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-label={`Tiến độ ${Math.round(progressPercent)} phần trăm`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} /></div>
