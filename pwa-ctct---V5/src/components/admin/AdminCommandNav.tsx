@@ -1,14 +1,14 @@
 import React from "react";
-import { BarChart3, BookOpenCheck, LayoutDashboard, Settings, ShieldCheck, Users } from "lucide-react";
+import { BarChart3, BookOpenCheck, LayoutDashboard, Settings, Target, Users } from "lucide-react";
 import { AppCaption } from "../ui";
 
 export type AdminCommandSection = "overview" | "force" | "education" | "quality" | "reports" | "system";
 
 const items: Array<{ id: AdminCommandSection; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+  { id: "quality", label: "Theo dõi chất lượng", icon: Target },
   { id: "force", label: "Quản lý lực lượng", icon: Users },
   { id: "education", label: "Giáo dục chính trị", icon: BookOpenCheck },
-  { id: "quality", label: "Theo dõi chất lượng", icon: ShieldCheck },
   { id: "reports", label: "Báo cáo", icon: BarChart3 },
   { id: "system", label: "Hệ thống", icon: Settings }
 ];
