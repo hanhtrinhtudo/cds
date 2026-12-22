@@ -70,7 +70,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
     <div className="space-y-4" id="legal-center-tab-content">
       
       <header>
-        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Pháp luật</h2>
+        <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h2>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chuyên đề và tình huống học tập.</p>
       </header>
       <div className="relative">
@@ -168,7 +168,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           <span>Tình huống</span>
         </h3>
 
-        <div className="pixel-surface space-y-2.5 p-4">
+        <div className="pixel-surface space-y-2 p-3.5">
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredScenarios.map(sc => (
@@ -203,7 +203,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Chuyên đề</h3>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filteredTopics.map(t => (
             <button
               type="button"

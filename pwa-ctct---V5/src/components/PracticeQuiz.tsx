@@ -424,17 +424,17 @@ export default function PracticeQuiz({
   return (
     <div className="space-y-6" id="quiz-setup-view">
       <header>
-        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Luyện tập</h2>
+        <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Luyện tập</h2>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn nội dung và bắt đầu.</p>
       </header>
 
-      <div className="mx-auto max-w-[760px]">
+      <div className="mx-auto w-full max-w-[920px]">
         {/* Setup Configuration Card */}
         <div className="pixel-surface space-y-4 p-4 lg:p-5">
 
           {/* Mode selections */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-[var(--app-color-text-secondary)] block">Hình thức tự luyện:</label>
+            <label className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Hình thức tự luyện</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
@@ -446,7 +446,7 @@ export default function PracticeQuiz({
                     : "bg-slate-50 border-[var(--app-color-border)] hover:bg-slate-100 text-[var(--app-color-text-secondary)]"
                 }`}
               >
-                <span className="text-xs font-bold">Luyện theo chuyên đề</span>
+                <span className="text-sm font-semibold">Luyện theo chuyên đề</span>
               </button>
 
               <button
@@ -459,7 +459,7 @@ export default function PracticeQuiz({
                     : "bg-slate-50 border-[var(--app-color-border)] hover:bg-slate-100 text-[var(--app-color-text-secondary)]"
                 }`}
               >
-                <span className="text-xs font-bold">Luyện ngẫu nhiên</span>
+                <span className="text-sm font-semibold">Luyện ngẫu nhiên</span>
               </button>
 
               <button
@@ -472,7 +472,7 @@ export default function PracticeQuiz({
                     : "bg-slate-50 border-[var(--app-color-border)] hover:bg-slate-100 text-[var(--app-color-text-secondary)]"
                 }`}
               >
-                <span className="text-xs font-bold">Khắc phục điểm yếu</span>
+                <span className="text-sm font-semibold">Khắc phục điểm yếu</span>
               </button>
             </div>
           </div>
@@ -480,7 +480,7 @@ export default function PracticeQuiz({
           {/* Topic Selector */}
           {quizType === "topic" && (
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[var(--app-color-text-secondary)] block">Chọn Chuyên đề Học tập:</label>
+              <label className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Chuyên đề học tập</label>
               <select
                 value={selectedTopicId}
                 onChange={(e) => setSelectedTopicId(e.target.value)}
@@ -495,7 +495,7 @@ export default function PracticeQuiz({
             </div>
           )}
 
-          <p className="text-sm text-[var(--app-color-text-muted)]">{previewQuestionCount || "Chưa có"} câu · Có giải thích sau mỗi câu</p>
+          <p className="text-sm text-[var(--app-color-text-secondary)]">{previewQuestionCount ? `${previewQuestionCount} câu · Có giải thích sau mỗi câu` : "Chuyên đề này chưa có câu hỏi. Đồng chí chọn chuyên đề khác hoặc vào Học tập."}</p>
 
           {allQuestions.length === 0 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
@@ -504,8 +504,8 @@ export default function PracticeQuiz({
           )}
           <button
             onClick={() => startQuiz(quizType)}
-            disabled={allQuestions.length === 0}
-            className="w-full py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow flex items-center justify-center gap-1 cursor-pointer"
+            disabled={previewQuestionCount === 0}
+            className="flex min-h-11 w-full items-center justify-center gap-1 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 py-2.5 text-[15px] font-semibold text-white transition hover:bg-[var(--app-color-brand-primary-dark)] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto"
             id="btn-quiz-start"
           >
             <span>Bắt đầu luyện tập</span>

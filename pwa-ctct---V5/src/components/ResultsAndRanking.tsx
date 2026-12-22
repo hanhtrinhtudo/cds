@@ -296,10 +296,10 @@ export default function ResultsAndRanking({
         <AppStack gap="md">
       
       {/* Dynamic Sub-tab selector */}
-      <div className="pixel-surface-flat flex shrink-0 p-1 text-center text-xs font-bold">
+      <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold">
         <button
           onClick={() => { setSubTab("profile"); scrollAppToTop(); }}
-          className={`flex-1 py-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
+          className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "profile" 
               ? "bg-[var(--app-color-brand-primary)] text-white" 
               : "text-[var(--app-color-text-muted)] hover:bg-slate-50"
@@ -310,7 +310,7 @@ export default function ResultsAndRanking({
         </button>
         <button
           onClick={() => { setSubTab("leaderboard"); scrollAppToTop(); }}
-          className={`flex-1 py-3 rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
+          className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "leaderboard" 
               ? "bg-[var(--app-color-brand-primary)] text-white" 
               : "text-[var(--app-color-text-muted)] hover:bg-slate-50"
@@ -344,7 +344,7 @@ export default function ResultsAndRanking({
       )}
 
       {subTab === "profile" ? (
-        <div className="mx-auto max-w-[820px] space-y-3 motion-fade-in" id="profile-subtab-container">
+        <div className="mx-auto max-w-[1040px] space-y-3 motion-fade-in" id="profile-subtab-container">
           {remoteResults.length > 0 && (
             <div className="pixel-surface space-y-2 p-3">
               <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi</h3>
@@ -374,16 +374,16 @@ export default function ResultsAndRanking({
           )}
           
           {/* MD3 Profile Header card */}
-          <div className="pixel-surface relative flex items-center gap-3 overflow-hidden p-3">
+          <div className="pixel-surface relative flex items-center gap-3 overflow-hidden p-4">
             <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-red-500/10 to-[var(--app-color-brand-primary)]/5 rounded-full -mr-8 -mt-8" />
             
             {/* User Avatar Badge with initial letters */}
-            <div className="w-12 h-12 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-base rounded-2xl flex items-center justify-center shrink-0">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-base font-bold text-white flex items-center justify-center shrink-0">
               {avatarInitial(displayPersonName(user.fullName))}
             </div>
 
             <div className="min-w-0">
-              <h2 className="text-lg font-extrabold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
+              <h2 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
               <p className="mt-0.5 truncate text-sm text-[var(--app-color-text-muted)]">
                 {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || user.unitId)}
               </p>
@@ -691,7 +691,7 @@ export default function ResultsAndRanking({
           </details>
         </div>
       ) : (
-        <div className="mx-auto max-w-[820px] space-y-3 motion-fade-in" id="leaderboard-subtab-container">
+        <div className="mx-auto max-w-[1040px] space-y-3 motion-fade-in" id="leaderboard-subtab-container">
           
           {/* Header & Leaderboard scale scope switcher */}
           <div className="pixel-surface space-y-2.5 p-3">

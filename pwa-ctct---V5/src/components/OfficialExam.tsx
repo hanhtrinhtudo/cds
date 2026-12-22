@@ -498,11 +498,11 @@ export default function OfficialExam({
         return (
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
-              <h3 className="text-body-s font-extrabold uppercase text-[var(--app-color-text-secondary)]">{group.title}</h3>
-              <p className="text-[11px] font-bold text-[var(--app-color-text-muted)]">{currentExams.length} kỳ đang/sắp mở · {historyExams.length} kỳ đã kết thúc</p>
+              <h3 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h3>
+              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{currentExams.length} kỳ đang/sắp mở · {historyExams.length} kỳ đã kết thúc</p>
             </div>
             {currentExams.length ? (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">{currentExams.map(renderExamCard)}</div>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{currentExams.map(renderExamCard)}</div>
             ) : (
               <EmptyState
                 variant={group.mode === "mock" ? "exam" : "default"}

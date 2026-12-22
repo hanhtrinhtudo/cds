@@ -215,7 +215,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     <AppPage variant="plain" id="news-center-tab-content">
       <AppContainer bleed>
         <AppStack gap="md">
-      <header><h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Tin tức</h2></header>
+      <header><h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h2></header>
       <div>
         <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {categories.map(category => (
@@ -277,7 +277,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                     <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{group.title} ({groupDocs.length})</h3>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {groupDocs.map((doc, index) => {
                     const metaRows = [
                       ["Số hiệu", doc.so],
@@ -323,7 +323,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           {!policyLoading && policyDocs.length === 0 && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản hoặc tin liên quan phù hợp. Đồng chí thử từ khóa ngắn hơn, bỏ dấu hoặc chọn “Tất cả loại”.</div>}
         </section>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]">Đang tải tin tức...</div>}
           {!loading && displayedNews.map(item => (
             <NewsItem
@@ -333,7 +333,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               category={newsCategory}
               source={item.source}
               imageUrl={getNewsImageUrl(item)}
-              publishedAt={new Date(item.publishedAt).toLocaleString("vi-VN")}
+              publishedAt={new Date(item.publishedAt).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
               onOpen={() => { setSelectedNews(item); scrollAppToTop(); }}
             />
           ))}

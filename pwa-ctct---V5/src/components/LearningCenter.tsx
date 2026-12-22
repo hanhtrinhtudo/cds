@@ -578,7 +578,7 @@ export default function LearningCenter({
       )}
 
       <header className="pt-1">
-        <h2 id="learning-overview-title" className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Học tập</h2>
+        <h2 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h2>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {formatPercentVi(overallLearningPercent(topics, progress, user.id))}</p>
       </header>
       {continueTopic && (
@@ -595,7 +595,7 @@ export default function LearningCenter({
       )}
 
       {/* Search and Category Filters */}
-      <div className="pixel-surface space-y-3 p-3">
+      <div className="pixel-surface space-y-2 p-3">
         {/* Search Input */}
         <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
@@ -607,7 +607,7 @@ export default function LearningCenter({
             placeholder="Tìm bài học"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full min-h-11 pl-9.5 pr-4 py-2.5 text-xs bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
+            className="min-h-11 w-full py-2.5 pl-9.5 pr-4 text-[15px] bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
           />
         </div>
 
@@ -666,7 +666,7 @@ export default function LearningCenter({
       </div>
 
       {/* Grid List of Topics */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
         {filteredTopics.length > 0 ? (
           filteredTopics.map(topic => {
             const prog = getTopicProgress(topic.id);

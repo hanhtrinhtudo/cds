@@ -428,14 +428,14 @@ export default function AITutor({
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <label className="relative block">
-                  <span className="sr-only">Tài liệu đang học</span>
+                  <span className="mb-1 block text-[13px] font-semibold text-[var(--app-color-text-secondary)]">Tài liệu học tập</span>
                   <select
                     value={selectedTopicId}
                     onChange={event => setSelectedTopicId(event.target.value)}
-                    className="min-h-11 max-w-[132px] appearance-none rounded-full border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:max-w-[240px] lg:max-w-[340px]"
+                    className="min-h-11 w-[190px] max-w-[46vw] appearance-none rounded-[9px] sm:w-[280px] lg:w-[340px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:max-w-[240px] lg:max-w-[340px]"
                     aria-label="Tài liệu đang học"
                   >
-                    <option value="">Tài liệu</option>
+                    <option value="">Chọn tài liệu (không bắt buộc)</option>
                     {topics.map(topic => (
                       <option key={topic.id} value={topic.id}>
                         {topic.title}
@@ -445,15 +445,16 @@ export default function AITutor({
                   <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--app-color-text-muted)]" />
                 </label>
 
-                <IconButton
+                <button
+                  type="button"
                   onClick={clearHistory}
-                  variant="ghost"
-                  size="sm"
-                  icon={<Trash2 size={16} />}
-                  className="text-[var(--app-color-text-muted)] hover:text-red-700 hover:bg-red-50 shrink-0"
-                  title="Xóa lịch sử"
+                  className="mt-6 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+                  title="Xóa lịch sử trò chuyện"
                   aria-label="Xóa lịch sử trò chuyện"
-                />
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  <span className="hidden xl:inline">Xóa lịch sử</span>
+                </button>
               </div>
             </div>
 
@@ -478,7 +479,7 @@ export default function AITutor({
               disabled={!aiEnabled}
               loading={loading}
               placeholder={aiEnabled ? undefined : "AI chưa được kích hoạt"}
-              presets={hasUserMessage ? [] : presets.map(preset => ({ label: preset.label, value: preset.label }))}
+              presets={[]}
               showDisclaimer={!hasUserMessage}
               onPresetClick={preset => {
                 const match = presets.find(item => item.label === preset.label);
@@ -496,13 +497,13 @@ export default function AITutor({
           id="ai-messages-viewport"
         >
           {!hasUserMessage && messages.length === 0 && (
-            <div className="mx-auto flex min-h-[42%] w-full max-w-[760px] flex-col items-center justify-center px-2 py-6 text-center">
+            <div className="mx-auto flex w-full max-w-[820px] flex-col items-center justify-center px-2 py-8 text-center">
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
               <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Không nhập thông tin mật. Đối chiếu câu trả lời với tài liệu chính thức.</p>
-              <div className="mt-4 grid w-full gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
+              <div className="mt-5 grid w-full max-w-[680px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
                   <button
                     key={preset.label}

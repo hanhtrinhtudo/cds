@@ -199,25 +199,26 @@ export default function Dashboard({
   return (
     <AppPage variant="plain" id="dashboard-tab-content">
       <AppContainer bleed>
-        <AppStack gap="lg" className="mx-auto max-w-[1180px] pb-4">
-          <header className="pt-2 lg:pt-4">
+        <AppStack gap="md" className="mx-auto max-w-[1220px] pb-4">
+          <header className="pt-1 lg:pt-2">
             <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
               {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" })}
             </p>
-            <h2 className="mt-1 text-2xl font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-[28px]">
+            <h2 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
               Chào đồng chí {displayPersonName(user.fullName)}
             </h2>
           </header>
 
-          <section className="pixel-surface p-5 lg:p-7" id="priority-task-box" aria-labelledby="today-task-title">
-            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--app-color-brand-primary)]">Nhiệm vụ hôm nay</p>
-            <h3 id="today-task-title" className="mt-3 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
+          <section className="pixel-surface grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
+            <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Nhiệm vụ hôm nay</p>
+            <h3 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
               {priorityTask.description}
             </h3>
             {priorityTask.detail && (
-              <p className="mt-2 text-sm font-medium leading-relaxed text-[var(--app-color-text-muted)]">{priorityTask.detail}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--app-color-text-muted)]">{priorityTask.detail}</p>
             )}
-            <div className="mt-6">
+            <div className="mt-4">
               <div className="flex items-center justify-between gap-3 text-sm font-semibold text-[var(--app-color-text-secondary)]">
                 <span>Tiến độ bài bắt buộc</span>
                 <span>{completedRequired}/{requiredTopics.length} bài · {formatPercentVi(completionRate)}</span>
@@ -230,17 +231,17 @@ export default function Dashboard({
               type="button"
               onClick={() => onNavigate(priorityTask.target, priorityTask.targetArg)}
               variant="primary"
-              fullWidth
-              rightIcon={<ChevronRight size={18} />}
+              rightIcon={<ChevronRight size={17} />}
               id="btn-priority-task-action"
-              className="mt-6 min-h-12 text-base"
+              className="mt-4 min-h-11 w-full px-5 text-[15px] sm:w-auto"
             >
               {priorityTask.type === "exam" ? "Bắt đầu kiểm tra" : priorityTask.type === "done" ? "Hỏi AI" : "Tiếp tục học"}
             </Button>
-            <aside className="mt-6 grid grid-cols-3 gap-3 border-t border-[var(--app-color-divider)] pt-5 lg:grid-cols-3" aria-label="Tổng quan học tập">
-              <div><p className="text-sm text-[var(--app-color-text-muted)]">Bài còn lại</p><p className="mt-1 text-2xl font-bold">{remainingRequired}</p></div>
-              <div><p className="text-sm text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-1 text-2xl font-bold">{completedRequired}/{requiredTopics.length}</p></div>
-              <div><p className="text-sm text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-1 text-2xl font-bold">{averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}</p></div>
+            </div>
+            <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:grid-cols-1 lg:gap-0 lg:divide-y lg:divide-[var(--app-color-divider)] lg:p-4" aria-label="Tổng quan học tập">
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bài còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{completedRequired}/{requiredTopics.length}</p></div>
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}</p></div>
             </aside>
           </section>
 
@@ -252,8 +253,8 @@ export default function Dashboard({
             ].map(action => {
               const Icon = action.icon;
               return (
-                <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-2 py-3 text-sm font-bold text-[var(--app-color-text-primary)] transition hover:border-[var(--app-color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
-                  <Icon size={21} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
+                <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className="flex min-h-12 items-center justify-center gap-2 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2 text-sm font-semibold text-[var(--app-color-text-primary)] transition hover:border-[var(--app-color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+                  <Icon size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
                   {action.label}
                 </button>
               );
