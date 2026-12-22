@@ -61,6 +61,7 @@ const toLegacyRole = (role: unknown): string => {
   const normalized = String(role || "").trim().toLowerCase();
   if (normalized === "admin") return "admin";
   if (["political_officer", "officer", "chi-huy"].includes(normalized)) return "chi-huy";
+  if (["instructor", "giang-vien", "giảng viên"].includes(normalized)) return "instructor";
   return "user";
 };
 
