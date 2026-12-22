@@ -16,6 +16,8 @@ import {
 } from "../src/utils/display";
 import { filterRelevantNews, isRelevantNews } from "../src/utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc";
+import { permissionService } from "../src/services/permissionService";
+import { AccountStatus, UserRole } from "../src/types";
 import {
   DISPLAY_UNIT_NAME,
   classifyAudienceFit,
@@ -279,7 +281,8 @@ for (const label of [
   "Đề xuất thi đua, nêu gương",
   "Chưa đủ dữ liệu để kết luận hiệu quả",
   "chưa coi là hồ sơ chính thức đã đồng bộ máy chủ",
-  "Xuất CSV",
+  "Xuất báo cáo cá nhân",
+  "Xuất báo cáo đơn vị",
   "In báo cáo"
 ]) {
   assert.ok(qualityCenter.includes(label), `thiếu chức năng chất lượng: ${label}`);
@@ -291,7 +294,7 @@ const qualityAppSource = readFileSync(join(root, "src/App.tsx"), "utf8");
 assert.match(qualityAppSource, /"chat-luong": "quality"/);
 assert.match(qualityAppSource, /PoliticalEducationQualityCenter/);
 const adminShell = readFileSync(join(root, "src/components/admin/AdminCommandShell.tsx"), "utf8");
-assert.match(adminShell, /section === "quality"/);
+assert.match(adminShell, /effectiveSection === "quality"/);
 assert.match(learningCenter, /Ghi nội dung thảo luận/);
 assert.match(learningCenter, /editorialStatusLabel/);
 const dashboardSource = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
@@ -314,3 +317,58 @@ const adminNavSource = readFileSync(join(root, "src/components/admin/AdminComman
 assert.ok(adminNavSource.indexOf('id: "overview"') < adminNavSource.indexOf('id: "quality"'));
 assert.ok(adminNavSource.indexOf('id: "quality"') < adminNavSource.indexOf('id: "force"'));
 assert.match(adminNavSource, /Theo dõi chất lượng/);
+
+
+// 12. Phân quyền hiển thị/chức năng theo tài khoản: mô phỏng vai trò, không chạm dữ liệu thật.
+const roleUser = (role: string) => ({
+  id: `test-${role}`,
+  fullName: "Tài khoản kiểm thử",
+  email: "",
+  phone: "",
+  avatar: "",
+  unitId: "test-unit",
+  role: role as UserRole,
+  accountStatus: AccountStatus.ACTIVE,
+  createdAt: "",
+  updatedAt: "",
+  lastLoginAt: ""
+});
+const learner = roleUser(UserRole.MEMBER);
+const instructor = roleUser(UserRole.INSTRUCTOR);
+const politicalOfficer = roleUser(UserRole.POLITICAL_OFFICER);
+const leader = roleUser("chi_huy");
+const admin = roleUser(UserRole.ADMIN);
+
+assert.equal(permissionService.canAccessRoute(learner, "quality"), true);
+assert.equal(permissionService.canAccessRoute(learner, "admin"), false, "Người học không vào được hash quản trị");
+assert.equal(permissionService.canAccessRoute(learner, "reports"), false);
+assert.equal(permissionService.canViewUnitQuality(learner), false);
+assert.equal(permissionService.canManageRemediation(learner), false);
+assert.equal(permissionService.canAssessLearners(learner), false);
+assert.equal(permissionService.canMeasureEffectiveness(learner), false);
+assert.equal(permissionService.canApproveRecognition(learner), false);
+assert.equal(permissionService.canApproveAccounts(learner), false);
+assert.equal(permissionService.hasPermission(learner, "export_personal_report"), true);
+assert.equal(permissionService.hasPermission(learner, "export_unit_report"), false);
+assert.equal(permissionService.canTakeExams(learner), true);
+
+for (const manager of [instructor, politicalOfficer, leader, admin]) {
+  assert.equal(permissionService.canAccessRoute(manager, "admin"), true);
+  assert.equal(permissionService.canViewUnitQuality(manager), true);
+  assert.equal(permissionService.canTakeExams(manager), false, "Tài khoản quản lý không làm bài thay người học");
+}
+assert.equal(permissionService.canApproveAccounts(instructor), false);
+assert.equal(permissionService.canApproveAccounts(politicalOfficer), true);
+assert.equal(permissionService.canApproveAccounts(leader), true);
+assert.equal(permissionService.canManageUsers(politicalOfficer), false, "Đổi vai trò chỉ quản trị viên");
+assert.equal(permissionService.canManageUsers(admin), true);
+assert.equal(permissionService.hasPermission(leader, "manage_learning"), false, "Lãnh đạo không sửa nội dung kỹ thuật");
+assert.equal(permissionService.hasPermission(leader, "manage_system"), false);
+assert.equal(permissionService.hasPermission(admin, "manage_system"), true);
+assert.match(qualityCenter, /visibleRemediationPlans/);
+assert.match(qualityCenter, /visibleAssessments/);
+assert.match(qualityCenter, /canManageRemediation && <form/);
+assert.match(qualityCenter, /canAssessLearners && <form/);
+assert.match(qualityAppSource, /Đồng chí không có quyền truy cập khu vực này/);
+assert.match(qualityAppSource, /Chế độ xem trước giao diện người học/);
+assert.match(adminShell, /Xem trước người học/);
