@@ -123,9 +123,10 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
 
   // Streak & Performance variables (derived / persistent)
-  const [userStreak, setUserStreak] = useState(5);
+  const [userStreak] = useState(0);
   const [averageScore, setAverageScore] = useState(0);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
@@ -738,6 +739,16 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }, [activeTab, navigationSequence]);
 
   React.useEffect(() => {
+    const updateOnlineStatus = () => setIsOnline(navigator.onLine);
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+    return () => {
+      window.removeEventListener("online", updateOnlineStatus);
+      window.removeEventListener("offline", updateOnlineStatus);
+    };
+  }, []);
+
+  React.useEffect(() => {
     const onHashChange = () => {
       const tab = tabFromHash();
       if (!currentUser || !permissionService.canAccessRoute(currentUser, tab)) return;
@@ -991,6 +1002,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </button>
           </div>
         </header>
+        {!isOnline && (
+          <div role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-900">
+            Mất kết nối mạng. Nội dung đã tải vẫn hiển thị; một số thao tác sẽ đồng bộ khi có mạng trở lại.
+          </div>
+        )}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
         <div className={`app-main-viewport flex-1 min-h-0 overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
