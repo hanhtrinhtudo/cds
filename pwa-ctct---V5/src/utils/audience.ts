@@ -7,7 +7,7 @@ import { normalizeSearchText } from "./display";
 export const DISPLAY_UNIT_NAME = "BAN CHQS XÃ YÊN THẾ";
 export const DISPLAY_UNIT_NAME_TITLE = "Ban CHQS xã Yên Thế";
 export const PRODUCT_NAME = "Trung tâm Giáo dục Chính trị số";
-export const SOURCE_DATA_LABEL = "Dữ liệu/nội dung tham khảo từ Ban CHPTKV3";
+// Không hiển thị nguồn/đối tượng trên giao diện; ngữ cảnh này chỉ dùng trong logic và thuyết minh.
 export const PRIMARY_AUDIENCE_LABEL = "Dân quân tự vệ";
 export const PRIMARY_AUDIENCE_CONTEXT = "lực lượng dân quân tự vệ thuộc Ban CHQS xã Yên Thế";
 
@@ -15,17 +15,17 @@ export type AudienceFit = "dqtv" | "common" | "regular_reference";
 export type AudienceFilter = "priority" | AudienceFit | "all";
 
 export const AUDIENCE_FIT_LABELS: Record<AudienceFit, string> = {
-  dqtv: "Phù hợp DQTV",
-  common: "Phù hợp chung",
-  regular_reference: "Tham khảo lực lượng thường trực"
+  dqtv: "Bài học",
+  common: "Bài học",
+  regular_reference: "Bài học khác"
 };
 
 export const AUDIENCE_FILTER_OPTIONS: Array<{ id: AudienceFilter; label: string }> = [
-  { id: "priority", label: "Ưu tiên DQTV" },
-  { id: "dqtv", label: "Dân quân tự vệ" },
-  { id: "common", label: "Phù hợp chung" },
-  { id: "regular_reference", label: "Tham khảo thường trực" },
-  { id: "all", label: "Tất cả đối tượng" }
+  { id: "priority", label: "Đề xuất" },
+  { id: "dqtv", label: "Chuyên đề" },
+  { id: "common", label: "Chung" },
+  { id: "regular_reference", label: "Bài học khác" },
+  { id: "all", label: "Tất cả" }
 ];
 
 const DQTV_KEYWORDS = [
