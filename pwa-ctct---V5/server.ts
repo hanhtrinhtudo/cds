@@ -538,11 +538,23 @@ app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
   }
 });
 
-app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN]), async (req, res) => {
+const canManageAccountStatus = (actor: RequestUser, target: User) =>
+  actor.role === UserRole.ADMIN ||
+  (actor.role === UserRole.POLITICAL_OFFICER &&
+    actor.id !== target.id &&
+    actor.unitId === target.unitId &&
+    target.role === UserRole.MEMBER);
+
+app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   const targetId = req.params.id;
   const adminUser = req.user!;
 
   try {
+    const targetUser = await dbEngine.getUserById(targetId);
+    if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
+    if (!canManageAccountStatus(adminUser, targetUser)) {
+      return res.status(403).json({ error: "Chi quan tri vien hoac chinh tri vien cung don vi moi duoc phe duyet hoc vien." });
+    }
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.ACTIVE });
     
     // Create Audit
@@ -572,11 +584,14 @@ app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN]), async (req, re
   }
 });
 
-app.post("/api/users/:id/reject", requireRole([UserRole.ADMIN]), async (req, res) => {
+app.post("/api/users/:id/reject", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   const targetId = req.params.id;
   const adminUser = req.user!;
 
   try {
+    const targetUser = await dbEngine.getUserById(targetId);
+    if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
+    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.REJECTED });
 
     await dbEngine.addAuditLog({
@@ -594,11 +609,14 @@ app.post("/api/users/:id/reject", requireRole([UserRole.ADMIN]), async (req, res
   }
 });
 
-app.post("/api/users/:id/suspend", requireRole([UserRole.ADMIN]), async (req, res) => {
+app.post("/api/users/:id/suspend", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   const targetId = req.params.id;
   const adminUser = req.user!;
 
   try {
+    const targetUser = await dbEngine.getUserById(targetId);
+    if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
+    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.SUSPENDED });
 
     await dbEngine.addAuditLog({
@@ -616,8 +634,11 @@ app.post("/api/users/:id/suspend", requireRole([UserRole.ADMIN]), async (req, re
   }
 });
 
-app.post("/api/users/:id/reactivate", requireRole([UserRole.ADMIN]), async (req, res) => {
+app.post("/api/users/:id/reactivate", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   try {
+    const targetUser = await dbEngine.getUserById(req.params.id);
+    if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
+    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(req.params.id, { accountStatus: AccountStatus.ACTIVE });
     await dbEngine.addAuditLog({
       userId: req.user!.id,
