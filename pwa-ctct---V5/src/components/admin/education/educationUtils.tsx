@@ -15,8 +15,8 @@ interface BuildEducationSpecsInput {
   range?: "today" | "7d" | "30d";
 }
 
-const analyticsHelper = "Từ dữ liệu analytics";
-const unavailableHelper = "Cần dữ liệu analytics để xác nhận";
+const analyticsHelper = "Từ dữ liệu học tập đã ghi nhận";
+const unavailableHelper = "Chưa đủ dữ liệu để xác nhận";
 
 const valueOrDash = (value: unknown): string | number =>
   typeof value === "number" || typeof value === "string"
@@ -139,6 +139,11 @@ export function buildEducationDashboardSpecs({
 
   const newsEvents = eventsOf(analyticsEvents, ["NEWS_VIEW"]);
 
+  const weakContent = topResources(
+    quizSubmitEvents.filter(event => Number(event.score ?? event.Score) < 6),
+    2
+  );
+
   const weakQuizLearners = new Set(
     quizSubmitEvents
       .filter(event => Number(event.score ?? event.Score) < 6)
@@ -157,7 +162,7 @@ export function buildEducationDashboardSpecs({
       id: "learning",
       title: "Tiến độ học",
       subtitle: "Theo dõi tiến độ học tập theo học viên, chuyên đề và đơn vị.",
-      badge: analyticsAvailable ? "Live analytics" : "No analytics available",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <BookOpenCheck size={22} />,
       kpis: [
         { id: "totalLearners", label: "Tổng học viên", value: learnerCount, helper: "Từ danh sách tài khoản", tone: "info" },
@@ -180,19 +185,19 @@ export function buildEducationDashboardSpecs({
           ],
       rankings: analyticsAvailable ? toRanking(topResources(learningEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(learningEvents) : [],
-      drillDownTitle: "Drill-down tiến độ học",
-      drillDownDescription: "Khu vực drill-down theo học viên, chuyên đề hoặc đơn vị.",
-      emptyTitle: analyticsAvailable ? "Chưa có hoạt động học" : "No analytics available",
+      drillDownTitle: "Theo dõi, bồi dưỡng",
+      drillDownDescription: "Xác định học viên chưa học, học chậm và chuyên đề cần tổ chức bồi dưỡng.",
+      emptyTitle: analyticsAvailable ? "Chưa có hoạt động học" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận sự kiện học tập trong khoảng thời gian đã chọn."
-        : "Chưa có dữ liệu phân tích tiến độ học để drill-down."
+        : "Chưa có dữ liệu tiến độ học để theo dõi, bồi dưỡng."
     },
     {
       ...base,
       id: "exam",
       title: "Kiểm tra",
       subtitle: "Theo dõi lượt nộp bài, điểm số, tỷ lệ đạt và thống kê nội dung kiểm tra.",
-      badge: analyticsAvailable ? "Live analytics" : "No analytics available",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <ClipboardCheck size={22} />,
       kpis: [
         { id: "quizEvents", label: "Hoạt động kiểm tra", value: analyticsAvailable ? quizEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -204,25 +209,25 @@ export function buildEducationDashboardSpecs({
           helper: analyticsAvailable ? analyticsHelper : unavailableHelper
         },
         { id: "recentExams", label: "Kỳ kiểm tra", value: exams.length, helper: "Từ danh sách kỳ kiểm tra", tone: "info" },
-        { id: "weakLearners", label: "Học viên điểm thấp", value: analyticsAvailable ? weakQuizLearners : "--", helper: analyticsAvailable ? "Điểm dưới 6" : unavailableHelper, tone: "warning" },
+        { id: "weakLearners", label: "Học viên cần bồi dưỡng", value: analyticsAvailable ? weakQuizLearners : "--", helper: analyticsAvailable ? "Có lượt kiểm tra dưới 6 điểm" : unavailableHelper, tone: "warning" },
         { id: "activeLearners", label: "Người tham gia", value: analyticsAvailable ? uniqueUserCount(quizEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper }
       ],
-      trends: topResources(quizSubmitEvents, 2).length
-        ? topResources(quizSubmitEvents, 2).map(item => ({
+      trends: weakContent.length
+        ? weakContent.map(item => ({
             id: item.title,
             title: item.title,
-            description: "Nội dung kiểm tra có nhiều lượt nộp.",
+            description: "Nội dung có lượt kiểm tra dưới 6 điểm, cần tổ chức ôn tập và bồi dưỡng.",
             value: item.count
           }))
         : [
-            { id: "recentExamList", title: "Kỳ kiểm tra gần đây", description: "Danh sách kiểm tra gần đây sẽ có số liệu khi analytics sẵn sàng.", value: exams.length },
+            { id: "recentExamList", title: "Kỳ kiểm tra gần đây", description: "Số liệu sẽ hiển thị khi có kết quả kiểm tra được ghi nhận.", value: exams.length },
             { id: "topicStatistics", title: "Thống kê chủ đề", description: "Thống kê theo chủ đề/câu hỏi cần dữ liệu kết quả.", value: "--" }
           ],
       rankings: analyticsAvailable ? toRanking(topResources(quizSubmitEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(quizEvents) : [],
-      drillDownTitle: "Drill-down kiểm tra",
-      drillDownDescription: "Khu vực phân tích theo kỳ kiểm tra, học viên và chủ đề.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu kiểm tra" : "No analytics available",
+      drillDownTitle: "Nội dung cần củng cố",
+      drillDownDescription: "Xác định học viên điểm thấp và nội dung kiểm tra còn yếu để giao ôn tập, bồi dưỡng.",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu kiểm tra" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận lượt kiểm tra trong khoảng thời gian đã chọn."
         : "Không hiển thị số liệu khi chưa có dữ liệu phân tích hợp lệ."
@@ -232,7 +237,7 @@ export function buildEducationDashboardSpecs({
       id: "review",
       title: "Ôn tập",
       subtitle: "Theo dõi tần suất ôn tập, chủ đề được xem lại và nhóm học viên chưa ôn.",
-      badge: analyticsAvailable ? "Live analytics" : "No analytics available",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <RotateCcw size={22} />,
       kpis: [
         { id: "reviewSessions", label: "Lượt ôn tập", value: analyticsAvailable ? reviewEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -251,13 +256,13 @@ export function buildEducationDashboardSpecs({
           }))
         : [
             { id: "mostReviewedTopics", title: "Chủ đề ôn nhiều", description: "Cần sự kiện review để xác định chủ đề được ôn nhiều.", value: "--" },
-            { id: "reviewFrequency", title: "Tần suất ôn tập", description: "Cần analytics để tính tần suất ôn tập.", value: "--" }
+            { id: "reviewFrequency", title: "Tần suất ôn tập", description: "Cần dữ liệu ôn tập được ghi nhận để tính tần suất.", value: "--" }
           ],
       rankings: analyticsAvailable ? toRanking(topResources(reviewEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(reviewEvents) : [],
-      drillDownTitle: "Drill-down ôn tập",
+      drillDownTitle: "Theo dõi ôn tập",
       drillDownDescription: "Khu vực phân tích tần suất ôn, chủ đề và học viên chưa xem lại.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu ôn tập" : "No analytics available",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu ôn tập" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận hoạt động ôn tập trong khoảng thời gian đã chọn."
         : "Dữ liệu ôn tập sẽ hiển thị khi có sự kiện review."
@@ -267,14 +272,14 @@ export function buildEducationDashboardSpecs({
       id: "ai",
       title: "AI Tutor",
       subtitle: "Theo dõi mức độ sử dụng AI Chính trị viên theo chủ đề và học viên.",
-      badge: analyticsAvailable ? "Live analytics" : "Analytics unavailable",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Analytics unavailable",
       icon: <Bot size={22} />,
       kpis: [
         { id: "aiEvents", label: "Hoạt động AI", value: analyticsAvailable ? aiEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "questions", label: "Lượt hỏi AI", value: analyticsAvailable ? aiPromptEvents.length : "--", helper: analyticsAvailable ? "Không hiển thị nội dung hỏi" : unavailableHelper },
         { id: "activeUsers", label: "Người dùng AI", value: analyticsAvailable ? uniqueUserCount(aiEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
-        { id: "topAskedTopics", label: "Chủ đề hỏi nhiều", value: analyticsAvailable ? topResources(aiPromptEvents, 1)[0]?.count ?? "--" : "--", helper: analyticsAvailable ? "Chỉ dùng metadata, không dùng nội dung nhạy cảm" : unavailableHelper },
-        { id: "unknownTopics", label: "Chủ đề chưa phân loại", value: "--", helper: "Cần phân loại analytics nâng cao", tone: "warning" }
+        { id: "topAskedTopics", label: "Chủ đề hỏi nhiều", value: analyticsAvailable ? topResources(aiPromptEvents, 1)[0]?.count ?? "--" : "--", helper: analyticsAvailable ? "Chỉ thống kê chủ đề, không hiển thị nội dung hỏi" : unavailableHelper },
+        { id: "unknownTopics", label: "Chủ đề chưa phân loại", value: "--", helper: "Cần bổ sung phân loại chủ đề", tone: "warning" }
       ],
       trends: topResources(aiPromptEvents, 2).length
         ? topResources(aiPromptEvents, 2).map(item => ({
@@ -284,12 +289,12 @@ export function buildEducationDashboardSpecs({
             value: item.count
           }))
         : [
-            { id: "askedTopics", title: "Chủ đề hỏi nhiều", description: "Không ghi nội dung nhạy cảm; chỉ dùng metadata khi analytics sẵn sàng.", value: "--" },
-            { id: "unknownTopicSignals", title: "Chủ đề chưa phân loại", description: "Chủ đề chưa phân loại cần được xử lý bởi analytics.", value: "--" }
+            { id: "askedTopics", title: "Chủ đề hỏi nhiều", description: "Chỉ thống kê chủ đề, không hiển thị nội dung hỏi.", value: "--" },
+            { id: "unknownTopicSignals", title: "Chủ đề chưa phân loại", description: "Chủ đề chưa phân loại cần được rà soát, bổ sung danh mục.", value: "--" }
           ],
       rankings: analyticsAvailable ? toRanking(topResources(aiPromptEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(aiEvents) : [],
-      drillDownTitle: "Drill-down AI Tutor",
+      drillDownTitle: "Nhu cầu hỗ trợ học tập",
       drillDownDescription: "Khu vực xem nhóm chủ đề hỏi AI và học viên sử dụng nhiều.",
       emptyTitle: analyticsAvailable ? "Chưa có dữ liệu AI" : "Analytics unavailable",
       emptyDescription: analyticsAvailable
@@ -301,14 +306,14 @@ export function buildEducationDashboardSpecs({
       id: "news",
       title: "Tin tức",
       subtitle: "Theo dõi lượt đọc tin, chuyên mục được quan tâm và nội dung chưa đọc.",
-      badge: analyticsAvailable ? "Live analytics" : "No analytics available",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <Newspaper size={22} />,
       kpis: [
         { id: "newsViewed", label: "Lượt đọc tin", value: analyticsAvailable ? newsEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "readers", label: "Người đọc tin", value: analyticsAvailable ? uniqueUserCount(newsEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "mostRead", label: "Tin/chuyên mục nổi bật", value: analyticsAvailable ? topResources(newsEvents, 1)[0]?.count ?? "--" : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "unreadNews", label: "Chưa đọc tin", value: analyticsAvailable ? usersWithoutEvent(users, newsEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper, tone: "warning" },
-        { id: "latestNews", label: "Tin mới", value: analyticsAvailable ? recentEvents(newsEvents, 1).length : "--", helper: analyticsAvailable ? analyticsHelper : "Cần nguồn tin và analytics đọc tin" }
+        { id: "latestNews", label: "Tin mới", value: analyticsAvailable ? recentEvents(newsEvents, 1).length : "--", helper: analyticsAvailable ? analyticsHelper : "Chưa có dữ liệu đọc tin" }
       ],
       trends: topResources(newsEvents, 2).length
         ? topResources(newsEvents, 2).map(item => ({
@@ -323,12 +328,12 @@ export function buildEducationDashboardSpecs({
           ],
       rankings: analyticsAvailable ? toRanking(topResources(newsEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(newsEvents) : [],
-      drillDownTitle: "Drill-down tin tức",
+      drillDownTitle: "Theo dõi thông tin, định hướng",
       drillDownDescription: "Khu vực phân tích lượt đọc theo tin, chuyên mục và đơn vị.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu đọc tin" : "No analytics available",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu đọc tin" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận lượt đọc tin trong khoảng thời gian đã chọn."
-        : "Lượt đọc tin sẽ hiển thị khi analytics ghi nhận NEWS_VIEW."
+        : "Lượt đọc tin sẽ hiển thị khi có dữ liệu đọc tin được ghi nhận."
     }
   ];
 }
