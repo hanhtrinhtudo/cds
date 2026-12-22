@@ -813,6 +813,17 @@ export default function AdminPanel({
             </div>
           )}
           
+          {isStaticLegacyMode && (
+            <section className="pixel-surface space-y-2 p-4 text-sm leading-relaxed" aria-label="Quy trình cấp tài khoản thật">
+              <h3 className="font-extrabold text-[var(--app-color-text-primary)]">Cấp tài khoản thật</h3>
+              <ol className="list-decimal space-y-1 pl-5 text-[var(--app-color-text-secondary)]">
+                <li>Người dùng tự đăng ký bằng họ tên, tên đăng nhập, đơn vị và mật khẩu cá nhân; tài khoản ở trạng thái chờ phê duyệt.</li>
+                <li>Chính trị viên cùng đơn vị phê duyệt tài khoản người học. Chỉ quản trị viên hiện hữu mới gán vai trò chính trị viên hoặc quản trị viên.</li>
+                <li>Không gửi mật khẩu qua chat. Tài khoản đầu tiên có quyền quản trị phải do đầu mối quản trị hệ thống xác thực cấp ở phía máy chủ.</li>
+              </ol>
+            </section>
+          )}
+
           {/* A. Pending requests */}
           <div className="space-y-2">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1 flex items-center gap-1">
