@@ -910,7 +910,7 @@ export default function AdminPanel({
                           aria-label={`Vai trò của ${u.fullName}`}
                         >
                           <option value={UserRole.MEMBER}>Học viên</option>
-                          {!isStaticLegacyMode && <option value={UserRole.INSTRUCTOR}>Giảng viên</option>}
+                          <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                           <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                           <option value={UserRole.ADMIN}>Quản trị viên</option>
                         </select>
