@@ -44,6 +44,15 @@ import {
 import { offlineSyncQueue } from "./services/offlineSyncQueue";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
 import { scrollAppToTop } from "./utils/scroll";
+import {
+  clearDemoSession,
+  createDemoDataset,
+  DemoAccountRole,
+  getDemoAccountUser,
+  getDemoSessionRole,
+  setDemoSessionRole
+} from "./services/demoAccountService";
+import { educationQualityService } from "./services/educationQualityService";
 import { avatarInitial, displayPersonName } from "./utils/display";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
@@ -142,6 +151,12 @@ export default function App() {
   useEffect(() => {
     const initApp = async () => {
       try {
+        const demoRole = getDemoSessionRole();
+        if (demoRole) {
+          applyDemoDataset(demoRole);
+          return;
+        }
+        clearDemoSession();
         if (isLegacyAppsScriptAuthMode()) {
           setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
           const user = await settleBootstrap(authService.me(), null);
@@ -167,7 +182,73 @@ export default function App() {
     initApp();
   }, []);
 
+  const applyDemoDataset = (role: DemoAccountRole) => {
+    const dataset = createDemoDataset();
+    const user = getDemoAccountUser(role);
+    const existingQuality = educationQualityService.load("demo");
+    if (!existingQuality.reflections.length && !existingQuality.remediationPlans.length && !existingQuality.assessments.length && !existingQuality.effectiveness.length && !existingQuality.recognitions.length) {
+      educationQualityService.save(dataset.qualityRecords, "demo");
+    }
+    setUsers(dataset.users);
+    setUnits(dataset.units);
+    setTopics(dataset.topics);
+    setAllQuestions(dataset.questions);
+    setProgress(dataset.progress);
+    setExams(dataset.exams);
+    setQuizAttempts(dataset.quizAttempts);
+    setExamAttempts(dataset.examAttempts);
+    setNews(dataset.news);
+    setNotifications(dataset.notifications);
+    setAuditLogs(dataset.auditLogs);
+    setRankings(dataset.rankings);
+    setBookmarkedTopicIds([]);
+    setPersistenceAvailable(false);
+    setAnalyticsAvailable(false);
+    setAverageScore(role === "learner" ? 7.5 : 0);
+    setPreviewAsLearner(false);
+    setAccessDeniedTab(null);
+    setNavArg(null);
+    setActiveTab(role === "learner" ? "dashboard" : "admin");
+    setCurrentUser(user);
+    reviewService.setCurrentUser(user.id);
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${role === "learner" ? "trang-chu" : "quan-tri"}`);
+  };
+
+  const clearRealAuthStorage = () => {
+    apiClient.clearAuthToken();
+    localStorage.removeItem("current_user");
+    localStorage.removeItem("ctct_token");
+    localStorage.removeItem("ctct_user");
+    localStorage.removeItem("ptkv3_token");
+    localStorage.removeItem("ptkv3_user");
+    sessionStorage.removeItem("ptkv3:auth");
+  };
+
+  const handleDemoLogin = (role: DemoAccountRole) => {
+    clearRealAuthStorage();
+    setDemoSessionRole(role);
+    applyDemoDataset(role);
+    setIsLoading(false);
+  };
+
+  const handleSwitchDemoAccount = () => {
+    if (!currentUser?.isDemoAccount) return;
+    const nextRole: DemoAccountRole = currentUser.role === UserRole.MEMBER ? "political_officer" : "learner";
+    setDemoSessionRole(nextRole);
+    const nextUser = getDemoAccountUser(nextRole);
+    setCurrentUser(nextUser);
+    setPreviewAsLearner(false);
+    setAccessDeniedTab(null);
+    setNavArg(null);
+    setActiveTab(nextRole === "learner" ? "dashboard" : "admin");
+    setAverageScore(nextRole === "learner" ? 7.5 : 0);
+    reviewService.setCurrentUser(nextUser.id);
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${nextRole === "learner" ? "trang-chu" : "quan-tri"}`);
+    scrollAppToTop();
+  };
+
   const loadAllData = async () => {
+  if (getDemoSessionRole()) return;
   if (isLegacyAppsScriptAuthMode()) {
     const sessionUser = authService.getCurrentUser();
     const [fetchedTopics, fetchedExams] = await Promise.all([
@@ -467,6 +548,33 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleLogout = async () => {
+    if (currentUser?.isDemoAccount) {
+      clearDemoSession();
+      clearRealAuthStorage();
+      setCurrentUser(null);
+      setUsers([]);
+      setTopics([]);
+      setAllQuestions([]);
+      setProgress([]);
+      setExams([]);
+      setQuizAttempts([]);
+      setExamAttempts([]);
+      setNews([]);
+      setNotifications([]);
+      setAuditLogs([]);
+      setRankings([]);
+      setNavArg(null);
+      setActiveTab("dashboard");
+      setMobileMenuOpen(false);
+      setShowLogoutConfirm(false);
+      setPreviewAsLearner(false);
+      setPersistenceAvailable(false);
+      setAnalyticsAvailable(false);
+      setBookmarkedTopicIds([]);
+      reviewService.clearCurrentUser();
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/trang-chu`);
+      return;
+    }
     logAnalyticsEvent("LOGOUT", { resourceType: "auth" });
     await authService.logout();
     setCurrentUser(null);
@@ -483,6 +591,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   // State update handlers
   const handleUpdateUserStatus = async (userId: string, status: AccountStatus) => {
+    if (currentUser?.isDemoAccount) {
+      setUsers(previous => previous.map(user => user.id === userId ? { ...user, accountStatus: status, updatedAt: new Date().toISOString() } : user));
+      return;
+    }
     try {
       if (status === AccountStatus.ACTIVE) {
         const targetUser = users.find(user => user.id === userId);
@@ -512,21 +624,47 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     role: UserRole;
     unitId: string;
   }) => {
+    if (currentUser?.isDemoAccount) {
+      const now = new Date().toISOString();
+      setUsers(previous => [...previous, {
+        id: `demo-user-${Date.now()}`,
+        fullName: data.fullName,
+        email: "",
+        phone: "",
+        avatar: "",
+        unitId: data.unitId,
+        role: data.role,
+        accountStatus: AccountStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+        lastLoginAt: now
+      }]);
+      return;
+    }
     await userService.createUser(data);
     await loadAllData();
   };
 
   const handleResetUserPassword = async (userId: string, temporaryPassword: string) => {
+    if (currentUser?.isDemoAccount) return;
     await userService.resetPassword(userId, temporaryPassword);
     await loadAllData();
   };
 
   const handleChangeUserRole = async (userId: string, role: UserRole) => {
+    if (currentUser?.isDemoAccount) {
+      setUsers(previous => previous.map(user => user.id === userId ? { ...user, role, updatedAt: new Date().toISOString() } : user));
+      return;
+    }
     await userService.changeRole(userId, role);
     await loadAllData();
   };
 
   const handleAddTopic = async (newTopic: LearningTopic) => {
+    if (currentUser?.isDemoAccount) {
+      setTopics(previous => [newTopic, ...previous]);
+      return;
+    }
     try {
       await learningService.createTopic(newTopic);
       await loadAllData();
@@ -536,6 +674,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleUpdateTopicAssignment = async (topicId: string, updatedFields: Partial<LearningTopic>) => {
+    if (currentUser?.isDemoAccount) {
+      setTopics(previous => previous.map(topic => topic.id === topicId ? { ...topic, ...updatedFields, updatedAt: new Date().toISOString() } : topic));
+      return;
+    }
     try {
       await learningService.assignTopic(topicId, {
         assignedUnitIds: updatedFields.assignedUnitIds || [],
@@ -550,6 +692,24 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleUpdateTopicProgress = async (topicId: string, status: LearningStatus, percent: number) => {
+    if (currentUser?.isDemoAccount) {
+      setProgress(previous => {
+        const existing = previous.find(item => item.topicId === topicId && item.userId === currentUser.id);
+        const updated: LearningProgress = {
+          id: existing?.id || `demo-progress-${topicId}-${currentUser.id}`,
+          userId: currentUser.id,
+          topicId,
+          status,
+          progressPercent: percent,
+          startedAt: existing?.startedAt || new Date().toISOString(),
+          completedAt: status === LearningStatus.COMPLETED ? new Date().toISOString() : existing?.completedAt,
+          lastAccessedAt: new Date().toISOString(),
+          needReview: status === LearningStatus.NEED_REVIEW
+        };
+        return existing ? previous.map(item => item.id === existing.id ? updated : item) : [...previous, updated];
+      });
+      return;
+    }
     try {
       if (isLegacyAppsScriptAuthMode()) {
         const user = authService.getCurrentUser();
@@ -605,6 +765,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleSaveQuizAttempt = async (attempt: QuizAttempt) => {
+    if (currentUser?.isDemoAccount) {
+      setQuizAttempts(previous => [attempt, ...previous.filter(item => item.id !== attempt.id)]);
+      setAverageScore(attempt.score);
+      return;
+    }
     try {
       if (isLegacyAppsScriptAuthMode()) {
         setQuizAttempts(prev => {
@@ -655,6 +820,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleSaveReview = async (review: ReviewWritePayload) => {
+    if (currentUser?.isDemoAccount) return;
     const user = authService.getCurrentUser();
     const token = apiClient.getAuthToken();
     if (!user || !persistenceAvailable || !token) return;
@@ -675,6 +841,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleToggleBookmark = async (topicId: string, active: boolean) => {
+    if (currentUser?.isDemoAccount) {
+      setBookmarkedTopicIds(previous => active ? Array.from(new Set([...previous, topicId])) : previous.filter(id => id !== topicId));
+      return;
+    }
     const user = authService.getCurrentUser();
     if (!user) return;
     setBookmarkedTopicIds(previous => active
@@ -702,6 +872,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleSaveExamAttempt = async (attempt: ExamAttempt) => {
+    if (currentUser?.isDemoAccount) {
+      setExamAttempts(previous => [attempt, ...previous.filter(item => item.id !== attempt.id)]);
+      setAverageScore(attempt.score);
+      return;
+    }
     try {
       if (isLegacyAppsScriptAuthMode()) {
         setExamAttempts(prev => {
@@ -719,6 +894,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleAddExam = async (newExam: Exam) => {
+    if (currentUser?.isDemoAccount) {
+      setExams(previous => [newExam, ...previous]);
+      return;
+    }
     try {
       await examService.createExam(newExam);
       await loadAllData();
@@ -728,6 +907,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleUpdateExam = async (examId: string, updatedFields: Partial<Exam>) => {
+    if (currentUser?.isDemoAccount) {
+      setExams(previous => previous.map(exam => exam.id === examId ? { ...exam, ...updatedFields } : exam));
+      return;
+    }
     try {
       await examService.updateExam(examId, updatedFields);
       await loadAllData();
@@ -818,6 +1001,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleDismissNotification = async (id: string) => {
+    if (currentUser?.isDemoAccount) {
+      setNotifications(previous => previous.filter(item => item.id !== id));
+      return;
+    }
     try {
       await notificationService.markAsRead(id);
       await loadAllData();
@@ -838,7 +1025,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   // Conditionally render Authentication screen if not authenticated
   if (!currentUser || currentUser.mustChangePassword) {
-    return <Auth currentUser={currentUser} onLogin={handleLogin} onRegister={handleRegister} units={units} />;
+    return <Auth currentUser={currentUser} onLogin={handleLogin} onRegister={handleRegister} onDemoLogin={handleDemoLogin} units={units} />;
   }
 
   const isAdminRole = permissionService.isManagement(currentUser);
@@ -870,6 +1057,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   if (isAdminRole && !previewAsLearner) {
     return (
       <AdminCommandShell
+        onSwitchDemoAccount={currentUser.isDemoAccount ? handleSwitchDemoAccount : undefined}
         onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
         currentUser={currentUser}
         topics={topics}
@@ -879,13 +1067,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         users={users}
         units={units}
         onUpdateUserStatus={handleUpdateUserStatus}
-        onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
-        onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
+        onCreateUser={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleCreateUser : undefined}
+        onResetUserPassword={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleResetUserPassword : undefined}
         onChangeUserRole={handleChangeUserRole}
-        onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
-        onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
-        onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
-        onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
+        onAddTopic={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleAddTopic : undefined}
+        onUpdateTopicAssignment={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleUpdateTopicAssignment : undefined}
+        onAddExam={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleAddExam : undefined}
+        onUpdateExam={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleUpdateExam : undefined}
         auditLogs={auditLogs}
         quizAttempts={quizAttempts}
         examAttempts={examAttempts}
@@ -1037,6 +1225,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </button>
           </div>
         </header>
+        {currentUser.isDemoAccount && (
+          <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-bold text-amber-950">
+            <span>Tài khoản trình diễn — dữ liệu minh họa tách riêng, không đồng bộ hồ sơ chính thức.</span>
+            <button type="button" onClick={handleSwitchDemoAccount} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">{currentUser.role === UserRole.MEMBER ? "Chuyển sang chính trị viên trình diễn" : "Chuyển sang người học trình diễn"}</button>
+          </div>
+        )}
         {previewAsLearner && isAdminRole && (
           <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
             <span>Chế độ xem trước giao diện người học. Quyền quản trị không được áp dụng trong màn hình này.</span>
@@ -1105,6 +1299,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       topics={assignedTopics}
                       progress={progress}
                       quizAttempts={quizAttempts}
+                      demoQuestions={currentUser.isDemoAccount ? allQuestions : []}
                       onUpdateProgress={handleUpdateTopicProgress}
                       onSaveQuizAttempt={handleSaveQuizAttempt}
                       onSaveReview={handleSaveReview}
@@ -1213,13 +1408,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       users={users}
                       units={units}
                       onUpdateUserStatus={handleUpdateUserStatus}
-                      onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
-                      onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
+                      onCreateUser={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleCreateUser : undefined}
+                      onResetUserPassword={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleResetUserPassword : undefined}
                       onChangeUserRole={handleChangeUserRole}
-                      onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
-                      onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
-                      onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
-                      onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
+                      onAddTopic={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleAddTopic : undefined}
+                      onUpdateTopicAssignment={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleUpdateTopicAssignment : undefined}
+                      onAddExam={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleAddExam : undefined}
+                      onUpdateExam={currentUser.isDemoAccount || !isLegacyAppsScriptAuthMode() ? handleUpdateExam : undefined}
                       auditLogs={auditLogs}
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
@@ -1232,6 +1427,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
               {!showAccessDenied && activeTab === "news" && (
                 <NewsCenter
+                  demoMode={Boolean(currentUser.isDemoAccount)}
                   news={news}
                   activeNewsArg={navArg}
                   onClearNewsArg={clearNavArg}
@@ -1241,6 +1437,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
               {!showAccessDenied && activeTab === "news_detail" && (
                 <NewsCenter
+                  demoMode={Boolean(currentUser.isDemoAccount)}
                   news={news}
                   activeNewsArg={navArg}
                   onClearNewsArg={clearNavArg}
