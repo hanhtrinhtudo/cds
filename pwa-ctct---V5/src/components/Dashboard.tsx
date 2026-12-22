@@ -215,17 +215,18 @@ export default function Dashboard({
             <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Học tập, ôn luyện và kiểm tra</p>
           </header>
 
-          <figure className="dashboard-identity-banner" aria-hidden="true">
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
+          <figure className="dashboard-identity-banner order-1 lg:order-2" aria-hidden="true">
             <img
               src="/images/political-education-digital.webp"
               srcSet="/images/political-education-digital-mobile.webp 900w, /images/political-education-digital.webp 1600w"
-              sizes="(max-width: 1023px) 100vw, 1220px"
+              sizes="(max-width: 1023px) 100vw, 560px"
               alt=""
               loading="lazy"
             />
           </figure>
 
-          <section className="pixel-surface grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
+          <section className="pixel-surface order-2 grid gap-5 p-4 sm:p-5 lg:order-1 lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Nhiệm vụ hôm nay</p>
             <h3 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
@@ -254,12 +255,13 @@ export default function Dashboard({
               {priorityTask.type === "exam" ? "Bắt đầu kiểm tra" : priorityTask.type === "done" ? "Hỏi AI" : "Tiếp tục học"}
             </Button>
             </div>
-            <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:grid-cols-1 lg:gap-0 lg:divide-y lg:divide-[var(--app-color-divider)] lg:p-4" aria-label="Tổng quan học tập">
+            <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:p-4" aria-label="Tổng quan học tập">
               <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bài còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
               <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{completedRequired}/{requiredTopics.length}</p></div>
               <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}</p></div>
             </aside>
           </section>
+          </div>
 
           <nav className="grid grid-cols-3 gap-2 lg:gap-3" id="quick-actions" aria-label="Lối tắt chính">
             {[

@@ -167,7 +167,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     return (
       <AppPage variant="plain" id="news-detail-view-layout">
         <AppContainer bleed>
-          <AppStack gap="md" className="motion-fade-in mx-auto w-full max-w-[920px]">
+          <AppStack gap="md" className="motion-fade-in mx-auto w-full max-w-[920px] lg:max-w-[1040px]">
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
           <button onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
             <ArrowLeft size={16} />

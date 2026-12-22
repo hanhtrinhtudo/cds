@@ -440,7 +440,7 @@ export default function PracticeQuiz({
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn nội dung và bắt đầu.</p>
       </header>
 
-      <div className="mx-auto w-full max-w-[920px]">
+      <div className="w-full">
         {/* Setup Configuration Card */}
         <div className="pixel-surface space-y-4 p-4 lg:p-5">
 

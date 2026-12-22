@@ -79,6 +79,7 @@ export default function ResultsAndRanking({
     document.documentElement.classList.toggle("dark-mode", darkMode);
     try { localStorage.setItem("ptkv_dark_mode", darkMode ? "1" : "0"); } catch { /* bỏ qua */ }
   }, [darkMode]);
+  const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
   const [notificationEnabled, setNotificationEnabled] = useState(true);
   const [dailyReminder, setDailyReminder] = useState(true);
 
@@ -296,7 +297,7 @@ export default function ResultsAndRanking({
         <AppStack gap="md">
       
       {/* Dynamic Sub-tab selector */}
-      <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold">
+      <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold lg:mx-0">
         <button
           onClick={() => { setSubTab("profile"); scrollAppToTop(); }}
           className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
@@ -344,9 +345,9 @@ export default function ResultsAndRanking({
       )}
 
       {subTab === "profile" ? (
-        <div className="mx-auto max-w-[1040px] space-y-3 motion-fade-in" id="profile-subtab-container">
+        <div className="profile-desktop-grid mx-auto flex w-full max-w-[1220px] flex-col gap-3 motion-fade-in" id="profile-subtab-container">
           {remoteResults.length > 0 && (
-            <div className="pixel-surface space-y-2 p-3">
+            <div className="profile-area-results order-4 pixel-surface space-y-2 p-3 lg:p-4">
               <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi</h3>
               {remoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
@@ -369,12 +370,12 @@ export default function ResultsAndRanking({
               variant="results"
               title="Chưa có kết quả"
               description="Hiện chưa có kết quả cho nội dung đã chọn."
-              className="bg-white"
+              className="profile-area-results order-4 bg-white"
             />
           )}
           
           {/* MD3 Profile Header card */}
-          <div className="pixel-surface relative flex items-center gap-3 overflow-hidden p-4">
+          <div className="profile-area-header order-1 pixel-surface relative flex items-center gap-3 overflow-hidden p-4 lg:p-5">
             <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-red-500/10 to-[var(--app-color-brand-primary)]/5 rounded-full -mr-8 -mt-8" />
             
             {/* User Avatar Badge with initial letters */}
@@ -390,7 +391,7 @@ export default function ResultsAndRanking({
             </div>
           </div>
 
-          <section className="pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5" aria-labelledby="next-goal-title">
+          <section className="profile-area-goal order-2 pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5" aria-labelledby="next-goal-title">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Mục tiêu tiếp theo</p>
@@ -411,7 +412,7 @@ export default function ResultsAndRanking({
             </div>
           </section>
 
-          <section className="pixel-surface p-4" aria-label="Tiến độ học tập">
+          <section className="profile-area-progress order-3 pixel-surface p-4 lg:p-5" aria-label="Tiến độ học tập">
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>Tiến độ bài bắt buộc</span>
               <span>{completedRequired}/{totalRequired} bài · {formatPercentVi(reqCompletionPercent)}</span>
@@ -421,7 +422,7 @@ export default function ResultsAndRanking({
             </div>
           </section>
 
-          <details className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
+          <details className="profile-area-history order-5 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]" open={historyOpen} onToggle={event => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử, xem lại và cài đặt</summary>
             <div className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
           {/* Weak Topics & Smart Recommendations Section */}
@@ -691,7 +692,7 @@ export default function ResultsAndRanking({
           </details>
         </div>
       ) : (
-        <div className="mx-auto max-w-[1040px] space-y-3 motion-fade-in" id="leaderboard-subtab-container">
+        <div className="mx-auto w-full max-w-[1220px] space-y-3 motion-fade-in" id="leaderboard-subtab-container">
           
           {/* Header & Leaderboard scale scope switcher */}
           <div className="pixel-surface space-y-2.5 p-3">
@@ -727,7 +728,7 @@ export default function ResultsAndRanking({
           </div>
 
           {/* Leaderboard mobile scroll list */}
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-3">
             {filteredLeaderboard.map((entry) => {
               const isSelf = entry.userId === user.id;
               

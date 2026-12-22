@@ -498,13 +498,13 @@ export default function AITutor({
           id="ai-messages-viewport"
         >
           {!hasUserMessage && messages.length === 0 && (
-            <div className="mx-auto flex w-full max-w-[820px] flex-col items-center justify-center px-2 py-8 text-center">
+            <div className="mx-auto flex w-full max-w-[820px] lg:max-w-[1040px] flex-col items-center justify-center px-2 py-8 text-center">
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
               <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Không nhập thông tin mật. Đối chiếu câu trả lời với tài liệu chính thức.</p>
-              <div className="mt-5 grid w-full max-w-[680px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
+              <div className="mt-5 grid w-full max-w-[680px] lg:max-w-[920px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
                   <button
                     key={preset.label}
