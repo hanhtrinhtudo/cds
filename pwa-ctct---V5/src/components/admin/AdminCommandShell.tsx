@@ -6,20 +6,19 @@ import AdminCommandDashboard from "./AdminCommandDashboard";
 import AdminCommandNav, { AdminCommandSection } from "./AdminCommandNav";
 import { PoliticalEducationCenter } from "./education";
 import { ForceManagement } from "./force";
+import PoliticalEducationQualityCenter from "../PoliticalEducationQualityCenter";
 import { useCommandWorkflow } from "./workflow/useCommandWorkflow";
 
 export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSection" | "embedded"> {
   onLogout: () => void | Promise<void>;
 }
 
-const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education">, AdminPanelSection> = {
-  quality: "reports",
+const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, AdminPanelSection> = {
   reports: "reports",
   system: "organizations"
 };
 
-const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "force" | "education">, string> = {
-  quality: "Theo dõi chất lượng",
+const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, string> = {
   reports: "Báo cáo chỉ huy",
   system: "Hệ thống"
 };
@@ -71,6 +70,20 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
           topics={adminProps.topics}
           exams={adminProps.exams}
           questions={adminProps.questions}
+        />
+      );
+    }
+
+    if (section === "quality") {
+      return (
+        <PoliticalEducationQualityCenter
+          user={adminProps.currentUser}
+          users={adminProps.users}
+          topics={adminProps.topics}
+          progress={adminProps.progress}
+          quizAttempts={adminProps.quizAttempts || []}
+          examAttempts={adminProps.examAttempts || []}
+          adminMode
         />
       );
     }
