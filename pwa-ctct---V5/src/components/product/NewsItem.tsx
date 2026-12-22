@@ -35,8 +35,8 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
 
   useEffect(() => setImageFailed(false), [resolvedImage]);
   return (
-    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2.5" : "p-3.5 lg:p-4", className].filter(Boolean).join(" ")} onClick={onOpen}>
-      <div className={compact ? "flex min-h-11 gap-2" : "space-y-2.5"}>
+    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2.5" : "flex h-full flex-col p-3.5", className].filter(Boolean).join(" ")} onClick={onOpen}>
+      <div className={compact ? "flex min-h-11 gap-2" : "flex flex-1 flex-col gap-2.5"}>
         {resolvedImage && !imageFailed ? (
           <img
             src={resolvedImage}
@@ -52,7 +52,7 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
 ) : null}
 
         <div className="min-w-0">
-          <AppText variant="bodyS" weight="black" className={compact ? "line-clamp-2 text-[var(--app-color-text-primary)]" : "line-clamp-3 text-[var(--app-color-text-primary)]"}>{cleanTitle}</AppText>
+          <AppText variant="bodyS" weight="bold" className={compact ? "line-clamp-2 text-[var(--app-color-text-primary)]" : "line-clamp-2 text-[16px] text-[var(--app-color-text-primary)]"}>{cleanTitle}</AppText>
           {cleanSummary && !compact && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{cleanSummary}</AppCaption>}
           {(sourceLabel || publishedAt) && <AppCaption className="mt-1 text-[var(--app-color-text-muted)]">{[sourceLabel, publishedAt].filter(Boolean).join(" · ")}</AppCaption>}
         </div>

@@ -46,10 +46,10 @@ export function LearningCard({
   const displaysBookmark = showBookmark && Boolean(onToggleBookmark);
 
   return (
-    <Card variant="interactive" className={["relative space-y-3 p-4 lg:p-5", className].filter(Boolean).join(" ")} onClick={onOpen}>
+    <Card variant="interactive" className={["relative flex h-full flex-col space-y-2.5 p-4", className].filter(Boolean).join(" ")} onClick={onOpen}>
       <div className="flex items-start justify-between gap-2.5">
         <div className={["min-w-0", displaysBookmark ? "pr-10" : ""].filter(Boolean).join(" ")}>
-          <AppText variant="bodyS" weight="black" className="leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
+          <AppText variant="bodyS" weight="bold" className="text-[16px] leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
           {description && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
         </div>
       </div>
@@ -61,6 +61,7 @@ export function LearningCard({
           variant="ghost"
           aria-label={bookmarkAriaLabel || (bookmarked ? `Bỏ lưu ${title}` : `Lưu ${title}`)}
           aria-pressed={bookmarked}
+          title={bookmarked ? "Bỏ lưu bài học" : "Lưu bài học"}
           icon={<Bookmark size={16} className={bookmarked ? "fill-amber-400 text-amber-500" : ""} />}
           className={[
             "absolute right-2 top-2 z-10",
@@ -79,8 +80,8 @@ export function LearningCard({
         <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-label={`Tiến độ ${Math.round(progressPercent)} phần trăm`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressPercent)}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} /></div>
       )}
 
-      <div className="flex gap-1.5 pt-0.5">
-        <Button type="button" size="sm" onClick={(event) => { event.stopPropagation(); onOpen?.(); }}>
+      <div className="mt-auto flex gap-1.5 pt-1">
+        <Button type="button" size="sm" variant="secondary" className="text-[var(--app-color-brand-primary)]" onClick={(event) => { event.stopPropagation(); onOpen?.(); }}>
           {actionLabel}
         </Button>
         {onAskAI && (
