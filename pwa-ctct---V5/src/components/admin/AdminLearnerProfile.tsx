@@ -20,7 +20,7 @@ export default function AdminLearnerProfile({ learner, summary = {}, peqi }: Adm
               <AppText weight="bold" truncate>{learner.fullName}</AppText>
               <AppCaption truncate>{learner.organizationName || learner.unitId || "Chưa xác định đơn vị"}</AppCaption>
             </div>
-            <Badge variant={peqi && peqi.score < 65 ? "warning" : "neutral"}>PEQI {peqi?.score ?? "--"}</Badge>
+            <Badge variant={peqi && peqi.score < 65 ? "warning" : "neutral"}>Chỉ số theo dõi {peqi?.score ?? "--"}</Badge>
           </div>
           <AppCaption>Hoàn thành: {summary.completedTopics ?? "--"} · Bài ôn: {summary.quizSubmissions ?? "--"}</AppCaption>
           {peqi?.recommendation && <AppCaption className="leading-relaxed">{peqi.recommendation}</AppCaption>}
