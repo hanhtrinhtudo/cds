@@ -17,9 +17,7 @@ import {
 import { filterRelevantNews, isRelevantNews } from "../src/utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc";
 import {
-  AUDIENCE_FIT_LABELS,
   DISPLAY_UNIT_NAME,
-  SOURCE_DATA_LABEL,
   classifyAudienceFit,
   sortByAudiencePriority
 } from "../src/utils/audience";
@@ -171,19 +169,17 @@ const learningCenter = readFileSync(join(root, "src/components/LearningCenter.ts
 assert.match(learningCenter, /All: topics\.length/);
 assert.ok(!learningCenter.includes("Tất cả ()"));
 const results = readFileSync(join(root, "src/components/ResultsAndRanking.tsx"), "utf8");
-assert.match(results, /Toàn bộ DQTV/);
+assert.match(results, /Tất cả học viên/);
 assert.match(results, /Ban CHQS xã Yên Thế/);
 assert.ok(!results.includes("Cả đơn vị"));
 const aiTutor = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
 assert.ok(!/quota|model AI|khóa AI/i.test(aiTutor.replace(/\/\/.*$/gm, "")), "Hỏi AI không lộ chữ kỹ thuật");
 
-// 10. Ngữ cảnh Ban CHQS xã Yên Thế / DQTV, nguồn dữ liệu Ban CHPTKV3.
+// 10. Ngữ cảnh nội bộ vẫn ưu tiên đúng, nhưng không phô nhãn nguồn/đối tượng trên giao diện.
 assert.equal(DISPLAY_UNIT_NAME, "BAN CHQS XÃ YÊN THẾ");
-assert.equal(SOURCE_DATA_LABEL, "Dữ liệu/nội dung tham khảo từ Ban CHPTKV3");
 assert.equal(classifyAudienceFit("Luật Dân quân tự vệ và nhiệm vụ Ban CHQS xã"), "dqtv");
 assert.equal(classifyAudienceFit("Giáo dục chính trị và xây dựng Đảng trong Quân đội"), "common");
 assert.equal(classifyAudienceFit("Điều lệnh quản lý bộ đội cho sĩ quan, quân nhân chuyên nghiệp"), "regular_reference");
-assert.equal(AUDIENCE_FIT_LABELS.regular_reference, "Tham khảo lực lượng thường trực");
 assert.deepEqual(
   sortByAudiencePriority(
     [{ title: "Điều lệnh quản lý bộ đội" }, { title: "Xây dựng Đảng" }, { title: "Quốc phòng địa phương và dân quân tự vệ" }],
@@ -195,8 +191,30 @@ for (const rel of ["src/App.tsx", "src/components/Auth.tsx", "src/components/Das
   const source = readFileSync(join(root, rel), "utf8");
   assert.ok(!source.includes("BAN CHỈ HUY PTKV3"), `${rel} còn phiên hiệu hiển thị cũ`);
 }
-assert.match(learningCenter, /Ưu tiên DQTV|audienceFilter/);
-assert.match(learningCenter, /Xem thêm: Tham khảo lực lượng thường trực/);
+assert.match(learningCenter, /sortByAudiencePriority/);
+assert.match(learningCenter, /Xem thêm bài học khác/);
+for (const rel of [
+  "src/App.tsx",
+  "src/components/Auth.tsx",
+  "src/components/Dashboard.tsx",
+  "src/components/LearningCenter.tsx",
+  "src/components/PracticeQuiz.tsx",
+  "src/components/OfficialExam.tsx",
+  "src/components/AITutor.tsx",
+  "src/components/LegalCenter.tsx",
+  "src/components/NewsCenter.tsx",
+  "src/components/ResultsAndRanking.tsx",
+  "src/components/AdminPanel.tsx",
+  "index.html"
+]) {
+  const source = readFileSync(join(root, rel), "utf8");
+  assert.ok(!source.includes("Ban CHPTKV3"), `${rel} không hiện nguồn dữ liệu trên giao diện`);
+  assert.ok(!source.includes("DQTV"), `${rel} không hiện nhãn đối tượng trên giao diện`);
+  assert.ok(!/thường trực/i.test(source), `${rel} không hiện nhãn thường trực trên giao diện`);
+}
+const authSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
+assert.match(authSource, /auth-illustration\.svg/);
+assert.match(authSource, /<span>Trung tâm Giáo dục<\/span><span>Chính trị số<\/span>/);
 const aiFunctionForAudience = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
 assert.match(aiFunctionForAudience, /Ban CHQS xã Yên Thế/);
 assert.match(aiFunctionForAudience, /Ban CHPTKV3/);

@@ -46,7 +46,7 @@ assert.match(app, /id="bottom-navigation-dock"/);
 assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
-assert.match(dashboard, /Nhiệm vụ DQTV hôm nay/);
+assert.match(dashboard, /Nhiệm vụ hôm nay/);
 assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
 assert.match(dashboard, /id="quick-actions"/);
@@ -69,3 +69,6 @@ assert.match(css, /--app-font-family:\s*"Segoe UI", Roboto/);
 assert.match(css, /\.app-top-bar \{ min-height: 64px !important; height: 64px;/);
 
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
+
+assert.match(css, /\.auth-illustration img/);
+assert.match(css, /aspect-ratio: 1200 \/ 430/);
