@@ -266,3 +266,34 @@ assert.ok(!appSource.includes("useState(5)"), "Không khởi tạo chuỗi ngày
 const mainSource = readFileSync(join(root, "src/main.tsx"), "utf8");
 assert.match(mainSource, /AppErrorBoundary/);
 assert.match(mainSource, /Tải lại trang/);
+
+// 11. Trung tâm chất lượng giáo dục chính trị: đủ luồng bồi dưỡng, thảo luận,
+// đánh giá toàn diện, đo hiệu quả, thi đua; không bịa dữ liệu hoặc hứa đồng bộ.
+const qualityCenter = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
+for (const label of [
+  "Đối chiếu hệ giải pháp",
+  "Kế hoạch bồi dưỡng",
+  "Thảo luận, liên hệ thực tiễn",
+  "Đánh giá toàn diện",
+  "Ghi mốc đo hiệu quả",
+  "Đề xuất thi đua, nêu gương",
+  "Chưa đủ dữ liệu để kết luận hiệu quả",
+  "chưa coi là hồ sơ chính thức đã đồng bộ máy chủ",
+  "Xuất CSV",
+  "In báo cáo"
+]) {
+  assert.ok(qualityCenter.includes(label), `thiếu chức năng chất lượng: ${label}`);
+}
+const qualityService = readFileSync(join(root, "src/services/educationQualityService.ts"), "utf8");
+assert.match(qualityService, /cdspct_education_quality_v1/);
+assert.match(qualityService, /editorialStatusLabel/);
+const qualityAppSource = readFileSync(join(root, "src/App.tsx"), "utf8");
+assert.match(qualityAppSource, /"chat-luong": "quality"/);
+assert.match(qualityAppSource, /PoliticalEducationQualityCenter/);
+const adminShell = readFileSync(join(root, "src/components/admin/AdminCommandShell.tsx"), "utf8");
+assert.match(adminShell, /section === "quality"/);
+assert.match(learningCenter, /Ghi nội dung thảo luận/);
+assert.match(learningCenter, /editorialStatusLabel/);
+const dashboardSource = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
+assert.match(dashboardSource, /Nhắc nhiệm vụ học tập/);
+assert.match(dashboardSource, /tab: "quality"/);
