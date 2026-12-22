@@ -12,6 +12,7 @@ export interface LearnerProfileData {
 export type ProfileLoadState = "loading" | "live" | "unavailable";
 
 export interface ForceSharedProps {
+  currentUser?: User;
   users: User[];
   topics: LearningTopic[];
   progress: LearningProgress[];

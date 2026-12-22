@@ -3,10 +3,13 @@ import { AccountStatus, User, UserRole } from "../../../types";
 import { AppCaption, AppHeading, Badge, Button, EmptyState } from "../../ui";
 import { ForceSharedProps } from "./forceTypes";
 import { roleLabel, statusLabel } from "./forceUtils";
+import { permissionService } from "../../../services/permissionService";
 
-interface Props extends Pick<ForceSharedProps, "users" | "units" | "onUpdateUserStatus" | "onChangeUserRole"> { onOpenProfile: (user: User) => void; }
+interface Props extends Pick<ForceSharedProps, "currentUser" | "users" | "units" | "onUpdateUserStatus" | "onChangeUserRole"> { onOpenProfile: (user: User) => void; }
 
-export default function PersonnelRoster({ users, units, onOpenProfile, onUpdateUserStatus, onChangeUserRole }: Props) {
+export default function PersonnelRoster({ currentUser, users, units, onOpenProfile, onUpdateUserStatus, onChangeUserRole }: Props) {
+  const canChangeRole = permissionService.canManageUsers(currentUser || null);
+  const canApproveAccounts = permissionService.canApproveAccounts(currentUser || null);
   const [query, setQuery] = useState(""); const [unit, setUnit] = useState("all"); const [role, setRole] = useState("all"); const [status, setStatus] = useState("all"); const [sort, setSort] = useState("name");
   const unitName = (user: User) => units.find(item => item.id === user.unitId)?.name || user.organizationName || user.unitId || "Chưa xác định";
   const rows = useMemo(() => users.filter(user => {
@@ -28,7 +31,7 @@ export default function PersonnelRoster({ users, units, onOpenProfile, onUpdateU
     {rows.length ? <div className="grid gap-2 lg:grid-cols-2">{rows.map(user => <article key={user.id} className="pixel-surface-flat p-3">
       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-extrabold break-words">{user.fullName}</p><AppCaption>{user.email || "Chưa có tài khoản hiển thị"}</AppCaption></div><Badge variant={user.accountStatus === AccountStatus.ACTIVE ? "success" : user.accountStatus === AccountStatus.PENDING ? "pending" : "locked"}>{statusLabel(user.accountStatus)}</Badge></div>
       <div className="mt-2 grid grid-cols-2 gap-2 text-sm"><div><AppCaption>Đơn vị</AppCaption><p className="font-semibold break-words">{unitName(user)}</p></div><div><AppCaption>Vai trò</AppCaption><p className="font-semibold">{roleLabel(user.role)}</p></div><div><AppCaption>Chỉ số theo dõi</AppCaption><p className="font-semibold">--</p></div><div><AppCaption>Hoạt động gần nhất</AppCaption><p className="font-semibold">--</p></div></div>
-      <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => onOpenProfile(user)}>Xem hồ sơ</Button>{onChangeUserRole && <select aria-label={`Đổi quyền ${user.fullName}`} value={user.role} onChange={e => void onChangeUserRole(user.id, e.target.value as UserRole)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-2">{Object.values(UserRole).map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}</select>}<Button size="sm" variant="secondary" onClick={() => onUpdateUserStatus(user.id, user.accountStatus === AccountStatus.ACTIVE ? AccountStatus.SUSPENDED : AccountStatus.ACTIVE)}>{user.accountStatus === AccountStatus.ACTIVE ? "Tạm khóa" : "Mở khóa"}</Button></div>
+      <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => onOpenProfile(user)}>Xem hồ sơ</Button>{canChangeRole && onChangeUserRole && currentUser?.id !== user.id && <select aria-label={`Đổi quyền ${user.fullName}`} value={user.role} onChange={e => void onChangeUserRole(user.id, e.target.value as UserRole)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-2">{Object.values(UserRole).map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}</select>}{canApproveAccounts && currentUser?.id !== user.id && <Button size="sm" variant="secondary" onClick={() => onUpdateUserStatus(user.id, user.accountStatus === AccountStatus.ACTIVE ? AccountStatus.SUSPENDED : AccountStatus.ACTIVE)}>{user.accountStatus === AccountStatus.ACTIVE ? "Tạm khóa" : "Mở khóa"}</Button>}</div>
     </article>)}</div> : <EmptyState title="Không tìm thấy quân số phù hợp" description="Điều chỉnh bộ lọc để xem danh sách." />}
   </section>;
 }
