@@ -97,10 +97,18 @@ const countKeywords = (normalizedText: string, keywords: string[]): number =>
   keywords.reduce((sum, keyword) => sum + (containsKeyword(normalizedText, keyword) ? 1 : 0), 0);
 
 /** Điểm liên quan để sắp xếp: tiêu đề nặng hơn tóm tắt, từ khóa lõi nặng hơn từ khóa phụ. */
+const DQTV_LOCAL_KEYWORDS = [
+  "dan quan tu ve", "dqtv", "ban chqs xa", "ban chi huy quan su xa",
+  "quoc phong dia phuong", "dan van", "luat dan quan", "dan quan co dong",
+  "dan quan tai cho", "phong thu dan su", "san sang chien dau tai dia phuong"
+];
+
 export const newsRelevanceScore = (item: NewsRelevanceItem): number => {
   const title = normalizeSearchText(item.title);
   const body = normalizeSearchText(`${item.summary || ""} ${item.content || ""} ${item.category || ""}`);
   return (
+    countKeywords(title, DQTV_LOCAL_KEYWORDS) * 12 +
+    countKeywords(body, DQTV_LOCAL_KEYWORDS) * 6 +
     countKeywords(title, CORE_KEYWORDS) * 4 +
     countKeywords(body, CORE_KEYWORDS) * 2 +
     countKeywords(title, WEAK_KEYWORDS) +
