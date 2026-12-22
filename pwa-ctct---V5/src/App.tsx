@@ -43,6 +43,7 @@ import {
 import { offlineSyncQueue } from "./services/offlineSyncQueue";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
 import { scrollAppToTop } from "./utils/scroll";
+import { avatarInitial, displayPersonName } from "./utils/display";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -864,7 +865,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               const active = activeTab === item.tab;
               return (
                 <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item ${active ? "is-active" : ""}`}>
-                  <Icon size={20} aria-hidden="true" /><span className="font-bold">{item.label}</span>
+                  <Icon size={20} aria-hidden="true" /><span className="font-semibold">{item.label}</span>
                 </button>
               );
             })}
@@ -881,16 +882,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               })}
             </details>
           </nav>
-          <div className="app-desktop-user">
-            <div className="app-desktop-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{currentUser.fullName}</p>
-              <p className="app-desktop-nav-description truncate">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
-            </div>
-            <button type="button" onClick={() => setShowLogoutConfirm(true)} className="app-desktop-logout" title="Đăng xuất" aria-label="Đăng xuất">
-              <LogOut size={18} />
-            </button>
-          </div>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
@@ -911,9 +902,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
             <div className="hidden min-w-0 lg:block">
               <nav className="app-breadcrumb" aria-label="Đường dẫn">
-                <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-semibold hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
-                <span aria-hidden="true">›</span>
-                <strong>{allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}</strong>
+                {activeTab === "dashboard" ? <strong>Trang chủ</strong> : <>
+                  <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-medium hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
+                  <span aria-hidden="true">›</span>
+                  <strong>{allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}</strong>
+                </>}
               </nav>
             </div>
           </div>
@@ -979,7 +972,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
 
             <div className="app-top-user" aria-label="Tài khoản đang đăng nhập">
-              <div className="app-top-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
+              <div className="app-top-avatar" aria-hidden="true">{avatarInitial(displayPersonName(currentUser.fullName))}</div>
               <div className="min-w-0 leading-tight">
                 <p className="max-w-[190px] truncate text-sm font-bold">{currentUser.fullName}</p>
                 <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
@@ -1008,7 +1001,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
-              className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1440px] pb-2"}
+              className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}
             >
               {(() => {
                 // Filter topics assigned to current user if member

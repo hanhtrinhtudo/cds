@@ -1647,3 +1647,102 @@ html.dark-mode .app-main-viewport input, html.dark-mode .app-main-viewport selec
 html.dark-mode .app-main-viewport textarea, html.dark-mode .app-main-viewport table { background: var(--app-color-surface) !important; }
 html.dark-mode .app-desktop-sidebar, html.dark-mode .app-top-bar { background: var(--app-color-surface) !important; }
 html.dark-mode .app-desktop-nav-item.is-active { background: var(--app-color-brand-primary) !important; color:#fff !important; }
+
+/* Chuẩn hóa giao diện giáo dục chuyên nghiệp sau rà soát ảnh desktop.
+   Font thực tế: Segoe UI trên Windows, Roboto trên Android; không khai báo
+   Be Vietnam Pro khi chưa đóng gói/nạp font để tránh hiểu nhầm. */
+:root {
+  --app-font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --app-color-bg: #f4f6f8;
+  --app-color-section: #f8fafc;
+  --app-color-surface-soft: #f6f8fa;
+  --app-color-text-primary: #1b2738;
+  --app-color-text-secondary: #46536a;
+  --app-color-text-muted: #5f6b7d;
+  --app-color-border: #dbe1e9;
+  --app-color-divider: #e7ebf0;
+  --app-radius-card: 11px;
+  --app-radius-compact: 9px;
+  --font-body-size: 16px;
+  --font-body-line: 24px;
+  --font-body-s-size: 15px;
+  --font-body-s-line: 22px;
+  --font-caption-size: 13px;
+  --font-caption-line: 19px;
+  --font-label-size: 14px;
+  --font-button-size: 14.5px;
+}
+html { font-size: 16px; }
+body, button, input, select, textarea { font-family: var(--app-font-family); }
+body { line-height: 1.5; font-weight: 400; }
+.app-main-viewport { font-size: 16px; line-height: 1.5; }
+.app-main-viewport h1 { font-size: 24px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+.app-main-viewport h2 { font-size: 22px; line-height: 1.32; font-weight: 700; letter-spacing: -.01em; }
+.app-main-viewport h3 { font-size: 17px; line-height: 1.42; font-weight: 700; }
+.app-main-viewport .text-xs { font-size: 13px !important; line-height: 1.45 !important; }
+.app-main-viewport .text-sm { font-size: 14.5px !important; line-height: 1.5 !important; }
+.app-main-viewport .text-base { font-size: 16px !important; line-height: 1.52 !important; }
+.app-main-viewport .text-lg { font-size: 17px !important; line-height: 1.45 !important; }
+.app-main-viewport .text-xl { font-size: 20px !important; line-height: 1.4 !important; }
+.app-main-viewport .text-2xl { font-size: 24px !important; line-height: 1.32 !important; }
+.app-main-viewport .font-extrabold, .app-main-viewport .font-black { font-weight: 700 !important; }
+.app-main-viewport button, .app-main-viewport [role="tab"] { min-height: 44px; font-size: 14.5px; }
+.app-main-viewport input, .app-main-viewport select, .app-main-viewport textarea { min-height: 44px; font-size: 16px; border-radius: 9px; }
+.pixel-surface, .pixel-surface-flat, .app-card, .app-surface, .app-surface-section {
+  border-radius: 11px !important;
+  box-shadow: 0 1px 2px rgba(27,39,56,.035) !important;
+}
+.app-breadcrumb { font-size: 14px; color: var(--app-color-text-muted); }
+.app-breadcrumb strong { font-weight: 650; }
+.app-bottom-nav button { min-height: 58px; font-size: 12.5px; font-weight: 600; }
+.auth-form-heading h2 { font-size: 26px; font-weight: 700; }
+.auth-primary-button { font-size: 15px !important; font-weight: 650; }
+
+@media (min-width: 1024px) {
+  :root { --font-body-size: 15px; --font-body-line: 22.5px; }
+  .app-main-viewport { padding: 22px 28px 30px !important; font-size: 15px; line-height: 1.5; }
+  .app-main-viewport h1, .app-main-viewport h2 { font-size: 24px; }
+  .app-main-viewport h3 { font-size: 17px; }
+  .app-main-viewport .text-sm { font-size: 14px !important; }
+  .app-main-viewport .text-base { font-size: 15px !important; }
+  .app-main-viewport input, .app-main-viewport select, .app-main-viewport textarea { font-size: 15px; }
+  .app-top-bar { min-height: 64px !important; height: 64px; padding-inline: 28px !important; }
+  .app-desktop-sidebar {
+    width: 256px !important; flex: 0 0 256px !important; height: 100dvh;
+    padding: 18px 14px 16px !important; overflow: hidden;
+  }
+  .app-desktop-brand { gap: 11px; padding: 0 4px 16px; }
+  .app-desktop-brand-mark { width: 42px; height: 42px; flex-basis: 42px; border-radius: 9px; font-size: 20px; }
+  .app-desktop-brand-title { font-size: 15px; line-height: 1.28; font-weight: 750; letter-spacing: .015em; }
+  .app-desktop-brand-subtitle { margin-top: 2px; font-size: 13px; line-height: 1.4; font-weight: 550; }
+  .app-desktop-nav {
+    flex: 1 1 auto; min-height: 0; gap: 3px; overflow-y: auto; padding: 10px 0 2px;
+    scrollbar-width: none; -ms-overflow-style: none;
+  }
+  .app-desktop-nav::-webkit-scrollbar { width: 0; height: 0; }
+  .app-desktop-nav-item {
+    min-height: 44px; gap: 11px; padding: 9px 12px; border-radius: 9px !important;
+    font-size: 15px; line-height: 1.35; font-weight: 550;
+  }
+  .app-desktop-nav-item svg { width: 19px; height: 19px; flex: 0 0 19px; }
+  .app-desktop-nav-item.is-active { font-weight: 650; }
+  .app-desktop-more { margin-top: 10px; padding-top: 8px; }
+  .app-desktop-more summary {
+    display: flex; min-height: 40px; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-radius: 9px; font-size: 13px; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--app-color-text-muted);
+  }
+  .app-desktop-more summary::after { content: "›"; font-size: 18px; line-height: 1; transition: transform .16s ease; }
+  .app-desktop-more[open] summary::after { transform: rotate(90deg); }
+  .app-desktop-more summary:hover { background: var(--app-color-surface-soft); }
+  .app-top-avatar { width: 38px; height: 38px; font-size: 15px; font-weight: 700; }
+}
+@media (max-width: 1023px) {
+  .app-main-viewport { padding: 16px 14px 22px !important; }
+  .app-main-viewport h1, .app-main-viewport h2 { font-size: 22px; }
+  .app-main-viewport button { min-height: 44px; }
+}
+html.dark-mode {
+  --app-color-text-secondary: #d7deea;
+  --app-color-text-muted: #b3bfd0;
+}
