@@ -46,7 +46,7 @@ assert.match(app, /id="bottom-navigation-dock"/);
 assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
-assert.match(dashboard, /Nhiệm vụ hôm nay/);
+assert.match(dashboard, /Nhiệm vụ DQTV hôm nay/);
 assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
 assert.match(dashboard, /id="quick-actions"/);

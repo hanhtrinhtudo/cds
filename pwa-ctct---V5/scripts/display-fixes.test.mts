@@ -16,6 +16,13 @@ import {
 } from "../src/utils/display";
 import { filterRelevantNews, isRelevantNews } from "../src/utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc";
+import {
+  AUDIENCE_FIT_LABELS,
+  DISPLAY_UNIT_NAME,
+  SOURCE_DATA_LABEL,
+  classifyAudienceFit,
+  sortByAudiencePriority
+} from "../src/utils/audience";
 
 // 1. Tin theo thời gian: loại tin không liên quan, giữ tin chính trị/quốc phòng/đơn vị.
 const news = [
@@ -164,11 +171,36 @@ const learningCenter = readFileSync(join(root, "src/components/LearningCenter.ts
 assert.match(learningCenter, /All: topics\.length/);
 assert.ok(!learningCenter.includes("Tất cả ()"));
 const results = readFileSync(join(root, "src/components/ResultsAndRanking.tsx"), "utf8");
-assert.match(results, /Toàn bộ/);
-assert.match(results, /Đơn vị của tôi/);
+assert.match(results, /Toàn bộ DQTV/);
+assert.match(results, /Ban CHQS xã Yên Thế/);
 assert.ok(!results.includes("Cả đơn vị"));
 const aiTutor = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
 assert.ok(!/quota|model AI|khóa AI/i.test(aiTutor.replace(/\/\/.*$/gm, "")), "Hỏi AI không lộ chữ kỹ thuật");
+
+// 10. Ngữ cảnh Ban CHQS xã Yên Thế / DQTV, nguồn dữ liệu Ban CHPTKV3.
+assert.equal(DISPLAY_UNIT_NAME, "BAN CHQS XÃ YÊN THẾ");
+assert.equal(SOURCE_DATA_LABEL, "Dữ liệu/nội dung tham khảo từ Ban CHPTKV3");
+assert.equal(classifyAudienceFit("Luật Dân quân tự vệ và nhiệm vụ Ban CHQS xã"), "dqtv");
+assert.equal(classifyAudienceFit("Giáo dục chính trị và xây dựng Đảng trong Quân đội"), "common");
+assert.equal(classifyAudienceFit("Điều lệnh quản lý bộ đội cho sĩ quan, quân nhân chuyên nghiệp"), "regular_reference");
+assert.equal(AUDIENCE_FIT_LABELS.regular_reference, "Tham khảo lực lượng thường trực");
+assert.deepEqual(
+  sortByAudiencePriority(
+    [{ title: "Điều lệnh quản lý bộ đội" }, { title: "Xây dựng Đảng" }, { title: "Quốc phòng địa phương và dân quân tự vệ" }],
+    item => classifyAudienceFit(item.title)
+  ).map(item => item.title),
+  ["Quốc phòng địa phương và dân quân tự vệ", "Xây dựng Đảng", "Điều lệnh quản lý bộ đội"]
+);
+for (const rel of ["src/App.tsx", "src/components/Auth.tsx", "src/components/Dashboard.tsx", "src/components/LearningCenter.tsx", "src/components/PracticeQuiz.tsx", "src/components/OfficialExam.tsx", "src/components/AITutor.tsx"]) {
+  const source = readFileSync(join(root, rel), "utf8");
+  assert.ok(!source.includes("BAN CHỈ HUY PTKV3"), `${rel} còn phiên hiệu hiển thị cũ`);
+}
+assert.match(learningCenter, /Ưu tiên DQTV|audienceFilter/);
+assert.match(learningCenter, /Xem thêm: Tham khảo lực lượng thường trực/);
+const aiFunctionForAudience = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
+assert.match(aiFunctionForAudience, /Ban CHQS xã Yên Thế/);
+assert.match(aiFunctionForAudience, /Ban CHPTKV3/);
+assert.match(aiFunctionForAudience, /lực lượng dân quân tự vệ/);
 
 console.log("display-fixes: tất cả kiểm tra đạt");
 
