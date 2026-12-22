@@ -250,10 +250,10 @@ export default function ResultsAndRanking({
         : { title: "Duy trì ôn luyện định kỳ", detail: "Xem lại câu sai gần nhất và luyện thêm để giữ vững kiến thức.", action: "Luyện trắc nghiệm", tab: "quiz", arg: undefined };
 
   const fallbackLeaderboard = rankingEntries.map(entry => {
-      let badgeLabel = "Chiến sĩ Tập sự";
-      if (entry.points > 120) badgeLabel = "Chuyên gia Lý luận";
+      let badgeLabel = entry.points > 0 ? "Học viên đang phấn đấu" : "Chưa xếp loại";
+      if (entry.points > 120) badgeLabel = "Học viên tiêu biểu";
       else if (entry.points > 80) badgeLabel = "Học viên Ưu tú";
-      else if (entry.points > 40) badgeLabel = "Chiến sĩ Gương mẫu";
+      else if (entry.points > 40) badgeLabel = "Học viên tích cực";
       return { ...entry, badge: badgeLabel };
     });
   const liveLeaderboard = remoteLeaderboard

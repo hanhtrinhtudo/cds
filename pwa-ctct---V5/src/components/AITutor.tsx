@@ -514,6 +514,7 @@ export default function AITutor({
                     className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                   >
                     <span className="block text-sm font-bold text-[var(--app-color-text-primary)]">{preset.label}</span>
+                    <span className="mt-1 block text-sm leading-relaxed text-[var(--app-color-text-muted)]">{preset.prompt}</span>
                   </button>
                 ))}
               </div>

@@ -6,6 +6,7 @@ import { organizationService, flattenOrganizationTree, resolveOrganizationLocall
 import { OrganizationAlias, OrganizationMigrationResult, OrganizationStats, OrganizationTreeNode } from "../types/organization";
 import { apiClient } from "../services/apiClient";
 import { analyticsService, AnalyticsEventRecord, AnalyticsSummary, PEQIResult } from "../services/analyticsService";
+import { downloadCsvReport } from "../utils/reportExport";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -202,6 +203,63 @@ export default function AdminPanel({
     if (typeof value === "string" && value.trim()) return value;
     return fallback;
   };
+  const analyticsEventLabel = (eventType?: string) => ({
+    LOGIN: "Đăng nhập",
+    LOGOUT: "Đăng xuất",
+    APP_OPEN: "Mở ứng dụng",
+    TAB_OPEN: "Mở chuyên mục",
+    OPEN_TOPIC: "Mở bài học",
+    OPEN_DOCUMENT: "Mở tài liệu",
+    READ_PROGRESS: "Cập nhật tiến độ",
+    MARK_COMPLETE: "Hoàn thành bài học",
+    QUIZ_START: "Bắt đầu ôn tập",
+    QUIZ_SUBMIT: "Nộp bài ôn tập",
+    REVIEW_OPEN: "Xem lại bài",
+    REVIEW_COMPLETE: "Hoàn thành xem lại",
+    NEWS_VIEW: "Xem tin",
+    AI_PROMPT: "Hỏi AI",
+    AI_RESPONSE: "AI phản hồi"
+  } as Record<string, string>)[String(eventType || "")] || "Hoạt động học tập";
+  const riskFlagLabel = (flag: string) => ({
+    LOW_PEQI: "Chỉ số theo dõi thấp",
+    INACTIVE: "Chưa có hoạt động gần đây",
+    LOW_SCORE: "Điểm kiểm tra thấp",
+    INCOMPLETE: "Chưa hoàn thành nhiệm vụ học tập"
+  } as Record<string, string>)[flag] || "Cần cán bộ phụ trách xem xét";
+  const exportAggregateReport = () => {
+    const rangeLabel = analyticsRange === "today" ? "Hôm nay" : analyticsRange === "7d" ? "7 ngày" : "30 ngày";
+    const rows: Array<Array<string | number>> = [
+      ["Báo cáo tổng hợp giáo dục chính trị", "BAN CHQS XÃ YÊN THẾ"],
+      ["Thời gian xuất", new Date().toLocaleString("vi-VN")],
+      ["Khoảng thời gian phân tích", rangeLabel],
+      ["Phạm vi", analyticsAvailable ? "Số liệu phân tích học tập đã ghi nhận" : "Số liệu tài khoản hiện có; phân tích học tập chưa sẵn sàng"],
+      [],
+      ["Chỉ tiêu", "Giá trị"],
+      ["Tổng tài khoản", analyticsSummary.totalUsers ?? users.length],
+      ["Tài khoản đang hoạt động", activeUsers.length],
+      ["Tài khoản chờ duyệt", pendingUsers.length],
+      ["Đã đăng nhập trong kỳ", analyticsSummary.loggedInToday ?? "Chưa có dữ liệu"],
+      ["Đang học", analyticsSummary.learningToday ?? "Chưa có dữ liệu"],
+      ["Lượt hoàn thành bài học", analyticsSummary.completedTopics ?? "Chưa có dữ liệu"],
+      ["Lượt nộp bài ôn tập", analyticsSummary.quizSubmissions ?? "Chưa có dữ liệu"],
+      ["Điểm trung bình", analyticsSummary.averageScore ?? "Chưa có dữ liệu"],
+      ["Học viên cần hỗ trợ", analyticsSummary.weakLearners ?? "Chưa có dữ liệu"],
+      [],
+      ["Đơn vị", "Số tài khoản"]
+    ];
+    accountUnitStats.forEach(unit => rows.push([unit.name, unit.count]));
+    if ((analyticsSummary.units || []).length) {
+      rows.push([], ["Đơn vị phân tích", "Quân số", "Hoạt động", "Hoàn thành (%)", "Điểm trung bình"]);
+      (analyticsSummary.units || []).forEach(unit => rows.push([
+        unit.unit || "Chưa xác định",
+        unit.users,
+        unit.activeUsers,
+        unit.completionRate,
+        unit.averageScore
+      ]));
+    }
+    downloadCsvReport(`bao-cao-giao-duc-chinh-tri-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  };
   const accountUnitStats = Array.from(
     users.reduce((stats, user) => {
       const unitName = String(user.unitId || "").trim() || "Chưa xác định";
@@ -333,7 +391,7 @@ export default function AdminPanel({
         totalCompleted += compl;
       });
 
-      const rate = totalAssigned > 0 ? Math.round((totalCompleted / totalAssigned) * 100) : 100;
+      const rate = totalAssigned > 0 ? Math.round((totalCompleted / totalAssigned) * 100) : 0;
 
       return {
         ...unit,
@@ -789,7 +847,7 @@ export default function AdminPanel({
                         </span>
                       </div>
                       <p className="text-[var(--app-color-text-muted)] font-semibold text-caption">
-                        Chức vụ: {u.role === "member" ? "Chiến sĩ" : "Cán bộ sĩ quan"} • {unitName}
+                        Vai trò: {u.role === "member" ? "Học viên" : "Cán bộ phụ trách"} • {unitName}
                       </p>
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">{u.email}</p>
                     </div>
@@ -1033,7 +1091,7 @@ export default function AdminPanel({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Chiến sĩ đích danh (Tùy chọn)</label>
+                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Học viên cụ thể (tùy chọn)</label>
                   <select
                     value={assignUserId}
                     onChange={(e) => setAssignUserId(e.target.value)}
@@ -1275,11 +1333,19 @@ export default function AdminPanel({
           <div className="pixel-surface space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Command Center</h3>
+                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Báo cáo quản lý học tập</h3>
                 <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
                   Theo dõi hoạt động học tập, hồ sơ điện tử và chỉ số chất lượng giáo dục chính trị.
                 </p>
               </div>
+              <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={exportAggregateReport}
+                className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+              >
+                Xuất báo cáo CSV
+              </button>
               <select
                 value={analyticsRange}
                 onChange={event => setAnalyticsRange(event.target.value as "today" | "7d" | "30d")}
@@ -1290,6 +1356,7 @@ export default function AdminPanel({
                 <option value="7d">7 ngày</option>
                 <option value="30d">30 ngày</option>
               </select>
+              </div>
             </div>
 
             {analyticsMessage && (
@@ -1344,7 +1411,7 @@ export default function AdminPanel({
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-extrabold text-[var(--app-color-text-primary)]">{unit.unit || "Chưa xác định"}</span>
                           <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">
-                            PEQI {analyticsMetric(unit.peqiAverage)}
+                            Chỉ số theo dõi {analyticsMetric(unit.peqiAverage)}
                           </span>
                         </div>
                         <p className="mt-1 text-caption font-semibold text-[var(--app-color-text-muted)]">
@@ -1380,10 +1447,10 @@ export default function AdminPanel({
                     {users.find(user => user.id === selectedLearnerId)?.fullName || "Chưa chọn học viên"}
                   </p>
                   <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">
-                    PEQI: {selectedLearnerPeqi ? `${selectedLearnerPeqi.score}/100 • ${selectedLearnerPeqi.level}` : "Chưa có dữ liệu"}
+                    Chỉ số theo dõi học tập (thử nghiệm): {selectedLearnerPeqi ? `${selectedLearnerPeqi.score}/100 • ${selectedLearnerPeqi.level}` : "Chưa có dữ liệu"}
                   </p>
                   {selectedLearnerPeqi?.riskFlags?.length ? (
-                    <p className="mt-1 text-caption font-bold text-amber-800">Cờ rủi ro: {selectedLearnerPeqi.riskFlags.join(", ")}</p>
+                    <p className="mt-1 text-caption font-bold text-amber-800">Nội dung cần xem xét: {selectedLearnerPeqi.riskFlags.map(flag => riskFlagLabel(flag)).join(", ")}</p>
                   ) : null}
                   {selectedLearnerPeqi?.recommendation && (
                     <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
@@ -1418,7 +1485,7 @@ export default function AdminPanel({
                             {event.createdAt ? new Date(event.createdAt).toLocaleString("vi-VN") : ""}
                           </span>
                         </div>
-                        <p className="mt-1 text-caption font-bold text-[var(--app-color-brand-primary)]">{event.eventType}</p>
+                        <p className="mt-1 text-caption font-bold text-[var(--app-color-brand-primary)]">{analyticsEventLabel(event.eventType)}</p>
                         <p className="text-caption font-semibold text-[var(--app-color-text-muted)] truncate">
                           {event.resourceTitle || event.resourceType || "Hoạt động học tập"}
                         </p>
@@ -1496,23 +1563,23 @@ export default function AdminPanel({
               {/* Quick Metrics grid */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
-                  <span className="text-lg font-extrabold text-green-700">84%</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Học tập</p>
+                  <span className="text-lg font-extrabold text-green-700">{analyticsAvailable ? analyticsMetric(analyticsSummary.completedTopics) : "--"}</span>
+                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Lượt hoàn thành</p>
                 </div>
                 <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
                   <span className="text-lg font-extrabold text-blue-800">{users.filter(u => u.role === "member").length}</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Chiến sĩ</p>
+                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Học viên</p>
                 </div>
                 <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
                   <span className="text-lg font-extrabold text-red-800">{exams.length}</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Đợt thi</p>
+                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Kỳ kiểm tra</p>
                 </div>
               </div>
 
               {/* Unit Stats progress bars */}
               <div className="pixel-surface space-y-3 p-4">
                 <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider border-b border-[var(--app-color-divider)] pb-2 flex items-center justify-between">
-                  <span>Xếp hạng tiến độ hoàn thành phân đội</span>
+                  <span>Tiến độ hoàn thành theo đơn vị</span>
                   <BarChart3 size={11} className="text-[var(--app-color-text-muted)]" />
                 </h4>
                 
@@ -1531,7 +1598,7 @@ export default function AdminPanel({
                       <div className="flex justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase">
                         <span>Quân số: {stat.count} Đ/c</span>
                         <span className={stat.completionRate >= 80 ? "text-green-700" : "text-amber-600"}>
-                          {stat.completionRate >= 80 ? "Đạt Vững Mạnh" : "Cần Huấn Luyện"}
+                          {stat.count === 0 ? "Chưa có học viên" : stat.completionRate >= 80 ? "Tiến độ tốt" : "Cần đôn đốc"}
                         </span>
                       </div>
                     </div>
@@ -1544,7 +1611,7 @@ export default function AdminPanel({
           {/* AUDIT TRAIL LOG CARD */}
           <div className="pixel-surface space-y-3 p-4">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider border-b border-[var(--app-color-divider)] pb-2 flex items-center justify-between">
-              <span>Nhật ký hoạt động huấn luyện hệ thống (Audit Log)</span>
+              <span>Nhật ký hoạt động quản trị</span>
               <BookOpen size={11} className="text-[var(--app-color-text-muted)]" />
             </h4>
 
