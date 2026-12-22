@@ -96,10 +96,10 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
             </div>
             <div className="min-w-0">
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wide">
-                BAN CHỈ HUY PTKV3
+                BAN CHQS XÃ YÊN THẾ
               </AppHeading>
               <AppCaption color="inverse" truncate className="text-[#f3dfae]">
-                Trung tâm Chỉ huy Giáo dục Chính trị số
+                Trung tâm Giáo dục Chính trị số · DQTV
               </AppCaption>
             </div>
           </div>
