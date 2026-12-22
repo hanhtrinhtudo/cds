@@ -144,7 +144,7 @@ export const authService = {
         unit,
         password: data.password,
       });
-      return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ Ban Chỉ huy/quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
+      return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ Ban CHQS xã Yên Thế/quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
     }
     return apiClient.post<{ message: string; user: User }>("/api/auth/register", data);
   },
@@ -157,10 +157,10 @@ export const authService = {
       if (!token) throw new Error("Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.");
       const user = normalizeLegacyUser(payload);
       if (user.accountStatus === AccountStatus.PENDING) {
-        throw new Error("Tài khoản đang chờ phê duyệt. Vui lòng liên hệ Ban Chỉ huy/quản trị để được kích hoạt.");
+        throw new Error("Tài khoản đang chờ phê duyệt. Vui lòng liên hệ Ban CHQS xã Yên Thế/quản trị để được kích hoạt.");
       }
       if (user.accountStatus !== AccountStatus.ACTIVE) {
-        throw new Error("Tài khoản chưa được kích hoạt. Vui lòng liên hệ Ban Chỉ huy/quản trị.");
+        throw new Error("Tài khoản chưa được kích hoạt. Vui lòng liên hệ Ban CHQS xã Yên Thế/quản trị.");
       }
       return persistLegacyLogin({ message: payload.message || "Đăng nhập thành công.", token, user });
     }
