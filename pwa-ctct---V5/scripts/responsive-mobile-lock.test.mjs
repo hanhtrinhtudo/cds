@@ -22,7 +22,7 @@ assert.match(app, /id="app-root-shell"/);
 assert.match(app, /w-screen min-h-dvh/);
 assert.match(app, /app-desktop-sidebar hidden lg:flex/);
 assert.match(app, /desktopNavItems/);
-assert.match(app, /max-w-\[1440px\]/);
+assert.match(app, /max-w-\[1220px\]/);
 assert.equal(app.includes("lg:max-w-[960px]"), false);
 assert.match(app, /h-dvh min-h-dvh/);
 // Chuyển mục cuộn về đầu trang.
@@ -64,7 +64,8 @@ assert.match(css, /@media \(min-width: 1280px\)/);
 assert.match(css, /@media \(min-width: 1440px\)/);
 assert.match(css, /\.app-chip-scroll/);
 assert.match(css, /\.app-desktop-sidebar/);
-assert.match(css, /width:\s*288px/);
-assert.match(css, /--app-content-max-width:\s*1440px/);
+assert.match(css, /width:\s*256px\s*!important/);
+assert.match(css, /--app-font-family:\s*"Segoe UI", Roboto/);
+assert.match(css, /\.app-top-bar \{ min-height: 64px !important; height: 64px;/);
 
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
