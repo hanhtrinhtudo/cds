@@ -73,3 +73,6 @@ console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `$
 assert.match(css, /\.auth-photo img/);
 assert.match(css, /\.dashboard-identity-banner img/);
 assert.match(dashboard, /political-education-digital\.webp/);
+assert.match(css, /\.dashboard-identity-banner \{[^}]*aspect-ratio: 16 \/ 9/);
+assert.doesNotMatch(css, /\.dashboard-identity-banner \{ height: (92|104|132|156)px/);
+assert.match(css, /\.profile-desktop-grid \{[\s\S]*grid-template-columns: 380px minmax\(0, 1fr\)/);
