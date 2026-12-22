@@ -83,6 +83,13 @@ export interface LearningTopic {
   pdfUrl?: string; // placeholder text or doc id
   assignedUnitIds?: string[];
   assignedUserIds?: string[];
+  editorialStatus?: "draft" | "reviewing" | "approved" | "published" | "needs_update";
+  situation?: string;
+  discussionQuestions?: string[];
+  version?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewDueAt?: string;
 }
 
 export interface LearningProgress {
@@ -248,6 +255,79 @@ export interface AuditLog {
   entityId: string;
   metadata?: any;
   createdAt: string;
+}
+
+export interface QualityReflection {
+  id: string;
+  userId: string;
+  userName: string;
+  topicId: string;
+  topicTitle: string;
+  situationResponse: string;
+  commitment: string;
+  createdAt: string;
+}
+
+export interface RemediationPlan {
+  id: string;
+  learnerId: string;
+  learnerName: string;
+  topicId: string;
+  topicTitle: string;
+  reason: string;
+  action: string;
+  dueDate: string;
+  status: "planned" | "in_progress" | "retest" | "completed";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComprehensiveAssessment {
+  id: string;
+  learnerId: string;
+  learnerName: string;
+  period: string;
+  attitude: number;
+  behavior: number;
+  discipline: number;
+  mission: number;
+  evidence: string;
+  assessorName: string;
+  createdAt: string;
+}
+
+export interface EffectivenessSnapshot {
+  id: string;
+  cohort: string;
+  phase: "baseline" | "follow_up";
+  measuredAt: string;
+  completionRate?: number;
+  knowledgeScore?: number;
+  attitudeScore?: number;
+  behaviorScore?: number;
+  disciplineScore?: number;
+  missionScore?: number;
+  note: string;
+  createdBy: string;
+}
+
+export interface RecognitionRecord {
+  id: string;
+  nomineeName: string;
+  category: string;
+  evidence: string;
+  status: "proposed" | "approved" | "announced";
+  proposedBy: string;
+  createdAt: string;
+}
+
+export interface EducationQualityRecords {
+  reflections: QualityReflection[];
+  remediationPlans: RemediationPlan[];
+  assessments: ComprehensiveAssessment[];
+  effectiveness: EffectivenessSnapshot[];
+  recognitions: RecognitionRecord[];
 }
 
 export type {

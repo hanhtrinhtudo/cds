@@ -8,11 +8,12 @@ import PracticeQuiz from "./components/PracticeQuiz";
 import OfficialExam from "./components/OfficialExam";
 import AITutor from "./components/AITutor";
 import ResultsAndRanking from "./components/ResultsAndRanking";
+import PoliticalEducationQualityCenter from "./components/PoliticalEducationQualityCenter";
 import AdminPanel from "./components/AdminPanel";
 import AdminCommandShell from "./components/admin/AdminCommandShell";
 import NewsCenter from "./components/NewsCenter";
 import { AppCaption, AppHeading, AppLabel } from "./components/ui";
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion } from "lucide-react";
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient } from "./services/apiClient";
@@ -80,6 +81,7 @@ const HASH_ROUTES: Record<string, string> = {
   "tin-tuc": "news",
   "hoi-ai": "aitutor",
   "ca-nhan": "ranking",
+  "chat-luong": "quality",
   "quan-tri": "admin"
 };
 const TAB_HASHES: Record<string, string> = {
@@ -92,6 +94,7 @@ const TAB_HASHES: Record<string, string> = {
   news_detail: "tin-tuc",
   aitutor: "hoi-ai",
   ranking: "ca-nhan",
+  quality: "chat-luong",
   admin: "quan-tri"
 };
 const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split("/")[0]] || "dashboard";
@@ -829,6 +832,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   ];
   const desktopMoreItems = [
     { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
+    { tab: "quality", label: "Chất lượng", icon: Target },
     { tab: "legal", label: "Pháp luật", icon: Scale },
     { tab: "news", label: "Tin tức", icon: Newspaper },
     ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
@@ -854,6 +858,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
         onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
         auditLogs={auditLogs}
+        quizAttempts={quizAttempts}
+        examAttempts={examAttempts}
         onLogout={handleLogout}
       />
     );
@@ -1122,6 +1128,20 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   );
                 }
 
+                if (activeTab === "quality") {
+                  return (
+                    <PoliticalEducationQualityCenter
+                      user={currentUser}
+                      users={users}
+                      topics={assignedTopics}
+                      progress={progress}
+                      quizAttempts={quizAttempts}
+                      examAttempts={examAttempts}
+                      onNavigate={handleNavigate}
+                    />
+                  );
+                }
+
                 if (activeTab === "ranking") {
                   return (
                     <ResultsAndRanking
@@ -1157,6 +1177,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
                       onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
                       auditLogs={auditLogs}
+                      quizAttempts={quizAttempts}
+                      examAttempts={examAttempts}
                     />
                   );
                 }
