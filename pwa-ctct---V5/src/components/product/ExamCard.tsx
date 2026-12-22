@@ -1,6 +1,6 @@
 import React from "react";
 import { ChevronRight } from "lucide-react";
-import { Badge, Button, Card, Select, AppCaption, AppText } from "../ui";
+import { Badge, Button, Card, AppCaption, AppText } from "../ui";
 
 export type ExamCardMode = "mock" | "exam" | "practice" | "unknown";
 export type ExamCardStatus = "active" | "scheduled" | "completed" | "closed" | "unavailable";
@@ -64,15 +64,6 @@ const modeLabel = {
   unknown: "Bắt đầu kiểm tra chính thức"
 } as const;
 
-const displayTargetLabel = (label: string) => {
-  const normalized = label.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (["sq", "siquan"].includes(normalized)) return "SQ";
-  if (normalized === "qncn") return "QNCN";
-  if (["dqtv", "danquantuve"].includes(normalized)) return "Dân quân tự vệ (DQTV)";
-  if (["all", "cbqncn", "canboqncn", "canbo", "lltt", "lucluongthuongtruc"].includes(normalized)) return "Tham khảo lực lượng thường trực";
-  return label.replace(/\s*\(\d+\s*câu\)\s*$/i, "").trim();
-};
-
 export function ExamCard({
   title,
   description,
@@ -82,10 +73,6 @@ export function ExamCard({
   durationMinutes,
   questionCount,
   timeWindowLabel,
-  targetAudienceLabel,
-  selectedTarget = "",
-  targetOptions = [],
-  onTargetChange,
   onStart,
   loading = false,
   disabled = false,
@@ -109,23 +96,13 @@ export function ExamCard({
       <div>
         <AppText variant="bodyS" weight="bold" className="text-[16px] leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
         {description && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
-        {(timeWindowLabel || targetAudienceLabel) && (
+        {timeWindowLabel && (
           <details className="mt-2 text-sm text-[var(--app-color-text-secondary)]">
             <summary className="min-h-11 cursor-pointer py-2 font-semibold">Chi tiết</summary>
             {timeWindowLabel && <AppCaption>{timeWindowLabel}</AppCaption>}
-            {targetAudienceLabel && <AppCaption>Đối tượng: {displayTargetLabel(targetAudienceLabel)}</AppCaption>}
           </details>
         )}
       </div>
-
-      {targetOptions.length > 0 && onTargetChange && (
-        <Select
-          label="Đối tượng"
-          value={selectedTarget}
-          onChange={onTargetChange}
-          options={targetOptions.map(option => ({ ...option, label: displayTargetLabel(option.label) }))}
-        />
-      )}
 
       <div className="mt-auto flex justify-end pt-1">
         {resultSummary || footer || (
