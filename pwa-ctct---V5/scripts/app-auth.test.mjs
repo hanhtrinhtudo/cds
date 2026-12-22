@@ -56,6 +56,7 @@ assert.match(server, /canManageAccountStatus/);
 assert.match(server, /actor\.role === UserRole\.POLITICAL_OFFICER/);
 assert.match(server, /target\.role === UserRole\.MEMBER/);
 assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
+assert.match(frontend, /\["instructor", "giang-vien", "giảng viên"\]\.includes\(normalized\)\) return "instructor"/);
 assert.match(demoSeedScript, /ALLOW_DEMO_USER_SEED/);
 assert.match(demoSeedScript, /must_change_password: true/);
 assert.doesNotMatch(demoSeedScript, /password:\s*"/);
