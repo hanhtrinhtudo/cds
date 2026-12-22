@@ -99,7 +99,7 @@ export default function AdminCommandShell({ onLogout, ...adminProps }: AdminComm
                 BAN CHQS XÃ YÊN THẾ
               </AppHeading>
               <AppCaption color="inverse" truncate className="text-[#f3dfae]">
-                Trung tâm Giáo dục Chính trị số · DQTV
+                Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
           </div>
