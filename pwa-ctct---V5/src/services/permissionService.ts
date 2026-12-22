@@ -49,6 +49,7 @@ export const permissionService = {
         return true;
       case "learning":
       case "legal":
+      case "quality":
       case "quiz":
       case "aitutor":
         // Pending users are already blocked by above check
