@@ -8,6 +8,7 @@ import { apiClient } from "../services/apiClient";
 import { analyticsService, AnalyticsEventRecord, AnalyticsSummary, PEQIResult } from "../services/analyticsService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
+import { permissionService } from "../services/permissionService";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -55,6 +56,11 @@ export default function AdminPanel({
   embedded = false
 }: AdminPanelProps) {
   const isStaticLegacyMode = isLegacyAppsScriptAuthMode();
+  const canUseAdminPanel = permissionService.isManagement(currentUser);
+  const canApproveAccounts = permissionService.canApproveAccounts(currentUser);
+  const canManageSystem = permissionService.hasPermission(currentUser, "manage_system");
+  const canEditContent = permissionService.hasPermission(currentUser, "manage_learning") || permissionService.hasPermission(currentUser, "review_content");
+  const canEditExams = permissionService.canManageExams(currentUser);
   const [adminTab, setAdminTab] = useState<AdminPanelSection>(activeSection || "organizations");
   const [showAddUserForm, setShowAddUserForm] = useState(false);
   const [newUserName, setNewUserName] = useState("");
@@ -497,6 +503,16 @@ export default function AdminPanel({
     );
   };
 
+  if (!canUseAdminPanel || (embedded && activeSection === "organizations" && !canManageSystem)) {
+    return (
+      <section className="pixel-surface mx-auto max-w-xl p-6 text-center" role="alert">
+        <ShieldAlert className="mx-auto text-[var(--app-color-brand-primary)]" size={34} aria-hidden="true" />
+        <h2 className="mt-3 text-lg font-extrabold">Đồng chí không có quyền truy cập khu vực này</h2>
+        <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Chức năng quản trị, hệ thống và báo cáo toàn đơn vị chỉ dành cho chính trị viên, lãnh đạo hoặc quản trị viên theo thẩm quyền.</p>
+      </section>
+    );
+  }
+
   return (
     <div className="space-y-4 text-xs font-sans" id="admin-panel-container">
       
@@ -540,8 +556,8 @@ export default function AdminPanel({
           
           <button
             type="button"
-            disabled={isStaticLegacyMode}
-            onClick={() => !isStaticLegacyMode && setAdminTab("topics")}
+            disabled={isStaticLegacyMode || !canEditContent}
+            onClick={() => !isStaticLegacyMode && canEditContent && setAdminTab("topics")}
             title={isStaticLegacyMode ? "Chức năng quản lý nội dung hiện chưa được mở" : undefined}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "topics" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
@@ -552,8 +568,8 @@ export default function AdminPanel({
 
           <button
             type="button"
-            disabled={isStaticLegacyMode}
-            onClick={() => !isStaticLegacyMode && setAdminTab("exams")}
+            disabled={isStaticLegacyMode || !canEditExams}
+            onClick={() => !isStaticLegacyMode && canEditExams && setAdminTab("exams")}
             title={isStaticLegacyMode ? "Chức năng quản lý đề kiểm tra hiện chưa được mở" : undefined}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "exams" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
@@ -822,7 +838,7 @@ export default function AdminPanel({
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">Email: {u.email} • SĐT: {u.phone}</p>
                     </div>
 
-                    {currentUser.role === UserRole.ADMIN && <div className="flex items-center gap-2 pt-1">
+                    {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
                       <button
                         onClick={() => onUpdateUserStatus(u.id, AccountStatus.ACTIVE)}
                         className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-xl transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
@@ -926,7 +942,7 @@ export default function AdminPanel({
       )}
 
       {/* 2. TOPICS MANAGEMENT & ASSIGNMENT */}
-      {adminTab === "topics" && !isStaticLegacyMode && (
+      {adminTab === "topics" && canEditContent && !isStaticLegacyMode && (
         <div className="space-y-4 motion-fade-in" id="admin-topics-subpanel">
           <div className="flex justify-between items-center px-1">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Giáo trình & Biên soạn chuyên đề</h3>
@@ -1203,7 +1219,7 @@ export default function AdminPanel({
       )}
 
       {/* 3. EXAMS LIFECYCLE MANAGEMENT */}
-      {adminTab === "exams" && !isStaticLegacyMode && (
+      {adminTab === "exams" && canEditExams && !isStaticLegacyMode && (
         <div className="space-y-4 motion-fade-in" id="admin-exams-subpanel">
           <div className="flex justify-between items-center px-1">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Thi cử & Khảo thí chính trị chính thức</h3>

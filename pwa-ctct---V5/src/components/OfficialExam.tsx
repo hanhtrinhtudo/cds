@@ -8,6 +8,7 @@ import {
   SubmitExamPayload,
   toUiQuestion
 } from "../services/examService";
+import { permissionService } from "../services/permissionService";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { Alert, Button, EmptyState } from "./ui";
 import { ExamCard } from "./product";
@@ -146,6 +147,10 @@ export default function OfficialExam({
   }, [timeLeft, examMode]);
 
   const handleStartExam = async (exam: ExamWithBank) => {
+    if (!permissionService.canTakeExams(user)) {
+      setStartError("Chế độ xem trước hoặc tài khoản quản lý không làm bài kiểm tra. Chỉ tài khoản người học mới được bắt đầu và nộp bài.");
+      return;
+    }
     if (exam.bankStatus !== "open") return;
     const startKey = `${exam.apiSource}:${exam.bankId}`;
     if (startingExamKey) return;

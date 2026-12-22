@@ -16,6 +16,7 @@ import { AppBottomBar, AppPage, AppScrollable, AppWorkspace } from "./layout";
 import { AnalyticsEventPayload, AnalyticsEventType } from "../services/analyticsService";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 import { editorialStatusLabel } from "../services/educationQualityService";
+import { permissionService } from "../services/permissionService";
 
 interface AITutorProps {
   user: User;
@@ -462,7 +463,7 @@ export default function AITutor({
 
             <div className="border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
               {selectedTopic ? (
-                <span><strong>Tài liệu đối chiếu:</strong> {selectedTopic.title} · {editorialStatusLabel(selectedTopic.editorialStatus)}{selectedTopic.version ? ` · Phiên bản ${selectedTopic.version}` : ""}. Câu trả lời chỉ để tham khảo, cần đối chiếu tài liệu và văn bản chính thức.</span>
+                <span><strong>Tài liệu đối chiếu:</strong> {selectedTopic.title}{permissionService.isManagement(user) ? ` · ${editorialStatusLabel(selectedTopic.editorialStatus)}${selectedTopic.version ? ` · Phiên bản ${selectedTopic.version}` : ""}` : ""}. Câu trả lời chỉ để tham khảo, cần đối chiếu tài liệu và văn bản chính thức.</span>
               ) : (
                 <span>Chưa chọn tài liệu đối chiếu. Câu trả lời chỉ để tham khảo, cần đối chiếu tài liệu và văn bản chính thức; không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
               )}
