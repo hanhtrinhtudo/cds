@@ -277,13 +277,14 @@ export default function Dashboard({
           <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3" id="quick-actions" aria-label="Lối tắt chính">
             {[
               { tab: "learning", label: "Học tập", icon: BookOpen },
+              { tab: "quality", label: "Chất lượng", icon: Target },
               { tab: "quiz", label: "Luyện tập", icon: HelpCircle },
-              { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
-              { tab: "quality", label: "Chất lượng", icon: Target }
+              { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck }
             ].map(action => {
               const Icon = action.icon;
+              const isQuality = action.tab === "quality";
               return (
-                <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className="flex min-h-12 items-center justify-center gap-2 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2 text-sm font-semibold text-[var(--app-color-text-primary)] transition hover:border-[var(--app-color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+                <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className={`flex min-h-12 items-center justify-center gap-2 rounded-[10px] border px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${isQuality ? "border-[var(--app-color-brand-primary)] bg-[#f7e8e8] text-[var(--app-color-brand-primary-dark)] hover:bg-[#f3dddd]" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-primary)] hover:border-[var(--app-color-brand-primary)]"}`}>
                   <Icon size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
                   {action.label}
                 </button>
