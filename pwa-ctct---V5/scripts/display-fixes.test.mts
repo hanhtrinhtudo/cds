@@ -246,3 +246,23 @@ for (const code of ["AI_KEY_MISPLACED", "AI_KEY_INVALID", "AI_QUOTA", "AI_MODEL_
 }
 assert.ok(!/quota\/billing|kiểm tra khóa OpenAI|Model AI cấu hình/.test(aiServiceSource), "thông điệp AI cho học viên không lộ thuật ngữ kỹ thuật");
 assert.match(aiServiceSource, /upstreamStatus/);
+
+// 11. Chuẩn bị báo cáo 25/12: không số liệu cứng, không thuật ngữ kỹ thuật lộ,
+// xuất CSV tổng hợp an toàn và câu hỏi AI mẫu hiển thị rõ.
+import { buildCsv, escapeCsvCell } from "../src/utils/reportExport";
+assert.equal(escapeCsvCell('A "B", C'), '"A ""B"", C"');
+assert.equal(escapeCsvCell("=SUM(A1:A2)"), '"\'=SUM(A1:A2)"');
+assert.equal(buildCsv([["Chỉ tiêu", "Giá trị"], ["Tổng tài khoản", 12]]), '"Chỉ tiêu","Giá trị"\r\n"Tổng tài khoản","12"');
+const adminPanelSource = readFileSync(join(root, "src/components/AdminPanel.tsx"), "utf8");
+assert.ok(!adminPanelSource.includes("84%"), "Quản trị không hiển thị phần trăm cứng");
+assert.ok(!adminPanelSource.includes("Command Center"));
+assert.ok(!adminPanelSource.includes("Audit Log"));
+assert.match(adminPanelSource, /Xuất báo cáo CSV/);
+assert.match(adminPanelSource, /Báo cáo tổng hợp giáo dục chính trị/);
+assert.match(aiTutor, /preset\.prompt/);
+const appSource = readFileSync(join(root, "src/App.tsx"), "utf8");
+assert.match(appSource, /Mất kết nối mạng/);
+assert.ok(!appSource.includes("useState(5)"), "Không khởi tạo chuỗi ngày học giả");
+const mainSource = readFileSync(join(root, "src/main.tsx"), "utf8");
+assert.match(mainSource, /AppErrorBoundary/);
+assert.match(mainSource, /Tải lại trang/);
