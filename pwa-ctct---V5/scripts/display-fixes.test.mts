@@ -423,3 +423,7 @@ for (const rel of [
 }
 assert.match(readFileSync(join(root, "src/services/cdsLegacyService.ts"), "utf8"), /isDemoSessionActive\(\)/);
 assert.match(readFileSync(join(root, "src/services/educationQualityService.ts"), "utf8"), /cdspct_demo_education_quality_v1/);
+
+assert.match(adminPanelSource, /Cấp tài khoản thật/);
+assert.match(adminPanelSource, /Chỉ quản trị viên hiện hữu mới gán vai trò/);
+assert.match(adminPanelSource, /Không gửi mật khẩu qua chat/);

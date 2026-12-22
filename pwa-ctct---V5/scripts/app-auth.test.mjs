@@ -12,6 +12,8 @@ const frontend = [
   read("src/components/Auth.tsx")
 ].join("\n");
 const userRepository = read("src/db/repositories/userRepository.ts");
+const demoSeedScript = read("scripts/create-demo-users.mjs");
+const provisioningDoc = read("docs/real-account-provisioning.md");
 
 assert.match(schema, /CREATE TABLE IF NOT EXISTS users\s*\(/);
 assert.match(schema, /id UUID PRIMARY KEY DEFAULT gen_random_uuid\(\)/);
@@ -49,3 +51,13 @@ for (const account of ["admin@example.com", "cuong@example.com", "instructor@exa
 }
 
 console.log("App-managed auth checks passed.");
+
+assert.match(server, /canManageAccountStatus/);
+assert.match(server, /actor\.role === UserRole\.POLITICAL_OFFICER/);
+assert.match(server, /target\.role === UserRole\.MEMBER/);
+assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
+assert.match(demoSeedScript, /ALLOW_DEMO_USER_SEED/);
+assert.match(demoSeedScript, /must_change_password: true/);
+assert.doesNotMatch(demoSeedScript, /password:\s*"/);
+assert.match(provisioningDoc, /Đăng ký công khai chỉ tạo tài khoản người học/);
+assert.match(provisioningDoc, /Chỉ quản trị viên hiện hữu/);

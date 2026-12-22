@@ -7,8 +7,22 @@ dotenv.config();
 const supabaseUrl = process.env.SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+if (process.env.ALLOW_DEMO_USER_SEED !== "true") {
+  throw new Error("Refusing to seed demo users. Set ALLOW_DEMO_USER_SEED=true only in a disposable demo/staging database.");
+}
 if (!supabaseUrl || !serviceRoleKey) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
+}
+const seedPasswords = {
+  admin: process.env.DEMO_ADMIN_PASSWORD,
+  political_officer: process.env.DEMO_POLITICAL_OFFICER_PASSWORD,
+  instructor: process.env.DEMO_INSTRUCTOR_PASSWORD,
+  member: process.env.DEMO_MEMBER_PASSWORD
+};
+for (const [role, password] of Object.entries(seedPasswords)) {
+  if (!password || password.length < 12) {
+    throw new Error(`A temporary password of at least 12 characters is required for demo role ${role}.`);
+  }
 }
 
 const supabase = createClient(supabaseUrl, serviceRoleKey, {
@@ -43,7 +57,7 @@ const demoUsers = [
     full_name: "Quản trị viên",
     email: "admin@example.com",
     phone: "0900000001",
-    password: "Admin@123456",
+    password: seedPasswords.admin,
     role: "admin",
     unit_id: unitIds.command
   },
@@ -52,7 +66,7 @@ const demoUsers = [
     full_name: "Trần Đức Cường",
     email: "cuong@example.com",
     phone: "0912345678",
-    password: "Demo@123456",
+    password: seedPasswords.political_officer,
     role: "political_officer",
     unit_id: unitIds.command
   },
@@ -61,7 +75,7 @@ const demoUsers = [
     full_name: "Giáo viên demo",
     email: "instructor@example.com",
     phone: "0900000003",
-    password: "Demo@123456",
+    password: seedPasswords.instructor,
     role: "instructor",
     unit_id: unitIds.command
   },
@@ -70,7 +84,7 @@ const demoUsers = [
     full_name: "Học viên demo",
     email: "member@example.com",
     phone: "0900000004",
-    password: "Demo@123456",
+    password: seedPasswords.member,
     role: "member",
     unit_id: unitIds.mobile
   }
@@ -97,7 +111,7 @@ for (const demoUser of demoUsers) {
     role: demoUser.role,
     unit_id: demoUser.unit_id,
     account_status: "active",
-    must_change_password: false,
+    must_change_password: true,
     updated_at: new Date().toISOString()
   }, { onConflict: "email" });
 
