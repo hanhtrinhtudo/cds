@@ -215,6 +215,16 @@ export default function Dashboard({
             <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Học tập, ôn luyện và kiểm tra</p>
           </header>
 
+          <figure className="dashboard-identity-banner" aria-hidden="true">
+            <img
+              src="/images/political-education-digital.webp"
+              srcSet="/images/political-education-digital-mobile.webp 900w, /images/political-education-digital.webp 1600w"
+              sizes="(max-width: 1023px) 100vw, 1220px"
+              alt=""
+              loading="lazy"
+            />
+          </figure>
+
           <section className="pixel-surface grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Nhiệm vụ hôm nay</p>

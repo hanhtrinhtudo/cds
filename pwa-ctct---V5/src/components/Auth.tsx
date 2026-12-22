@@ -175,7 +175,16 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       <div className="auth-top-rule" aria-hidden="true" />
       <section className="auth-card" aria-label="Đăng nhập Trung tâm Giáo dục Chính trị số">
         <aside className="auth-intro">
-          <div className="auth-intro-pattern" aria-hidden="true" />
+          <figure className="auth-photo" aria-hidden="true">
+            <img
+              src="/images/political-education-digital.webp"
+              srcSet="/images/political-education-digital-mobile.webp 900w, /images/political-education-digital.webp 1600w"
+              sizes="(max-width: 1023px) 100vw, 760px"
+              alt=""
+              fetchPriority="high"
+            />
+          </figure>
+          <div className="auth-photo-shade" aria-hidden="true" />
           <div className="auth-identity">
             <div className="auth-emblem" aria-hidden="true">
               <span className="auth-emblem-star">★</span>
@@ -186,13 +195,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               <h1><span>Trung tâm Giáo dục</span><span>Chính trị số</span></h1>
             </div>
           </div>
-
-
-
-          <figure className="auth-illustration" aria-hidden="true">
-            <img src="/images/auth-illustration.svg" alt="" />
-          </figure>
-
         </aside>
 
         <div className="auth-form-panel">
