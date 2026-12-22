@@ -334,17 +334,28 @@ export default function LearningCenter({
             <span>Tài liệu học tập</span>
           </div>
 
-          <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">Mục tiêu học tập</summary>
-            <p className="pb-3 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">{stripFileNames(detailTopic.objective)}</p>
-          </details>
+          <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-objective-title">
+            <h4 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h4>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              {stripFileNames(detailTopic.objective) || "Mục tiêu của bài học đang được cập nhật."}
+            </p>
+          </section>
 
-          {cleanLessonSummary(detailSummary) && (
-            <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1">
-              <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">Tóm tắt nội dung</summary>
-              <p className="whitespace-pre-line pb-3 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">{cleanLessonSummary(detailSummary)}</p>
-            </details>
-          )}
+          <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-core-title">
+            <h4 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h4>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              {cleanLessonSummary(detailSummary) || "Đồng chí đọc tài liệu học tập bên dưới và ghi lại những ý chính cần nắm vững."}
+            </p>
+          </section>
+
+          <section className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-3" aria-labelledby="lesson-practice-title">
+            <h4 id="lesson-practice-title" className="text-sm font-bold">Liên hệ thực tiễn</h4>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              <li>Nội dung này đặt ra yêu cầu gì đối với nhiệm vụ của đồng chí tại địa phương?</li>
+              <li>Trong thực tiễn công tác, đồng chí cần vận dụng nội dung đã học vào việc gì?</li>
+              <li>Điểm nào còn chưa rõ để trao đổi với cán bộ phụ trách trong buổi học tập, sinh hoạt?</li>
+            </ul>
+          </section>
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
             {cleanLessonSummary(detailTopic.content || "")
@@ -423,7 +434,7 @@ export default function LearningCenter({
             <div className="flex items-center justify-between gap-3 border-b border-[var(--app-color-divider)] pb-2">
               <div className="flex items-center gap-1 text-[var(--app-color-brand-primary)] font-extrabold text-xs">
                 <Award size={14} />
-                <span>Câu hỏi ôn tập theo tài liệu</span>
+                <span>Tự kiểm tra sau bài học</span>
               </div>
               <button
                 type="button"
@@ -498,6 +509,15 @@ export default function LearningCenter({
               </div>
             )}
           </div>
+        )}
+
+        {!detailHasQuiz && (
+          <section className="pixel-surface space-y-2 p-4" aria-labelledby="lesson-self-check-title">
+            <h4 id="lesson-self-check-title" className="text-sm font-bold">Tự kiểm tra sau bài học</h4>
+            <p className="text-sm leading-relaxed text-[var(--app-color-text-muted)]">
+              Bài học này chưa có câu hỏi tự kiểm tra. Đồng chí đối chiếu mục tiêu học tập, ghi lại ý chính và nội dung cần trao đổi thêm.
+            </p>
+          </section>
         )}
 
         {/* Bottom Interactive Learning Panel */}

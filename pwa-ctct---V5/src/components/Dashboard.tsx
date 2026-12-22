@@ -212,7 +212,7 @@ export default function Dashboard({
             <h2 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
               Chào đồng chí {displayPersonName(user.fullName)}
             </h2>
-            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Học tập, ôn luyện và kiểm tra</p>
+            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Nắm vững nội dung, liên hệ thực tiễn, hoàn thành nhiệm vụ</p>
           </header>
 
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
