@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
+import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
 import { isLegacyAppsScriptAuthMode } from "../services/authService";
 import { organizationService, flattenOrganizationTree, resolveOrganizationLocally } from "../services/organizationService";
@@ -7,6 +7,7 @@ import { OrganizationAlias, OrganizationMigrationResult, OrganizationStats, Orga
 import { apiClient } from "../services/apiClient";
 import { analyticsService, AnalyticsEventRecord, AnalyticsSummary, PEQIResult } from "../services/analyticsService";
 import { downloadCsvReport } from "../utils/reportExport";
+import { editorialStatusLabel } from "../services/educationQualityService";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -27,6 +28,8 @@ export interface AdminPanelProps {
   onAddExam?: (newExam: Exam) => void;
   onUpdateExam?: (examId: string, updatedFields: Partial<Exam>) => void;
   auditLogs?: any[];
+  quizAttempts?: QuizAttempt[];
+  examAttempts?: ExamAttempt[];
   activeSection?: AdminPanelSection;
   embedded?: boolean;
 }
@@ -87,6 +90,12 @@ export default function AdminPanel({
   const [newTopicContent, setNewTopicContent] = useState("");
   const [newTopicMinutes, setNewTopicMinutes] = useState(15);
   const [newTopicRequired, setNewTopicRequired] = useState(true);
+  const [newTopicObjective, setNewTopicObjective] = useState("");
+  const [newTopicSituation, setNewTopicSituation] = useState("");
+  const [newTopicDiscussion, setNewTopicDiscussion] = useState("");
+  const [newTopicEditorialStatus, setNewTopicEditorialStatus] = useState<NonNullable<LearningTopic["editorialStatus"]>>("draft");
+  const [newTopicVersion, setNewTopicVersion] = useState("1.0");
+  const [newTopicReviewDueAt, setNewTopicReviewDueAt] = useState("");
 
   // Assignment modal states
   const [activeAssignTopic, setActiveAssignTopic] = useState<LearningTopic | null>(null);
@@ -308,19 +317,32 @@ export default function AdminPanel({
       required: newTopicRequired,
       tags: [newTopicCategory, "Mới soạn"],
       difficulty: "Trung bình",
-      objective: "Trang bị lý luận tư tưởng vững chắc cho cán bộ chiến sĩ.",
+      objective: newTopicObjective.trim(),
       references: ["Tài liệu chính quy", "Quyết định bộ quốc phòng"],
       createdBy: currentUser.id,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       assignedUnitIds: [],
-      assignedUserIds: []
+      assignedUserIds: [],
+      editorialStatus: newTopicEditorialStatus,
+      situation: newTopicSituation.trim() || undefined,
+      discussionQuestions: newTopicDiscussion.split("\n").map(item => item.trim()).filter(Boolean),
+      version: newTopicVersion.trim() || undefined,
+      reviewedBy: newTopicEditorialStatus === "approved" || newTopicEditorialStatus === "published" ? currentUser.fullName : undefined,
+      reviewedAt: newTopicEditorialStatus === "approved" || newTopicEditorialStatus === "published" ? new Date().toISOString() : undefined,
+      reviewDueAt: newTopicReviewDueAt || undefined
     };
 
     onAddTopic(topic);
     setNewTopicTitle("");
     setNewTopicDesc("");
     setNewTopicContent("");
+    setNewTopicObjective("");
+    setNewTopicSituation("");
+    setNewTopicDiscussion("");
+    setNewTopicEditorialStatus("draft");
+    setNewTopicVersion("1.0");
+    setNewTopicReviewDueAt("");
     setShowAddTopicForm(false);
   };
 
@@ -971,6 +993,39 @@ export default function AdminPanel({
                 />
               </div>
 
+              <div className="space-y-1">
+                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mục tiêu học tập</label>
+                <textarea required rows={2} value={newTopicObjective} onChange={(e) => setNewTopicObjective(e.target.value)} placeholder="Nhận thức, thái độ, hành vi cần đạt sau chuyên đề" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+              </div>
+              <div className="space-y-1">
+                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tình huống liên hệ thực tiễn</label>
+                <textarea rows={3} value={newTopicSituation} onChange={(e) => setNewTopicSituation(e.target.value)} placeholder="Tình huống tại địa phương để học viên thảo luận, vận dụng" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+              </div>
+              <div className="space-y-1">
+                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Câu hỏi thảo luận, mỗi câu một dòng</label>
+                <textarea rows={3} value={newTopicDiscussion} onChange={(e) => setNewTopicDiscussion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Trạng thái thẩm định</label>
+                  <select value={newTopicEditorialStatus} onChange={(e) => setNewTopicEditorialStatus(e.target.value as NonNullable<LearningTopic["editorialStatus"]>)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs font-bold">
+                    <option value="draft">Đang biên soạn</option>
+                    <option value="reviewing">Đang thẩm định</option>
+                    <option value="approved">Đã phê duyệt</option>
+                    <option value="published">Đã phát hành</option>
+                    <option value="needs_update">Cần cập nhật</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phiên bản</label>
+                  <input type="text" value={newTopicVersion} onChange={(e) => setNewTopicVersion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn rà soát</label>
+                  <input type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Thời gian đọc (phút)</label>
@@ -1021,7 +1076,7 @@ export default function AdminPanel({
                     <div className="min-w-0">
                       <p className="font-extrabold text-[var(--app-color-text-primary)] leading-snug">{topic.title}</p>
                       <p className="text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase mt-0.5">
-                        {topic.category} • {topic.estimatedMinutes} phút
+                        {topic.category} • {topic.estimatedMinutes} phút • {editorialStatusLabel(topic.editorialStatus)}{topic.version ? ` • Phiên bản ${topic.version}` : ""}
                       </p>
                       {topic.deadline && (
                         <p className="text-caption text-red-600 font-bold flex items-center gap-1 mt-1">

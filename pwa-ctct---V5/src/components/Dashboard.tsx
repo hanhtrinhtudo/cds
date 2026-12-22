@@ -8,7 +8,7 @@ import {
   LearningStatus,
   ExamAttempt
 } from "../types";
-import { BookOpen, ChevronRight, ClipboardCheck, HelpCircle } from "lucide-react";
+import { BookOpen, ChevronRight, ClipboardCheck, HelpCircle, Target } from "lucide-react";
 import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
@@ -187,6 +187,17 @@ export default function Dashboard({
     return prog?.status === LearningStatus.NEED_REVIEW;
   });
 
+  const overdueTopics = requiredTopics.filter(topic =>
+    topic.deadline && new Date(topic.deadline).getTime() < Date.now() &&
+    getTopicProgress(topic.id)?.status !== LearningStatus.COMPLETED
+  );
+  const dueSoonTopics = requiredTopics.filter(topic => {
+    if (!topic.deadline) return false;
+    const diff = new Date(topic.deadline).getTime() - Date.now();
+    return diff >= 0 && diff <= 7 * 24 * 60 * 60 * 1000 &&
+      getTopicProgress(topic.id)?.status !== LearningStatus.COMPLETED;
+  });
+
   const uniqueNews = prioritizeNews(
     filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
       ...item,
@@ -263,11 +274,12 @@ export default function Dashboard({
           </section>
           </div>
 
-          <nav className="grid grid-cols-3 gap-2 lg:gap-3" id="quick-actions" aria-label="Lối tắt chính">
+          <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3" id="quick-actions" aria-label="Lối tắt chính">
             {[
               { tab: "learning", label: "Học tập", icon: BookOpen },
               { tab: "quiz", label: "Luyện tập", icon: HelpCircle },
-              { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck }
+              { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
+              { tab: "quality", label: "Chất lượng", icon: Target }
             ].map(action => {
               const Icon = action.icon;
               return (
@@ -278,6 +290,24 @@ export default function Dashboard({
               );
             })}
           </nav>
+
+          {(overdueTopics.length > 0 || dueSoonTopics.length > 0) && (
+            <section className="rounded-[12px] border border-amber-200 bg-amber-50 p-4" aria-labelledby="learning-reminders-title">
+              <h3 id="learning-reminders-title" className="text-sm font-extrabold text-amber-950">Nhắc nhiệm vụ học tập</h3>
+              <div className="mt-2 space-y-2">
+                {overdueTopics.map(topic => (
+                  <button key={topic.id} type="button" onClick={() => onNavigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
+                    <strong>Quá hạn:</strong> {topic.title} · Hạn {new Date(topic.deadline as string).toLocaleDateString("vi-VN")}
+                  </button>
+                ))}
+                {dueSoonTopics.map(topic => (
+                  <button key={topic.id} type="button" onClick={() => onNavigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
+                    <strong>Sắp đến hạn:</strong> {topic.title} · Hạn {new Date(topic.deadline as string).toLocaleDateString("vi-VN")}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {(weakTopics.length > 0 || dashboardNotices.length > 0 || newsLoading || newsLoadError) && (
             <details className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">

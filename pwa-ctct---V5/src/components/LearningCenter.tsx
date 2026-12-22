@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
+import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
@@ -60,6 +62,9 @@ export default function LearningCenter({
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [reflectionResponse, setReflectionResponse] = useState("");
+  const [reflectionCommitment, setReflectionCommitment] = useState("");
+  const [reflectionMessage, setReflectionMessage] = useState("");
 
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
@@ -99,6 +104,9 @@ export default function LearningCenter({
     setDetailHasQuiz(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")) || false);
     setLearningFallback(learningService.wasFallbackUsed());
     resetMaterialQuiz();
+    setReflectionResponse("");
+    setReflectionCommitment("");
+    setReflectionMessage("");
     try {
       const detail = await learningService.getTopicById(topic.id);
       setDetailTopic(detail);
@@ -113,6 +121,27 @@ export default function LearningCenter({
     } finally {
       setDetailLoading(false);
     }
+  };
+
+  const saveReflection = () => {
+    if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
+    const records = educationQualityService.load();
+    educationQualityService.save({
+      ...records,
+      reflections: [{
+        id: educationQualityService.createId("reflection"),
+        userId: user.id,
+        userName: displayPersonName(user.fullName),
+        topicId: detailTopic.id,
+        topicTitle: detailTopic.title,
+        situationResponse: reflectionResponse.trim(),
+        commitment: reflectionCommitment.trim(),
+        createdAt: new Date().toISOString()
+      }, ...records.reflections]
+    });
+    setReflectionResponse("");
+    setReflectionCommitment("");
+    setReflectionMessage("Đã ghi nội dung thảo luận, liên hệ thực tiễn trên thiết bị này.");
   };
 
   const handleStartTopic = (topic: LearningTopic) => {
@@ -324,7 +353,7 @@ export default function LearningCenter({
         )}
 
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[detailTopic.required ? "Bắt buộc" : "Tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học"].join(" · ")}
+          {[detailTopic.required ? "Bắt buộc" : "Tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.deadline ? `Hạn ${new Date(detailTopic.deadline).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
         </p>
 
         {/* Primary reading resource doc */}
@@ -355,6 +384,24 @@ export default function LearningCenter({
               <li>Trong thực tiễn công tác, đồng chí cần vận dụng nội dung đã học vào việc gì?</li>
               <li>Điểm nào còn chưa rõ để trao đổi với cán bộ phụ trách trong buổi học tập, sinh hoạt?</li>
             </ul>
+            {detailTopic.situation && <p className="mt-3 rounded-[8px] bg-[var(--app-color-surface-soft)] p-3 text-sm leading-relaxed"><strong>Tình huống:</strong> {detailTopic.situation}</p>}
+            {(detailTopic.discussionQuestions || []).length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+                {detailTopic.discussionQuestions?.map(question => <li key={question}>{question}</li>)}
+              </ul>
+            )}
+            <div className="mt-4 space-y-3">
+              <div>
+                <label htmlFor="lesson-reflection-response" className="block text-sm font-bold">Nhận thức và cách xử lý tình huống</label>
+                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <div>
+                <label htmlFor="lesson-reflection-commitment" className="block text-sm font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
+                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <button type="button" onClick={saveReflection} disabled={!reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">Ghi nội dung thảo luận</button>
+              {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
+            </div>
           </section>
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
