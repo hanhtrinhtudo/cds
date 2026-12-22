@@ -13,6 +13,7 @@ import { permissionService } from "../../services/permissionService";
 export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSection" | "embedded"> {
   onLogout: () => void | Promise<void>;
   onPreviewLearner?: () => void;
+  onSwitchDemoAccount?: () => void;
 }
 
 const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, AdminPanelSection> = {
@@ -33,7 +34,7 @@ const roleLabel: Record<string, string> = {
   chi_huy: "Chỉ huy"
 };
 
-export default function AdminCommandShell({ onLogout, onPreviewLearner, ...adminProps }: AdminCommandShellProps) {
+export default function AdminCommandShell({ onLogout, onPreviewLearner, onSwitchDemoAccount, ...adminProps }: AdminCommandShellProps) {
   const { workflow, selectSection, openLearnerProfile, openEvent, openRiskDetail } = useCommandWorkflow();
   const section = workflow.selectedSection;
   const appRole = permissionService.roleOf(adminProps.currentUser);
@@ -136,6 +137,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
                 {roleLabel[String(adminProps.currentUser.role)] || "Cán bộ quản lý"}
               </Badge>
             </div>
+            {adminProps.currentUser.isDemoAccount && onSwitchDemoAccount && <Button type="button" variant="ghost" size="sm" onClick={onSwitchDemoAccount} aria-label="Chuyển sang người học trình diễn" className="border border-[#d8b978]/60 bg-[#d8b978]/15 text-[#f3dfae] hover:bg-[#d8b978]/25"><span className="hidden lg:inline">Chuyển người học trình diễn</span><span className="lg:hidden">Người học</span></Button>}
             {onPreviewLearner && <Button type="button" variant="ghost" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="border border-white/15 bg-white/10 text-white hover:bg-white/15" leftIcon={<Eye size={17} />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
             <Button
               type="button"
@@ -152,6 +154,11 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
         </div>
       </header>
 
+      {adminProps.currentUser.isDemoAccount && (
+        <div role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm font-bold text-amber-950">
+          Tài khoản trình diễn — dữ liệu minh họa tách riêng, không đồng bộ hồ sơ chính thức.
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <AdminCommandNav
           active={effectiveSection}
