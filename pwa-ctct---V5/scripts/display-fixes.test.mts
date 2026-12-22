@@ -297,3 +297,20 @@ assert.match(learningCenter, /editorialStatusLabel/);
 const dashboardSource = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
 assert.match(dashboardSource, /Nhắc nhiệm vụ học tập/);
 assert.match(dashboardSource, /tab: "quality"/);
+
+// Chất lượng là mục đích trung tâm: luôn nằm trong điều hướng chính.
+const desktopNavBlock = qualityAppSource.match(/const desktopNavItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
+const desktopMoreBlock = qualityAppSource.match(/const desktopMoreItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
+const mobileNavBlock = qualityAppSource.match(/const mobileNavItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
+assert.ok(desktopNavBlock.indexOf('tab: "learning"') < desktopNavBlock.indexOf('tab: "quality"'));
+assert.ok(desktopNavBlock.indexOf('tab: "quality"') < desktopNavBlock.indexOf('tab: "exams"'));
+assert.ok(!desktopMoreBlock.includes('tab: "quality"'), "Chất lượng không được giấu trong Khám phá");
+for (const tab of ["dashboard", "learning", "quality", "exams", "aitutor", "ranking"]) {
+  assert.ok(mobileNavBlock.includes(`tab: "${tab}"`), `Điều hướng mobile thiếu ${tab}`);
+}
+assert.match(qualityAppSource, /grid-cols-6/);
+assert.match(qualityAppSource, /app-bottom-nav-label/);
+const adminNavSource = readFileSync(join(root, "src/components/admin/AdminCommandNav.tsx"), "utf8");
+assert.ok(adminNavSource.indexOf('id: "overview"') < adminNavSource.indexOf('id: "quality"'));
+assert.ok(adminNavSource.indexOf('id: "quality"') < adminNavSource.indexOf('id: "force"'));
+assert.match(adminNavSource, /Theo dõi chất lượng/);
