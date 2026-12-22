@@ -910,10 +910,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               </AppCaption>
             </div>
             <div className="hidden min-w-0 lg:block">
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#e3c47c]">Trung tâm Giáo dục Chính trị số</p>
-              <p className="mt-0.5 truncate text-lg font-extrabold leading-tight text-white">
-                {allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}
-              </p>
+              <nav className="app-breadcrumb" aria-label="Đường dẫn">
+                <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-semibold hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
+                <span aria-hidden="true">›</span>
+                <strong>{allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}</strong>
+              </nav>
             </div>
           </div>
           
@@ -939,7 +940,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
                 className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
               >
-                <Bell size={14} />
+                <Bell size={20} />
                 {notifications.length > 0 && (
                     <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#641418] bg-[#e3c47c] px-1 text-[10px] font-extrabold text-[#641418]">
                     {notifications.length}
@@ -977,6 +978,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               )}
             </div>
 
+            <div className="app-top-user" aria-label="Tài khoản đang đăng nhập">
+              <div className="app-top-avatar" aria-hidden="true">{currentUser.fullName?.trim().charAt(0) || "H"}</div>
+              <div className="min-w-0 leading-tight">
+                <p className="max-w-[190px] truncate text-sm font-bold">{currentUser.fullName}</p>
+                <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Học viên"}</p>
+              </div>
+            </div>
             {/* Logout Trigger */}
             <button
               type="button"
@@ -985,8 +993,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
             >
-              <LogOut size={14} />
-              <span className="hidden text-xs font-extrabold lg:inline">Đăng xuất</span>
+              <LogOut size={18} />
+              <span className="hidden text-sm font-bold lg:inline">Đăng xuất</span>
             </button>
           </div>
         </header>

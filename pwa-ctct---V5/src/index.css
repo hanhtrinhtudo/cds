@@ -1549,3 +1549,101 @@ html.dark-mode .app-main-viewport .bg-orange-50 {
 html.dark-mode .app-top-bar, html.dark-mode .app-desktop-sidebar { background: var(--app-color-surface) !important; }
 html.dark-mode .app-desktop-nav-item.is-active { background: #3a2024 !important; color: #f3c6c8 !important; }
 html.dark-mode .auth-intro { background: #4a1014 !important; }
+
+/* Giao diện hành chính thân thiện: học nguyên tắc từ phần mềm công chức,
+   không sao chép nhận diện/dữ liệu của hệ thống tham chiếu. */
+:root {
+  --app-color-bg: #f3f5f8;
+  --app-color-section: #f8fafc;
+  --app-color-surface: #ffffff;
+  --app-color-surface-soft: #f8fafc;
+  --app-color-text-primary: #17233b;
+  --app-color-text-secondary: #3f4c63;
+  --app-color-text-muted: #667085;
+  --app-color-border: #d9e0ea;
+  --app-color-divider: #e6ebf1;
+  --app-color-brand-navy: #17365d;
+  --font-body-size: 16px;
+  --font-body-line: 25px;
+  --font-body-s-size: 15px;
+  --font-body-s-line: 23px;
+  --font-caption-size: 13px;
+  --font-caption-line: 19px;
+  --font-label-size: 14px;
+  --font-label-line: 20px;
+  --font-button-size: 15px;
+  --font-button-line: 21px;
+}
+html { font-size: 16px; }
+body, button, input, select, textarea {
+  font-family: "Be Vietnam Pro", "Segoe UI", Roboto, Arial, sans-serif;
+}
+body { line-height: 1.55; letter-spacing: 0; }
+.app-main-viewport { font-size: 16px; line-height: 1.55; }
+.app-main-viewport h1 { font-size: clamp(23px, 2vw, 28px); line-height: 1.28; }
+.app-main-viewport h2 { font-size: clamp(22px, 1.8vw, 26px); line-height: 1.32; }
+.app-main-viewport h3 { font-size: 19px; line-height: 1.4; }
+.app-main-viewport .text-xs { font-size: 13px !important; line-height: 1.45 !important; }
+.app-main-viewport .text-sm { font-size: 15px !important; line-height: 1.55 !important; }
+.app-main-viewport .text-base { font-size: 16px !important; line-height: 1.55 !important; }
+.app-main-viewport .text-lg { font-size: 18px !important; line-height: 1.45 !important; }
+.app-main-viewport button, .app-main-viewport [role="tab"] { min-height: 44px; }
+.app-main-viewport input, .app-main-viewport select, .app-main-viewport textarea {
+  min-height: 46px; border-color: var(--app-color-border); border-radius: 8px;
+  background: #fff; color: var(--app-color-text-primary); font-size: 16px;
+}
+.app-main-viewport input:focus, .app-main-viewport select:focus, .app-main-viewport textarea:focus {
+  border-color: var(--app-color-brand-primary); outline: 3px solid rgba(164,25,25,.14); outline-offset: 1px;
+}
+.pixel-surface, .pixel-surface-flat, .app-card, .app-surface, .app-surface-section {
+  border-color: var(--app-color-border) !important; border-radius: 10px !important;
+  background: #fff !important; box-shadow: 0 1px 2px rgba(23,35,59,.04) !important;
+}
+.app-main-viewport table { width: 100%; border-collapse: collapse; background: #fff; font-size: 15px; }
+.app-main-viewport th { padding: 12px 14px; background: #f8fafc; color: var(--app-color-text-secondary); font-weight: 750; text-align: left; }
+.app-main-viewport td { padding: 12px 14px; vertical-align: middle; }
+.app-main-viewport tbody tr { border-top: 1px solid var(--app-color-divider); }
+.app-main-viewport tbody tr:hover { background: #f8fafc; }
+.app-main-viewport [role="tab"][aria-selected="true"] {
+  color: var(--app-color-brand-primary) !important; border-bottom: 3px solid var(--app-color-brand-primary) !important;
+}
+.app-breadcrumb { display: flex; align-items: center; gap: 7px; color: var(--app-color-text-muted); font-size: 14px; line-height: 1.4; }
+.app-breadcrumb strong { color: var(--app-color-text-primary); font-weight: 750; }
+.app-top-user { display: none; }
+.app-desktop-sidebar { background: #fbfcfe !important; }
+.app-desktop-nav-item { min-height: 48px; padding: 10px 13px; font-size: 15px; }
+.app-desktop-nav-item.is-active { background: var(--app-color-brand-primary) !important; color: #fff !important; }
+.app-desktop-nav-item.is-active svg { color: #fff !important; }
+.app-desktop-more summary { font-size: 14px; }
+.app-desktop-brand-title { font-size: 16px; letter-spacing: .01em; }
+.app-desktop-brand-subtitle { font-size: 14px; }
+.app-top-bar { min-height: 62px; background: #fff !important; }
+.app-bottom-nav button { min-height: 58px; font-size: 13px; }
+.auth-shell { background: #eef2f7 !important; }
+.auth-card { border: 1px solid var(--app-color-border); }
+.auth-intro { background: #8f1d22 !important; }
+.auth-form-heading h2 { font-size: 28px; }
+.auth-form-heading > p:last-child, .auth-remember, .auth-text-button { font-size: 15px; }
+.auth-primary-button { min-height: 50px !important; font-size: 16px !important; }
+@media (min-width: 1024px) {
+  :root { --font-body-size: 15.5px; }
+  .app-main-viewport { padding: 24px 30px 32px !important; font-size: 15.5px; }
+  .app-desktop-sidebar { width: 264px !important; flex-basis: 264px !important; padding: 20px 14px 16px; }
+  .app-top-bar { min-height: 66px !important; padding-inline: 30px !important; }
+  .app-top-user { display: flex; align-items: center; gap: 10px; padding-left: 14px; border-left: 1px solid var(--app-color-divider); }
+  .app-top-avatar { display:flex; width:40px; height:40px; align-items:center; justify-content:center; border-radius:50%; background:#f7e8e8; color:var(--app-color-brand-primary-dark); font-weight:800; }
+  .app-main-viewport input, .app-main-viewport select, .app-main-viewport textarea { font-size: 15px; }
+}
+@media (max-width: 1023px) {
+  .app-main-viewport { padding: 16px 14px 22px !important; }
+  .app-main-viewport table { display: block; overflow-x: auto; }
+  .app-top-bar { padding: 8px 14px !important; }
+  .auth-form-heading h2 { font-size: 24px; }
+}
+html.dark-mode { --app-color-bg:#11151d; --app-color-section:#171c26; --app-color-surface:#1b212d; --app-color-surface-soft:#222a38; --app-color-text-primary:#f3f6fb; --app-color-text-secondary:#d4dce8; --app-color-text-muted:#aab6c8; --app-color-border:#39465a; --app-color-divider:#303b4d; }
+html.dark-mode .pixel-surface, html.dark-mode .pixel-surface-flat, html.dark-mode .app-card,
+html.dark-mode .app-surface, html.dark-mode .app-surface-section,
+html.dark-mode .app-main-viewport input, html.dark-mode .app-main-viewport select,
+html.dark-mode .app-main-viewport textarea, html.dark-mode .app-main-viewport table { background: var(--app-color-surface) !important; }
+html.dark-mode .app-desktop-sidebar, html.dark-mode .app-top-bar { background: var(--app-color-surface) !important; }
+html.dark-mode .app-desktop-nav-item.is-active { background: var(--app-color-brand-primary) !important; color:#fff !important; }
