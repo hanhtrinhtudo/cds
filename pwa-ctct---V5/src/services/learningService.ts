@@ -3,6 +3,7 @@ import { LearningTopic, LearningProgress, LearningAssignment, LearningStatus, To
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanLessonSummary, stripFileNames } from "../utils/display";
+import { assertNotDemoSession } from "./demoAccountService";
 
 type LegacyMaterialRow = Record<string, any>;
 type LegacyMaterialQuizRow = Record<string, any>;
@@ -22,6 +23,7 @@ const env = (key: string): string => String((import.meta as any).env?.[key] || "
 const learningApiUrl = () => env("VITE_LEARNING_API_URL") || env("VITE_MATERIALS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 
 const legacyLearningAction = async <T>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+  assertNotDemoSession();
   const base = learningApiUrl();
   if (!base) throw new Error("Chưa cấu hình kết nối học tập.");
 

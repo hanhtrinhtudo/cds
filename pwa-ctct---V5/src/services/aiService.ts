@@ -1,4 +1,5 @@
 import { User } from "../types";
+import { assertNotDemoSession } from "./demoAccountService";
 
 export type PoliticalAIMode = "FAST" | "DEEP" | "DRILL" | "EXPLAIN" | "POLICY" | "STUDY_PLAN";
 export type AISourceType = "learning" | "policy" | "exam" | "review";
@@ -282,6 +283,7 @@ const postAI = async (
   request: PoliticalAIRequest,
   options: { sameOrigin: boolean }
 ): Promise<PoliticalAIResponse> => {
+  assertNotDemoSession();
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 45000);
   let response: Response;
@@ -423,6 +425,7 @@ export const aiService = {
    * ràng; mọi trường hợp mơ hồ đều là "unknown" để không chặn người học.
    */
   async probeConfiguration(): Promise<AIConfigurationProbe> {
+    try { assertNotDemoSession(); } catch { return "unknown"; }
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     try {

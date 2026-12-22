@@ -6,6 +6,7 @@ import { getNewsImageUrl } from "../utils/newsImage";
 import { cleanNewsText, friendlySourceName, normalizeSearchText, policyTypeLabel } from "../utils/display";
 import { filterRelevantNews, newsRelevanceScore } from "../utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc, PolicyDoc } from "../utils/policyDoc";
+import { assertNotDemoSession } from "./demoAccountService";
 
 export type { PolicyDoc };
 export { dedupePolicyDocs, filterRelevantNews };
@@ -46,6 +47,7 @@ const extractRows = (payload: unknown): any[] => {
 };
 
 const requestAction = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
+  assertNotDemoSession();
   const baseUrl = newsApiUrl();
   if (!baseUrl) throw new Error("Chưa cấu hình kết nối tin tức.");
 
