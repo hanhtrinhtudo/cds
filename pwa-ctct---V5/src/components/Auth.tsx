@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { AccountStatus, Unit, User } from "../types";
 import { authService } from "../services/authService";
-import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, ShieldCheck, Trophy, User as UserIcon } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, Trophy, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
 
@@ -110,7 +110,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         password: regPassword,
       })
       .then((res) => {
-        setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ Ban CHQS xã Yên Thế/quản trị phê duyệt trước khi đăng nhập.");
+        setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ quản trị phê duyệt trước khi đăng nhập.");
         setActiveTab("login");
         setRegName("");
         setRegUsername("");
@@ -160,7 +160,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         <AppText className="text-[var(--app-color-text-secondary)] max-w-md mb-6">
           Tài khoản của đồng chí <strong>{currentUser.fullName}</strong> đã được đăng ký vào đơn vị{" "}
           <strong>{displayUnitName(units.find((u) => u.id === currentUser.unitId)?.name || currentUser.unitId)}</strong>.
-          Tài khoản chỉ đăng nhập được sau khi Ban CHQS xã Yên Thế/quản trị phê duyệt và xác nhận thuộc lực lượng dân quân tự vệ.
+          Tài khoản chỉ đăng nhập được sau khi quản trị phê duyệt.
         </AppText>
         <Button type="button" onClick={() => onLogin(null)} variant="secondary" id="btn-back-to-login">
           Quay lại Đăng nhập
@@ -183,30 +183,26 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
             </div>
             <div>
               <p className="auth-unit">BAN CHQS XÃ YÊN THẾ</p>
-              <h1>Trung tâm Giáo dục<br />Chính trị số</h1>
+              <h1><span>Trung tâm Giáo dục</span><span>Chính trị số</span></h1>
             </div>
           </div>
 
 
 
-          <div className="auth-security-note">
-            <ShieldCheck size={19} aria-hidden="true" />
-            <p>
-              <strong>Dành cho lực lượng dân quân tự vệ.</strong> Dữ liệu/nội dung tham khảo từ Ban CHPTKV3. Không chia sẻ mật khẩu.
-            </p>
-          </div>
+          <figure className="auth-illustration" aria-hidden="true">
+            <img src="/images/auth-illustration.svg" alt="" />
+          </figure>
 
         </aside>
 
         <div className="auth-form-panel">
           <div className="auth-form-heading">
-            <p className="auth-form-kicker">Cổng truy cập dân quân tự vệ</p>
             <h2>{currentUser?.mustChangePassword ? "Đổi mật khẩu lần đầu" : activeTab === "login" ? "Đăng nhập hệ thống" : "Đăng ký tài khoản"}</h2>
             <p>
               {currentUser?.mustChangePassword
                 ? "Thiết lập mật khẩu cá nhân trước khi vào hệ thống."
                 : activeTab === "login"
-                  ? "Đăng nhập bằng tài khoản DQTV được Ban CHQS xã Yên Thế cấp."
+                  ? "Nhập tài khoản được cấp để tiếp tục học tập."
                   : "Tài khoản cần được quản trị phê duyệt."}
             </p>
           </div>
@@ -332,7 +328,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               <datalist id="auth-unit-suggestions">
                 {units.map(unit => <option key={unit.id} value={displayUnitName(unit.name)} />)}
                 <option value="Ban CHQS xã Yên Thế" />
-                <option value="Dân quân tự vệ xã Yên Thế" />
                 <option value="Phòng Chính trị" />
                 <option value="Phòng Tham mưu" />
                 <option value="Phòng Hậu cần - Kỹ thuật" />

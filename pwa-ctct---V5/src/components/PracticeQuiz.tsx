@@ -4,7 +4,7 @@ import { Award, CheckCircle, XCircle, ArrowLeft, HelpCircle, MessageSquare, Book
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { cleanExplanation, cleanReference } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
-import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority, SOURCE_DATA_LABEL } from "../utils/audience";
+import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
 interface PracticeQuizProps {
   user: User;
@@ -241,7 +241,6 @@ export default function PracticeQuiz({
         {/* Primary Question Container Card */}
         <div className="pixel-surface space-y-4 p-5">
           <div className="space-y-2">
-            <p className="text-[13px] font-bold text-[var(--app-color-text-muted)]">{AUDIENCE_FIT_LABELS[questionAudienceFit(currentQuestion)]}</p>
             <h3 className="text-base font-bold text-[var(--app-color-text-primary)] leading-relaxed lg:text-lg">
               {currentQuestion.questionText}
             </h3>
@@ -438,8 +437,7 @@ export default function PracticeQuiz({
     <div className="space-y-6" id="quiz-setup-view">
       <header>
         <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Luyện tập</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Mặc định ưu tiên câu hỏi cho dân quân tự vệ Ban CHQS xã Yên Thế.</p>
-        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}; câu thiên về lực lượng thường trực được gắn nhãn tham khảo và xếp sau.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn nội dung và bắt đầu.</p>
       </header>
 
       <div className="mx-auto w-full max-w-[920px]">
@@ -502,7 +500,7 @@ export default function PracticeQuiz({
               >
                 {(topicsWithQuestions.length ? topicsWithQuestions : audienceSortedTopics).map(t => (
                   <option key={t.id} value={t.id}>
-                    [{AUDIENCE_FIT_LABELS[topicAudienceFit(t)]}] {t.title}
+                    {t.title}
                   </option>
                 ))}
               </select>
@@ -513,7 +511,7 @@ export default function PracticeQuiz({
 
           {allQuestions.length === 0 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              Hiện chưa có câu hỏi ôn tập phù hợp DQTV. Cần biên soạn, thẩm định bộ câu hỏi DQTV; đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
+              Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
             </p>
           )}
           <button

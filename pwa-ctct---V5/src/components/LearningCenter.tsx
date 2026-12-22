@@ -8,13 +8,8 @@ import { AppContainer, AppPage, AppStack } from "./layout";
 import { cleanLessonSummary, cleanReference, formatPercentVi, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import {
-  AUDIENCE_FILTER_OPTIONS,
-  AUDIENCE_FIT_LABELS,
-  AudienceFilter,
   classifyAudienceFit,
-  matchesAudienceFilter,
-  sortByAudiencePriority,
-  SOURCE_DATA_LABEL
+  sortByAudiencePriority
 } from "../utils/audience";
 
 
@@ -48,7 +43,6 @@ export default function LearningCenter({
   onClearTopicArg
 }: LearningCenterProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
-  const [audienceFilter, setAudienceFilter] = useState<AudienceFilter>("priority");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [detailTopic, setDetailTopic] = useState<LearningTopic | null>(activeTopicArg);
@@ -247,7 +241,7 @@ export default function LearningCenter({
     const matchesSearch = !needle ||
       normalizeSearchText(`${t.title} ${t.description} ${t.category} ${t.tags.join(" ")}`).includes(needle);
 
-    return matchesCategory && matchesStatus && matchesSearch && matchesAudienceFilter(topicAudienceFit(t), audienceFilter);
+    return matchesCategory && matchesStatus && matchesSearch;
   });
 
   const statusCounts = {
@@ -261,12 +255,11 @@ export default function LearningCenter({
     audienceSortedTopics.find(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW) ||
     audienceSortedTopics.find(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS) ||
     audienceSortedTopics.find(topic => topic.required && getTopicProgress(topic.id)?.status !== LearningStatus.COMPLETED);
-  const hasActiveFilter = Boolean(searchQuery.trim()) || selectedCategory !== "All" || selectedStatus !== "All" || audienceFilter !== "priority";
+  const hasActiveFilter = Boolean(searchQuery.trim()) || selectedCategory !== "All" || selectedStatus !== "All" ;
   const clearFilters = () => {
     setSearchQuery("");
     setSelectedCategory("All");
     setSelectedStatus("All");
-    setAudienceFilter("priority");
   };
 
   // Chỉ hiện bộ lọc có bài học thật để tránh chọn vào kết quả trống.
@@ -312,7 +305,7 @@ export default function LearningCenter({
         {/* Visual Topic Banner */}
         <div className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
           <span className="text-xs font-bold text-[var(--app-color-brand-primary)]">
-            {detailTopic.category} · {AUDIENCE_FIT_LABELS[classifyAudienceFit(detailTopic.title, detailTopic.description, detailTopic.category, detailTopic.tags, detailTopic.objective, detailTopic.content)]}
+            {detailTopic.category}
           </span>
           <h1 className="mt-2 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
             {stripFileNames(detailTopic.title) || detailTopic.title}
@@ -594,8 +587,7 @@ export default function LearningCenter({
 
       <header className="pt-1">
         <h2 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Ưu tiên nội dung cho dân quân tự vệ Ban CHQS xã Yên Thế · Tiến độ bài bắt buộc: {formatPercentVi(overallLearningPercent(topics, progress, user.id))}</p>
-        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}. Nội dung thiên về lực lượng thường trực được gắn nhãn tham khảo.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {formatPercentVi(overallLearningPercent(topics, progress, user.id))}</p>
       </header>
       {continueTopic && (
         <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
@@ -625,25 +617,6 @@ export default function LearningCenter({
             onChange={(e) => setSearchQuery(e.target.value)}
             className="min-h-11 w-full py-2.5 pl-9.5 pr-4 text-[15px] bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
           />
-        </div>
-
-        <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2" aria-label="Lọc theo đối tượng">
-          {AUDIENCE_FILTER_OPTIONS.map(option => {
-            const count = option.id === "priority" || option.id === "all"
-              ? topics.length
-              : topics.filter(topic => topicAudienceFit(topic) === option.id).length;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={audienceFilter === option.id}
-                onClick={() => setAudienceFilter(option.id)}
-                className={`px-3 py-1.5 text-body-s font-bold rounded-full whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${audienceFilter === option.id ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"}`}
-              >
-                {option.label} ({count})
-              </button>
-            );
-          })}
         </div>
 
         {/* Category horizontal scroll */}
@@ -717,7 +690,6 @@ export default function LearningCenter({
               title={stripFileNames(topic.title) || topic.title}
               description={stripFileNames(topic.description)}
               category={topic.category}
-              audienceLabel={AUDIENCE_FIT_LABELS[topicAudienceFit(topic)]}
               required={topic.required}
               estimatedMinutes={topic.estimatedMinutes}
               difficulty={topic.difficulty}
@@ -734,32 +706,27 @@ export default function LearningCenter({
             />
           );
         };
-        const primaryTopics = audienceFilter === "priority"
-          ? filteredTopics.filter(topic => topicAudienceFit(topic) !== "regular_reference")
-          : filteredTopics;
-        const referenceTopics = audienceFilter === "priority"
-          ? filteredTopics.filter(topic => topicAudienceFit(topic) === "regular_reference")
-          : [];
+        const primaryTopics = filteredTopics.filter(topic => topicAudienceFit(topic) !== "regular_reference");
+        const referenceTopics = filteredTopics.filter(topic => topicAudienceFit(topic) === "regular_reference");
         return (
           <>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
               {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : (
                 <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
                   <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
-                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa có bài học phù hợp với đối tượng đang chọn</p>
-                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Nội dung DQTV chuyên biệt cần được Ban CHQS xã biên soạn, thẩm định bổ sung; đồng chí có thể xem nội dung phù hợp chung hoặc tham khảo thường trực ở Xem thêm.</p>
-                  {hasActiveFilter && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Về Ưu tiên DQTV</button>}
+                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa có bài học phù hợp</p>
+                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Đồng chí thử thay đổi từ khóa hoặc bộ lọc; các bài học khác nằm ở mục Xem thêm.</p>
+                  {hasActiveFilter && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Xóa bộ lọc</button>}
                 </div>
               )}
             </div>
             {referenceTopics.length > 0 && (
               <details className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
-                  Xem thêm: Tham khảo lực lượng thường trực ({referenceTopics.length} bài)
+                  Xem thêm bài học khác ({referenceTopics.length} bài)
                   <ChevronRight size={18} className="transition group-open:rotate-90" aria-hidden="true" />
                 </summary>
                 <div className="border-t border-[var(--app-color-divider)] p-3">
-                  <p className="mb-3 text-[13px] leading-relaxed text-[var(--app-color-text-muted)]">Các bài này lấy từ dữ liệu Ban CHPTKV3 và thiên về lực lượng thường trực; chỉ dùng để tham khảo, cần biên soạn lại trước khi giao chính thức cho DQTV.</p>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{referenceTopics.map(renderTopicCard)}</div>
                 </div>
               </details>

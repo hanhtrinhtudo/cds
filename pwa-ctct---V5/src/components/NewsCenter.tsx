@@ -7,7 +7,7 @@ import { scrollAppToTop } from "../utils/scroll";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority, SOURCE_DATA_LABEL } from "../utils/audience";
+import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
 interface NewsCenterProps {
   news: News[];
@@ -221,7 +221,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     <AppPage variant="plain" id="news-center-tab-content">
       <AppContainer bleed>
         <AppStack gap="md">
-      <header><h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h2><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Ưu tiên tin DQTV, Ban CHQS xã và quốc phòng địa phương. {SOURCE_DATA_LABEL}.</p></header>
+      <header><h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h2><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tin mới và văn bản chính sách.</p></header>
       <div>
         <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {categories.map(category => (
@@ -299,7 +299,6 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                           <FileText size={16} className="mt-0.5 shrink-0 text-red-800" aria-hidden="true" />
                           <div className="min-w-0">
                             <h4 className="text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
-                            <p className="mt-1 text-[13px] font-semibold text-[var(--app-color-text-muted)]">{AUDIENCE_FIT_LABELS[classifyAudienceFit(doc.title, doc.summary, doc.so, doc.loai, doc.coquan, doc.linhvuc)]}</p>
                           </div>
                         </div>
                         {metaRows.length > 0 && (

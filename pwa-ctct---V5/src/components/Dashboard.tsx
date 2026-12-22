@@ -15,7 +15,7 @@ import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { displayPersonName, formatPercentVi, friendlySourceName, overallLearningPercent } from "../utils/display";
 import { dedupeNews, filterRelevantNews, prioritizeNews } from "../services/newsService";
-import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority, SOURCE_DATA_LABEL } from "../utils/audience";
+import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
 interface DashboardProps {
   user: User;
@@ -51,8 +51,6 @@ export default function Dashboard({
   const audienceSortedTopics = sortByAudiencePriority(topics, topic =>
     classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)
   );
-  const priorityAudienceLabel = (topic?: { title: string; description?: string; category?: string; tags?: string[]; objective?: string }) =>
-    topic ? AUDIENCE_FIT_LABELS[classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)] : "";
 
   const getPriorityTask = () => {
     const activeExam = exams.find(e => {
@@ -91,7 +89,7 @@ export default function Dashboard({
         type: "topic",
         title: "Bài học bắt buộc chưa hoàn thành",
         description: notStartedRequired.title,
-        detail: `${priorityAudienceLabel(notStartedRequired)} · ${notStartedRequired.estimatedMinutes} phút${
+        detail: `${notStartedRequired.estimatedMinutes} phút${
           notStartedRequired.deadline
             ? ` • Hạn: ${new Date(notStartedRequired.deadline).toLocaleDateString("vi-VN")}`
             : ""
@@ -135,7 +133,7 @@ export default function Dashboard({
         type: "topic",
         title: "Tiếp tục bài đang học",
         description: inProgressRequired.title,
-        detail: `${priorityAudienceLabel(inProgressRequired)} · Tiến độ: ${prog?.progressPercent || 0}% • ${inProgressRequired.estimatedMinutes} phút`,
+        detail: `Tiến độ: ${prog?.progressPercent || 0}% • ${inProgressRequired.estimatedMinutes} phút`,
         actionText: "Mở bài học",
         target: "learning",
         targetArg: inProgressRequired,
@@ -154,7 +152,7 @@ export default function Dashboard({
         type: "topic",
         title: "Bài học đề xuất",
         description: anyNotCompleted.title,
-        detail: `${priorityAudienceLabel(anyNotCompleted)} · Chuyên mục: ${anyNotCompleted.category}`,
+        detail: `Chuyên mục: ${anyNotCompleted.category}`,
         actionText: "Mở bài học",
         target: "learning",
         targetArg: anyNotCompleted,
@@ -166,8 +164,8 @@ export default function Dashboard({
     return {
       type: "done",
       title: "Đã hoàn thành nhiệm vụ học tập",
-      description: "Đồng chí dân quân tự vệ đã hoàn thành các nội dung được giao.",
-      detail: "Có thể tiếp tục ôn luyện nhiệm vụ DQTV, quốc phòng địa phương hoặc trao đổi với AI Chính trị viên.",
+      description: "Đồng chí đã hoàn thành các nội dung được giao.",
+      detail: "Có thể tiếp tục ôn luyện hoặc trao đổi với AI Chính trị viên.",
       actionText: "Trao đổi với AI Chính trị viên",
       target: "aitutor",
       targetArg: null,
@@ -214,12 +212,12 @@ export default function Dashboard({
             <h2 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
               Chào đồng chí {displayPersonName(user.fullName)}
             </h2>
-            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Giáo dục chính trị cho lực lượng dân quân tự vệ · Ban CHQS xã Yên Thế</p>
+            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Học tập, ôn luyện và kiểm tra</p>
           </header>
 
           <section className="pixel-surface grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Nhiệm vụ DQTV hôm nay</p>
+            <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Nhiệm vụ hôm nay</p>
             <h3 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
               {priorityTask.description}
             </h3>
@@ -317,7 +315,6 @@ export default function Dashboard({
               </div>
             </details>
           )}
-          <p className="px-1 text-[13px] leading-relaxed text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}; nội dung thiên về lực lượng thường trực được gắn nhãn tham khảo và ưu tiên sau nội dung DQTV/phù hợp chung.</p>
         </AppStack>
       </AppContainer>
     </AppPage>

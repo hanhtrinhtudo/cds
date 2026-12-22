@@ -24,7 +24,6 @@ import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, normalizeSearchText, overallLearningPercent } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
-import { SOURCE_DATA_LABEL } from "../utils/audience";
 
 type ExamOption = {
   key: string;
@@ -252,7 +251,7 @@ export default function ResultsAndRanking({
   const fallbackLeaderboard = rankingEntries.map(entry => {
       let badgeLabel = "Chiến sĩ Tập sự";
       if (entry.points > 120) badgeLabel = "Chuyên gia Lý luận";
-      else if (entry.points > 80) badgeLabel = "DQTV Ưu tú";
+      else if (entry.points > 80) badgeLabel = "Học viên Ưu tú";
       else if (entry.points > 40) badgeLabel = "Chiến sĩ Gương mẫu";
       return { ...entry, badge: badgeLabel };
     });
@@ -386,7 +385,7 @@ export default function ResultsAndRanking({
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
               <p className="mt-0.5 truncate text-sm text-[var(--app-color-text-muted)]">
-                {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || "Ban CHQS xã Yên Thế")} · Dân quân tự vệ
+                {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || "Ban CHQS xã Yên Thế")}
               </p>
             </div>
           </div>
@@ -394,7 +393,7 @@ export default function ResultsAndRanking({
           <section className="pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4 lg:p-5" aria-labelledby="next-goal-title">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Mục tiêu DQTV tiếp theo</p>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Mục tiêu tiếp theo</p>
                 <h3 id="next-goal-title" className="mt-1 text-sm font-extrabold text-[var(--app-color-text-primary)]">{nextGoal.title}</h3>
                 <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">{nextGoal.detail}</p>
               </div>
@@ -698,7 +697,7 @@ export default function ResultsAndRanking({
           <div className="pixel-surface space-y-2.5 p-3">
             <div className="flex items-center justify-between">
               <div>
-                <div><h3 className="text-lg font-extrabold text-[var(--app-color-text-primary)]">Xếp hạng DQTV</h3><p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">Phạm vi mặc định Ban CHQS xã Yên Thế. {SOURCE_DATA_LABEL}.</p></div>
+                <div><h3 className="text-lg font-extrabold text-[var(--app-color-text-primary)]">Xếp hạng</h3><p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">Kết quả học tập và kiểm tra.</p></div>
               </div>
 
               {/* Scope filter chips */}
@@ -711,7 +710,7 @@ export default function ResultsAndRanking({
                     leaderboardScope === "overall" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
                   }`}
                 >
-                  Toàn bộ DQTV
+                  Tất cả học viên
                 </button>
                 <button
                   type="button"
@@ -748,15 +747,15 @@ export default function ResultsAndRanking({
             {!remoteLoading && filteredLeaderboard.length === 0 && (
               <EmptyState
                 variant="ranking"
-                title={leaderboardScope === "unit" ? "Ban CHQS xã Yên Thế chưa có kết quả xếp hạng DQTV" : "Chưa có kết quả xếp hạng DQTV"}
+                title={leaderboardScope === "unit" ? "Đơn vị chưa có kết quả xếp hạng" : "Chưa có kết quả xếp hạng"}
                 description={remoteFallback
                   ? "Chưa cập nhật được dữ liệu xếp hạng. Đồng chí thử lại sau hoặc tiếp tục học tập, ôn luyện."
                   : leaderboardScope === "unit"
-                    ? "Chưa có đồng chí DQTV cùng Ban CHQS xã Yên Thế có kết quả trong kỳ/nội dung đang chọn. Đồng chí có thể xem Toàn bộ DQTV hoặc tham gia Thi thử, Kiểm tra chính thức khi kỳ được mở."
-                    : "Chưa có đồng chí DQTV có kết quả trong kỳ/nội dung đang chọn. Bảng xếp hạng sẽ xuất hiện sau khi có bài nộp được ghi nhận."}
+                    ? "Chưa có kết quả trong kỳ/nội dung đang chọn. Đồng chí có thể xem tất cả học viên hoặc tham gia kiểm tra khi kỳ được mở."
+                    : "Chưa có kết quả trong kỳ/nội dung đang chọn. Bảng xếp hạng sẽ xuất hiện sau khi có bài nộp được ghi nhận."}
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
-                    {leaderboardScope === "unit" && <Button type="button" variant="secondary" size="sm" onClick={() => setLeaderboardScope("overall")}>Xem Toàn bộ DQTV</Button>}
+                    {leaderboardScope === "unit" && <Button type="button" variant="secondary" size="sm" onClick={() => setLeaderboardScope("overall")}>Xem tất cả học viên</Button>}
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("exams")}>Xem kỳ kiểm tra</Button>
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
                   </div>
