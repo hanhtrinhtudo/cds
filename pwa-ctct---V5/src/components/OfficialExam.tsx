@@ -14,6 +14,14 @@ import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { cleanExamTitle } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
+import {
+  AUDIENCE_FIT_LABELS,
+  audiencePriority,
+  classifyAudienceFit,
+  isDqtvTarget,
+  isRegularForceTarget,
+  SOURCE_DATA_LABEL
+} from "../utils/audience";
 
 interface OfficialExamProps {
   user: User;
@@ -29,13 +37,21 @@ interface OfficialExamProps {
 }
 
 const targetLabel = (target: string) => {
-  const normalized = target.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (["all", "canboqncn", "cbqncn", "canbo"].includes(normalized)) return "CB, QNCN";
-  if (["sq", "siquan"].includes(normalized)) return "SQ";
-  if (normalized === "qncn") return "QNCN";
-  if (["dqtv", "danquantuve"].includes(normalized)) return "DQTV";
+  if (isDqtvTarget(target)) return "Dân quân tự vệ (DQTV)";
+  if (isRegularForceTarget(target)) return "Tham khảo lực lượng thường trực";
   return target.replace(/\s*\(\d+\s*câu\)\s*$/i, "");
 };
+
+const sortedExamTargets = (exam: ExamWithBank) =>
+  [...(exam.targets || [])].sort((a, b) => {
+    const rank = (item: { key: string; label?: string }) =>
+      isDqtvTarget(`${item.key} ${item.label || ""}`) ? 0 : isRegularForceTarget(`${item.key} ${item.label || ""}`) ? 2 : 1;
+    return rank(a) - rank(b);
+  });
+
+const defaultExamTarget = (exam: ExamWithBank) => sortedExamTargets(exam)[0]?.key || "";
+const examAudienceFit = (exam: ExamWithBank) =>
+  classifyAudienceFit(exam.title, exam.description, exam.targets?.map(item => `${item.key} ${item.label || ""}`));
 
 export default function OfficialExam({
   user,
@@ -145,7 +161,7 @@ export default function OfficialExam({
     setSubmitError("");
     setStartError("");
     try {
-      const target = selectedTargets[startKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key;
+      const target = selectedTargets[startKey] || selectedTargets[exam.bankId] || defaultExamTarget(exam);
       const response = exam.apiSource === "mock"
         ? await examService.getMockExamQuestions(exam.bankId, target)
         : await examService.getExamQuestions(exam.bankId, target);
@@ -265,7 +281,7 @@ export default function OfficialExam({
         mode: selectedExam.bankMode,
         apiSource: selectedExam.apiSource,
         title: selectedExam.title,
-        target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || selectedExam.targets?.[0]?.key || ""
+        target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || defaultExamTarget(selectedExam)
       }
     };
 
@@ -411,7 +427,8 @@ export default function OfficialExam({
         <AppStack gap="xl">
       <header>
         <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn kỳ kiểm tra đang mở.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Đối tượng mặc định: Dân quân tự vệ Ban CHQS xã Yên Thế.</p>
+        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}; kỳ/đối tượng thiên về lực lượng thường trực được gắn nhãn tham khảo và xếp sau.</p>
       </header>
       {fallback && <Alert variant="warning" description="Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu." />}
       {mockApiUnavailable && !examsLoadError && <Alert variant="warning" description="Hiện chưa thể tải nội dung Thi thử. Vui lòng thử lại." />}
@@ -445,6 +462,8 @@ export default function OfficialExam({
           .sort((a, b) => {
             const byStatus = statusOrder[statusOf(a)] - statusOrder[statusOf(b)];
             if (byStatus !== 0) return byStatus;
+            const byAudience = audiencePriority(examAudienceFit(a)) - audiencePriority(examAudienceFit(b));
+            if (byAudience !== 0) return byAudience;
             return new Date(b.startDate).getTime() - new Date(a.startDate).getTime();
           });
         const currentExams = groupExams.filter(exam => statusOf(exam) !== "closed");
@@ -453,12 +472,12 @@ export default function OfficialExam({
           const attempt = getUserAttempt(exam.bankId);
           const cardStatus = statusOf(exam);
           const examKey = `${exam.apiSource}:${exam.bankId}`;
-          const target = selectedTargets[examKey] || selectedTargets[exam.bankId] || exam.targets?.[0]?.key || "";
+          const target = selectedTargets[examKey] || selectedTargets[exam.bankId] || defaultExamTarget(exam);
           return (
             <ExamCard
               key={examKey}
               title={cleanExamTitle(exam.title)}
-              description={exam.description}
+              description={`${AUDIENCE_FIT_LABELS[examAudienceFit(exam)]}${exam.description ? ` · ${exam.description}` : ""}`}
               mode={group.mode === "mock" ? "mock" : "exam"}
               status={cardStatus}
               statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
@@ -466,7 +485,7 @@ export default function OfficialExam({
               questionCount={exam.questionCount}
               timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}`}
               selectedTarget={target}
-              targetOptions={exam.targets?.map(item => ({
+              targetOptions={sortedExamTargets(exam).map(item => ({
                 value: item.key,
                 label: targetLabel(item.label || item.key)
               })) || []}
@@ -509,8 +528,8 @@ export default function OfficialExam({
                 icon={<FileText size={24} />}
                 title={group.mode === "mock" ? "Hiện chưa có kỳ thi thử đang hoặc sắp mở" : "Hiện chưa có kỳ kiểm tra chính thức đang hoặc sắp mở"}
                 description={group.mode === "mock"
-                  ? "Khi đơn vị mở kỳ thi thử, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu."
-                  : "Khi đơn vị mở kỳ kiểm tra chính thức, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu và quay lại sau."}
+                  ? "Khi Ban CHQS xã Yên Thế mở kỳ thi thử cho DQTV, nội dung sẽ hiển thị tại đây. Nếu chưa có ngân hàng câu hỏi DQTV đã thẩm định, cần biên soạn bổ sung; trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu."
+                  : "Khi Ban CHQS xã Yên Thế mở kỳ kiểm tra chính thức cho DQTV, nội dung sẽ hiển thị tại đây. Trong lúc chờ, đồng chí có thể ôn trắc nghiệm hoặc học tài liệu và quay lại sau."}
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>

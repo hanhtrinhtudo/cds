@@ -110,7 +110,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         password: regPassword,
       })
       .then((res) => {
-        setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ Ban Chỉ huy/quản trị phê duyệt trước khi đăng nhập.");
+        setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ Ban CHQS xã Yên Thế/quản trị phê duyệt trước khi đăng nhập.");
         setActiveTab("login");
         setRegName("");
         setRegUsername("");
@@ -160,7 +160,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         <AppText className="text-[var(--app-color-text-secondary)] max-w-md mb-6">
           Tài khoản của đồng chí <strong>{currentUser.fullName}</strong> đã được đăng ký vào đơn vị{" "}
           <strong>{displayUnitName(units.find((u) => u.id === currentUser.unitId)?.name || currentUser.unitId)}</strong>.
-          Tài khoản chỉ đăng nhập được sau khi Ban Chỉ huy/quản trị phê duyệt và xác nhận đơn vị công tác.
+          Tài khoản chỉ đăng nhập được sau khi Ban CHQS xã Yên Thế/quản trị phê duyệt và xác nhận thuộc lực lượng dân quân tự vệ.
         </AppText>
         <Button type="button" onClick={() => onLogin(null)} variant="secondary" id="btn-back-to-login">
           Quay lại Đăng nhập
@@ -182,7 +182,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               <span className="auth-emblem-line" />
             </div>
             <div>
-              <p className="auth-unit">BAN CHỈ HUY PTKV3</p>
+              <p className="auth-unit">BAN CHQS XÃ YÊN THẾ</p>
               <h1>Trung tâm Giáo dục<br />Chính trị số</h1>
             </div>
           </div>
@@ -192,7 +192,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
           <div className="auth-security-note">
             <ShieldCheck size={19} aria-hidden="true" />
             <p>
-              <strong>Sử dụng nội bộ.</strong> Không chia sẻ mật khẩu.
+              <strong>Dành cho lực lượng dân quân tự vệ.</strong> Dữ liệu/nội dung tham khảo từ Ban CHPTKV3. Không chia sẻ mật khẩu.
             </p>
           </div>
 
@@ -200,13 +200,13 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
         <div className="auth-form-panel">
           <div className="auth-form-heading">
-            <p className="auth-form-kicker">Cổng truy cập học viên</p>
+            <p className="auth-form-kicker">Cổng truy cập dân quân tự vệ</p>
             <h2>{currentUser?.mustChangePassword ? "Đổi mật khẩu lần đầu" : activeTab === "login" ? "Đăng nhập hệ thống" : "Đăng ký tài khoản"}</h2>
             <p>
               {currentUser?.mustChangePassword
                 ? "Thiết lập mật khẩu cá nhân trước khi vào hệ thống."
                 : activeTab === "login"
-                  ? "Đăng nhập bằng tài khoản được cấp."
+                  ? "Đăng nhập bằng tài khoản DQTV được Ban CHQS xã Yên Thế cấp."
                   : "Tài khoản cần được quản trị phê duyệt."}
             </p>
           </div>
@@ -331,7 +331,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               <TextInput label="Đơn vị công tác" name="unit" placeholder="Ví dụ: Ban CHQS xã Yên Thế" value={regUnit} onChange={setRegUnit} icon={<Home size={17} />} autoComplete="organization" list="auth-unit-suggestions" />
               <datalist id="auth-unit-suggestions">
                 {units.map(unit => <option key={unit.id} value={displayUnitName(unit.name)} />)}
-                <option value="Ban CHQS xã" />
+                <option value="Ban CHQS xã Yên Thế" />
+                <option value="Dân quân tự vệ xã Yên Thế" />
                 <option value="Phòng Chính trị" />
                 <option value="Phòng Tham mưu" />
                 <option value="Phòng Hậu cần - Kỹ thuật" />

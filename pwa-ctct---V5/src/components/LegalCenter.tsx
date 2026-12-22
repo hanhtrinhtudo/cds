@@ -3,6 +3,7 @@ import { User, LearningTopic, TopicCategory } from "../types";
 import { BookOpen, Search, Scale, ShieldAlert, MessageSquare, HelpCircle, ChevronRight, AlertCircle, Bookmark } from "lucide-react";
 import { normalizeSearchText } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
+import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority, SOURCE_DATA_LABEL } from "../utils/audience";
 
 interface LegalCenterProps {
   user: User;
@@ -59,11 +60,17 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   ];
 
   const needle = normalizeSearchText(searchQuery);
-  const filteredTopics = legalTopics.filter(t =>
-    !needle || normalizeSearchText(`${t.title} ${t.description} ${t.category} ${t.tags.join(" ")}`).includes(needle)
+  const filteredTopics = sortByAudiencePriority(
+    legalTopics.filter(t =>
+      !needle || normalizeSearchText(`${t.title} ${t.description} ${t.category} ${t.tags.join(" ")}`).includes(needle)
+    ),
+    topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective, topic.content)
   );
-  const filteredScenarios = mockScenarios.filter(scenario =>
-    !needle || normalizeSearchText(`${scenario.title} ${scenario.situation} ${scenario.question} ${scenario.lawCitation}`).includes(needle)
+  const filteredScenarios = sortByAudiencePriority(
+    mockScenarios.filter(scenario =>
+      !needle || normalizeSearchText(`${scenario.title} ${scenario.situation} ${scenario.question} ${scenario.lawCitation}`).includes(needle)
+    ),
+    scenario => classifyAudienceFit(scenario.title, scenario.situation, scenario.question, scenario.lawCitation)
   );
 
   return (
@@ -71,7 +78,8 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       
       <header>
         <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chuyên đề và tình huống học tập.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Ưu tiên pháp luật dân quân tự vệ, Ban CHQS xã và quốc phòng địa phương.</p>
+        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}; tình huống/văn bản cần đối chiếu nguồn chính thức trước khi áp dụng.</p>
       </header>
       <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
@@ -181,7 +189,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                     : "bg-slate-50 border-[var(--app-color-divider)] text-[var(--app-color-text-secondary)] hover:bg-slate-100/50"
                 }`}
               >
-                <span className="leading-snug pr-2">{sc.title}</span>
+                <span className="leading-snug pr-2"><span className="mb-1 block text-[13px] font-bold text-[var(--app-color-text-muted)]">{AUDIENCE_FIT_LABELS[classifyAudienceFit(sc.title, sc.situation, sc.question, sc.lawCitation)]}</span>{sc.title}</span>
                 <ChevronRight size={14} className="text-[var(--app-color-text-muted)] shrink-0" />
               </button>
             ))}
@@ -216,7 +224,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                   {t.title}
                 </h4>
                 <p className="text-caption text-[var(--app-color-text-muted)] line-clamp-2 leading-relaxed font-medium">
-                  {t.description}
+                  {AUDIENCE_FIT_LABELS[classifyAudienceFit(t.title, t.description, t.category, t.tags, t.objective, t.content)]}{t.description ? ` · ${t.description}` : ""}
                 </p>
               </div>
 

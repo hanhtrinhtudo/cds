@@ -62,7 +62,7 @@ export default function AdminPanel({
   const [organizationTree, setOrganizationTree] = useState<OrganizationTreeNode[]>([]);
   const [organizationStats, setOrganizationStats] = useState<OrganizationStats[]>([]);
   const [organizationAliases, setOrganizationAliases] = useState<OrganizationAlias[]>([]);
-  const [selectedOrganizationId, setSelectedOrganizationId] = useState("ORG_PTKV3");
+  const [selectedOrganizationId, setSelectedOrganizationId] = useState("ORG_YENTHE");
   const [organizationSearch, setOrganizationSearch] = useState("");
   const [newAlias, setNewAlias] = useState("");
   const [organizationLoading, setOrganizationLoading] = useState(false);
@@ -123,7 +123,7 @@ export default function AdminPanel({
         setOrganizationAliases(aliases);
         const flat = flattenOrganizationTree(tree);
         if (!flat.some(item => item.organizationId === selectedOrganizationId)) {
-          setSelectedOrganizationId(flat[0]?.organizationId || "ORG_PTKV3");
+          setSelectedOrganizationId(flat.find((item: any) => item.organizationId === "ORG_YENTHE")?.organizationId || flat[0]?.organizationId || "ORG_YENTHE");
         }
       } catch (error) {
         if (!cancelled) setOrganizationMessage(error instanceof Error ? error.message : "Không thể tải cây tổ chức.");
@@ -702,7 +702,7 @@ export default function AdminPanel({
                   <input type="password" minLength={8} value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Mật khẩu khởi tạo" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
                   <div className="grid grid-cols-2 gap-2">
                     <select value={newUserRole} onChange={e => setNewUserRole(e.target.value as UserRole)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg">
-                      <option value={UserRole.MEMBER}>Học viên</option>
+                      <option value={UserRole.MEMBER}>Dân quân tự vệ</option>
                       <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                       <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                       <option value={UserRole.ADMIN}>Quản trị viên</option>
@@ -802,7 +802,7 @@ export default function AdminPanel({
                           className="mr-auto min-h-11 px-2 py-1.5 border border-[var(--app-color-border)] rounded-lg text-caption font-bold bg-white"
                           aria-label={`Vai trò của ${u.fullName}`}
                         >
-                          <option value={UserRole.MEMBER}>Học viên</option>
+                          <option value={UserRole.MEMBER}>Dân quân tự vệ</option>
                           {!isStaticLegacyMode && <option value={UserRole.INSTRUCTOR}>Giảng viên</option>}
                           <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                           <option value={UserRole.ADMIN}>Quản trị viên</option>
@@ -1039,7 +1039,7 @@ export default function AdminPanel({
                     onChange={(e) => setAssignUserId(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg font-bold"
                   >
-                    <option value="all">Tất cả quân nhân trong đơn vị</option>
+                    <option value="all">Tất cả DQTV thuộc Ban CHQS xã Yên Thế</option>
                     {users.filter(u => u.role === "member").map(u => (
                       <option key={u.id} value={u.id}>{u.fullName} ({units.find(un => un.id === u.unitId)?.name || "Chưa xác định"})</option>
                     ))}
@@ -1108,7 +1108,7 @@ export default function AdminPanel({
           {/* Add Exam Form */}
           {showAddExamForm && (
             <form onSubmit={handleCreateExamSubmit} className="pixel-surface motion-fade-in space-y-3 p-4 text-xs">
-              <h4 className="font-extrabold text-[var(--app-color-text-primary)] text-xs border-b pb-2">THIẾT LẬP KỲ THI CHÍNH QUY BAN CHỈ HUY</h4>
+              <h4 className="font-extrabold text-[var(--app-color-text-primary)] text-xs border-b pb-2">THIẾT LẬP KỲ KIỂM TRA DQTV BAN CHQS XÃ YÊN THẾ</h4>
               
               <div className="space-y-1">
                 <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tên kỳ thi</label>
@@ -1316,7 +1316,7 @@ export default function AdminPanel({
               {[
                 ["Hoạt động hôm nay", analyticsSummary.activeToday],
                 ["Nộp bài ôn tập", analyticsSummary.quizSubmissions],
-                ["Học viên cần hỗ trợ", analyticsSummary.weakLearners],
+                ["DQTV cần hỗ trợ", analyticsSummary.weakLearners],
                 ["Tổng tài khoản", analyticsSummary.totalUsers ?? users.length]
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
@@ -1362,12 +1362,12 @@ export default function AdminPanel({
 
               <div className="pixel-surface space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Hồ sơ học viên điện tử</h4>
+                  <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Hồ sơ DQTV điện tử</h4>
                   <select
                     value={selectedLearnerId}
                     onChange={event => setSelectedLearnerId(event.target.value)}
                     className="min-h-11 max-w-[170px] rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold"
-                    aria-label="Chọn học viên"
+                    aria-label="Chọn đồng chí DQTV"
                   >
                     {users.filter(user => user.role === UserRole.MEMBER).map(user => (
                       <option key={user.id} value={user.id}>{user.fullName}</option>
@@ -1377,7 +1377,7 @@ export default function AdminPanel({
 
                 <div className="rounded-2xl bg-red-50/70 p-3">
                   <p className="text-label font-extrabold text-[var(--app-color-text-primary)]">
-                    {users.find(user => user.id === selectedLearnerId)?.fullName || "Chưa chọn học viên"}
+                    {users.find(user => user.id === selectedLearnerId)?.fullName || "Chưa chọn đồng chí DQTV"}
                   </p>
                   <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">
                     PEQI: {selectedLearnerPeqi ? `${selectedLearnerPeqi.score}/100 • ${selectedLearnerPeqi.level}` : "Chưa có dữ liệu"}

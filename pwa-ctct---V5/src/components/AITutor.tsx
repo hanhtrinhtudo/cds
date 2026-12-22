@@ -14,6 +14,7 @@ import { AppCaption, AppHeading, IconButton } from "./ui";
 import { ChatBubble, ChatComposer } from "./product";
 import { AppBottomBar, AppPage, AppScrollable, AppWorkspace } from "./layout";
 import { AnalyticsEventPayload, AnalyticsEventType } from "../services/analyticsService";
+import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
 interface AITutorProps {
   user: User;
@@ -75,9 +76,9 @@ export default function AITutor({
   const aiEnabled = aiStatus !== "unconfigured";
   const statusCaption =
     aiStatus === "available"
-      ? "Sẵn sàng hỗ trợ"
+      ? "Sẵn sàng hỗ trợ DQTV"
       : aiStatus === "unverified"
-        ? "Sẵn sàng tiếp nhận câu hỏi"
+        ? "Sẵn sàng tiếp nhận câu hỏi DQTV"
         : aiStatus === "unavailable"
           ? "Tạm thời chưa sẵn sàng"
           : "Chưa được kích hoạt";
@@ -152,27 +153,27 @@ export default function AITutor({
     {
       label: "Tóm tắt",
       mode: "FAST",
-      prompt: "Tóm tắt tài liệu đang chọn và nêu 3 ý chính cần ghi nhớ."
+      prompt: "Tóm tắt tài liệu đang chọn cho dân quân tự vệ Ban CHQS xã Yên Thế; nêu 3 ý chính, điểm áp dụng tại địa phương và nội dung nào chỉ tham khảo lực lượng thường trực."
     },
     {
       label: "Giải thích",
       mode: "EXPLAIN",
-      prompt: "Giải thích nội dung khó hiểu bằng ngôn ngữ dễ hiểu và liên hệ thực tiễn tại đơn vị."
+      prompt: "Giải thích nội dung khó hiểu bằng ngôn ngữ dễ hiểu, liên hệ nhiệm vụ dân quân tự vệ, quốc phòng địa phương và dân vận tại xã Yên Thế."
     },
     {
       label: "Ôn tập",
       mode: "DRILL",
-      prompt: "Tạo bộ câu hỏi ôn tập từ tài liệu đang chọn."
+      prompt: "Tạo câu hỏi ôn tập từ tài liệu đang chọn, ưu tiên tình huống nhiệm vụ DQTV tại địa phương; ghi rõ câu nào chỉ tham khảo lực lượng thường trực."
     },
     {
-      label: "Tra cứu",
+      label: "Tra cứu DQTV",
       mode: "POLICY",
-      prompt: "Tra cứu và giải thích nội dung văn bản, chính sách liên quan đến câu hỏi của tôi."
+      prompt: "Tra cứu và giải thích quy định liên quan đến dân quân tự vệ, Ban CHQS xã và quốc phòng địa phương; phân biệt rõ quy định DQTV với lực lượng thường trực, không bịa số hiệu văn bản."
     },
     {
       label: "Kế hoạch",
       mode: "STUDY_PLAN",
-      prompt: "Lập kế hoạch học tập ngắn ngày dựa trên tài liệu và kết quả ôn tập gần đây."
+      prompt: "Lập kế hoạch học tập ngắn ngày cho dân quân tự vệ, phù hợp thời gian huấn luyện/làm việc tại địa phương và kết quả ôn tập gần đây."
     }
   ];
 
@@ -436,9 +437,9 @@ export default function AITutor({
                     aria-label="Tài liệu đang học"
                   >
                     <option value="">Chọn tài liệu (không bắt buộc)</option>
-                    {topics.map(topic => (
+                    {sortByAudiencePriority(topics, topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)).map(topic => (
                       <option key={topic.id} value={topic.id}>
-                        {topic.title}
+                        [{AUDIENCE_FIT_LABELS[classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)]}] {topic.title}
                       </option>
                     ))}
                   </select>
@@ -501,8 +502,8 @@ export default function AITutor({
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
-              <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
-              <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Không nhập thông tin mật. Đối chiếu câu trả lời với tài liệu chính thức.</p>
+              <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí DQTV cần hỗ trợ nội dung nào?</p>
+              <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Ưu tiên nhiệm vụ DQTV, Ban CHQS xã và quốc phòng địa phương. Không nhập thông tin mật; đối chiếu câu trả lời với văn bản chính thức.</p>
               <div className="mt-5 grid w-full max-w-[680px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
                   <button

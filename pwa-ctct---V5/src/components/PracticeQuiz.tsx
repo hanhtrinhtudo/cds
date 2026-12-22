@@ -4,6 +4,7 @@ import { Award, CheckCircle, XCircle, ArrowLeft, HelpCircle, MessageSquare, Book
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { cleanExplanation, cleanReference } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
+import { AUDIENCE_FIT_LABELS, classifyAudienceFit, sortByAudiencePriority, SOURCE_DATA_LABEL } from "../utils/audience";
 
 interface PracticeQuizProps {
   user: User;
@@ -26,10 +27,19 @@ export default function PracticeQuiz({
   onSaveReview,
   onNavigate
 }: PracticeQuizProps) {
+  const topicAudienceFit = (topic?: LearningTopic) =>
+    classifyAudienceFit(topic?.title, topic?.description, topic?.category, topic?.tags, topic?.objective, topic?.content);
+  const questionAudienceFit = (question: Question) => {
+    const topic = topics.find(item => item.id === question.topicId);
+    return classifyAudienceFit(question.questionText, question.explanation, question.tags, question.reference, topic?.title, topic?.tags);
+  };
+  const audienceSortedTopics = sortByAudiencePriority(topics, topicAudienceFit);
+  const audienceSortedQuestions = sortByAudiencePriority(allQuestions, questionAudienceFit);
+
   // Config state
   const [quizMode, setQuizMode] = useState<"setup" | "running" | "ended">("setup");
   const [quizType, setQuizType] = useState<"topic" | "random" | "weak">("topic");
-  const [selectedTopicId, setSelectedTopicId] = useState<string>(activeTopicArg?.id || topics[0]?.id || "");
+  const [selectedTopicId, setSelectedTopicId] = useState<string>(activeTopicArg?.id || audienceSortedTopics[0]?.id || "");
   
   // Running state
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -56,17 +66,19 @@ export default function PracticeQuiz({
     const tId = topicId || selectedTopicId;
 
     if (type === "topic") {
-      list = allQuestions.filter(q => q.topicId === tId);
+      list = audienceSortedQuestions.filter(q => q.topicId === tId);
     } else if (type === "weak") {
       // simulate weak-topic questions (e.g. topic t5 which is tagged as weak or random)
-      list = allQuestions.filter(q => q.difficulty === "Khó" || q.topicId === "t5" || q.topicId === "t2");
+      list = audienceSortedQuestions.filter(q => q.difficulty === "Khó" || q.topicId === "t5" || q.topicId === "t2");
     } else {
       // random selection from entire question bank
-      list = [...allQuestions].sort(() => 0.5 - Math.random()).slice(0, 4);
+      list = (["dqtv", "common", "regular_reference"] as const)
+        .flatMap(fit => audienceSortedQuestions.filter(q => questionAudienceFit(q) === fit).sort(() => 0.5 - Math.random()))
+        .slice(0, 4);
     }
 
     if (list.length === 0) {
-      list = allQuestions.slice(0, 3);
+      list = audienceSortedQuestions.slice(0, 3);
     }
     if (list.length === 0) {
       setQuestions([]);
@@ -229,6 +241,7 @@ export default function PracticeQuiz({
         {/* Primary Question Container Card */}
         <div className="pixel-surface space-y-4 p-5">
           <div className="space-y-2">
+            <p className="text-[13px] font-bold text-[var(--app-color-text-muted)]">{AUDIENCE_FIT_LABELS[questionAudienceFit(currentQuestion)]}</p>
             <h3 className="text-base font-bold text-[var(--app-color-text-primary)] leading-relaxed lg:text-lg">
               {currentQuestion.questionText}
             </h3>
@@ -412,7 +425,7 @@ export default function PracticeQuiz({
     );
   }
 
-  const topicsWithQuestions = topics.filter(topic => allQuestions.some(question => question.topicId === topic.id));
+  const topicsWithQuestions = audienceSortedTopics.filter(topic => allQuestions.some(question => question.topicId === topic.id));
   const previewQuestionCount = quizType === "topic"
     ? allQuestions.filter(question => question.topicId === selectedTopicId).length
     : quizType === "weak"
@@ -425,7 +438,8 @@ export default function PracticeQuiz({
     <div className="space-y-6" id="quiz-setup-view">
       <header>
         <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Luyện tập</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn nội dung và bắt đầu.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Mặc định ưu tiên câu hỏi cho dân quân tự vệ Ban CHQS xã Yên Thế.</p>
+        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">{SOURCE_DATA_LABEL}; câu thiên về lực lượng thường trực được gắn nhãn tham khảo và xếp sau.</p>
       </header>
 
       <div className="mx-auto w-full max-w-[920px]">
@@ -486,9 +500,9 @@ export default function PracticeQuiz({
                 onChange={(e) => setSelectedTopicId(e.target.value)}
                 className="w-full p-2.5 bg-slate-50 border border-[var(--app-color-border)] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-red-800 transition"
               >
-                {(topicsWithQuestions.length ? topicsWithQuestions : topics).map(t => (
+                {(topicsWithQuestions.length ? topicsWithQuestions : audienceSortedTopics).map(t => (
                   <option key={t.id} value={t.id}>
-                    [{t.category}] {t.title}
+                    [{AUDIENCE_FIT_LABELS[topicAudienceFit(t)]}] {t.title}
                   </option>
                 ))}
               </select>
@@ -499,7 +513,7 @@ export default function PracticeQuiz({
 
           {allQuestions.length === 0 && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
+              Hiện chưa có câu hỏi ôn tập phù hợp DQTV. Cần biên soạn, thẩm định bộ câu hỏi DQTV; đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
             </p>
           )}
           <button
