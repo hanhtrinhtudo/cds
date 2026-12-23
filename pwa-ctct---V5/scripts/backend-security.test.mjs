@@ -140,10 +140,9 @@ assert.match(examPatchRoute, /!Array\.isArray\(req\.body\.topicIds\)/);
 
 console.log("Backend security checks passed: instructor content scope.");
 
-assert.match(permissionService, /case "manage_users":\s*return u\.role === UserRole\.ADMIN;/);
+assert.match(permissionService, /case "manage_users":\s*case "manage_system":\s*return role === "admin";/);
+assert.match(permissionService, /case "manage_militia_force":\s*case "view_militia_details":\s*return canManageMilitiaForceByScope\(user\);/);
 assert.match(permissionService, /default:\s*return false;/);
-assert.match(permissionService, /case "unit":\s*return \[UserRole\.ADMIN, UserRole\.POLITICAL_OFFICER, UserRole\.INSTRUCTOR\]\.includes\(u\.role\);/);
-assert.match(permissionService, /return user\.role === UserRole\.ADMIN;/);
 assert.doesNotMatch(permissionService, /case "manage_users":\s*return \[UserRole\.ADMIN, UserRole\.POLITICAL_OFFICER\]/);
 assert.doesNotMatch(permissionService, /default:\s*return true;/);
 

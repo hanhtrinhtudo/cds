@@ -37,14 +37,16 @@ assert.match(server, /\/api\/users\/:id\/change-role/);
 assert.doesNotMatch(server, /dev-only-change-me-jwt-secret/);
 assert.doesNotMatch(`${server}\n${frontend}`, /supabase\.auth|auth\.admin/);
 assert.doesNotMatch(frontend, /SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET/);
-assert.match(userRepository, /const USER_COLUMNS = "id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at"/);
+assert.match(userRepository, /const LEGACY_USER_COLUMNS =\s*"id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at"/);
+assert.match(userRepository, /username,birth_year,village_id,village_name,militia_category,force_status/);
+assert.match(userRepository, /password_changed_at,management_scopes,force_history/);
 assert.doesNotMatch(userRepository.match(/const USER_COLUMNS = ([^;]+)/)?.[1] || "", /password_hash/);
 
 assert.doesNotMatch(seed, /INSERT INTO users|example\.com/);
 console.log("App-managed auth checks passed.");
 
 assert.match(server, /canManageAccountStatus/);
-assert.match(server, /actor\.role === UserRole\.POLITICAL_OFFICER/);
+assert.match(server, /actor\.user\.role === UserRole\.POLITICAL_OFFICER/);
 assert.match(server, /target\.role === UserRole\.MEMBER/);
 assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
 assert.match(frontend, /\["instructor", "giang-vien", "giảng viên"\]\.includes\(normalized\)\) return "instructor"/);

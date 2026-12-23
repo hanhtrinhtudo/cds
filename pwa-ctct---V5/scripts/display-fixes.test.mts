@@ -24,6 +24,7 @@ import {
   sortByAudiencePriority
 } from "../src/utils/audience";
 import { canonicalUnitName, groupCanonicalUnitStats, UNKNOWN_UNIT_NAME } from "../src/utils/unitCatalog";
+import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, buildMilitiaMatrix, canManageMilitiaForce, canViewMilitiaPerson, generateUsername, normalizeForceStatus, normalizeMilitiaCategory, parseDelimitedRows, resolveVillage, validateMilitiaImport } from "../src/utils/militiaCatalog";
 
 // 1. Tin theo thời gian: loại tin không liên quan, giữ tin chính trị/quốc phòng/đơn vị.
 const news = [
@@ -410,3 +411,49 @@ assert.doesNotMatch(commercialAuthSource, /auth-unit-suggestions|datalist/);
 assert.match(adminPanelSource, /groupCanonicalUnitStats/);
 assert.match(adminPanelSource, /Lọc theo đơn vị/);
 assert.match(adminPanelSource, /runUserUnitAction/);
+
+
+// 16. Quản lý lực lượng dân quân Yên Thế: 11 tên thật + YT12 chờ, 4 đối tượng, nhập hàng loạt, phân quyền.
+assert.equal(DEFAULT_VILLAGES.length, 12);
+assert.deepEqual(DEFAULT_VILLAGES.slice(0, 11).map(v => v.name), ["Thôn Đề Nắm","Thôn Hoàng Hoa Thám","Thôn Phồn Xương","Thôn Tân Hiệp","Bản Đồng Thép","Thôn Tam Hiệp","Thôn Đồng Nhân","Thôn Đồng Lạc","Thôn Dầm Chúc","Thôn Tân Sỏi","Thôn Yên Cư"]);
+assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, true);
+assert.match(DEFAULT_VILLAGES[11].name, /chờ bổ sung tên/);
+assert.equal(resolveVillage("Yên Cư").village?.id, "YT11");
+assert.equal(resolveVillage("dong thep").village?.id, "YT05");
+assert.equal(resolveVillage("Thôn Không Có").village, null);
+assert.equal(MILITIA_CATEGORIES.length, 4);
+assert.equal(normalizeMilitiaCategory("first_year"), "first_year");
+assert.equal(normalizeMilitiaCategory("Dân quân cơ động"), "mobile");
+assert.equal(normalizeMilitiaCategory("tai cho"), "on_site");
+assert.equal(normalizeMilitiaCategory("binh chủng"), "specialist");
+assert.equal(normalizeForceStatus("temporarily_absent"), "temporarily_absent");
+assert.equal(normalizeForceStatus("left_force"), "left_force");
+assert.equal(generateUsername("Nguyễn Văn Đức", 2001), "ducnv01");
+const importRows = validateMilitiaImport(parseDelimitedRows([
+  "Họ và tên,Số điện thoại,Năm sinh,Thôn/bản,Đối tượng dân quân",
+  "Nguyễn Văn A,0900000001,2000,Thôn Yên Cư,Dân quân cơ động",
+  "Nguyễn Văn A,0900000001,2000,Thôn Yên Cư,Dân quân cơ động",
+  "Trần Văn B,0900000002,1999,Thôn Không Có,Đối tượng lạ"
+].join("\n")), DEFAULT_VILLAGES, [{ username: "existinguser", phone: "0900000099" }]);
+assert.equal(importRows[0].errors.length, 0);
+assert.ok(importRows[1].errors.some(error => error.includes("trùng")));
+assert.ok(importRows[2].errors.length >= 2);
+const matrix = buildMilitiaMatrix([
+  { unitId: "Ban CHQS xã Yên Thế", villageId: "YT11", militiaCategory: "mobile", forceStatus: "active" },
+  { unitId: "Ban CHQS xã Yên Thế", villageId: "YT11", militiaCategory: "first_year", forceStatus: "temporarily_absent" },
+  { unitId: "Phòng Chính trị", villageId: "YT11", militiaCategory: "mobile", forceStatus: "active" }
+]);
+assert.equal(matrix.total, 2);
+assert.equal(matrix.matrix[10].total, 2);
+assert.equal(matrix.byCategory.mobile, 1);
+const yenTheAdmin = { id: "a1", role: "admin", unitId: "Ban CHQS xã Yên Thế", accountStatus: "active" };
+const roomAdmin = { id: "a2", role: "admin", unitId: "Phòng Chính trị", accountStatus: "active" };
+const scopedRoomAdmin = { ...roomAdmin, managementScopes: ["militia_yen_the"] };
+assert.equal(canManageMilitiaForce(yenTheAdmin), true);
+assert.equal(canManageMilitiaForce(roomAdmin), false);
+assert.equal(canManageMilitiaForce(scopedRoomAdmin), true);
+assert.equal(canViewMilitiaPerson({ id: "m1", role: "member", unitId: "Ban CHQS xã Yên Thế", accountStatus: "active" }, { id: "m2", unitId: "Ban CHQS xã Yên Thế", villageId: "YT01" }), false);
+const militiaUiSource = readFileSync(join(root, "src/components/admin/force/MilitiaManagement.tsx"), "utf8");
+assert.match(militiaUiSource, /chờ bổ sung tên|thiếu tên thôn/);
+assert.match(militiaUiSource, /mustChangePassword|bắt buộc đổi mật khẩu/i);
+assert.doesNotMatch(militiaUiSource, /localStorage\.setItem\([^)]*password/i);

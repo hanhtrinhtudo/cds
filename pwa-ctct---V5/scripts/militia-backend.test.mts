@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {
+  DEFAULT_VILLAGES,
+  buildMilitiaMatrix,
+  canManageMilitiaForce,
+  normalizeMilitiaCategory,
+  resolveVillage,
+  validateMilitiaImport
+} from "../src/utils/militiaCatalog";
+
+const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+const server = read("server.ts");
+const schema = read("schema.sql");
+const userRepository = read("src/db/repositories/userRepository.ts");
+const militiaRepository = read("src/db/repositories/militiaRepository.ts");
+const learningRepository = read("src/db/repositories/learningRepository.ts");
+const examRepository = read("src/db/repositories/examRepository.ts");
+const appsScriptDoc = read("docs/apps-script-militia-force-patch.md");
+
+// --- Danh mục thôn: 11 tên thật + YT12 chờ, không bịa tên thứ 12
+const expectedNames = [
+  "Thôn Đề Nắm",
+  "Thôn Hoàng Hoa Thám",
+  "Thôn Phồn Xương",
+  "Thôn Tân Hiệp",
+  "Bản Đồng Thép",
+  "Thôn Tam Hiệp",
+  "Thôn Đồng Nhân",
+  "Thôn Đồng Lạc",
+  "Thôn Dầm Chúc",
+  "Thôn Tân Sỏi",
+  "Thôn Yên Cư"
+];
+assert.equal(DEFAULT_VILLAGES.length, 12);
+expectedNames.forEach((name, index) => {
+  assert.equal(DEFAULT_VILLAGES[index].name, name);
+  assert.equal(DEFAULT_VILLAGES[index].isPlaceholderName, false);
+  assert.match(schema, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(appsScriptDoc, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+assert.equal(DEFAULT_VILLAGES[11].code, "YT12");
+assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, true);
+assert.match(DEFAULT_VILLAGES[11].name, /chờ bổ sung tên/);
+assert.match(schema, /'YT12'.*Thôn\/bản 12 \(chờ bổ sung tên\)'.*true\)/s);
+assert.match(appsScriptDoc, /YT12.*[Cc]hờ bổ sung tên/);
+
+// --- Resolve thôn/đối tượng từ cách ghi nhập liệu
+assert.equal(resolveVillage("Đề Nắm").village?.id, "YT01");
+assert.equal(resolveVillage("YT05").village?.name, "Bản Đồng Thép");
+assert.equal(resolveVillage("thon tan soi").village?.id, "YT10");
+assert.equal(resolveVillage("Thôn Không Có").village, null);
+assert.equal(normalizeMilitiaCategory("Dân quân cơ động"), "mobile");
+assert.equal(normalizeMilitiaCategory("năm thứ nhất"), "first_year");
+assert.equal(normalizeMilitiaCategory("không rõ"), null);
+
+// --- Scope: admin 3 phòng không tự có quyền; Ban CHQS và scope được cấp thì có
+assert.equal(
+  canManageMilitiaForce({ role: "admin", organizationName: "Phòng Chính trị", accountStatus: "active" }),
+  false
+);
+assert.equal(
+  canManageMilitiaForce({ role: "political_officer", organizationName: "Phòng Tham mưu", accountStatus: "active" }),
+  false
+);
+assert.equal(
+  canManageMilitiaForce({ role: "instructor", organizationName: "Ban CHQS xã Yên Thế", accountStatus: "active" }),
+  false
+);
+assert.equal(
+  canManageMilitiaForce({ role: "political_officer", organizationName: "Ban CHQS xã Yên Thế", accountStatus: "active" }),
+  true
+);
+assert.equal(
+  canManageMilitiaForce({
+    role: "admin",
+    organizationName: "Phòng HC-KT",
+    managementScopes: ["militia_yen_the"],
+    accountStatus: "active"
+  }),
+  true
+);
+assert.equal(
+  canManageMilitiaForce({ role: "member", organizationName: "Ban CHQS xã Yên Thế", accountStatus: "active" }),
+  false
+);
+
+// --- Ma trận quân số
+const matrix = buildMilitiaMatrix([
+  { organizationName: "Ban CHQS xã Yên Thế", villageId: "YT01", militiaCategory: "mobile", forceStatus: "active" },
+  { organizationName: "Ban CHQS xã Yên Thế", villageId: "YT01", militiaCategory: "on_site", forceStatus: "temporarily_absent" },
+  { organizationName: "Phòng Chính trị", villageId: "YT01", militiaCategory: "mobile", forceStatus: "active" }
+]);
+assert.equal(matrix.total, 2);
+assert.equal(matrix.matrix[0].total, 2);
+assert.equal(matrix.byCategory.mobile, 1);
+assert.equal(matrix.byStatus.temporarily_absent, 1);
+
+// --- Kiểm tra nhập hàng loạt: trùng username/điện thoại, thôn sai
+const rows = validateMilitiaImport(
+  [
+    ["Họ và tên", "Tên đăng nhập", "Số điện thoại", "Thôn/bản", "Đối tượng dân quân"],
+    ["Nguyễn Văn A", "vana", "0900000001", "Thôn Đề Nắm", "Cơ động"],
+    ["Trần Văn B", "vana", "0900000001", "Thôn Không Có", "Tại chỗ"]
+  ],
+  DEFAULT_VILLAGES,
+  [{ username: "existing", phone: "0900000002" }]
+);
+assert.equal(rows[0].errors.length, 0);
+assert.ok(rows[1].errors.some(error => error.includes("trùng")));
+assert.ok(rows[1].errors.some(error => error.includes("danh mục")));
+
+// --- Server: endpoint + scope + bàn giao một lần + audit không mật khẩu
+for (const route of [
+  '"/api/militia/villages"',
+  '"/api/militia/villages/:id"',
+  '"/api/militia/users"',
+  '"/api/militia/users/bulk"',
+  '"/api/militia/users/:id"',
+  '"/api/militia/report"',
+  '"/api/militia/assignments"',
+  '"/api/users/:id/management-scopes"'
+]) {
+  assert.ok(server.includes(route), `missing route ${route}`);
+}
+assert.match(server, /requireMilitiaScope/);
+assert.match(server, /canManageMilitiaForce\(\{ \.\.\.user, organizationName \}\)/);
+assert.match(server, /redactMilitiaDetail/);
+assert.match(server, /presentUserForActor/);
+assert.match(server, /handover\.push\(/);
+assert.match(server, /mustChangePassword: true/);
+assert.match(server, /bcrypt\.hash\(temporaryPassword, 12\)/);
+assert.match(server, /crypto\.randomBytes\(14\)/);
+// Nhật ký không được chứa mật khẩu tạm
+assert.doesNotMatch(server, /addAuditLog\(\{[^}]*temporaryPassword/s);
+
+// --- Repository: map trường mới, login username/email/phone, password_changed_at
+for (const column of [
+  "username",
+  "birth_year",
+  "village_id",
+  "village_name",
+  "militia_category",
+  "force_status",
+  "joined_force_at",
+  "password_changed_at",
+  "management_scopes",
+  "force_history"
+]) {
+  assert.ok(userRepository.includes(column), `userRepository missing ${column}`);
+  assert.ok(schema.includes(column), `schema missing ${column}`);
+}
+assert.match(userRepository, /column: "username"/);
+assert.match(userRepository, /password_changed_at: now/);
+assert.match(militiaRepository, /village_catalog/);
+assert.match(militiaRepository, /militia_force_history/);
+assert.match(learningRepository, /assigned_village_ids/);
+assert.match(learningRepository, /assigned_militia_category/);
+assert.match(examRepository, /assigned_village_ids/);
+
+// --- Schema: bảng/cột/check/RLS idempotent
+for (const fragment of [
+  "CREATE TABLE IF NOT EXISTS village_catalog",
+  "CREATE TABLE IF NOT EXISTS militia_force_history",
+  "ADD COLUMN IF NOT EXISTS username",
+  "ADD COLUMN IF NOT EXISTS assigned_village_id",
+  "users_militia_category_check",
+  "users_force_status_check",
+  "idx_users_username_unique",
+  "idx_users_phone_unique",
+  "app_can_manage_militia_force",
+  "village_catalog_manage_militia_scope",
+  "militia_force_history_select_self_or_scope",
+  "ON CONFLICT (id) DO UPDATE"
+]) {
+  assert.ok(schema.includes(fragment), `schema missing ${fragment}`);
+}
+
+// --- Docs Apps Script: action bắt buộc
+for (const action of [
+  "admin_bulk_create_militia",
+  "admin_set_militia_profile",
+  "admin_reset_password",
+  "admin_list_villages",
+  "admin_rename_village",
+  "admin_list_militia",
+  "change_password",
+  "admin_militia_report",
+  "admin_assign_militia"
+]) {
+  assert.ok(appsScriptDoc.includes(action), `apps script doc missing ${action}`);
+}
+assert.match(appsScriptDoc, /Không tự triển khai/);
+assert.match(appsScriptDoc, /handover/);
+
+console.log("Militia backend checks passed.");
