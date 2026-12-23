@@ -43,9 +43,10 @@ export interface MilitiaBulkUserInput {
   username: string;
   phone?: string;
   birthYear?: number;
-  villageId: string;
+  villageId?: string;
   village?: string;
   militiaCategory: string;
+  role?: string;
   forceStatus?: string;
   position?: string;
   joinedForceAt?: string;
@@ -269,7 +270,7 @@ export const militiaService = {
         payload = await apiClient.post<any>("/api/militia/users/bulk", {
           users: batch.map(user => ({
             ...user,
-            role: "member",
+            role: user.role || "member",
             unit: "Ban CHQS xã Yên Thế",
             unitId: "Ban CHQS xã Yên Thế",
             organizationName: "Ban CHQS xã Yên Thế",
@@ -390,8 +391,8 @@ const csvCell = (value: unknown): string => {
 };
 
 export const militiaImportTemplateCsv = (): string => [
-  "Họ và tên,Tên đăng nhập,Số điện thoại,Năm sinh,Thôn/bản,Đối tượng dân quân,Trạng thái lực lượng,Chức vụ,Ngày vào lực lượng,Ghi chú",
-  ",,,,,,,,,"
+  "Họ và tên,Tên đăng nhập,Mật khẩu tạm,Số điện thoại,Năm sinh,Thôn/bản,Nhóm lực lượng,Trạng thái lực lượng,Chức vụ,Vai trò,Ngày vào lực lượng,Ghi chú",
+  ",,123456,,,,,,,,,"
 ].join("\r\n");
 
 export interface MilitiaHandoffRow {
@@ -403,7 +404,7 @@ export interface MilitiaHandoffRow {
 }
 
 export const militiaHandoffCsv = (rows: MilitiaHandoffRow[]): string => [
-  ["Họ và tên", "Tên đăng nhập", "Mật khẩu tạm", "Thôn/bản", "Đối tượng dân quân", "Yêu cầu"].map(csvCell).join(","),
+  ["Họ và tên", "Tên đăng nhập", "Mật khẩu tạm", "Thôn/bản", "Nhóm lực lượng", "Yêu cầu"].map(csvCell).join(","),
   ...rows.map(row => [row.fullName, row.username, row.temporaryPassword, row.villageName, row.militiaCategoryLabel, "Đổi mật khẩu ngay lần đăng nhập đầu"].map(csvCell).join(","))
 ].join("\r\n");
 
@@ -640,8 +641,9 @@ export const importRowToBulkInput = (row: MilitiaImportRow, temporaryPassword: s
   username: row.username,
   phone: row.phone || undefined,
   birthYear: row.birthYear,
-  villageId: row.villageId,
-  village: row.villageName,
+  villageId: row.villageId || undefined,
+  village: row.villageName || undefined,
+  role: row.role,
   militiaCategory: row.militiaCategory,
   forceStatus: row.forceStatus,
   position: row.position || undefined,
