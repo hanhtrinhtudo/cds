@@ -71,6 +71,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
           selectedCaseId={workflow.selectedCaseId}
           onUpdateUserStatus={adminProps.onUpdateUserStatus}
           onChangeUserRole={adminProps.onChangeUserRole}
+          onChangeUserUnit={adminProps.onChangeUserUnit}
         />
       );
     }
