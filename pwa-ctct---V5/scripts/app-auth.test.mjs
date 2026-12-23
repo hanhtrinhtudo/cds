@@ -12,7 +12,6 @@ const frontend = [
   read("src/components/Auth.tsx")
 ].join("\n");
 const userRepository = read("src/db/repositories/userRepository.ts");
-const demoSeedScript = read("scripts/create-demo-users.mjs");
 const provisioningDoc = read("docs/real-account-provisioning.md");
 
 assert.match(schema, /CREATE TABLE IF NOT EXISTS users\s*\(/);
@@ -41,15 +40,7 @@ assert.doesNotMatch(frontend, /SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET/);
 assert.match(userRepository, /const USER_COLUMNS = "id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at"/);
 assert.doesNotMatch(userRepository.match(/const USER_COLUMNS = ([^;]+)/)?.[1] || "", /password_hash/);
 
-const adminHash = seed.match(/'admin@example\.com'.*?'(\$2[aby]\$[^']+)'/s)?.[1];
-const demoHash = seed.match(/'cuong@example\.com'.*?'(\$2[aby]\$[^']+)'/s)?.[1];
-assert.ok(adminHash && await bcrypt.compare("Admin@123456", adminHash));
-assert.ok(demoHash && await bcrypt.compare("Demo@123456", demoHash));
-
-for (const account of ["admin@example.com", "cuong@example.com", "instructor@example.com", "member@example.com"]) {
-  assert.ok(seed.includes(`'${account}'`), `Missing seed account: ${account}`);
-}
-
+assert.doesNotMatch(seed, /INSERT INTO users|example\.com/);
 console.log("App-managed auth checks passed.");
 
 assert.match(server, /canManageAccountStatus/);
@@ -57,8 +48,5 @@ assert.match(server, /actor\.role === UserRole\.POLITICAL_OFFICER/);
 assert.match(server, /target\.role === UserRole\.MEMBER/);
 assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
 assert.match(frontend, /\["instructor", "giang-vien", "giảng viên"\]\.includes\(normalized\)\) return "instructor"/);
-assert.match(demoSeedScript, /ALLOW_DEMO_USER_SEED/);
-assert.match(demoSeedScript, /must_change_password: true/);
-assert.doesNotMatch(demoSeedScript, /password:\s*"/);
 assert.match(provisioningDoc, /Đăng ký công khai chỉ tạo tài khoản người học/);
 assert.match(provisioningDoc, /Chỉ quản trị viên hiện hữu/);
