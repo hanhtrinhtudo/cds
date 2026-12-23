@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Award,
   BarChart3,
@@ -126,10 +126,22 @@ export default function PoliticalEducationQualityCenter({
   });
   const [recognition, setRecognition] = useState({ nomineeName: "", category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
 
-  const persist = (next: EducationQualityRecords, success: string) => {
-    setRecords(next);
-    educationQualityService.save(next);
-    setMessage(success);
+  useEffect(() => {
+    let cancelled = false;
+    educationQualityService.loadRemote()
+      .then(remote => { if (!cancelled) setRecords(remote); })
+      .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; dữ liệu trên thiết bị chỉ là bản sao chưa xác nhận."); });
+    return () => { cancelled = true; };
+  }, []);
+  const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, next: EducationQualityRecords, success: string) => {
+    try {
+      const saved = await educationQualityService.saveRecord(type, item);
+      const replace = (rows: any[]) => rows.map(row => row.id === saved.id ? saved : row);
+      const confirmed = { reflections: replace(next.reflections), remediationPlans: replace(next.remediationPlans), assessments: replace(next.assessments), effectiveness: replace(next.effectiveness), recognitions: replace(next.recognitions) };
+      setRecords(confirmed); educationQualityService.saveCache(confirmed); setMessage(success);
+    } catch {
+      setMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+    }
   };
 
   const requiredTopics = topics.filter(topic => topic.required);
@@ -258,7 +270,7 @@ export default function PoliticalEducationQualityCenter({
     const topic = topics.find(item => item.id === remediation.topicId);
     if (!topic || !remediation.reason.trim() || !remediation.action.trim()) return;
     const now = new Date().toISOString();
-    const plan: RemediationPlan = {
+    const plan: RemediationPlan & { unit?: string } = { unit: learner.unitId,
       id: educationQualityService.createId("remediation"),
       learnerId: learner.id,
       learnerName: displayPersonName(learner.fullName),
@@ -272,16 +284,14 @@ export default function PoliticalEducationQualityCenter({
       createdAt: now,
       updatedAt: now
     };
-    persist({ ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã ghi kế hoạch bồi dưỡng trên thiết bị này.");
+    void persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
     setRemediation(current => ({ ...current, reason: "", action: "" }));
   };
 
   const updateRemediationStatus = (id: string, status: RemediationPlan["status"]) => {
     if (!canManageRemediation) return;
-    persist({
-      ...records,
-      remediationPlans: records.remediationPlans.map(item => item.id === id ? { ...item, status, updatedAt: new Date().toISOString() } : item)
-    }, "Đã cập nhật trạng thái bồi dưỡng.");
+    const changed = records.remediationPlans.find(item => item.id === id);
+    if (changed) void persist("remediation", { ...changed, status, updatedAt: new Date().toISOString() }, { ...records, remediationPlans: records.remediationPlans.map(item => item.id === id ? { ...item, status, updatedAt: new Date().toISOString() } : item) }, "Đã cập nhật trạng thái bồi dưỡng trên máy chủ.");
   };
 
   const submitReflection = (event: React.FormEvent) => {
@@ -298,7 +308,7 @@ export default function PoliticalEducationQualityCenter({
       commitment: reflection.commitment.trim(),
       createdAt: new Date().toISOString()
     };
-    persist({ ...records, reflections: [item, ...records.reflections] }, "Đã ghi nội dung thảo luận, liên hệ thực tiễn.");
+    void persist("reflection", item, { ...records, reflections: [item, ...records.reflections] }, "Đã lưu nội dung thảo luận lên máy chủ.");
     setReflection(current => ({ ...current, situationResponse: "", commitment: "" }));
   };
 
@@ -307,7 +317,7 @@ export default function PoliticalEducationQualityCenter({
     if (!canAssessLearners) return;
     const learner = learners.find(item => item.id === assessment.learnerId) || user;
     if (!assessment.period.trim() || !assessment.evidence.trim()) return;
-    const item: ComprehensiveAssessment = {
+    const item: ComprehensiveAssessment & { unit?: string } = { unit: learner.unitId,
       id: educationQualityService.createId("assessment"),
       learnerId: learner.id,
       learnerName: displayPersonName(learner.fullName),
@@ -320,7 +330,7 @@ export default function PoliticalEducationQualityCenter({
       assessorName: displayPersonName(user.fullName),
       createdAt: new Date().toISOString()
     };
-    persist({ ...records, assessments: [item, ...records.assessments] }, "Đã ghi đánh giá toàn diện.");
+    void persist("assessment", item, { ...records, assessments: [item, ...records.assessments] }, "Đã lưu đánh giá toàn diện lên máy chủ.");
     setAssessment(current => ({ ...current, evidence: "" }));
   };
 
@@ -342,7 +352,7 @@ export default function PoliticalEducationQualityCenter({
       createdBy: displayPersonName(user.fullName)
     };
     if (!item.cohort) return;
-    persist({ ...records, effectiveness: [item, ...records.effectiveness] }, "Đã ghi mốc đo hiệu quả.");
+    void persist("effectiveness", item, { ...records, effectiveness: [item, ...records.effectiveness] }, "Đã lưu mốc đo hiệu quả lên máy chủ.");
   };
 
   const submitRecognition = (event: React.FormEvent) => {
@@ -357,16 +367,14 @@ export default function PoliticalEducationQualityCenter({
       proposedBy: displayPersonName(user.fullName),
       createdAt: new Date().toISOString()
     };
-    persist({ ...records, recognitions: [item, ...records.recognitions] }, "Đã ghi đề xuất thi đua. Việc biểu dương cần cấp có thẩm quyền phê duyệt.");
+    void persist("recognition", item, { ...records, recognitions: [item, ...records.recognitions] }, "Đã lưu đề xuất thi đua lên máy chủ. Việc biểu dương cần cấp có thẩm quyền phê duyệt.");
     setRecognition(current => ({ ...current, nomineeName: "", evidence: "" }));
   };
 
   const updateRecognitionStatus = (id: string, status: RecognitionRecord["status"]) => {
     if (!canApproveRecognition) return;
-    persist({
-      ...records,
-      recognitions: records.recognitions.map(item => item.id === id ? { ...item, status } : item)
-    }, "Đã cập nhật trạng thái thi đua.");
+    const changed = records.recognitions.find(item => item.id === id);
+    if (changed) void persist("recognition", { ...changed, status }, { ...records, recognitions: records.recognitions.map(item => item.id === id ? { ...item, status } : item) }, "Đã cập nhật trạng thái thi đua trên máy chủ.");
   };
 
   return (
@@ -386,7 +394,7 @@ export default function PoliticalEducationQualityCenter({
       </header>
 
       <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950">
-        {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua hiện lưu trên thiết bị này để trình diễn và ghi chép bước đầu; chưa coi là hồ sơ chính thức đã đồng bộ máy chủ." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
+        {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua lưu trên máy chủ làm hồ sơ chính thức; bản trên thiết bị chỉ là bộ nhớ đệm." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
       </div>
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}
 

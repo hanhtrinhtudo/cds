@@ -123,25 +123,19 @@ export default function LearningCenter({
     }
   };
 
-  const saveReflection = () => {
+  const saveReflection = async () => {
     if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
-    const records = educationQualityService.load();
-    educationQualityService.save({
-      ...records,
-      reflections: [{
-        id: educationQualityService.createId("reflection"),
-        userId: user.id,
-        userName: displayPersonName(user.fullName),
-        topicId: detailTopic.id,
-        topicTitle: detailTopic.title,
-        situationResponse: reflectionResponse.trim(),
-        commitment: reflectionCommitment.trim(),
-        createdAt: new Date().toISOString()
-      }, ...records.reflections]
-    });
-    setReflectionResponse("");
-    setReflectionCommitment("");
-    setReflectionMessage("Đã ghi nội dung thảo luận, liên hệ thực tiễn trên thiết bị này.");
+    try {
+      await educationQualityService.saveRecord("reflection", {
+        id: educationQualityService.createId("reflection"), userId: user.id,
+        userName: displayPersonName(user.fullName), topicId: detailTopic.id, topicTitle: detailTopic.title,
+        situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(), createdAt: new Date().toISOString()
+      });
+      setReflectionResponse(""); setReflectionCommitment("");
+      setReflectionMessage("Đã lưu nội dung thảo luận, liên hệ thực tiễn lên máy chủ.");
+    } catch {
+      setReflectionMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+    }
   };
 
   const handleStartTopic = (topic: LearningTopic) => {
