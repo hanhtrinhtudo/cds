@@ -10,6 +10,7 @@ import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, canonicalUnitName, groupCanonicalUnitStats, resolveUserUnitName } from "../utils/unitCatalog";
+import { canonicalRole, roleLabelOf } from "../utils/roleCatalog";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -179,7 +180,7 @@ export default function AdminPanel({
         if (!analyticsService.isSupported(health)) {
           if (!cancelled) {
             setAnalyticsAvailable(false);
-            setAnalyticsMessage("Kho phân tích học tập chưa được kích hoạt trên máy chủ.");
+            setAnalyticsMessage("Máy chủ chưa công bố kho phân tích học tập (analytics.health không hỗ trợ — có thể là backend cũ/v4). Báo cáo dưới đây chỉ gồm số liệu tài khoản trong phiên, không phải số liệu phân tích đã ghi trên máy chủ.");
           }
           return;
         }
@@ -203,10 +204,11 @@ export default function AdminPanel({
             setSelectedLearnerPeqi(userPeqi);
           }
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
           setAnalyticsAvailable(false);
-          setAnalyticsMessage("Chưa thể tải phân tích học tập. Các chức năng hiện có vẫn hoạt động bình thường.");
+          const detail = error instanceof Error && error.message ? error.message : "lỗi không xác định";
+          setAnalyticsMessage(`Chưa tải được phân tích học tập từ máy chủ: ${detail}. Số liệu hiển thị chỉ từ tài khoản trong phiên; chưa ghi thêm dữ liệu nào.`);
         }
       } finally {
         if (!cancelled) setAnalyticsLoading(false);
@@ -228,17 +230,13 @@ export default function AdminPanel({
     const haystack = normalizeSearch(`${user.fullName} ${user.email || ""} ${user.phone || ""} ${unitName} ${user.unitId || ""}`);
     return (!userSearch.trim() || haystack.includes(normalizeSearch(userSearch.trim())))
       && (userStatusFilter === "all" || user.accountStatus === userStatusFilter)
-      && (userRoleFilter === "all" || user.role === userRoleFilter)
+      && (userRoleFilter === "all" || canonicalRole(user.role) === userRoleFilter)
       && (userUnitFilter === "all" || unitName === userUnitFilter);
   };
   const visiblePendingUsers = pendingUsers.filter(matchesUserFilters);
   const visibleApprovedUsers = approvedUsers.filter(matchesUserFilters);
-  const roleLabel = (role: UserRole) => ({
-    [UserRole.MEMBER]: "Học viên",
-    [UserRole.INSTRUCTOR]: "Giảng viên",
-    [UserRole.POLITICAL_OFFICER]: "Chính trị viên",
-    [UserRole.ADMIN]: "Quản trị viên"
-  } as Record<UserRole, string>)[role] || "Cán bộ phụ trách";
+  const roleLabel = (role: UserRole | string) => roleLabelOf(role);
+  const isSystemAdmin = canonicalRole(currentUser.role) === UserRole.ADMIN;
   const runUserStatusAction = async (user: User, status: AccountStatus) => {
     const actionLabel = status === AccountStatus.ACTIVE ? "phê duyệt/kích hoạt" : status === AccountStatus.REJECTED ? "từ chối" : "tạm khóa";
     if (status !== AccountStatus.ACTIVE && !window.confirm(`Đồng chí xác nhận ${actionLabel} tài khoản ${user.fullName}?`)) return;
@@ -484,7 +482,7 @@ export default function AdminPanel({
   // Unit completion calculations
   const getUnitCompletionStats = () => {
     return units.map(unit => {
-      const unitUsers = users.filter(u => u.unitId === unit.id && u.role === "member");
+      const unitUsers = users.filter(u => u.unitId === unit.id && canonicalRole(u.role) === UserRole.MEMBER);
       if (unitUsers.length === 0) return { ...unit, completionRate: 0, count: 0 };
 
       let totalAssigned = 0;
@@ -872,7 +870,7 @@ export default function AdminPanel({
                 <option value="all">Mọi trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
               </select>
               <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
-                <option value="all">Mọi vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.ADMIN}>Quản trị viên</option>
+                <option value="all">Mọi vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option><option value={UserRole.ADMIN}>Quản trị viên</option>
               </select>
               <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
                 <option value="all">Mọi đơn vị</option>
@@ -882,7 +880,7 @@ export default function AdminPanel({
             </div>
             {userActionMessage && <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">{userActionMessage}</p>}
           </section>
-          {currentUser.role === UserRole.ADMIN && !isStaticLegacyMode && (
+          {isSystemAdmin && !isStaticLegacyMode && (
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
                 <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Quản lý tài khoản</h3>
@@ -908,6 +906,7 @@ export default function AdminPanel({
                       <option value={UserRole.MEMBER}>Học viên</option>
                       <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                       <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
+                      <option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option>
                       <option value={UserRole.ADMIN}>Quản trị viên</option>
                     </select>
                     <select value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
@@ -956,7 +955,7 @@ export default function AdminPanel({
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">Email: {u.email} • SĐT: {u.phone}</p>
                     </div>
 
-                    {currentUser.role === UserRole.ADMIN && onChangeUserUnit && (
+                    {isSystemAdmin && onChangeUserUnit && (
                       <label className="block text-caption font-bold text-[var(--app-color-text-muted)]">
                         Đơn vị chuẩn
                         <select value={unitName === UNKNOWN_UNIT_NAME ? "" : unitName} onChange={event => void runUserUnitAction(u, event.target.value)} disabled={userActionBusyId === u.id} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold" aria-label={`Đơn vị của ${u.fullName}`}>
@@ -1017,10 +1016,10 @@ export default function AdminPanel({
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">{u.email}</p>
                     </div>
 
-                    {currentUser.role === UserRole.ADMIN && u.id !== currentUser.id && (
+                    {isSystemAdmin && u.id !== currentUser.id && (
                       <div className="pt-2 border-t border-[var(--app-color-divider)] flex flex-wrap items-center gap-2 justify-end">
                         <select
-                          value={u.role}
+                          value={canonicalRole(u.role) || UserRole.MEMBER}
                           onChange={e => void runUserRoleAction(u, e.target.value as UserRole)} disabled={userActionBusyId === u.id}
                           className="mr-auto min-h-11 px-2 py-1.5 border border-[var(--app-color-border)] rounded-lg text-caption font-bold bg-white"
                           aria-label={`Vai trò của ${u.fullName}`}
@@ -1028,6 +1027,7 @@ export default function AdminPanel({
                           <option value={UserRole.MEMBER}>Học viên</option>
                           <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                           <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
+                          <option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option>
                           <option value={UserRole.ADMIN}>Quản trị viên</option>
                         </select>
                         {onChangeUserUnit && (
@@ -1302,7 +1302,7 @@ export default function AdminPanel({
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg font-bold"
                   >
                     <option value="all">Tất cả học viên</option>
-                    {users.filter(u => u.role === "member").map(u => (
+                    {users.filter(u => canonicalRole(u.role) === UserRole.MEMBER).map(u => (
                       <option key={u.id} value={u.id}>{u.fullName} ({units.find(un => un.id === u.unitId)?.name || "Chưa xác định"})</option>
                     ))}
                   </select>
@@ -1771,7 +1771,7 @@ export default function AdminPanel({
                   <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Lượt hoàn thành</p>
                 </div>
                 <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
-                  <span className="text-lg font-extrabold text-blue-800">{users.filter(u => u.role === "member").length}</span>
+                  <span className="text-lg font-extrabold text-blue-800">{users.filter(u => canonicalRole(u.role) === UserRole.MEMBER).length}</span>
                   <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Học viên</p>
                 </div>
                 <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   User,
   LearningTopic,
@@ -13,8 +13,9 @@ import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { displayPersonName, formatPercentVi, friendlySourceName, overallLearningPercent } from "../utils/display";
-import { dedupeNews, filterRelevantNews, prioritizeNews } from "../services/newsService";
+import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName, overallLearningPercent } from "../utils/display";
+import { dedupeNews, filterRelevantNews } from "../services/newsService";
+import { sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
 interface DashboardProps {
@@ -44,6 +45,14 @@ export default function Dashboard({
   streak,
   averageScore
 }: DashboardProps) {
+  // Panel "cần ôn lại + tin mới" do trạng thái này điều khiển: đóng ngay
+  // trước khi đổi route để không còn mở phủ lên màn hình đích/khi quay lại.
+  const [morePanelOpen, setMorePanelOpen] = useState(false);
+  const navigate = (tab: string, arg?: any) => {
+    setMorePanelOpen(false);
+    onNavigate(tab, arg);
+  };
+
   const getTopicProgress = (topicId: string) => {
     return progress.find(p => p.userId === user.id && p.topicId === topicId);
   };
@@ -198,7 +207,7 @@ export default function Dashboard({
       getTopicProgress(topic.id)?.status !== LearningStatus.COMPLETED;
   });
 
-  const uniqueNews = prioritizeNews(
+  const uniqueNews = sortNewsByPublishedAtDesc(
     filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
       ...item,
       imageUrl: getNewsImageUrl(item)
@@ -257,7 +266,7 @@ export default function Dashboard({
             </div>
             <Button
               type="button"
-              onClick={() => onNavigate(priorityTask.target, priorityTask.targetArg)}
+              onClick={() => navigate(priorityTask.target, priorityTask.targetArg)}
               variant="primary"
               rightIcon={<ChevronRight size={17} />}
               id="btn-priority-task-action"
@@ -284,7 +293,7 @@ export default function Dashboard({
               const Icon = action.icon;
               const isQuality = action.tab === "quality";
               return (
-                <button key={action.tab} type="button" onClick={() => onNavigate(action.tab)} className={`flex min-h-12 items-center justify-center gap-2 rounded-[10px] border px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${isQuality ? "border-[var(--app-color-brand-primary)] bg-[#f7e8e8] text-[var(--app-color-brand-primary-dark)] hover:bg-[#f3dddd]" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-primary)] hover:border-[var(--app-color-brand-primary)]"}`}>
+                <button key={action.tab} type="button" onClick={() => navigate(action.tab)} className={`flex min-h-12 items-center justify-center gap-2 rounded-[10px] border px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${isQuality ? "border-[var(--app-color-brand-primary)] bg-[#f7e8e8] text-[var(--app-color-brand-primary-dark)] hover:bg-[#f3dddd]" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-primary)] hover:border-[var(--app-color-brand-primary)]"}`}>
                   <Icon size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
                   {action.label}
                 </button>
@@ -297,12 +306,12 @@ export default function Dashboard({
               <h3 id="learning-reminders-title" className="text-sm font-extrabold text-amber-950">Nhắc nhiệm vụ học tập</h3>
               <div className="mt-2 space-y-2">
                 {overdueTopics.map(topic => (
-                  <button key={topic.id} type="button" onClick={() => onNavigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
+                  <button key={topic.id} type="button" onClick={() => navigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
                     <strong>Quá hạn:</strong> {topic.title} · Hạn {new Date(topic.deadline as string).toLocaleDateString("vi-VN")}
                   </button>
                 ))}
                 {dueSoonTopics.map(topic => (
-                  <button key={topic.id} type="button" onClick={() => onNavigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
+                  <button key={topic.id} type="button" onClick={() => navigate("learning", topic)} className="block min-h-11 w-full rounded-[10px] bg-white/80 p-3 text-left text-sm text-amber-950">
                     <strong>Sắp đến hạn:</strong> {topic.title} · Hạn {new Date(topic.deadline as string).toLocaleDateString("vi-VN")}
                   </button>
                 ))}
@@ -311,18 +320,34 @@ export default function Dashboard({
           )}
 
           {(weakTopics.length > 0 || dashboardNotices.length > 0 || newsLoading || newsLoadError) && (
-            <details className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold text-[var(--app-color-text-primary)] [&::-webkit-details-marker]:hidden">
-                Xem thêm
-                <ChevronRight size={18} className="transition group-open:rotate-90" aria-hidden="true" />
+            <details
+              className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]"
+              open={morePanelOpen}
+              onToggle={event => setMorePanelOpen(event.currentTarget.open)}
+            >
+              <summary
+                className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-[var(--app-color-text-primary)] [&::-webkit-details-marker]:hidden"
+                aria-expanded={morePanelOpen}
+                aria-controls="dashboard-more-panel"
+              >
+                <span className="min-w-0">
+                  <span className="block">Cần ôn lại và tin mới</span>
+                  <span className="mt-0.5 block text-[13px] font-semibold text-[var(--app-color-text-muted)]">
+                    {[
+                      weakTopics.length > 0 ? `${weakTopics.length} bài cần ôn lại` : "",
+                      dashboardNotices.length > 0 ? `${dashboardNotices.length} tin mới nhất` : newsLoading ? "Đang tải tin" : newsLoadError ? "Chưa tải được tin" : ""
+                    ].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 transition group-open:rotate-90" aria-hidden="true" />
               </summary>
-              <div className="space-y-5 border-t border-[var(--app-color-divider)] px-4 py-4">
+              <div id="dashboard-more-panel" className="space-y-5 border-t border-[var(--app-color-divider)] px-4 py-4">
                 {weakTopics.length > 0 && (
                   <section aria-labelledby="weak-topics-title">
                     <h3 id="weak-topics-title" className="text-sm font-extrabold">Cần ôn lại</h3>
                     <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
                       {weakTopics.map(topic => (
-                        <button key={topic.id} type="button" onClick={() => onNavigate("learning", topic)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm font-semibold">
+                        <button key={topic.id} type="button" onClick={() => navigate("learning", topic)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm font-semibold">
                           <span className="line-clamp-2">{topic.title}</span>
                           <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                         </button>
@@ -333,7 +358,7 @@ export default function Dashboard({
                 <section aria-labelledby="dashboard-news-title">
                   <div className="flex items-center justify-between gap-3">
                     <h3 id="dashboard-news-title" className="text-sm font-extrabold">Tin mới</h3>
-                    <button type="button" onClick={() => onNavigate("news")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)] hover:underline">Tất cả tin</button>
+                    <button type="button" onClick={() => navigate("news")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)] hover:underline">Tất cả tin</button>
                   </div>
                   <div className="mt-1 space-y-1">
                     {dashboardNotices.slice(0, 2).map(notice => (
@@ -343,10 +368,11 @@ export default function Dashboard({
                         summary={notice.summary}
                         category={notice.category}
                         source={friendlySourceName((notice as any).source)}
+                        publishedAt={formatViDateTime(notice.publishedAt)}
                         imageUrl={getNewsImageUrl(notice)}
                         compact
                         className="shadow-none"
-                        onOpen={() => onNavigate("news_detail", notice)}
+                        onOpen={() => navigate("news_detail", notice)}
                       />
                     ))}
                     {dashboardNotices.length === 0 && newsLoading && <Skeleton variant="news" />}

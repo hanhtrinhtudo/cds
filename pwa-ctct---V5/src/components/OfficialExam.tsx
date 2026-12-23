@@ -13,7 +13,13 @@ import { reviewService, ReviewPack } from "../services/reviewService";
 import { Alert, Button, EmptyState } from "./ui";
 import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanExamTitle } from "../utils/display";
+import {
+  cleanExamTitle,
+  formatOptionText,
+  formatPercentVi,
+  progressPercent,
+  stripLeadingQuestionNumber
+} from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import {
   audiencePriority,
@@ -78,6 +84,8 @@ export default function OfficialExam({
   const [examsLoadError, setExamsLoadError] = useState(false);
   const [startError, setStartError] = useState("");
   const [showHistory, setShowHistory] = useState<Record<string, boolean>>({});
+  const [pendingStartExam, setPendingStartExam] = useState<ExamWithBank | null>(null);
+  const [confirmExitModal, setConfirmExitModal] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -146,7 +154,9 @@ export default function OfficialExam({
     return () => window.clearInterval(timer);
   }, [timeLeft, examMode]);
 
-  const handleStartExam = async (exam: ExamWithBank) => {
+  const handleStartExam = async (exam: ExamWithBank, confirmed = false) => {
+    if (exam.bankMode === "mock" && !confirmed) { setPendingStartExam(exam); return; }
+    setPendingStartExam(null);
     if (!permissionService.canTakeExams(user)) {
       setStartError("Chế độ xem trước hoặc tài khoản quản lý không làm bài kiểm tra. Chỉ tài khoản người học mới được bắt đầu và nộp bài.");
       return;
@@ -261,6 +271,7 @@ export default function OfficialExam({
     const spentSec = Math.max(0, durationSec - timeLeft);
     const payload: SubmitExamPayload = {
       action: "submit",
+      attemptId: activeAttempt.id,
       bankId: selectedExam.bankId,
       userId: user.id,
       username: user.email,
@@ -344,16 +355,16 @@ export default function OfficialExam({
         {submitError && <Alert variant="danger" title="Chưa nộp được bài" description={`${submitError}. Bài làm vẫn đang được giữ trên màn hình để thử lại.`} />}
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
           <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
-          <div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs shrink-0"><Timer size={13} />{formatTime(timeLeft)}</div>
+          <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={() => setConfirmExitModal(true)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Thoát bài</button><div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs"><Timer size={13} />{formatTime(timeLeft)}</div></div>
         </div>
-        <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1" role="status"><span>Đã trả lời {answeredQuestionCount}/{examQuestions.length} · Còn {unansweredQuestionNumbers.length} câu trống</span><span>TIẾN ĐỘ {Math.round(((currentQIdx + 1) / examQuestions.length) * 100)}%</span></div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${examQuestions.length ? (answeredQuestionCount / examQuestions.length) * 100 : 0}%` }} /></div>
+        <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1" role="status"><span>Đã trả lời {answeredQuestionCount}/{examQuestions.length} · Còn {unansweredQuestionNumbers.length} câu trống</span><span>TIẾN ĐỘ {formatPercentVi(progressPercent(answeredQuestionCount, examQuestions.length))}</span></div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${progressPercent(answeredQuestionCount, examQuestions.length)}%` }} /></div>
         <div className="pixel-surface space-y-3 p-3">
-          <div><span className="inline-block px-1.5 py-0.5 bg-slate-100 text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="text-sm font-extrabold text-[var(--app-color-text-primary)] leading-snug mt-2">{currentQuestion.questionText}</h4></div>
+          <div><span className="inline-block px-1.5 py-0.5 bg-slate-100 text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="text-sm font-extrabold text-[var(--app-color-text-primary)] leading-snug mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
           <div className="space-y-2">
             {currentQuestion.options.map((option, index) => {
               const selected = runnerAnswers[currentQuestion.id]?.includes(index) || false;
-              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-2xl text-left text-xs transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-red-50 text-red-950 font-bold ring-1 ring-red-400" : "bg-slate-50 text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-red-700 text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{option}</button>;
+              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-2xl text-left text-xs transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-red-50 text-red-950 font-bold ring-1 ring-red-400" : "bg-slate-50 text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-red-700 text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
             })}
           </div>
           <div className="pt-1 flex justify-between gap-2.5">
@@ -369,6 +380,7 @@ export default function OfficialExam({
           </div>
           <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-10">{examQuestions.map((question, index) => <button key={question.id} type="button" aria-label={`Câu ${index + 1}${runnerAnswers[question.id]?.length ? ", đã trả lời" : ", chưa trả lời"}`} aria-current={currentQIdx === index ? "true" : undefined} onClick={() => setCurrentQIdx(index)} className={`h-11 text-xs font-extrabold rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${currentQIdx === index ? "bg-red-700 text-white" : runnerAnswers[question.id]?.length ? "bg-green-50 text-green-800" : "bg-slate-50 text-[var(--app-color-text-muted)]"}`}>{index + 1}</button>)}</div>
         </div>
+        {confirmExitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" /><h4 className="text-sm font-extrabold">Thoát bài đang làm?</h4><p className="text-xs text-[var(--app-color-text-muted)]">Bài làm hiện tại chưa được nộp và sẽ không ghi nhận kết quả.</p><div className="flex gap-2"><button onClick={() => setConfirmExitModal(false)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Tiếp tục làm</button><button onClick={() => { setConfirmExitModal(false); setActiveAttempt(null); setExamQuestions([]); setRunnerAnswers({}); handleBackToList(); }} className="flex-1 py-3 bg-red-700 text-white rounded-xl text-xs font-extrabold">Thoát, không nộp</button></div></div></div>}
         {confirmSubmitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" /><h4 className="text-sm font-extrabold">Xác nhận nộp bài?</h4><p className="text-xs text-[var(--app-color-text-muted)]">Đã trả lời {answeredQuestionCount}/{examQuestions.length} câu.{unansweredQuestionNumbers.length ? ` Câu chưa trả lời: ${unansweredQuestionNumbers.join(", ")}.` : " Tất cả câu đã có đáp án."}</p><div className="flex gap-2"><button disabled={submitting} onClick={() => setConfirmSubmitModal(false)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Rà soát lại</button><button disabled={submitting} onClick={() => void handleSubmitExam(true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{submitting ? "Đang nộp..." : "Nộp bài ngay"}</button></div></div></div>}
           </AppStack>
         </AppContainer>
@@ -397,7 +409,7 @@ export default function OfficialExam({
               const chosen = attempt?.answers[question.id]?.[0] ?? -1;
               const correct = question.correctAnswers[0] ?? -1;
               const ok = chosen === correct;
-              return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}: {question.questionText}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? question.options[chosen] : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {question.options[correct] || "—"}</p><p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.tags?.[0] || "—"}</p></div>;
+              return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "—"}</p><p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.tags?.[0] || "—"}</p></div>;
             })}
           </div>
           <div className="grid grid-cols-1 gap-2">
@@ -443,6 +455,7 @@ export default function OfficialExam({
           action={<Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>}
         />
       )}
+      {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" /><h4 className="text-sm font-extrabold">Bắt đầu thi thử?</h4><p className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {pendingStartExam.questionCount} câu · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
       {!examsLoading && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: ExamWithBank) => {
           const now = Date.now();

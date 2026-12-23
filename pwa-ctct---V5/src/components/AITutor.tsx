@@ -17,6 +17,7 @@ import { AnalyticsEventPayload, AnalyticsEventType } from "../services/analytics
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
+import { parseTutorTextBlocks } from "../utils/aiTutorText";
 
 interface AITutorProps {
   user: User;
@@ -382,28 +383,30 @@ export default function AITutor({
   };
 
   const renderText = (text: string) =>
-    text.split("\n").map((line, index) => {
-      if (!line.trim()) return <div key={index} className="h-1" />;
-
-      if (/^[-*]\s/.test(line)) {
+    parseTutorTextBlocks(text).map((block, index) => {
+      if (block.kind === "bulletList" || block.kind === "numberedList") {
+        const ListTag = block.kind === "bulletList" ? "ul" : "ol";
         return (
-          <li key={index} className="ml-4 mt-1 list-disc text-body leading-relaxed">
-            {renderInlineMarkdown(line.slice(2))}
-          </li>
+          <ListTag
+            key={index}
+            className={`mt-1 space-y-1 pl-5 text-body leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
+          >
+            {block.items.map((item, itemIndex) => (
+              <li key={itemIndex} className="break-words">{renderInlineMarkdown(item)}</li>
+            ))}
+          </ListTag>
         );
       }
-
-      if (/^\d+\.\s/.test(line)) {
+      if (block.kind === "heading") {
         return (
-          <p key={index} className="mt-1 text-body font-semibold leading-relaxed">
-            {renderInlineMarkdown(line)}
+          <p key={index} className="mt-2 text-body font-extrabold leading-relaxed">
+            {renderInlineMarkdown(block.text)}
           </p>
         );
       }
-
       return (
-        <p key={index} className="mt-1 whitespace-pre-wrap text-body leading-relaxed">
-          {renderInlineMarkdown(line)}
+        <p key={index} className="mt-1 whitespace-pre-wrap break-words text-body leading-relaxed">
+          {renderInlineMarkdown(block.text)}
         </p>
       );
     });
@@ -414,31 +417,32 @@ export default function AITutor({
         className="h-full min-h-0 overflow-hidden bg-white"
         topSlot={
           <>
-            <div className="pixel-toolbar ai-toolbar-compact flex shrink-0 items-center justify-between gap-1.5">
+            <div className="pixel-toolbar ai-toolbar-compact flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 py-1.5" style={{ maxHeight: "none" }}>
               <div className="flex items-center gap-2 min-w-0">
                 <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-700 text-white">
                   <Sparkles size={14} className="text-yellow-300" />
                   <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white ${aiStatus === "available" ? "bg-green-500" : aiStatus === "unverified" ? "bg-yellow-400" : "bg-slate-400"}`} />
                 </div>
 
-                <div className="min-w-0">
-                  <AppHeading level="h3" variant="title" truncate className="leading-none">
+                <div className="min-w-0 shrink">
+                  <AppHeading level="h3" variant="title" className="whitespace-nowrap leading-tight">
                     AI Chính trị viên
                   </AppHeading>
-                  <AppCaption className="text-[var(--app-color-text-muted)] leading-none">{statusCaption}</AppCaption>
+                  <AppCaption className="whitespace-nowrap text-[var(--app-color-text-muted)] leading-tight">{statusCaption}</AppCaption>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <label className="relative block">
-                  <span className="mb-1 block text-[13px] font-semibold text-[var(--app-color-text-secondary)]">Tài liệu học tập</span>
+              <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
+                <label className="relative block min-w-0 flex-1 sm:flex-none">
+                  <span className="sr-only">Tài liệu học tập</span>
                   <select
                     value={selectedTopicId}
                     onChange={event => setSelectedTopicId(event.target.value)}
-                    className="min-h-11 w-[190px] max-w-[46vw] appearance-none rounded-[9px] sm:w-[280px] lg:w-[340px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:max-w-[240px] lg:max-w-[340px]"
-                    aria-label="Tài liệu đang học"
+                    className="min-h-11 w-full appearance-none truncate rounded-[9px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:w-[260px] sm:max-w-[260px] lg:w-[340px] lg:max-w-[340px]"
+                    aria-label="Tài liệu học tập (không bắt buộc)"
+                    title={selectedTopic?.title || "Chọn tài liệu học tập (không bắt buộc)"}
                   >
-                    <option value="">Chọn tài liệu (không bắt buộc)</option>
+                    <option value="">Chọn tài liệu</option>
                     {sortByAudiencePriority(topics, topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)).map(topic => (
                       <option key={topic.id} value={topic.id}>
                         {topic.title}
@@ -451,7 +455,7 @@ export default function AITutor({
                 <button
                   type="button"
                   onClick={clearHistory}
-                  className="mt-6 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
                   title="Xóa lịch sử trò chuyện"
                   aria-label="Xóa lịch sử trò chuyện"
                 >
@@ -522,8 +526,8 @@ export default function AITutor({
                     onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode)}
                     className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                   >
-                    <span className="block text-sm font-bold text-[var(--app-color-text-primary)]">{preset.label}</span>
-                    <span className="mt-1 block text-sm leading-relaxed text-[var(--app-color-text-muted)]">{preset.prompt}</span>
+                    <span className="block break-words text-sm font-bold leading-snug text-[var(--app-color-text-primary)]">{preset.label}</span>
+                    <span className="mt-1 block break-words text-sm leading-relaxed text-[var(--app-color-text-muted)]">{preset.prompt}</span>
                   </button>
                 ))}
               </div>

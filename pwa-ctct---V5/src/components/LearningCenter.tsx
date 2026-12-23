@@ -1,13 +1,13 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
-import { educationQualityService, editorialStatusLabel, QualitySaveError } from "../services/educationQualityService";
+import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
 import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanLessonSummary, cleanReference, formatPercentVi, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
+import { cleanLessonSummary, cleanReference, formatPercentVi, learningObjectiveItems, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import {
   classifyAudienceFit,
@@ -62,6 +62,11 @@ export default function LearningCenter({
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [detailLoadError, setDetailLoadError] = useState("");
+  // Mã lượt mở bài: kết quả của bài cũ về muộn không được ghi đè bài đang xem
+  // (nguyên nhân banner "đang chuẩn bị" còn sót sau khi PDF đã hiện).
+  const detailRequestRef = useRef(0);
   const [reflectionResponse, setReflectionResponse] = useState("");
   const [reflectionCommitment, setReflectionCommitment] = useState("");
   const [reflectionMessage, setReflectionMessage] = useState("");
@@ -91,6 +96,9 @@ export default function LearningCenter({
   };
 
   const openTopicDetail = async (topic: LearningTopic, shouldStartProgress = true) => {
+    const requestId = detailRequestRef.current + 1;
+    detailRequestRef.current = requestId;
+    const isCurrentRequest = () => detailRequestRef.current === requestId;
     const prog = getTopicProgress(topic.id);
     if (shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
       onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
@@ -99,6 +107,8 @@ export default function LearningCenter({
     setPdfLoading(Boolean(topic.pdfUrl));
     scrollAppToTop();
     setDetailLoading(true);
+    setSummaryLoading(false);
+    setDetailLoadError("");
     setDetailSections([]);
     setDetailSummary("");
     setDetailHasQuiz(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")) || false);
@@ -109,34 +119,46 @@ export default function LearningCenter({
     setReflectionMessage("");
     try {
       const detail = await learningService.getTopicById(topic.id);
+      if (!isCurrentRequest()) return;
       setDetailTopic(detail);
       setDetailSections(Array.isArray(detail.sections) ? detail.sections : []);
+      if (!detail.pdfUrl) setPdfLoading(false);
+      else if (detail.pdfUrl !== topic.pdfUrl) setPdfLoading(true);
+      // Tài liệu (gồm khung PDF) đã hiện: tắt trạng thái chuẩn bị ngay,
+      // không chờ tóm tắt/câu hỏi tải xong mới tắt.
+      setDetailLoading(false);
+      setSummaryLoading(true);
       const [hasQuizResult, summaryResult] = await Promise.allSettled([
         learningService.hasMaterialQuiz(topic.id),
         learningService.getMaterialSummary(topic.id)
       ]);
+      if (!isCurrentRequest()) return;
       setDetailHasQuiz(hasQuizResult.status === "fulfilled" ? hasQuizResult.value : false);
       setDetailSummary(summaryResult.status === "fulfilled" ? summaryResult.value : "");
       setLearningFallback(learningService.wasFallbackUsed());
+    } catch {
+      if (!isCurrentRequest()) return;
+      setDetailLoadError("Chưa tải được đầy đủ nội dung bài học. Đồng chí vẫn đọc được phần đang hiển thị hoặc thử tải lại.");
     } finally {
-      setDetailLoading(false);
+      if (isCurrentRequest()) {
+        setDetailLoading(false);
+        setSummaryLoading(false);
+      }
     }
   };
 
   const saveReflection = async () => {
     if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
     try {
-      await educationQualityService.saveRecord(user.id, "reflection", {
+      await educationQualityService.saveRecord("reflection", {
         id: educationQualityService.createId("reflection"), userId: user.id,
         userName: displayPersonName(user.fullName), topicId: detailTopic.id, topicTitle: detailTopic.title,
         situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(), createdAt: new Date().toISOString()
       });
       setReflectionResponse(""); setReflectionCommitment("");
       setReflectionMessage("Đã lưu nội dung thảo luận, liên hệ thực tiễn lên máy chủ.");
-    } catch (error) {
-      setReflectionMessage(error instanceof QualitySaveError && error.draftSaved
-        ? "Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị."
-        : "Chưa lưu được lên máy chủ. Kiểm tra phiên đăng nhập và thử lại.");
+    } catch {
+      setReflectionMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
     }
   };
 
@@ -163,6 +185,10 @@ export default function LearningCenter({
   };
 
   const handleBackToList = () => {
+    detailRequestRef.current += 1;
+    setDetailLoading(false);
+    setSummaryLoading(false);
+    setPdfLoading(false);
     setDetailTopic(null);
     onClearTopicArg();
     scrollAppToTop();
@@ -342,9 +368,15 @@ export default function LearningCenter({
           )}
         </div>
 
-        {detailLoading && (
-          <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-body-s font-bold text-[var(--app-color-text-muted)]">
+        {detailLoading && !(detailTopic.pdfUrl && !pdfLoading) && (
+          <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-body-s font-bold text-[var(--app-color-text-muted)]" role="status">
             Đang chuẩn bị tài liệu học tập...
+          </div>
+        )}
+        {detailLoadError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">
+            <span>{detailLoadError}</span>
+            <button type="button" onClick={() => void openTopicDetail(detailTopic, false)} className="min-h-11 rounded-[9px] bg-white px-3 font-extrabold text-amber-900">Tải lại</button>
           </div>
         )}
 
@@ -361,15 +393,21 @@ export default function LearningCenter({
 
           <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-objective-title">
             <h4 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h4>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
-              {stripFileNames(detailTopic.objective) || "Mục tiêu của bài học đang được cập nhật."}
-            </p>
+            <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              {learningObjectiveItems(detailTopic.objective, {
+                title: detailTopic.title,
+                category: detailTopic.category,
+                description: detailTopic.description
+              }).map(item => <li key={item}>{item}</li>)}
+            </ul>
           </section>
 
           <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-core-title">
             <h4 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h4>
             <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
-              {cleanLessonSummary(detailSummary) || "Đồng chí đọc tài liệu học tập bên dưới và ghi lại những ý chính cần nắm vững."}
+              {cleanLessonSummary(detailSummary) || (summaryLoading
+                ? "Đang tải tóm tắt nội dung cốt lõi; đồng chí có thể đọc tài liệu học tập bên dưới trước."
+                : "Đồng chí đọc tài liệu học tập bên dưới và ghi lại những ý chính cần nắm vững.")}
             </p>
           </section>
 
@@ -430,11 +468,13 @@ export default function LearningCenter({
                 </div>
               )}
               <iframe
+                key={`${detailTopic.id}-${detailTopic.pdfUrl}`}
                 title={detailTopic.title}
                 src={detailTopic.pdfUrl}
                 className="w-full min-h-[420px] bg-white"
                 allow="autoplay"
                 onLoad={() => setPdfLoading(false)}
+                onError={() => setPdfLoading(false)}
               />
             </div>
           )}

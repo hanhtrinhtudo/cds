@@ -33,12 +33,26 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [submitting, setSubmitting] = useState<"login" | "register" | "changePassword" | null>(null);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [registerTouched, setRegisterTouched] = useState(false);
+  // Chỉ đánh dấu lỗi từng trường sau khi đồng chí đã rời trường đó hoặc đã
+  // bấm gửi: mở biểu mẫu đăng ký không trường nào bị coi là invalid ngay.
+  type RegisterField = "name" | "username" | "unit" | "password" | "confirmPassword";
+  const [registerTouched, setRegisterTouched] = useState<Record<RegisterField, boolean>>({
+    name: false,
+    username: false,
+    unit: false,
+    password: false,
+    confirmPassword: false
+  });
+  const markRegisterTouched = (field: RegisterField) =>
+    setRegisterTouched(previous => (previous[field] ? previous : { ...previous, [field]: true }));
+  const resetRegisterTouched = () =>
+    setRegisterTouched({ name: false, username: false, unit: false, password: false, confirmPassword: false });
 
   const switchTab = (tab: "login" | "register") => {
     setActiveTab(tab);
     setError("");
     setShowForgotPassword(false);
+    resetRegisterTouched();
     if (tab === "login") setSuccessMsg("");
   };
 
@@ -73,39 +87,48 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       .finally(() => setSubmitting(null));
   };
 
+  const registerFieldErrors = (): Partial<Record<RegisterField, string>> => {
+    const errors: Partial<Record<RegisterField, string>> = {};
+    if (!regName.trim()) errors.name = "Vui lòng nhập họ tên.";
+    if (!regUsername.trim()) {
+      errors.username = "Vui lòng nhập tài khoản đăng nhập.";
+    } else if (!/^[a-zA-Z0-9._-]{3,32}$/.test(regUsername.trim())) {
+      errors.username = "Tài khoản gồm 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không có dấu cách.";
+    }
+    if (!isCanonicalUnitName(regUnit.trim())) errors.unit = "Vui lòng chọn đơn vị trong danh sách.";
+    if (!isStrongPersonalPassword(regPassword)) errors.password = PERSONAL_PASSWORD_POLICY_MESSAGE;
+    if (!regConfirmPassword) {
+      errors.confirmPassword = "Vui lòng nhập lại mật khẩu.";
+    } else if (regPassword !== regConfirmPassword) {
+      errors.confirmPassword = "Mật khẩu nhập lại không khớp.";
+    }
+    return errors;
+  };
+
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
-    setRegisterTouched(true);
     if (submitting) return;
     setError("");
     setSuccessMsg("");
+    setRegisterTouched({ name: true, username: true, unit: true, password: true, confirmPassword: true });
 
     const name = regName.trim();
     const account = regUsername.trim();
     const unit = regUnit.trim();
 
-    if (!name) {
-      setError("Vui lòng nhập họ tên.");
-      return;
-    }
-    if (!account) {
-      setError("Vui lòng nhập tài khoản đăng nhập.");
-      return;
-    }
-    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(account)) {
-      setError("Tài khoản gồm 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không có dấu cách.");
-      return;
-    }
-    if (!isCanonicalUnitName(unit)) {
-      setError("Vui lòng chọn đơn vị trong danh sách.");
-      return;
-    }
-    if (!isStrongPersonalPassword(regPassword)) {
-      setError(PERSONAL_PASSWORD_POLICY_MESSAGE);
-      return;
-    }
-    if (regPassword !== regConfirmPassword) {
-      setError("Mật khẩu nhập lại không khớp.");
+    const errors = registerFieldErrors();
+    const firstInvalid = (["name", "username", "unit", "password", "confirmPassword"] as RegisterField[])
+      .find(field => errors[field]);
+    if (firstInvalid) {
+      setError(errors[firstInvalid] as string);
+      const focusId = {
+        name: "register-name",
+        username: "register-username",
+        unit: "register-unit",
+        password: "register-password",
+        confirmPassword: "register-confirm-password"
+      }[firstInvalid];
+      window.requestAnimationFrame(() => document.getElementById(focusId)?.focus());
       return;
     }
 
@@ -126,6 +149,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
         setRegUnit("");
         setRegPassword("");
         setRegConfirmPassword("");
+        resetRegisterTouched();
       })
       .catch((error) => {
         setError(friendlyAuthError(error, "Không thể đăng ký tài khoản. Vui lòng thử lại."));
@@ -186,6 +210,12 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
     );
   }
 
+
+  const registerErrors = registerFieldErrors();
+  const visibleRegisterError = (field: RegisterField) =>
+    registerTouched[field] ? registerErrors[field] : undefined;
+  const passwordIsStrong = isStrongPersonalPassword(regPassword);
+  const confirmMatches = Boolean(regConfirmPassword) && regPassword === regConfirmPassword;
 
   return (
     <main className="auth-shell min-h-dvh" id="auth-container">
@@ -260,7 +290,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
           )}
 
           {currentUser?.mustChangePassword ? (
-            <form onSubmit={handleRequiredPasswordChange} className="auth-form" id="required-password-change-form">
+            <form onSubmit={handleRequiredPasswordChange} className="auth-form" id="required-password-change-form" noValidate>
               {(currentUser.villageId || currentUser.village || currentUser.militiaCategory) && (
                 <Alert
                   variant="info"
@@ -272,15 +302,14 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 placeholder="Nhập mật khẩu được cấp"
                 value={password}
                 onChange={setPassword}
-                minLength={6}
                 autoComplete="current-password"
               />
               <PasswordInput
                 label="Mật khẩu mới"
-                placeholder="Ít nhất 8 ký tự"
+                placeholder="Ít nhất 8 ký tự, gồm chữ và số"
                 value={newPassword}
                 onChange={setNewPassword}
-                minLength={8}
+                helperText={isStrongPersonalPassword(newPassword) && newPassword !== password ? "Mật khẩu mới đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, khác mật khẩu được cấp."}
                 autoComplete="new-password"
               />
               <PasswordInput
@@ -288,7 +317,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 placeholder="Nhập lại mật khẩu mới"
                 value={confirmNewPassword}
                 onChange={setConfirmNewPassword}
-                minLength={8}
+                helperText={confirmNewPassword && confirmNewPassword === newPassword ? "Mật khẩu nhập lại đã khớp." : "Nhập lại đúng mật khẩu mới ở trên."}
                 autoComplete="new-password"
               />
               <PrimaryButton label={submitting === "changePassword" ? "Đang đổi mật khẩu..." : "Đổi mật khẩu và tiếp tục"} loading={submitting === "changePassword"} disabled={Boolean(submitting)} />
@@ -309,7 +338,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 placeholder="Nhập mật khẩu"
                 value={password}
                 onChange={setPassword}
-                minLength={6}
                 autoComplete="current-password"
               />
 
@@ -339,13 +367,28 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
             </form>
           ) : (
             <form onSubmit={handleRegister} className="auth-form auth-form-register" id="register-form" autoComplete="on" noValidate>
-              <TextInput label="Họ và tên" name="name" placeholder="Họ và tên đầy đủ" value={regName} onChange={setRegName} icon={<UserIcon size={17} />} autoComplete="name" />
               <TextInput
+                id="register-name"
+                label="Họ và tên"
+                name="name"
+                placeholder="Họ và tên đầy đủ"
+                value={regName}
+                onChange={setRegName}
+                onBlur={() => markRegisterTouched("name")}
+                error={visibleRegisterError("name")}
+                icon={<UserIcon size={17} />}
+                autoComplete="name"
+              />
+              <TextInput
+                id="register-username"
                 label="Tài khoản đăng nhập"
                 name="username"
                 placeholder="Ví dụ: nguyenvana"
                 value={regUsername}
                 onChange={setRegUsername}
+                onBlur={() => markRegisterTouched("username")}
+                error={visibleRegisterError("username")}
+                helperText="3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không có dấu cách."
                 icon={<UserIcon size={17} />}
                 autoComplete="username"
               />
@@ -358,36 +401,49 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                     name="unit"
                     value={regUnit}
                     onChange={event => setRegUnit(event.target.value)}
+                    onBlur={() => markRegisterTouched("unit")}
                     autoComplete="organization"
-                    required
-                    className="min-h-12 w-full appearance-none rounded-[10px] border border-[var(--app-color-border-strong)] bg-white py-3 pl-10 pr-10 text-body font-semibold shadow-[inset_0_1px_2px_rgba(16,35,63,.04)] transition hover:border-[var(--app-color-border-strong)] focus:border-[var(--app-color-brand-navy)] focus:outline-none focus:ring-[3px] focus:ring-[rgba(16,35,63,.14)]"
+                    aria-required="true"
+                    aria-invalid={Boolean(visibleRegisterError("unit"))}
+                    aria-describedby="register-unit-hint"
+                    className={`min-h-12 w-full appearance-none rounded-[10px] border bg-white py-3 pl-10 pr-10 text-body font-semibold shadow-[inset_0_1px_2px_rgba(16,35,63,.04)] transition focus:outline-none focus:ring-[3px] ${visibleRegisterError("unit") ? "border-red-400 focus:border-red-700 focus:ring-red-800/15" : "border-[var(--app-color-border-strong)] hover:border-[var(--app-color-border-strong)] focus:border-[var(--app-color-brand-navy)] focus:ring-[rgba(16,35,63,.14)]"}`}
                   >
                     <option value="" disabled>Chọn đơn vị</option>
                     {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                   </select>
                   <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-[var(--app-color-text-muted)]" aria-hidden="true">▾</span>
                 </div>
+                <p id="register-unit-hint" className={`auth-field-hint ${visibleRegisterError("unit") ? "is-error" : ""}`} role={visibleRegisterError("unit") ? "alert" : undefined}>
+                  {visibleRegisterError("unit") || "Chọn đơn vị trong danh sách để quản trị phê duyệt đúng phạm vi."}
+                </p>
               </div>
               <p className="auth-approval-note">
                 <Trophy size={16} aria-hidden="true" />
                 <span>Tài khoản sẽ <strong>chờ phê duyệt</strong>.</span>
               </p>
-              <PasswordInput label="Mật khẩu" placeholder="Ít nhất 8 ký tự, gồm chữ và số" value={regPassword} onChange={setRegPassword} minLength={8} autoComplete="new-password" />
-              <p className={`auth-field-hint ${registerTouched && regPassword && (regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) ? "is-error" : ""}`} role="status">
-                {regPassword.length >= 8 && /[A-Za-z]/.test(regPassword) && /[0-9]/.test(regPassword)
-                  ? "Mật khẩu đạt quy tắc tối thiểu."
-                  : "Tối thiểu 8 ký tự, gồm chữ và số."}
-              </p>
               <PasswordInput
+                id="register-password"
+                label="Mật khẩu"
+                placeholder="Ít nhất 8 ký tự, gồm chữ và số"
+                value={regPassword}
+                onChange={setRegPassword}
+                onBlur={() => markRegisterTouched("password")}
+                error={visibleRegisterError("password")}
+                helperText={passwordIsStrong ? "Mật khẩu đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, không dùng 123456."}
+                autoComplete="new-password"
+              />
+              <PasswordInput
+                id="register-confirm-password"
                 label="Nhập lại mật khẩu"
                 name="password2"
                 placeholder="Nhập lại mật khẩu"
                 value={regConfirmPassword}
                 onChange={setRegConfirmPassword}
-                minLength={8}
+                onBlur={() => markRegisterTouched("confirmPassword")}
+                error={visibleRegisterError("confirmPassword")}
+                helperText={confirmMatches ? "Mật khẩu nhập lại đã khớp." : "Nhập lại đúng mật khẩu ở trên."}
                 autoComplete="new-password"
               />
-              {registerTouched && regConfirmPassword && regPassword !== regConfirmPassword && <p className="auth-field-hint is-error" role="alert">Mật khẩu nhập lại chưa khớp.</p>}
               <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký chờ phê duyệt"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
             </form>
           )}
@@ -398,66 +454,90 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 }
 
 function TextInput({
+  id,
   label,
   name,
   placeholder,
   value,
   onChange,
+  onBlur,
+  error,
+  helperText,
   icon,
   autoComplete,
   list,
 }: {
+  id?: string;
   label: string;
   name: string;
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
+  onBlur?: () => void;
+  error?: string;
+  helperText?: string;
   icon: React.ReactNode;
   autoComplete?: string;
   list?: string;
 }) {
   return (
     <Input
+      id={id}
       label={label}
       name={name}
       type="text"
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+      error={error}
+      helperText={helperText}
       leftIcon={icon}
       autoComplete={autoComplete}
       list={list}
-      required
+      // Không dùng thuộc tính required gốc: trường trống sẽ khớp :invalid
+      // ngay khi mở biểu mẫu dù chưa thao tác. Kiểm tra do mã xử lý đảm nhiệm.
+      aria-required="true"
     />
   );
 }
 
 function PasswordInput({
+  id,
   label,
   name = "password",
   placeholder,
   value,
   onChange,
-  minLength,
+  onBlur,
+  error,
+  helperText,
   autoComplete,
 }: {
+  id?: string;
   label: string;
   name?: string;
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
-  minLength: number;
+  onBlur?: () => void;
+  error?: string;
+  helperText?: string;
   autoComplete?: string;
 }) {
   const [visible, setVisible] = useState(false);
   return (
     <Input
+      id={id}
       label={label}
       name={name}
       type={visible ? "text" : "password"}
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+      error={error}
+      helperText={helperText}
       leftIcon={<Key size={17} />}
       rightIcon={(
         <button
@@ -472,8 +552,7 @@ function PasswordInput({
         </button>
       )}
       autoComplete={autoComplete}
-      required
-      minLength={minLength}
+      aria-required="true"
     />
   );
 }

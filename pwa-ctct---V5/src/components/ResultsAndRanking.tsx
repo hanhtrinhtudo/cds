@@ -22,7 +22,9 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, normalizeSearchText, overallLearningPercent } from "../utils/display";
+import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
+import { applyRankingPrivacy, normalizeLeaderboardRow, selectLeaderboardScope } from "../utils/leaderboard";
+import { permissionService } from "../services/permissionService";
 import { scrollAppToTop } from "../utils/scroll";
 import { authService } from "../services/authService";
 import { resolveVillage } from "../utils/militiaCatalog";
@@ -55,7 +57,6 @@ export default function ResultsAndRanking({
   quizAttempts,
   examAttempts,
   units,
-  rankingEntries,
   onNavigate,
   activeReviewArg
 }: ResultsAndRankingProps) {
@@ -69,6 +70,7 @@ export default function ResultsAndRanking({
   const [remoteFallback, setRemoteFallback] = useState(false);
   const [remoteResultsEmpty, setRemoteResultsEmpty] = useState(false);
   const [remoteLeaderboardEmpty, setRemoteLeaderboardEmpty] = useState(false);
+  const [remoteLeaderboardUnsupported, setRemoteLeaderboardUnsupported] = useState(false);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [reviewHistory, setReviewHistory] = useState<ReviewPack[]>([]);
   const [selectedReview, setSelectedReview] = useState<ReviewPack | null>(null);
@@ -139,26 +141,6 @@ export default function ResultsAndRanking({
     return Array.isArray(found) ? found : [];
   };
 
-  const normalizeLeaderboardRow = (entry: any, index: number) => {
-    const unitText = displayUnitName(entry.userUnit || entry.unitName || entry.unit || entry.donVi || "");
-    const nameText = displayPersonName(
-      entry.fullName || entry.name || entry.displayName || entry.hoTen || entry.userName,
-      entry.username || entry.account || entry.email
-    );
-    const unitName = unitText;
-    const pct = entry.pct ?? entry.percent ?? entry.scorePct ?? entry.avgPct ?? entry.percentAvg ?? entry.bestPct ?? entry.score ?? 0;
-    return {
-      rank: Number(entry.rank || entry.position || entry.stt || index + 1),
-      userId: String(entry.userId || entry.id || entry.username || entry.userName || entry.unitId || entry.unit || `remote_${index}`),
-      fullName: String(nameText),
-      unitId: String(entry.unitId || entry.userUnit || entry.unit || ""),
-      unitName,
-      points: Number(pct),
-      completionRate: Number(entry.completionPct ?? entry.completionRate ?? pct ?? 0),
-      badge: `${entry.attempts || entry.attemptsUsed || entry.count || 0} lượt`
-    };
-  };
-
   const loadReviewHistory = () => {
     const history = reviewService.getReviewHistory();
     setReviewHistory(history);
@@ -215,29 +197,50 @@ export default function ResultsAndRanking({
       || examOptions.find(option => option.title === selectedBank || option.bank === selectedBank);
     const apiSource = selectedOption?.apiSource || "official";
     const bank = selectedOption?.bank || selectedBank;
-    Promise.all([
+    // Một danh sách tất cả học viên duy nhất: phạm vi đơn vị lọc từ danh sách
+    // này nên "Tất cả học viên" luôn là tập cha của phạm vi đơn vị.
+    // Kết quả cá nhân và xếp hạng xử lý độc lập: thi thử chưa mở xếp hạng
+    // không làm mất kết quả của chính học viên.
+    Promise.allSettled([
       examService.getResultSummary({ bank, user: user.fullName, unit: unitName, apiSource }),
-      examService.getLeaderboard({ bank, scope: "user", limit: 50, apiSource })
-    ]).then(([resultPayload, leaderboardPayload]) => {
+      examService.getLeaderboard({ bank, scope: "user", limit: 100, apiSource })
+    ]).then(([resultOutcome, leaderboardOutcome]) => {
       if (!active) return;
-      const results = extractRows(resultPayload);
-      const leaderboardItems = extractRows(leaderboardPayload);
-      setRemoteResults(results);
-      setRemoteLeaderboard(leaderboardItems);
-      setRemoteResultsEmpty(results.length === 0);
-      setRemoteLeaderboardEmpty(leaderboardItems.length === 0);
-      setRemoteFallback(false);
-    }).catch(error => {
-      if (!active) return;
-      if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được kết quả/xếp hạng:", { selectedBank, apiSource, error });
-      setRemoteResults([]);
-      setRemoteLeaderboard([]);
-      setRemoteResultsEmpty(true);
-      setRemoteLeaderboardEmpty(true);
-      setRemoteFallback(true);
+      let hadFailure = false;
+      if (resultOutcome.status === "fulfilled") {
+        const results = extractRows(resultOutcome.value);
+        setRemoteResults(results);
+        setRemoteResultsEmpty(results.length === 0);
+      } else {
+        hadFailure = true;
+        if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được kết quả:", resultOutcome.reason);
+        setRemoteResults([]);
+        setRemoteResultsEmpty(true);
+      }
+      if (leaderboardOutcome.status === "fulfilled") {
+        const payload = leaderboardOutcome.value;
+        if (payload?.unsupported) {
+          // Nguồn thi thử chưa mở bảng xếp hạng: báo rõ, không giả vờ bảng trống.
+          setRemoteLeaderboard([]);
+          setRemoteLeaderboardEmpty(false);
+          setRemoteLeaderboardUnsupported(true);
+        } else {
+          const leaderboardItems = extractRows(payload);
+          setRemoteLeaderboard(leaderboardItems);
+          setRemoteLeaderboardEmpty(leaderboardItems.length === 0);
+          setRemoteLeaderboardUnsupported(false);
+        }
+      } else {
+        hadFailure = true;
+        if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được xếp hạng:", leaderboardOutcome.reason);
+        setRemoteLeaderboard([]);
+        setRemoteLeaderboardEmpty(true);
+        setRemoteLeaderboardUnsupported(false);
+      }
+      setRemoteFallback(hadFailure);
     }).finally(() => active && setRemoteLoading(false));
     return () => { active = false; };
-  }, [selectedBank, leaderboardScope, user.fullName, user.unitId, units, examOptions]);
+  }, [selectedBank, user.fullName, user.unitId, units, examOptions]);
 
   // User metrics calculation
   const userProgress = progress.filter(p => p.userId === user.id);
@@ -296,28 +299,24 @@ export default function ResultsAndRanking({
         ? { title: "Làm bài tự luyện đầu tiên", detail: "Kết quả tự luyện giúp xác định nội dung cần củng cố.", action: "Bắt đầu tự luyện", tab: "quiz", arg: undefined }
         : { title: "Duy trì ôn luyện định kỳ", detail: "Xem lại câu sai gần nhất và luyện thêm để giữ vững kiến thức.", action: "Luyện trắc nghiệm", tab: "quiz", arg: undefined };
 
-  const fallbackLeaderboard = rankingEntries.map(entry => {
-      let badgeLabel = entry.points > 0 ? "Học viên đang phấn đấu" : "Chưa xếp loại";
-      if (entry.points > 120) badgeLabel = "Học viên tiêu biểu";
-      else if (entry.points > 80) badgeLabel = "Học viên Ưu tú";
-      else if (entry.points > 40) badgeLabel = "Học viên tích cực";
-      return { ...entry, badge: badgeLabel };
-    });
-  const liveLeaderboard = remoteLeaderboard
+  const leaderboard = remoteLeaderboard
     .map(normalizeLeaderboardRow)
     .sort((a, b) => (a.rank - b.rank) || (b.points - a.points));
-  const leaderboard = remoteFallback ? [] : liveLeaderboard;
-  const currentRankEntry = leaderboard.find(
-    e => e.userId === user.id || e.fullName === displayPersonName(user.fullName)
-  );
-
   const myUnitName = units.find(unit => unit.id === user.unitId)?.name || user.organizationName || "";
-  const filteredLeaderboard = leaderboardScope === "unit"
-    ? leaderboard.filter(entry => {
-        const entryUnit = normalizeSearchText(entry.unitName || entry.unitId);
-        return entry.unitId === user.unitId || entryUnit === normalizeSearchText(myUnitName) || entryUnit === normalizeSearchText(user.unitId);
-      })
-    : leaderboard;
+  const scopedLeaderboard = selectLeaderboardScope(leaderboard, leaderboardScope, [
+    user.unitId,
+    myUnitName,
+    user.organizationName
+  ]);
+  // Quyền riêng tư tối thiểu: học viên thấy tối đa 10 vị trí đầu đã ẩn danh
+  // người khác, cộng vị trí của chính mình; vai trò quản lý xem đầy đủ.
+  const isManagementViewer = permissionService.isManagement(user);
+  const visibleLeaderboard = applyRankingPrivacy(scopedLeaderboard, {
+    isManagement: isManagementViewer,
+    selfKeys: [user.id, user.username, user.email],
+    selfName: user.fullName,
+    limit: 10
+  });
 
   const reviewSourceLabel: Record<ReviewSourceType, string> = {
     practice: "Ôn trắc nghiệm",
@@ -405,7 +404,10 @@ export default function ResultsAndRanking({
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-extrabold text-red-800">{result.pct ?? result.percentAvg ?? (result.total ? Math.round((Number(result.correct || 0) / Number(result.total)) * 100) : 0)}%</p>
+                    <p className="font-extrabold text-red-800">{formatPercentVi(normalizePercentValue(
+                      result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ??
+                      (result.total ? (Number(result.correct ?? result.score ?? 0) / Number(result.total)) * 100 : 0)
+                    ))}</p>
                     <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts ?? 0} lượt</p>
                   </div>
                 </div>
@@ -695,9 +697,9 @@ export default function ResultsAndRanking({
                         <ReviewAnswerCard
                           key={`${selectedReview.attemptId}-${answer.no}`}
                           index={answer.no}
-                          question={answer.qtext}
-                          selectedAnswer={answer.chosenText || "Chưa chọn"}
-                          correctAnswer={answer.correctText}
+                          question={stripLeadingQuestionNumber(answer.qtext)}
+                          selectedAnswer={answer.chosen >= 0 ? formatOptionText(answer.chosenText, answer.chosen) : "Chưa chọn"}
+                          correctAnswer={formatOptionText(answer.correctText, answer.correctIndex)}
                           explanation={answer.explain}
                           isCorrect={answer.ok}
                           isSkipped={answer.chosen < 0}
@@ -823,25 +825,41 @@ export default function ResultsAndRanking({
             </div>
           </div>
 
+          {!isManagementViewer && !remoteLeaderboardUnsupported && visibleLeaderboard.length > 0 && (
+            <p className="text-xs font-medium text-[var(--app-color-text-muted)]">
+              Bảng xếp hạng hiển thị tối đa 10 vị trí đầu; họ tên học viên khác được ẩn, vị trí của đồng chí vẫn hiển thị.
+            </p>
+          )}
+
           {/* Leaderboard mobile scroll list */}
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-3">
-            {filteredLeaderboard.map((entry) => {
-              const isSelf = entry.userId === user.id;
-              
-              return (
-                <RankingRow
-                  key={entry.userId}
-                  rank={entry.rank}
-                  fullName={entry.fullName}
-                  unit={entry.unitName}
-                  score={`${entry.points} điểm`}
-                  badge={entry.badge}
-                  completionRate={entry.completionRate}
-                  highlight={isSelf}
-                />
-              );
-            })}
-            {!remoteLoading && filteredLeaderboard.length === 0 && (
+            {visibleLeaderboard.map((entry) => (
+              <RankingRow
+                key={`${entry.rank}-${entry.userId}`}
+                rank={entry.rank}
+                fullName={entry.fullName}
+                unit={entry.unitName}
+                score={formatPercentVi(entry.points)}
+                badge={entry.badge}
+                completionRate={entry.completionRate}
+                highlight={Boolean(entry.isSelf)}
+              />
+            ))}
+            {!remoteLoading && remoteLeaderboardUnsupported && (
+              <EmptyState
+                variant="ranking"
+                title="Thi thử chưa có bảng xếp hạng"
+                description="Kết quả thi thử của đồng chí vẫn được ghi nhận và xem ở mục Cá nhân. Bảng xếp hạng cho nội dung thi thử này chưa được mở."
+                action={(
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setSubTab("profile")}>Xem kết quả của tôi</Button>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
+                  </div>
+                )}
+                className="bg-[var(--app-color-surface)]"
+              />
+            )}
+            {!remoteLoading && !remoteLeaderboardUnsupported && visibleLeaderboard.length === 0 && (
               <EmptyState
                 variant="ranking"
                 title={leaderboardScope === "unit" ? "Đơn vị chưa có kết quả xếp hạng" : "Chưa có kết quả xếp hạng"}

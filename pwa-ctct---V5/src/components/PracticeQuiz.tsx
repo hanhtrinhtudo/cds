@@ -1,8 +1,24 @@
 import React, { useState, useEffect } from "react";
 import { User, LearningTopic, Question, LearningStatus, QuestionType, QuizAttempt } from "../types";
-import { Award, CheckCircle, XCircle, ArrowLeft, HelpCircle, MessageSquare, BookOpen, ChevronRight, AlertTriangle } from "lucide-react";
+import { Award, CheckCircle, XCircle, HelpCircle, MessageSquare, ChevronRight } from "lucide-react";
 import { reviewService, ReviewPack } from "../services/reviewService";
-import { cleanExplanation, cleanReference } from "../utils/display";
+import { learningService } from "../services/learningService";
+import {
+  buildWeakPracticeQuestions,
+  isMaterialTopicId,
+  isValidPracticeQuestion,
+  mapMaterialQuizQuestions,
+  selectRandomPracticeQuestions
+} from "../utils/practiceQuiz";
+import {
+  cleanExplanation,
+  cleanReference,
+  formatOptionText,
+  formatPercentVi,
+  formatQuestionText,
+  progressPercent,
+  stripLeadingQuestionNumber
+} from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 
@@ -51,53 +67,125 @@ export default function PracticeQuiz({
   const [wrongCount, setWrongCount] = useState(0);
   const [answersHistory, setAnswersHistory] = useState<{ [qId: string]: number[] }>({});
   const [lastReviewPack, setLastReviewPack] = useState<ReviewPack | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const [sourceLabel, setSourceLabel] = useState("");
+  const [runningTopicId, setRunningTopicId] = useState("");
+
+  // Câu chưa đúng từ các bài đã nộp trên thiết bị: cơ sở thật cho chế độ khắc phục điểm yếu.
+  const weakQuestions = buildWeakPracticeQuestions(reviewService.getReviewHistory(), audienceSortedQuestions, 10);
+  const materialTopics = audienceSortedTopics.filter(topic => isMaterialTopicId(topic.id));
+
+  // Pool ngẫu nhiên khi bộ câu hỏi hiện có trống: tải câu ôn tập của một số
+  // tài liệu thật (giới hạn số tài liệu để không chờ lâu), ghi rõ nguồn.
+  const loadMaterialPool = async (): Promise<{ pool: Question[]; source: string }> => {
+    const candidates = materialTopics.slice(0, 6);
+    const settled = await Promise.allSettled(
+      candidates.map(async topic =>
+        mapMaterialQuizQuestions(await learningService.getMaterialQuiz(topic.id, 10), topic)
+      )
+    );
+    const pool = settled.flatMap(result => (result.status === "fulfilled" ? result.value : []));
+    const loadedTopics = settled.filter(
+      (result): result is PromiseFulfilledResult<Question[]> => result.status === "fulfilled" && result.value.length > 0
+    ).length;
+    return {
+      pool,
+      source: loadedTopics
+        ? `Nguồn câu hỏi: câu ôn tập của ${loadedTopics} tài liệu học tập đã tải.`
+        : ""
+    };
+  };
+
+  const startQuiz = async (type: "topic" | "random" | "weak", topicId?: string) => {
+    if (starting) return;
+    const tId = topicId || selectedTopicId;
+    setQuizType(type);
+    if (type === "topic") setSelectedTopicId(tId);
+    setStarting(true);
+    setStartError("");
+    try {
+      let list: Question[] = [];
+      let source = "";
+
+      if (type === "topic") {
+        const topic = topics.find(item => item.id === tId);
+        if (isMaterialTopicId(tId)) {
+          // Chuyên đề tài liệu thật: tải câu hỏi của chính tài liệu đó.
+          const materialQuestions = await learningService.getMaterialQuiz(tId, 20);
+          list = mapMaterialQuizQuestions(materialQuestions, {
+            id: tId,
+            title: topic?.title || "Tài liệu học tập"
+          });
+          source = topic ? `Nguồn câu hỏi: tài liệu “${topic.title}”.` : "";
+          if (!list.length) {
+            setStartError("Tài liệu này chưa có câu hỏi ôn tập dùng được. Đồng chí chọn chuyên đề khác hoặc vào Học tập để nghiên cứu tài liệu.");
+            return;
+          }
+        } else {
+          list = audienceSortedQuestions.filter(q => q.topicId === tId && isValidPracticeQuestion(q));
+          source = topic ? `Nguồn câu hỏi: chuyên đề “${topic.title}”.` : "";
+          if (!list.length) {
+            setStartError("Chuyên đề này chưa có câu hỏi ôn tập. Đồng chí chọn chuyên đề khác hoặc vào Học tập.");
+            return;
+          }
+        }
+      } else if (type === "weak") {
+        list = weakQuestions;
+        source = "Nguồn câu hỏi: câu chưa đúng trong các bài đồng chí đã nộp trên thiết bị này.";
+        if (!list.length) {
+          setStartError("Chưa đủ dữ liệu để xác định điểm yếu: đồng chí chưa có câu sai/bỏ qua trong bài đã nộp trên thiết bị này. Hãy luyện theo chuyên đề hoặc luyện ngẫu nhiên trước.");
+          return;
+        }
+      } else {
+        let pool = audienceSortedQuestions;
+        source = pool.length ? `Nguồn câu hỏi: bộ câu hỏi ôn tập hiện có (${pool.length} câu).` : "";
+        if (!pool.length && materialTopics.length) {
+          const loaded = await loadMaterialPool();
+          pool = loaded.pool;
+          source = loaded.source;
+        }
+        list = selectRandomPracticeQuestions(pool, 4);
+        if (!list.length) {
+          setStartError("Hiện chưa tải được câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.");
+          return;
+        }
+      }
+
+      setQuestions(list);
+      setSourceLabel(source);
+      setRunningTopicId(type === "topic" ? tId : "");
+      setCurrentIdx(0);
+      setSelectedAnswers([]);
+      setCheckedAnswer(false);
+      setQuizScore(0);
+      setCorrectCount(0);
+      setWrongCount(0);
+      setAnswersHistory({});
+      setLastReviewPack(null);
+      setQuizMode("running");
+      scrollAppToTop();
+    } catch {
+      setStartError("Không thể tải câu hỏi ôn tập. Vui lòng thử lại khi kết nối ổn định.");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedTopicId && audienceSortedTopics[0]) setSelectedTopicId(audienceSortedTopics[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topics.length]);
 
   // Trigger topic-based setup from prop if activeTopicArg is set
   useEffect(() => {
     if (activeTopicArg) {
       setQuizType("topic");
       setSelectedTopicId(activeTopicArg.id);
-      startQuiz("topic", activeTopicArg.id);
+      void startQuiz("topic", activeTopicArg.id);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTopicArg]);
-
-  const startQuiz = (type: "topic" | "random" | "weak", topicId?: string) => {
-    let list: Question[] = [];
-    const tId = topicId || selectedTopicId;
-
-    if (type === "topic") {
-      list = audienceSortedQuestions.filter(q => q.topicId === tId);
-    } else if (type === "weak") {
-      // simulate weak-topic questions (e.g. topic t5 which is tagged as weak or random)
-      list = audienceSortedQuestions.filter(q => q.difficulty === "Khó" || q.topicId === "t5" || q.topicId === "t2");
-    } else {
-      // random selection from entire question bank
-      list = (["dqtv", "common", "regular_reference"] as const)
-        .flatMap(fit => audienceSortedQuestions.filter(q => questionAudienceFit(q) === fit).sort(() => 0.5 - Math.random()))
-        .slice(0, 4);
-    }
-
-    if (list.length === 0) {
-      list = audienceSortedQuestions.slice(0, 3);
-    }
-    if (list.length === 0) {
-      setQuestions([]);
-      setQuizMode("setup");
-      return;
-    }
-
-    setQuestions(list);
-    setCurrentIdx(0);
-    setSelectedAnswers([]);
-    setCheckedAnswer(false);
-    setQuizScore(0);
-    setCorrectCount(0);
-    setWrongCount(0);
-    setAnswersHistory({});
-    setLastReviewPack(null);
-    setQuizMode("running");
-    scrollAppToTop();
-  };
 
   const handleOptionClick = (idx: number, type: QuestionType) => {
     if (checkedAnswer) return; // already submitted current question
@@ -164,7 +252,7 @@ export default function PracticeQuiz({
         id: "qa_" + Date.now(),
         userId: user.id,
         quizType: quizType,
-        topicId: quizType === "topic" ? selectedTopicId : undefined,
+        topicId: quizType === "topic" ? (runningTopicId || selectedTopicId) : undefined,
         startedAt: new Date().toISOString(),
         submittedAt: new Date().toISOString(),
         score: calculatedScore,
@@ -178,7 +266,7 @@ export default function PracticeQuiz({
       const reviewPack: ReviewPack = {
         sourceType: "practice",
         attemptId: finalAttempt.id,
-        title: quizType === "topic" ? topics.find(topic => topic.id === selectedTopicId)?.title || "Ôn trắc nghiệm" : "Ôn trắc nghiệm",
+        title: quizType === "topic" ? topics.find(topic => topic.id === (runningTopicId || selectedTopicId))?.title || "Ôn trắc nghiệm" : "Ôn trắc nghiệm",
         submittedAt: finalAttempt.submittedAt || new Date().toISOString(),
         score: finalAttempt.score,
         total: questions.length,
@@ -224,25 +312,28 @@ export default function PracticeQuiz({
   };
   if (quizMode === "running") {
     const currentQuestion = questions[currentIdx];
-    const percentage = Math.round(((currentIdx + 1) / questions.length) * 100);
     const answeredCount = Object.values(answersHistory).filter(answer => answer.length > 0).length;
+    // Tiến độ tính theo câu đã trả lời, không tính câu đang xem: 0 câu đã trả lời là 0%.
+    const percentage = progressPercent(answeredCount, questions.length);
 
     return (
       <div className="space-y-4" id="quiz-runner-box">
         {/* Top Header Panel */}
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">Câu {currentIdx + 1}/{questions.length}</p>
+          <p className="text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">Câu {currentIdx + 1}/{questions.length} · Đã trả lời {answeredCount}/{questions.length} · {formatPercentVi(percentage)}</p>
           <button type="button" onClick={handleExitQuiz} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-primary)]">Thoát</button>
         </div>
-        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden shadow-inner" role="progressbar" aria-label={`Đang ở câu ${currentIdx + 1} trên ${questions.length}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
+        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden shadow-inner" role="progressbar" aria-label={`Đang ở câu ${currentIdx + 1} trên ${questions.length}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentage)}>
           <div className="h-full bg-[var(--app-color-brand-primary)] transition-all duration-300" style={{ width: `${percentage}%` }}></div>
         </div>
+
+        {sourceLabel && <p className="text-xs font-medium text-[var(--app-color-text-muted)]">{sourceLabel}</p>}
 
         {/* Primary Question Container Card */}
         <div className="pixel-surface space-y-4 p-5">
           <div className="space-y-2">
             <h3 className="text-base font-bold text-[var(--app-color-text-primary)] leading-relaxed lg:text-lg">
-              {currentQuestion.questionText}
+              {stripLeadingQuestionNumber(currentQuestion.questionText) || formatQuestionText(currentQuestion.questionText)}
             </h3>
           </div>
 
@@ -279,7 +370,7 @@ export default function PracticeQuiz({
                   }`}>
                     {String.fromCharCode(65 + idx)}
                   </span>
-                  <span className="leading-snug pt-0.5">{option}</span>
+                  <span className="leading-snug pt-0.5">{formatOptionText(option, idx)}</span>
                 </button>
               );
             })}
@@ -382,24 +473,22 @@ export default function PracticeQuiz({
         </div>
 
         <p className={`text-sm font-bold ${passed ? "text-green-700" : "text-orange-700"}`}>{passed ? "Đạt yêu cầu" : "Cần ôn lại"}</p>
+        {startError && <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{startError}</p>}
 
         {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-2 pt-2">
           <button
             onClick={() => {
-              if (quizType === "topic") {
-                startQuiz("topic", selectedTopicId);
-              } else {
-                startQuiz(quizType);
-              }
+              void startQuiz(quizType, runningTopicId || selectedTopicId);
             }}
-            className="flex-1 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition shadow cursor-pointer"
+            disabled={starting}
+            className="flex-1 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow cursor-pointer"
           >
-            Luyện tập lại bài này
+            {starting ? "Đang tải câu hỏi..." : "Luyện tập lại bài này"}
           </button>
 
           <button
-            onClick={() => onNavigate("aitutor", quizType === "topic" ? topics.find(t => t.id === selectedTopicId) : null)}
+            onClick={() => onNavigate("aitutor", quizType === "topic" ? topics.find(t => t.id === (runningTopicId || selectedTopicId)) : null)}
             className="flex-1 py-2 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1 cursor-pointer"
           >
             <MessageSquare size={14} className="text-[var(--app-color-brand-primary)]" />
@@ -424,13 +513,32 @@ export default function PracticeQuiz({
     );
   }
 
-  const topicsWithQuestions = audienceSortedTopics.filter(topic => allQuestions.some(question => question.topicId === topic.id));
-  const previewQuestionCount = quizType === "topic"
-    ? allQuestions.filter(question => question.topicId === selectedTopicId).length
+  // Mọi chuyên đề đều chọn được: chuyên đề tài liệu tải câu hỏi khi bắt đầu,
+  // chuyên đề thường dùng bộ câu hỏi hiện có. Không thay câu của chuyên đề khác.
+  const selectedIsMaterial = isMaterialTopicId(selectedTopicId);
+  const topicPoolCount = allQuestions.filter(question => question.topicId === selectedTopicId).length;
+  const canStart = !starting && (
+    quizType === "topic"
+      ? selectedIsMaterial || topicPoolCount > 0
+      : quizType === "weak"
+        ? weakQuestions.length > 0
+        : allQuestions.length > 0 || materialTopics.length > 0
+  );
+  const previewText = quizType === "topic"
+    ? selectedIsMaterial
+      ? "Câu hỏi ôn tập của tài liệu đã chọn sẽ được tải khi bắt đầu · Có giải thích sau mỗi câu"
+      : topicPoolCount
+        ? `${topicPoolCount} câu · Có giải thích sau mỗi câu`
+        : "Chuyên đề này chưa có câu hỏi. Đồng chí chọn chuyên đề khác hoặc vào Học tập."
     : quizType === "weak"
-      ? allQuestions.filter(question => question.difficulty === "Khó" || question.topicId === "t5" || question.topicId === "t2").length
-      : Math.min(4, allQuestions.length);
-  const selectedTopicTitle = topics.find(topic => topic.id === selectedTopicId)?.title;
+      ? weakQuestions.length
+        ? `${weakQuestions.length} câu chưa đúng trong bài đã nộp trên thiết bị này · Có giải thích sau mỗi câu`
+        : "Chưa đủ dữ liệu điểm yếu trên thiết bị này. Đồng chí luyện theo chuyên đề hoặc luyện ngẫu nhiên trước."
+      : allQuestions.length
+        ? `Tối đa ${Math.min(4, allQuestions.length)} câu ngẫu nhiên từ bộ câu hỏi ôn tập hiện có (${allQuestions.length} câu) · Có giải thích sau mỗi câu`
+        : materialTopics.length
+          ? "Câu hỏi ngẫu nhiên từ câu ôn tập của các tài liệu học tập, tải khi bắt đầu · Có giải thích sau mỗi câu"
+          : "Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.";
 
   // Setup view / Selection view
   return (
@@ -498,7 +606,7 @@ export default function PracticeQuiz({
                 onChange={(e) => setSelectedTopicId(e.target.value)}
                 className="w-full p-2.5 bg-slate-50 border border-[var(--app-color-border)] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-red-800 transition"
               >
-                {(topicsWithQuestions.length ? topicsWithQuestions : audienceSortedTopics).map(t => (
+                {audienceSortedTopics.map(t => (
                   <option key={t.id} value={t.id}>
                     {t.title}
                   </option>
@@ -507,20 +615,20 @@ export default function PracticeQuiz({
             </div>
           )}
 
-          <p className="text-sm text-[var(--app-color-text-secondary)]">{previewQuestionCount ? `${previewQuestionCount} câu · Có giải thích sau mỗi câu` : "Chuyên đề này chưa có câu hỏi. Đồng chí chọn chuyên đề khác hoặc vào Học tập."}</p>
+          <p className="text-sm text-[var(--app-color-text-secondary)]">{previewText}</p>
 
-          {allQuestions.length === 0 && (
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              Hiện chưa có câu hỏi ôn tập. Đồng chí vào Học tập để nghiên cứu tài liệu và quay lại sau.
+          {startError && (
+            <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              {startError}
             </p>
           )}
           <button
-            onClick={() => startQuiz(quizType)}
-            disabled={previewQuestionCount === 0}
+            onClick={() => void startQuiz(quizType)}
+            disabled={!canStart}
             className="flex min-h-11 w-full items-center justify-center gap-1 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 py-2.5 text-[15px] font-semibold text-white transition hover:bg-[var(--app-color-brand-primary-dark)] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto"
             id="btn-quiz-start"
           >
-            <span>Bắt đầu luyện tập</span>
+            <span>{starting ? "Đang tải câu hỏi..." : "Bắt đầu luyện tập"}</span>
             <ChevronRight size={14} />
           </button>
         </div>
