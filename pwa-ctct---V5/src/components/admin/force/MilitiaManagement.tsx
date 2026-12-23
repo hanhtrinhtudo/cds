@@ -29,7 +29,10 @@ import {
   downloadTextFile,
   forceStatusCode,
   forceStatusDisplayLabel,
+  MILITIA_SHARED_TEMPORARY_PASSWORD,
+  MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
   generateTemporaryPassword,
+  isMilitiaSharedTemporaryPassword,
   militiaCategoryCode,
   militiaCategoryDisplayLabel,
   importRowToBulkInput,
@@ -125,8 +128,8 @@ export default function MilitiaManagement({
 
   const [importRows, setImportRows] = useState<MilitiaImportRow[]>([]);
   const [importFileName, setImportFileName] = useState("");
-  const [passwordMode, setPasswordMode] = useState<"generated" | "shared">("generated");
-  const [sharedPassword, setSharedPassword] = useState("");
+  const [passwordMode, setPasswordMode] = useState<"generated" | "shared">("shared");
+  const [sharedPassword, setSharedPassword] = useState(MILITIA_SHARED_TEMPORARY_PASSWORD);
   const [handoffRows, setHandoffRows] = useState<MilitiaHandoffRow[]>([]);
   const [importFailures, setImportFailures] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -354,7 +357,7 @@ export default function MilitiaManagement({
     if (!selectedPerson) return;
     const temporaryPassword = resetPassword.trim() || generateTemporaryPassword();
     if (!isValidTemporaryPassword(temporaryPassword)) {
-      setActionError("Mật khẩu tạm phải ít nhất 8 ký tự, gồm cả chữ và số.");
+      setActionError(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (!window.confirm(`Đặt lại mật khẩu tạm cho ${selectedPerson.fullName}? Mật khẩu cũ sẽ không còn dùng được.`)) return;
@@ -404,7 +407,7 @@ export default function MilitiaManagement({
       return;
     }
     if (passwordMode === "shared" && !isValidTemporaryPassword(sharedPassword.trim())) {
-      setActionError("Mật khẩu tạm chung phải ít nhất 8 ký tự, gồm cả chữ và số.");
+      setActionError(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (!window.confirm(`Tạo ${validImportRows.length} tài khoản dân quân từ các dòng hợp lệ?`)) return;
@@ -440,7 +443,7 @@ export default function MilitiaManagement({
           }
         }
       } finally {
-        setSharedPassword("");
+        setSharedPassword(MILITIA_SHARED_TEMPORARY_PASSWORD);
       }
     });
   };
@@ -786,19 +789,22 @@ export default function MilitiaManagement({
 
               <div className="rounded-[10px] border border-amber-200 bg-amber-50 p-3">
                 <p className="font-extrabold text-amber-900">Đặt lại mật khẩu tạm</p>
-                <p className="mt-1 text-sm text-amber-800">Để trống để hệ thống sinh mật khẩu riêng. Mật khẩu chỉ hiện một lần sau khi đặt lại, không lưu trên trình duyệt.</p>
+                <p className="mt-1 text-sm text-amber-800">Nhập 123456 để cấp lại mật khẩu tạm chung, hoặc để trống để hệ thống sinh mật khẩu riêng. Tài khoản bắt buộc đổi mật khẩu ở lần đăng nhập đầu.</p>
                 <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                   <input
                     type="password"
                     autoComplete="new-password"
                     value={resetPassword}
                     onChange={event => setResetPassword(event.target.value)}
-                    placeholder="Nhập mật khẩu tạm hoặc để trống để sinh tự động"
+                    placeholder="123456 hoặc để trống để sinh mật khẩu riêng"
                     aria-label="Mật khẩu tạm mới"
                     className={inputClass}
                   />
                   <Button type="button" variant="warning" loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại</Button>
                 </div>
+                {isMilitiaSharedTemporaryPassword(resetPassword.trim()) && (
+                  <p className="mt-2 text-sm font-bold text-red-700">Cảnh báo: 123456 là mật khẩu tạm chung, chỉ dùng để đăng nhập lần đầu và bắt buộc đổi ngay.</p>
+                )}
                 {resetHandoff && (
                   <div className="mt-3 rounded-[10px] bg-white p-3 text-sm">
                     <p><strong>{resetHandoff.fullName}</strong> · Tài khoản: <code>{resetHandoff.username}</code></p>
@@ -903,17 +909,23 @@ export default function MilitiaManagement({
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
                 <select value={passwordMode} onChange={event => setPasswordMode(event.target.value as "generated" | "shared")} className={inputClass}>
-                  <option value="generated">Sinh riêng cho từng người (khuyến nghị)</option>
-                  <option value="shared">Dùng một mật khẩu tạm chung</option>
+                  <option value="shared">Mật khẩu tạm chung 123456</option>
+                  <option value="generated">Sinh riêng cho từng người</option>
                 </select>
               </label>
               {passwordMode === "shared" && (
                 <label><span className={labelClass}>Mật khẩu tạm chung</span>
-                  <input type="password" autoComplete="new-password" value={sharedPassword} onChange={event => setSharedPassword(event.target.value)} className={inputClass} placeholder="Ít nhất 8 ký tự, gồm chữ và số" />
+                  <input type="password" autoComplete="new-password" value={sharedPassword} onChange={event => setSharedPassword(event.target.value)} className={inputClass} placeholder="123456 hoặc mật khẩu mạnh ít nhất 8 ký tự" />
                 </label>
               )}
             </div>
-            {passwordMode === "shared" && <Alert variant="warning" description="Mật khẩu chung kém an toàn hơn mật khẩu riêng. Chỉ dùng khi bàn giao trực tiếp và bắt buộc đổi ngay lần đăng nhập đầu." />}
+            {passwordMode === "shared" && (
+              <Alert
+                variant="warning"
+                title={isMilitiaSharedTemporaryPassword(sharedPassword.trim()) ? "Đang dùng mật khẩu tạm chung 123456" : "Đang dùng mật khẩu tạm chung"}
+                description="Mật khẩu này chỉ để đăng nhập lần đầu. Mọi tài khoản dân quân được tạo đều bắt buộc đổi sang mật khẩu cá nhân ít nhất 8 ký tự, gồm cả chữ và số; không được giữ nguyên 123456."
+              />
+            )}
           </section>
 
           {importRows.length > 0 && (
