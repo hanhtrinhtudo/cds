@@ -24,6 +24,18 @@ export interface User {
   organizationName?: string;
   organizationPath?: string;
   scopeLevel?: string;
+  username?: string;
+  birthYear?: number;
+  villageId?: string;
+  village?: string;
+  militiaCategory?: string;
+  forceStatus?: string;
+  position?: string;
+  joinedForceAt?: string;
+  note?: string;
+  passwordChangedAt?: string;
+  managementScopes?: string[];
+  forceHistory?: Array<{ changedAt: string; changedBy?: string; fromVillageId?: string; toVillageId?: string; fromCategory?: string; toCategory?: string; fromStatus?: string; toStatus?: string; note?: string }>;
   role: UserRole;
   accountStatus: AccountStatus;
   mustChangePassword?: boolean;
@@ -83,6 +95,9 @@ export interface LearningTopic {
   pdfUrl?: string; // placeholder text or doc id
   assignedUnitIds?: string[];
   assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
   editorialStatus?: "draft" | "reviewing" | "approved" | "published" | "needs_update";
   situation?: string;
   discussionQuestions?: string[];
@@ -221,6 +236,9 @@ export interface LearningAssignment {
   topicId: string;
   assignedToUserId?: string;
   assignedToUnitId?: string;
+  assignedVillageId?: string;
+  assignedMilitiaCategory?: string;
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
   assignedBy: string;
   required: boolean;
   deadline?: string;
