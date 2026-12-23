@@ -24,8 +24,8 @@ export interface VillageCatalogItem {
   isPlaceholderName?: boolean;
 }
 
-// 11 tên thật do Ban CHQS xã Yên Thế cung cấp ngày 23/12/2026.
-// Vị trí YT12 còn chờ bổ sung tên thôn/bản thứ 12; không tự đặt tên.
+// 12 tên thôn/bản thật do Ban CHQS xã Yên Thế xác nhận ngày 23/12/2026.
+// YT12 là Thôn Đồng Tâm.
 export const DEFAULT_VILLAGE_NAMES = [
   "Thôn Đề Nắm",
   "Thôn Hoàng Hoa Thám",
@@ -38,7 +38,7 @@ export const DEFAULT_VILLAGE_NAMES = [
   "Thôn Dầm Chúc",
   "Thôn Tân Sỏi",
   "Thôn Yên Cư",
-  "Thôn/bản 12 (chờ bổ sung tên)"
+  "Thôn Đồng Tâm"
 ] as const;
 
 export const DEFAULT_VILLAGES: VillageCatalogItem[] = DEFAULT_VILLAGE_NAMES.map((name, index) => {
@@ -50,7 +50,7 @@ export const DEFAULT_VILLAGES: VillageCatalogItem[] = DEFAULT_VILLAGE_NAMES.map(
     name,
     aliases: [`Thôn ${number}`, `Bản ${number}`, `Thôn/bản ${index + 1}`, String(index + 1), shortName],
     sortOrder: index + 1,
-    isPlaceholderName: index === 11
+    isPlaceholderName: false
   };
 });
 
