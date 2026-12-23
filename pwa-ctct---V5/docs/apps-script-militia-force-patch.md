@@ -74,13 +74,12 @@ function requireMilitiaScope_(token) {
 
 `canonicalUnitName_` lấy từ `apps-script-unit-normalization-patch.md`.
 
-## Danh mục thôn/bản: 11 tên thật + 1 tên chờ
+## Danh mục thôn/bản: đủ 12 tên thật
 
-12 mã ổn định `YT01`..`YT12`. Tên thật do Ban CHQS xã Yên Thế cung cấp ngày
-23/12/2026; **thôn/bản thứ 12 chưa có tên thật** — giữ tên chờ và cờ
-`isPlaceholderName = true`, không tự đặt tên. Khi có tên thật, bổ sung bằng
-action `admin_rename_village` cho mã `YT12` (mã không đổi, hồ sơ dân quân
-không phải sửa).
+12 mã ổn định `YT01`..`YT12` với đủ 12 tên thật do Ban CHQS xã Yên Thế xác
+nhận ngày 23/12/2026; **YT12 là Thôn Đồng Tâm**, `isPlaceholderName = false`.
+Action `admin_rename_village` chỉ dùng khi danh mục hành chính thay đổi sau
+này (mã không đổi, hồ sơ dân quân không phải sửa).
 
 | Mã | Tên thôn/bản | Trạng thái tên |
 | --- | --- | --- |
@@ -95,13 +94,15 @@ không phải sửa).
 | YT09 | Thôn Dầm Chúc | Tên thật |
 | YT10 | Thôn Tân Sỏi | Tên thật |
 | YT11 | Thôn Yên Cư | Tên thật |
-| YT12 | Thôn/bản 12 (chờ bổ sung tên) | **Chờ bổ sung tên** |
+| YT12 | Thôn Đồng Tâm | Tên thật |
 
 Tạo sheet `VillageCatalog` với các cột: `id`, `code`, `name`, `aliases`
 (JSON hoặc phân tách `;`), `sortOrder`, `isPlaceholderName`, `updatedAt`.
 Nạp 12 dòng trên; `aliases` gồm cách ghi tắt để nhập liệu khớp được, ví dụ
-YT01: `Thôn 01;Bản 01;Thôn/bản 1;1;Đề Nắm`. Việc nạp lại danh mục không được
-ghi đè tên YT12 đã bổ sung: chỉ thay tên khi dòng hiện tại đang là tên chờ.
+YT01: `Thôn 01;Bản 01;Thôn/bản 1;1;Đề Nắm`; YT12:
+`Thôn 12;Bản 12;Thôn/bản 12;12;Đồng Tâm`. Việc nạp lại danh mục phải thay
+tên chờ cũ của YT12 bằng Thôn Đồng Tâm và đặt `isPlaceholderName = false`,
+nhưng không ghi đè tên thật đã được quản trị viên sửa sau đó.
 
 Đối tượng dân quân (4 loại, lưu mã): `first_year` (chiến sĩ dân quân năm thứ
 nhất), `mobile` (dân quân cơ động), `on_site` (dân quân tại chỗ),
@@ -174,8 +175,9 @@ salt/hash/token của tài khoản đích.
 
 - Quyền: người dùng đang hoạt động (tên thôn không phải chi tiết dân quân).
 - Trả `{ok: true, villages: [{id, code, name, aliases, sortOrder,
-  isPlaceholderName}]}` đủ 12 mã; mã thiếu trong sheet thì bổ sung tên chờ
-  theo bảng trên, riêng YT12 giữ cờ chờ bổ sung tên.
+  isPlaceholderName}]}` đủ 12 mã; mã thiếu trong sheet thì bổ sung theo bảng
+  trên. Dòng YT12 cũ còn tên chờ phải được trả về là Thôn Đồng Tâm với
+  `isPlaceholderName = false`.
 
 ### `admin_rename_village`
 
@@ -283,7 +285,7 @@ salt/hash/token của tài khoản đích.
 
 - Quyền: Ban CHQS scope.
 - Trả quân số ma trận 12 thôn × 4 đối tượng, tổng theo đối tượng/trạng thái,
-  danh sách thôn còn tên chờ (YT12), và học tập theo thôn/đối tượng nếu có dữ
+  danh sách thôn còn tên chờ trong dữ liệu cũ (nếu có), và học tập theo thôn/đối tượng nếu có dữ
   liệu tiến độ/trắc nghiệm/kỳ thi: số người, chuyên đề bắt buộc đã hoàn
   thành, tỉ lệ hoàn thành, lượt trắc nghiệm/điểm trung bình, lượt thi/đậu.
   Không trả chi tiết từng người trong báo cáo tổng hợp.
@@ -325,5 +327,6 @@ cấp cho ai, scope nào, thời điểm.
    `passwordChangedAt` cập nhật.
 4. Chuyển thôn/đối tượng/trạng thái một tài khoản kiểm thử; kiểm tra
    `forceHistory` và sheet `MilitiaForceHistory`.
-5. Đổi tên thử YT12 trên bản sao dữ liệu; nạp lại danh mục không ghi đè tên
-   đã bổ sung. Chỉ đổi tên thật khi Ban CHQS cung cấp tên thôn/bản thứ 12.
+5. Trên bản sao dữ liệu cũ còn YT12 là tên chờ, nạp lại danh mục và kiểm tra
+   YT12 thành Thôn Đồng Tâm, `isPlaceholderName = false`; nạp lại lần nữa
+   không ghi đè tên thật đã sửa.
