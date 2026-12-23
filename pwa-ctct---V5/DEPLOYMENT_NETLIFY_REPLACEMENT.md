@@ -101,17 +101,9 @@ VITE_API_BASE_URL
 
 Leave `VITE_API_BASE_URL` unset for same-site Netlify deployment so the frontend calls `/api/*`, which redirects to the Netlify Function. Only set it if intentionally pointing the frontend to another backend origin.
 
-## Demo accounts
+## Tài khoản thật
 
-Local/staging demo accounts from DEMO RC1:
-
-| Role | Email | Password |
-|---|---|---|
-| member | `demo_rc1_member@example.test` | `Demo_Rc1_Test_42!` |
-| instructor | `demo_rc1_instructor@example.test` | `Demo_Rc1_Test_42!` |
-| admin | `demo_rc1_admin@example.test` | `Demo_Rc1_Test_42!` |
-
-These accounts must exist in the target Supabase database before they can log in on Netlify. Do not run production import without a future explicit approval gate.
+Không tạo tài khoản mẫu. Người dùng đăng ký tài khoản thật; quản trị viên hiện hữu phê duyệt và gán vai trò. Tài khoản quản trị đầu tiên do đầu mối quản trị hệ thống xác thực cấp ở phía máy chủ.
 
 ## Production import status
 

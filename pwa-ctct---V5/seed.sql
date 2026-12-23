@@ -54,10 +54,6 @@ INSERT INTO units (id, name, type, parent_unit_id, description) VALUES ('1000000
 -- -----------------------------------------------------
 -- SEEDING APP-MANAGED USERS
 -- -----------------------------------------------------
-INSERT INTO users (id, full_name, email, phone, password_hash, unit_id, role, account_status, must_change_password, created_at, updated_at, last_login_at) VALUES ('00000000-0000-4000-8000-000000000001', 'Quản trị viên', 'admin@example.com', '0900000001', '$2b$12$YRjZiG/hbXHIzYmG4OMVaOyQGKby81Fk0KIY8DbNI29SyI/Ff4pkq', '10000000-0000-4000-8000-000000000001', 'admin', 'active', false, '2026-01-01T00:00:00Z', '2026-06-25T11:00:00Z', NULL);
-INSERT INTO users (id, full_name, email, phone, password_hash, unit_id, role, account_status, must_change_password, created_at, updated_at, last_login_at) VALUES ('00000000-0000-4000-8000-000000000002', 'Trần Đức Cường', 'cuong@example.com', '0912345678', '$2b$12$Ru/SAL4Gnasy4CIQnoG8yuIiVStm.3iCYF3dvumapMWX2wxVr.0pO', '10000000-0000-4000-8000-000000000001', 'political_officer', 'active', false, '2026-01-10T08:00:00Z', '2026-06-25T10:00:00Z', NULL);
-INSERT INTO users (id, full_name, email, phone, password_hash, unit_id, role, account_status, must_change_password, created_at, updated_at, last_login_at) VALUES ('00000000-0000-4000-8000-000000000003', 'Giáo viên demo', 'instructor@example.com', '0900000003', '$2b$12$Ru/SAL4Gnasy4CIQnoG8yuIiVStm.3iCYF3dvumapMWX2wxVr.0pO', '10000000-0000-4000-8000-000000000001', 'instructor', 'active', false, '2026-01-15T09:00:00Z', '2026-06-24T14:20:00Z', NULL);
-INSERT INTO users (id, full_name, email, phone, password_hash, unit_id, role, account_status, must_change_password, created_at, updated_at, last_login_at) VALUES ('00000000-0000-4000-8000-000000000004', 'Học viên demo', 'member@example.com', '0900000004', '$2b$12$Ru/SAL4Gnasy4CIQnoG8yuIiVStm.3iCYF3dvumapMWX2wxVr.0pO', '10000000-0000-4000-8000-000000000002', 'member', 'active', false, '2026-02-01T08:00:00Z', '2026-06-26T10:00:00Z', NULL);
 
 -- -----------------------------------------------------
 -- SEEDING LEARNING TOPICS

@@ -13,13 +13,10 @@
     "test:repositories": "node scripts/supabase-business.test.mjs",
     "test:responsive": "node scripts/responsive-mobile-lock.test.mjs",
     "migrate:cds:questions:dry-run": "node scripts/import-cds-questions.mjs --source ../cds/data/questions.json",
-    "users:seed": "node scripts/create-demo-users.mjs",
     "test:security:live": "node scripts/live-security.test.mjs",
     "test:rls:live": "node scripts/live-rls.test.mjs",
     "test:migration:staging": "node scripts/staging-migration.test.mjs",
     "test:migration:reconcile": "node scripts/staging-reconciliation.test.mjs",
-    "demo:rc1:seed": "node scripts/demo-rc1-seed.mjs",
-    "demo:rc1:smoke": "node scripts/demo-rc1-smoke.test.mjs",
     "test:display": "tsx scripts/display-fixes.test.mts",
     "test:ai": "tsx scripts/ai-openai.test.mts"
   },
