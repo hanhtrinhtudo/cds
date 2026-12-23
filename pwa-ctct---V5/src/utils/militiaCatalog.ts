@@ -177,10 +177,18 @@ export const generateUsername = (fullName: unknown, birthYear?: unknown): string
 
 export const normalizePhone = (value: unknown): string => String(value || "").replace(/[\s.-]/g, "").replace(/^\+84/, "0");
 
+export type MilitiaImportField =
+  | "fullName" | "username" | "temporaryPassword" | "unit" | "phone" | "birthYear"
+  | "village" | "villageCode" | "militiaCategory" | "forceStatus" | "position"
+  | "joinedForceAt" | "note" | "mustChangePassword";
+
 export interface MilitiaImportRow {
   rowNumber: number;
+  sourceSheet?: string;
   fullName: string;
   username: string;
+  temporaryPassword: string;
+  unit: string;
   phone: string;
   birthYear?: number;
   villageId: string;
@@ -191,31 +199,151 @@ export interface MilitiaImportRow {
   position: string;
   joinedForceAt: string;
   note: string;
+  mustChangePassword: boolean;
   errors: string[];
   warnings: string[];
 }
 
-const headerKey = (value: string): string => {
-  const folded = foldVietnamese(value).replace(/\s+/g, "");
-  const map: Record<string, string> = {
-    hovaten: "fullName", hoten: "fullName", fullname: "fullName", name: "fullName",
-    tendangnhap: "username", taikhoan: "username", username: "username",
-    sodienthoai: "phone", dienthoai: "phone", phone: "phone", sdt: "phone",
-    namsinh: "birthYear", birthyear: "birthYear",
-    thonban: "village", thon: "village", ban: "village", village: "village", villageid: "village", mathonban: "village",
-    doituong: "militiaCategory", doituongdanquan: "militiaCategory", loaidanquan: "militiaCategory", militiaCategory: "militiaCategory",
-    trangthai: "forceStatus", trangthailucluong: "forceStatus", forcestatus: "forceStatus",
-    chucvu: "position", bienche: "position", chucvubienche: "position", position: "position",
-    ngayvaolucluong: "joinedForceAt", ngayvao: "joinedForceAt", joinedforceat: "joinedForceAt",
-    ghichu: "note", note: "note"
+export interface MilitiaImportSheet {
+  name: string;
+  table: string[][];
+}
+
+export interface MilitiaImportColumnMapping {
+  columnIndex: number;
+  header: string;
+  field: MilitiaImportField | null;
+  label: string;
+}
+
+export interface MilitiaImportSheetCandidate {
+  name: string;
+  headerRowNumber: number;
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+}
+
+export interface MilitiaImportAnalysis {
+  rows: MilitiaImportRow[];
+  sheetName: string;
+  headerRowNumber: number;
+  mappedColumns: MilitiaImportColumnMapping[];
+  unmappedColumns: string[];
+  missingColumns: string[];
+  categoryCounts: Record<MilitiaCategoryCode, number>;
+  validCount: number;
+  invalidCount: number;
+  warningCount: number;
+  sheetCandidates: MilitiaImportSheetCandidate[];
+}
+
+const IMPORT_FIELD_LABELS: Record<MilitiaImportField, string> = {
+  fullName: "Họ và tên",
+  username: "Tên đăng nhập",
+  temporaryPassword: "Mật khẩu tạm",
+  unit: "Đơn vị",
+  phone: "Số điện thoại",
+  birthYear: "Năm sinh",
+  village: "Thôn/bản",
+  villageCode: "Mã thôn/bản",
+  militiaCategory: "Đối tượng dân quân",
+  forceStatus: "Trạng thái lực lượng",
+  position: "Chức vụ/biên chế",
+  joinedForceAt: "Ngày vào lực lượng",
+  note: "Ghi chú",
+  mustChangePassword: "Bắt buộc đổi mật khẩu lần đầu"
+};
+
+const IMPORT_HEADER_ALIASES: Record<string, MilitiaImportField> = {
+  hovaten: "fullName", hoten: "fullName", hodemvaten: "fullName", ten: "fullName",
+  fullname: "fullName", name: "fullName",
+  tendangnhap: "username", tendangnhapdexuat: "username", taikhoan: "username",
+  tentaikhoan: "username", username: "username", user: "username", login: "username",
+  matkhau: "temporaryPassword", matkhaubandau: "temporaryPassword",
+  matkhautam: "temporaryPassword", matkhautamthoi: "temporaryPassword",
+  password: "temporaryPassword", temporarypassword: "temporaryPassword",
+  donvi: "unit", donvicongtac: "unit", unit: "unit", organization: "unit",
+  organizationname: "unit",
+  sodienthoai: "phone", dienthoai: "phone", phone: "phone", sdt: "phone",
+  mobile: "phone",
+  namsinh: "birthYear", birthyear: "birthYear", yearofbirth: "birthYear",
+  thonban: "village", thon: "village", ban: "village", truquan: "village",
+  village: "village", villagename: "village",
+  mathonban: "villageCode", mathon: "villageCode", villageid: "villageCode",
+  villagecode: "villageCode",
+  doituong: "militiaCategory", doituongdanquan: "militiaCategory",
+  loaidanquan: "militiaCategory", loai: "militiaCategory",
+  category: "militiaCategory", militiacategory: "militiaCategory",
+  trangthai: "forceStatus", trangthailucluong: "forceStatus",
+  forcestatus: "forceStatus",
+  chucvu: "position", bienche: "position", chucvubienche: "position",
+  position: "position",
+  ngayvaolucluong: "joinedForceAt", ngayvao: "joinedForceAt",
+  joinedforceat: "joinedForceAt",
+  ghichu: "note", note: "note",
+  batbuocdoimatkhaulandau: "mustChangePassword",
+  doimatkhaulandau: "mustChangePassword",
+  mustchangepassword: "mustChangePassword"
+};
+
+const IGNORED_IMPORT_HEADERS = new Set([
+  "stt", "sothutu", "kynhan", "chuky", "nguon", "vandecxacnhan", "trangthaitaikhoan", "accountstatus"
+]);
+
+const headerField = (value: unknown): MilitiaImportField | null => {
+  const key = foldVietnamese(value).replace(/\s+/g, "");
+  return IMPORT_HEADER_ALIASES[key] || null;
+};
+
+const isIgnoredImportHeader = (value: unknown): boolean =>
+  IGNORED_IMPORT_HEADERS.has(foldVietnamese(value).replace(/\s+/g, ""));
+
+interface DetectedImportHeader {
+  rowIndex: number;
+  score: number;
+  mappings: MilitiaImportColumnMapping[];
+  fields: Set<MilitiaImportField>;
+}
+
+const detectImportHeader = (table: string[][]): DetectedImportHeader => {
+  const weights: Partial<Record<MilitiaImportField, number>> = {
+    fullName: 6, village: 6, villageCode: 5, militiaCategory: 6,
+    username: 3, temporaryPassword: 2, unit: 2, phone: 2, birthYear: 2,
+    position: 1, forceStatus: 1, joinedForceAt: 1, note: 1, mustChangePassword: 1
   };
-  return map[folded] || folded;
+  let best: DetectedImportHeader | null = null;
+  const scanLimit = Math.min(table.length, 50);
+  for (let rowIndex = 0; rowIndex < scanLimit; rowIndex += 1) {
+    const row = table[rowIndex] || [];
+    const mappings = row.map((header, columnIndex) => {
+      const field = headerField(header);
+      return {
+        columnIndex,
+        header: String(header || "").trim(),
+        field,
+        label: field ? IMPORT_FIELD_LABELS[field] : String(header || "").trim()
+      };
+    });
+    const fields = new Set(mappings.map(item => item.field).filter(Boolean) as MilitiaImportField[]);
+    let score = Array.from(fields).reduce((sum, field) => sum + (weights[field] || 0), 0);
+    // Hàng tiêu đề thật phải nhận diện được người và ít nhất một khóa phân loại.
+    if (!fields.has("fullName")) score -= 8;
+    if (!fields.has("village") && !fields.has("villageCode")) score -= 6;
+    if (!fields.has("militiaCategory")) score -= 6;
+    // Ưu tiên nhẹ hàng sớm hơn khi điểm bằng nhau, nhưng không coi dòng tiêu đề
+    // văn bản/ghi chú ở đầu file bàn giao là hàng cột.
+    score -= rowIndex * 0.01;
+    if (!best || score > best.score) best = { rowIndex, score, mappings, fields };
+  }
+  if (best) return best;
+  return { rowIndex: 0, score: 0, mappings: [], fields: new Set() };
 };
 
 export const parseDelimitedRows = (text: string): string[][] => {
   const source = text.replace(/^\uFEFF/, "");
-  const firstLine = source.split(/\r?\n/, 1)[0] || "";
-  const delimiter = firstLine.includes("\t") ? "\t" : firstLine.includes(";") ? ";" : ",";
+  const firstContentLine = source.split(/\r?\n/).find(line => line.trim()) || "";
+  const delimiter = firstContentLine.includes("\t") ? "\t" : firstContentLine.includes(";") ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -231,75 +359,216 @@ export const parseDelimitedRows = (text: string): string[][] => {
     } else if ((char === "\n" || char === "\r") && !quoted) {
       if (char === "\r" && next === "\n") i += 1;
       row.push(cell.trim()); cell = "";
-      if (row.some(Boolean)) rows.push(row);
+      // Giữ dòng trống để số dòng xem trước khớp file gốc; bước kiểm tra sẽ bỏ qua.
+      rows.push(row);
       row = [];
     } else cell += char;
   }
   row.push(cell.trim());
-  if (row.some(Boolean)) rows.push(row);
+  if (row.some(Boolean) || rows.length) rows.push(row);
+  while (rows.length && !rows[rows.length - 1].some(Boolean)) rows.pop();
   return rows;
 };
 
-export const validateMilitiaImport = (
+const normalizeImportUsername = (value: unknown): string => String(value || "")
+  .trim()
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .replace(/đ/g, "d")
+  .replace(/\s+/g, "")
+  .replace(/[^a-z0-9._-]/g, "");
+
+const parseImportBirthYear = (value: unknown): number | undefined => {
+  const match = String(value || "").match(/(?:19|20)\d{2}/);
+  if (!match) return undefined;
+  const year = Number(match[0]);
+  return year >= 1900 && year <= new Date().getFullYear() ? year : undefined;
+};
+
+const parseImportBoolean = (value: unknown, fallback = true): boolean => {
+  const folded = foldVietnamese(value);
+  if (!folded) return fallback;
+  if (["false", "0", "khong", "no"].includes(folded)) return false;
+  if (["true", "1", "co", "yes", "x", "bat buoc"].includes(folded)) return true;
+  return fallback;
+};
+
+const isAllowedImportTemporaryPassword = (value: string): boolean =>
+  value === "123456" || (value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value));
+
+const analyzeMilitiaImportTable = (
   table: string[][],
   villages: VillageCatalogItem[] = DEFAULT_VILLAGES,
-  existing: Array<{ username?: string; email?: string; phone?: string }> = []
-): MilitiaImportRow[] => {
-  if (!table.length) return [];
-  const headers = table[0].map(headerKey);
-  const existingUsernames = new Set(existing.flatMap(item => [item.username, item.email]).filter(Boolean).map(value => foldVietnamese(value)));
+  existing: Array<{ username?: string; email?: string; phone?: string }> = [],
+  sheetName = ""
+): MilitiaImportAnalysis => {
+  const detected = detectImportHeader(table);
+  const headerRowIndex = detected.rowIndex;
+  const mappings = detected.mappings;
+  const existingUsernames = new Set(existing.flatMap(item => [item.username, item.email]).filter(Boolean).map(value => normalizeImportUsername(value)));
   const existingPhones = new Set(existing.map(item => normalizePhone(item.phone)).filter(Boolean));
   const seenUsernames = new Map<string, number>();
   const seenPhones = new Map<string, number>();
+  const rows: MilitiaImportRow[] = [];
 
-  return table.slice(1).filter(row => row.some(Boolean)).map((cells, index) => {
-    const raw: Record<string, string> = {};
-    headers.forEach((header, column) => { raw[header] = String(cells[column] || "").trim(); });
+  for (let rowIndex = headerRowIndex + 1; rowIndex < table.length; rowIndex += 1) {
+    const cells = table[rowIndex] || [];
+    if (!cells.some(cell => String(cell || "").trim())) continue;
+    const raw: Partial<Record<MilitiaImportField, string>> = {};
+    mappings.forEach(mapping => {
+      if (!mapping.field) return;
+      const value = String(cells[mapping.columnIndex] || "").trim();
+      // Không để cột trùng ghi đè dữ liệu đã có; mã thôn và tên thôn là hai trường riêng.
+      if (value && !raw[mapping.field]) raw[mapping.field] = value;
+    });
+    const mappedValues = Object.values(raw).filter(Boolean);
+    if (!mappedValues.length) continue;
+    const foldedName = foldVietnamese(raw.fullName);
+    // Bỏ dòng tổng kết/chân trang, nhưng vẫn báo lỗi dòng người thiếu trường bắt buộc.
+    if (!raw.username && !raw.village && !raw.villageCode && !raw.militiaCategory &&
+        ["tong", "tong cong", "tong so", "cong"].includes(foldedName)) continue;
+    if (headerField(raw.fullName) === "fullName" && headerField(raw.militiaCategory) === "militiaCategory") continue;
+
+    const rowNumber = rowIndex + 1;
     const errors: string[] = [];
     const warnings: string[] = [];
     const fullName = raw.fullName || "";
-    const birthYearNumber = raw.birthYear ? Number(raw.birthYear) : undefined;
-    const birthYear = birthYearNumber && birthYearNumber >= 1900 && birthYearNumber <= new Date().getFullYear() ? birthYearNumber : undefined;
+    const birthYear = parseImportBirthYear(raw.birthYear);
     if (!fullName) errors.push("Thiếu họ và tên");
-    if (raw.birthYear && !birthYear) errors.push("Năm sinh không hợp lệ");
-    const username = foldVietnamese(raw.username || generateUsername(fullName, birthYear)).replace(/\s+/g, "");
+    if (raw.birthYear && !birthYear) errors.push(`Năm sinh không hợp lệ: ${raw.birthYear}`);
+    const username = normalizeImportUsername(raw.username || generateUsername(fullName, birthYear));
     if (!username) errors.push("Không tạo được tên đăng nhập");
-    if (username && !/^[a-z0-9][a-z0-9._-]{2,}$/.test(username)) errors.push("Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang");
+    if (username && !/^[a-z0-9][a-z0-9._-]{2,}$/.test(username)) {
+      errors.push("Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang");
+    }
+    const temporaryPassword = String(raw.temporaryPassword || "").trim();
+    if (temporaryPassword && !isAllowedImportTemporaryPassword(temporaryPassword)) {
+      errors.push("Mật khẩu tạm trong file phải là 123456 hoặc ít nhất 8 ký tự gồm chữ và số");
+    }
+    const unit = raw.unit ? canonicalUnitName(raw.unit) : "Ban CHQS xã Yên Thế";
+    if (raw.unit && unit !== "Ban CHQS xã Yên Thế") {
+      errors.push(`Đơn vị “${raw.unit}” không phải Ban CHQS xã Yên Thế`);
+    }
     const phone = normalizePhone(raw.phone);
     if (phone && !/^0\d{8,10}$/.test(phone)) errors.push("Số điện thoại không đúng định dạng");
+    // Số điện thoại trống chỉ là cảnh báo bổ sung hồ sơ, không chặn tạo tài khoản.
     if (!phone) warnings.push("Chưa có số điện thoại");
 
-    const villageResolution = resolveVillage(raw.village, villages);
-    if (!villageResolution.village) errors.push(villageResolution.reason || "Thôn/bản không hợp lệ");
+    const villageByCode = raw.villageCode ? resolveVillage(raw.villageCode, villages) : null;
+    const villageByName = raw.village ? resolveVillage(raw.village, villages) : null;
+    const villageResolution = villageByCode?.village ? villageByCode : villageByName || villageByCode || resolveVillage("", villages);
+    if (villageByCode?.village && villageByName?.village && villageByCode.village.id !== villageByName.village.id) {
+      errors.push(`Mã thôn/bản ${raw.villageCode} không khớp thôn/bản “${raw.village}”`);
+    } else if (!villageResolution.village) {
+      const source = raw.village || raw.villageCode || "";
+      errors.push(source
+        ? `${villageResolution.reason || "Thôn/bản không hợp lệ"}: “${source}”`
+        : "Thiếu thôn/bản");
+    }
     const category = normalizeMilitiaCategory(raw.militiaCategory);
-    if (!category) errors.push("Đối tượng dân quân không thuộc 4 loại chuẩn");
+    if (!category) {
+      errors.push(raw.militiaCategory
+        ? `Đối tượng dân quân “${raw.militiaCategory}” không thuộc 4 loại chuẩn`
+        : "Thiếu đối tượng dân quân");
+    }
 
     if (username && existingUsernames.has(username)) errors.push("Tên đăng nhập đã tồn tại");
     if (phone && existingPhones.has(phone)) errors.push("Số điện thoại đã tồn tại");
     if (username && seenUsernames.has(username)) errors.push(`Tên đăng nhập trùng với dòng ${seenUsernames.get(username)}`);
     if (phone && seenPhones.has(phone)) errors.push(`Số điện thoại trùng với dòng ${seenPhones.get(phone)}`);
-    if (username && !seenUsernames.has(username)) seenUsernames.set(username, index + 2);
-    if (phone && !seenPhones.has(phone)) seenPhones.set(phone, index + 2);
+    if (username && !seenUsernames.has(username)) seenUsernames.set(username, rowNumber);
+    if (phone && !seenPhones.has(phone)) seenPhones.set(phone, rowNumber);
 
-    return {
-      rowNumber: index + 2,
+    rows.push({
+      rowNumber,
+      sourceSheet: sheetName || undefined,
       fullName,
       username,
+      temporaryPassword,
+      unit,
       phone,
       birthYear,
       villageId: villageResolution.village?.id || "",
-      villageName: villageResolution.village?.name || raw.village || "",
+      villageName: villageResolution.village?.name || raw.village || raw.villageCode || "",
       militiaCategory: category || "",
       militiaCategoryLabel: category ? militiaCategoryLabel(category) : raw.militiaCategory || "",
       forceStatus: normalizeForceStatus(raw.forceStatus),
       position: raw.position || "",
       joinedForceAt: raw.joinedForceAt || "",
       note: raw.note || "",
+      mustChangePassword: parseImportBoolean(raw.mustChangePassword, true),
       errors,
       warnings
-    };
-  });
+    });
+  }
+
+  const mappedColumns = mappings.filter(item => item.field);
+  const unmappedColumns = mappings
+    .filter(item => item.header && !item.field && !isIgnoredImportHeader(item.header))
+    .map(item => item.header);
+  const missingColumns: string[] = [];
+  if (!detected.fields.has("fullName")) missingColumns.push(IMPORT_FIELD_LABELS.fullName);
+  if (!detected.fields.has("village") && !detected.fields.has("villageCode")) missingColumns.push(IMPORT_FIELD_LABELS.village);
+  if (!detected.fields.has("militiaCategory")) missingColumns.push(IMPORT_FIELD_LABELS.militiaCategory);
+  const categoryCounts = Object.fromEntries(MILITIA_CATEGORIES.map(category => [
+    category.code,
+    rows.filter(row => row.errors.length === 0 && row.militiaCategory === category.code).length
+  ])) as Record<MilitiaCategoryCode, number>;
+
+  return {
+    rows,
+    sheetName,
+    headerRowNumber: headerRowIndex + 1,
+    mappedColumns,
+    unmappedColumns,
+    missingColumns,
+    categoryCounts,
+    validCount: rows.filter(row => row.errors.length === 0).length,
+    invalidCount: rows.filter(row => row.errors.length > 0).length,
+    warningCount: rows.filter(row => row.warnings.length > 0).length,
+    sheetCandidates: []
+  };
 };
+
+export const analyzeMilitiaImportSheets = (
+  sheets: MilitiaImportSheet[],
+  villages: VillageCatalogItem[] = DEFAULT_VILLAGES,
+  existing: Array<{ username?: string; email?: string; phone?: string }> = []
+): MilitiaImportAnalysis => {
+  const analyses = sheets
+    .filter(sheet => sheet.table.some(row => row.some(cell => String(cell || "").trim())))
+    .map(sheet => analyzeMilitiaImportTable(sheet.table, villages, existing, sheet.name));
+  if (!analyses.length) {
+    return {
+      rows: [], sheetName: "", headerRowNumber: 0, mappedColumns: [], unmappedColumns: [],
+      missingColumns: [IMPORT_FIELD_LABELS.fullName, IMPORT_FIELD_LABELS.village, IMPORT_FIELD_LABELS.militiaCategory],
+      categoryCounts: { first_year: 0, mobile: 0, on_site: 0, specialist: 0 },
+      validCount: 0, invalidCount: 0, warningCount: 0, sheetCandidates: []
+    };
+  }
+  const ranked = analyses.map((analysis, index) => ({ analysis, index })).sort((a, b) =>
+    b.analysis.validCount - a.analysis.validCount ||
+    b.analysis.rows.length - a.analysis.rows.length ||
+    a.analysis.missingColumns.length - b.analysis.missingColumns.length ||
+    a.index - b.index
+  );
+  const selected = ranked[0].analysis;
+  selected.sheetCandidates = analyses.map(analysis => ({
+    name: analysis.sheetName,
+    headerRowNumber: analysis.headerRowNumber,
+    totalRows: analysis.rows.length,
+    validRows: analysis.validCount,
+    invalidRows: analysis.invalidCount
+  }));
+  return selected;
+};
+
+export const validateMilitiaImport = (
+  table: string[][],
+  villages: VillageCatalogItem[] = DEFAULT_VILLAGES,
+  existing: Array<{ username?: string; email?: string; phone?: string }> = []
+): MilitiaImportRow[] => analyzeMilitiaImportTable(table, villages, existing).rows;
 
 export interface MilitiaPersonLike {
   unitId?: string;
