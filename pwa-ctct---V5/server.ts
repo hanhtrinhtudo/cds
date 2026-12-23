@@ -9,6 +9,12 @@ import { dbEngine } from "./src/db/dbEngine";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
 import {
+  MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
+  PERSONAL_PASSWORD_POLICY_MESSAGE,
+  isAllowedTemporaryPassword,
+  isStrongPersonalPassword
+} from "./src/utils/passwordPolicy";
+import {
   DEFAULT_VILLAGES,
   FORCE_STATUSES,
   MILITIA_CATEGORIES,
@@ -159,9 +165,28 @@ const recordLoginFailure = (key: string) => {
     : { count: 1, resetAt: Date.now() + LOGIN_WINDOW_MS });
 };
 
-const assertPasswordPolicy = (password: string) => {
-  if (!password || password.length < 8) {
-    throw new Error("Mat khau phai co it nhat 8 ky tu.");
+const assertPersonalPasswordPolicy = (password: string) => {
+  if (!isStrongPersonalPassword(password)) {
+    throw new Error(PERSONAL_PASSWORD_POLICY_MESSAGE);
+  }
+};
+
+/**
+ * Chỉ truyền allowMilitiaSharedPassword=true sau khi đã xác nhận tài khoản
+ * đích thuộc lực lượng dân quân và người thao tác có phạm vi Ban CHQS.
+ * Khi đó mật khẩu tạm chung 123456 được chấp nhận nhưng vẫn bắt buộc đổi
+ * ở lần đăng nhập đầu; mọi ngữ cảnh khác phải dùng mật khẩu mạnh.
+ */
+const assertTemporaryPasswordPolicy = (
+  password: string,
+  allowMilitiaSharedPassword = false
+) => {
+  if (!isAllowedTemporaryPassword(password, allowMilitiaSharedPassword)) {
+    throw new Error(
+      allowMilitiaSharedPassword
+        ? MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE
+        : PERSONAL_PASSWORD_POLICY_MESSAGE
+    );
   }
 };
 
@@ -554,7 +579,7 @@ app.post("/api/auth/register", async (req, res) => {
   }
 
   try {
-    assertPasswordPolicy(password);
+    assertPersonalPasswordPolicy(password);
     const existing = await dbEngine.getUserByEmail(normalizedEmail);
     if (existing) {
       return res.status(400).json({ error: "Email nay da duoc su dung de dang ky." });
@@ -691,7 +716,7 @@ app.post("/api/auth/change-password", async (req, res) => {
 
   const { currentPassword, newPassword } = req.body;
   try {
-    assertPasswordPolicy(newPassword);
+    assertPersonalPasswordPolicy(newPassword);
     const authUser =
       (await dbEngine.getAuthUserById(user.id)) ||
       (user.email ? await dbEngine.getAuthUserByLogin(user.email) : undefined);
@@ -701,6 +726,9 @@ app.post("/api/auth/change-password", async (req, res) => {
     const passwordOk = await bcrypt.compare(currentPassword || "", authUser.passwordHash);
     if (!passwordOk) {
       return res.status(401).json({ error: "Mat khau hien tai khong dung." });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ error: "Mat khau moi phai khac mat khau tam/hien tai." });
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await dbEngine.updateUserPassword(user.id, passwordHash, false);
@@ -769,7 +797,6 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
   }
 
   try {
-    assertPasswordPolicy(temporaryPassword);
     if (!Object.values(UserRole).includes(role) || role === UserRole.GUEST) {
       return res.status(400).json({ error: "Vai tro nguoi dung khong hop le." });
     }
@@ -782,6 +809,12 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
         error: "Chi Ban CHQS scope moi tao duoc tai khoan co ho so dan quan. Hay dung POST /api/militia/users/bulk."
       });
     }
+    // 123456 chỉ được dùng khi tạo sẵn một tài khoản dân quân (người học,
+    // có hồ sơ thôn/đối tượng) bởi quản trị viên có phạm vi Ban CHQS.
+    assertTemporaryPasswordPolicy(
+      temporaryPassword,
+      hasMilitiaFields && role === UserRole.MEMBER
+    );
     if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
       return res.status(400).json({ error: "Ten dang nhap khong dung dinh dang." });
     }
@@ -1128,7 +1161,7 @@ app.post(
       }
       const generated = !providedPassword;
       const temporaryPassword = providedPassword || generateTemporaryPassword();
-      assertPasswordPolicy(temporaryPassword);
+      assertTemporaryPasswordPolicy(temporaryPassword, hasMilitiaDetail(targetUser));
       const passwordHash = await bcrypt.hash(temporaryPassword, 12);
       // Bắt buộc đổi ở lần đăng nhập tiếp theo; updatePassword cập nhật
       // password_changed_at. Nhật ký không chứa mật khẩu.
@@ -1359,7 +1392,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
   }
   if (commonPassword) {
     try {
-      assertPasswordPolicy(commonPassword);
+      assertTemporaryPasswordPolicy(commonPassword, true);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
     }
@@ -1424,7 +1457,9 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
       errors.push(`Số điện thoại trùng với dòng ${seenPhones.get(phone)}`);
     }
     const temporaryPassword = row.temporaryPassword || commonPassword || generateTemporaryPassword();
-    if (temporaryPassword.length < 8) errors.push("Mật khẩu tạm phải có ít nhất 8 ký tự");
+    if (!isAllowedTemporaryPassword(temporaryPassword, true)) {
+      errors.push(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
+    }
 
     if (username && !seenUsernames.has(username)) seenUsernames.set(username, row.rowNumber);
     if (email && !seenEmails.has(email)) seenEmails.set(email, row.rowNumber);
