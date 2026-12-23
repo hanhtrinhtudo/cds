@@ -66,7 +66,10 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
           users={adminProps.users}
           units={adminProps.units}
           topics={adminProps.topics}
+          exams={adminProps.exams}
           progress={adminProps.progress}
+          quizAttempts={adminProps.quizAttempts || []}
+          examAttempts={adminProps.examAttempts || []}
           selectedLearnerId={workflow.selectedLearnerId}
           selectedCaseId={workflow.selectedCaseId}
           onUpdateUserStatus={adminProps.onUpdateUserStatus}
