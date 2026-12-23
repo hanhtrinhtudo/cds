@@ -368,3 +368,12 @@ cấp cho ai, scope nào, thời điểm.
 - Nhóm `standing_militia` hiển thị trạng thái “Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách” khi quân số bằng 0; không tạo người/tài khoản giả và không tính vào tổng quân số hiện tại.
 - Khung biên chế chờ bổ sung gồm tiểu đội trưởng, tiểu đội phó và chiến sĩ; các vị trí để trống đến khi có danh sách thật.
 - Mẫu nhập sẵn có họ tên, thôn/bản, chức vụ, năm sinh, số điện thoại; tên đăng nhập để trống sẽ tự sinh từ họ tên không dấu, mật khẩu tạm 123456 và bắt buộc đổi lần đầu.
+
+
+## Chẩn đoán nhập hàng loạt — build `2026-12-23-real-operation-v3-bulk-diagnostics`
+
+- Frontend gọi `system.health` trước khi nhập. Chỉ cho tạo khi `categories: 6`, `villages: 12` và `actions` có `admin_bulk_create_militia`; nếu không, báo `[APPS_SCRIPT_OUTDATED]` và dừng trước khi gửi danh sách.
+- `admin_bulk_create_militia` trả `build`, `categories`, `createdCount`, `skippedCount`, `failedCount`, `created[]`, `handover[]`, `skipped[]`, `failed[]`. Dòng trùng tên đăng nhập/điện thoại/email vào `skipped[]` với mã `DUPLICATE_ACCOUNT`; dòng sai dữ liệu/thiếu quyền vào `failed[]`.
+- Lỗi toàn cục trả `code` (`SESSION_EXPIRED`, `FORBIDDEN`, `UNSUPPORTED_ACTION`, `ACCOUNT_NOT_ACTIVE`, `SERVER_ERROR`), `action` và `build` để giao diện hiển thị nguyên nhân thật.
+- Frontend đã đồng bộ `admin_militia_report` và `admin_assign_militia`; không còn báo hai chức năng này chưa nối Apps Script.
+- Chỉ admin hệ thống tạo hàng loạt tài khoản có vai trò quản lý. File thường trực Ban CHQS gồm vai trò quản lý phải nhập bằng admin hệ thống, sau khi triển khai Web App phiên bản mới giữ nguyên URL và đăng nhập lại.
