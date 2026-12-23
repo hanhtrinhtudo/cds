@@ -59,3 +59,10 @@ Quản lý dân quân là phạm vi riêng (scope) của Ban CHQS xã Yên Thế
 - Dân quân có thể chưa có email; đăng nhập bằng username hoặc số điện thoại. Không bịa email.
 - Chuyển thôn/đối tượng/trạng thái ghi lịch sử biến động (`force_history` + bảng `militia_force_history`).
 - Trước khi dùng đường Express/Supabase phải chạy phần migration quản lý dân quân ở cuối `schema.sql` trên DB đích (sao lưu trước); repo không tự triển khai migration. Chi tiết Apps Script: `apps-script-militia-force-patch.md`.
+
+
+## Bổ sung 2 nhóm thường trực
+
+- `standing_militia`: Dân quân thường trực; ghi thôn/bản cư trú nếu danh sách có, thiếu thôn chỉ cảnh báo.
+- `ban_chqs_standing`: Lực lượng thường trực Ban CHQS xã Yên Thế; quản lý theo chức vụ/vai trò, không ép thôn/bản và không tính vào ma trận thôn.
+- Không ghi chung “thường trực” vì mơ hồ giữa hai nhóm. Tên đăng nhập là họ tên không dấu viết liền; mật khẩu tạm 123456, bắt buộc đổi lần đầu. Chỉ admin hệ thống tạo hàng loạt tài khoản có vai trò quản lý.

@@ -104,7 +104,7 @@ YT01: `Thôn 01;Bản 01;Thôn/bản 1;1;Đề Nắm`; YT12:
 tên chờ cũ của YT12 bằng Thôn Đồng Tâm và đặt `isPlaceholderName = false`,
 nhưng không ghi đè tên thật đã được quản trị viên sửa sau đó.
 
-Đối tượng dân quân (4 loại, lưu mã): `first_year` (chiến sĩ dân quân năm thứ
+Đối tượng dân quân (6 nhóm, lưu mã): `first_year` (chiến sĩ dân quân năm thứ
 nhất), `mobile` (dân quân cơ động), `on_site` (dân quân tại chỗ),
 `specialist` (dân quân binh chủng). Trạng thái lực lượng (3 trạng thái, lưu
 mã): `active` (đang phục vụ), `temporarily_absent` (tạm vắng), `left_force`
@@ -213,7 +213,7 @@ salt/hash/token của tài khoản đích.
   họ tên bắt buộc; username đúng định dạng `^[a-z0-9][a-z0-9._-]{2,}$`
   (thiếu thì sinh từ họ tên + năm sinh rồi vẫn kiểm tra trùng); điện thoại
   đúng định dạng sau chuẩn hóa; email đúng định dạng nếu có; thôn/bản khớp
-  danh mục 12 mã; đối tượng thuộc 4 loại; trạng thái thuộc 3 trạng thái;
+  danh mục 12 mã; đối tượng thuộc 6 nhóm; trạng thái thuộc 3 trạng thái;
   **trùng username/email/điện thoại** với tài khoản hiện có hoặc trong cùng
   đợt đều là lỗi của dòng đó.
 - Dòng hợp lệ tạo tài khoản: vai trò người học (`user`/`member` theo dữ liệu
@@ -306,7 +306,7 @@ salt/hash/token của tài khoản đích.
 ### `admin_militia_report` (đặc tả bổ sung, frontend chưa nối)
 
 - Quyền: Ban CHQS scope.
-- Trả quân số ma trận 12 thôn × 4 đối tượng, tổng theo đối tượng/trạng thái,
+- Trả quân số ma trận 12 thôn × 6 nhóm lực lượng, tổng theo đối tượng/trạng thái,
   danh sách thôn còn tên chờ trong dữ liệu cũ (nếu có), và học tập theo thôn/đối tượng nếu có dữ
   liệu tiến độ/trắc nghiệm/kỳ thi: số người, chuyên đề bắt buộc đã hoàn
   thành, tỉ lệ hoàn thành, lượt trắc nghiệm/điểm trung bình, lượt thi/đậu.
@@ -337,7 +337,7 @@ cấp cho ai, scope nào, thời điểm.
 
 ## Kiểm thử trước khi vận hành
 
-1. Tài khoản kiểm thử 4 loại: admin 3 phòng, chính trị viên 3 phòng, chính
+1. Tài khoản kiểm thử 6 nhóm: admin 3 phòng, chính trị viên 3 phòng, chính
    trị viên Ban CHQS, dân quân. Kiểm tra admin 3 phòng bị che chi tiết ở
    `admin_list_users`, bị từ chối ở `admin_list_militia`, bulk, sửa hồ sơ,
    đặt lại mật khẩu, tạm khóa dân quân.
@@ -354,3 +354,10 @@ cấp cho ai, scope nào, thời điểm.
 5. Trên bản sao dữ liệu cũ còn YT12 là tên chờ, nạp lại danh mục và kiểm tra
    YT12 thành Thôn Đồng Tâm, `isPlaceholderName = false`; nạp lại lần nữa
    không ghi đè tên thật đã sửa.
+
+
+## Bổ sung 2 nhóm thường trực
+
+- `standing_militia`: Dân quân thường trực; ghi thôn/bản cư trú nếu danh sách có, thiếu thôn chỉ cảnh báo.
+- `ban_chqs_standing`: Lực lượng thường trực Ban CHQS xã Yên Thế; quản lý theo chức vụ/vai trò, không ép thôn/bản và không tính vào ma trận thôn.
+- Không ghi chung “thường trực” vì mơ hồ giữa hai nhóm. Tên đăng nhập là họ tên không dấu viết liền; mật khẩu tạm 123456, bắt buộc đổi lần đầu. Chỉ admin hệ thống tạo hàng loạt tài khoản có vai trò quản lý.
