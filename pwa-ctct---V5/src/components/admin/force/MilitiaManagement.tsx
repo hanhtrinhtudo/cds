@@ -30,6 +30,7 @@ import { ApiError } from "../../../services/apiClient";
 import {
   MilitiaHandoffRow,
   MilitiaReport,
+  MilitiaServerHealth,
   downloadTextFile,
   forceStatusCode,
   forceStatusDisplayLabel,
@@ -138,6 +139,8 @@ export default function MilitiaManagement({
   const [sharedPassword, setSharedPassword] = useState(MILITIA_SHARED_TEMPORARY_PASSWORD);
   const [handoffRows, setHandoffRows] = useState<MilitiaHandoffRow[]>([]);
   const [importFailures, setImportFailures] = useState<string[]>([]);
+  const [serverHealth, setServerHealth] = useState<MilitiaServerHealth | null>(null);
+  const [serverHealthError, setServerHealthError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [assignmentType, setAssignmentType] = useState<"topic" | "exam">("topic");
@@ -158,11 +161,19 @@ export default function MilitiaManagement({
   const load = async () => {
     setLoading(true);
     const errors: string[] = [];
-    const [villagesResult, usersResult, reportResult] = await Promise.allSettled([
+    const [healthResult, villagesResult, usersResult, reportResult] = await Promise.allSettled([
+      militiaService.checkServerHealth(),
       militiaService.listVillages(),
       canManage ? militiaService.listUsers(villages) : Promise.resolve(null),
       militiaService.getReport()
     ]);
+    if (healthResult.status === "fulfilled") {
+      setServerHealth(healthResult.value);
+      setServerHealthError("");
+    } else {
+      setServerHealth(null);
+      setServerHealthError(errorMessage(healthResult.reason, "Máy chủ chưa trả được system.health."));
+    }
     let nextVillages = villages;
     if (villagesResult.status === "fulfilled") {
       nextVillages = villagesResult.value;
@@ -420,7 +431,11 @@ export default function MilitiaManagement({
       setActionError(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
       return;
     }
-    if (!window.confirm(`Tạo ${validImportRows.length} tài khoản lực lượng từ các dòng hợp lệ?`)) return;
+    const managementRoleRows = validImportRows.filter(row => row.role && row.role !== "member" && row.role !== "user");
+    const managementWarning = managementRoleRows.length && currentUser?.role !== "admin"
+      ? `\n\nLưu ý: ${managementRoleRows.length} dòng có vai trò quản lý. Chỉ admin hệ thống mới tạo được các dòng này; tài khoản hiện tại không phải admin hệ thống nên máy chủ sẽ báo lỗi các dòng đó.`
+      : "";
+    if (!window.confirm(`Tạo ${validImportRows.length} tài khoản lực lượng từ các dòng hợp lệ?${managementWarning}`)) return;
     const prepared = validImportRows.map(row => ({
       row,
       // File bàn giao/nhập chuẩn có mật khẩu tạm thì dùng đúng mật khẩu đó;
@@ -451,13 +466,26 @@ export default function MilitiaManagement({
             current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username)) && row.errors.length === 0 && row.militiaCategory === category.code).length
           ])) as MilitiaImportAnalysis["categoryCounts"]
         } : current);
-        const failures = result.failed.map(item => `${item.username ? `${item.username}: ` : ""}${item.error}`);
-        const notCreated = prepared.filter(item => !createdUsernames.has(foldVietnamese(item.row.username)));
-        if (notCreated.length && !failures.length) failures.push(`Máy chủ chưa xác nhận tạo ${notCreated.length} tài khoản; các dòng này vẫn ở phần xem trước.`);
+        const formatRowResult = (label: string, item: { username?: string; rowNumber?: number; error: string; code?: string }) =>
+          `${label}${item.rowNumber ? ` dòng ${item.rowNumber}` : ""}${item.username ? ` (${item.username})` : ""}: ${item.code ? `[${item.code}] ` : ""}${item.error}`;
+        const failures = [
+          ...result.skipped.map(item => formatRowResult("Bỏ qua", item)),
+          ...result.failed.map(item => formatRowResult("Lỗi", item))
+        ];
+        const accountedUsernames = new Set([
+          ...createdUsernames,
+          ...result.skipped.map(item => foldVietnamese(item.username || "")),
+          ...result.failed.map(item => foldVietnamese(item.username || ""))
+        ]);
+        const notAccounted = prepared.filter(item => !accountedUsernames.has(foldVietnamese(item.row.username)));
+        if (notAccounted.length) {
+          failures.push(`Máy chủ chưa xác nhận kết quả cho ${notAccounted.length} tài khoản; các dòng này vẫn ở phần xem trước.`);
+        }
         setImportFailures(failures);
-        setNotice(createdPrepared.length
-          ? `Đã tạo ${createdPrepared.length} tài khoản. Xuất file bàn giao một lần rồi xóa mật khẩu khỏi màn hình.`
-          : "Chưa có tài khoản nào được máy chủ xác nhận tạo.");
+        setNotice(
+          `Máy chủ xác nhận: tạo ${result.createdCount}, bỏ qua ${result.skippedCount}, lỗi ${result.failedCount} trên ${prepared.length} dòng.` +
+          (createdPrepared.length ? " Xuất file bàn giao một lần rồi xóa mật khẩu khỏi màn hình." : " Xem nguyên nhân từng dòng ở cảnh báo bên dưới.")
+        );
         if (createdPrepared.length) {
           try {
             setPeople(await militiaService.listUsers(villages));
@@ -465,6 +493,11 @@ export default function MilitiaManagement({
             // Kết quả tạo đã được xác nhận; lỗi tải lại không làm mất file bàn giao.
           }
         }
+      } catch (error) {
+        const message = errorMessage(error, "Máy chủ không xác nhận tạo tài khoản.");
+        setImportFailures([message]);
+        setNotice("Chưa tạo được tài khoản nào. Nguyên nhân máy chủ trả về ở cảnh báo bên dưới.");
+        throw error;
       } finally {
         setSharedPassword(MILITIA_SHARED_TEMPORARY_PASSWORD);
       }
@@ -957,6 +990,21 @@ export default function MilitiaManagement({
               variant="info"
               description="Cột bắt buộc: Họ và tên, Nhóm lực lượng. Thôn/bản bắt buộc với 4 đối tượng dân quân theo thôn; dân quân thường trực ghi thôn/bản cư trú nếu có; lực lượng thường trực Ban CHQS không ghi thôn/bản. Ghi rõ “Dân quân thường trực” hoặc “Lực lượng thường trực Ban CHQS”, không ghi chung “thường trực”. Số điện thoại trống chỉ cảnh báo."
             />
+            {serverHealth ? (
+              <Alert
+                variant={serverHealth.ready ? "success" : "danger"}
+                title={serverHealth.ready ? "Máy chủ sẵn sàng nhập hàng loạt" : "Máy chủ chưa cập nhật đủ để nhập hàng loạt"}
+                description={serverHealth.ready
+                  ? `Build ${serverHealth.build || "không báo"} · ${serverHealth.categories}/6 nhóm lực lượng · ${serverHealth.villages}/12 thôn/bản · action admin_bulk_create_militia đã sẵn sàng.`
+                  : `${serverHealth.warnings.join(" ")} Build hiện tại: ${serverHealth.build || "không báo"}. Hãy dán Apps Script vận hành thật mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.`}
+              />
+            ) : (
+              <Alert
+                variant="danger"
+                title="Chưa kiểm tra được phiên bản máy chủ"
+                description={`${serverHealthError || "Máy chủ chưa trả được system.health."} Hãy dán Apps Script vận hành thật mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.`}
+              />
+            )}
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
                 <select value={passwordMode} onChange={event => setPasswordMode(event.target.value as "generated" | "shared")} className={inputClass}>
