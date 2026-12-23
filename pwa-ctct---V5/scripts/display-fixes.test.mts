@@ -413,7 +413,7 @@ assert.match(adminPanelSource, /Lọc theo đơn vị/);
 assert.match(adminPanelSource, /runUserUnitAction/);
 
 
-// 16. Quản lý lực lượng dân quân Yên Thế: đủ 12 thôn/bản (YT12 Đồng Tâm), 4 đối tượng, nhập hàng loạt, phân quyền.
+// 16. Quản lý lực lượng dân quân Yên Thế: đủ 12 thôn/bản (YT12 Đồng Tâm), 6 nhóm lực lượng, nhập hàng loạt, phân quyền.
 assert.equal(DEFAULT_VILLAGES.length, 12);
 assert.deepEqual(DEFAULT_VILLAGES.map(v => v.name), ["Thôn Đề Nắm","Thôn Hoàng Hoa Thám","Thôn Phồn Xương","Thôn Tân Hiệp","Bản Đồng Thép","Thôn Tam Hiệp","Thôn Đồng Nhân","Thôn Đồng Lạc","Thôn Dầm Chúc","Thôn Tân Sỏi","Thôn Yên Cư","Thôn Đồng Tâm"]);
 assert.equal(DEFAULT_VILLAGES[11].code, "YT12");
@@ -423,14 +423,14 @@ assert.equal(resolveVillage("Đồng Tâm").village?.id, "YT12");
 assert.equal(resolveVillage("thon dong tam").village?.name, "Thôn Đồng Tâm");
 assert.equal(resolveVillage("dong thep").village?.id, "YT05");
 assert.equal(resolveVillage("Thôn Không Có").village, null);
-assert.equal(MILITIA_CATEGORIES.length, 4);
+assert.equal(MILITIA_CATEGORIES.length, 6);
 assert.equal(normalizeMilitiaCategory("first_year"), "first_year");
 assert.equal(normalizeMilitiaCategory("Dân quân cơ động"), "mobile");
 assert.equal(normalizeMilitiaCategory("tai cho"), "on_site");
 assert.equal(normalizeMilitiaCategory("binh chủng"), "specialist");
 assert.equal(normalizeForceStatus("temporarily_absent"), "temporarily_absent");
 assert.equal(normalizeForceStatus("left_force"), "left_force");
-assert.equal(generateUsername("Nguyễn Văn Đức", 2001), "ducnv01");
+assert.equal(generateUsername("Đỗ Văn Thi"), "dovanthi");
 const importRows = validateMilitiaImport(parseDelimitedRows([
   "Họ và tên,Số điện thoại,Năm sinh,Thôn/bản,Đối tượng dân quân",
   "Nguyễn Văn A,0900000001,2000,Thôn Yên Cư,Dân quân cơ động",
@@ -448,7 +448,7 @@ const handoverAnalysis = analyzeMilitiaImportSheets([
     table: [["Thôn/bản", "Năm thứ nhất"], ["Thôn Yên Cư", "1"]]
   },
   {
-    name: "Bàn giao 4 đối tượng",
+    name: "Bàn giao 6 nhóm lực lượng",
     table: [
       ["DANH SÁCH BÀN GIAO TÀI KHOẢN DÂN QUÂN - BAN CHQS XÃ YÊN THẾ"],
       ["Người dùng phải đổi mật khẩu ngay lần đăng nhập đầu."],
@@ -459,7 +459,7 @@ const handoverAnalysis = analyzeMilitiaImportSheets([
     ]
   }
 ]);
-assert.equal(handoverAnalysis.sheetName, "Bàn giao 4 đối tượng");
+assert.equal(handoverAnalysis.sheetName, "Bàn giao 6 nhóm lực lượng");
 assert.equal(handoverAnalysis.headerRowNumber, 4);
 assert.equal(handoverAnalysis.rows.length, 2);
 assert.equal(handoverAnalysis.validCount, 2);
@@ -468,7 +468,7 @@ assert.equal(handoverAnalysis.rows[0].rowNumber, 5);
 assert.equal(handoverAnalysis.rows[0].temporaryPassword, "123456");
 assert.equal(handoverAnalysis.rows[0].unit, "Ban CHQS xã Yên Thế");
 assert.ok(handoverAnalysis.rows.every(row => row.warnings.includes("Chưa có số điện thoại")));
-assert.deepEqual(handoverAnalysis.categoryCounts, { first_year: 0, mobile: 1, on_site: 1, specialist: 0 });
+assert.deepEqual(handoverAnalysis.categoryCounts, { first_year: 0, mobile: 1, on_site: 1, specialist: 0, standing_militia: 0, ban_chqs_standing: 0 });
 assert.deepEqual(handoverAnalysis.unmappedColumns, ["Cot la"]);
 assert.deepEqual(handoverAnalysis.missingColumns, []);
 const matrix = buildMilitiaMatrix([
@@ -486,6 +486,28 @@ assert.equal(canManageMilitiaForce(yenTheAdmin), true);
 assert.equal(canManageMilitiaForce(roomAdmin), false);
 assert.equal(canManageMilitiaForce(scopedRoomAdmin), true);
 assert.equal(canViewMilitiaPerson({ id: "m1", role: "member", unitId: "Ban CHQS xã Yên Thế", accountStatus: "active" }, { id: "m2", unitId: "Ban CHQS xã Yên Thế", villageId: "YT01" }), false);
+assert.equal(normalizeMilitiaCategory("Dân quân thường trực"), "standing_militia");
+assert.equal(normalizeMilitiaCategory("Lực lượng thường trực Ban CHQS xã Yên Thế"), "ban_chqs_standing");
+assert.equal(normalizeMilitiaCategory("thường trực"), null);
+const standingRows = validateMilitiaImport(parseDelimitedRows([
+  "Họ và tên,Nhóm lực lượng,Chức vụ,Vai trò,Thôn/bản",
+  "Nguyễn Văn C,Dân quân thường trực,,,",
+  "Trần Văn D,Lực lượng thường trực Ban CHQS xã Yên Thế,Chính trị viên,political_officer,Thôn Yên Cư",
+  "Lê Văn E,thường trực,,,"
+].join("\n")));
+assert.equal(standingRows[0].errors.length, 0);
+assert.ok(standingRows[0].warnings.some(error => error.includes("chưa ghi thôn")));
+assert.equal(standingRows[1].errors.length, 0);
+assert.equal(standingRows[1].villageId, "");
+assert.equal(standingRows[1].role, "political_officer");
+assert.ok(standingRows[2].errors.some(error => error.includes("6 nhóm")));
+const standingMatrix = buildMilitiaMatrix([
+  { unitId: "Ban CHQS xã Yên Thế", villageId: "YT11", militiaCategory: "standing_militia", forceStatus: "active" },
+  { unitId: "Ban CHQS xã Yên Thế", militiaCategory: "ban_chqs_standing", forceStatus: "active" }
+]);
+assert.equal(standingMatrix.total, 2);
+assert.equal(standingMatrix.villageTotal, 1);
+assert.equal(standingMatrix.matrix[10].byCategory.standing_militia, 1);
 const militiaUiSource = readFileSync(join(root, "src/components/admin/force/MilitiaManagement.tsx"), "utf8");
 assert.match(militiaUiSource, /YT12 là Thôn Đồng Tâm/);
 assert.doesNotMatch(militiaUiSource, /Còn thiếu tên thôn\/bản thứ 12|YT12 chưa có tên thật|11 tên thật/);

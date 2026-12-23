@@ -65,6 +65,13 @@ assert.equal(resolveVillage("Thôn Không Có").village, null);
 assert.equal(normalizeMilitiaCategory("Dân quân cơ động"), "mobile");
 assert.equal(normalizeMilitiaCategory("năm thứ nhất"), "first_year");
 assert.equal(normalizeMilitiaCategory("không rõ"), null);
+assert.equal(normalizeMilitiaCategory("Dân quân thường trực"), "standing_militia");
+assert.equal(normalizeMilitiaCategory("Lực lượng thường trực Ban CHQS xã Yên Thế"), "ban_chqs_standing");
+assert.equal(normalizeMilitiaCategory("thường trực"), null);
+assert.match(schema, /standing_militia/);
+assert.match(schema, /ban_chqs_standing/);
+assert.match(appsScriptDoc, /Dân quân thường trực/);
+assert.match(appsScriptDoc, /Lực lượng thường trực Ban CHQS/);
 
 // --- Scope: admin 3 phòng không tự có quyền; Ban CHQS và scope được cấp thì có
 assert.equal(
@@ -160,7 +167,8 @@ assert.match(server, /crypto\.randomBytes\(14\)/);
 assert.doesNotMatch(server, /addAuditLog\(\{[^}]*temporaryPassword/s);
 assert.match(server, /assertPersonalPasswordPolicy\(password\)/);
 assert.match(server, /assertPersonalPasswordPolicy\(newPassword\)/);
-assert.match(server, /hasMilitiaFields && role === UserRole\.MEMBER/);
+assert.match(server, /ban_chqs_standing/);
+assert.match(server, /standing_militia/);
 assert.match(server, /assertTemporaryPasswordPolicy\(temporaryPassword, hasMilitiaDetail\(targetUser\)\)/);
 assert.match(server, /assertTemporaryPasswordPolicy\(commonPassword, true\)/);
 assert.match(server, /isAllowedTemporaryPassword\(temporaryPassword, true\)/);
