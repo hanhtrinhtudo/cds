@@ -3,6 +3,7 @@ import { AccountStatus } from "../../../types";
 import { AppCaption, AppHeading, Skeleton } from "../../ui";
 import { ForceSharedProps } from "./forceTypes";
 import { isLearner } from "./forceUtils";
+import { resolveUserUnitName, UNKNOWN_UNIT_NAME } from "../../../utils/unitCatalog";
 
 interface Props extends Pick<ForceSharedProps, "users" | "units"> { activityToday?: number; analyticsLoading?: boolean; analyticsAvailable?: boolean; }
 
@@ -12,7 +13,7 @@ export default function ForceOverview({ users, units, activityToday, analyticsLo
   const locked = users.filter(user => [AccountStatus.SUSPENDED, AccountStatus.REJECTED].includes(user.accountStatus)).length;
   const learners = users.filter(isLearner).length;
   const managers = users.length - learners;
-  const representedUnits = new Set(users.map(user => user.unitId).filter(Boolean)).size || units.filter(unit => users.some(user => user.unitId === unit.id)).length;
+  const representedUnits = new Set(users.map(user => resolveUserUnitName(user, units)).filter(unit => unit !== UNKNOWN_UNIT_NAME)).size;
   const metrics = [
     ["Tổng quân số/tài khoản", users.length], ["Đang hoạt động", active], ["Chờ phê duyệt", pending],
     ["Bị khóa/tạm khóa", locked], ["Học viên", learners], ["Cán bộ/quản trị", managers],

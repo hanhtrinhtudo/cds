@@ -19,6 +19,7 @@ export interface ForceSharedProps {
   units: Array<{ id: string; name: string }>;
   onUpdateUserStatus: (userId: string, status: AccountStatus) => void;
   onChangeUserRole?: (userId: string, role: UserRole) => Promise<void>;
+  onChangeUserUnit?: (userId: string, unit: string) => Promise<void>;
 }
 
 export interface ProfileSectionProps {

@@ -10,6 +10,7 @@ import { ForceSharedProps, ForceTab } from "./forceTypes";
 import PersonnelRoster from "./PersonnelRoster";
 import RolePermissionPanel from "./RolePermissionPanel";
 import { permissionService } from "../../../services/permissionService";
+import { resolveUserUnitName } from "../../../utils/unitCatalog";
 
 const tabs: Array<{ id: ForceTab; label: string }> = [
   { id: "overview", label: "Tổng quan" }, { id: "roster", label: "Quân số" },
@@ -46,13 +47,13 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
     item.id !== "approval" || permissionService.canApproveAccounts(props.currentUser || null)
   );
   const effectiveTab = visibleTabs.some(item => item.id === tab) ? tab : "overview";
-  const unitName = (user: User) => props.units.find(unit => unit.id === user.unitId)?.name || user.organizationName || user.unitId || "Chưa xác định";
+  const unitName = (user: User) => resolveUserUnitName(user, props.units);
   return <div className="space-y-4" id="force-management">
     <div><AppCaption overline>Quản lý lực lượng</AppCaption><AppHeading level="h1" variant="headingL">Quản lý lực lượng</AppHeading><AppCaption>Quân số, hồ sơ học tập, phê duyệt và phân quyền trong một đầu mối.</AppCaption></div>
     <nav aria-label="Chức năng quản lý lực lượng" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">{visibleTabs.map(item => <Chip key={item.id} selected={effectiveTab === item.id} onClick={() => setTab(item.id)}>{item.label}</Chip>)}</nav>
     {effectiveTab === "overview" && <ForceOverview users={props.users} units={props.units} analyticsLoading={analytics.loading} analyticsAvailable={analytics.available} activityToday={analytics.activityToday} />}
-    {effectiveTab === "roster" && <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} />}
-    {effectiveTab === "profile" && (selectedUser ? <ElectronicLearningProfileV2 user={selectedUser} progress={props.progress} topics={props.topics} unitName={unitName(selectedUser)} selectedCaseId={props.selectedCaseId} onBack={() => setTab("roster")} /> : props.selectedLearnerId ? <div className="pixel-surface-flat p-3"><AppHeading level="h2" variant="title">Không tìm thấy học viên</AppHeading><AppCaption>Mã học viên: {props.selectedLearnerId}. Kiểm tra đồng bộ quân số hoặc mở hồ sơ từ danh sách.</AppCaption></div> : <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} />)}
+    {effectiveTab === "roster" && <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />}
+    {effectiveTab === "profile" && (selectedUser ? <ElectronicLearningProfileV2 user={selectedUser} progress={props.progress} topics={props.topics} unitName={unitName(selectedUser)} selectedCaseId={props.selectedCaseId} onBack={() => setTab("roster")} /> : props.selectedLearnerId ? <div className="pixel-surface-flat p-3"><AppHeading level="h2" variant="title">Không tìm thấy học viên</AppHeading><AppCaption>Mã học viên: {props.selectedLearnerId}. Kiểm tra đồng bộ quân số hoặc mở hồ sơ từ danh sách.</AppCaption></div> : <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />)}
     {effectiveTab === "approval" && <ApprovalQueue users={props.users} canApprove={permissionService.canApproveAccounts(props.currentUser || null)} onUpdateUserStatus={props.onUpdateUserStatus} />}
     {effectiveTab === "permissions" && <RolePermissionPanel />}
   </div>;
