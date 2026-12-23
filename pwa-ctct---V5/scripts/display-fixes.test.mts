@@ -23,6 +23,7 @@ import {
   classifyAudienceFit,
   sortByAudiencePriority
 } from "../src/utils/audience";
+import { canonicalUnitName, groupCanonicalUnitStats, UNKNOWN_UNIT_NAME } from "../src/utils/unitCatalog";
 
 // 1. Tin theo thời gian: loại tin không liên quan, giữ tin chính trị/quốc phòng/đơn vị.
 const news = [
@@ -386,3 +387,26 @@ assert.match(adminPanelSource, /Lọc theo trạng thái/);
 assert.match(adminPanelSource, /Lọc theo vai trò/);
 assert.match(adminPanelSource, /window\.confirm/);
 assert.match(adminPanelSource, /Cần phê duyệt/);
+
+
+// 15. Danh mục đơn vị chuẩn: mọi biến thể trong ảnh quản trị gom về 4 đơn vị + chưa xác định.
+for (const value of ["Phòng chính trị", "Phòng Chính trị"]) assert.equal(canonicalUnitName(value), "Phòng Chính trị");
+for (const value of ["Phòng tham mưu", "Phòng Tham mưu", "Phòng Tham Mưu", "phong thammuu"]) assert.equal(canonicalUnitName(value), "Phòng Tham mưu");
+for (const value of ["Phòng HC-KT", "Phòng Hậu cần - Kỹ thuật", "Phòng HCKT", "Ban HC-KT", "Phòng hậu cần - kỹ thuật", "Phòng Hậu Cần - Kỹ thuật", "Phòng Hậu cần -KT", "phòng hậu cần, kỹ thuật"]) assert.equal(canonicalUnitName(value), "Phòng HC-KT");
+assert.equal(canonicalUnitName("Ban CHQS xã Yên Thế"), "Ban CHQS xã Yên Thế");
+assert.equal(canonicalUnitName("Tự do"), UNKNOWN_UNIT_NAME);
+assert.deepEqual(
+  groupCanonicalUnitStats(["Phòng chính trị", "Phòng Chính trị", "phong thammuu", "Ban HC-KT", "Ban CHQS xã Yên Thế", "Tự do"], value => value),
+  [
+    { name: "Phòng Tham mưu", count: 1 },
+    { name: "Phòng Chính trị", count: 2 },
+    { name: "Phòng HC-KT", count: 1 },
+    { name: "Ban CHQS xã Yên Thế", count: 1 },
+    { name: UNKNOWN_UNIT_NAME, count: 1 }
+  ]
+);
+assert.match(commercialAuthSource, /CANONICAL_UNITS\.map/);
+assert.doesNotMatch(commercialAuthSource, /auth-unit-suggestions|datalist/);
+assert.match(adminPanelSource, /groupCanonicalUnitStats/);
+assert.match(adminPanelSource, /Lọc theo đơn vị/);
+assert.match(adminPanelSource, /runUserUnitAction/);
