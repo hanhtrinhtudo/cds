@@ -103,26 +103,36 @@ const signAppToken = (user: User): string => {
   );
 };
 
-const getVerifiedAuthUserId = async (req: express.Request): Promise<string | null> => {
+const getVerifiedAuthPayload = async (req: express.Request): Promise<jwt.JwtPayload | null> => {
   const token = getBearerToken(req);
   if (!token) return null;
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET, {
+    return jwt.verify(token, JWT_SECRET, {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
       algorithms: ["HS256"]
     }) as jwt.JwtPayload;
-    return typeof payload.sub === "string" ? payload.sub : null;
   } catch (error) {
     return null;
   }
 };
 
 const getAuthUser = async (req: express.Request): Promise<User | null> => {
-  const authUserId = await getVerifiedAuthUserId(req);
+  const payload = await getVerifiedAuthPayload(req);
+  const authUserId = typeof payload?.sub === "string" ? payload.sub : null;
   if (!authUserId) return null;
-  return (await dbEngine.getUserById(authUserId)) || null;
+  const user = (await dbEngine.getUserById(authUserId)) || null;
+  if (!user) return null;
+  // Thu hồi token cũ sau khi đổi/đặt lại mật khẩu: token cấp trước thời
+  // điểm passwordChangedAt không còn hiệu lực (trừ token mới cấp ngay
+  // trong cùng giây đổi mật khẩu).
+  const changedAt = user.passwordChangedAt ? Date.parse(user.passwordChangedAt) : NaN;
+  const issuedAt = typeof payload?.iat === "number" ? payload.iat * 1000 : NaN;
+  if (Number.isFinite(changedAt) && Number.isFinite(issuedAt) && issuedAt < changedAt - 1000) {
+    return null;
+  }
+  return user;
 };
 
 const attachRequestUser = (req: express.Request, user: User) => {
@@ -816,7 +826,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
     // có hồ sơ thôn/đối tượng) bởi quản trị viên có phạm vi Ban CHQS.
     assertTemporaryPasswordPolicy(
       temporaryPassword,
-      hasMilitiaFields
+      hasMilitiaFields && role !== UserRole.ADMIN
     );
     if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
       return res.status(400).json({ error: "Ten dang nhap khong dung dinh dang." });
@@ -1167,7 +1177,7 @@ app.post(
       }
       const generated = !providedPassword;
       const temporaryPassword = providedPassword || generateTemporaryPassword();
-      assertTemporaryPasswordPolicy(temporaryPassword, hasMilitiaDetail(targetUser));
+      assertTemporaryPasswordPolicy(temporaryPassword, hasMilitiaDetail(targetUser) && targetUser.role !== UserRole.ADMIN);
       const passwordHash = await bcrypt.hash(temporaryPassword, 12);
       // Bắt buộc đổi ở lần đăng nhập tiếp theo; updatePassword cập nhật
       // password_changed_at. Nhật ký không chứa mật khẩu.
@@ -1485,8 +1495,10 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
       duplicateErrors.push(`Số điện thoại trùng trong đợt nhập với dòng ${seenPhones.get(phone)}`);
     }
     const temporaryPassword = row.temporaryPassword || commonPassword || generateTemporaryPassword();
-    if (!isAllowedTemporaryPassword(temporaryPassword, true)) {
-      errors.push(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
+    if (!isAllowedTemporaryPassword(temporaryPassword, bulkRole !== UserRole.ADMIN)) {
+      errors.push(bulkRole === UserRole.ADMIN
+        ? "Tài khoản admin vận hành chính thức không được dùng mật khẩu khởi tạo chung"
+        : MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
     }
 
     if (username && !seenUsernames.has(username)) seenUsernames.set(username, row.rowNumber);
