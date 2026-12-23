@@ -5,6 +5,8 @@ import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
 import { CANONICAL_UNITS, isCanonicalUnitName } from "../utils/unitCatalog";
+import { resolveVillage } from "../utils/militiaCatalog";
+import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 
 interface AuthProps {
   currentUser: User | null;
@@ -153,8 +155,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setNewPassword("");
       setConfirmNewPassword("");
       onLogin(res.user);
-    } catch {
-      setError("Không thể đổi mật khẩu. Vui lòng thử lại.");
+    } catch (error) {
+      setError(error instanceof Error && error.message ? error.message : "Không thể đổi mật khẩu. Vui lòng thử lại.");
     } finally {
       setSubmitting(null);
     }
@@ -254,6 +256,12 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
           {currentUser?.mustChangePassword ? (
             <form onSubmit={handleRequiredPasswordChange} className="auth-form" id="required-password-change-form">
+              {(currentUser.villageId || currentUser.village || currentUser.militiaCategory) && (
+                <Alert
+                  variant="info"
+                  description={`${resolveVillage(currentUser.villageId || currentUser.village).village?.name || currentUser.village || currentUser.villageId || "Chưa xác định thôn/bản"} · ${militiaCategoryDisplayLabel(currentUser.militiaCategory)} · ${forceStatusDisplayLabel(currentUser.forceStatus)}${currentUser.villageId === "YT12" ? " · Tên thôn/bản thứ 12 đang chờ bổ sung" : ""}`}
+                />
+              )}
               <PasswordInput
                 label="Mật khẩu được cấp"
                 placeholder="Nhập mật khẩu được cấp"

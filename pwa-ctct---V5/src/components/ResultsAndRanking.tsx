@@ -24,6 +24,9 @@ import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatPercentVi, formatViDate, normalizeSearchText, overallLearningPercent } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
+import { authService } from "../services/authService";
+import { resolveVillage } from "../utils/militiaCatalog";
+import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 
 type ExamOption = {
   key: string;
@@ -80,8 +83,51 @@ export default function ResultsAndRanking({
     try { localStorage.setItem("ptkv_dark_mode", darkMode ? "1" : "0"); } catch { /* bỏ qua */ }
   }, [darkMode]);
   const [historyOpen, setHistoryOpen] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordChangedAt, setPasswordChangedAt] = useState(user.passwordChangedAt || "");
   const [notificationEnabled, setNotificationEnabled] = useState(true);
   const [dailyReminder, setDailyReminder] = useState(true);
+
+  const ownVillage = resolveVillage(user.villageId || user.village).village;
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPasswordMessage("");
+    setPasswordError("");
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordError("Vui lòng nhập đủ mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới.");
+      return;
+    }
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setPasswordError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Mật khẩu mới và xác nhận mật khẩu không trùng khớp.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const result = await authService.changePassword(currentPassword, newPassword);
+      setPasswordChangedAt(result.user.passwordChangedAt || new Date().toISOString());
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordMessage(result.message || "Đã đổi mật khẩu.");
+    } catch (error) {
+      setPasswordError(error instanceof Error && error.message ? error.message : "Không thể đổi mật khẩu. Vui lòng thử lại.");
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   const extractRows = (payload: any): any[] => {
     if (Array.isArray(payload)) return payload;
@@ -420,6 +466,56 @@ export default function ResultsAndRanking({
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(reqCompletionPercent)}>
               <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, reqCompletionPercent))}%` }} />
             </div>
+
+            <div className="mt-4 border-t border-[var(--app-color-divider)] pt-4">
+              <h3 className="text-sm font-extrabold">Hồ sơ dân quân của tôi</h3>
+              {(user.villageId || user.village || user.militiaCategory) ? (
+                <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+                  <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                    <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Thôn/bản</p>
+                    <p className="mt-1 font-extrabold">{ownVillage?.name || user.village || user.villageId}</p>
+                    {ownVillage?.code === "YT12" && ownVillage.isPlaceholderName && <p className="mt-1 text-xs font-bold text-amber-700">Tên thôn/bản thứ 12 đang chờ Ban CHQS xã bổ sung.</p>}
+                  </div>
+                  <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                    <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Đối tượng</p>
+                    <p className="mt-1 font-extrabold">{militiaCategoryDisplayLabel(user.militiaCategory)}</p>
+                  </div>
+                  <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                    <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Trạng thái lực lượng</p>
+                    <p className="mt-1 font-extrabold">{forceStatusDisplayLabel(user.forceStatus)}</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chưa cập nhật thôn/bản và đối tượng dân quân. Liên hệ Ban CHQS xã Yên Thế nếu thông tin chưa đúng.</p>
+              )}
+              {(user.position || user.joinedForceAt) && (
+                <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">
+                  {user.position ? `Chức vụ/biên chế: ${user.position}` : ""}
+                  {user.position && user.joinedForceAt ? " · " : ""}
+                  {user.joinedForceAt ? `Ngày vào lực lượng: ${formatViDate(user.joinedForceAt) || user.joinedForceAt}` : ""}
+                </p>
+              )}
+            </div>
+
+            <details className="mt-4 rounded-[10px] border border-[var(--app-color-border)] bg-white" open={Boolean(user.mustChangePassword)}>
+              <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-extrabold">Đổi mật khẩu</summary>
+              <form onSubmit={handleChangePassword} className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
+                {user.mustChangePassword && <Alert variant="warning" description="Đồng chí đang dùng mật khẩu tạm. Hãy đổi mật khẩu cá nhân ngay." />}
+                {passwordMessage && <Alert variant="success" description={passwordMessage} />}
+                {passwordError && <Alert variant="danger" description={passwordError} />}
+                <label className="block text-sm font-bold">Mật khẩu hiện tại
+                  <input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                </label>
+                <label className="block text-sm font-bold">Mật khẩu mới
+                  <input type="password" autoComplete="new-password" value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Ít nhất 8 ký tự, gồm chữ và số" className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                </label>
+                <label className="block text-sm font-bold">Xác nhận mật khẩu mới
+                  <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                </label>
+                {passwordChangedAt && <p className="text-xs text-[var(--app-color-text-muted)]">Lần đổi mật khẩu gần nhất: {formatViDate(passwordChangedAt) || passwordChangedAt}</p>}
+                <Button type="submit" loading={passwordBusy}>Đổi mật khẩu</Button>
+              </form>
+            </details>
           </section>
 
           <details className="profile-area-history order-5 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]" open={historyOpen} onToggle={event => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}>
