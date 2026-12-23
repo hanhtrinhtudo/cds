@@ -3,7 +3,6 @@ import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanExamTitle, cleanExplanation } from "../utils/display";
-import { assertNotDemoSession } from "./demoAccountService";
 
 export interface ExamTarget {
   key: string;
@@ -149,7 +148,6 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
 };
 
 const getJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
-  assertNotDemoSession();
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   const payload = await response.json() as T & { ok?: boolean; error?: string };
@@ -158,7 +156,6 @@ const getJson = async <T>(action: string, params: Record<string, unknown> = {}, 
 };
 
 const getText = async (action: string, params: Record<string, unknown>, apiSource: "official" | "mock") => {
-  assertNotDemoSession();
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   return response.text();
@@ -438,7 +435,6 @@ export const examService = {
   },
 
   async submitExamResult(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
-    assertNotDemoSession();
     const isMock = payload.extra?.apiSource === "mock" || payload.extra?.mode === "mock";
     const mockDetails = payload.answers.map(answer => ({
       index: answer.no,

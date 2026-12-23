@@ -1,5 +1,4 @@
 import { getPersistenceApiUrl } from "./persistenceService";
-import { assertNotDemoSession } from "./demoAccountService";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -97,7 +96,6 @@ export class AnalyticsError extends Error {
 }
 
 const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
-  assertNotDemoSession();
   const base = getPersistenceApiUrl();
   if (!base) throw new AnalyticsError("ANALYTICS_URL_MISSING");
   const controller = new AbortController();

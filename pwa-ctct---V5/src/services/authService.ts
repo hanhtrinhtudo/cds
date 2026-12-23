@@ -1,6 +1,5 @@
 import { AccountStatus, User, UserRole } from "../types";
 import { apiClient } from "./apiClient";
-import { assertNotDemoSession } from "./demoAccountService";
 
 type LoginResponse = { message: string; token: string; user: User };
 type LegacyAuthAction =
@@ -103,7 +102,6 @@ const normalizeLegacyUser = (payload: any): User => {
 };
 
 const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, any> = {}) => {
-  assertNotDemoSession();
   if (!LEGACY_AUTH_API_URL) {
     throw new Error("Chưa cấu hình kết nối đăng nhập.");
   }

@@ -1,6 +1,5 @@
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
-import { assertNotDemoSession } from "./demoAccountService";
 import {
   Organization,
   OrganizationAlias,
@@ -188,7 +187,6 @@ export const resolveOrganizationLocally = (name: string): OrganizationResolveRes
 };
 
 const legacyRequest = async <T>(action: LegacyOrganizationAction, payload: Record<string, unknown> = {}): Promise<T> => {
-  assertNotDemoSession();
   const base = authApiUrl();
   if (!base) throw new Error("Thiếu VITE_LEGACY_AUTH_API_URL cho quản lý tổ chức.");
 

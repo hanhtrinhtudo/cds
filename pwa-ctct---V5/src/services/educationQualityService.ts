@@ -1,9 +1,6 @@
 import type { EducationQualityRecords } from "../types";
 
 const STORAGE_KEY = "cdspct_education_quality_v1";
-const DEMO_STORAGE_KEY = "cdspct_demo_education_quality_v1";
-
-const storageKey = (namespace?: "demo") => namespace === "demo" ? DEMO_STORAGE_KEY : STORAGE_KEY;
 
 const emptyRecords = (): EducationQualityRecords => ({
   reflections: [],
@@ -16,9 +13,9 @@ const emptyRecords = (): EducationQualityRecords => ({
 const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
 
 export const educationQualityService = {
-  load(namespace?: "demo"): EducationQualityRecords {
+  load(): EducationQualityRecords {
     try {
-      const raw = localStorage.getItem(storageKey(namespace));
+      const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return emptyRecords();
       const parsed = JSON.parse(raw) as Partial<EducationQualityRecords>;
       return {
@@ -33,9 +30,9 @@ export const educationQualityService = {
     }
   },
 
-  save(records: EducationQualityRecords, namespace?: "demo"): void {
+  save(records: EducationQualityRecords): void {
     try {
-      localStorage.setItem(storageKey(namespace), JSON.stringify(records));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
     } catch {
       // Thiết bị chặn lưu trữ: giao diện vẫn giữ dữ liệu trong phiên hiện tại.
     }

@@ -1,6 +1,5 @@
 import { LearningProgress, LearningStatus, QuizAttempt } from "../types";
 import { ReviewPack, ReviewSourceType } from "./reviewService";
-import { assertNotDemoSession } from "./demoAccountService";
 
 const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
 export const getPersistenceApiUrl = () =>
@@ -84,7 +83,6 @@ export class PersistenceError extends Error {
 }
 
 const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}, write = false): Promise<T> => {
-  assertNotDemoSession();
   const base = getPersistenceApiUrl();
   if (!base) throw new PersistenceError("PERSISTENCE_URL_MISSING");
   const controller = new AbortController();

@@ -1,5 +1,3 @@
-import { assertNotDemoSession } from "./demoAccountService";
-
 export class ApiError extends Error {
   status: number;
   details?: any;
@@ -94,7 +92,6 @@ const legacyPayloadList = (payload: any): any[] => {
 };
 
 const legacyRequest = async (action: string, payload: Record<string, any> = {}) => {
-  assertNotDemoSession();
   if (!LEGACY_AUTH_API_URL) throw new ApiError("Thiếu VITE_LEGACY_AUTH_API_URL cho chế độ legacy_apps_script.", 500);
   const response = await fetch(LEGACY_AUTH_API_URL, {
     method: "POST",
@@ -161,7 +158,6 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
 };
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  assertNotDemoSession();
   const legacyResult = await legacyApiRequest<T>(endpoint, options);
   if (legacyResult !== undefined) return legacyResult;
   const token = getAuthToken();

@@ -25,7 +25,6 @@ import {
 } from "../data/cdsLegacyData";
 import { RankingEntry } from "./reportService";
 import { friendlySourceName } from "../utils/display";
-import { isDemoSessionActive } from "./demoAccountService";
 
 const apiUrl = (key: string) => (import.meta as any).env?.[key] || "";
 const defaultLegacyApi = () =>
@@ -35,7 +34,7 @@ const defaultLegacyApi = () =>
   "";
 
 const safeFetchJson = async <T>(url: string, init?: RequestInit): Promise<T | null> => {
-  if (!url || isDemoSessionActive()) return null;
+  if (!url) return null;
   try {
     const response = await fetch(url, init);
     if (!response.ok) return null;
