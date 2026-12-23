@@ -530,3 +530,21 @@ const authPasswordSource = readFileSync(join(root, "src/components/Auth.tsx"), "
 assert.match(authPasswordSource, /isStrongPersonalPassword\(regPassword\)/);
 assert.match(authPasswordSource, /isStrongPersonalPassword\(newPassword\)/);
 assert.match(authPasswordSource, /không được giữ nguyên 123456/);
+
+const standingPlanSource = readFileSync(join(root, "src/utils/militiaCatalog.ts"), "utf8");
+assert.match(standingPlanSource, /Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách/);
+assert.match(standingPlanSource, /currentStrength: 0/);
+assert.match(standingPlanSource, /Tiểu đội trưởng.*Tiểu đội phó.*Chiến sĩ/s);
+assert.match(militiaUiSource, /STANDING_MILITIA_PLAN\.statusLabel/);
+assert.match(militiaUiSource, /không tính vào tổng hiện tại/);
+assert.match(militiaUiSource, /Chưa bổ sung/);
+assert.match(militiaUiSource, /standingMilitiaSquadTemplateCsv/);
+assert.match(militiaServiceSource, /standingMilitiaSquadTemplateCsv/);
+assert.match(militiaServiceSource, /Chờ bổ sung danh sách tiểu đội dự kiến năm 2027/);
+const blankStandingTemplate = validateMilitiaImport(parseDelimitedRows([
+  "Họ và tên,Tên đăng nhập,Mật khẩu tạm,Thôn/bản,Nhóm lực lượng,Chức vụ/biên chế,Bắt buộc đổi mật khẩu lần đầu,Ghi chú",
+  ",,123456,,Dân quân thường trực,Tiểu đội trưởng,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027",
+  ",,123456,,Dân quân thường trực,Tiểu đội phó,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027",
+  ",,123456,,Dân quân thường trực,Chiến sĩ,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027"
+].join("\n")));
+assert.equal(blankStandingTemplate.length, 0);
