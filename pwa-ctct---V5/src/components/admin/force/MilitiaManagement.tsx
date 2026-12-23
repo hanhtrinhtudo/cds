@@ -13,6 +13,8 @@ import {
   DEFAULT_VILLAGES,
   FORCE_STATUSES,
   MILITIA_CATEGORIES,
+  VILLAGE_FORCE_CATEGORIES,
+  forceGroupRequiresVillage,
   MilitiaImportAnalysis,
   MilitiaImportRow,
   VillageCatalogItem,
@@ -227,7 +229,7 @@ export default function MilitiaManagement({
       });
       return { village, total: Number(row?.total) || Object.values(rowByCategory).reduce((sum, value) => sum + value, 0), byCategory: rowByCategory };
     });
-    return { total: report.total, byCategory, byStatus, matrix };
+    return { total: report.total, villageTotal: matrix.reduce((sum, row) => sum + row.total, 0), noVillageTotal: Math.max(0, report.total - matrix.reduce((sum, row) => sum + row.total, 0)), byCategory, byStatus, matrix };
   }, [aggregatePeople, canManage, report, villages]);
 
   const requiredTopics = useMemo(() => {
@@ -285,7 +287,7 @@ export default function MilitiaManagement({
     const accountMatches = accountFilter === "all"
       || (accountFilter === "must_change" ? person.mustChangePassword : String(person.accountStatus) === accountFilter);
     return (!query || text.includes(foldVietnamese(query)))
-      && (villageFilter === "all" || village?.id === villageFilter)
+      && (villageFilter === "all" || (villageFilter === "no_village" ? !village : village?.id === villageFilter))
       && (categoryFilter === "all" || militiaCategoryCode(person.militiaCategory) === categoryFilter)
       && (forceStatusFilter === "all" || forceStatusCode(person.forceStatus) === forceStatusFilter)
       && accountMatches;
@@ -325,15 +327,15 @@ export default function MilitiaManagement({
 
   const saveProfile = () => {
     if (!selectedPerson) return;
-    if (!draft.villageId || !draft.militiaCategory) {
-      setActionError("Vui lòng chọn thôn/bản và đối tượng dân quân.");
+    if (!draft.militiaCategory || (forceGroupRequiresVillage(draft.militiaCategory) && !draft.villageId)) {
+      setActionError("Vui lòng chọn nhóm lực lượng và thôn/bản đối với nhóm bắt buộc ghi thôn/bản.");
       return;
     }
     const village = villages.find(item => item.id === draft.villageId);
     void runAction("save-profile", async () => {
       const updated = await militiaService.updateProfile(selectedPerson.id, {
-        villageId: draft.villageId,
-        village: village?.name,
+        villageId: draft.militiaCategory === "ban_chqs_standing" ? "" : draft.villageId,
+        village: draft.militiaCategory === "ban_chqs_standing" ? "" : village?.name,
         militiaCategory: draft.militiaCategory,
         forceStatus: draft.forceStatus,
         position: draft.position.trim(),
@@ -416,7 +418,7 @@ export default function MilitiaManagement({
       setActionError(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
       return;
     }
-    if (!window.confirm(`Tạo ${validImportRows.length} tài khoản dân quân từ các dòng hợp lệ?`)) return;
+    if (!window.confirm(`Tạo ${validImportRows.length} tài khoản lực lượng từ các dòng hợp lệ?`)) return;
     const prepared = validImportRows.map(row => ({
       row,
       // File bàn giao/nhập chuẩn có mật khẩu tạm thì dùng đúng mật khẩu đó;
@@ -432,7 +434,7 @@ export default function MilitiaManagement({
           fullName: item.row.fullName,
           username: item.row.username,
           temporaryPassword: item.temporaryPassword,
-          villageName: item.row.villageName,
+          villageName: item.row.villageName || "Ban CHQS xã Yên Thế",
           militiaCategoryLabel: militiaCategoryDisplayLabel(item.row.militiaCategory)
         })));
         setImportRows(current => current.filter(row => !createdUsernames.has(foldVietnamese(row.username))));
@@ -475,7 +477,7 @@ export default function MilitiaManagement({
   };
 
   const assignmentRecipients = people.filter(person => {
-    if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || String(person.role) !== "member") return false;
+    if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || ["admin", "guest"].includes(String(person.role))) return false;
     const villageMatches = assignmentScope === "all" || assignmentScope === "category"
       || resolveVillage(person.villageId || person.village, villages).village?.id === assignmentVillageId;
     const categoryMatches = assignmentScope === "all" || assignmentScope === "village"
@@ -576,7 +578,7 @@ export default function MilitiaManagement({
         <div>
           <AppCaption overline>Ban CHQS xã Yên Thế</AppCaption>
           <AppHeading level="h2" variant="title">Dân quân xã Yên Thế</AppHeading>
-          <AppCaption>Quân số theo 12 thôn/bản và 4 đối tượng; tài khoản, học tập và giao nhiệm vụ trong một đầu mối.</AppCaption>
+          <AppCaption>Quân số 6 nhóm lực lượng; ma trận thôn/bản chỉ tính nhóm có thôn/bản cư trú.</AppCaption>
         </div>
         <Button type="button" variant="secondary" size="sm" loading={loading} onClick={() => void load()}>Tải lại</Button>
       </div>
@@ -616,7 +618,7 @@ export default function MilitiaManagement({
             ))}
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {MILITIA_CATEGORIES.map(category => (
               <div key={category.code} className="pixel-surface-flat p-3">
                 <AppCaption>{category.label}</AppCaption>
@@ -627,15 +629,15 @@ export default function MilitiaManagement({
 
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
-              <AppHeading level="h3" variant="title">Ma trận quân số 12 thôn/bản × 4 đối tượng</AppHeading>
-              <AppCaption>Tính toàn bộ hồ sơ dân quân, gồm đang phục vụ, tạm vắng và đã ra khỏi lực lượng.</AppCaption>
+              <AppHeading level="h3" variant="title">Ma trận quân số 12 thôn/bản × 5 nhóm dân quân</AppHeading>
+              <AppCaption>Dân quân thường trực có ghi thôn/bản cư trú được tính vào thôn; lực lượng thường trực Ban CHQS không tính vào ma trận thôn.</AppCaption>
             </div>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--app-color-border)] text-left">
                     <th className="p-2">Thôn/bản</th>
-                    {MILITIA_CATEGORIES.map(category => <th key={category.code} className="p-2 text-center">{category.shortLabel}</th>)}
+                    {VILLAGE_FORCE_CATEGORIES.map(category => <th key={category.code} className="p-2 text-center">{category.shortLabel}</th>)}
                     <th className="p-2 text-center">Tổng</th>
                   </tr>
                 </thead>
@@ -646,7 +648,7 @@ export default function MilitiaManagement({
                         {row.village.name} <span className="font-semibold text-[var(--app-color-text-muted)]">({row.village.code})</span>
                         {row.village.isPlaceholderName && <Badge variant="pending" className="ml-2">Chờ tên thật</Badge>}
                       </th>
-                      {MILITIA_CATEGORIES.map(category => <td key={category.code} className="p-2 text-center">{row.byCategory[category.code]}</td>)}
+                      {VILLAGE_FORCE_CATEGORIES.map(category => <td key={category.code} className="p-2 text-center">{row.byCategory[category.code]}</td>)}
                       <td className="p-2 text-center font-extrabold">{row.total}</td>
                     </tr>
                   ))}
@@ -654,7 +656,7 @@ export default function MilitiaManagement({
                 <tfoot>
                   <tr className="font-extrabold">
                     <th className="p-2 text-left">Tổng toàn xã</th>
-                    {MILITIA_CATEGORIES.map(category => <td key={category.code} className="p-2 text-center">{summary.byCategory[category.code]}</td>)}
+                    {VILLAGE_FORCE_CATEGORIES.map(category => <td key={category.code} className="p-2 text-center">{summary.byCategory[category.code]}</td>)}
                     <td className="p-2 text-center">{summary.total}</td>
                   </tr>
                 </tfoot>
@@ -669,7 +671,7 @@ export default function MilitiaManagement({
                   </div>
                   {row.village.isPlaceholderName && <p className="mt-1 text-xs font-bold text-amber-700">Chờ bổ sung tên thật</p>}
                   <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                    {MILITIA_CATEGORIES.map(category => (
+                    {VILLAGE_FORCE_CATEGORIES.map(category => (
                       <div key={category.code} className="rounded-lg bg-[var(--app-color-section)] p-2">
                         <AppCaption>{category.shortLabel}</AppCaption>
                         <p className="font-extrabold">{row.byCategory[category.code]}</p>
@@ -683,7 +685,7 @@ export default function MilitiaManagement({
 
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
-              <AppHeading level="h3" variant="title">Học tập dân quân</AppHeading>
+              <AppHeading level="h3" variant="title">Học tập lực lượng</AppHeading>
               <AppCaption>
                 Hoàn thành tính theo {requiredTopics.length} bài bắt buộc hiện có. Cần bồi dưỡng gồm chưa đạt 50% bài bắt buộc, điểm trung bình dưới 6 hoặc được đánh dấu cần ôn lại.
               </AppCaption>
@@ -735,6 +737,7 @@ export default function MilitiaManagement({
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Tìm họ tên, tài khoản, điện thoại, chức vụ" aria-label="Tìm dân quân" className={`${inputClass} xl:col-span-2`} />
             <select value={villageFilter} onChange={event => setVillageFilter(event.target.value)} aria-label="Lọc thôn/bản" className={inputClass}>
               <option value="all">Tất cả thôn/bản</option>
+                  <option value="no_village">Không theo thôn/bản</option>
               {villages.map(village => <option key={village.id} value={village.id}>{village.name} ({village.code})</option>)}
             </select>
             <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} aria-label="Lọc đối tượng" className={inputClass}>
@@ -755,7 +758,7 @@ export default function MilitiaManagement({
               </select>
             </div>
           </div>
-          <AppCaption>Hiển thị {filteredPeople.length}/{people.length} hồ sơ dân quân.</AppCaption>
+          <AppCaption>Hiển thị {filteredPeople.length}/{people.length} hồ sơ lực lượng.</AppCaption>
 
           {selectedPerson && (
             <section className="pixel-surface-flat space-y-3 border-l-4 border-l-[var(--app-color-brand-primary)] p-3 md:p-4">
@@ -772,15 +775,15 @@ export default function MilitiaManagement({
                 <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedId("")}>Đóng hồ sơ</Button>
               </div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                <label><span className={labelClass}>Thôn/bản</span>
+                <label><span className={labelClass}>Thôn/bản cư trú</span>
                   <select value={draft.villageId} onChange={event => setDraft(current => ({ ...current, villageId: event.target.value }))} className={inputClass}>
-                    <option value="">Chọn thôn/bản</option>
+                    <option value="">Không theo thôn/bản</option>
                     {villages.map(village => <option key={village.id} value={village.id}>{village.name} ({village.code})</option>)}
                   </select>
                 </label>
-                <label><span className={labelClass}>Đối tượng</span>
+                <label><span className={labelClass}>Nhóm lực lượng</span>
                   <select value={draft.militiaCategory} onChange={event => setDraft(current => ({ ...current, militiaCategory: event.target.value }))} className={inputClass}>
-                    <option value="">Chọn đối tượng</option>
+                    <option value="">Chọn nhóm lực lượng</option>
                     {MILITIA_CATEGORIES.map(category => <option key={category.code} value={category.code}>{category.label}</option>)}
                   </select>
                 </label>
@@ -923,7 +926,7 @@ export default function MilitiaManagement({
             </div>
             <Alert
               variant="info"
-              description="Cột bắt buộc: Họ và tên, Thôn/bản (mã YT01–YT12 hoặc tên thôn/bản, ví dụ YT12 hoặc Thôn Đồng Tâm), Đối tượng dân quân. Số điện thoại trống chỉ cảnh báo bổ sung hồ sơ, không chặn tạo tài khoản."
+              description="Cột bắt buộc: Họ và tên, Nhóm lực lượng. Thôn/bản bắt buộc với 4 đối tượng dân quân theo thôn; dân quân thường trực ghi thôn/bản cư trú nếu có; lực lượng thường trực Ban CHQS không ghi thôn/bản. Ghi rõ “Dân quân thường trực” hoặc “Lực lượng thường trực Ban CHQS”, không ghi chung “thường trực”. Số điện thoại trống chỉ cảnh báo."
             />
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
@@ -1061,14 +1064,14 @@ export default function MilitiaManagement({
               <input type="datetime-local" value={assignmentDeadline} onChange={event => setAssignmentDeadline(event.target.value)} className={inputClass} />
             </label>
             {(assignmentScope === "village" || assignmentScope === "village_category") && (
-              <label><span className={labelClass}>Thôn/bản</span>
+              <label><span className={labelClass}>Thôn/bản cư trú</span>
                 <select value={assignmentVillageId} onChange={event => setAssignmentVillageId(event.target.value)} className={inputClass}>
                   {villages.map(village => <option key={village.id} value={village.id}>{village.name} ({village.code})</option>)}
                 </select>
               </label>
             )}
             {(assignmentScope === "category" || assignmentScope === "village_category") && (
-              <label><span className={labelClass}>Đối tượng</span>
+              <label><span className={labelClass}>Nhóm lực lượng</span>
                 <select value={assignmentCategory} onChange={event => setAssignmentCategory(event.target.value)} className={inputClass}>
                   {MILITIA_CATEGORIES.map(category => <option key={category.code} value={category.code}>{category.label}</option>)}
                 </select>
