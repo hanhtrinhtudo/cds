@@ -1065,7 +1065,7 @@ BEGIN
         ALTER TABLE users
             ADD CONSTRAINT users_militia_category_check
             CHECK (militia_category IS NULL OR militia_category IN
-                ('first_year', 'mobile', 'on_site', 'specialist'));
+                ('first_year', 'mobile', 'on_site', 'specialist', 'standing_militia', 'ban_chqs_standing'));
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_force_status_check') THEN
         ALTER TABLE users
@@ -1127,9 +1127,9 @@ CREATE TABLE IF NOT EXISTS militia_force_history (
     from_village_id TEXT REFERENCES village_catalog(id) ON DELETE SET NULL,
     to_village_id TEXT REFERENCES village_catalog(id) ON DELETE SET NULL,
     from_category TEXT CHECK (from_category IS NULL OR from_category IN
-        ('first_year', 'mobile', 'on_site', 'specialist')),
+        ('first_year', 'mobile', 'on_site', 'specialist', 'standing_militia', 'ban_chqs_standing')),
     to_category TEXT CHECK (to_category IS NULL OR to_category IN
-        ('first_year', 'mobile', 'on_site', 'specialist')),
+        ('first_year', 'mobile', 'on_site', 'specialist', 'standing_militia', 'ban_chqs_standing')),
     from_status TEXT CHECK (from_status IS NULL OR from_status IN
         ('active', 'temporarily_absent', 'left_force')),
     to_status TEXT CHECK (to_status IS NULL OR to_status IN
@@ -1177,7 +1177,7 @@ BEGIN
         ALTER TABLE learning_assignments
             ADD CONSTRAINT learning_assignments_category_check
             CHECK (assigned_militia_category IS NULL OR assigned_militia_category IN
-                ('first_year', 'mobile', 'on_site', 'specialist'));
+                ('first_year', 'mobile', 'on_site', 'specialist', 'standing_militia', 'ban_chqs_standing'));
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'learning_assignments_scope_check') THEN
         ALTER TABLE learning_assignments
@@ -1448,3 +1448,14 @@ WITH CHECK (
     )
   )
 );
+
+
+-- Bổ sung 2 nhóm thường trực cho cơ sở dữ liệu đã chạy schema cũ.
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_militia_category_check;
+ALTER TABLE users ADD CONSTRAINT users_militia_category_check
+  CHECK (militia_category IS NULL OR militia_category IN
+    ('first_year','mobile','on_site','specialist','standing_militia','ban_chqs_standing'));
+ALTER TABLE learning_assignments DROP CONSTRAINT IF EXISTS learning_assignments_assigned_militia_category_check;
+ALTER TABLE learning_assignments ADD CONSTRAINT learning_assignments_assigned_militia_category_check
+  CHECK (assigned_militia_category IS NULL OR assigned_militia_category IN
+    ('first_year','mobile','on_site','specialist','standing_militia','ban_chqs_standing'));

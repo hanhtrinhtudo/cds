@@ -507,7 +507,7 @@ const resolveMilitiaTargets = async (
   const categories: string[] = [];
   for (const input of categoryInputs) {
     const category = normalizeMilitiaCategory(input);
-    if (!category) return { error: `Doi tuong dan quan khong thuoc 4 loai chuan: ${input}` };
+    if (!category) return { error: `Nhom luc luong khong thuoc 6 nhom chuan: ${input}` };
     if (!categories.includes(category)) categories.push(category);
   }
 
@@ -528,7 +528,10 @@ const resolveMilitiaTargets = async (
     return { error: "Vui long chon thon/ban de giao theo thon." };
   }
   if ((scope === "category" || scope === "village_category") && !categories.length) {
-    return { error: "Vui long chon doi tuong dan quan de giao theo doi tuong." };
+    return { error: "Vui long chon nhom luc luong de giao theo nhom." };
+  }
+  if (scope === "village_category" && categories.includes("ban_chqs_standing")) {
+    return { error: "Luc luong thuong truc Ban CHQS khong giao theo thon/ban; hay giao theo nhom luc luong." };
   }
 
   const units = await dbEngine.getUnits().catch(() => [] as UnitRow[]);
@@ -538,7 +541,7 @@ const resolveMilitiaTargets = async (
     .filter(
       user =>
         isMilitiaUser(user, units) &&
-        user.role === UserRole.MEMBER &&
+        user.role !== UserRole.ADMIN && user.role !== UserRole.GUEST &&
         user.accountStatus === AccountStatus.ACTIVE &&
         normalizeForceStatus(user.forceStatus) !== "left_force"
     )
@@ -813,7 +816,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
     // có hồ sơ thôn/đối tượng) bởi quản trị viên có phạm vi Ban CHQS.
     assertTemporaryPasswordPolicy(
       temporaryPassword,
-      hasMilitiaFields && role === UserRole.MEMBER
+      hasMilitiaFields
     );
     if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
       return res.status(400).json({ error: "Ten dang nhap khong dung dinh dang." });
@@ -824,14 +827,17 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
     let villageProfile: Partial<User> = {};
     if (hasMilitiaFields) {
       const villages = await dbEngine.getVillages();
-      const resolvedVillage = resolveVillage(villageId || village, villages).village;
       const category = normalizeMilitiaCategory(militiaCategory);
-      if (!resolvedVillage || !category) {
-        return res.status(400).json({ error: "Thon/ban hoac doi tuong dan quan khong thuoc danh muc chuan." });
+      const resolvedVillage = category === "ban_chqs_standing" ? null : resolveVillage(villageId || village, villages).village;
+      if (!category || (category !== "ban_chqs_standing" && category !== "standing_militia" && !resolvedVillage) || ((villageId || village) && category !== "ban_chqs_standing" && !resolvedVillage)) {
+        return res.status(400).json({ error: "Thon/ban hoac nhom luc luong khong thuoc danh muc chuan." });
+      }
+      if (role !== UserRole.MEMBER && category !== "ban_chqs_standing") {
+        return res.status(400).json({ error: "Chi luc luong thuong truc Ban CHQS moi duoc cap vai tro quan ly." });
       }
       villageProfile = {
-        villageId: resolvedVillage.id,
-        village: resolvedVillage.name,
+        villageId: resolvedVillage?.id,
+        village: resolvedVillage?.name,
         militiaCategory: category,
         forceStatus: normalizeForceStatus(forceStatus),
         birthYear: birthYear ? Number(birthYear) : undefined,
@@ -1315,6 +1321,7 @@ interface MilitiaBulkRowInput {
   joinedForceAt: string;
   note: string;
   temporaryPassword: string;
+  role: string;
 }
 
 const parseBulkRows = (body: any): { rows: MilitiaBulkRowInput[]; commonPassword: string } => {
@@ -1339,7 +1346,8 @@ const parseBulkRows = (body: any): { rows: MilitiaBulkRowInput[]; commonPassword
         position: row.position,
         joinedForceAt: row.joinedForceAt,
         note: row.note,
-        temporaryPassword: ""
+        temporaryPassword: "",
+        role: row.role
       }))
     };
   }
@@ -1367,7 +1375,8 @@ const parseBulkRows = (body: any): { rows: MilitiaBulkRowInput[]; commonPassword
       position: String(row?.position || "").trim(),
       joinedForceAt: String(row?.joinedForceAt || "").trim(),
       note: String(row?.note || "").trim(),
-      temporaryPassword: String(row?.temporaryPassword || "")
+      temporaryPassword: String(row?.temporaryPassword || ""),
+      role: String(row?.role || "member").trim().toLowerCase()
     }))
   };
 };
@@ -1420,7 +1429,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
 
   for (const row of rows) {
     const errors: string[] = [];
-    const username = normalizeUsername(row.username || generateUsername(row.fullName, row.birthYear));
+    const username = normalizeUsername(row.username || generateUsername(row.fullName));
     const phone = normalizePhone(row.phone);
     const email = row.email;
     const village = resolveVillage(row.villageInput, villages).village;
@@ -1437,8 +1446,13 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     }
     if (phone && !/^0\d{8,10}$/.test(phone)) errors.push("Số điện thoại không đúng định dạng");
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push("Email không đúng định dạng");
-    if (!village) errors.push("Thôn/bản không thuộc danh mục 12 thôn/bản");
-    if (!category) errors.push("Đối tượng dân quân không thuộc 4 loại chuẩn");
+    if (!category) errors.push("Nhóm lực lượng không thuộc 6 nhóm chuẩn");
+    if (category && category !== "ban_chqs_standing" && category !== "standing_militia" && !village) errors.push("Thôn/bản không thuộc danh mục 12 thôn/bản");
+    if (category === "standing_militia" && row.villageInput && !village) errors.push("Thôn/bản cư trú không thuộc danh mục 12 thôn/bản");
+    const bulkRole = ["admin", "political_officer", "instructor", "member", "user"].includes(row.role) ? (row.role === "user" ? UserRole.MEMBER : row.role as UserRole) : null;
+    if (!bulkRole) errors.push("Vai trò không hợp lệ");
+    if (bulkRole && bulkRole !== UserRole.MEMBER && category !== "ban_chqs_standing") errors.push("Chỉ lực lượng thường trực Ban CHQS mới được cấp vai trò quản lý");
+    if (bulkRole && bulkRole !== UserRole.MEMBER && actor.user.role !== UserRole.ADMIN) errors.push("Chỉ admin hệ thống mới tạo tài khoản quản lý hàng loạt");
     if (
       row.forceStatusInput &&
       !KNOWN_FORCE_STATUS_INPUTS.has(foldVietnamese(row.forceStatusInput)) &&
@@ -1465,7 +1479,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     if (email && !seenEmails.has(email)) seenEmails.set(email, row.rowNumber);
     if (phone && !seenPhones.has(phone)) seenPhones.set(phone, row.rowNumber);
 
-    if (errors.length || !village || !category) {
+    if (errors.length || !category || !bulkRole) {
       failed.push({ rowNumber: row.rowNumber, username: username || undefined, error: errors.join("; ") });
       continue;
     }
@@ -1482,8 +1496,8 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
       organizationName: BAN_CHQS_UNIT,
       username,
       birthYear,
-      villageId: village.id,
-      village: village.name,
+      villageId: category === "ban_chqs_standing" ? undefined : village?.id,
+      village: category === "ban_chqs_standing" ? undefined : village?.name,
       militiaCategory: category,
       forceStatus,
       position: row.position || undefined,
@@ -1493,13 +1507,13 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
         {
           changedAt: now,
           changedBy: actor.user.id,
-          toVillageId: village.id,
+          toVillageId: category === "ban_chqs_standing" ? undefined : village?.id,
           toCategory: category,
           toStatus: forceStatus,
           note: "Tạo tài khoản dân quân"
         }
       ],
-      role: UserRole.MEMBER,
+      role: bulkRole,
       accountStatus: AccountStatus.ACTIVE,
       mustChangePassword: true,
       passwordChangedAt: now,
@@ -1515,7 +1529,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
         id: `fh_${Date.now()}_${saved.id}`,
         userId: saved.id,
         changedBy: actor.user.id,
-        toVillageId: village.id,
+        toVillageId: category === "ban_chqs_standing" ? undefined : village?.id,
         toCategory: category,
         toStatus: forceStatus,
         note: "Tạo tài khoản dân quân",
@@ -1529,9 +1543,10 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
         fullName: saved.fullName,
         username: saved.username,
         phone: saved.phone,
-        villageId: village.id,
-        village: village.name,
+        villageId: category === "ban_chqs_standing" ? undefined : village?.id,
+        village: category === "ban_chqs_standing" ? "Ban CHQS xã Yên Thế" : village?.name,
         militiaCategory: category,
+        role: bulkRole,
         temporaryPassword
       });
       existingUsernames.add(username);
@@ -1640,24 +1655,37 @@ app.patch("/api/militia/users/:id", requireMilitiaScope, async (req, res) => {
     updates.birthYear = birthYear;
   }
 
-  let nextVillageId = target.villageId;
-  if (body.villageId !== undefined || body.village !== undefined) {
-    const village = resolveVillage(body.villageId || body.village, villages).village;
-    if (!village) {
-      return res.status(400).json({ error: "Thôn/bản không thuộc danh mục 12 thôn/bản." });
-    }
-    updates.villageId = village.id;
-    updates.village = village.name;
-    nextVillageId = village.id;
-  }
   let nextCategory = target.militiaCategory;
   if (body.militiaCategory !== undefined || body.category !== undefined) {
     const category = normalizeMilitiaCategory(body.militiaCategory || body.category);
     if (!category) {
-      return res.status(400).json({ error: "Đối tượng dân quân không thuộc 4 loại chuẩn." });
+      return res.status(400).json({ error: "Nhóm lực lượng không thuộc 6 nhóm chuẩn." });
     }
     updates.militiaCategory = category;
     nextCategory = category;
+  }
+  let nextVillageId = target.villageId;
+  if (nextCategory === "ban_chqs_standing") {
+    updates.villageId = undefined;
+    updates.village = undefined;
+    nextVillageId = undefined;
+  } else if (body.villageId !== undefined || body.village !== undefined) {
+    const rawVillage = body.villageId ?? body.village;
+    if (!rawVillage && nextCategory === "standing_militia") {
+      updates.villageId = undefined;
+      updates.village = undefined;
+      nextVillageId = undefined;
+    } else {
+      const village = resolveVillage(rawVillage, villages).village;
+      if (!village) {
+        return res.status(400).json({ error: "Thôn/bản không thuộc danh mục 12 thôn/bản." });
+      }
+      updates.villageId = village.id;
+      updates.village = village.name;
+      nextVillageId = village.id;
+    }
+  } else if (!nextVillageId && nextCategory !== "standing_militia") {
+    return res.status(400).json({ error: "Nhóm lực lượng này bắt buộc ghi thôn/bản." });
   }
   let nextStatus = target.forceStatus;
   if (body.forceStatus !== undefined || body.status !== undefined) {
@@ -1674,7 +1702,7 @@ app.patch("/api/militia/users/:id", requireMilitiaScope, async (req, res) => {
   }
   if (body.note !== undefined) updates.note = String(body.note).trim() || undefined;
 
-  const villageChanged = !!nextVillageId && nextVillageId !== target.villageId;
+  const villageChanged = nextVillageId !== target.villageId;
   const categoryChanged = !!nextCategory && nextCategory !== target.militiaCategory;
   const statusChanged = !!nextStatus && nextStatus !== target.forceStatus;
   const historyNote = String(body.historyNote || "").trim() || undefined;
