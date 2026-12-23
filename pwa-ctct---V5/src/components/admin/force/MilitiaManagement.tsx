@@ -726,9 +726,9 @@ export default function MilitiaManagement({
                 </tbody>
                 <tfoot>
                   <tr className="font-extrabold">
-                    <th className="p-2 text-left">Tổng toàn xã</th>
+                    <th className="p-2 text-left">Tổng dân quân theo thôn/bản</th>
                     {VILLAGE_FORCE_CATEGORIES.map(category => <td key={category.code} className="p-2 text-center">{summary.byCategory[category.code]}</td>)}
-                    <td className="p-2 text-center">{summary.total}</td>
+                    <td className="p-2 text-center">{summary.matrix.reduce((total, row) => total + row.total, 0)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -766,10 +766,10 @@ export default function MilitiaManagement({
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Điểm TB</AppCaption><p className="text-xl font-extrabold">{scoreText(overallLearning.averageScore)}/10</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Cần bồi dưỡng</AppCaption><p className="text-xl font-extrabold">{overallLearning.needsSupport}</p></div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="overflow-x-auto">
+            <div className="grid min-w-0 gap-3 xl:grid-cols-2">
+              <div className="min-w-0 overflow-x-auto">
                 <p className="mb-2 font-extrabold">Theo thôn/bản</p>
-                <table className="w-full min-w-[520px] border-collapse text-sm">
+                <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th className="p-2">Thôn/bản</th><th className="p-2 text-center">Quân số</th><th className="p-2 text-center">Hoàn thành</th><th className="p-2 text-center">Điểm TB</th><th className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
                   <tbody>{villageLearning.map(row => (
                     <tr key={row.village.id} className="border-b border-[var(--app-color-divider)]">
@@ -782,9 +782,9 @@ export default function MilitiaManagement({
                   ))}</tbody>
                 </table>
               </div>
-              <div className="overflow-x-auto">
+              <div className="min-w-0 overflow-x-auto">
                 <p className="mb-2 font-extrabold">Theo đối tượng</p>
-                <table className="w-full min-w-[520px] border-collapse text-sm">
+                <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th className="p-2">Đối tượng</th><th className="p-2 text-center">Quân số</th><th className="p-2 text-center">Hoàn thành</th><th className="p-2 text-center">Điểm TB</th><th className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
                   <tbody>{categoryLearning.map(row => (
                     <tr key={row.category.code} className="border-b border-[var(--app-color-divider)]">
@@ -1058,7 +1058,7 @@ export default function MilitiaManagement({
                   Tạo {validImportRows.length} tài khoản hợp lệ
                 </Button>
               </div>
-              <div className="overflow-x-auto">
+              <div className="min-w-0 overflow-x-auto">
                 <table className="w-full min-w-[920px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b text-left">
