@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
-import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { educationQualityService, editorialStatusLabel, QualitySaveError } from "../services/educationQualityService";
 import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
@@ -126,15 +126,17 @@ export default function LearningCenter({
   const saveReflection = async () => {
     if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
     try {
-      await educationQualityService.saveRecord("reflection", {
+      await educationQualityService.saveRecord(user.id, "reflection", {
         id: educationQualityService.createId("reflection"), userId: user.id,
         userName: displayPersonName(user.fullName), topicId: detailTopic.id, topicTitle: detailTopic.title,
         situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(), createdAt: new Date().toISOString()
       });
       setReflectionResponse(""); setReflectionCommitment("");
       setReflectionMessage("Đã lưu nội dung thảo luận, liên hệ thực tiễn lên máy chủ.");
-    } catch {
-      setReflectionMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+    } catch (error) {
+      setReflectionMessage(error instanceof QualitySaveError && error.draftSaved
+        ? "Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị."
+        : "Chưa lưu được lên máy chủ. Kiểm tra phiên đăng nhập và thử lại.");
     }
   };
 

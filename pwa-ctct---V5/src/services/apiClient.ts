@@ -17,6 +17,11 @@ const viteEnv = ((import.meta as any).env || {}) as Record<string, string | unde
 const API_BASE_URL = (viteEnv.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
+export const apiStorageScope = () => JSON.stringify([
+  globalThis.location?.origin, viteEnv.VITE_DEPLOY_CONTEXT,
+  LEGACY_AUTH_MODE ? "apps-script" : "express", LEGACY_AUTH_MODE ? LEGACY_AUTH_API_URL : API_BASE_URL
+]);
+
 
 const getErrorMessage = (status: number, message?: string): string => {
   if (message) return message;

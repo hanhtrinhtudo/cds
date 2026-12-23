@@ -1,60 +1,97 @@
 import type { EducationQualityRecords } from "../types";
-import { apiClient } from "./apiClient";
-import { recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
+import { apiClient, apiStorageScope } from "./apiClient";
+import { qualityPayload, recordsToQualityCollections, type QualityRecordType, type qualityRecordForClient } from "../utils/educationQualityRecords";
 
-const STORAGE_KEY = "cdspct_education_quality_v1";
-const DRAFT_KEY = "cdspct_education_quality_drafts_v1";
-const emptyRecords = (): EducationQualityRecords => ({ reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: [] });
-const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
-const parse = (raw: string | null): EducationQualityRecords => {
-  if (!raw) return emptyRecords();
-  const p = JSON.parse(raw) as Partial<EducationQualityRecords>;
-  return { reflections: asArray(p.reflections), remediationPlans: asArray(p.remediationPlans), assessments: asArray(p.assessments), effectiveness: asArray(p.effectiveness), recognitions: asArray(p.recognitions) };
-};
+type PublicQualityRecord = ReturnType<typeof qualityRecordForClient>;
+
+const LEGACY_KEY = "cdspct_education_quality_v1";
+const DRAFT_KEY = "cdspct_education_quality_drafts_v2";
+export const emptyQualityRecords = (): EducationQualityRecords => ({
+  reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: []
+});
+export const draftStorageKey = (userId: string) => `${DRAFT_KEY}:${encodeURIComponent(JSON.stringify([apiStorageScope(), userId]))}`;
+
+export class QualitySaveError extends Error {
+  constructor(public draftSaved: boolean, cause: unknown) {
+    super("Chưa lưu được hồ sơ lên máy chủ.", { cause });
+  }
+}
 
 export const educationQualityService = {
-  /** Cache only. Official records come from loadRemote(). */
-  load(): EducationQualityRecords { try { return parse(localStorage.getItem(STORAGE_KEY)); } catch { return emptyRecords(); } },
-  loadLegacyLocal(): EducationQualityRecords { return this.load(); },
-  saveCache(records: EducationQualityRecords): void { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch {} },
-  /** @deprecated Backend is official; retained only for cache compatibility. */
-  save(records: EducationQualityRecords): void { this.saveCache(records); },
   async loadRemote(): Promise<EducationQualityRecords> {
-    const result = await apiClient.get<{ records: StoredQualityRecord[] }>("/api/education-quality/records");
-    const records = recordsToQualityCollections(result.records || []) as EducationQualityRecords;
-    this.saveCache(records);
-    return records;
+    const result = await apiClient.get<{ records: PublicQualityRecord[] }>("/api/education-quality/records");
+    if (!Array.isArray(result.records)) throw new Error("Phản hồi hồ sơ không hợp lệ.");
+    return recordsToQualityCollections(result.records) as unknown as EducationQualityRecords;
   },
-  async saveRecord(type: QualityRecordType, item: any): Promise<any> {
-    const { version, ...payload } = item || {};
+
+  async saveRecord(userId: string, type: QualityRecordType, item: any) {
+    const token = apiClient.getAuthToken();
+    const { version, ...payload } = item;
+    const record = {
+      id: item.id, type, learnerId: item.learnerId || item.userId || item.nomineeId,
+      status: item.status, payload: qualityPayload(type, payload)
+    };
     try {
-      const result = await apiClient.post<{ record: StoredQualityRecord }>("/api/education-quality/records", {
-        record: { id: item.id, type, unit: item.unit, villageId: item.villageId, militiaCategory: item.militiaCategory, learnerId: item.learnerId || item.userId || item.nomineeId, status: item.status, payload },
-        expectedVersion: version
+      const result = await apiClient.post<{ record: PublicQualityRecord }>("/api/education-quality/records", {
+        record, expectedVersion: version
       });
-      return { id: result.record.id, ...result.record.payload, status: result.record.status, version: result.record.version, updatedAt: result.record.updatedAt };
-    } catch (error) {
-      // Draft queue is explicitly unsynced; callers must not report success.
+      const saved = result.record;
+      if (!saved || saved.id !== item.id) throw new Error("Máy chủ chưa xác nhận bản ghi.");
+      // A confirmed retry clears the matching draft in this account and environment only.
       try {
-        const drafts = JSON.parse(localStorage.getItem(DRAFT_KEY) || "[]");
-        drafts.push({ type, item, queuedAt: new Date().toISOString() });
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts.slice(-100)));
+        const key = draftStorageKey(userId);
+        const drafts = JSON.parse(localStorage.getItem(key) || "[]");
+        localStorage.setItem(key, JSON.stringify(drafts.filter((draft: any) => draft.record?.id !== saved.id)));
       } catch {}
-      throw error;
+      return { ...saved.payload, id: saved.id, status: saved.status, version: saved.version, updatedAt: saved.updatedAt };
+    } catch (error) {
+      let draftSaved = false;
+      if (token && apiClient.getAuthToken() === token) {
+        try {
+          const key = draftStorageKey(userId);
+          const drafts = JSON.parse(localStorage.getItem(key) || "[]");
+          // Retain drafts until explicit retry/cleanup. Never truncate another draft.
+          const retained = drafts.filter((draft: any) => draft.record?.id !== record.id);
+          localStorage.setItem(key, JSON.stringify([...retained, { record, expectedVersion: version }]));
+          draftSaved = true;
+        } catch {}
+      }
+      throw new QualitySaveError(draftSaved, error);
     }
   },
-  async migrateLegacyLocal(batchId: string): Promise<any> {
-    const local = this.loadLegacyLocal();
-    const records = [
-      ...local.reflections.map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x})),
-      ...local.remediationPlans.map((x:any)=>({id:x.id,type:"remediation",learnerId:x.learnerId,status:x.status,payload:x})),
-      ...local.assessments.map((x:any)=>({id:x.id,type:"assessment",learnerId:x.learnerId,status:"recorded",payload:x})),
-      ...local.effectiveness.map((x:any)=>({id:x.id,type:"effectiveness",status:x.phase,payload:x})),
-      ...local.recognitions.map((x:any)=>({id:x.id,type:"recognition",status:x.status,payload:x}))
-    ];
-    // Explicit user-confirmed migration only; local copy is retained for rollback/audit.
-    return apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+
+  listDrafts(userId: string): Array<{ record: { id: string; type: QualityRecordType; payload: Record<string, unknown>; status?: string; learnerId?: string }; expectedVersion?: number }> {
+    try {
+      const drafts = JSON.parse(localStorage.getItem(draftStorageKey(userId)) || "[]");
+      return Array.isArray(drafts) ? drafts.filter(draft =>
+        typeof draft?.record?.id === "string" && typeof draft.record?.type === "string" &&
+        draft.record.payload && typeof draft.record.payload === "object"
+      ) : [];
+    } catch { return []; }
   },
+
+  async migrateLegacyReflections(userId: string, batchId: string) {
+    // The old device-wide collection cannot establish the author of other record types.
+    // Keep both original legacy keys intact and import only explicitly confirmed reflections.
+    const local = JSON.parse(localStorage.getItem(LEGACY_KEY) || "{}");
+    const reflections = Array.isArray(local.reflections) ? local.reflections : [];
+    const records = reflections.filter((row: any) => row?.userId === userId).map((row: any) => ({
+      id: row.id, type: "reflection", learnerId: userId, payload: qualityPayload("reflection", row)
+    }));
+    let created = 0, skipped = 0, failed = 0;
+    const token = apiClient.getAuthToken();
+    for (let i = 0; i < records.length; i += 100) {
+      if (!token || apiClient.getAuthToken() !== token) throw new Error("Phiên đăng nhập đã thay đổi.");
+      const result = await apiClient.post<{ created: number; skipped: number; errors: unknown[] }>(
+        "/api/education-quality/migrate", { batchId, records: records.slice(i, i + 100), confirmed: true }
+      );
+      created += result.created;
+      skipped += result.skipped;
+      failed += result.errors.length;
+    }
+    return { created, skipped, failed };
+  },
+
   createId(prefix: string): string {
     const uuid = globalThis.crypto?.randomUUID?.();
     return uuid ? `${prefix}_${uuid}` : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;

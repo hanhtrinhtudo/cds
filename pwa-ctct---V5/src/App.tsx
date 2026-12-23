@@ -1180,6 +1180,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "quality") {
                   return (
                     <PoliticalEducationQualityCenter
+                      key={currentUser.id}
                       user={currentUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}

@@ -1488,3 +1488,7 @@ CREATE INDEX IF NOT EXISTS education_quality_records_migration_idx
 ALTER TABLE education_quality_records ENABLE ROW LEVEL SECURITY;
 -- No permissive policy is created intentionally: browser clients must use
 -- the authenticated Express API, which enforces role and unit scope.
+
+-- Flag new, insert-only imports. The previous batch field alone does not
+-- prove that a row was created by a migration.
+ALTER TABLE education_quality_records ADD COLUMN IF NOT EXISTS imported BOOLEAN NOT NULL DEFAULT FALSE;

@@ -306,10 +306,7 @@ export interface ComprehensiveAssessment {
   learnerId: string;
   learnerName: string;
   period: string;
-  attitude: number;
-  behavior: number;
-  discipline: number;
-  mission: number;
+  learningScore?: number;
   evidence: string;
   assessorName: string;
   createdAt: string;
@@ -322,16 +319,13 @@ export interface EffectivenessSnapshot {
   measuredAt: string;
   completionRate?: number;
   knowledgeScore?: number;
-  attitudeScore?: number;
-  behaviorScore?: number;
-  disciplineScore?: number;
-  missionScore?: number;
   note: string;
   createdBy: string;
 }
 
 export interface RecognitionRecord {
   id: string;
+  nomineeId?: string;
   nomineeName: string;
   category: string;
   evidence: string;

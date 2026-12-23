@@ -272,13 +272,13 @@ assert.match(mainSource, /AppErrorBoundary/);
 assert.match(mainSource, /Tải lại trang/);
 
 // 11. Trung tâm chất lượng giáo dục chính trị: đủ luồng bồi dưỡng, thảo luận,
-// đánh giá toàn diện, đo hiệu quả, thi đua; không bịa dữ liệu hoặc hứa đồng bộ.
+// kết quả học tập, đo hiệu quả, thi đua và kết xuất hồ sơ chính thức.
 const qualityCenter = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
 for (const label of [
   "Đối chiếu hệ giải pháp",
   "Kế hoạch bồi dưỡng",
   "Thảo luận, liên hệ thực tiễn",
-  "Đánh giá toàn diện",
+  "Ghi nhận kết quả học tập",
   "Ghi mốc đo hiệu quả",
   "Đề xuất thi đua, nêu gương",
   "Chưa đủ dữ liệu để kết luận hiệu quả",
@@ -289,6 +289,7 @@ for (const label of [
 ]) {
   assert.ok(qualityCenter.includes(label), `thiếu chức năng chất lượng: ${label}`);
 }
+assert.doesNotMatch(qualityCenter, /attitudeScore|behaviorScore|disciplineScore|assessment\.attitude|assessment\.behavior/);
 const qualityService = readFileSync(join(root, "src/services/educationQualityService.ts"), "utf8");
 assert.match(qualityService, /cdspct_education_quality_v1/);
 assert.match(qualityService, /editorialStatusLabel/);

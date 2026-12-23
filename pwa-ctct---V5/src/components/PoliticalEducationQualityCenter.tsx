@@ -27,7 +27,7 @@ import type {
   User
 } from "../types";
 import { LearningStatus, UserRole } from "../types";
-import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { educationQualityService, editorialStatusLabel, emptyQualityRecords, QualitySaveError } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, overallLearningPercent } from "../utils/display";
@@ -75,7 +75,8 @@ export default function PoliticalEducationQualityCenter({
   onNavigate
 }: Props) {
   const [tab, setTab] = useState<QualityTab>("overview");
-  const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
+  const [records, setRecords] = useState<EducationQualityRecords>(emptyQualityRecords);
+  const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const canManageQuality = !previewAsLearner && permissionService.canViewUnitQuality(user);
   const canManageRemediation = canManageQuality && permissionService.canManageRemediation(user);
@@ -106,41 +107,60 @@ export default function PoliticalEducationQualityCenter({
   const [assessment, setAssessment] = useState({
     learnerId: learners[0]?.id || user.id,
     period: "",
-    attitude: 3,
-    behavior: 3,
-    discipline: 3,
-    mission: 3,
+    learningScore: "",
     evidence: ""
   });
   const [effectiveness, setEffectiveness] = useState({
-    cohort: "Ban CHQS xã Yên Thế",
     phase: "baseline" as EffectivenessSnapshot["phase"],
     measuredAt: today(),
     completionRate: "",
     knowledgeScore: "",
-    attitudeScore: "",
-    behaviorScore: "",
-    disciplineScore: "",
-    missionScore: "",
     note: ""
   });
-  const [recognition, setRecognition] = useState({ nomineeName: "", category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
+  const [recognition, setRecognition] = useState({ nomineeId: user.id, category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
 
   useEffect(() => {
     let cancelled = false;
     educationQualityService.loadRemote()
       .then(remote => { if (!cancelled) setRecords(remote); })
-      .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; dữ liệu trên thiết bị chỉ là bản sao chưa xác nhận."); });
+      .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; hãy tải lại để thử lại."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
-  const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, next: EducationQualityRecords, success: string) => {
+  const [saving, setSaving] = useState(false);
+  const [migrationBatchId, setMigrationBatchId] = useState("");
+  const migrateLegacy = async () => {
+    if (loading || saving || !window.confirm("Chuyển thảo luận cũ của tài khoản này lên máy chủ? Bản trên thiết bị sẽ được giữ lại.")) return;
+    const batchId = migrationBatchId || educationQualityService.createId("legacy_reflection");
+    setMigrationBatchId(batchId);
+    setSaving(true);
     try {
-      const saved = await educationQualityService.saveRecord(type, item);
-      const replace = (rows: any[]) => rows.map(row => row.id === saved.id ? saved : row);
-      const confirmed = { reflections: replace(next.reflections), remediationPlans: replace(next.remediationPlans), assessments: replace(next.assessments), effectiveness: replace(next.effectiveness), recognitions: replace(next.recognitions) };
-      setRecords(confirmed); educationQualityService.saveCache(confirmed); setMessage(success);
+      const result = await educationQualityService.migrateLegacyReflections(user.id, batchId);
+      setRecords(await educationQualityService.loadRemote());
+      setMessage(`Đã chuyển ${result.created}, bỏ qua ${result.skipped}, lỗi ${result.failed}. Mã đợt ${batchId}.`);
     } catch {
-      setMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+      setMessage(`Chưa hoàn thành chuyển dữ liệu. Có thể thử lại với mã đợt ${batchId}.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, success: string) => {
+    if (loading || saving) return;
+    setSaving(true);
+    try {
+      const saved = await educationQualityService.saveRecord(user.id, type, item);
+      const collection = {
+        reflection: "reflections", remediation: "remediationPlans", assessment: "assessments",
+        effectiveness: "effectiveness", recognition: "recognitions"
+      }[type] as keyof EducationQualityRecords;
+      setRecords(current => ({ ...current, [collection]: [saved, ...current[collection].filter(row => row.id !== saved.id)] }));
+      setMessage(success);
+    } catch (error) {
+      setMessage(error instanceof QualitySaveError && error.draftSaved
+        ? "Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị."
+        : "Chưa lưu được lên máy chủ. Kiểm tra phiên đăng nhập và thử lại.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -195,7 +215,7 @@ export default function PoliticalEducationQualityCenter({
     : records.assessments.filter(item => item.learnerId === user.id);
   const visibleRecognitions = canManageQuality
     ? records.recognitions
-    : records.recognitions.filter(item => item.status !== "proposed" || item.proposedBy === displayPersonName(user.fullName));
+    : records.recognitions.filter(item => item.nomineeId === user.id || item.proposedBy === displayPersonName(user.fullName));
   const unitCompletedSlots = learners.reduce((sum, learner) => sum + requiredTopics.filter(topic =>
     progress.some(item => item.userId === learner.id && item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
   ).length, 0);
@@ -211,11 +231,7 @@ export default function PoliticalEducationQualityCenter({
   const followUp = [...records.effectiveness].reverse().find(item => item.phase === "follow_up");
   const effectivenessRows: Array<[string, keyof EffectivenessSnapshot, string]> = [
     ["Tỷ lệ hoàn thành", "completionRate", "%"],
-    ["Nhận thức", "knowledgeScore", "điểm"],
-    ["Thái độ", "attitudeScore", "/5"],
-    ["Hành vi", "behaviorScore", "/5"],
-    ["Kỷ luật", "disciplineScore", "/5"],
-    ["Kết quả nhiệm vụ", "missionScore", "/5"]
+    ["Điểm học tập", "knowledgeScore", "điểm"]
   ];
 
   const solutionStatus = [
@@ -250,11 +266,11 @@ export default function PoliticalEducationQualityCenter({
       ["Kế hoạch bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái"],
       ...visibleRemediationPlans.map(item => ["", item.learnerName, item.topicTitle, dateLabel(item.dueDate), item.status]),
       [],
-      ["Đánh giá toàn diện", "Học viên", "Kỳ", "Thái độ", "Hành vi", "Kỷ luật", "Nhiệm vụ"],
-      ...visibleAssessments.map(item => ["", item.learnerName, item.period, item.attitude, item.behavior, item.discipline, item.mission]),
+      ["Kết quả học tập", "Học viên", "Kỳ", "Điểm học tập"],
+      ...visibleAssessments.map(item => ["", item.learnerName, item.period, item.learningScore ?? ""]),
       [],
-      ["Đo hiệu quả", "Nhóm", "Mốc", "Ngày đo", "Hoàn thành", "Nhận thức", "Thái độ", "Hành vi", "Kỷ luật", "Nhiệm vụ"],
-      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", dateLabel(item.measuredAt), item.completionRate ?? "", item.knowledgeScore ?? "", item.attitudeScore ?? "", item.behaviorScore ?? "", item.disciplineScore ?? "", item.missionScore ?? ""]),
+      ["Đo hiệu quả", "Nhóm", "Mốc", "Ngày đo", "Hoàn thành", "Điểm học tập"],
+      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", dateLabel(item.measuredAt), item.completionRate ?? "", item.knowledgeScore ?? ""]),
       [],
       ["Thi đua", "Cá nhân, tập thể", "Nội dung", "Trạng thái"],
       ...visibleRecognitions.map(item => ["", item.nomineeName, item.category, item.status])
@@ -284,14 +300,14 @@ export default function PoliticalEducationQualityCenter({
       createdAt: now,
       updatedAt: now
     };
-    void persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
+    void persist("remediation", plan, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
     setRemediation(current => ({ ...current, reason: "", action: "" }));
   };
 
   const updateRemediationStatus = (id: string, status: RemediationPlan["status"]) => {
     if (!canManageRemediation) return;
     const changed = records.remediationPlans.find(item => item.id === id);
-    if (changed) void persist("remediation", { ...changed, status, updatedAt: new Date().toISOString() }, { ...records, remediationPlans: records.remediationPlans.map(item => item.id === id ? { ...item, status, updatedAt: new Date().toISOString() } : item) }, "Đã cập nhật trạng thái bồi dưỡng trên máy chủ.");
+    if (changed) void persist("remediation", { ...changed, status, updatedAt: new Date().toISOString() }, "Đã cập nhật trạng thái bồi dưỡng trên máy chủ.");
   };
 
   const submitReflection = (event: React.FormEvent) => {
@@ -308,7 +324,7 @@ export default function PoliticalEducationQualityCenter({
       commitment: reflection.commitment.trim(),
       createdAt: new Date().toISOString()
     };
-    void persist("reflection", item, { ...records, reflections: [item, ...records.reflections] }, "Đã lưu nội dung thảo luận lên máy chủ.");
+    void persist("reflection", item, "Đã lưu nội dung thảo luận lên máy chủ.");
     setReflection(current => ({ ...current, situationResponse: "", commitment: "" }));
   };
 
@@ -322,15 +338,12 @@ export default function PoliticalEducationQualityCenter({
       learnerId: learner.id,
       learnerName: displayPersonName(learner.fullName),
       period: assessment.period.trim(),
-      attitude: assessment.attitude,
-      behavior: assessment.behavior,
-      discipline: assessment.discipline,
-      mission: assessment.mission,
+      learningScore: numberOrUndefined(assessment.learningScore),
       evidence: assessment.evidence.trim(),
       assessorName: displayPersonName(user.fullName),
       createdAt: new Date().toISOString()
     };
-    void persist("assessment", item, { ...records, assessments: [item, ...records.assessments] }, "Đã lưu đánh giá toàn diện lên máy chủ.");
+    void persist("assessment", item, "Đã lưu kết quả học tập lên máy chủ.");
     setAssessment(current => ({ ...current, evidence: "" }));
   };
 
@@ -339,42 +352,39 @@ export default function PoliticalEducationQualityCenter({
     if (!canMeasureEffectiveness) return;
     const item: EffectivenessSnapshot = {
       id: educationQualityService.createId("effectiveness"),
-      cohort: effectiveness.cohort.trim(),
+      cohort: user.organizationName || user.unitId,
       phase: effectiveness.phase,
       measuredAt: effectiveness.measuredAt,
       completionRate: numberOrUndefined(effectiveness.completionRate),
       knowledgeScore: numberOrUndefined(effectiveness.knowledgeScore),
-      attitudeScore: numberOrUndefined(effectiveness.attitudeScore),
-      behaviorScore: numberOrUndefined(effectiveness.behaviorScore),
-      disciplineScore: numberOrUndefined(effectiveness.disciplineScore),
-      missionScore: numberOrUndefined(effectiveness.missionScore),
       note: effectiveness.note.trim(),
       createdBy: displayPersonName(user.fullName)
     };
-    if (!item.cohort) return;
-    void persist("effectiveness", item, { ...records, effectiveness: [item, ...records.effectiveness] }, "Đã lưu mốc đo hiệu quả lên máy chủ.");
+    void persist("effectiveness", item, "Đã lưu mốc đo hiệu quả lên máy chủ.");
   };
 
   const submitRecognition = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!recognition.nomineeName.trim() || !recognition.evidence.trim()) return;
+    if (!recognition.evidence.trim()) return;
+    const nominee = learners.find(candidate => candidate.id === recognition.nomineeId) || user;
     const item: RecognitionRecord = {
       id: educationQualityService.createId("recognition"),
-      nomineeName: recognition.nomineeName.trim(),
+      nomineeId: nominee.id,
+      nomineeName: displayPersonName(nominee.fullName),
       category: recognition.category,
       evidence: recognition.evidence.trim(),
       status: "proposed",
       proposedBy: displayPersonName(user.fullName),
       createdAt: new Date().toISOString()
     };
-    void persist("recognition", item, { ...records, recognitions: [item, ...records.recognitions] }, "Đã lưu đề xuất thi đua lên máy chủ. Việc biểu dương cần cấp có thẩm quyền phê duyệt.");
-    setRecognition(current => ({ ...current, nomineeName: "", evidence: "" }));
+    void persist("recognition", item, "Đã lưu đề xuất thi đua lên máy chủ. Việc biểu dương cần cấp có thẩm quyền phê duyệt.");
+    setRecognition(current => ({ ...current, nomineeId: user.id, evidence: "" }));
   };
 
   const updateRecognitionStatus = (id: string, status: RecognitionRecord["status"]) => {
     if (!canApproveRecognition) return;
     const changed = records.recognitions.find(item => item.id === id);
-    if (changed) void persist("recognition", { ...changed, status }, { ...records, recognitions: records.recognitions.map(item => item.id === id ? { ...item, status } : item) }, "Đã cập nhật trạng thái thi đua trên máy chủ.");
+    if (changed) void persist("recognition", { ...changed, status }, "Đã cập nhật trạng thái thi đua trên máy chủ.");
   };
 
   return (
@@ -393,8 +403,20 @@ export default function PoliticalEducationQualityCenter({
         </div>
       </header>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="secondary" disabled={loading || saving} onClick={migrateLegacy}>Chuyển thảo luận cũ</Button>
+        {educationQualityService.listDrafts(user.id).map(draft => (
+          <Button key={draft.record.id} type="button" variant="secondary" disabled={loading || saving}
+            onClick={() => void persist(draft.record.type, {
+              ...draft.record.payload, id: draft.record.id, learnerId: draft.record.learnerId,
+              status: draft.record.status, version: draft.expectedVersion
+            }, "Đã lưu bản nháp lên máy chủ.")}>
+            Thử lưu bản nháp {String(draft.record.payload.topicTitle || draft.record.payload.nomineeName || draft.record.id)}
+          </Button>
+        ))}
+      </div>
       <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950">
-        {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua lưu trên máy chủ làm hồ sơ chính thức; bản trên thiết bị chỉ là bộ nhớ đệm." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
+        {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua lưu trên máy chủ làm hồ sơ chính thức; bản nháp được giữ trên thiết bị theo tài khoản." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
       </div>
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}
 
@@ -488,7 +510,7 @@ export default function PoliticalEducationQualityCenter({
               <textarea id="remediation-action" required rows={3} className={inputClass} value={remediation.action} onChange={event => setRemediation({ ...remediation, action: event.target.value })} placeholder="Học lại, trao đổi, giao bài bổ sung, kiểm tra lại" /></div>
             <div><label className={labelClass} htmlFor="remediation-due">Hạn hoàn thành</label>
               <input id="remediation-due" type="date" required className={inputClass} value={remediation.dueDate} onChange={event => setRemediation({ ...remediation, dueDate: event.target.value })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Ghi kế hoạch</Button>
+            <Button type="submit" disabled={loading || saving} variant="primary" className="w-full">Ghi kế hoạch</Button>
           </form>}
 
           <section className={cardClass}>
@@ -551,7 +573,7 @@ export default function PoliticalEducationQualityCenter({
               <textarea id="reflection-response" required rows={5} className={inputClass} value={reflection.situationResponse} onChange={event => setReflection({ ...reflection, situationResponse: event.target.value })} /></div>
             <div><label className={labelClass} htmlFor="reflection-commitment">Liên hệ trách nhiệm và cam kết hành động</label>
               <textarea id="reflection-commitment" required rows={4} className={inputClass} value={reflection.commitment} onChange={event => setReflection({ ...reflection, commitment: event.target.value })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Ghi nội dung thảo luận</Button>
+            <Button type="submit" disabled={loading || saving} variant="primary" className="w-full">Ghi nội dung thảo luận</Button>
           </form>
           <section className={cardClass}>
             <h3 className="text-lg font-extrabold">Nội dung đã ghi</h3>
@@ -572,29 +594,20 @@ export default function PoliticalEducationQualityCenter({
       {tab === "assessment" && (
         <div className={canAssessLearners ? "grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]" : "grid gap-4"}>
           {canAssessLearners && <form onSubmit={submitAssessment} className={`${cardClass} space-y-4`}>
-            <h3 className="text-lg font-extrabold">Đánh giá toàn diện</h3>
-            <p className="text-sm text-[var(--app-color-text-muted)]">Đánh giá theo thang 1 đến 5, bắt buộc có minh chứng. Không thay thế nhận xét của cấp ủy, chỉ huy và tập thể.</p>
+            <h3 className="text-lg font-extrabold">Ghi nhận kết quả học tập</h3>
+            <p className="text-sm text-[var(--app-color-text-muted)]">Ghi điểm và minh chứng từ hoạt động học tập.</p>
             <div><label className={labelClass} htmlFor="assessment-learner">Học viên</label>
               <select id="assessment-learner" className={inputClass} value={assessment.learnerId} onChange={event => setAssessment({ ...assessment, learnerId: event.target.value })}>
                 {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="assessment-period">Kỳ đánh giá</label>
               <input id="assessment-period" required className={inputClass} value={assessment.period} onChange={event => setAssessment({ ...assessment, period: event.target.value })} placeholder="Ví dụ: Quý I năm 2026" /></div>
-            {([
-              ["attitude", "Thái độ học tập"],
-              ["behavior", "Hành vi, trách nhiệm"],
-              ["discipline", "Ý thức kỷ luật"],
-              ["mission", "Kết quả nhiệm vụ"]
-            ] as const).map(([field, label]) => (
-              <div key={field}>
-                <label className={labelClass} htmlFor={`assessment-${field}`}>{label}: {assessment[field]}/5</label>
-                <input id={`assessment-${field}`} type="range" min="1" max="5" step="1" className="w-full accent-[var(--app-color-brand-primary)]"
-                  value={assessment[field]} onChange={event => setAssessment({ ...assessment, [field]: Number(event.target.value) })} />
-              </div>
-            ))}
+            <div><label className={labelClass} htmlFor="assessment-score">Điểm học tập (0–10)</label>
+              <input id="assessment-score" type="number" min="0" max="10" step="0.1" className={inputClass}
+                value={assessment.learningScore} onChange={event => setAssessment({ ...assessment, learningScore: event.target.value })} /></div>
             <div><label className={labelClass} htmlFor="assessment-evidence">Minh chứng, nhận xét</label>
               <textarea id="assessment-evidence" required rows={4} className={inputClass} value={assessment.evidence} onChange={event => setAssessment({ ...assessment, evidence: event.target.value })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Ghi đánh giá</Button>
+            <Button type="submit" disabled={loading || saving} variant="primary" className="w-full">Ghi đánh giá</Button>
           </form>}
           <section className={cardClass}>
             <h3 className="text-lg font-extrabold">Kết quả đã ghi</h3>
@@ -602,16 +615,11 @@ export default function PoliticalEducationQualityCenter({
               {visibleAssessments.length ? visibleAssessments.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <strong>{item.learnerName} · {item.period}</strong>
-                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <span>Thái độ <strong>{item.attitude}/5</strong></span>
-                    <span>Hành vi <strong>{item.behavior}/5</strong></span>
-                    <span>Kỷ luật <strong>{item.discipline}/5</strong></span>
-                    <span>Nhiệm vụ <strong>{item.mission}/5</strong></span>
-                  </div>
+                  {item.learningScore !== undefined && <p>Điểm học tập {item.learningScore}/10</p>}
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
                   <p className="mt-1 text-xs text-[var(--app-color-text-muted)]">Người ghi: {item.assessorName}</p>
                 </article>
-              )) : <EmptyState title="Chưa có đánh giá toàn diện" description={canAssessLearners ? "Ghi đánh giá thái độ, hành vi, kỷ luật và nhiệm vụ kèm minh chứng." : "Đánh giá của chính trị viên, lãnh đạo về đồng chí sẽ hiển thị tại đây khi được công bố."} />}
+              )) : <EmptyState title="Chưa có kết quả học tập" description={canAssessLearners ? "Ghi kết quả học tập kèm minh chứng." : "Đánh giá của chính trị viên, lãnh đạo về đồng chí sẽ hiển thị tại đây khi được công bố."} />}
             </div>
           </section>
         </div>
@@ -621,8 +629,6 @@ export default function PoliticalEducationQualityCenter({
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
           <form onSubmit={submitEffectiveness} className={`${cardClass} space-y-4`}>
             <h3 className="text-lg font-extrabold">Ghi mốc đo hiệu quả</h3>
-            <div><label className={labelClass} htmlFor="effectiveness-cohort">Đơn vị, nhóm thí điểm</label>
-              <input id="effectiveness-cohort" required className={inputClass} value={effectiveness.cohort} onChange={event => setEffectiveness({ ...effectiveness, cohort: event.target.value })} /></div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div><label className={labelClass} htmlFor="effectiveness-phase">Mốc đo</label>
                 <select id="effectiveness-phase" className={inputClass} value={effectiveness.phase} onChange={event => setEffectiveness({ ...effectiveness, phase: event.target.value as EffectivenessSnapshot["phase"] })}>
@@ -633,11 +639,7 @@ export default function PoliticalEducationQualityCenter({
             </div>
             {([
               ["completionRate", "Tỷ lệ hoàn thành (%)", "0", "100"],
-              ["knowledgeScore", "Nhận thức (điểm 0-10)", "0", "10"],
-              ["attitudeScore", "Thái độ (1-5)", "1", "5"],
-              ["behaviorScore", "Hành vi (1-5)", "1", "5"],
-              ["disciplineScore", "Kỷ luật (1-5)", "1", "5"],
-              ["missionScore", "Kết quả nhiệm vụ (1-5)", "1", "5"]
+              ["knowledgeScore", "Điểm học tập (0–10)", "0", "10"]
             ] as const).map(([field, label, min, max]) => (
               <div key={field}><label className={labelClass} htmlFor={`effectiveness-${field}`}>{label}</label>
                 <input id={`effectiveness-${field}`} type="number" min={min} max={max} step="0.1" className={inputClass}
@@ -645,7 +647,7 @@ export default function PoliticalEducationQualityCenter({
             ))}
             <div><label className={labelClass} htmlFor="effectiveness-note">Phương pháp, phạm vi đo</label>
               <textarea id="effectiveness-note" rows={3} className={inputClass} value={effectiveness.note} onChange={event => setEffectiveness({ ...effectiveness, note: event.target.value })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Ghi mốc đo</Button>
+            <Button type="submit" disabled={loading || saving} variant="primary" className="w-full">Ghi mốc đo</Button>
           </form>
 
           <section className={cardClass}>
@@ -688,19 +690,18 @@ export default function PoliticalEducationQualityCenter({
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
           <form onSubmit={submitRecognition} className={`${cardClass} space-y-4`}>
             <h3 className="text-lg font-extrabold">Đề xuất thi đua, nêu gương</h3>
-            <div><label className={labelClass} htmlFor="recognition-name">Cá nhân, tập thể</label>
-              <input id="recognition-name" required className={inputClass} value={recognition.nomineeName} onChange={event => setRecognition({ ...recognition, nomineeName: event.target.value })} /></div>
+            <div><label className={labelClass} htmlFor="recognition-name">Học viên</label>
+              <select id="recognition-name" className={inputClass} value={recognition.nomineeId} onChange={event => setRecognition({ ...recognition, nomineeId: event.target.value })}>
+                {[user, ...learners.filter(learner => learner.id !== user.id)].map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)}</option>)}
+              </select></div>
             <div><label className={labelClass} htmlFor="recognition-category">Nội dung thi đua</label>
               <select id="recognition-category" className={inputClass} value={recognition.category} onChange={event => setRecognition({ ...recognition, category: event.target.value })}>
                 <option>Hoàn thành tốt nhiệm vụ học tập</option>
                 <option>Tiến bộ rõ rệt sau bồi dưỡng</option>
-                <option>Gương mẫu chấp hành kỷ luật</option>
-                <option>Hoàn thành tốt nhiệm vụ địa bàn</option>
-                <option>Đấu tranh với thông tin sai trái</option>
               </select></div>
             <div><label className={labelClass} htmlFor="recognition-evidence">Thành tích, minh chứng</label>
               <textarea id="recognition-evidence" required rows={5} className={inputClass} value={recognition.evidence} onChange={event => setRecognition({ ...recognition, evidence: event.target.value })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Gửi đề xuất</Button>
+            <Button type="submit" disabled={loading || saving} variant="primary" className="w-full">Gửi đề xuất</Button>
           </form>
           <section className={cardClass}>
             <h3 className="flex items-center gap-2 text-lg font-extrabold"><ShieldCheck size={20} /> Ghi nhận thi đua</h3>
