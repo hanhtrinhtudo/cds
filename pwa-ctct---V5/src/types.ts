@@ -26,7 +26,6 @@ export interface User {
   scopeLevel?: string;
   role: UserRole;
   accountStatus: AccountStatus;
-  isDemoAccount?: boolean;
   mustChangePassword?: boolean;
   createdAt: string;
   updatedAt: string;
