@@ -361,3 +361,10 @@ cấp cho ai, scope nào, thời điểm.
 - `standing_militia`: Dân quân thường trực; ghi thôn/bản cư trú nếu danh sách có, thiếu thôn chỉ cảnh báo.
 - `ban_chqs_standing`: Lực lượng thường trực Ban CHQS xã Yên Thế; quản lý theo chức vụ/vai trò, không ép thôn/bản và không tính vào ma trận thôn.
 - Không ghi chung “thường trực” vì mơ hồ giữa hai nhóm. Tên đăng nhập là họ tên không dấu viết liền; mật khẩu tạm 123456, bắt buộc đổi lần đầu. Chỉ admin hệ thống tạo hàng loạt tài khoản có vai trò quản lý.
+
+
+## Tiểu đội dân quân thường trực dự kiến năm 2027
+
+- Nhóm `standing_militia` hiển thị trạng thái “Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách” khi quân số bằng 0; không tạo người/tài khoản giả và không tính vào tổng quân số hiện tại.
+- Khung biên chế chờ bổ sung gồm tiểu đội trưởng, tiểu đội phó và chiến sĩ; các vị trí để trống đến khi có danh sách thật.
+- Mẫu nhập sẵn có họ tên, thôn/bản, chức vụ, năm sinh, số điện thoại; tên đăng nhập để trống sẽ tự sinh từ họ tên không dấu, mật khẩu tạm 123456 và bắt buộc đổi lần đầu.
