@@ -4,6 +4,7 @@ import { authService } from "../services/authService";
 import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, Trophy, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
+import { CANONICAL_UNITS, isCanonicalUnitName } from "../utils/unitCatalog";
 
 interface AuthProps {
   currentUser: User | null;
@@ -92,8 +93,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Tài khoản gồm 3-32 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang; không có dấu cách.");
       return;
     }
-    if (!unit) {
-      setError("Vui lòng nhập đơn vị.");
+    if (!isCanonicalUnitName(unit)) {
+      setError("Vui lòng chọn đơn vị trong danh sách.");
       return;
     }
     if (!regPassword || regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) {
@@ -335,14 +336,25 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 icon={<UserIcon size={17} />}
                 autoComplete="username"
               />
-              <TextInput label="Đơn vị công tác" name="unit" placeholder="Ví dụ: Ban CHQS xã Yên Thế" value={regUnit} onChange={setRegUnit} icon={<Home size={17} />} autoComplete="organization" list="auth-unit-suggestions" />
-              <datalist id="auth-unit-suggestions">
-                {units.map(unit => <option key={unit.id} value={displayUnitName(unit.name)} />)}
-                <option value="Ban CHQS xã Yên Thế" />
-                <option value="Phòng Chính trị" />
-                <option value="Phòng Tham mưu" />
-                <option value="Phòng Hậu cần - Kỹ thuật" />
-              </datalist>
+              <div className="w-full">
+                <label htmlFor="register-unit" className="mb-1.5 block font-bold text-[var(--app-color-text-secondary)]">Đơn vị công tác</label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--app-color-text-muted)]"><Home size={17} /></span>
+                  <select
+                    id="register-unit"
+                    name="unit"
+                    value={regUnit}
+                    onChange={event => setRegUnit(event.target.value)}
+                    autoComplete="organization"
+                    required
+                    className="min-h-12 w-full appearance-none rounded-[10px] border border-[var(--app-color-border-strong)] bg-white py-3 pl-10 pr-10 text-body font-semibold shadow-[inset_0_1px_2px_rgba(16,35,63,.04)] transition hover:border-[var(--app-color-border-strong)] focus:border-[var(--app-color-brand-navy)] focus:outline-none focus:ring-[3px] focus:ring-[rgba(16,35,63,.14)]"
+                  >
+                    <option value="" disabled>Chọn đơn vị</option>
+                    {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-[var(--app-color-text-muted)]" aria-hidden="true">▾</span>
+                </div>
+              </div>
               <p className="auth-approval-note">
                 <Trophy size={16} aria-hidden="true" />
                 <span>Tài khoản sẽ <strong>chờ phê duyệt</strong>.</span>

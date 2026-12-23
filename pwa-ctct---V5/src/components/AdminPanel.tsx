@@ -9,6 +9,7 @@ import { analyticsService, AnalyticsEventRecord, AnalyticsSummary, PEQIResult } 
 import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
+import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, canonicalUnitName, groupCanonicalUnitStats, resolveUserUnitName } from "../utils/unitCatalog";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -24,6 +25,7 @@ export interface AdminPanelProps {
   onCreateUser?: (data: { fullName: string; email: string; phone?: string; temporaryPassword: string; role: UserRole; unitId: string }) => Promise<void>;
   onResetUserPassword?: (userId: string, temporaryPassword: string) => Promise<void>;
   onChangeUserRole?: (userId: string, role: UserRole) => Promise<void>;
+  onChangeUserUnit?: (userId: string, unit: string) => Promise<void>;
   onAddTopic?: (topic: LearningTopic) => void;
   onUpdateTopicAssignment?: (topicId: string, updatedFields: Partial<LearningTopic>) => void;
   onAddExam?: (newExam: Exam) => void;
@@ -47,6 +49,7 @@ export default function AdminPanel({
   onCreateUser,
   onResetUserPassword,
   onChangeUserRole,
+  onChangeUserUnit,
   onAddTopic,
   onUpdateTopicAssignment,
   onAddExam,
@@ -68,7 +71,7 @@ export default function AdminPanel({
   const [newUserPhone, setNewUserPhone] = useState("");
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<UserRole>(UserRole.MEMBER);
-  const [newUserUnitId, setNewUserUnitId] = useState(units[0]?.id || "");
+  const [newUserUnitId, setNewUserUnitId] = useState<string>(CANONICAL_UNITS[0]);
   const [organizationTree, setOrganizationTree] = useState<OrganizationTreeNode[]>([]);
   const [organizationStats, setOrganizationStats] = useState<OrganizationStats[]>([]);
   const [organizationAliases, setOrganizationAliases] = useState<OrganizationAlias[]>([]);
@@ -90,6 +93,7 @@ export default function AdminPanel({
   const [userSearch, setUserSearch] = useState("");
   const [userStatusFilter, setUserStatusFilter] = useState<"all" | "pending" | "active" | "suspended">("all");
   const [userRoleFilter, setUserRoleFilter] = useState<"all" | UserRole>("all");
+  const [userUnitFilter, setUserUnitFilter] = useState<string>("all");
   const [userActionBusyId, setUserActionBusyId] = useState("");
   const [userActionMessage, setUserActionMessage] = useState("");
 
@@ -220,11 +224,12 @@ export default function AdminPanel({
   const activeUsers = users.filter(u => u.accountStatus === "active");
   const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const matchesUserFilters = (user: User) => {
-    const unitName = units.find(unit => unit.id === user.unitId)?.name || user.unitId || "";
-    const haystack = normalizeSearch(`${user.fullName} ${user.email || ""} ${user.phone || ""} ${unitName}`);
+    const unitName = resolveUserUnitName(user, units);
+    const haystack = normalizeSearch(`${user.fullName} ${user.email || ""} ${user.phone || ""} ${unitName} ${user.unitId || ""}`);
     return (!userSearch.trim() || haystack.includes(normalizeSearch(userSearch.trim())))
       && (userStatusFilter === "all" || user.accountStatus === userStatusFilter)
-      && (userRoleFilter === "all" || user.role === userRoleFilter);
+      && (userRoleFilter === "all" || user.role === userRoleFilter)
+      && (userUnitFilter === "all" || unitName === userUnitFilter);
   };
   const visiblePendingUsers = pendingUsers.filter(matchesUserFilters);
   const visibleApprovedUsers = approvedUsers.filter(matchesUserFilters);
@@ -262,6 +267,21 @@ export default function AdminPanel({
       setUserActionBusyId("");
     }
   };
+  const runUserUnitAction = async (user: User, unit: string) => {
+    const currentUnit = resolveUserUnitName(user, units);
+    if (unit === currentUnit || !onChangeUserUnit) return;
+    if (!window.confirm(`Đồng chí xác nhận chuyển tài khoản ${user.fullName} từ ${currentUnit} sang ${unit}?`)) return;
+    setUserActionBusyId(user.id);
+    setUserActionMessage("");
+    try {
+      await onChangeUserUnit(user.id, unit);
+      setUserActionMessage(`Đã cập nhật đơn vị của ${user.fullName} thành ${unit}.`);
+    } catch {
+      setUserActionMessage(`Chưa thể cập nhật đơn vị của ${user.fullName}. Máy chủ cần hỗ trợ thao tác sửa đơn vị.`);
+    } finally {
+      setUserActionBusyId("");
+    }
+  };
   const analyticsMetric = (value: unknown, fallback = "--") => {
     if (typeof value === "number" && Number.isFinite(value)) return value.toLocaleString("vi-VN");
     if (typeof value === "string" && value.trim()) return value;
@@ -290,6 +310,27 @@ export default function AdminPanel({
     LOW_SCORE: "Điểm kiểm tra thấp",
     INCOMPLETE: "Chưa hoàn thành nhiệm vụ học tập"
   } as Record<string, string>)[flag] || "Cần cán bộ phụ trách xem xét";
+  const analyticsUnitStats = Array.from(
+    (analyticsSummary.units || []).reduce((stats, unit) => {
+      const name = canonicalUnitName(unit.unit);
+      const current = stats.get(name) || { unit: name, users: 0, activeUsers: 0, completionWeighted: 0, scoreWeighted: 0, peqiWeighted: 0 };
+      const usersCount = Number(unit.users || 0);
+      current.users += usersCount;
+      current.activeUsers += Number(unit.activeUsers || 0);
+      current.completionWeighted += Number(unit.completionRate || 0) * usersCount;
+      current.scoreWeighted += Number(unit.averageScore || 0) * usersCount;
+      current.peqiWeighted += Number(unit.peqiAverage || 0) * usersCount;
+      stats.set(name, current);
+      return stats;
+    }, new Map<string, { unit: string; users: number; activeUsers: number; completionWeighted: number; scoreWeighted: number; peqiWeighted: number }>())
+  ).map(([, unit]) => ({
+    unit: unit.unit,
+    users: unit.users,
+    activeUsers: unit.activeUsers,
+    completionRate: unit.users ? Math.round(unit.completionWeighted / unit.users) : 0,
+    averageScore: unit.users ? Math.round((unit.scoreWeighted / unit.users) * 10) / 10 : 0,
+    peqiAverage: unit.users ? Math.round(unit.peqiWeighted / unit.users) : 0
+  }));
   const exportAggregateReport = () => {
     const rangeLabel = analyticsRange === "today" ? "Hôm nay" : analyticsRange === "7d" ? "7 ngày" : "30 ngày";
     const rows: Array<Array<string | number>> = [
@@ -312,10 +353,10 @@ export default function AdminPanel({
       ["Đơn vị", "Số tài khoản"]
     ];
     accountUnitStats.forEach(unit => rows.push([unit.name, unit.count]));
-    if ((analyticsSummary.units || []).length) {
+    if (analyticsUnitStats.length) {
       rows.push([], ["Đơn vị phân tích", "Quân số", "Hoạt động", "Hoàn thành (%)", "Điểm trung bình"]);
-      (analyticsSummary.units || []).forEach(unit => rows.push([
-        unit.unit || "Chưa xác định",
+      analyticsUnitStats.forEach(unit => rows.push([
+        unit.unit,
         unit.users,
         unit.activeUsers,
         unit.completionRate,
@@ -324,15 +365,7 @@ export default function AdminPanel({
     }
     downloadCsvReport(`bao-cao-giao-duc-chinh-tri-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   };
-  const accountUnitStats = Array.from(
-    users.reduce((stats, user) => {
-      const unitName = String(user.unitId || "").trim() || "Chưa xác định";
-      stats.set(unitName, (stats.get(unitName) || 0) + 1);
-      return stats;
-    }, new Map<string, number>())
-  )
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "vi"));
+  const accountUnitStats = groupCanonicalUnitStats(users, user => resolveUserUnitName(user, units));
 
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -812,7 +845,7 @@ export default function AdminPanel({
                 return (
                   <div key={sample} className="mt-2 flex items-center justify-between gap-2 text-caption">
                     <span className="font-semibold text-[var(--app-color-text-primary)]">{sample}</span>
-                    <span className="shrink-0 font-extrabold text-[var(--app-color-brand-primary)]">{result.organizationId}</span>
+                    <span className="shrink-0 font-extrabold text-[var(--app-color-brand-primary)]">{result.canonicalName}</span>
                   </div>
                 );
               })}
@@ -830,7 +863,7 @@ export default function AdminPanel({
               <div className="rounded-xl bg-green-50 p-3"><p className="text-lg font-extrabold text-green-800">{activeUsers.length}</p><p className="text-caption font-bold text-green-800">Đang hoạt động</p></div>
               <div className="rounded-xl bg-[var(--app-color-surface-soft)] p-3"><p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{users.length}</p><p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tổng tài khoản</p></div>
             </div>
-            <div className="grid gap-2 md:grid-cols-[1fr_180px_180px]">
+            <div className="grid gap-2 md:grid-cols-[1fr_170px_170px_190px]">
               <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--app-color-border)] px-3">
                 <Search size={16} aria-hidden="true" />
                 <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none" aria-label="Tìm kiếm tài khoản" />
@@ -840,6 +873,11 @@ export default function AdminPanel({
               </select>
               <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
                 <option value="all">Mọi vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.ADMIN}>Quản trị viên</option>
+              </select>
+              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
+                <option value="all">Mọi đơn vị</option>
+                {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                <option value={UNKNOWN_UNIT_NAME}>{UNKNOWN_UNIT_NAME}</option>
               </select>
             </div>
             {userActionMessage && <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">{userActionMessage}</p>}
@@ -873,7 +911,7 @@ export default function AdminPanel({
                       <option value={UserRole.ADMIN}>Quản trị viên</option>
                     </select>
                     <select value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
-                      {units.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+                      {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                     </select>
                   </div>
                   <button type="submit" className="w-full py-2 bg-[var(--app-color-brand-primary)] text-white font-bold rounded-lg">Tạo tài khoản và yêu cầu đổi mật khẩu</button>
@@ -904,7 +942,7 @@ export default function AdminPanel({
 
             {visiblePendingUsers.length > 0 ? (
               visiblePendingUsers.map(u => {
-                const unitName = units.find(un => un.id === u.unitId)?.name || "Chưa xác định";
+                const unitName = resolveUserUnitName(u, units);
                 return (
                   <div key={u.id} className="flex flex-col gap-3 rounded-[var(--app-radius-card)] border border-amber-100 bg-amber-50/60 p-4 text-xs app-shadow-low">
                     <div className="space-y-1">
@@ -918,6 +956,15 @@ export default function AdminPanel({
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">Email: {u.email} • SĐT: {u.phone}</p>
                     </div>
 
+                    {currentUser.role === UserRole.ADMIN && onChangeUserUnit && (
+                      <label className="block text-caption font-bold text-[var(--app-color-text-muted)]">
+                        Đơn vị chuẩn
+                        <select value={unitName === UNKNOWN_UNIT_NAME ? "" : unitName} onChange={event => void runUserUnitAction(u, event.target.value)} disabled={userActionBusyId === u.id} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold" aria-label={`Đơn vị của ${u.fullName}`}>
+                          <option value="" disabled>{UNKNOWN_UNIT_NAME} — chọn đơn vị</option>
+                          {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                        </select>
+                      </label>
+                    )}
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
                       <button
                         onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
@@ -952,7 +999,7 @@ export default function AdminPanel({
 
             <div className="space-y-2.5">
               {visibleApprovedUsers.map(u => {
-                const unitName = units.find(un => un.id === u.unitId)?.name || "Chưa xác định";
+                const unitName = resolveUserUnitName(u, units);
                 return (
                   <div key={u.id} className="pixel-surface flex flex-col gap-3 p-4">
                     <div className="space-y-1">
@@ -983,6 +1030,12 @@ export default function AdminPanel({
                           <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                           <option value={UserRole.ADMIN}>Quản trị viên</option>
                         </select>
+                        {onChangeUserUnit && (
+                          <select value={unitName === UNKNOWN_UNIT_NAME ? "" : unitName} onChange={event => void runUserUnitAction(u, event.target.value)} disabled={userActionBusyId === u.id} className="min-h-11 px-2 py-1.5 border border-[var(--app-color-border)] rounded-lg text-caption font-bold bg-white" aria-label={`Đơn vị của ${u.fullName}`}>
+                            <option value="" disabled>{UNKNOWN_UNIT_NAME}</option>
+                            {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                          </select>
+                        )}
                         {!isStaticLegacyMode && (
                           <button
                             onClick={() => requestPasswordReset(u)}
@@ -1555,12 +1608,12 @@ export default function AdminPanel({
             <>
               <div className="pixel-surface space-y-3 p-4">
                 <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Tổng hợp theo đơn vị</h4>
-                {(analyticsSummary.units || []).length > 0 ? (
+                {analyticsUnitStats.length > 0 ? (
                   <div className="space-y-2">
-                    {(analyticsSummary.units || []).slice(0, 8).map(unit => (
+                    {analyticsUnitStats.map(unit => (
                       <div key={unit.unit} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-[var(--app-color-text-primary)]">{unit.unit || "Chưa xác định"}</span>
+                          <span className="font-extrabold text-[var(--app-color-text-primary)]">{unit.unit}</span>
                           <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">
                             Chỉ số theo dõi {analyticsMetric(unit.peqiAverage)}
                           </span>
