@@ -282,7 +282,7 @@ for (const label of [
   "Ghi mốc đo hiệu quả",
   "Đề xuất thi đua, nêu gương",
   "Chưa đủ dữ liệu để kết luận hiệu quả",
-  "chưa coi là hồ sơ chính thức đã đồng bộ máy chủ",
+  "lưu trên máy chủ làm hồ sơ chính thức",
   "Xuất báo cáo cá nhân",
   "Xuất báo cáo đơn vị",
   "In báo cáo"
