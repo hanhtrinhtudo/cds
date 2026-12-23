@@ -98,6 +98,16 @@ const TAB_HASHES: Record<string, string> = {
   admin: "quan-tri"
 };
 const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split("/")[0]] || "dashboard";
+// Tài khoản quản lý vào thẳng khu vực chỉ huy khi không có deep-link tường
+// minh; link học tập/chất lượng/... vẫn mở đúng màn đó, menu Quản trị luôn
+// hiển thị để quay lại. Không ép shell lên mọi route như trước.
+const enterManagementHomeIfDefaultRoute = (user: User | null, setTab: (tab: string) => void) => {
+  if (!user || user.mustChangePassword || !permissionService.isManagement(user)) return;
+  const hash = window.location.hash.replace(/^#\/?/, "").split("/")[0];
+  if (hash && hash !== "trang-chu") return;
+  setTab("admin");
+  window.history.replaceState(null, "", "#/quan-tri");
+};
 
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
@@ -130,6 +140,11 @@ export default function App() {
   const [accessDeniedTab, setAccessDeniedTab] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
 
+  useEffect(() => {
+    setShowNotificationPanel(false);
+    setMobileMenuOpen(false);
+  }, [activeTab, navigationSequence]);
+
   // Streak & Performance variables (derived / persistent)
   const [userStreak] = useState(0);
   const [averageScore, setAverageScore] = useState(0);
@@ -147,6 +162,7 @@ export default function App() {
           const user = await settleBootstrap(authService.me(), null);
           if (user) {
             setCurrentUser(user);
+            enterManagementHomeIfDefaultRoute(user, setActiveTab);
             if (!user.mustChangePassword) await loadAllData();
           }
           return;
@@ -156,6 +172,7 @@ export default function App() {
         const user = await settleBootstrap(authService.me(), null);
         if (user) {
           setCurrentUser(user);
+          enterManagementHomeIfDefaultRoute(user, setActiveTab);
           if (!user.mustChangePassword) await loadAllData();
         }
       } catch (err) {
@@ -443,6 +460,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const handleLogin = async (user: User | null) => {
     if (user) {
       setCurrentUser(user);
+      enterManagementHomeIfDefaultRoute(user, setActiveTab);
       if (user.mustChangePassword) return;
       if (isLegacyAppsScriptAuthMode()) {
         setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
@@ -470,6 +488,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     logAnalyticsEvent("LOGOUT", { resourceType: "auth" });
     await authService.logout();
     setCurrentUser(null);
+    setPreviewAsLearner(false);
+    setAccessDeniedTab(null);
     setNavArg(null);
     setActiveTab("dashboard");
     setMobileMenuOpen(false);
@@ -771,6 +791,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         return;
       }
       setAccessDeniedTab(null);
+      if (tab === "admin") setPreviewAsLearner(false);
       setActiveTab(tab);
       setNavArg(null);
       setMobileMenuOpen(false);
@@ -793,6 +814,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return;
     }
     setAccessDeniedTab(null);
+    if (tab === "admin") setPreviewAsLearner(false);
     setActiveTab(tab);
     setNavArg(arg || null);
     setMobileMenuOpen(false);
@@ -854,7 +876,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "quality", label: "Chất lượng", icon: Target },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
     { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
-    { tab: "ranking", label: "Cá nhân", icon: Trophy }
+    { tab: "ranking", label: "Cá nhân", icon: Trophy },
+    ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
   ];
   const mobileNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
@@ -867,12 +890,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const desktopMoreItems = [
     { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
     { tab: "legal", label: "Pháp luật", icon: Scale },
-    { tab: "news", label: "Tin tức", icon: Newspaper },
-    ...(isAdminRole && !previewAsLearner ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
+    { tab: "news", label: "Tin tức", icon: Newspaper }
   ];
   const allDesktopNavItems = [...desktopNavItems, ...desktopMoreItems];
 
-  if (isAdminRole && !previewAsLearner) {
+  if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
     return (
       <AdminCommandShell
         onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
@@ -965,8 +987,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           
           <div className="flex items-center gap-2.5">
             {/* Admin toggle if instructor */}
-            {isAdminRole && !previewAsLearner && (
+            {isAdminRole && (
               <button
+                type="button"
+                aria-label="Khu vực quản trị"
                 onClick={() => handleNavigate("admin")}
                 className={`w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-red-950" : "bg-red-950/35 hover:bg-red-950/50 text-yellow-100"}`}
                 title="Khu vực chỉ huy"
@@ -1043,7 +1067,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </button>
           </div>
         </header>
-        {previewAsLearner && isAdminRole && (
+        {previewAsLearner && isAdminRole && activeTab !== "admin" && (
           <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
             <span>Chế độ xem trước giao diện người học. Quyền quản trị không được áp dụng trong màn hình này.</span>
             <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
@@ -1070,14 +1094,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 <section className="pixel-surface mx-auto mt-8 max-w-xl p-6 text-center" role="alert" aria-labelledby="access-denied-title">
                   <Shield className="mx-auto text-[var(--app-color-brand-primary)]" size={36} aria-hidden="true" />
                   <h2 id="access-denied-title" className="mt-3 text-xl font-extrabold">Đồng chí không có quyền truy cập khu vực này</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-muted)]">Tính năng quản trị chỉ hiển thị và sử dụng với tài khoản chính trị viên, lãnh đạo hoặc quản trị viên. Tài khoản người học sử dụng nhiệm vụ, học tập, chất lượng cá nhân, luyện tập, kiểm tra, tra cứu, tin tức và Hỏi AI.</p>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-muted)]">Tính năng quản trị chỉ hiển thị và sử dụng với tài khoản giảng viên, chính trị viên, lãnh đạo/chỉ huy hoặc quản trị viên theo thẩm quyền. Tài khoản người học sử dụng nhiệm vụ, học tập, chất lượng cá nhân, luyện tập, kiểm tra, tra cứu, tin tức và Hỏi AI.</p>
                   <button type="button" onClick={() => handleNavigate("dashboard")} className="mt-5 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 font-extrabold text-white">Về trang chủ người học</button>
                 </section>
               ) : null}
               {!showAccessDenied && (() => {
                 // Filter topics assigned to current user if member
                 const assignedTopics = topics.filter(t => {
-                  if (!previewAsLearner && currentUser.role !== "member") return true;
+                  if (!previewAsLearner && permissionService.isManagement(currentUser)) return true;
                   const hasUnitAssign = t.assignedUnitIds && t.assignedUnitIds.length > 0;
                   const hasUserAssign = t.assignedUserIds && t.assignedUserIds.length > 0;
                   if (!hasUnitAssign && !hasUserAssign) return true;
@@ -1180,7 +1204,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "quality") {
                   return (
                     <PoliticalEducationQualityCenter
-                      key={currentUser.id}
                       user={currentUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}
