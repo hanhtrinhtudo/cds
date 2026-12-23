@@ -296,8 +296,9 @@ export default function OfficialExam({
       const response = await examService.submitExamResult(payload);
       attemptId = response.attemptId || attemptId;
       submittedAt = response.ts || submittedAt;
-    } catch {
-      setSubmitError("Không thể ghi nhận kết quả. Vui lòng thử lại.");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.trim() : "";
+      setSubmitError(detail ? `Không thể ghi nhận kết quả: ${detail.slice(0, 240)}. Vui lòng thử lại.` : "Không thể ghi nhận kết quả. Vui lòng thử lại.");
       setConfirmSubmitModal(false);
       return;
     } finally {
