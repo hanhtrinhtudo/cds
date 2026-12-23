@@ -474,7 +474,6 @@ export default function ResultsAndRanking({
                   <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Thôn/bản</p>
                     <p className="mt-1 font-extrabold">{ownVillage?.name || user.village || user.villageId}</p>
-                    {ownVillage?.code === "YT12" && ownVillage.isPlaceholderName && <p className="mt-1 text-xs font-bold text-amber-700">Tên thôn/bản thứ 12 đang chờ Ban CHQS xã bổ sung.</p>}
                   </div>
                   <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Đối tượng</p>

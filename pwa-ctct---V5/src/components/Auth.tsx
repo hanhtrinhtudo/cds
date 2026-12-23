@@ -259,7 +259,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               {(currentUser.villageId || currentUser.village || currentUser.militiaCategory) && (
                 <Alert
                   variant="info"
-                  description={`${resolveVillage(currentUser.villageId || currentUser.village).village?.name || currentUser.village || currentUser.villageId || "Chưa xác định thôn/bản"} · ${militiaCategoryDisplayLabel(currentUser.militiaCategory)} · ${forceStatusDisplayLabel(currentUser.forceStatus)}${currentUser.villageId === "YT12" ? " · Tên thôn/bản thứ 12 đang chờ bổ sung" : ""}`}
+                  description={`${resolveVillage(currentUser.villageId || currentUser.village).village?.name || currentUser.village || currentUser.villageId || "Chưa xác định thôn/bản"} · ${militiaCategoryDisplayLabel(currentUser.militiaCategory)} · ${forceStatusDisplayLabel(currentUser.forceStatus)}`}
                 />
               )}
               <PasswordInput
