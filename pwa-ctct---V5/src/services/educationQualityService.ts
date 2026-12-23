@@ -6,6 +6,7 @@ import { recordsToQualityCollections, type QualityRecordType, type StoredQuality
 const STORAGE_KEY = "cdspct_education_quality_v1";
 const DRAFT_KEY = "cdspct_education_quality_drafts_v1";
 const emptyRecords = (): EducationQualityRecords => ({ reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: [] });
+export const emptyQualityRecords = emptyRecords;
 const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
 const parse = (raw: string | null): EducationQualityRecords => {
   if (!raw) return emptyRecords();
