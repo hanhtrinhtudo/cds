@@ -273,8 +273,6 @@ export default function MilitiaManagement({
   }));
   const overallLearning = learningGroup(aggregatePeople);
   const placeholderVillages = villages.filter(village => village.isPlaceholderName);
-  const yt12 = villages.find(village => village.code === "YT12");
-  const yt12MissingName = Boolean(yt12?.isPlaceholderName);
 
   const filteredPeople = useMemo(() => people.filter(person => {
     const village = resolveVillage(person.villageId || person.village, villages).village;
@@ -561,15 +559,6 @@ export default function MilitiaManagement({
         <Button type="button" variant="secondary" size="sm" loading={loading} onClick={() => void load()}>Tải lại</Button>
       </div>
 
-      {yt12MissingName && (
-        <Alert
-          variant="warning"
-          title="Còn thiếu tên thôn/bản thứ 12 (YT12)"
-          description={canManage
-            ? "Danh mục đã có 11 tên thật từ YT01 đến YT11. YT12 vẫn là “Thôn/bản 12 (chờ bổ sung tên)”; vào Danh mục thôn để bổ sung tên thật, hệ thống không tự đặt tên."
-            : "Danh mục đã có 11 tên thật từ YT01 đến YT11. YT12 vẫn chờ Ban CHQS xã Yên Thế bổ sung tên thật; hệ thống không tự đặt tên."}
-        />
-      )}
       {!canManage && (
         <Alert
           variant="info"
@@ -909,7 +898,7 @@ export default function MilitiaManagement({
             </div>
             <Alert
               variant="info"
-              description="Cột bắt buộc: Họ và tên, Thôn/bản (mã YT01–YT12 hoặc tên thôn/bản), Đối tượng dân quân. Tên đăng nhập để trống sẽ được tạo từ họ tên và năm sinh. YT12 chưa có tên thật nên trong file nên ghi mã YT12."
+              description="Cột bắt buộc: Họ và tên, Thôn/bản (mã YT01–YT12 hoặc tên thôn/bản, ví dụ YT12 hoặc Thôn Đồng Tâm), Đối tượng dân quân. Tên đăng nhập để trống sẽ được tạo từ họ tên và năm sinh."
             />
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
@@ -1060,16 +1049,14 @@ export default function MilitiaManagement({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <AppHeading level="h3" variant="title">Danh mục 12 thôn/bản</AppHeading>
-              <AppCaption>Mã YT01–YT12 cố định. Đã có 11 tên thật; YT12 chờ bổ sung tên thôn/bản thứ 12.</AppCaption>
+              <AppCaption>Mã YT01–YT12 cố định, đủ 12 thôn/bản; YT12 là Thôn Đồng Tâm.</AppCaption>
             </div>
             {canManage && <Button type="button" loading={busy === "villages-all"} onClick={saveChangedVillages}>Lưu các tên đã sửa</Button>}
           </div>
           {placeholderVillages.length > 0 && (
             <Alert
               variant="warning"
-              description={yt12MissingName
-                ? "YT12 vẫn là “Thôn/bản 12 (chờ bổ sung tên)”. Admin Ban CHQS xã nhập tên thật ở dòng YT12 rồi lưu; không tự đặt tên."
-                : `Còn ${placeholderVillages.length} thôn/bản dùng tên chờ: ${placeholderVillages.map(village => village.code).join(", ")}.`}
+              description={`Dữ liệu cũ còn ${placeholderVillages.length} thôn/bản dùng tên chờ: ${placeholderVillages.map(village => village.code).join(", ")}. Danh mục chuẩn đã đủ 12 tên thật, YT12 là Thôn Đồng Tâm.`}
             />
           )}
           <div className="grid gap-2 lg:grid-cols-2">
@@ -1087,7 +1074,7 @@ export default function MilitiaManagement({
                       value={villageDrafts[village.id] ?? village.name}
                       onChange={event => setVillageDrafts(current => ({ ...current, [village.id]: event.target.value }))}
                       aria-label={`Tên thôn/bản ${village.code}`}
-                      placeholder={village.code === "YT12" ? "Nhập tên thật của thôn/bản thứ 12" : "Tên thôn/bản"}
+                      placeholder="Tên thôn/bản"
                       className={inputClass}
                     />
                     <Button type="button" variant="secondary" loading={busy === `village-${village.id}`} onClick={() => saveVillage(village)}>Lưu</Button>
