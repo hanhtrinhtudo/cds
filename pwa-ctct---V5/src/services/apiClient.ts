@@ -1,5 +1,6 @@
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 import { DEFAULT_VILLAGES, foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
+import { roleFromPayload, toAppsScriptRole } from "../utils/roleCatalog";
 export class ApiError extends Error {
   status: number;
   details?: any;
@@ -17,11 +18,6 @@ const viteEnv = ((import.meta as any).env || {}) as Record<string, string | unde
 const API_BASE_URL = (viteEnv.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
-export const apiStorageScope = () => JSON.stringify([
-  globalThis.location?.origin, viteEnv.VITE_DEPLOY_CONTEXT,
-  LEGACY_AUTH_MODE ? "apps-script" : "express", LEGACY_AUTH_MODE ? LEGACY_AUTH_API_URL : API_BASE_URL
-]);
-
 
 const getErrorMessage = (status: number, message?: string): string => {
   if (message) return message;
@@ -47,13 +43,6 @@ function clearAuthToken(): void {
   localStorage.removeItem(TOKEN_KEY);
 }
 
-const mapLegacyRole = (role: unknown): string => {
-  const normalized = String(role || "").trim().toLowerCase();
-  if (normalized === "admin") return "admin";
-  if (["chi-huy", "chỉ huy", "officer", "political_officer"].includes(normalized)) return "political_officer";
-  if (["instructor", "giang-vien", "giảng viên"].includes(normalized)) return "instructor";
-  return "member";
-};
 
 const mapLegacyStatus = (status: unknown): string => {
   const normalized = String(status || "").trim().toLowerCase();
@@ -63,13 +52,6 @@ const mapLegacyStatus = (status: unknown): string => {
   return "active";
 };
 
-const toLegacyRole = (role: unknown): string => {
-  const normalized = String(role || "").trim().toLowerCase();
-  if (normalized === "admin") return "admin";
-  if (["political_officer", "officer", "chi-huy"].includes(normalized)) return "chi-huy";
-  if (["instructor", "giang-vien", "giảng viên"].includes(normalized)) return "instructor";
-  return "user";
-};
 
 const categoryCodeOf = (value: unknown) => {
   const raw = String(value || "").trim();
@@ -149,13 +131,25 @@ const normalizeLegacyUser = (rawInput: any) => {
     passwordChangedAt: String(raw?.passwordChangedAt || raw?.password_changed_at || "").trim() || undefined,
     managementScopes: legacyScopes(raw?.managementScopes || raw?.management_scopes || raw?.scopes),
     forceHistory: legacyHistory(raw?.forceHistory || raw?.force_history),
-    role: mapLegacyRole(raw?.role || raw?.["Vai trò"] || raw?.vaiTro),
+    role: roleFromPayload(raw),
     accountStatus: mapLegacyStatus(raw?.accountStatus || raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
     mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
     lastLoginAt: String(raw?.lastLoginAt || "")
   };
+};
+
+const requireLegacyUserPayload = (payload: any, action: string): any => {
+  const user = payload?.user || payload?.data?.user || payload?.data;
+  if (!user || typeof user !== "object" || !(user.id || user.ID || user.userId || user.username)) {
+    throw new ApiError(
+      `[APPS_SCRIPT_OUTDATED] Máy chủ trả thành công cho ${action} nhưng không kèm bản ghi tài khoản để đối chiếu (bản cũ/v4). ` +
+      "Chưa xác nhận được thay đổi trên giao diện; hãy tải lại danh sách để kiểm tra trước khi thao tác lại, và đề nghị chủ sở hữu triển khai auth v5.",
+      501, { code: "APPS_SCRIPT_OUTDATED", action }
+    );
+  }
+  return payload;
 };
 
 const legacyPayloadList = (payload: any): any[] => {
@@ -180,6 +174,14 @@ const legacyRequest = async (action: string, payload: Record<string, any> = {}) 
   if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
     const code = String(json?.code || json?.errorCode || "").trim();
     const detail = String(json?.error || json?.message || "Yêu cầu Apps Script thất bại.").trim();
+    if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
+      throw new ApiError(
+        `[APPS_SCRIPT_OUTDATED] Máy chủ chưa có action ${action} (bản cũ/v4 hoặc chưa triển khai bản mới). ` +
+        "Chưa ghi dữ liệu nào cho thao tác này; chủ sở hữu Apps Script cần dán bản auth v5 (PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs), " +
+        "chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại rồi thử lại.",
+        501, { ...json, action, code: "APPS_SCRIPT_OUTDATED" }
+      );
+    }
     throw new ApiError(code ? `[${code}] ${detail}` : detail, response.status || 500, { ...json, action });
   }
   return json;
@@ -227,7 +229,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   }
   if (method === "PATCH" && militiaUserMatch) {
     const id = decodeId(militiaUserMatch[1]);
-    const payload = await legacyRequest("admin_set_militia_profile", { id, userId: id, ...body, profile: body });
+    const payload = requireLegacyUserPayload(await legacyRequest("admin_set_militia_profile", { id, userId: id, ...body, profile: body }), "admin_set_militia_profile");
     return normalizeLegacyUser(payload) as T;
   }
   if (method === "POST" && resetPasswordMatch) {
@@ -295,18 +297,18 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       suspend: "suspended",
       reactivate: "active"
     };
-    const payload = await legacyRequest("admin_set_status", { id: decodeId(statusMatch[1]), userId: decodeId(statusMatch[1]), status: statusByAction[statusMatch[2]] });
+    const payload = requireLegacyUserPayload(await legacyRequest("admin_set_status", { id: decodeId(statusMatch[1]), userId: decodeId(statusMatch[1]), status: statusByAction[statusMatch[2]] }), "admin_set_status");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   const unitMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-unit$/);
   if (method === "POST" && unitMatch) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
-    const payload = await legacyRequest("admin_set_unit", { id: decodeId(unitMatch[1]), userId: decodeId(unitMatch[1]), unit });
+    const payload = requireLegacyUserPayload(await legacyRequest("admin_set_unit", { id: decodeId(unitMatch[1]), userId: decodeId(unitMatch[1]), unit }), "admin_set_unit");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (method === "POST" && roleMatch) {
-    const payload = await legacyRequest("admin_set_role", { id: decodeId(roleMatch[1]), userId: decodeId(roleMatch[1]), role: toLegacyRole(body.role) });
+    const payload = requireLegacyUserPayload(await legacyRequest("admin_set_role", { id: decodeId(roleMatch[1]), userId: decodeId(roleMatch[1]), role: toAppsScriptRole(body.role) }), "admin_set_role");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (endpoint === "/api/auth/logout") {
@@ -316,7 +318,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (method === "PATCH" && patchUserMatch && (body.unitId !== undefined || body.unit !== undefined)) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
-    const payload = await legacyRequest("admin_set_unit", { id: decodeId(patchUserMatch[1]), userId: decodeId(patchUserMatch[1]), unit });
+    const payload = requireLegacyUserPayload(await legacyRequest("admin_set_unit", { id: decodeId(patchUserMatch[1]), userId: decodeId(patchUserMatch[1]), unit }), "admin_set_unit");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (

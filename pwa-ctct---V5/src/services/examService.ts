@@ -4,6 +4,7 @@ import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanExamTitle, cleanExplanation } from "../utils/display";
 import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
+import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
 export { normalizeOfficialSubmitResponse };
 
 export interface ExamTarget {
@@ -78,6 +79,8 @@ export interface ExamAnswerPayload {
 
 export interface SubmitExamPayload {
   action: "submit";
+  /** Mã lượt làm ổn định qua các lần thử lại; máy chủ dùng để chống ghi trùng. */
+  attemptId?: string;
   bankId: string;
   userId: string;
   username: string;
@@ -123,6 +126,10 @@ export interface LeaderboardResponse {
   bank: string;
   bestOf?: string;
   items: any[];
+  /** Chỉ nguồn thi thử: true khi nguồn chưa mở bảng xếp hạng (khác bảng trống). */
+  unsupported?: boolean;
+  apiSource?: "official" | "mock";
+  errorCode?: string;
   [key: string]: unknown;
 }
 
@@ -266,23 +273,19 @@ export const normalizeMockSubmitResponse = (payload: unknown, request: SubmitExa
 
 export const normalizeMockResults = (payload: unknown) => {
   const source = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  if (source.ok === false) {
+    throw new Error(`Máy chủ Thi thử chưa trả được kết quả (${String(source.error || "unknown_action")}). Chủ sở hữu Apps Script Thi thử cần kiểm tra action myResults/leaderboard và sheet kết quả.`);
+  }
   const rows = Array.isArray(source.rows) ? source.rows : Array.isArray(source.items) ? source.items : Array.isArray(source.results) ? source.results : [];
   return { ok: true, items: rows, apiSource: "mock", sourceAction: "myResults" };
 };
 
-export const normalizeMockLeaderboard = (payload: unknown, params: LeaderboardParams): LeaderboardResponse => {
-  const source = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-  const items = Array.isArray(source.items) ? source.items : Array.isArray(source.rows) ? source.rows : [];
-  return {
-    ...source,
-    ok: source.ok !== false,
-    scope: params.scope,
-    bank: params.bank || "",
-    items,
-    unsupported: !items.length && source.ok === undefined,
-    apiSource: "mock"
-  };
-};
+/**
+ * Bảng xếp hạng thi thử: nguồn chưa hỗ trợ được trả về với unsupported=true
+ * (xem utils/leaderboard) để giao diện báo rõ, không coi như bảng trống.
+ */
+export const normalizeMockLeaderboard = (payload: unknown, params: LeaderboardParams): LeaderboardResponse =>
+  normalizeMockLeaderboardPayload(payload, params);
 
 const fallbackBanks = async (): Promise<ExamBank[]> => {
   const official = await cdsLegacyService.getOfficialExam();
@@ -447,6 +450,7 @@ export const examService = {
     }));
     const requestBody = isMock ? {
       action: "submitResult",
+      attemptId: payload.attemptId || "",
       examCode: payload.bankId,
       name: payload.userName,
       unit: payload.userUnit,
@@ -459,6 +463,7 @@ export const examService = {
     } : {
       ...payload,
       action: "submit",
+      attemptId: payload.attemptId || "",
       // Alias tương thích các bản Apps Script Kiểm tra cũ/mới; giữ nguyên
       // bankId/userName/userUnit làm trường chuẩn của frontend hiện tại.
       bank: payload.bankId,

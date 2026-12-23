@@ -2,6 +2,7 @@ import { AccountStatus, User, UserRole } from "../types";
 import { apiClient } from "./apiClient";
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 import { foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
+import { normalizeUserRole, roleFromPayload } from "../utils/roleCatalog";
 
 type LoginResponse = { message: string; token: string; user: User };
 type LegacyAuthAction =
@@ -26,10 +27,12 @@ type RegisterInput = {
   unit?: string;
 };
 
-const LEGACY_AUTH_MODE = import.meta.env.VITE_AUTH_MODE === "legacy_apps_script";
-const LEGACY_AUTH_API_URL = (import.meta.env.VITE_LEGACY_AUTH_API_URL || "").trim();
+const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
+const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
 
 const persistLogin = (res: LoginResponse): { message: string; user: User } => {
+  res = { ...res, user: { ...res.user, role: normalizeUserRole(res.user?.role) } };
   apiClient.setAuthToken(res.token);
   localStorage.setItem("current_user", JSON.stringify(res.user));
   return { message: res.message, user: res.user };
@@ -57,13 +60,6 @@ const persistLegacyLogin = (res: LoginResponse): { message: string; user: User }
   return persistLogin(res);
 };
 
-const mapLegacyRole = (role: unknown): UserRole => {
-  const normalized = String(role || "").trim().toLowerCase();
-  if (normalized === "admin") return UserRole.ADMIN;
-  if (["chi-huy", "chỉ huy", "officer", "political_officer"].includes(normalized)) return UserRole.POLITICAL_OFFICER;
-  if (["instructor", "giang-vien", "giảng viên"].includes(normalized)) return UserRole.INSTRUCTOR;
-  return UserRole.MEMBER;
-};
 
 const mapLegacyStatus = (status: unknown): AccountStatus => {
   const normalized = String(status || "").trim().toLowerCase();
@@ -141,7 +137,7 @@ const normalizeLegacyUser = (payload: any): User => {
     passwordChangedAt: String(raw?.passwordChangedAt || raw?.password_changed_at || "").trim() || undefined,
     managementScopes: legacyScopes(raw?.managementScopes || raw?.management_scopes || raw?.scopes),
     forceHistory: legacyHistory(raw?.forceHistory || raw?.force_history),
-    role: mapLegacyRole(raw?.role || raw?.["Vai trò"] || raw?.vaiTro),
+    role: roleFromPayload(raw),
     accountStatus: mapLegacyStatus(raw?.accountStatus || raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
     mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
@@ -171,7 +167,12 @@ const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, a
     throw new Error("Không thể kết nối hệ thống đăng nhập.");
   }
   if (json?.ok === false || json?.success === false || json?.error) {
-    throw new Error(String(json.error || json.message || "Yêu cầu chưa được xử lý. Vui lòng thử lại."));
+    const detail = String(json.error || json.message || "Yêu cầu chưa được xử lý. Vui lòng thử lại.");
+    const code = String(json.code || json.errorCode || "");
+    if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
+      throw new Error(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`);
+    }
+    throw new Error(code ? `[${code}] ${detail}` : detail);
   }
   return json;
 };
@@ -288,7 +289,8 @@ export const authService = {
     const raw = localStorage.getItem("current_user");
     if (!raw) return null;
     try {
-      return JSON.parse(raw) as User;
+      const user = JSON.parse(raw) as User;
+      return { ...user, role: normalizeUserRole(user?.role) };
     } catch {
       return null;
     }

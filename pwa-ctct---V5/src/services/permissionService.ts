@@ -1,9 +1,8 @@
 import { User, UserRole, AccountStatus, LearningTopic, Exam, ExamAttempt } from "../types";
 import { canManageMilitiaForce as canManageMilitiaForceByScope, canViewMilitiaPerson } from "../utils/militiaCatalog";
+import { canonicalRole } from "../utils/roleCatalog";
 
 export type AppRole = "learner" | "instructor" | "political_officer" | "leader" | "admin" | "guest";
-
-const LEADER_ROLE_VALUES = new Set(["leader", "commander", "chi-huy", "chi_huy", "lanh-dao", "lanh_dao"]);
 
 export const permissionService = {
   isActive(user: User | null): boolean {
@@ -12,13 +11,26 @@ export const permissionService = {
 
   roleOf(user: User | null): AppRole {
     if (!user) return "guest";
-    const role = String(user.role);
-    if (LEADER_ROLE_VALUES.has(role)) return "leader";
-    if (role === UserRole.ADMIN) return "admin";
-    if (role === UserRole.POLITICAL_OFFICER) return "political_officer";
-    if (role === UserRole.INSTRUCTOR) return "instructor";
-    if (role === UserRole.MEMBER) return "learner";
-    return "guest";
+    // Chuẩn hóa cả giá trị cũ còn trong localStorage/response chưa qua mapper.
+    // `chi-huy` cũ = chính trị viên; leader chỉ từ token tường minh.
+    switch (canonicalRole(user.role)) {
+      case UserRole.ADMIN: return "admin";
+      case UserRole.LEADER: return "leader";
+      case UserRole.POLITICAL_OFFICER: return "political_officer";
+      case UserRole.INSTRUCTOR: return "instructor";
+      case UserRole.MEMBER: return "learner";
+      default: return "guest";
+    }
+  },
+
+  /** Mục khu vực chỉ huy theo vai trò — nguồn duy nhất cho menu AdminCommandShell. */
+  adminSectionsFor(user: User | null): string[] {
+    if (!this.isManagement(user)) return [];
+    switch (this.roleOf(user)) {
+      case "admin": return ["overview", "quality", "force", "education", "reports", "system"];
+      case "leader": return ["overview", "quality", "force", "reports"];
+      default: return ["overview", "quality", "force", "education", "reports"];
+    }
   },
 
   isLearner(user: User | null): boolean {

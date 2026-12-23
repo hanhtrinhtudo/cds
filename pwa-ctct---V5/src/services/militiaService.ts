@@ -27,6 +27,7 @@ export {
   isMilitiaSharedTemporaryPassword
 };
 import { ApiError, apiClient } from "./apiClient";
+import { normalizeUserRole, roleFromPayload } from "../utils/roleCatalog";
 
 export interface MilitiaProfilePatch {
   villageId?: string;
@@ -76,15 +77,29 @@ export interface MilitiaBulkResult {
 }
 
 export interface MilitiaServerHealth {
+  /** Sẵn sàng nhập hàng loạt (đủ 6 nhóm + 12 thôn + action bulk). */
   ready: boolean;
   build?: string;
   categories: number;
   villages: number;
   actions: string[];
   supportsBulkCreate: boolean;
+  /** Action lực lượng/báo cáo máy chủ chưa công bố (bản cũ/v4). */
+  missingActions: string[];
   warnings: string[];
   raw: any;
 }
+
+/** Action tối thiểu để màn lực lượng/nhập/báo cáo hoạt động đầy đủ. */
+export const MILITIA_REQUIRED_ACTIONS = [
+  "admin_list_villages",
+  "admin_list_militia",
+  "admin_bulk_create_militia",
+  "admin_set_militia_profile",
+  "admin_reset_password",
+  "admin_militia_report",
+  "admin_assign_militia"
+] as const;
 
 export interface MilitiaReport {
   total?: number;
@@ -168,14 +183,6 @@ const parseHistory = (value: unknown): User["forceHistory"] => {
   return undefined;
 };
 
-const mapRole = (role: unknown): UserRole => {
-  const normalized = String(role || "").trim().toLowerCase();
-  if (normalized === "admin") return UserRole.ADMIN;
-  if (["political_officer", "chi-huy", "chi_huy", "leader", "officer"].includes(normalized)) return UserRole.POLITICAL_OFFICER;
-  if (normalized === "instructor") return UserRole.INSTRUCTOR;
-  if (normalized === "guest") return UserRole.GUEST;
-  return UserRole.MEMBER;
-};
 
 const mapAccountStatus = (status: unknown): AccountStatus => {
   const normalized = foldVietnamese(status);
@@ -221,7 +228,7 @@ export const normalizeMilitiaUser = (payload: any, villages: VillageCatalogItem[
     passwordChangedAt: String(raw.passwordChangedAt || raw.password_changed_at || "").trim() || undefined,
     managementScopes: parseScopes(raw.managementScopes || raw.management_scopes || raw.scopes),
     forceHistory: parseHistory(raw.forceHistory || raw.force_history),
-    role: mapRole(raw.role || raw["Vai trò"] || raw.vaiTro),
+    role: roleFromPayload(raw),
     accountStatus: mapAccountStatus(raw.accountStatus || raw.status || raw["Trạng thái"] || raw.trangThai),
     mustChangePassword: truthy(raw.mustChangePassword ?? raw.must_change_password ?? raw["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw.createdAt || raw["Ngày tạo"] || now),
@@ -282,6 +289,7 @@ export const assessMilitiaServerHealth = (payload: any): MilitiaServerHealth => 
   const villages = countValue(raw.villages ?? raw.villageCount);
   const actions = Array.isArray(raw.actions) ? raw.actions.map(String) : [];
   const supportsBulkCreate = actions.includes("admin_bulk_create_militia");
+  const missingActions = MILITIA_REQUIRED_ACTIONS.filter(action => !actions.includes(action));
   const warnings: string[] = [];
   if (categories < MILITIA_CATEGORIES.length) {
     warnings.push(`Máy chủ mới có ${categories}/${MILITIA_CATEGORIES.length} nhóm lực lượng; chưa nhận đủ Dân quân thường trực và Lực lượng thường trực Ban CHQS.`);
@@ -292,8 +300,15 @@ export const assessMilitiaServerHealth = (payload: any): MilitiaServerHealth => 
   if (!supportsBulkCreate) {
     warnings.push("Máy chủ chưa công bố action admin_bulk_create_militia.");
   }
+  const otherMissing = missingActions.filter(action => action !== "admin_bulk_create_militia");
+  if (otherMissing.length) {
+    warnings.push(`Máy chủ chưa công bố action: ${otherMissing.join(", ")} (bản cũ/v4 hoặc chưa triển khai auth v5); các màn tương ứng sẽ báo lỗi rõ và không ghi dữ liệu.`);
+  }
   return {
-    ready: warnings.length === 0,
+    // ready = đủ điều kiện nhập hàng loạt; thiếu action báo cáo/giao việc
+    // vẫn hiện cảnh báo ở trên nhưng không chặn nhập nếu bulk đã sẵn sàng.
+    ready: categories >= MILITIA_CATEGORIES.length && villages >= DEFAULT_VILLAGES.length && supportsBulkCreate,
+    missingActions,
     build: String(raw.build || raw.version || "").trim() || undefined,
     categories,
     villages,
@@ -384,13 +399,24 @@ export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInpu
   };
 };
 
+const incompleteBackendError = (what: string): ApiError => new ApiError(
+  `[APPS_SCRIPT_OUTDATED] Máy chủ trả thành công nhưng thiếu dữ liệu ${what} để đối chiếu (bản cũ/v4 hoặc action chưa triển khai). ` +
+  "Chưa coi là đã ghi/đã tải; chủ sở hữu Apps Script cần triển khai auth v5 giữ nguyên URL rồi tải lại.",
+  501, { code: "APPS_SCRIPT_OUTDATED" }
+);
+
+const hasListShape = (payload: any, keys: string[]): boolean =>
+  Array.isArray(payload) || keys.some(key => Array.isArray(payload?.[key]) || Array.isArray(payload?.data?.[key]));
+
 export const militiaService = {
   async checkServerHealth(): Promise<MilitiaServerHealth> {
     return assessMilitiaServerHealth(await apiClient.get<any>("/api/militia/health"));
   },
 
   async listVillages(): Promise<VillageCatalogItem[]> {
-    return normalizeVillages(await apiClient.get<any>("/api/militia/villages"));
+    const payload = await apiClient.get<any>("/api/militia/villages");
+    if (!hasListShape(payload, ["villages"])) throw incompleteBackendError("danh mục thôn/bản");
+    return normalizeVillages(payload);
   },
 
   async renameVillage(id: string, name: string): Promise<VillageCatalogItem> {
@@ -400,6 +426,7 @@ export const militiaService = {
 
   async listUsers(villages: VillageCatalogItem[] = DEFAULT_VILLAGES): Promise<User[]> {
     const payload = await apiClient.get<any>("/api/militia/users");
+    if (!hasListShape(payload, ["users", "militia", "people"])) throw incompleteBackendError("danh sách lực lượng");
     return asArray(payload, ["users", "militia", "people"]).map(row => normalizeMilitiaUser(row, villages)).filter(user => user.id);
   },
 
@@ -439,7 +466,7 @@ export const militiaService = {
         payload = await apiClient.post<any>("/api/militia/users/bulk", {
           users: batch.map(user => ({
             ...user,
-            role: user.role || "member",
+            role: normalizeUserRole(user.role),
             unit: "Ban CHQS xã Yên Thế",
             unitId: "Ban CHQS xã Yên Thế",
             organizationName: "Ban CHQS xã Yên Thế",
@@ -453,6 +480,16 @@ export const militiaService = {
         if (error instanceof ApiError && error.details
           && (Array.isArray(error.details.failed) || Array.isArray(error.details.skipped) || Array.isArray(error.details.created))) {
           payload = error.details;
+        } else if (aggregate.createdUsernames.length || aggregate.skipped.length || aggregate.failed.length) {
+          // Đứt giữa các lô: báo phần đã xác nhận để không nhập lại mù.
+          // Lô đã tạo khi nhập lại sẽ được máy chủ bỏ qua theo username trùng.
+          const detail = error instanceof Error ? error.message : "lỗi không xác định";
+          throw new ApiError(
+            `[BULK_PARTIAL] Đã xác nhận tạo ${aggregate.createdUsernames.length}, bỏ qua ${aggregate.skipped.length}, lỗi ${aggregate.failed.length} ở các lô trước; ` +
+            `lô tiếp theo chưa xác nhận (${detail}). Kiểm tra danh sách lực lượng trước khi nhập lại; dòng đã tạo sẽ bị bỏ qua do trùng tên đăng nhập.`,
+            error instanceof ApiError ? error.status : 500,
+            { code: "BULK_PARTIAL", partial: { createdUsernames: aggregate.createdUsernames, skipped: aggregate.skipped, failed: aggregate.failed } }
+          );
         } else {
           throw error;
         }
@@ -479,7 +516,9 @@ export const militiaService = {
 
   async updateProfile(id: string, patch: MilitiaProfilePatch): Promise<User> {
     const payload = await apiClient.patch<any>(`/api/militia/users/${encodeURIComponent(id)}`, patch);
-    return normalizeMilitiaUser(payload);
+    const updated = normalizeMilitiaUser(payload);
+    if (!updated.id || updated.id !== id) throw incompleteBackendError("hồ sơ sau khi cập nhật");
+    return updated;
   },
 
   async resetPassword(id: string, temporaryPassword: string): Promise<{ message?: string; user?: User; handover?: { fullName?: string; username?: string; temporaryPassword?: string } }> {
@@ -487,6 +526,9 @@ export const militiaService = {
       temporaryPassword,
       mustChangePassword: true
     });
+    if (!payload?.message && !payload?.user && !payload?.data?.user && !payload?.handover && !payload?.data?.handover) {
+      throw incompleteBackendError("xác nhận đặt lại mật khẩu");
+    }
     return {
       message: payload?.message,
       user: payload?.user || payload?.data?.user ? normalizeMilitiaUser(payload) : undefined,
@@ -495,15 +537,24 @@ export const militiaService = {
   },
 
   async suspendUser(id: string): Promise<User> {
-    return normalizeMilitiaUser(await apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/suspend`));
+    const updated = normalizeMilitiaUser(await apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/suspend`));
+    if (!updated.id || updated.id !== id) throw incompleteBackendError("xác nhận khóa tài khoản");
+    return updated;
   },
 
   async reactivateUser(id: string): Promise<User> {
-    return normalizeMilitiaUser(await apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/reactivate`));
+    const updated = normalizeMilitiaUser(await apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/reactivate`));
+    if (!updated.id || updated.id !== id) throw incompleteBackendError("xác nhận mở khóa tài khoản");
+    return updated;
   },
 
   async getReport(): Promise<MilitiaReport> {
-    return normalizeReport(await apiClient.get<any>("/api/militia/report"));
+    const payload = await apiClient.get<any>("/api/militia/report");
+    const report = normalizeReport(payload);
+    if (report.total === undefined && !report.byCategory && !(report.matrix && report.matrix.length)) {
+      throw incompleteBackendError("báo cáo tổng hợp lực lượng");
+    }
+    return report;
   },
 
   async createAssignment(input: MilitiaAssignmentInput): Promise<MilitiaAssignmentResult> {
@@ -517,6 +568,9 @@ export const militiaService = {
     const count = Number(
       payload?.recipientCount ?? payload?.assignedCount ?? payload?.count ?? payload?.data?.recipientCount ?? payload?.data?.assignedCount
     );
+    if (!Number.isFinite(count) && !payload?.message && !payload?.data?.message && !payload?.assignmentId) {
+      throw incompleteBackendError("xác nhận giao học tập (số người nhận); kiểm tra danh sách giao trước khi giao lại để tránh trùng");
+    }
     return {
       recipientCount: Number.isFinite(count) ? count : undefined,
       message: payload?.message || payload?.data?.message,

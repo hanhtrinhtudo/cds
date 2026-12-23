@@ -3,6 +3,8 @@ import { Question, QuizAttempt } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { examService } from "./examService";
+import { learningService } from "./learningService";
+import { isMaterialTopicId, mapMaterialQuizQuestions } from "../utils/practiceQuiz";
 
 export const quizService = {
   async createQuestion(question: Question): Promise<Question> {
@@ -30,7 +32,13 @@ export const quizService = {
     return examService.getOfficialExams();
   },
 
-  async getQuestionsByTopic(topicId: string): Promise<Question[]> {
+  async getQuestionsByTopic(topicId: string, topicTitle = ""): Promise<Question[]> {
+    // Chuyên đề tài liệu thật (cds_material_<fileId>) lấy câu hỏi ôn tập
+    // của chính tài liệu đó; không thay bằng câu hỏi chuyên đề khác.
+    if (isMaterialTopicId(topicId)) {
+      const materialQuestions = await learningService.getMaterialQuiz(topicId, 20);
+      return mapMaterialQuizQuestions(materialQuestions, { id: topicId, title: topicTitle || "Tài liệu học tập" });
+    }
     if (isLegacyAppsScriptAuthMode()) {
       const questions = await cdsLegacyService.getQuestions();
       return questions.filter(q => q.topicId === topicId);
