@@ -154,10 +154,17 @@ sung: `assignedVillageIds`, `assignedMilitiaCategories`, `assignmentScope`
   ở bất kỳ sheet, nhật ký hay tài liệu nào. Nếu dự án đang dùng băm yếu
   (ví dụ SHA-256 một vòng), ghi nhận để nâng cấp ở đợt bảo trì riêng; bản vá
   này không tự đổi thuật toán vì sẽ làm mất đăng nhập của tài khoản cũ.
-- Mật khẩu tạm: ưu tiên mật khẩu riêng từng người do giao diện sinh bằng
-  nguồn ngẫu nhiên an toàn và gửi kèm từng dòng; hoặc một mật khẩu tạm chung
-  do admin đặt cho cả đợt; hoặc máy chủ sinh riêng từng người. Tối thiểu 8 ký
-  tự. Không suy ra từ họ tên/năm sinh/điện thoại.
+- Mật khẩu tạm dân quân: giao diện mặc định dùng mật khẩu tạm chung
+  `123456` cho tài khoản do quản trị viên Ban CHQS tạo sẵn hàng loạt/cá nhân
+  và khi đặt lại mật khẩu tạm cho dân quân. Máy chủ chỉ chấp nhận ngoại lệ
+  `123456` trong các luồng đó, sau khi kiểm tra token, vai trò và phạm vi
+  Ban CHQS; vẫn chấp nhận mật khẩu mạnh riêng/chung (tối thiểu 8 ký tự, gồm
+  chữ và số) hoặc máy chủ sinh riêng từng người. Mật khẩu yếu khác bị từ
+  chối. Không suy ra mật khẩu mạnh từ họ tên/năm sinh/điện thoại.
+- Ngoại lệ `123456` không áp dụng cho `register`, tài khoản không thuộc lực
+  lượng dân quân, tạo tài khoản quản trị/chính trị viên, hoặc `change_password`.
+  Đăng ký công khai và mật khẩu cá nhân tự đổi phải tối thiểu 8 ký tự, gồm
+  cả chữ và số, và không được là `123456`.
 - Mật khẩu tạm chỉ xuất hiện **một lần** trong response tạo/đặt lại (trường
   `handover`) hoặc trong file bàn giao do giao diện xuất ngay lúc tạo. Không
   trả lại ở `admin_list_militia`, không ghi vào audit log.
@@ -212,7 +219,9 @@ salt/hash/token của tài khoản đích.
 - Dòng hợp lệ tạo tài khoản: vai trò người học (`user`/`member` theo dữ liệu
   hiện hành), đơn vị `Ban CHQS xã Yên Thế`, trạng thái tài khoản `active`,
   `mustChangePassword = true`, `passwordChangedAt` = thời điểm tạo, ghi lịch
-  sử khởi tạo vào `forceHistory` + `MilitiaForceHistory`.
+  sử khởi tạo vào `forceHistory` + `MilitiaForceHistory`. Điều này áp dụng cả
+  khi `temporaryPassword` của từng dòng hoặc mật khẩu chung cấp ngoài là
+  `123456`.
 - Dòng lỗi không chặn các dòng hợp lệ. Trả:
   `{ok: true, createdCount, failedCount, created: [hồ sơ đã tạo],
   handover: [{id, fullName, username, phone, villageId, village,
@@ -220,6 +229,15 @@ salt/hash/token của tài khoản đích.
   error}]}`. `handover` là nơi duy nhất mật khẩu tạm xuất hiện, đúng một lần.
 - Audit một dòng cho cả đợt: số tạo thành công/thất bại và danh sách username
   đã tạo; **không** chứa mật khẩu.
+
+### Tạo một tài khoản dân quân
+
+- Nếu đầu mối Apps Script bổ sung action tạo cá nhân tương đương
+  `POST /api/users`, chỉ tài khoản đích là người học có hồ sơ dân quân
+  (thôn/bản + đối tượng chuẩn) và người thao tác có phạm vi Ban CHQS mới
+  được dùng mật khẩu tạm chung `123456`; luôn đặt
+  `mustChangePassword = true`. Tạo tài khoản không có hồ sơ dân quân hoặc có
+  vai trò quản trị/chính trị viên phải dùng mật khẩu tạm mạnh.
 
 ### `admin_set_militia_profile`
 
@@ -245,8 +263,11 @@ salt/hash/token của tài khoản đích.
   trước.
 - Body: `{id|userId, temporaryPassword}`; thiếu mật khẩu tạm thì máy chủ sinh
   ngẫu nhiên và trả `handover: {id, fullName, username, temporaryPassword}`
-  đúng một lần. Đặt `mustChangePassword = true`, cập nhật
-  `passwordChangedAt`, băm lại mật khẩu. Audit không chứa mật khẩu.
+  đúng một lần. Nếu tài khoản đích là dân quân và người thao tác có phạm vi
+  Ban CHQS, `temporaryPassword = 123456` được chấp nhận như mật khẩu tạm
+  chung; tài khoản đích không thuộc dân quân vẫn phải dùng mật khẩu mạnh.
+  Luôn đặt `mustChangePassword = true`, cập nhật `passwordChangedAt`, băm lại
+  mật khẩu. Audit không chứa mật khẩu.
 - Trả `{ok: true, message, user: {...}}` (+ `handover` khi máy chủ sinh).
 
 ### `admin_set_status` (mở rộng quy tắc hiện có)
@@ -260,8 +281,9 @@ salt/hash/token của tài khoản đích.
 - Quyền: chính chủ tài khoản đang hoạt động (kể cả khi
   `mustChangePassword = true` — đây là đường bắt buộc đổi lần đầu).
 - Body: `{currentPassword, newPassword}` (frontend cũng gửi `oldPassword`).
-  Kiểm tra mật khẩu hiện tại bằng hash đã lưu; mật khẩu mới tối thiểu 8 ký tự
-  và khác mật khẩu tạm hiện tại. Cập nhật hash, `mustChangePassword = false`,
+  Kiểm tra mật khẩu hiện tại bằng hash đã lưu; mật khẩu mới tối thiểu 8 ký tự,
+  gồm cả chữ và số, khác mật khẩu tạm/hiện tại và không được giữ nguyên
+  `123456`. Cập nhật hash, `mustChangePassword = false`,
   `passwordChangedAt` = thời điểm đổi. Trả `{ok: true, message, user}` và
   token mới nếu hệ thống cấp lại phiên.
 
@@ -320,8 +342,10 @@ cấp cho ai, scope nào, thời điểm.
    `admin_list_users`, bị từ chối ở `admin_list_militia`, bulk, sửa hồ sơ,
    đặt lại mật khẩu, tạm khóa dân quân.
 2. Nhập thử vài dòng gồm: trùng username, trùng điện thoại, thôn ghi tắt
-   ("Đề Nắm", "YT05"), đối tượng ghi tiếng Việt, dòng thiếu thôn. Đối chiếu
-   `created`/`failed`/`handover`; kiểm tra audit không có mật khẩu.
+   ("Đề Nắm", "YT05"), đối tượng ghi tiếng Việt, dòng thiếu thôn, mật khẩu tạm
+   chung `123456`, mật khẩu yếu khác và mật khẩu mạnh. Đối chiếu
+   `created`/`failed`/`handover`; kiểm tra audit không có mật khẩu. Thử đăng ký
+   công khai và đổi mật khẩu cá nhân bằng `123456` phải bị từ chối.
 3. Đăng nhập dân quân bằng username, điện thoại và email (nếu có); bắt buộc
    đổi mật khẩu lần đầu; đổi xong `mustChangePassword = false`,
    `passwordChangedAt` cập nhật.

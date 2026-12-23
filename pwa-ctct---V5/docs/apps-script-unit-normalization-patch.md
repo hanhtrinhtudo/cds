@@ -72,7 +72,7 @@ function requireCanonicalUnit_(value) {
 
 ## Đăng ký: người học, chờ phê duyệt
 
-Trong `insertUser`, chuẩn hóa đơn vị trước khi ghi. Tài khoản đăng ký công khai luôn là người học và chờ phê duyệt; không nhận vai trò/trạng thái từ trình duyệt.
+Trong `insertUser`, chuẩn hóa đơn vị trước khi ghi. Tài khoản đăng ký công khai luôn là người học và chờ phê duyệt; không nhận vai trò/trạng thái từ trình duyệt. Mật khẩu đăng ký phải ít nhất 8 ký tự, gồm cả chữ và số; ngoại lệ mật khẩu tạm chung `123456` của tài khoản dân quân do quản trị viên tạo sẵn không áp dụng cho đăng ký công khai.
 
 ```javascript
 function insertUser(input) {
@@ -81,6 +81,9 @@ function insertUser(input) {
   var unit = requireCanonicalUnit_(input.unit);
   var password = String(input.password || '');
   if (!name || !username || !password) throw new Error('Thiếu thông tin đăng ký.');
+  if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password) || password === '123456') {
+    throw new Error('Mật khẩu phải ít nhất 8 ký tự, gồm cả chữ và số, và không được là 123456.');
+  }
   // Giữ nguyên kiểm tra trùng tên đăng nhập, tạo salt và băm mật khẩu hiện có.
   // Khi appendRow, ghi unit đã chuẩn hóa, role = 'user', status = 'pending'.
   // Trả về role/status tương ứng để giao diện hiển thị chờ phê duyệt.

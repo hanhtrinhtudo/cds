@@ -6,7 +6,7 @@
 - Đăng ký công khai chỉ tạo tài khoản người học ở trạng thái chờ phê duyệt.
 - Chỉ quản trị viên hiện hữu mới tạo tài khoản có vai trò hoặc gán/nâng vai trò.
 - Chính trị viên chỉ phê duyệt, tạm khóa hoặc mở khóa người học cùng đơn vị ở backend Express/Supabase; Apps Script phải kiểm tra cùng quy tắc ở phía máy chủ.
-- Tài khoản do quản trị tạo dùng mật khẩu tạm và phải đổi mật khẩu lần đầu. Tài khoản tự đăng ký dùng mật khẩu cá nhân do người dùng tự nhập.
+- Tài khoản do quản trị tạo dùng mật khẩu tạm và phải đổi mật khẩu lần đầu. Riêng tài khoản dân quân do quản trị viên Ban CHQS tạo sẵn hàng loạt/cá nhân hoặc đặt lại mật khẩu tạm được dùng mật khẩu tạm chung `123456`; ngoại lệ này không áp dụng cho đăng ký công khai, tài khoản ngoài lực lượng dân quân hoặc mật khẩu cá nhân tự đổi. Tài khoản tự đăng ký dùng mật khẩu cá nhân mạnh do người dùng tự nhập.
 
 ## Hai đường xác thực hiện có
 
@@ -55,7 +55,7 @@ Quản lý dân quân là phạm vi riêng (scope) của Ban CHQS xã Yên Thế
 
 - Danh mục 12 thôn/bản mã `YT01`..`YT12`: YT01 Thôn Đề Nắm, YT02 Thôn Hoàng Hoa Thám, YT03 Thôn Phồn Xương, YT04 Thôn Tân Hiệp, YT05 Bản Đồng Thép, YT06 Thôn Tam Hiệp, YT07 Thôn Đồng Nhân, YT08 Thôn Đồng Lạc, YT09 Thôn Dầm Chúc, YT10 Thôn Tân Sỏi, YT11 Thôn Yên Cư, YT12 Thôn Đồng Tâm.
 - Đối tượng: `first_year`, `mobile`, `on_site`, `specialist`. Trạng thái lực lượng: `active`, `temporarily_absent`, `left_force`.
-- Nhập hàng loạt (`POST /api/militia/users/bulk` hoặc action `admin_bulk_create_militia`): máy chủ kiểm tra trùng username/email/điện thoại, thôn/đối tượng theo danh mục; tạo tài khoản người học đang hoạt động, bắt buộc đổi mật khẩu lần đầu. Mật khẩu tạm riêng từng người (hoặc chung do admin đặt) chỉ xuất hiện một lần trong phần bàn giao của response tạo tài khoản; không ghi vào nhật ký, không lưu dạng rõ.
+- Nhập hàng loạt (`POST /api/militia/users/bulk` hoặc action `admin_bulk_create_militia`): máy chủ kiểm tra trùng username/email/điện thoại, thôn/đối tượng theo danh mục; tạo tài khoản người học đang hoạt động, bắt buộc đổi mật khẩu lần đầu. Giao diện mặc định mật khẩu tạm chung `123456`, đồng thời vẫn cho phép sinh riêng hoặc đặt mật khẩu mạnh chung. Mật khẩu tạm chỉ xuất hiện trong phần bàn giao của lần tạo/đặt lại; không ghi vào nhật ký, không lưu dạng rõ. Người dùng tự đổi phải chọn mật khẩu ít nhất 8 ký tự gồm chữ và số, không giữ nguyên `123456`.
 - Dân quân có thể chưa có email; đăng nhập bằng username hoặc số điện thoại. Không bịa email.
 - Chuyển thôn/đối tượng/trạng thái ghi lịch sử biến động (`force_history` + bảng `militia_force_history`).
 - Trước khi dùng đường Express/Supabase phải chạy phần migration quản lý dân quân ở cuối `schema.sql` trên DB đích (sao lưu trước); repo không tự triển khai migration. Chi tiết Apps Script: `apps-script-militia-force-patch.md`.
