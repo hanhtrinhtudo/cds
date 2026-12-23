@@ -49,6 +49,7 @@ import {
   parseMilitiaImportWorkbook
 } from "../../../services/militiaService";
 import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "../../ui";
+import { canonicalRole } from "../../../utils/roleCatalog";
 
 export type MilitiaSubtab = "overview" | "list" | "import" | "assignment" | "villages";
 
@@ -194,8 +195,8 @@ export default function MilitiaManagement({
     }
     if (reportResult.status === "fulfilled") {
       setReport(reportResult.value);
-    } else if (!canManage && !(reportResult.reason instanceof ApiError && [403, 501].includes(reportResult.reason.status))) {
-      errors.push(`Chưa tải được báo cáo tổng hợp: ${errorMessage(reportResult.reason, "lỗi không xác định")}`);
+    } else if (canManage || !(reportResult.reason instanceof ApiError && reportResult.reason.status === 403)) {
+      errors.push(`Chưa tải được báo cáo tổng hợp từ máy chủ: ${errorMessage(reportResult.reason, "lỗi không xác định")}. Số liệu dưới đây chỉ từ dữ liệu đã có trong phiên, không phải báo cáo máy chủ.`);
     }
     setLoadErrors(errors);
     setLoading(false);
@@ -432,7 +433,7 @@ export default function MilitiaManagement({
       return;
     }
     const managementRoleRows = validImportRows.filter(row => row.role && row.role !== "member" && row.role !== "user");
-    const managementWarning = managementRoleRows.length && currentUser?.role !== "admin"
+    const managementWarning = managementRoleRows.length && canonicalRole(currentUser?.role) !== "admin"
       ? `\n\nLưu ý: ${managementRoleRows.length} dòng có vai trò quản lý. Chỉ admin hệ thống mới tạo được các dòng này; tài khoản hiện tại không phải admin hệ thống nên máy chủ sẽ báo lỗi các dòng đó.`
       : "";
     if (!window.confirm(`Tạo ${validImportRows.length} tài khoản lực lượng từ các dòng hợp lệ?${managementWarning}`)) return;
@@ -495,8 +496,11 @@ export default function MilitiaManagement({
         }
       } catch (error) {
         const message = errorMessage(error, "Máy chủ không xác nhận tạo tài khoản.");
+        const partial = error instanceof ApiError ? (error.details as any)?.partial : undefined;
         setImportFailures([message]);
-        setNotice("Chưa tạo được tài khoản nào. Nguyên nhân máy chủ trả về ở cảnh báo bên dưới.");
+        setNotice(partial?.createdUsernames?.length
+          ? `Đã tạo ${partial.createdUsernames.length} tài khoản ở các lô trước khi lỗi; chưa xuất bàn giao cho phần còn lại. Kiểm tra danh sách trước khi nhập lại.`
+          : "Chưa xác nhận tạo được tài khoản nào trong lần nhập này. Nguyên nhân máy chủ trả về ở cảnh báo bên dưới.");
         throw error;
       } finally {
         setSharedPassword(MILITIA_SHARED_TEMPORARY_PASSWORD);
@@ -512,7 +516,7 @@ export default function MilitiaManagement({
   };
 
   const assignmentRecipients = people.filter(person => {
-    if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || ["admin", "guest"].includes(String(person.role))) return false;
+    if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || ["admin", "guest"].includes(canonicalRole(person.role) || "")) return false;
     const villageMatches = assignmentScope === "all" || assignmentScope === "category"
       || resolveVillage(person.villageId || person.village, villages).village?.id === assignmentVillageId;
     const categoryMatches = assignmentScope === "all" || assignmentScope === "village"
@@ -624,6 +628,14 @@ export default function MilitiaManagement({
           title="Ngoài phạm vi quản lý chi tiết"
           description="Tài khoản hiện tại chưa có phạm vi quản lý dân quân Ban CHQS xã Yên Thế nên chỉ xem số liệu tổng hợp và danh mục thôn, không xem danh sách hay hồ sơ cá nhân. Cần được cấp phạm vi militia_yen_the hoặc thuộc Ban CHQS xã Yên Thế với vai trò quản lý."
         />
+      )}
+      {serverHealthError && effectiveSubtab !== "import" && (
+        <Alert variant="danger" title="Máy chủ lực lượng chưa sẵn sàng"
+          description={`${serverHealthError} Số liệu hiển thị chỉ từ phiên hiện tại; nhập tài khoản/giao học tập sẽ bị chặn hoặc báo lỗi cho tới khi chủ sở hữu triển khai auth v5 giữ nguyên URL.`} />
+      )}
+      {serverHealth && serverHealth.warnings.length > 0 && effectiveSubtab !== "import" && (
+        <Alert variant="warning" title={`Máy chủ chưa đủ khả năng (build ${serverHealth.build || "không báo"})`}
+          description={serverHealth.warnings.join(" ")} />
       )}
       {loadErrors.map(message => <Alert key={message} variant="warning" description={message} />)}
       {actionError && <Alert variant="danger" description={actionError} onDismiss={() => setActionError("")} />}
@@ -995,7 +1007,7 @@ export default function MilitiaManagement({
                 variant={serverHealth.ready ? "success" : "danger"}
                 title={serverHealth.ready ? "Máy chủ sẵn sàng nhập hàng loạt" : "Máy chủ chưa cập nhật đủ để nhập hàng loạt"}
                 description={serverHealth.ready
-                  ? `Build ${serverHealth.build || "không báo"} · ${serverHealth.categories}/6 nhóm lực lượng · ${serverHealth.villages}/12 thôn/bản · action admin_bulk_create_militia đã sẵn sàng.`
+                  ? `Build ${serverHealth.build || "không báo"} · ${serverHealth.categories}/6 nhóm lực lượng · ${serverHealth.villages}/12 thôn/bản · action admin_bulk_create_militia đã sẵn sàng.${serverHealth.warnings.length ? ` Lưu ý: ${serverHealth.warnings.join(" ")}` : ""}`
                   : `${serverHealth.warnings.join(" ")} Build hiện tại: ${serverHealth.build || "không báo"}. Hãy dán Apps Script vận hành thật mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.`}
               />
             ) : (
@@ -1042,7 +1054,7 @@ export default function MilitiaManagement({
                     </AppCaption>
                   )}
                 </div>
-                <Button type="button" loading={busy === "bulk-create"} disabled={!validImportRows.length} onClick={createImportedAccounts}>
+                <Button type="button" loading={busy === "bulk-create"} disabled={!validImportRows.length || Boolean(serverHealthError) || (serverHealth !== null && !serverHealth.ready)} onClick={createImportedAccounts}>
                   Tạo {validImportRows.length} tài khoản hợp lệ
                 </Button>
               </div>
@@ -1159,7 +1171,7 @@ export default function MilitiaManagement({
             </label>
           </div>
           <Alert variant="info" description={`Dự kiến ${assignmentRecipients.length} đồng chí nhận nội dung theo danh sách hiện có.`} />
-          <Button type="button" loading={busy === "assignment"} onClick={createAssignment}>Giao học tập</Button>
+          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>
         </section>
       )}
 

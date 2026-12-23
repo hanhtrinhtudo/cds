@@ -46,9 +46,15 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
     void load(); return () => { cancelled = true; };
   }, []);
   const openProfile = (user: User) => { setSelectedUser(user); setTab("profile"); };
-  const visibleTabs = tabs.filter(item =>
-    item.id !== "approval" || permissionService.canApproveAccounts(props.currentUser || null)
-  );
+  // Nhất quán ma trận phân quyền: giảng viên xem tổng hợp lực lượng nhưng
+  // không quản lý quân số/phân quyền; phê duyệt theo quyền riêng.
+  const appRole = permissionService.roleOf(props.currentUser || null);
+  const canManageRoster = ["admin", "political_officer", "leader"].includes(appRole);
+  const visibleTabs = tabs.filter(item => {
+    if (item.id === "approval") return permissionService.canApproveAccounts(props.currentUser || null);
+    if (["roster", "profile", "permissions"].includes(item.id)) return canManageRoster;
+    return true;
+  });
   const effectiveTab = visibleTabs.some(item => item.id === tab) ? tab : "militia";
   const unitName = (user: User) => resolveUserUnitName(user, props.units);
   return <div className="space-y-4" id="force-management">
