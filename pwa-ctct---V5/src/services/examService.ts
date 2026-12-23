@@ -3,6 +3,8 @@ import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanExamTitle, cleanExplanation } from "../utils/display";
+import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
+export { normalizeOfficialSubmitResponse };
 
 export interface ExamTarget {
   key: string;
@@ -454,7 +456,20 @@ export const examService = {
       details: mockDetails,
       topic: String(payload.extra?.target || ""),
       timestamp: new Date().toISOString()
-    } : { ...payload, action: "submit" };
+    } : {
+      ...payload,
+      action: "submit",
+      // Alias tương thích các bản Apps Script Kiểm tra cũ/mới; giữ nguyên
+      // bankId/userName/userUnit làm trường chuẩn của frontend hiện tại.
+      bank: payload.bankId,
+      examCode: payload.bankId,
+      title: String(payload.extra?.title || ""),
+      target: String(payload.extra?.target || ""),
+      name: payload.userName,
+      unit: payload.userUnit,
+      score: payload.correct,
+      percent: payload.total ? Math.round((payload.correct / payload.total) * 100) : 0
+    };
     const response = await fetch(actionUrl(isMock ? "submitResult" : "submit", {}, isMock ? "mock" : "official"), {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -470,9 +485,12 @@ export const examService = {
       if (!normalized.ok) throw new Error(String((result as Record<string, unknown>)?.error || "Không thể ghi kết quả Thi thử"));
       return normalized;
     }
-    const result = await response.json() as SubmitExamResponse & { error?: string };
-    if (!result.ok) throw new Error(result.error || "Không thể ghi kết quả kiểm tra");
-    return result;
+    const text = await response.text();
+    let result: unknown;
+    try { result = JSON.parse(text); } catch {
+      throw new Error("Apps Script Kiểm tra trả về nội dung không phải JSON khi nộp bài");
+    }
+    return normalizeOfficialSubmitResponse(result, payload);
   },
 
   async getResultSummary(params: ResultSummaryParams): Promise<any> {
