@@ -9,6 +9,15 @@ export const MILITIA_CATEGORIES = [
   { code: "ban_chqs_standing", label: "Lực lượng thường trực Ban CHQS xã Yên Thế", shortLabel: "Ban CHQS thường trực", requiresVillage: false, villageOptional: false, isMilitia: false, aliases: ["lực lượng thường trực ban chqs xã yên thế", "lực lượng thường trực ban chqs", "thường trực ban chqs xã yên thế", "thường trực ban chqs", "ban chqs thường trực", "cán bộ ban chqs xã yên thế", "cán bộ ban chqs"] }
 ] as const;
 export type MilitiaCategoryCode = (typeof MILITIA_CATEGORIES)[number]["code"];
+
+// Khung chờ biên chế thật: không tạo người/tài khoản giả và không tính vào
+// quân số hiện tại khi chưa có danh sách tiểu đội dân quân thường trực.
+export const STANDING_MILITIA_PLAN = {
+  categoryCode: "standing_militia",
+  statusLabel: "Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách",
+  currentStrength: 0,
+  positions: ["Tiểu đội trưởng", "Tiểu đội phó", "Chiến sĩ"]
+} as const;
 export const VILLAGE_FORCE_CATEGORIES = MILITIA_CATEGORIES.filter(category => category.code !== "ban_chqs_standing");
 export const forceGroupRequiresVillage = (value: unknown): boolean =>
   MILITIA_CATEGORIES.find(item => item.code === normalizeMilitiaCategory(value))?.requiresVillage ?? true;
@@ -437,6 +446,8 @@ const analyzeMilitiaImportTable = (
     if (!raw.username && !raw.village && !raw.villageCode && !raw.militiaCategory &&
         ["tong", "tong cong", "tong so", "cong"].includes(foldedName)) continue;
     if (headerField(raw.fullName) === "fullName" && headerField(raw.militiaCategory) === "militiaCategory") continue;
+    // Dòng khung biên chế chờ bổ sung trong mẫu tiểu đội 2027 chưa phải người thật.
+    if (!raw.fullName && foldVietnamese(raw.note).includes("cho bo sung danh sach")) continue;
 
     const rowNumber = rowIndex + 1;
     const errors: string[] = [];
