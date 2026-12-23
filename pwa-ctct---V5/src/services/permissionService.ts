@@ -1,4 +1,5 @@
 import { User, UserRole, AccountStatus, LearningTopic, Exam, ExamAttempt } from "../types";
+import { canManageMilitiaForce as canManageMilitiaForceByScope, canViewMilitiaPerson } from "../utils/militiaCatalog";
 
 export type AppRole = "learner" | "instructor" | "political_officer" | "leader" | "admin" | "guest";
 
@@ -59,6 +60,9 @@ export const permissionService = {
         return politicalOrAdmin || role === "leader";
       case "view_audit_logs":
         return politicalOrAdmin;
+      case "manage_militia_force":
+      case "view_militia_details":
+        return canManageMilitiaForceByScope(user);
       case "manage_users":
       case "manage_system":
         return role === "admin";
@@ -145,6 +149,16 @@ export const permissionService = {
 
   canViewReports(user: User | null): boolean {
     return this.hasPermission(user, "view_reports");
+  },
+
+  canManageMilitiaForce(user: User | null): boolean {
+    return this.isActive(user) && canManageMilitiaForceByScope(user);
+  },
+
+  canViewMilitiaDetails(user: User | null, target?: User | null): boolean {
+    if (!this.isActive(user)) return false;
+    if (!target) return this.canManageMilitiaForce(user);
+    return canViewMilitiaPerson(user, target);
   },
 
   canManageUsers(user: User | null): boolean {

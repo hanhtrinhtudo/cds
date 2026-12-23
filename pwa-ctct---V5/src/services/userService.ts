@@ -23,39 +23,43 @@ export const userService = {
   },
 
   async getUserById(id: string): Promise<User> {
-    return apiClient.get<User>(`/api/users/${id}`);
+    return apiClient.get<User>(`/api/users/${encodeURIComponent(id)}`);
   },
 
   async updateUser(id: string, updatedFields: Partial<User>): Promise<User> {
-    return apiClient.patch<User>(`/api/users/${id}`, updatedFields);
+    return apiClient.patch<User>(`/api/users/${encodeURIComponent(id)}`, updatedFields);
   },
 
   async approveUser(id: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/approve`);
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/approve`);
   },
 
   async rejectUser(id: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/reject`);
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/reject`);
   },
 
   async suspendUser(id: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/suspend`);
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/suspend`);
   },
 
   async reactivateUser(id: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/reactivate`);
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/reactivate`);
   },
 
   async resetPassword(id: string, temporaryPassword: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/reset-password`, { temporaryPassword });
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/reset-password`, { temporaryPassword });
   },
 
   async changeRole(id: string, role: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/change-role`, { role });
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/change-role`, { role });
+  },
+
+  async updateMilitiaProfile(id: string, patch: Partial<Pick<User, "villageId" | "village" | "militiaCategory" | "forceStatus" | "position" | "joinedForceAt" | "note">>): Promise<User> {
+    return apiClient.patch<User>(`/api/militia/users/${encodeURIComponent(id)}`, patch);
   },
 
   async changeUnit(id: string, unit: string): Promise<{ message: string; user: User }> {
-    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/change-unit`, { unit, unitId: unit });
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${encodeURIComponent(id)}/change-unit`, { unit, unitId: unit });
   }
 };
 export default userService;

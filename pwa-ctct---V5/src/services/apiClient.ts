@@ -1,4 +1,5 @@
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
+import { DEFAULT_VILLAGES, foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 export class ApiError extends Error {
   status: number;
   details?: any;
@@ -64,23 +65,86 @@ const toLegacyRole = (role: unknown): string => {
   return "user";
 };
 
-const normalizeLegacyUser = (raw: any) => {
+const categoryCodeOf = (value: unknown) => {
+  const raw = String(value || "").trim();
+  return MILITIA_CATEGORIES.find(item => item.code === raw)?.code || normalizeMilitiaCategory(raw);
+};
+const forceStatusCodeOf = (value: unknown) => {
+  const raw = String(value || "").trim();
+  return FORCE_STATUSES.find(item => item.code === raw)?.code || normalizeForceStatus(raw);
+};
+const legacyTruthy = (value: unknown): boolean =>
+  value === true || value === 1 || ["true", "1", "yes", "co", "có", "x"].includes(foldVietnamese(value));
+
+const legacyScopes = (value: unknown): string[] | undefined => {
+  if (Array.isArray(value)) return value.map(String).map(item => item.trim()).filter(Boolean);
+  if (typeof value === "string" && value.trim()) {
+    try { const parsed = JSON.parse(value); if (Array.isArray(parsed)) return legacyScopes(parsed); } catch { /* chuỗi phân tách */ }
+    return value.split(/[,;|]/).map(item => item.trim()).filter(Boolean);
+  }
+  return undefined;
+};
+
+const legacyHistory = (value: unknown) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : undefined; } catch { return undefined; }
+  }
+  return undefined;
+};
+
+const normalizeLegacyVillage = (raw: any, fallbackId = "") => {
+  const code = String(raw?.code || raw?.id || raw?.villageId || fallbackId || "").trim().toUpperCase();
+  const fallback = DEFAULT_VILLAGES.find(item => item.code === code);
+  const rawName = String(raw?.name || raw?.villageName || raw?.["Tên thôn/bản"] || "").trim();
+  const genericName = /^Thôn\/bản \d{2}(?:\s*\(chờ bổ sung tên\))?$/.test(rawName);
+  const name = !rawName || (genericName && fallback && !fallback.isPlaceholderName) ? fallback?.name || rawName || code : rawName;
+  return {
+    id: String(raw?.id || raw?.villageId || code || fallback?.id || ""),
+    code: code || fallback?.code || "",
+    name,
+    aliases: Array.isArray(raw?.aliases) ? raw.aliases.map(String) : fallback?.aliases,
+    sortOrder: Number(raw?.sortOrder || fallback?.sortOrder || 999),
+    isPlaceholderName: raw?.isPlaceholderName ?? (/^Thôn\/bản \d{2}(?:\s*\(chờ bổ sung tên\))?$/.test(name) || (code === "YT12" && name === fallback?.name))
+  };
+};
+
+const normalizeLegacyUser = (rawInput: any) => {
+  const raw = rawInput?.user || rawInput?.data?.user || rawInput?.data || rawInput || {};
   const now = new Date().toISOString();
-  const login = raw?.username || raw?.["Tài khoản"] || raw?.taiKhoan || raw?.account || raw?.email || raw?.phone || "";
+  const username = String(raw?.username || raw?.["Tài khoản"] || raw?.taiKhoan || raw?.account || "").trim() || undefined;
+  const login = username || raw?.email || raw?.phone || "";
+  const villageRaw = raw?.villageId || raw?.villageCode || raw?.village || raw?.["Thôn/bản"] || raw?.["Thôn"] || raw?.thonBan || raw?.thon || "";
+  const village = resolveVillage(villageRaw).village;
+  const category = categoryCodeOf(raw?.militiaCategory || raw?.category || raw?.["Đối tượng"] || raw?.doiTuong || "");
+  const hasMilitiaProfile = Boolean(villageRaw || category);
+  const unit = canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || (hasMilitiaProfile ? "Ban CHQS xã Yên Thế" : ""));
   return {
     id: String(raw?.id || raw?.ID || raw?.userId || login || `legacy_${Date.now()}`),
     fullName: String(raw?.fullName || raw?.name || raw?.["Họ và tên"] || raw?.hoTen || raw?.displayName || login || "Người dùng"),
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
-    phone: String(raw?.phone || (!String(login).includes("@") ? login : "")),
+    phone: String(raw?.phone || raw?.["Số điện thoại"] || raw?.soDienThoai || raw?.sdt || (!String(login).includes("@") && login !== username ? login : "")),
     avatar: "",
-    unitId: canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
+    unitId: unit,
     organizationId: raw?.organizationId || raw?.OrganizationID || raw?.orgId || undefined,
-    organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || undefined,
+    organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || (unit !== "Chưa xác định đơn vị" ? unit : undefined),
     organizationPath: raw?.organizationPath || raw?.OrganizationPath || undefined,
     scopeLevel: raw?.scopeLevel || raw?.ScopeLevel || undefined,
+    username,
+    birthYear: Number(raw?.birthYear || raw?.["Năm sinh"] || raw?.namSinh || 0) || undefined,
+    villageId: village?.id || (String(villageRaw || "").trim() || undefined),
+    village: village?.name || String(raw?.village || raw?.["Thôn/bản"] || raw?.thonBan || "").trim() || undefined,
+    militiaCategory: category || undefined,
+    forceStatus: hasMilitiaProfile ? forceStatusCodeOf(raw?.forceStatus || raw?.["Trạng thái lực lượng"] || raw?.trangThaiLucLuong) : undefined,
+    position: String(raw?.position || raw?.["Chức vụ"] || raw?.chucVu || "").trim() || undefined,
+    joinedForceAt: String(raw?.joinedForceAt || raw?.["Ngày vào lực lượng"] || raw?.ngayVaoLucLuong || "").trim() || undefined,
+    note: String(raw?.note || raw?.["Ghi chú"] || raw?.ghiChu || "").trim() || undefined,
+    passwordChangedAt: String(raw?.passwordChangedAt || raw?.password_changed_at || "").trim() || undefined,
+    managementScopes: legacyScopes(raw?.managementScopes || raw?.management_scopes || raw?.scopes),
+    forceHistory: legacyHistory(raw?.forceHistory || raw?.force_history),
     role: mapLegacyRole(raw?.role || raw?.["Vai trò"] || raw?.vaiTro),
-    accountStatus: mapLegacyStatus(raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
-    mustChangePassword: Boolean(raw?.mustChangePassword || raw?.must_change_password),
+    accountStatus: mapLegacyStatus(raw?.accountStatus || raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
+    mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
     lastLoginAt: String(raw?.lastLoginAt || "")
@@ -88,7 +152,7 @@ const normalizeLegacyUser = (raw: any) => {
 };
 
 const legacyPayloadList = (payload: any): any[] => {
-  const value = payload?.users || payload?.audit || payload?.logs || payload?.data?.users || payload?.data?.audit || payload?.data || payload;
+  const value = payload?.users || payload?.villages || payload?.militia || payload?.people || payload?.audit || payload?.logs || payload?.data?.users || payload?.data?.villages || payload?.data?.audit || payload?.data || payload;
   return Array.isArray(value) ? value : [];
 };
 
@@ -119,6 +183,64 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const statusMatch = endpoint.match(/^\/api\/users\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const roleMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-role$/);
 
+  const villageMatch = endpoint.match(/^\/api\/militia\/villages\/([^/]+)$/);
+  const militiaUserMatch = endpoint.match(/^\/api\/militia\/users\/([^/]+)$/);
+  const resetPasswordMatch = endpoint.match(/^\/api\/users\/([^/]+)\/reset-password$/);
+  const decodeId = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
+
+  if (method === "GET" && endpoint === "/api/militia/villages") {
+    const payload = await legacyRequest("admin_list_villages");
+    const rows = legacyPayloadList(payload).map(row => normalizeLegacyVillage(row));
+    const byCode = new Map(rows.map(row => [row.code, row]));
+    return DEFAULT_VILLAGES.map(item => byCode.get(item.code) || item) as T;
+  }
+  if (method === "PATCH" && villageMatch) {
+    const id = decodeId(villageMatch[1]);
+    const payload = await legacyRequest("admin_rename_village", { id, villageId: id, code: id, name: body.name });
+    return normalizeLegacyVillage(payload?.village || payload?.data?.village || payload?.data || payload, id) as T;
+  }
+  if (method === "GET" && endpoint === "/api/militia/users") {
+    const payload = await legacyRequest("admin_list_militia");
+    return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
+  }
+  if (method === "POST" && endpoint === "/api/militia/users/bulk") {
+    const payload = await legacyRequest("admin_bulk_create_militia", { users: body.users || [] });
+    const created = legacyPayloadList(payload).map(normalizeLegacyUser);
+    return { ...payload, created, users: created } as T;
+  }
+  if (method === "PATCH" && militiaUserMatch) {
+    const id = decodeId(militiaUserMatch[1]);
+    const payload = await legacyRequest("admin_set_militia_profile", { id, userId: id, ...body, profile: body });
+    return normalizeLegacyUser(payload) as T;
+  }
+  if (method === "POST" && resetPasswordMatch) {
+    const id = decodeId(resetPasswordMatch[1]);
+    const payload = await legacyRequest("admin_reset_password", {
+      id,
+      userId: id,
+      temporaryPassword: body.temporaryPassword,
+      password: body.temporaryPassword,
+      mustChangePassword: true
+    });
+    return { message: payload?.message || "Đã đặt lại mật khẩu tạm.", user: normalizeLegacyUser(payload) } as T;
+  }
+  if (method === "POST" && endpoint === "/api/auth/change-password") {
+    const payload = await legacyRequest("change_password", {
+      currentPassword: body.currentPassword,
+      oldPassword: body.currentPassword,
+      newPassword: body.newPassword
+    });
+    return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: normalizeLegacyUser(payload) } as T;
+  }
+  if (endpoint === "/api/militia/report" || endpoint === "/api/militia/assignments") {
+    throw new ApiError(
+      endpoint.endsWith("assignments")
+        ? "Giao học tập theo thôn/đối tượng chưa được nối với Apps Script (chưa có action tương ứng). Chưa giao nội dung nào."
+        : "Báo cáo tổng hợp dân quân chưa được nối với Apps Script (chưa có action tương ứng).",
+      501
+    );
+  }
+
   if (method === "GET" && endpoint === "/api/users") {
     const payload = await legacyRequest("admin_list_users");
     return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
@@ -134,18 +256,18 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       suspend: "suspended",
       reactivate: "active"
     };
-    const payload = await legacyRequest("admin_set_status", { id: statusMatch[1], status: statusByAction[statusMatch[2]] });
+    const payload = await legacyRequest("admin_set_status", { id: decodeId(statusMatch[1]), userId: decodeId(statusMatch[1]), status: statusByAction[statusMatch[2]] });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   const unitMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-unit$/);
   if (method === "POST" && unitMatch) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
-    const payload = await legacyRequest("admin_set_unit", { id: unitMatch[1], unit });
+    const payload = await legacyRequest("admin_set_unit", { id: decodeId(unitMatch[1]), userId: decodeId(unitMatch[1]), unit });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (method === "POST" && roleMatch) {
-    const payload = await legacyRequest("admin_set_role", { id: roleMatch[1], role: toLegacyRole(body.role) });
+    const payload = await legacyRequest("admin_set_role", { id: decodeId(roleMatch[1]), userId: decodeId(roleMatch[1]), role: toLegacyRole(body.role) });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (endpoint === "/api/auth/logout") {
@@ -155,14 +277,12 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (method === "PATCH" && patchUserMatch && (body.unitId !== undefined || body.unit !== undefined)) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
-    const payload = await legacyRequest("admin_set_unit", { id: patchUserMatch[1], unit });
+    const payload = await legacyRequest("admin_set_unit", { id: decodeId(patchUserMatch[1]), userId: decodeId(patchUserMatch[1]), unit });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (
     (method === "POST" && endpoint === "/api/users") ||
-    (method === "PATCH" && /^\/api\/users\/[^/]+$/.test(endpoint)) ||
-    (method === "POST" && /^\/api\/users\/[^/]+\/reset-password$/.test(endpoint)) ||
-    endpoint === "/api/auth/change-password"
+    (method === "PATCH" && /^\/api\/users\/[^/]+$/.test(endpoint))
   ) {
     throw new ApiError(
       "Chức năng này chưa được nối với hệ thống tài khoản Apps Script. Hãy đăng ký tài khoản thật, chờ phê duyệt; quản trị viên hiện hữu gán vai trò trong mục Quản lý tài khoản.",
