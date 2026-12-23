@@ -202,7 +202,8 @@ export const normalizeVillage = (raw: any, fallback?: VillageCatalogItem): Villa
     name,
     aliases: Array.isArray(raw?.aliases) ? raw.aliases.map(String) : fallbackItem?.aliases,
     sortOrder: Number(raw?.sortOrder || fallbackItem?.sortOrder || Number(code.replace(/\D/g, "")) || 999),
-    isPlaceholderName: raw?.isPlaceholderName ?? (/^Thôn\/bản \d{2}(?:\s*\(chờ bổ sung tên\))?$/.test(name) || (code === "YT12" && name === fallbackItem?.name))
+    // Tên chờ cũ đã được thay bằng tên chuẩn ở trên nên không còn cờ chờ tên.
+    isPlaceholderName: genericName && name === rawName ? true : (/^Thôn\/bản \d{2}(?:\s*\(chờ bổ sung tên\))?$/.test(name))
   };
 };
 
