@@ -1237,6 +1237,18 @@ app.post("/api/users/:id/change-role", requireRole([UserRole.ADMIN]), async (req
 // xem được chi tiết dân quân.
 // ----------------------------------------------------
 
+app.get("/api/militia/health", requireMilitiaScope, async (_req, res) => {
+  const villages = await dbEngine.getVillages();
+  res.json({
+    ok: true,
+    app: "cdspct-express",
+    build: "2026-12-23-militia-bulk-diagnostics-v3",
+    categories: MILITIA_CATEGORIES.length,
+    villages: villages.length,
+    actions: ["admin_list_villages", "admin_list_militia", "admin_bulk_create_militia", "admin_militia_report", "admin_assign_militia"]
+  });
+});
+
 app.get("/api/militia/villages", requireActiveUser, async (req, res) => {
   try {
     const villages = await dbEngine.getVillages();
@@ -1425,10 +1437,12 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
 
   const created: User[] = [];
   const handover: Array<Record<string, string | undefined>> = [];
-  const failed: Array<{ rowNumber: number; username?: string; error: string }> = [];
+  const failed: Array<{ rowNumber: number; username?: string; error: string; code?: string }> = [];
+  const skipped: Array<{ rowNumber: number; username?: string; error: string; code: string }> = [];
 
   for (const row of rows) {
     const errors: string[] = [];
+    const duplicateErrors: string[] = [];
     const username = normalizeUsername(row.username || generateUsername(row.fullName));
     const phone = normalizePhone(row.phone);
     const email = row.email;
@@ -1460,15 +1474,15 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     ) {
       errors.push("Trạng thái lực lượng không thuộc 3 trạng thái chuẩn");
     }
-    if (username && existingUsernames.has(username)) errors.push("Tên đăng nhập đã tồn tại");
-    if (email && existingEmails.has(email)) errors.push("Email đã tồn tại");
-    if (phone && existingPhones.has(phone)) errors.push("Số điện thoại đã tồn tại");
+    if (username && existingUsernames.has(username)) duplicateErrors.push("Tên đăng nhập đã tồn tại trên hệ thống");
+    if (email && existingEmails.has(email)) duplicateErrors.push("Email đã tồn tại trên hệ thống");
+    if (phone && existingPhones.has(phone)) duplicateErrors.push("Số điện thoại đã tồn tại trên hệ thống");
     if (username && seenUsernames.has(username)) {
-      errors.push(`Tên đăng nhập trùng với dòng ${seenUsernames.get(username)}`);
+      duplicateErrors.push(`Tên đăng nhập trùng trong đợt nhập với dòng ${seenUsernames.get(username)}`);
     }
-    if (email && seenEmails.has(email)) errors.push(`Email trùng với dòng ${seenEmails.get(email)}`);
+    if (email && seenEmails.has(email)) duplicateErrors.push(`Email trùng trong đợt nhập với dòng ${seenEmails.get(email)}`);
     if (phone && seenPhones.has(phone)) {
-      errors.push(`Số điện thoại trùng với dòng ${seenPhones.get(phone)}`);
+      duplicateErrors.push(`Số điện thoại trùng trong đợt nhập với dòng ${seenPhones.get(phone)}`);
     }
     const temporaryPassword = row.temporaryPassword || commonPassword || generateTemporaryPassword();
     if (!isAllowedTemporaryPassword(temporaryPassword, true)) {
@@ -1479,8 +1493,12 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     if (email && !seenEmails.has(email)) seenEmails.set(email, row.rowNumber);
     if (phone && !seenPhones.has(phone)) seenPhones.set(phone, row.rowNumber);
 
-    if (errors.length || !category || !bulkRole) {
-      failed.push({ rowNumber: row.rowNumber, username: username || undefined, error: errors.join("; ") });
+    if (errors.length || duplicateErrors.length || !category || !bulkRole) {
+      if (!errors.length && duplicateErrors.length && category && bulkRole) {
+        skipped.push({ rowNumber: row.rowNumber, username: username || undefined, error: duplicateErrors.join("; "), code: "DUPLICATE_ACCOUNT" });
+      } else {
+        failed.push({ rowNumber: row.rowNumber, username: username || undefined, error: [...errors, ...duplicateErrors].join("; "), code: "VALIDATION_ERROR" });
+      }
       continue;
     }
 
@@ -1569,25 +1587,33 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     entityId: `bulk_${Date.now()}`,
     metadata: {
       createdCount: created.length,
+      skippedCount: skipped.length,
       failedCount: failed.length,
       usernames: created.map(user => user.username)
     }
   });
 
   const payload = {
-    message: `Da tao ${created.length} tai khoan dan quan${failed.length ? `, ${failed.length} dong loi` : ""}. Mat khau tam chi hien trong phan ban giao cua lan tao nay va phai doi o lan dang nhap dau.`,
+    ok: true,
+    build: "2026-12-23-militia-bulk-diagnostics-v3",
+    categories: MILITIA_CATEGORIES.length,
+    message: `Máy chủ xác nhận: tạo ${created.length}, bỏ qua ${skipped.length}, lỗi ${failed.length} trên ${rows.length} dòng.`,
     createdCount: created.length,
+    skippedCount: skipped.length,
     failedCount: failed.length,
     created,
     users: created,
     handover,
+    skipped,
     failed,
     errors: failed
   };
-  if (!created.length) {
+  if (!created.length && failed.length) {
     return res.status(400).json({
       ...payload,
-      error: failed[0]?.error || "Khong tao duoc tai khoan dan quan nao."
+      ok: false,
+      code: "BULK_CREATE_FAILED",
+      error: failed[0]?.error || "Không tạo được tài khoản nào."
     });
   }
   res.status(201).json(payload);
