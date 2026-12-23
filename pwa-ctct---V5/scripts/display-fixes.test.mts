@@ -24,7 +24,7 @@ import {
   sortByAudiencePriority
 } from "../src/utils/audience";
 import { canonicalUnitName, groupCanonicalUnitStats, UNKNOWN_UNIT_NAME } from "../src/utils/unitCatalog";
-import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, buildMilitiaMatrix, canManageMilitiaForce, canViewMilitiaPerson, generateUsername, normalizeForceStatus, normalizeMilitiaCategory, parseDelimitedRows, resolveVillage, validateMilitiaImport } from "../src/utils/militiaCatalog";
+import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, analyzeMilitiaImportSheets, buildMilitiaMatrix, canManageMilitiaForce, canViewMilitiaPerson, generateUsername, normalizeForceStatus, normalizeMilitiaCategory, parseDelimitedRows, resolveVillage, validateMilitiaImport } from "../src/utils/militiaCatalog";
 
 // 1. Tin theo thời gian: loại tin không liên quan, giữ tin chính trị/quốc phòng/đơn vị.
 const news = [
@@ -440,6 +440,37 @@ const importRows = validateMilitiaImport(parseDelimitedRows([
 assert.equal(importRows[0].errors.length, 0);
 assert.ok(importRows[1].errors.some(error => error.includes("trùng")));
 assert.ok(importRows[2].errors.length >= 2);
+// File bàn giao có tiêu đề/ghi chú/dòng trống trước hàng cột và nhiều trang:
+// tự chọn trang danh sách đầy đủ, ánh xạ cột có dấu/không dấu, điện thoại trống chỉ cảnh báo.
+const handoverAnalysis = analyzeMilitiaImportSheets([
+  {
+    name: "Tổng hợp quân số",
+    table: [["Thôn/bản", "Năm thứ nhất"], ["Thôn Yên Cư", "1"]]
+  },
+  {
+    name: "Bàn giao 4 đối tượng",
+    table: [
+      ["DANH SÁCH BÀN GIAO TÀI KHOẢN DÂN QUÂN - BAN CHQS XÃ YÊN THẾ"],
+      ["Người dùng phải đổi mật khẩu ngay lần đăng nhập đầu."],
+      [],
+      ["STT", "Ho va ten", "Ten dang nhap", "Mat khau ban dau", "Don vi", "Thon/ban", "Ma thon/ban", "Doi tuong dan quan", "Chuc vu/bien che", "Nam sinh", "Bat buoc doi mat khau lan dau", "Ky nhan", "Cot la"],
+      ["1", "Nguyễn Văn A", "nguyenvana", "123456", "Ban CHQS xã Yên Thế", "Thôn Yên Cư", "YT11", "Dân quân cơ động", "", "2000", "Có", "", "x"],
+      ["2", "Trần Văn B", "tranvanb", "123456", "Ban CHQS xã Yên Thế", "Đồng Tâm", "YT12", "tai cho", "", "", "Có", "", "y"]
+    ]
+  }
+]);
+assert.equal(handoverAnalysis.sheetName, "Bàn giao 4 đối tượng");
+assert.equal(handoverAnalysis.headerRowNumber, 4);
+assert.equal(handoverAnalysis.rows.length, 2);
+assert.equal(handoverAnalysis.validCount, 2);
+assert.equal(handoverAnalysis.invalidCount, 0);
+assert.equal(handoverAnalysis.rows[0].rowNumber, 5);
+assert.equal(handoverAnalysis.rows[0].temporaryPassword, "123456");
+assert.equal(handoverAnalysis.rows[0].unit, "Ban CHQS xã Yên Thế");
+assert.ok(handoverAnalysis.rows.every(row => row.warnings.includes("Chưa có số điện thoại")));
+assert.deepEqual(handoverAnalysis.categoryCounts, { first_year: 0, mobile: 1, on_site: 1, specialist: 0 });
+assert.deepEqual(handoverAnalysis.unmappedColumns, ["Cot la"]);
+assert.deepEqual(handoverAnalysis.missingColumns, []);
 const matrix = buildMilitiaMatrix([
   { unitId: "Ban CHQS xã Yên Thế", villageId: "YT11", militiaCategory: "mobile", forceStatus: "active" },
   { unitId: "Ban CHQS xã Yên Thế", villageId: "YT11", militiaCategory: "first_year", forceStatus: "temporarily_absent" },
@@ -464,6 +495,15 @@ assert.match(militiaUiSource, /useState<"generated" \| "shared">\("shared"\)/);
 assert.match(militiaUiSource, /MILITIA_SHARED_TEMPORARY_PASSWORD/);
 assert.match(militiaUiSource, /Đang dùng mật khẩu tạm chung 123456/);
 assert.match(militiaUiSource, /không được giữ nguyên 123456/);
+assert.match(militiaUiSource, /parseMilitiaImportWorkbook/);
+assert.match(militiaUiSource, /analyzeMilitiaImportSheets/);
+assert.match(militiaUiSource, /Đã nhận diện trang/);
+assert.match(militiaUiSource, /Quân số hợp lệ/);
+assert.match(militiaUiSource, /Số điện thoại trống chỉ cảnh báo/);
+const militiaServiceSource = readFileSync(join(root, "src/services/militiaService.ts"), "utf8");
+assert.match(militiaServiceSource, /parseXlsxSheets/);
+assert.match(militiaServiceSource, /parseSpreadsheetXmlSheets/);
+assert.doesNotMatch(militiaServiceSource, /trang tính đầu tiên/);
 const authPasswordSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
 assert.match(authPasswordSource, /isStrongPersonalPassword\(regPassword\)/);
 assert.match(authPasswordSource, /isStrongPersonalPassword\(newPassword\)/);
