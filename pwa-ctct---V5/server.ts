@@ -1203,7 +1203,7 @@ app.get("/api/militia/villages", requireActiveUser, async (req, res) => {
     const villages = await dbEngine.getVillages();
     res.json({
       villages,
-      // YT12 chưa có tên thật; báo rõ thay vì tự đặt tên.
+      // Danh mục chuẩn đủ 12 tên thật; trường này chỉ còn báo dữ liệu cũ bất thường nếu có.
       placeholderVillages: villages.filter(village => village.isPlaceholderName)
     });
   } catch (error: any) {

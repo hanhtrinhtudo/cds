@@ -961,13 +961,10 @@ WITH CHECK (app_is_admin());
 -- không xóa hay ghi đè dữ liệu thật. Sao lưu DB trước khi chạy trên môi
 -- trường thật; repo này không tự triển khai migration.
 --
--- Danh mục thôn/bản: 12 mã ổn định YT01..YT12.
--- YT01..YT11 là tên thật do Ban CHQS xã Yên Thế cung cấp ngày 23/12/2026.
--- YT12 CHƯA có tên thật, giữ tên chờ "Thôn/bản 12 (chờ bổ sung tên)" và
--- is_placeholder_name = true; không tự đặt tên cho thôn/bản thứ 12.
--- Khi có tên thật, bổ sung qua PATCH /api/militia/villages/YT12 (Ban CHQS
--- scope) hoặc UPDATE village_catalog; chạy lại migration này không ghi đè
--- tên đã bổ sung.
+-- Danh mục thôn/bản: 12 mã ổn định YT01..YT12, đủ 12 tên thật do
+-- Ban CHQS xã Yên Thế xác nhận ngày 23/12/2026; YT12 là Thôn Đồng Tâm.
+-- Chạy lại migration sẽ thay tên chờ cũ của YT12 bằng Thôn Đồng Tâm,
+-- nhưng không ghi đè tên thật đã được quản trị viên sửa sau đó.
 --
 -- Phạm vi quản lý dân quân (scope): admin/chính trị viên thuộc
 -- Ban CHQS xã Yên Thế, hoặc tài khoản được cấp management_scopes chứa
@@ -1004,7 +1001,7 @@ INSERT INTO village_catalog (id, code, name, aliases, sort_order, is_placeholder
     ('YT09', 'YT09', 'Thôn Dầm Chúc', '["Thôn 09", "Bản 09", "Thôn/bản 9", "9", "Dầm Chúc"]'::jsonb, 9, false),
     ('YT10', 'YT10', 'Thôn Tân Sỏi', '["Thôn 10", "Bản 10", "Thôn/bản 10", "10", "Tân Sỏi"]'::jsonb, 10, false),
     ('YT11', 'YT11', 'Thôn Yên Cư', '["Thôn 11", "Bản 11", "Thôn/bản 11", "11", "Yên Cư"]'::jsonb, 11, false),
-    ('YT12', 'YT12', 'Thôn/bản 12 (chờ bổ sung tên)', '["Thôn 12", "Bản 12", "Thôn/bản 12", "12"]'::jsonb, 12, true)
+    ('YT12', 'YT12', 'Thôn Đồng Tâm', '["Thôn 12", "Bản 12", "Thôn/bản 12", "12", "Đồng Tâm"]'::jsonb, 12, false)
 ON CONFLICT (id) DO UPDATE SET
     code = EXCLUDED.code,
     sort_order = EXCLUDED.sort_order,
