@@ -52,6 +52,10 @@ export const userService = {
 
   async changeRole(id: string, role: string): Promise<{ message: string; user: User }> {
     return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/change-role`, { role });
+  },
+
+  async changeUnit(id: string, unit: string): Promise<{ message: string; user: User }> {
+    return apiClient.post<{ message: string; user: User }>(`/api/users/${id}/change-unit`, { unit, unitId: unit });
   }
 };
 export default userService;

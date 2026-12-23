@@ -1,5 +1,6 @@
 import { AccountStatus, User, UserRole } from "../types";
 import { apiClient } from "./apiClient";
+import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 
 type LoginResponse = { message: string; token: string; user: User };
 type LegacyAuthAction =
@@ -87,7 +88,7 @@ const normalizeLegacyUser = (payload: any): User => {
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
     phone: String(raw?.phone || (!String(login).includes("@") ? login : "")),
     avatar: "",
-    unitId: String(raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
+    unitId: canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
     organizationId: raw?.organizationId || raw?.OrganizationID || raw?.orgId || undefined,
     organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || undefined,
     organizationPath: raw?.organizationPath || raw?.OrganizationPath || undefined,
@@ -137,7 +138,8 @@ export const authService = {
     if (LEGACY_AUTH_MODE) {
       const name = data.name || data.fullName || "";
       const username = data.username || data.email || data.phone || "";
-      const unit = data.unit || data.unitId || "";
+      const unit = canonicalUnitName(data.unit || data.unitId || "");
+      if (!isCanonicalUnitName(unit)) throw new Error("Vui lòng chọn đơn vị trong danh sách.");
       const payload = await legacyRequest("register", {
         name,
         username,
@@ -146,7 +148,9 @@ export const authService = {
       });
       return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
     }
-    return apiClient.post<{ message: string; user: User }>("/api/auth/register", data);
+    const unit = canonicalUnitName(data.unit || data.unitId || "");
+    if (!isCanonicalUnitName(unit)) throw new Error("Vui lòng chọn đơn vị trong danh sách.");
+    return apiClient.post<{ message: string; user: User }>("/api/auth/register", { ...data, unit, unitId: unit });
   },
 
   async login(emailOrPhone: string, password?: string): Promise<{ message: string; user: User }> {

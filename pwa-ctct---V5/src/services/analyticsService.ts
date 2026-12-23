@@ -1,4 +1,5 @@
 import { getPersistenceApiUrl } from "./persistenceService";
+import { canonicalUnitName } from "../utils/unitCatalog";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -146,6 +147,36 @@ const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
   };
 };
 
+const normalizeAnalyticsSummary = (summary: AnalyticsSummary): AnalyticsSummary => {
+  const grouped = new Map<string, NonNullable<AnalyticsSummary["units"]>[number] & { completionWeighted: number; scoreWeighted: number; peqiWeighted: number }>();
+  (summary.units || []).forEach(unit => {
+    const name = canonicalUnitName(unit.unit);
+    const current = grouped.get(name) || { unit: name, users: 0, activeUsers: 0, completionRate: 0, averageScore: 0, peqiAverage: 0, completionWeighted: 0, scoreWeighted: 0, peqiWeighted: 0 };
+    const users = Number(unit.users || 0);
+    current.users += users;
+    current.activeUsers += Number(unit.activeUsers || 0);
+    current.completionWeighted += Number(unit.completionRate || 0) * users;
+    current.scoreWeighted += Number(unit.averageScore || 0) * users;
+    current.peqiWeighted += Number(unit.peqiAverage || 0) * users;
+    grouped.set(name, current);
+  });
+  return {
+    ...summary,
+    units: Array.from(grouped.values()).map(unit => ({
+      unit: unit.unit,
+      users: unit.users,
+      activeUsers: unit.activeUsers,
+      completionRate: unit.users ? Math.round(unit.completionWeighted / unit.users) : 0,
+      averageScore: unit.users ? Math.round((unit.scoreWeighted / unit.users) * 10) / 10 : 0,
+      peqiAverage: unit.users ? Math.round(unit.peqiWeighted / unit.users) : 0
+    })),
+    recentEvents: (summary.recentEvents || []).map(event => ({ ...event, unit: canonicalUnitName(event.unit) }))
+  };
+};
+
+const normalizeAnalyticsEvents = (events: AnalyticsEventRecord[] = []) =>
+  events.map(event => ({ ...event, unit: canonicalUnitName(event.unit) }));
+
 export const analyticsService = {
   async health(token?: string): Promise<AnalyticsHealth> {
     return request<AnalyticsHealth>("analytics.health", token);
@@ -166,27 +197,27 @@ export const analyticsService = {
 
   async getMyEvents(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
     const result = await request<{ ok: true; items?: AnalyticsEventRecord[] }>("analytics.events.mine", token, filters as Record<string, unknown>);
-    return result.items || [];
+    return normalizeAnalyticsEvents(result.items || []);
   },
 
   async adminListEvents(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
     const result = await request<{ ok: true; items?: AnalyticsEventRecord[] }>("analytics.events.adminlist", token, filters as Record<string, unknown>);
-    return result.items || [];
+    return normalizeAnalyticsEvents(result.items || []);
   },
 
   async getAdminSummary(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsSummary> {
     const result = await request<{ ok: true; data?: AnalyticsSummary }>("analytics.summary.admin", token, filters as Record<string, unknown>);
-    return result.data || {};
+    return normalizeAnalyticsSummary(result.data || {});
   },
 
   async getUserSummary(token: string, userId: string): Promise<AnalyticsSummary> {
     const result = await request<{ ok: true; data?: AnalyticsSummary }>("analytics.summary.user", token, { userId });
-    return result.data || {};
+    return normalizeAnalyticsSummary(result.data || {});
   },
 
   async getUnitSummary(token: string, unit: string): Promise<AnalyticsSummary> {
-    const result = await request<{ ok: true; data?: AnalyticsSummary }>("analytics.summary.unit", token, { unit });
-    return result.data || {};
+    const result = await request<{ ok: true; data?: AnalyticsSummary }>("analytics.summary.unit", token, { unit: canonicalUnitName(unit) });
+    return normalizeAnalyticsSummary(result.data || {});
   },
 
   async getUserPEQI(token: string, userId: string): Promise<PEQIResult | null> {
@@ -195,7 +226,7 @@ export const analyticsService = {
   },
 
   async getUnitPEQI(token: string, unit: string): Promise<PEQIResult | null> {
-    const result = await request<{ ok: true; data?: PEQIResult }>("analytics.peqi.unit", token, { unit });
+    const result = await request<{ ok: true; data?: PEQIResult }>("analytics.peqi.unit", token, { unit: canonicalUnitName(unit) });
     return result.data || null;
   }
 };

@@ -8,6 +8,7 @@ import {
   OrganizationStats,
   OrganizationTreeNode
 } from "../types/organization";
+import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "../utils/unitCatalog";
 
 type LegacyOrganizationAction =
   | "organization_tree"
@@ -81,13 +82,12 @@ export const DEFAULT_ORGANIZATIONS: Organization[] = [
   org("ORG_BCHQS_BN", "ORG_QK1", 2, "BCHQS_BN", "Bộ CHQS tỉnh Bắc Ninh", "BCHQS Bắc Ninh", "PROVINCIAL_COMMAND", "PROVINCE", 20),
   org("ORG_PTKV3", "ORG_BCHQS_BN", 3, "PTKV3", "Ban Chỉ huy PTKV3", "PTKV3", "AREA_COMMAND", "AREA", 30),
   org("ORG_YENTHE", "ORG_PTKV3", 4, "YENTHE", "Ban CHQS xã Yên Thế", "Yên Thế", "COMMUNE_COMMAND", "COMMUNE", 40),
-  org("ORG_CHINHTRI", "ORG_YENTHE", 5, "CHINHTRI", "Phòng Chính trị", "Chính trị", "DEPARTMENT", "DEPARTMENT", 50),
-  org("ORG_THAMMUU", "ORG_YENTHE", 5, "THAMMUU", "Phòng Tham mưu", "Tham mưu", "DEPARTMENT", "DEPARTMENT", 60),
-  org("ORG_HCKT", "ORG_YENTHE", 5, "HCKT", "Phòng HC-KT", "HC-KT", "DEPARTMENT", "DEPARTMENT", 70),
-  org("ORG_BCHQS_XA", "ORG_YENTHE", 5, "BCHQS_XA", "Ban CHQS xã Yên Thế", "BCHQS xã", "COMMUNE_COMMAND", "COMMUNE", 80),
+  org("ORG_CHINHTRI", "ORG_PTKV3", 4, "CHINHTRI", "Phòng Chính trị", "Chính trị", "DEPARTMENT", "DEPARTMENT", 50),
+  org("ORG_THAMMUU", "ORG_PTKV3", 4, "THAMMUU", "Phòng Tham mưu", "Tham mưu", "DEPARTMENT", "DEPARTMENT", 60),
+  org("ORG_HCKT", "ORG_PTKV3", 4, "HCKT", "Phòng HC-KT", "HC-KT", "DEPARTMENT", "DEPARTMENT", 70),
   org("ORG_DQCD", "ORG_YENTHE", 5, "DQCD", "Dân quân cơ động", "DQCĐ", "TEAM", "TEAM", 90),
   org("ORG_DQTV", "ORG_YENTHE", 5, "DQTV", "Dân quân tự vệ", "DQTV", "TEAM", "TEAM", 100),
-  org("ORG_TUDO", "ORG_PTKV3", 4, "TUDO", "Tự do / Chưa xác định", "Tự do", "CUSTOM", "SELF", 999)
+  org("ORG_TUDO", "ORG_PTKV3", 4, "UNKNOWN", UNKNOWN_UNIT_NAME, "Chưa xác định", "CUSTOM", "SELF", 999)
 ];
 
 const aliasPairs: Array<[string, string, number]> = [
@@ -157,6 +157,19 @@ export const flattenOrganizationTree = (tree: OrganizationTreeNode[]): Organizat
   tree.flatMap(node => [node, ...flattenOrganizationTree(node.children || [])]);
 
 export const resolveOrganizationLocally = (name: string): OrganizationResolveResult => {
+  const canonical = canonicalUnitName(name);
+  if (canonical !== UNKNOWN_UNIT_NAME) {
+    const target = DEFAULT_ORGANIZATIONS.find(item => item.canonicalName === canonical)!;
+    return {
+      organizationId: target.organizationId,
+      canonicalName: target.canonicalName,
+      displayName: target.displayName,
+      confidence: 1,
+      source: "canonical",
+      status: "resolved",
+      originalInput: name
+    };
+  }
   const normalized = normalizeOrganizationAlias(name);
   const exactOrg = DEFAULT_ORGANIZATIONS.find(item => normalizeOrganizationAlias(item.canonicalName) === normalized);
   const alias = DEFAULT_ORGANIZATION_ALIASES.find(item => item.normalizedAlias === normalized);

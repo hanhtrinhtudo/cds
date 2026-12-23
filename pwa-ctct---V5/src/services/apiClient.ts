@@ -1,3 +1,4 @@
+import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 export class ApiError extends Error {
   status: number;
   details?: any;
@@ -72,7 +73,7 @@ const normalizeLegacyUser = (raw: any) => {
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
     phone: String(raw?.phone || (!String(login).includes("@") ? login : "")),
     avatar: "",
-    unitId: String(raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
+    unitId: canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
     organizationId: raw?.organizationId || raw?.OrganizationID || raw?.orgId || undefined,
     organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || undefined,
     organizationPath: raw?.organizationPath || raw?.OrganizationPath || undefined,
@@ -136,12 +137,26 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     const payload = await legacyRequest("admin_set_status", { id: statusMatch[1], status: statusByAction[statusMatch[2]] });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
+  const unitMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-unit$/);
+  if (method === "POST" && unitMatch) {
+    const unit = canonicalUnitName(body.unit || body.unitId);
+    if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
+    const payload = await legacyRequest("admin_set_unit", { id: unitMatch[1], unit });
+    return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
+  }
   if (method === "POST" && roleMatch) {
     const payload = await legacyRequest("admin_set_role", { id: roleMatch[1], role: toLegacyRole(body.role) });
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (endpoint === "/api/auth/logout") {
     return {} as T;
+  }
+  const patchUserMatch = endpoint.match(/^\/api\/users\/([^/]+)$/);
+  if (method === "PATCH" && patchUserMatch && (body.unitId !== undefined || body.unit !== undefined)) {
+    const unit = canonicalUnitName(body.unit || body.unitId);
+    if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
+    const payload = await legacyRequest("admin_set_unit", { id: patchUserMatch[1], unit });
+    return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (
     (method === "POST" && endpoint === "/api/users") ||
