@@ -262,6 +262,19 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     }) as T;
   }
 
+
+  if (method === "GET" && endpoint === "/api/education-quality/records") {
+    return await legacyRequest("quality_records_list") as T;
+  }
+  if (method === "POST" && endpoint === "/api/education-quality/records") {
+    return await legacyRequest("quality_record_upsert", { record: body.record || body, expectedVersion: body.expectedVersion }) as T;
+  }
+  if (method === "POST" && endpoint === "/api/education-quality/migrate") {
+    return await legacyRequest("quality_records_migrate", { batchId: body.batchId, records: body.records || [], confirmed: body.confirmed === true }) as T;
+  }
+  if (method === "POST" && endpoint === "/api/education-quality/rollback") {
+    return await legacyRequest("quality_records_rollback", { batchId: body.batchId }) as T;
+  }
   if (method === "GET" && endpoint === "/api/users") {
     const payload = await legacyRequest("admin_list_users");
     return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
