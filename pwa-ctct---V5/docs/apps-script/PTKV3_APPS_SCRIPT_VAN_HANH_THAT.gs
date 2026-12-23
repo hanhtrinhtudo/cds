@@ -1893,18 +1893,28 @@ function actionAdminBulkCreateMilitia_(body, ip, ua){
   try {
     ensureTables_();
     const all = listAllUsers_();
-    const existing = {usernames:{},phones:{},emails:{}};
+    const existing = {usernames:{},phones:{},emails:{},usersByUsername:{}};
     all.forEach(function(u){
-      if (u.username) existing.usernames[u.username] = true;
+      if (u.username) { existing.usernames[u.username] = true; existing.usersByUsername[u.username] = u; }
       if (u.phone) existing.phones[u.phone] = true;
       if (u.email) existing.emails[u.email] = true;
     });
     const seen = {usernames:{},phones:{},emails:{}};
-    const valid = [], failed = [], skipped = [];
+    const valid = [], failed = [], skipped = [], updates = [];
     inputs.forEach(function(input, index){
       const row = validateBulkRow_(input || {}, existing, seen, body.temporaryPassword, actor);
       const rowNumber = Number(input && input.rowNumber) || index + 2;
-      if (!row.errors.length && row.duplicateErrors.length) {
+      const existingUser = existing.usersByUsername[row.username];
+      const onlyExistingUsername = existingUser && row.duplicateErrors.length === 1 &&
+        row.duplicateErrors[0] === 'Tên đăng nhập đã tồn tại trên hệ thống' && !seen.usernames[row.username];
+      if (!row.errors.length && onlyExistingUsername) {
+        row.existingUser = existingUser;
+        row.rowNumber = rowNumber;
+        updates.push(row);
+        seen.usernames[row.username] = true;
+        if (row.phone) seen.phones[row.phone] = true;
+        if (row.email) seen.emails[row.email] = true;
+      } else if (!row.errors.length && row.duplicateErrors.length) {
         skipped.push({rowNumber:rowNumber,username:row.username,code:'DUPLICATE_ACCOUNT',error:row.duplicateErrors.join('; ')});
       } else if (row.errors.length || row.duplicateErrors.length) {
         failed.push({rowNumber:rowNumber,username:row.username,code:'VALIDATION_ERROR',error:row.errors.concat(row.duplicateErrors).join('; ')});
@@ -1917,13 +1927,36 @@ function actionAdminBulkCreateMilitia_(body, ip, ua){
     });
     if (dryRun) {
       return j({ok:true,dryRun:true,build:MILITIA_BUILD_,categories:MILITIA_CATEGORIES_.length,
-        validCount:valid.length,skippedCount:skipped.length,failedCount:failed.length,skipped:skipped,failed:failed,
-        message:'Kiểm tra trước nhập: hợp lệ ' + valid.length + ', bỏ qua ' + skipped.length + ', lỗi ' + failed.length + '. Chưa tạo tài khoản nào.'});
+        validCount:valid.length,updatedCount:updates.length,skippedCount:skipped.length,failedCount:failed.length,skipped:skipped,failed:failed,
+        message:'Kiểm tra trước nhập: tạo mới ' + valid.length + ', gắn hồ sơ cho tài khoản có sẵn ' + updates.length + ', bỏ qua ' + skipped.length + ', lỗi ' + failed.length + '. Chưa ghi dữ liệu.'});
     }
     const sheet = getSheet(CONFIG.SHEET_USERS);
     const hm = headerMap_(sheet);
     const t = nowISO();
-    const created = [], handover = [], historyRows = [];
+    const created = [], updated = [], handover = [], historyRows = [];
+    updates.forEach(function(row){
+      const target = row.existingUser;
+      const history = Array.isArray(target.forceHistory) ? target.forceHistory.slice() : [];
+      history.push({changedAt:t,changedBy:actor.username,fromVillageId:target.villageId || '',toVillageId:row.village ? row.village.id : '',
+        fromCategory:target.militiaCategory || '',toCategory:row.category,fromStatus:target.forceStatus || '',toStatus:row.forceStatus,
+        note:'Gắn hồ sơ lực lượng cho tài khoản đã tồn tại khi nhập hàng loạt'});
+      const fields = {
+        'Đơn vị':'Ban CHQS xã Yên Thế','Cập nhật':t,
+        villageId:row.village ? row.village.id : '',villageName:row.village ? row.village.name : '',
+        militiaCategory:row.category,forceStatus:row.forceStatus,position:row.position || target.position || '',
+        joinedForceAt:row.joinedForceAt || target.joinedForceAt || '',note:row.note || target.note || '',
+        forceHistory:JSON.stringify(history)
+      };
+      if (row.phone) fields.phone = row.phone;
+      if (row.email) fields.email = row.email;
+      if (row.birthYear) fields.birthYear = row.birthYear;
+      if (target.role !== 'admin' && row.role) fields['Vai trò'] = storedRole_(row.role);
+      setUserFields_(target.rowIndex, fields);
+      updated.push({id:target.id,fullName:target.fullName,username:target.username,unit:'Ban CHQS xã Yên Thế',role:target.role,status:target.status,
+        villageId:fields.villageId,village:fields.villageName,militiaCategory:row.category,forceStatus:row.forceStatus,updatedExisting:true});
+      historyRows.push(['H_' + Utilities.getUuid().replace(/-/g,'').slice(0,16),target.id,actor.id,target.villageId || '',fields.villageId,
+        target.militiaCategory || '',row.category,target.forceStatus || '',row.forceStatus,'Gắn hồ sơ lực lượng cho tài khoản đã tồn tại',t]);
+    });
     const records = valid.map(function(row){
       const id = 'U_' + Utilities.getUuid().replace(/-/g,'').slice(0,16);
       const salt = newSalt_();
@@ -1944,19 +1977,19 @@ function actionAdminBulkCreateMilitia_(body, ip, ua){
       historyRows.push(['H_' + Utilities.getUuid().replace(/-/g,'').slice(0,16),id,actor.id,'',row.village ? row.village.id : '','',row.category,'',row.forceStatus,'Tạo tài khoản lực lượng hàng loạt',t]);
       return hm.headers.map(function(h){ return record[h] == null ? '' : record[h]; });
     });
-    if (records.length) {
-      sheet.getRange(sheet.getLastRow()+1,1,records.length,hm.headers.length).setValues(records);
+    if (records.length) sheet.getRange(sheet.getLastRow()+1,1,records.length,hm.headers.length).setValues(records);
+    if (historyRows.length) {
       const historySheet = ensureMilitiaSheets_(getOrCreateSpreadsheet_()).history;
       historySheet.getRange(historySheet.getLastRow()+1,1,historyRows.length,11).setValues(historyRows);
     }
     auditLog({user:actor,event:'admin_bulk_create_militia',detail:{
-      createdCount:created.length,skippedCount:skipped.length,failedCount:failed.length,
-      usernames:created.map(function(x){ return x.username; })
+      createdCount:created.length,updatedCount:updated.length,skippedCount:skipped.length,failedCount:failed.length,
+      usernames:created.concat(updated).map(function(x){ return x.username; })
     },ip:ip,ua:ua});
     return j({ok:true,build:MILITIA_BUILD_,categories:MILITIA_CATEGORIES_.length,
-      message:'Máy chủ xác nhận: tạo ' + created.length + ', bỏ qua ' + skipped.length + ', lỗi ' + failed.length + ' trên ' + inputs.length + ' dòng.',
-      createdCount:created.length,skippedCount:skipped.length,failedCount:failed.length,
-      created:created,users:created,handover:handover,skipped:skipped,failed:failed});
+      message:'Máy chủ xác nhận: tạo ' + created.length + ', gắn hồ sơ tài khoản có sẵn ' + updated.length + ', bỏ qua ' + skipped.length + ', lỗi ' + failed.length + ' trên ' + inputs.length + ' dòng.',
+      createdCount:created.length,updatedCount:updated.length,skippedCount:skipped.length,failedCount:failed.length,
+      created:created,updated:updated,users:created.concat(updated),handover:handover,skipped:skipped,failed:failed});
   } finally {
     lock.releaseLock();
   }
@@ -1965,7 +1998,7 @@ function actionAdminSetMilitiaProfile_(body, ip, ua){
   const actor = requireMilitiaScope_(body.token);
   const input = Object.assign({}, body.profile || {}, body);
   const target = findUserByIdOrUsername_(input.id || input.userId || input.username);
-  if (!target || !isMilitiaUser_(target)) throw new Error('Không tìm thấy hồ sơ dân quân.');
+  if (!target) throw new Error('Không tìm thấy tài khoản để gắn hồ sơ lực lượng.');
   const category = input.militiaCategory ? normalizeMilitiaCategory_(input.militiaCategory) : target.militiaCategory;
   const rawVillage = input.villageId !== undefined ? input.villageId : input.village;
   const village = category === 'ban_chqs_standing' ? null
