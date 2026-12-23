@@ -413,12 +413,14 @@ assert.match(adminPanelSource, /Lọc theo đơn vị/);
 assert.match(adminPanelSource, /runUserUnitAction/);
 
 
-// 16. Quản lý lực lượng dân quân Yên Thế: 11 tên thật + YT12 chờ, 4 đối tượng, nhập hàng loạt, phân quyền.
+// 16. Quản lý lực lượng dân quân Yên Thế: đủ 12 thôn/bản (YT12 Đồng Tâm), 4 đối tượng, nhập hàng loạt, phân quyền.
 assert.equal(DEFAULT_VILLAGES.length, 12);
-assert.deepEqual(DEFAULT_VILLAGES.slice(0, 11).map(v => v.name), ["Thôn Đề Nắm","Thôn Hoàng Hoa Thám","Thôn Phồn Xương","Thôn Tân Hiệp","Bản Đồng Thép","Thôn Tam Hiệp","Thôn Đồng Nhân","Thôn Đồng Lạc","Thôn Dầm Chúc","Thôn Tân Sỏi","Thôn Yên Cư"]);
-assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, true);
-assert.match(DEFAULT_VILLAGES[11].name, /chờ bổ sung tên/);
+assert.deepEqual(DEFAULT_VILLAGES.map(v => v.name), ["Thôn Đề Nắm","Thôn Hoàng Hoa Thám","Thôn Phồn Xương","Thôn Tân Hiệp","Bản Đồng Thép","Thôn Tam Hiệp","Thôn Đồng Nhân","Thôn Đồng Lạc","Thôn Dầm Chúc","Thôn Tân Sỏi","Thôn Yên Cư","Thôn Đồng Tâm"]);
+assert.equal(DEFAULT_VILLAGES[11].code, "YT12");
+assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, false);
 assert.equal(resolveVillage("Yên Cư").village?.id, "YT11");
+assert.equal(resolveVillage("Đồng Tâm").village?.id, "YT12");
+assert.equal(resolveVillage("thon dong tam").village?.name, "Thôn Đồng Tâm");
 assert.equal(resolveVillage("dong thep").village?.id, "YT05");
 assert.equal(resolveVillage("Thôn Không Có").village, null);
 assert.equal(MILITIA_CATEGORIES.length, 4);
@@ -454,6 +456,7 @@ assert.equal(canManageMilitiaForce(roomAdmin), false);
 assert.equal(canManageMilitiaForce(scopedRoomAdmin), true);
 assert.equal(canViewMilitiaPerson({ id: "m1", role: "member", unitId: "Ban CHQS xã Yên Thế", accountStatus: "active" }, { id: "m2", unitId: "Ban CHQS xã Yên Thế", villageId: "YT01" }), false);
 const militiaUiSource = readFileSync(join(root, "src/components/admin/force/MilitiaManagement.tsx"), "utf8");
-assert.match(militiaUiSource, /chờ bổ sung tên|thiếu tên thôn/);
+assert.match(militiaUiSource, /YT12 là Thôn Đồng Tâm/);
+assert.doesNotMatch(militiaUiSource, /Còn thiếu tên thôn\/bản thứ 12|YT12 chưa có tên thật|11 tên thật/);
 assert.match(militiaUiSource, /mustChangePassword|bắt buộc đổi mật khẩu/i);
 assert.doesNotMatch(militiaUiSource, /localStorage\.setItem\([^)]*password/i);

@@ -18,7 +18,7 @@ const learningRepository = read("src/db/repositories/learningRepository.ts");
 const examRepository = read("src/db/repositories/examRepository.ts");
 const appsScriptDoc = read("docs/apps-script-militia-force-patch.md");
 
-// --- Danh mục thôn: 11 tên thật + YT12 chờ, không bịa tên thứ 12
+// --- Danh mục thôn: đủ 12 tên thật, YT12 là Thôn Đồng Tâm
 const expectedNames = [
   "Thôn Đề Nắm",
   "Thôn Hoàng Hoa Thám",
@@ -30,7 +30,8 @@ const expectedNames = [
   "Thôn Đồng Lạc",
   "Thôn Dầm Chúc",
   "Thôn Tân Sỏi",
-  "Thôn Yên Cư"
+  "Thôn Yên Cư",
+  "Thôn Đồng Tâm"
 ];
 assert.equal(DEFAULT_VILLAGES.length, 12);
 expectedNames.forEach((name, index) => {
@@ -40,15 +41,20 @@ expectedNames.forEach((name, index) => {
   assert.match(appsScriptDoc, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 assert.equal(DEFAULT_VILLAGES[11].code, "YT12");
-assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, true);
-assert.match(DEFAULT_VILLAGES[11].name, /chờ bổ sung tên/);
-assert.match(schema, /'YT12'.*Thôn\/bản 12 \(chờ bổ sung tên\)'.*true\)/s);
-assert.match(appsScriptDoc, /YT12.*[Cc]hờ bổ sung tên/);
+assert.equal(DEFAULT_VILLAGES[11].name, "Thôn Đồng Tâm");
+assert.equal(DEFAULT_VILLAGES[11].isPlaceholderName, false);
+assert.ok(DEFAULT_VILLAGES.every(village => !village.isPlaceholderName));
+assert.match(schema, /'YT12', 'YT12', 'Thôn Đồng Tâm'.*false\)/s);
+assert.match(appsScriptDoc, /YT12 \| Thôn Đồng Tâm \| Tên thật/);
+assert.doesNotMatch(appsScriptDoc, /YT12 \| Thôn\/bản 12 \(chờ bổ sung tên\)/);
 
 // --- Resolve thôn/đối tượng từ cách ghi nhập liệu
 assert.equal(resolveVillage("Đề Nắm").village?.id, "YT01");
 assert.equal(resolveVillage("YT05").village?.name, "Bản Đồng Thép");
 assert.equal(resolveVillage("thon tan soi").village?.id, "YT10");
+assert.equal(resolveVillage("Đồng Tâm").village?.id, "YT12");
+assert.equal(resolveVillage("thon dong tam").village?.name, "Thôn Đồng Tâm");
+assert.equal(resolveVillage("YT12").village?.name, "Thôn Đồng Tâm");
 assert.equal(resolveVillage("Thôn Không Có").village, null);
 assert.equal(normalizeMilitiaCategory("Dân quân cơ động"), "mobile");
 assert.equal(normalizeMilitiaCategory("năm thứ nhất"), "first_year");
