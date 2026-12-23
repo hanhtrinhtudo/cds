@@ -1,6 +1,7 @@
 import { AnalyticsEventRecord, AnalyticsSummary } from "../../../services/analyticsService";
 import { User } from "../../../types";
 import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone } from "./dashboardTypes";
+import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
 
 export const eventTypeLabel: Record<string, string> = {
   LOGIN: "Đăng nhập",
@@ -88,7 +89,7 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
       userId: event.userId || id,
       username: event.username,
       fullName: event.fullName || event.username || "Học viên",
-      unit: event.unit,
+      unit: canonicalUnitName(event.unit),
       activityCount: 0
     };
     next.activityCount += 1;
@@ -103,7 +104,7 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
       userId: user.id,
       username: user.email,
       fullName: user.fullName,
-      unit: user.organizationName || user.unitId,
+      unit: resolveUserUnitName(user),
       activityCount: 0
     });
   });

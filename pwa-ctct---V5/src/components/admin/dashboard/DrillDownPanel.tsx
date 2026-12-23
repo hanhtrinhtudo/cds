@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState } from "../../ui";
 import { DrillDownPanelProps } from "./dashboardTypes";
 import { eventTypeLabel, formatTime, metricText } from "./dashboardUtils";
+import { canonicalUnitName } from "../../../utils/unitCatalog";
 
 const readString = (value: unknown, key: string): string => {
   if (!value || typeof value !== "object") return "";
@@ -12,7 +13,7 @@ const readString = (value: unknown, key: string): string => {
 
 const learnerId = (learner: unknown) => readString(learner, "userId") || readString(learner, "id");
 const learnerUnit = (learner: unknown) =>
-  readString(learner, "unit") || readString(learner, "organizationName") || readString(learner, "unitId") || "Chưa xác định đơn vị";
+  canonicalUnitName(readString(learner, "unit") || readString(learner, "organizationName") || readString(learner, "unitId"));
 
 export default function DrillDownPanel({ selection, events, onClose, onOpenLearner }: DrillDownPanelProps) {
   if (!selection) return null;
@@ -58,7 +59,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
               <AppText weight="black">{eventTypeLabel[selection.event.eventType] || selection.event.eventType}</AppText>
               <Badge variant="info">{formatTime(selection.event.createdAt)}</Badge>
             </div>
-            <AppCaption>{selection.event.fullName || selection.event.username || "Học viên"} • {selection.event.unit || "Chưa xác định đơn vị"}</AppCaption>
+            <AppCaption>{selection.event.fullName || selection.event.username || "Học viên"} • {canonicalUnitName(selection.event.unit)}</AppCaption>
             {selection.event.resourceTitle && <AppCaption color="brand" className="mt-1 font-bold">{selection.event.resourceTitle}</AppCaption>}
           </div>
         )}
