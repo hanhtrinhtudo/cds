@@ -7,20 +7,25 @@ nhập dữ liệu dân quân thật khi chưa đối chiếu danh sách quân s
 
 Tài liệu này khớp với backend Express/Supabase trong repo (`server.ts`,
 `schema.sql`, `src/utils/militiaCatalog.ts`) để hai đường xác thực có cùng quy
-tắc. Frontend ở chế độ Apps Script đã gọi các action: `admin_list_villages`,
-`admin_rename_village`, `admin_list_militia`, `admin_bulk_create_militia`,
-`admin_set_militia_profile`, `admin_reset_password`, `change_password`.
-Báo cáo tổng hợp và giao học tập theo thôn/đối tượng ở chế độ Apps Script
-hiện chưa được nối phía frontend (trả lỗi 501 rõ ràng); mục
-`admin_militia_report` / `admin_assign_militia` dưới đây là đặc tả để bổ sung
-đồng bộ khi mở hai chức năng đó.
+tắc. Frontend ở chế độ Apps Script đã gọi các action: `system.health`,
+`admin_list_villages`, `admin_rename_village`, `admin_list_militia`,
+`admin_bulk_create_militia`, `admin_set_militia_profile`,
+`admin_reset_password`, `change_password`, `admin_militia_report`,
+`admin_assign_militia`. Backend cũ/v4 thiếu action nào thì frontend báo
+`APPS_SCRIPT_OUTDATED` nêu tên action, khóa nhập/giao học tập và không ghi
+dữ liệu; xem `docs/apps-script/README.md`.
+
+Vai trò chuẩn: `admin | political_officer | instructor | leader | member`.
+Sheet cũ lưu chính trị viên là `chi-huy` vẫn đọc là `political_officer`;
+`leader` chỉ từ token tường minh (`leader`/`commander`/`lãnh đạo`/
+`chỉ huy trưởng`), không suy diễn từ `chi-huy`.
 
 ## Nguyên tắc phạm vi (scope) — bắt buộc kiểm tra ở máy chủ
 
 Quản lý dân quân là phạm vi riêng của Ban CHQS xã Yên Thế:
 
-- Được quản lý dân quân: tài khoản `admin` hoặc `political_officer`
-  (chính trị viên/chỉ huy) thuộc đơn vị `Ban CHQS xã Yên Thế`, **hoặc** tài
+- Được quản lý dân quân: tài khoản `admin`, `political_officer` hoặc
+  `leader` thuộc đơn vị `Ban CHQS xã Yên Thế`, **hoặc** tài
   khoản admin/chính trị viên được cấp cột `managementScopes` chứa
   `militia_yen_the` hoặc `ban_chqs_yen_the`.
 - Admin, chính trị viên, giảng viên thuộc 3 phòng (Phòng Tham mưu, Phòng
@@ -55,7 +60,7 @@ function canManageMilitiaForce_(actor) {
   if (String(actor.status || actor.accountStatus || '') !== 'active') return false;
   if (actor.mustChangePassword === true || String(actor.mustChangePassword) === 'true') return false;
   var role = String(actor.role || '').toLowerCase();
-  if (['admin', 'political_officer', 'chi-huy', 'chi_huy', 'leader'].indexOf(role) < 0) return false;
+  if (['admin', 'political_officer', 'leader'].indexOf(normalizeRole_(role)) < 0) return false; // normalizeRole_ map 'chi-huy' cũ -> political_officer
   var scopes = parseScopes_(actor.managementScopes);
   for (var i = 0; i < MILITIA_SCOPES_.length; i++) {
     if (scopes.indexOf(MILITIA_SCOPES_[i]) >= 0) return true;
