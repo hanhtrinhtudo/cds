@@ -111,15 +111,47 @@ export const learningRepository = {
     return (data || []).map(mapDbAssignment);
   },
 
-  async getAssignmentsForUser(userId: string, unitId: string): Promise<LearningAssignment[]> {
+  async getAssignmentsForUser(
+    userId: string,
+    unitId: string,
+    villageId?: string,
+    militiaCategory?: string
+  ): Promise<LearningAssignment[]> {
+    const conditions = [
+      `assigned_to_user_id.eq.${userId}`,
+      ...(unitId ? [`assigned_to_unit_id.eq.${unitId}`] : []),
+      ...(villageId ? [`assigned_village_id.eq.${villageId}`] : []),
+      ...(militiaCategory ? [`assigned_militia_category.eq.${militiaCategory}`] : [])
+    ];
     const { data, error } = await supabase
       .from("learning_assignments")
       .select("*")
-      .or(`assigned_to_user_id.eq.${userId},assigned_to_unit_id.eq.${unitId}`)
+      .or(conditions.join(","))
       .order("created_at", { ascending: false });
 
     if (error) throw new Error(`Failed to fetch user assignments: ${error.message}`);
-    return (data || []).map(mapDbAssignment);
+    // Lọc lại phía máy chủ: bản ghi theo thôn+đối tượng chỉ khớp khi cả hai
+    // cùng đúng; bản ghi đã resolve theo từng người dùng luôn khớp theo userId.
+    return (data || [])
+      .map(mapDbAssignment)
+      .filter(assignment => {
+        if (assignment.assignedToUserId) return assignment.assignedToUserId === userId;
+        if (assignment.assignmentScope === "village_category") {
+          return (
+            !!villageId &&
+            !!militiaCategory &&
+            assignment.assignedVillageId === villageId &&
+            assignment.assignedMilitiaCategory === militiaCategory
+          );
+        }
+        if (assignment.assignmentScope === "village") {
+          return !!villageId && assignment.assignedVillageId === villageId;
+        }
+        if (assignment.assignmentScope === "category") {
+          return !!militiaCategory && assignment.assignedMilitiaCategory === militiaCategory;
+        }
+        return !!unitId && assignment.assignedToUnitId === unitId;
+      });
   },
 
   async addAssignment(assignment: LearningAssignment): Promise<LearningAssignment> {
@@ -233,7 +265,12 @@ function mapDbTopic(row: any): LearningTopic {
     videoUrl: row.video_url || undefined,
     pdfUrl: row.pdf_url || undefined,
     assignedUnitIds: Array.isArray(row.assigned_unit_ids) ? row.assigned_unit_ids : [],
-    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : []
+    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [],
+    assignedVillageIds: Array.isArray(row.assigned_village_ids) ? row.assigned_village_ids : [],
+    assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
+      ? row.assigned_militia_categories
+      : [],
+    assignmentScope: row.assignment_scope || undefined
   };
 }
 
@@ -257,8 +294,15 @@ function mapTopicToDb(topic: LearningTopic): any {
     updated_at: topic.updatedAt,
     video_url: topic.videoUrl || null,
     pdf_url: topic.pdfUrl || null,
-    assigned_unit_ids: topic.assignedUnitIds,
-    assigned_user_ids: topic.assignedUserIds
+    assigned_unit_ids: topic.assignedUnitIds || [],
+    assigned_user_ids: topic.assignedUserIds || [],
+    ...(topic.assignedVillageIds?.length
+      ? { assigned_village_ids: topic.assignedVillageIds }
+      : {}),
+    ...(topic.assignedMilitiaCategories?.length
+      ? { assigned_militia_categories: topic.assignedMilitiaCategories }
+      : {}),
+    ...(topic.assignmentScope ? { assignment_scope: topic.assignmentScope } : {})
   };
 }
 
@@ -281,6 +325,13 @@ function mapPartialTopicToDb(updates: Partial<LearningTopic>): any {
   if (updates.pdfUrl !== undefined) db.pdf_url = updates.pdfUrl || null;
   if (updates.assignedUnitIds !== undefined) db.assigned_unit_ids = updates.assignedUnitIds;
   if (updates.assignedUserIds !== undefined) db.assigned_user_ids = updates.assignedUserIds;
+  if (updates.assignedVillageIds !== undefined) {
+    db.assigned_village_ids = updates.assignedVillageIds;
+  }
+  if (updates.assignedMilitiaCategories !== undefined) {
+    db.assigned_militia_categories = updates.assignedMilitiaCategories;
+  }
+  if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
   return db;
 }
 
@@ -312,6 +363,9 @@ function mapDbAssignment(row: any): LearningAssignment {
     topicId: row.topic_id,
     assignedToUserId: row.assigned_to_user_id || undefined,
     assignedToUnitId: row.assigned_to_unit_id || undefined,
+    assignedVillageId: row.assigned_village_id || undefined,
+    assignedMilitiaCategory: row.assigned_militia_category || undefined,
+    assignmentScope: row.assignment_scope || undefined,
     assignedBy: row.assigned_by || "",
     required: row.required,
     deadline: row.deadline || undefined,
@@ -326,6 +380,11 @@ function mapAssignmentToDb(assign: LearningAssignment): any {
     topic_id: assign.topicId,
     assigned_to_user_id: assign.assignedToUserId || null,
     assigned_to_unit_id: assign.assignedToUnitId || null,
+    ...(assign.assignedVillageId ? { assigned_village_id: assign.assignedVillageId } : {}),
+    ...(assign.assignedMilitiaCategory
+      ? { assigned_militia_category: assign.assignedMilitiaCategory }
+      : {}),
+    ...(assign.assignmentScope ? { assignment_scope: assign.assignmentScope } : {}),
     assigned_by: assign.assignedBy || null,
     required: assign.required,
     deadline: assign.deadline || null,

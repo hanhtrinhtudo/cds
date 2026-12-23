@@ -1,9 +1,24 @@
 import { supabase } from "../supabaseClient";
 import { Exam, ExamAttempt, ExamAnswer } from "../../types";
 
+/**
+ * Trường giao kỳ thi theo thôn/đối tượng dân quân lưu trên bảng exams
+ * (assigned_user_ids/assigned_village_ids/assigned_militia_categories/
+ * assignment_scope). Kiểu Exam dùng chung chưa khai báo các trường này nên
+ * repository nhận/trả qua kiểu mở rộng; server kiểm tra scope Ban CHQS
+ * trước khi ghi.
+ */
+export type ExamAssignmentFields = {
+  assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
+};
+export type ExamWithAssignment = Exam & ExamAssignmentFields;
+
 export const examRepository = {
   // --- EXAMS ---
-  async getExams(): Promise<Exam[]> {
+  async getExams(): Promise<ExamWithAssignment[]> {
     const { data, error } = await supabase
       .from("exams")
       .select("*")
@@ -17,7 +32,7 @@ export const examRepository = {
     return (data || []).map(mapDbExam);
   },
 
-  async getExamById(id: string): Promise<Exam | null> {
+  async getExamById(id: string): Promise<ExamWithAssignment | null> {
     const { data, error } = await supabase
       .from("exams")
       .select("*")
@@ -32,7 +47,7 @@ export const examRepository = {
     return data ? mapDbExam(data) : null;
   },
 
-  async addExam(exam: Exam): Promise<Exam> {
+  async addExam(exam: ExamWithAssignment): Promise<ExamWithAssignment> {
     const dbExam = mapExamToDb(exam);
     const { data, error } = await supabase
       .from("exams")
@@ -48,7 +63,10 @@ export const examRepository = {
     return mapDbExam(data);
   },
 
-  async updateExam(id: string, updates: Partial<Exam>): Promise<Exam> {
+  async updateExam(
+    id: string,
+    updates: Partial<ExamWithAssignment>
+  ): Promise<ExamWithAssignment> {
     const dbUpdates = mapPartialExamToDb(updates);
     const { data, error } = await supabase
       .from("exams")
@@ -153,7 +171,7 @@ export const examRepository = {
 };
 
 // --- MAPPERS ---
-function mapDbExam(row: any): Exam {
+function mapDbExam(row: any): ExamWithAssignment {
   return {
     id: row.id,
     title: row.title,
@@ -167,11 +185,17 @@ function mapDbExam(row: any): Exam {
     allowReview: row.allow_review,
     status: row.status as any,
     lifecycleStatus: row.lifecycle_status as any,
-    createdBy: row.created_by || ""
+    createdBy: row.created_by || "",
+    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [],
+    assignedVillageIds: Array.isArray(row.assigned_village_ids) ? row.assigned_village_ids : [],
+    assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
+      ? row.assigned_militia_categories
+      : [],
+    assignmentScope: row.assignment_scope || undefined
   };
 }
 
-function mapExamToDb(exam: Exam): any {
+function mapExamToDb(exam: ExamWithAssignment): any {
   return {
     id: exam.id,
     title: exam.title,
@@ -185,11 +209,19 @@ function mapExamToDb(exam: Exam): any {
     allow_review: exam.allowReview,
     status: exam.status,
     lifecycle_status: exam.lifecycleStatus || "draft",
-    created_by: exam.createdBy || null
+    created_by: exam.createdBy || null,
+    ...(exam.assignedUserIds?.length ? { assigned_user_ids: exam.assignedUserIds } : {}),
+    ...(exam.assignedVillageIds?.length
+      ? { assigned_village_ids: exam.assignedVillageIds }
+      : {}),
+    ...(exam.assignedMilitiaCategories?.length
+      ? { assigned_militia_categories: exam.assignedMilitiaCategories }
+      : {}),
+    ...(exam.assignmentScope ? { assignment_scope: exam.assignmentScope } : {})
   };
 }
 
-function mapPartialExamToDb(updates: Partial<Exam>): any {
+function mapPartialExamToDb(updates: Partial<ExamWithAssignment>): any {
   const db: any = {};
   if (updates.title !== undefined) db.title = updates.title;
   if (updates.description !== undefined) db.description = updates.description;
@@ -202,6 +234,14 @@ function mapPartialExamToDb(updates: Partial<Exam>): any {
   if (updates.allowReview !== undefined) db.allow_review = updates.allowReview;
   if (updates.status !== undefined) db.status = updates.status;
   if (updates.lifecycleStatus !== undefined) db.lifecycle_status = updates.lifecycleStatus;
+  if (updates.assignedUserIds !== undefined) db.assigned_user_ids = updates.assignedUserIds;
+  if (updates.assignedVillageIds !== undefined) {
+    db.assigned_village_ids = updates.assignedVillageIds;
+  }
+  if (updates.assignedMilitiaCategories !== undefined) {
+    db.assigned_militia_categories = updates.assignedMilitiaCategories;
+  }
+  if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
   return db;
 }
 
