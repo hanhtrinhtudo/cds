@@ -12,6 +12,18 @@ import {
   resolveVillage
 } from "../utils/militiaCatalog";
 import { canonicalUnitName } from "../utils/unitCatalog";
+import {
+  MILITIA_SHARED_TEMPORARY_PASSWORD,
+  MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
+  isAllowedMilitiaTemporaryPassword,
+  isMilitiaSharedTemporaryPassword
+} from "../utils/passwordPolicy";
+
+export {
+  MILITIA_SHARED_TEMPORARY_PASSWORD,
+  MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
+  isMilitiaSharedTemporaryPassword
+};
 import { ApiError, apiClient } from "./apiClient";
 
 export interface MilitiaProfilePatch {
@@ -362,8 +374,12 @@ export const generateTemporaryPassword = (): string => {
   return `Yt${body}7`;
 };
 
+/**
+ * Chỉ dùng trong quản lý dân quân: chấp nhận mật khẩu tạm chung 123456
+ * hoặc mật khẩu mạnh. Tài khoản vẫn bắt buộc đổi mật khẩu lần đầu.
+ */
 export const isValidTemporaryPassword = (value: string): boolean =>
-  value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value);
+  isAllowedMilitiaTemporaryPassword(value);
 
 const csvCell = (value: unknown): string => {
   let text = String(value ?? "");
