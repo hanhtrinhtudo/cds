@@ -24,7 +24,7 @@ Quy trình:
 
 Nếu chưa có quản trị viên nào, đầu mối sở hữu Apps Script/bảng dữ liệu phải cấp quyền cho tài khoản đầu tiên trực tiếp ở phía máy chủ. Frontend không thể tự bootstrap an toàn.
 
-Chưa nối trong Apps Script: tạo tài khoản trực tiếp bởi quản trị, đặt lại mật khẩu, đổi mật khẩu lần đầu. Frontend hiện chặn các lời gọi này ở chế độ Apps Script để tránh đi nhầm sang backend khác. Đầu mối Apps Script cần bổ sung action có kiểm tra token, vai trò, phạm vi đơn vị, băm mật khẩu và nhật ký trước khi mở các chức năng đó.
+Tạo tài khoản dân quân hàng loạt, sửa hồ sơ dân quân, đặt lại mật khẩu và đổi mật khẩu lần đầu: frontend ở chế độ Apps Script đã gọi các action `admin_bulk_create_militia`, `admin_set_militia_profile`, `admin_reset_password`, `change_password`, `admin_list_villages`, `admin_rename_village`, `admin_list_militia`. Đầu mối Apps Script phải bổ sung các action này ở phía máy chủ theo `apps-script-militia-force-patch.md` (kiểm tra token, vai trò, phạm vi Ban CHQS, băm mật khẩu, nhật ký không chứa mật khẩu) trước khi dùng với dữ liệu thật. Báo cáo tổng hợp dân quân và giao học tập theo thôn/đối tượng ở chế độ Apps Script chưa nối phía frontend.
 
 ### Express/Supabase
 
@@ -34,7 +34,8 @@ Backend lưu người dùng trong bảng `users` với `full_name`, `email`, `ph
 - `POST /api/users`: chỉ `admin`, tạo tài khoản theo vai trò, mật khẩu tạm, `must_change_password=true`.
 - `POST /api/users/:id/approve|reject|suspend|reactivate`: `admin`, hoặc `political_officer` đối với `member` cùng đơn vị.
 - `POST /api/users/:id/change-role`, `change-unit` và `reset-password`: chỉ `admin`; đơn vị phải thuộc danh mục chuẩn.
-- `POST /api/auth/change-password`: người dùng tự đổi mật khẩu sau khi nhập mật khẩu hiện tại.
+- `POST /api/auth/change-password`: người dùng tự đổi mật khẩu sau khi nhập mật khẩu hiện tại; cập nhật `password_changed_at`, tắt cờ bắt buộc đổi.
+- Đăng nhập bằng username, email hoặc số điện thoại.
 
 ## Thông tin cần chuẩn bị
 
@@ -47,3 +48,14 @@ Cho mỗi tài khoản: họ tên, tên đăng nhập hoặc email đăng nhập
 3. Quản trị viên tạo/gán vai trò, đặt lại mật khẩu tạm và xem nhật ký.
 4. Đổi mật khẩu lần đầu, đăng xuất, đăng nhập lại bằng mật khẩu mới.
 5. Kiểm tra API/RLS/Apps Script không cho người học đọc danh sách toàn đơn vị, kết quả người khác, nhật ký hoặc đáp án kiểm tra chính thức.
+
+## Tài khoản dân quân Ban CHQS xã Yên Thế
+
+Quản lý dân quân là phạm vi riêng (scope) của Ban CHQS xã Yên Thế: chỉ admin/chính trị viên thuộc Ban CHQS xã Yên Thế hoặc tài khoản được cấp `management_scopes` chứa `militia_yen_the`/`ban_chqs_yen_the` mới xem, tạo, sửa, đặt lại mật khẩu, tạm khóa/mở khóa tài khoản dân quân. Admin hệ thống thuộc 3 phòng không tự có quyền này; danh sách tài khoản trả cho họ bị che chi tiết dân quân (thôn, đối tượng, điện thoại, ghi chú...). Cấp scope qua `POST /api/users/:id/management-scopes` (chỉ admin hệ thống, có nhật ký) hoặc trực tiếp ở phía máy chủ Apps Script/bảng dữ liệu.
+
+- Danh mục 12 thôn/bản mã `YT01`..`YT12`: YT01 Thôn Đề Nắm, YT02 Thôn Hoàng Hoa Thám, YT03 Thôn Phồn Xương, YT04 Thôn Tân Hiệp, YT05 Bản Đồng Thép, YT06 Thôn Tam Hiệp, YT07 Thôn Đồng Nhân, YT08 Thôn Đồng Lạc, YT09 Thôn Dầm Chúc, YT10 Thôn Tân Sỏi, YT11 Thôn Yên Cư. **YT12 chưa có tên thật**, giữ tên chờ "Thôn/bản 12 (chờ bổ sung tên)"; bổ sung khi Ban CHQS cung cấp tên, không tự đặt tên.
+- Đối tượng: `first_year`, `mobile`, `on_site`, `specialist`. Trạng thái lực lượng: `active`, `temporarily_absent`, `left_force`.
+- Nhập hàng loạt (`POST /api/militia/users/bulk` hoặc action `admin_bulk_create_militia`): máy chủ kiểm tra trùng username/email/điện thoại, thôn/đối tượng theo danh mục; tạo tài khoản người học đang hoạt động, bắt buộc đổi mật khẩu lần đầu. Mật khẩu tạm riêng từng người (hoặc chung do admin đặt) chỉ xuất hiện một lần trong phần bàn giao của response tạo tài khoản; không ghi vào nhật ký, không lưu dạng rõ.
+- Dân quân có thể chưa có email; đăng nhập bằng username hoặc số điện thoại. Không bịa email.
+- Chuyển thôn/đối tượng/trạng thái ghi lịch sử biến động (`force_history` + bảng `militia_force_history`).
+- Trước khi dùng đường Express/Supabase phải chạy phần migration quản lý dân quân ở cuối `schema.sql` trên DB đích (sao lưu trước); repo không tự triển khai migration. Chi tiết Apps Script: `apps-script-militia-force-patch.md`.
