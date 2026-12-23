@@ -12,7 +12,7 @@
 
 ### Apps Script (chế độ đang cấu hình trong `.env.example`)
 
-Frontend gọi các action `register`, `login`, `me`, `admin_list_users`, `admin_set_status`, `admin_set_role`, `admin_list_audit`. Tài khoản lưu ở hệ thống Apps Script/bảng dữ liệu do đầu mối quản trị hệ thống xác thực quản lý; mã frontend không chứa dữ liệu tài khoản thật.
+Frontend gọi các action `register`, `login`, `me`, `admin_list_users`, `admin_set_status`, `admin_set_role`, `admin_set_unit`, `admin_list_audit`. Đơn vị đăng ký chỉ chọn trong danh mục chuẩn: Phòng Tham mưu, Phòng Chính trị, Phòng HC-KT, Ban CHQS xã Yên Thế. Xem `apps-script-unit-normalization-patch.md` để chuẩn hóa phía máy chủ, đặt đăng ký ở trạng thái chờ phê duyệt và xóa hàm tạo quản trị mặc định khỏi bản vận hành. Tài khoản lưu ở hệ thống Apps Script/bảng dữ liệu do đầu mối quản trị hệ thống xác thực quản lý; mã frontend không chứa dữ liệu tài khoản thật.
 
 Quy trình:
 
@@ -33,7 +33,7 @@ Backend lưu người dùng trong bảng `users` với `full_name`, `email`, `ph
 - `POST /api/auth/register`: tạo `member` + `pending`.
 - `POST /api/users`: chỉ `admin`, tạo tài khoản theo vai trò, mật khẩu tạm, `must_change_password=true`.
 - `POST /api/users/:id/approve|reject|suspend|reactivate`: `admin`, hoặc `political_officer` đối với `member` cùng đơn vị.
-- `POST /api/users/:id/change-role` và `reset-password`: chỉ `admin`.
+- `POST /api/users/:id/change-role`, `change-unit` và `reset-password`: chỉ `admin`; đơn vị phải thuộc danh mục chuẩn.
 - `POST /api/auth/change-password`: người dùng tự đổi mật khẩu sau khi nhập mật khẩu hiện tại.
 
 ## Thông tin cần chuẩn bị
