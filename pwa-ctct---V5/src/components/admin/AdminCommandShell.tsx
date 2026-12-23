@@ -9,6 +9,7 @@ import { ForceManagement } from "./force";
 import PoliticalEducationQualityCenter from "../PoliticalEducationQualityCenter";
 import { useCommandWorkflow } from "./workflow/useCommandWorkflow";
 import { permissionService } from "../../services/permissionService";
+import { roleLabelOf } from "../../utils/roleCatalog";
 
 export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSection" | "embedded"> {
   onLogout: () => void | Promise<void>;
@@ -25,25 +26,10 @@ const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "force" | "
   system: "Hệ thống"
 };
 
-const roleLabel: Record<string, string> = {
-  admin: "Quản trị viên",
-  political_officer: "Cán bộ chính trị",
-  instructor: "Giảng viên",
-  "chi-huy": "Chỉ huy",
-  chi_huy: "Chỉ huy"
-};
-
 export default function AdminCommandShell({ onLogout, onPreviewLearner, ...adminProps }: AdminCommandShellProps) {
   const { workflow, selectSection, openLearnerProfile, openEvent, openRiskDetail } = useCommandWorkflow();
   const section = workflow.selectedSection;
-  const appRole = permissionService.roleOf(adminProps.currentUser);
-  const allowedSections: AdminCommandSection[] = appRole === "admin"
-    ? ["overview", "quality", "force", "education", "reports", "system"]
-    : appRole === "leader"
-      ? ["overview", "quality", "force", "reports"]
-      : appRole === "political_officer"
-        ? ["overview", "quality", "force", "education", "reports"]
-        : ["overview", "quality", "force", "education", "reports"];
+  const allowedSections = permissionService.adminSectionsFor(adminProps.currentUser) as AdminCommandSection[];
   const effectiveSection = allowedSections.includes(section) ? section : "overview";
 
   const renderSection = () => {
@@ -137,7 +123,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
             <div className="hidden text-right sm:block">
               <AppCaption color="inverse" className="block font-bold">{adminProps.currentUser.fullName}</AppCaption>
               <Badge className="mt-1 border-[#d8b978]/45 bg-white/10 text-[#f3dfae]">
-                {roleLabel[String(adminProps.currentUser.role)] || "Cán bộ quản lý"}
+                {roleLabelOf(adminProps.currentUser.role)}
               </Badge>
             </div>
             {onPreviewLearner && <Button type="button" variant="ghost" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="border border-white/15 bg-white/10 text-white hover:bg-white/15" leftIcon={<Eye size={17} />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
