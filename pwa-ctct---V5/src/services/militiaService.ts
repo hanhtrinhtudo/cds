@@ -69,6 +69,8 @@ export interface MilitiaBulkResult {
   skipped: MilitiaBulkRowResult[];
   failed: MilitiaBulkRowResult[];
   createdCount: number;
+  updatedCount: number;
+  updatedUsernames: string[];
   skippedCount: number;
   failedCount: number;
   serverBuild?: string;
@@ -363,6 +365,8 @@ export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInpu
     ...explicitCreated.map((row: any) => row?.username).filter(Boolean).map(String),
     ...asArray(payload, ["handover"]).map((row: any) => row?.username).filter(Boolean).map(String)
   ]));
+  const updatedUsernames = Array.from(new Set(asArray(payload, ["updated"]).map((row: any) => row?.username).filter(Boolean).map(String)));
+  const declaredUpdated = Number(payload?.updatedCount);
   const declaredCreated = Number(payload?.createdCount ?? payload?.successCount ?? payload?.count);
   const declaredSkipped = Number(payload?.skippedCount ?? payload?.duplicateCount);
   const declaredFailed = Number(payload?.failedCount ?? payload?.errorCount);
@@ -392,6 +396,8 @@ export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInpu
     // Ưu tiên danh sách từng dòng đã phân loại lại (trùng = bỏ qua)
     // hơn số đếm máy chủ cũ gộp chung vào failedCount.
     createdCount: createdUsernames.length || (Number.isFinite(declaredCreated) ? declaredCreated : 0),
+    updatedCount: updatedUsernames.length || (Number.isFinite(declaredUpdated) ? declaredUpdated : 0),
+    updatedUsernames,
     skippedCount: skipped.length || (Number.isFinite(declaredSkipped) ? declaredSkipped : 0),
     failedCount: failed.length || (Number.isFinite(declaredFailed) && !skipped.length ? declaredFailed : 0),
     serverBuild: String(payload?.build || payload?.serverBuild || "").trim() || undefined,
@@ -455,7 +461,7 @@ export const militiaService = {
 
     const aggregate: MilitiaBulkResult = {
       created: [], createdUsernames: [], skipped: [], failed: [],
-      createdCount: 0, skippedCount: 0, failedCount: 0,
+      createdCount: 0, updatedCount: 0, updatedUsernames: [], skippedCount: 0, failedCount: 0,
       serverBuild: health.build, raw: []
     };
     // Máy chủ nhận tối đa 300 dòng/lần; chia lô nhưng vẫn báo kết quả từng dòng.
@@ -501,6 +507,8 @@ export const militiaService = {
       aggregate.skipped.push(...parsed.skipped);
       aggregate.failed.push(...parsed.failed);
       aggregate.createdCount += parsed.createdCount;
+      aggregate.updatedCount += parsed.updatedCount;
+      aggregate.updatedUsernames.push(...parsed.updatedUsernames);
       aggregate.skippedCount += parsed.skippedCount;
       aggregate.failedCount += parsed.failedCount;
       aggregate.serverBuild = parsed.serverBuild || aggregate.serverBuild;
@@ -509,6 +517,8 @@ export const militiaService = {
     aggregate.createdUsernames = Array.from(new Set(aggregate.createdUsernames));
     // Số đếm hiển thị phải khớp danh sách tên đăng nhập thực tế được xác nhận.
     aggregate.createdCount = aggregate.createdUsernames.length;
+    aggregate.updatedUsernames = Array.from(new Set(aggregate.updatedUsernames));
+    aggregate.updatedCount = aggregate.updatedUsernames.length;
     aggregate.skippedCount = aggregate.skipped.length;
     aggregate.failedCount = aggregate.failed.length;
     return aggregate;
