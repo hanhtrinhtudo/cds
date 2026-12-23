@@ -8,6 +8,12 @@ import {
   resolveVillage,
   validateMilitiaImport
 } from "../src/utils/militiaCatalog";
+import {
+  MILITIA_SHARED_TEMPORARY_PASSWORD,
+  isAllowedMilitiaTemporaryPassword,
+  isAllowedTemporaryPassword,
+  isStrongPersonalPassword
+} from "../src/utils/passwordPolicy";
 
 const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 const server = read("server.ts");
@@ -116,6 +122,19 @@ assert.equal(rows[0].errors.length, 0);
 assert.ok(rows[1].errors.some(error => error.includes("trùng")));
 assert.ok(rows[1].errors.some(error => error.includes("danh mục")));
 
+// --- Chính sách mật khẩu tạm dân quân 123456
+assert.equal(MILITIA_SHARED_TEMPORARY_PASSWORD, "123456");
+assert.equal(isAllowedMilitiaTemporaryPassword("123456"), true);
+assert.equal(isAllowedTemporaryPassword("123456", true), true);
+assert.equal(isAllowedTemporaryPassword("123456", false), false);
+assert.equal(isAllowedTemporaryPassword("123456"), false);
+assert.equal(isStrongPersonalPassword("123456"), false);
+assert.equal(isStrongPersonalPassword("Matkhau123"), true);
+assert.equal(isStrongPersonalPassword("12345678"), false);
+assert.equal(isStrongPersonalPassword("matkhaumanh"), false);
+assert.equal(isAllowedMilitiaTemporaryPassword("abc123"), false);
+assert.equal(isAllowedMilitiaTemporaryPassword("Matkhau123"), true);
+
 // --- Server: endpoint + scope + bàn giao một lần + audit không mật khẩu
 for (const route of [
   '"/api/militia/villages"',
@@ -139,6 +158,12 @@ assert.match(server, /bcrypt\.hash\(temporaryPassword, 12\)/);
 assert.match(server, /crypto\.randomBytes\(14\)/);
 // Nhật ký không được chứa mật khẩu tạm
 assert.doesNotMatch(server, /addAuditLog\(\{[^}]*temporaryPassword/s);
+assert.match(server, /assertPersonalPasswordPolicy\(password\)/);
+assert.match(server, /assertPersonalPasswordPolicy\(newPassword\)/);
+assert.match(server, /hasMilitiaFields && role === UserRole\.MEMBER/);
+assert.match(server, /assertTemporaryPasswordPolicy\(temporaryPassword, hasMilitiaDetail\(targetUser\)\)/);
+assert.match(server, /assertTemporaryPasswordPolicy\(commonPassword, true\)/);
+assert.match(server, /isAllowedTemporaryPassword\(temporaryPassword, true\)/);
 
 // --- Repository: map trường mới, login username/email/phone, password_changed_at
 for (const column of [
@@ -198,5 +223,8 @@ for (const action of [
 }
 assert.match(appsScriptDoc, /Không tự triển khai/);
 assert.match(appsScriptDoc, /handover/);
+assert.match(appsScriptDoc, /mật khẩu tạm chung\s*`123456`/);
+assert.match(appsScriptDoc, /không áp dụng cho `register`/);
+assert.match(appsScriptDoc, /không được giữ nguyên\s*`123456`/);
 
 console.log("Militia backend checks passed.");
