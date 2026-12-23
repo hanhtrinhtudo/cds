@@ -13,9 +13,10 @@ export class ApiError extends Error {
 }
 
 const TOKEN_KEY = "app_auth_token";
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-const LEGACY_AUTH_MODE = import.meta.env.VITE_AUTH_MODE === "legacy_apps_script";
-const LEGACY_AUTH_API_URL = (import.meta.env.VITE_LEGACY_AUTH_API_URL || "").trim();
+const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const API_BASE_URL = (viteEnv.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
+const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
 
 const getErrorMessage = (status: number, message?: string): string => {
   if (message) return message;
@@ -172,7 +173,9 @@ const legacyRequest = async (action: string, payload: Record<string, any> = {}) 
     throw new ApiError("Apps Script trả về dữ liệu không phải JSON.", response.status || 500);
   }
   if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
-    throw new ApiError(json.error || json.message || "Yêu cầu Apps Script thất bại.", response.status || 500, json);
+    const code = String(json?.code || json?.errorCode || "").trim();
+    const detail = String(json?.error || json?.message || "Yêu cầu Apps Script thất bại.").trim();
+    throw new ApiError(code ? `[${code}] ${detail}` : detail, response.status || 500, { ...json, action });
   }
   return json;
 };
@@ -189,6 +192,9 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const resetPasswordMatch = endpoint.match(/^\/api\/users\/([^/]+)\/reset-password$/);
   const decodeId = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
 
+  if (method === "GET" && endpoint === "/api/militia/health") {
+    return await legacyRequest("system.health") as T;
+  }
   if (method === "GET" && endpoint === "/api/militia/villages") {
     const payload = await legacyRequest("admin_list_villages");
     const rows = legacyPayloadList(payload).map(row => normalizeLegacyVillage(row));
@@ -206,7 +212,12 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   }
   if (method === "POST" && endpoint === "/api/militia/users/bulk") {
     const payload = await legacyRequest("admin_bulk_create_militia", { users: body.users || [] });
-    const created = legacyPayloadList(payload).map(normalizeLegacyUser);
+    const createdRows = Array.isArray(payload?.created)
+      ? payload.created
+      : Array.isArray(payload?.users)
+        ? payload.users
+        : legacyPayloadList(payload);
+    const created = createdRows.map(normalizeLegacyUser);
     return { ...payload, created, users: created } as T;
   }
   if (method === "PATCH" && militiaUserMatch) {
@@ -233,13 +244,22 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     });
     return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: normalizeLegacyUser(payload) } as T;
   }
-  if (endpoint === "/api/militia/report" || endpoint === "/api/militia/assignments") {
-    throw new ApiError(
-      endpoint.endsWith("assignments")
-        ? "Giao học tập theo thôn/đối tượng chưa được nối với Apps Script (chưa có action tương ứng). Chưa giao nội dung nào."
-        : "Báo cáo tổng hợp dân quân chưa được nối với Apps Script (chưa có action tương ứng).",
-      501
-    );
+  if (method === "GET" && endpoint === "/api/militia/report") {
+    return await legacyRequest("admin_militia_report") as T;
+  }
+  if (method === "POST" && endpoint === "/api/militia/assignments") {
+    return await legacyRequest("admin_assign_militia", {
+      targetType: body.targetType,
+      targetId: body.targetId || body.topicId || body.examId,
+      topicId: body.topicId,
+      examId: body.examId,
+      scope: body.scope || body.assignmentScope,
+      villageId: body.villageId || body.assignedVillageId,
+      militiaCategory: body.militiaCategory || body.assignedMilitiaCategory,
+      deadline: body.deadline,
+      required: body.required,
+      note: body.note
+    }) as T;
   }
 
   if (method === "GET" && endpoint === "/api/users") {

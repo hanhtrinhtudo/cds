@@ -39,6 +39,7 @@ export interface MilitiaProfilePatch {
 }
 
 export interface MilitiaBulkUserInput {
+  rowNumber?: number;
   fullName: string;
   username: string;
   phone?: string;
@@ -54,10 +55,34 @@ export interface MilitiaBulkUserInput {
   temporaryPassword: string;
 }
 
+export interface MilitiaBulkRowResult {
+  username?: string;
+  rowNumber?: number;
+  error: string;
+  code?: string;
+}
+
 export interface MilitiaBulkResult {
   created: User[];
   createdUsernames: string[];
-  failed: Array<{ username?: string; rowNumber?: number; error: string }>;
+  skipped: MilitiaBulkRowResult[];
+  failed: MilitiaBulkRowResult[];
+  createdCount: number;
+  skippedCount: number;
+  failedCount: number;
+  serverBuild?: string;
+  serverMessage?: string;
+  raw: any;
+}
+
+export interface MilitiaServerHealth {
+  ready: boolean;
+  build?: string;
+  categories: number;
+  villages: number;
+  actions: string[];
+  supportsBulkCreate: boolean;
+  warnings: string[];
   raw: any;
 }
 
@@ -245,7 +270,125 @@ const normalizeReport = (payload: any): MilitiaReport => {
   };
 };
 
+const countValue = (value: unknown): number => {
+  if (Array.isArray(value)) return value.length;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+};
+
+export const assessMilitiaServerHealth = (payload: any): MilitiaServerHealth => {
+  const raw = payload?.data || payload || {};
+  const categories = countValue(raw.categories ?? raw.categoryCount ?? raw.militiaCategories);
+  const villages = countValue(raw.villages ?? raw.villageCount);
+  const actions = Array.isArray(raw.actions) ? raw.actions.map(String) : [];
+  const supportsBulkCreate = actions.includes("admin_bulk_create_militia");
+  const warnings: string[] = [];
+  if (categories < MILITIA_CATEGORIES.length) {
+    warnings.push(`Máy chủ mới có ${categories}/${MILITIA_CATEGORIES.length} nhóm lực lượng; chưa nhận đủ Dân quân thường trực và Lực lượng thường trực Ban CHQS.`);
+  }
+  if (villages < DEFAULT_VILLAGES.length) {
+    warnings.push(`Máy chủ mới có ${villages}/${DEFAULT_VILLAGES.length} thôn/bản.`);
+  }
+  if (!supportsBulkCreate) {
+    warnings.push("Máy chủ chưa công bố action admin_bulk_create_militia.");
+  }
+  return {
+    ready: warnings.length === 0,
+    build: String(raw.build || raw.version || "").trim() || undefined,
+    categories,
+    villages,
+    actions,
+    supportsBulkCreate,
+    warnings,
+    raw: payload
+  };
+};
+
+const isDuplicateRowError = (row: any): boolean => {
+  const code = foldVietnamese(row?.code || row?.errorCode || "");
+  const error = foldVietnamese(row?.error || row?.message || row?.reason || "");
+  return code.includes("duplicate") || code.includes("already_exists")
+    || error.includes("da ton tai") || error.includes("trung trong dot nhap")
+    || error.includes("trung voi dong") || error.includes("already exists");
+};
+
+const normalizeBulkRowResult = (row: any): MilitiaBulkRowResult => ({
+  username: row?.username || row?.user?.username || undefined,
+  rowNumber: Number(row?.rowNumber || row?.row || 0) || undefined,
+  error: String(row?.error || row?.message || row?.reason || "Máy chủ không tạo được dòng này."),
+  code: String(row?.code || row?.errorCode || "").trim() || undefined
+});
+
+export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInput[]) => {
+  const resultRows = asArray(payload, ["results", "created", "users"]);
+  const explicitSkipped = [
+    ...asArray(payload, ["skipped", "duplicates"]),
+    ...resultRows.filter((row: any) => row?.skipped === true || row?.status === "skipped")
+  ].map(normalizeBulkRowResult);
+  const failedRows = [
+    ...asArray(payload, ["failed", "errors", "failures"]),
+    ...resultRows.filter((row: any) => row && (row.ok === false || row.success === false || row.error) && row.skipped !== true && row.status !== "skipped")
+  ];
+  const skipped = [...explicitSkipped];
+  const failed: MilitiaBulkRowResult[] = [];
+  failedRows.forEach((row: any) => {
+    const normalized = normalizeBulkRowResult(row);
+    if (isDuplicateRowError(row)) skipped.push(normalized);
+    else failed.push(normalized);
+  });
+
+  const explicitCreated = resultRows.filter((row: any) =>
+    row && row.ok !== false && row.success !== false && !row.error && row.skipped !== true && row.status !== "skipped"
+  );
+  const created = explicitCreated
+    .map((row: any) => normalizeMilitiaUser(row?.user || row))
+    .filter(user => user.id || user.username);
+  const createdUsernames = Array.from(new Set([
+    ...created.map(user => user.username).filter(Boolean) as string[],
+    ...explicitCreated.map((row: any) => row?.username).filter(Boolean).map(String),
+    ...asArray(payload, ["handover"]).map((row: any) => row?.username).filter(Boolean).map(String)
+  ]));
+  const declaredCreated = Number(payload?.createdCount ?? payload?.successCount ?? payload?.count);
+  const declaredSkipped = Number(payload?.skippedCount ?? payload?.duplicateCount);
+  const declaredFailed = Number(payload?.failedCount ?? payload?.errorCount);
+
+  if (!createdUsernames.length && !skipped.length && !failed.length
+    && (!Number.isFinite(declaredCreated) || declaredCreated === batch.length)) {
+    // Endpoint cũ trả thành công toàn bộ nhưng không liệt kê từng người.
+    createdUsernames.push(...batch.map(user => user.username));
+  } else if (Number.isFinite(declaredCreated) && declaredCreated > 0 && createdUsernames.length === 0) {
+    failed.push({
+      code: "CREATED_LIST_MISSING",
+      error: `Máy chủ báo tạo ${declaredCreated}/${batch.length} tài khoản nhưng không trả danh sách từng dòng; chưa xuất mật khẩu bàn giao để tránh bàn giao sai.`
+    });
+  }
+  if (!createdUsernames.length && !skipped.length && !failed.length) {
+    failed.push({
+      code: "EMPTY_BULK_RESPONSE",
+      error: String(payload?.message || payload?.error || "Máy chủ trả phản hồi rỗng, không xác nhận tạo, bỏ qua hay lỗi dòng nào.")
+    });
+  }
+
+  return {
+    created,
+    createdUsernames: Array.from(new Set(createdUsernames)),
+    skipped,
+    failed,
+    // Ưu tiên danh sách từng dòng đã phân loại lại (trùng = bỏ qua)
+    // hơn số đếm máy chủ cũ gộp chung vào failedCount.
+    createdCount: createdUsernames.length || (Number.isFinite(declaredCreated) ? declaredCreated : 0),
+    skippedCount: skipped.length || (Number.isFinite(declaredSkipped) ? declaredSkipped : 0),
+    failedCount: failed.length || (Number.isFinite(declaredFailed) && !skipped.length ? declaredFailed : 0),
+    serverBuild: String(payload?.build || payload?.serverBuild || "").trim() || undefined,
+    serverMessage: String(payload?.message || "").trim() || undefined
+  };
+};
+
 export const militiaService = {
+  async checkServerHealth(): Promise<MilitiaServerHealth> {
+    return assessMilitiaServerHealth(await apiClient.get<any>("/api/militia/health"));
+  },
+
   async listVillages(): Promise<VillageCatalogItem[]> {
     return normalizeVillages(await apiClient.get<any>("/api/militia/villages"));
   },
@@ -261,7 +404,33 @@ export const militiaService = {
   },
 
   async bulkCreate(users: MilitiaBulkUserInput[]): Promise<MilitiaBulkResult> {
-    const aggregate: MilitiaBulkResult = { created: [], createdUsernames: [], failed: [], raw: [] };
+    let health: MilitiaServerHealth;
+    try {
+      health = await this.checkServerHealth();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "không gọi được system.health";
+      throw new ApiError(
+        `[APPS_SCRIPT_OUTDATED] Chưa tạo tài khoản nào. Máy chủ chưa trả được system.health (${detail}). ` +
+        "Hãy dán bản PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.",
+        error instanceof ApiError ? error.status : 501,
+        { code: "APPS_SCRIPT_OUTDATED", cause: error instanceof ApiError ? error.details : undefined }
+      );
+    }
+    if (!health.ready) {
+      throw new ApiError(
+        `[APPS_SCRIPT_OUTDATED] Chưa tạo tài khoản nào. ${health.warnings.join(" ")} ` +
+        `Bản máy chủ hiện tại: ${health.build || "không báo build"}. ` +
+        "Hãy dán bản Apps Script vận hành thật mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.",
+        501,
+        { code: "APPS_SCRIPT_OUTDATED", health }
+      );
+    }
+
+    const aggregate: MilitiaBulkResult = {
+      created: [], createdUsernames: [], skipped: [], failed: [],
+      createdCount: 0, skippedCount: 0, failedCount: 0,
+      serverBuild: health.build, raw: []
+    };
     // Máy chủ nhận tối đa 300 dòng/lần; chia lô nhưng vẫn báo kết quả từng dòng.
     for (let offset = 0; offset < users.length; offset += 300) {
       const batch = users.slice(offset, offset + 300);
@@ -279,44 +448,32 @@ export const militiaService = {
           }))
         });
       } catch (error) {
-        // Express trả 400 kèm failed[] khi không tạo được dòng nào; giữ lỗi từng dòng thay vì mất thông tin.
-        if (error instanceof ApiError && error.details && (Array.isArray(error.details.failed) || Array.isArray(error.details.created))) {
+        // Express trả 400 kèm failed[]/skipped[] khi không tạo được dòng nào;
+        // giữ lỗi từng dòng thay vì mất thông tin.
+        if (error instanceof ApiError && error.details
+          && (Array.isArray(error.details.failed) || Array.isArray(error.details.skipped) || Array.isArray(error.details.created))) {
           payload = error.details;
         } else {
           throw error;
         }
       }
       aggregate.raw.push(payload);
-      const resultRows = asArray(payload, ["results", "created", "users"]);
-      const failedRows = asArray(payload, ["failed", "errors", "failures"]);
-      const failed = failedRows.map((row: any) => ({
-        username: row?.username || row?.user?.username,
-        rowNumber: row?.rowNumber,
-        error: String(row?.error || row?.message || "Máy chủ không tạo được dòng này.")
-      }));
-      const explicitCreated = resultRows.filter((row: any) => row && row.ok !== false && row.success !== false && !row.error);
-      const created = explicitCreated
-        .map((row: any) => normalizeMilitiaUser(row?.user || row))
-        .filter(user => user.id || user.username);
-      const createdUsernames = Array.from(new Set([
-        ...created.map(user => user.username).filter(Boolean) as string[],
-        ...explicitCreated.map((row: any) => row?.username).filter(Boolean).map(String),
-        ...asArray(payload, ["handover"]).map((row: any) => row?.username).filter(Boolean).map(String)
-      ]));
-      const declaredCount = Number(payload?.createdCount ?? payload?.successCount ?? payload?.count);
-      aggregate.created.push(...created);
-      aggregate.failed.push(...failed);
-      if (!createdUsernames.length && !failed.length && (!Number.isFinite(declaredCount) || declaredCount === batch.length)) {
-        // Endpoint trả thành công toàn bộ nhưng không liệt kê từng người: bàn giao đúng danh sách đã gửi.
-        aggregate.createdUsernames.push(...batch.map(user => user.username));
-      } else {
-        aggregate.createdUsernames.push(...createdUsernames);
-        if (Number.isFinite(declaredCount) && declaredCount > 0 && createdUsernames.length === 0 && declaredCount !== batch.length) {
-          aggregate.failed.push({ error: `Máy chủ báo tạo ${declaredCount}/${batch.length} tài khoản nhưng không trả danh sách từng dòng; chưa xuất mật khẩu bàn giao để tránh bàn giao sai.` });
-        }
-      }
+      const parsed = parseMilitiaBulkPayload(payload, batch);
+      aggregate.created.push(...parsed.created);
+      aggregate.createdUsernames.push(...parsed.createdUsernames);
+      aggregate.skipped.push(...parsed.skipped);
+      aggregate.failed.push(...parsed.failed);
+      aggregate.createdCount += parsed.createdCount;
+      aggregate.skippedCount += parsed.skippedCount;
+      aggregate.failedCount += parsed.failedCount;
+      aggregate.serverBuild = parsed.serverBuild || aggregate.serverBuild;
+      aggregate.serverMessage = parsed.serverMessage || aggregate.serverMessage;
     }
     aggregate.createdUsernames = Array.from(new Set(aggregate.createdUsernames));
+    // Số đếm hiển thị phải khớp danh sách tên đăng nhập thực tế được xác nhận.
+    aggregate.createdCount = aggregate.createdUsernames.length;
+    aggregate.skippedCount = aggregate.skipped.length;
+    aggregate.failedCount = aggregate.failed.length;
     return aggregate;
   },
 
@@ -644,6 +801,7 @@ export const parseMilitiaImportFile = async (file: File): Promise<string[][]> =>
 };
 
 export const importRowToBulkInput = (row: MilitiaImportRow, temporaryPassword: string): MilitiaBulkUserInput => ({
+  rowNumber: row.rowNumber,
   fullName: row.fullName,
   username: row.username,
   phone: row.phone || undefined,
