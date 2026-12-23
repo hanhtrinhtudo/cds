@@ -526,6 +526,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     await loadAllData();
   };
 
+  const handleChangeUserUnit = async (userId: string, unit: string) => {
+    await userService.changeUnit(userId, unit);
+    await loadAllData();
+  };
+
   const handleAddTopic = async (newTopic: LearningTopic) => {
     try {
       await learningService.createTopic(newTopic);
@@ -882,6 +887,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
         onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
         onChangeUserRole={handleChangeUserRole}
+        onChangeUserUnit={handleChangeUserUnit}
         onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
         onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
         onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
@@ -1216,6 +1222,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
                       onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
                       onChangeUserRole={handleChangeUserRole}
+                      onChangeUserUnit={handleChangeUserUnit}
                       onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
                       onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
                       onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
