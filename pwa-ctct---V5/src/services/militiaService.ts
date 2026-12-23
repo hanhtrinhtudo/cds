@@ -395,6 +395,13 @@ export const militiaImportTemplateCsv = (): string => [
   ",,123456,,,,,,,,,"
 ].join("\r\n");
 
+export const standingMilitiaSquadTemplateCsv = (): string => [
+  "Họ và tên,Tên đăng nhập,Mật khẩu tạm,Số điện thoại,Năm sinh,Thôn/bản,Nhóm lực lượng,Chức vụ/biên chế,Trạng thái lực lượng,Ngày vào lực lượng,Bắt buộc đổi mật khẩu lần đầu,Ghi chú",
+  ",,123456,,,,Dân quân thường trực,Tiểu đội trưởng,Đang phục vụ,,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027",
+  ",,123456,,,,Dân quân thường trực,Tiểu đội phó,Đang phục vụ,,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027",
+  ",,123456,,,,Dân quân thường trực,Chiến sĩ,Đang phục vụ,,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027"
+].join("\r\n");
+
 export interface MilitiaHandoffRow {
   fullName: string;
   username: string;
