@@ -13,6 +13,7 @@ import {
   DEFAULT_VILLAGES,
   FORCE_STATUSES,
   MILITIA_CATEGORIES,
+  STANDING_MILITIA_PLAN,
   VILLAGE_FORCE_CATEGORIES,
   forceGroupRequiresVillage,
   MilitiaImportAnalysis,
@@ -42,6 +43,7 @@ import {
   isValidTemporaryPassword,
   militiaHandoffCsv,
   militiaImportTemplateCsv,
+  standingMilitiaSquadTemplateCsv,
   militiaService,
   parseMilitiaImportWorkbook
 } from "../../../services/militiaService";
@@ -623,9 +625,33 @@ export default function MilitiaManagement({
               <div key={category.code} className="pixel-surface-flat p-3">
                 <AppCaption>{category.label}</AppCaption>
                 <p className="mt-1 text-xl font-extrabold">{summary.byCategory[category.code]} đồng chí</p>
+                {category.code === STANDING_MILITIA_PLAN.categoryCode && summary.byCategory[category.code] === 0 && (
+                  <AppCaption className="mt-1 block">{STANDING_MILITIA_PLAN.statusLabel}; quân số hiện tại 0, không tính vào tổng hiện tại.</AppCaption>
+                )}
               </div>
             ))}
           </div>
+
+          <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <AppHeading level="h3" variant="title">Tiểu đội dân quân thường trực</AppHeading>
+                <AppCaption>{summary.byCategory.standing_militia === 0 ? `${STANDING_MILITIA_PLAN.statusLabel}.` : `Đã ghi nhận ${summary.byCategory.standing_militia} đồng chí dân quân thường trực.`} Các vị trí dưới đây để trống chờ bổ sung danh sách thật, không tạo tài khoản giả.</AppCaption>
+              </div>
+              <Badge variant="pending">Quân số hiện tại: {summary.byCategory.standing_militia}</Badge>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {STANDING_MILITIA_PLAN.positions.map(position => {
+                const assigned = people.filter(person => person.militiaCategory === "standing_militia" && foldVietnamese(person.position).includes(foldVietnamese(position)));
+                return (
+                  <div key={position} className="rounded-[10px] border border-[var(--app-color-border)] bg-white p-3">
+                    <AppCaption>{position}</AppCaption>
+                    <p className="mt-1 font-extrabold">{assigned.length ? assigned.map(person => person.fullName).join(", ") : "Chưa bổ sung"}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
@@ -910,6 +936,9 @@ export default function MilitiaManagement({
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => downloadTextFile("mau-nhap-dan-quan-yen-the.csv", militiaImportTemplateCsv())}>
                 Tải mẫu CSV
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => downloadTextFile("mau-tieu-doi-dan-quan-thuong-truc-du-kien-2027.csv", standingMilitiaSquadTemplateCsv())}>
+                Tải mẫu tiểu đội thường trực 2027
               </Button>
               <Button type="button" loading={busy === "parse-import"} onClick={() => fileInputRef.current?.click()}>
                 Chọn file CSV/Excel
