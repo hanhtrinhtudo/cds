@@ -8,13 +8,44 @@ import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
+import {
+  DEFAULT_VILLAGES,
+  FORCE_STATUSES,
+  MILITIA_CATEGORIES,
+  VillageCatalogItem,
+  buildMilitiaMatrix,
+  canManageMilitiaForce,
+  foldVietnamese,
+  generateUsername,
+  isMilitiaPerson,
+  normalizeForceStatus,
+  normalizeMilitiaCategory,
+  normalizePhone,
+  parseDelimitedRows,
+  resolveVillage,
+  validateMilitiaImport
+} from "./src/utils/militiaCatalog";
 import { 
   User, UserRole, AccountStatus, LearningTopic, LearningStatus, 
   Question, QuizAttempt, Exam, ExamAttempt, ExamAnswer, News, Notification, 
   AIChatMessage, LearningAssignment, AuditLog, TopicCategory, QuestionType
 } from "./src/types";
 
-type RequestUser = Pick<User, "id" | "fullName" | "email" | "phone" | "role" | "unitId" | "accountStatus">;
+type RequestUser = Pick<
+  User,
+  | "id"
+  | "fullName"
+  | "email"
+  | "phone"
+  | "role"
+  | "unitId"
+  | "accountStatus"
+  | "organizationName"
+  | "username"
+  | "managementScopes"
+  | "villageId"
+  | "militiaCategory"
+>;
 type LearnerQuestion = Omit<Question, "correctAnswers">;
 
 declare global {
@@ -96,7 +127,12 @@ const attachRequestUser = (req: express.Request, user: User) => {
     phone: user.phone,
     role: user.role,
     unitId: user.unitId,
-    accountStatus: user.accountStatus
+    accountStatus: user.accountStatus,
+    organizationName: user.organizationName,
+    username: user.username,
+    managementScopes: user.managementScopes,
+    villageId: user.villageId,
+    militiaCategory: user.militiaCategory
   };
 };
 
@@ -244,15 +280,269 @@ const canUseTopicsForExam = async (user: RequestUser, topicIds: string[]): Promi
   return topics.every(topic => !!topic && canManageTopicRecord(user, topic));
 };
 
+
+// ----------------------------------------------------
+// MILITIA FORCE SCOPE (Ban CHQS xã Yên Thế)
+// Quản lý dân quân là phạm vi riêng: chỉ admin/chính trị viên thuộc
+// Ban CHQS xã Yên Thế hoặc được cấp managementScopes
+// (militia_yen_the / ban_chqs_yen_the) mới xem/sửa chi tiết dân quân.
+// Admin, chính trị viên, giảng viên thuộc 3 phòng không tự có quyền này.
+// ----------------------------------------------------
+
+const BAN_CHQS_UNIT = "Ban CHQS xã Yên Thế";
+const MILITIA_MANAGEMENT_SCOPES = ["militia_yen_the", "ban_chqs_yen_the"];
+
+type UnitRow = { id: string; name: string };
+
+interface ActorContext {
+  user: User;
+  units: UnitRow[];
+  organizationName: string;
+  canManageMilitia: boolean;
+}
+
+/** Tên đơn vị chuẩn của một tài khoản, tra qua bảng units khi unit_id là UUID. */
+const resolveOrganizationName = (user: User, units: UnitRow[] = []): string => {
+  const unitById = units.find(unit => unit.id === user.unitId);
+  const canonical = canonicalUnitName(user.organizationName || unitById?.name || user.unitId);
+  return canonical === "Chưa xác định đơn vị" ? "" : canonical;
+};
+
+const withOrganization = (user: User, units: UnitRow[] = []): User => {
+  const organizationName = resolveOrganizationName(user, units);
+  return {
+    ...user,
+    unitId: organizationName || user.unitId,
+    organizationName: organizationName || user.organizationName
+  };
+};
+
+/** Tài khoản có chi tiết dân quân (thôn/đối tượng) cần bảo vệ theo scope. */
+const hasMilitiaDetail = (user: User): boolean =>
+  Boolean(user.villageId || user.village || user.militiaCategory);
+
+const isMilitiaUser = (user: User, units: UnitRow[] = []): boolean => {
+  const presented = withOrganization(user, units);
+  if (isMilitiaPerson(presented)) return true;
+  // Có hồ sơ thôn/đối tượng nhưng đơn vị chưa xác định được (unit_id UUID
+  // không tra được trong units): vẫn coi là dân quân để không lộ chi tiết.
+  return hasMilitiaDetail(user) && !presented.organizationName;
+};
+
+const getActorContext = async (req: express.Request): Promise<ActorContext | null> => {
+  const cached = (req as any).militiaActorContext as ActorContext | undefined;
+  if (cached) return cached;
+  const user = await getAuthUser(req);
+  if (!user) return null;
+  const units = await dbEngine.getUnits().catch(() => [] as UnitRow[]);
+  const organizationName = resolveOrganizationName(user, units);
+  const context: ActorContext = {
+    user,
+    units,
+    organizationName,
+    canManageMilitia: canManageMilitiaForce({ ...user, organizationName })
+  };
+  (req as any).militiaActorContext = context;
+  return context;
+};
+
+/** Chỉ Ban CHQS scope: dùng cho mọi endpoint /api/militia/* quản trị. */
+const requireMilitiaScope = async (
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) => {
+  const actor = await getActorContext(req);
+  if (!actor) {
+    return res.status(401).json({ error: "Yeu cau dang nhap chinh quy." });
+  }
+  if (actor.user.accountStatus !== AccountStatus.ACTIVE) {
+    return res.status(403).json({ error: "Tai khoan chua duoc phe duyet hoac dang bi khoa." });
+  }
+  if (actor.user.mustChangePassword) {
+    return res.status(403).json({ error: "Dong chi phai doi mat khau truoc khi tiep tuc." });
+  }
+  if (!actor.canManageMilitia) {
+    return res.status(403).json({
+      error:
+        "Chi quan tri vien/chinh tri vien Ban CHQS xa Yen The hoac tai khoan duoc cap pham vi quan ly dan quan moi duoc thuc hien thao tac nay."
+    });
+  }
+  attachRequestUser(req, actor.user);
+  next();
+};
+
+/**
+ * Che chi tiết dân quân khi người xem không có scope Ban CHQS:
+ * bỏ thôn, đối tượng, trạng thái lực lượng, chức vụ, năm sinh, ghi chú,
+ * lịch sử, tên đăng nhập và thông tin liên hệ; giữ họ tên/vai trò/đơn vị/
+ * trạng thái tài khoản để quản trị hệ thống vẫn nhận diện được tài khoản.
+ */
+const redactMilitiaDetail = (user: User): User => {
+  const {
+    username,
+    birthYear,
+    villageId,
+    village,
+    militiaCategory,
+    forceStatus,
+    position,
+    joinedForceAt,
+    note,
+    passwordChangedAt,
+    managementScopes,
+    forceHistory,
+    ...rest
+  } = user;
+  return { ...rest, email: "", phone: "" };
+};
+
+const presentUserForActor = (actor: ActorContext, target: User): User => {
+  const presented = withOrganization(target, actor.units);
+  if (actor.user.id === target.id || actor.canManageMilitia || !hasMilitiaDetail(target)) {
+    return presented;
+  }
+  return redactMilitiaDetail(presented);
+};
+
+/**
+ * Chặn quản trị tài khoản dân quân bởi người không có scope Ban CHQS
+ * (kể cả admin hệ thống thuộc 3 phòng). Trả true nếu đã chặn.
+ */
+const blockMilitiaTargetWithoutScope = async (
+  req: express.Request,
+  res: express.Response,
+  target: User
+): Promise<boolean> => {
+  if (!hasMilitiaDetail(target)) return false;
+  const actor = await getActorContext(req);
+  if (actor && (actor.canManageMilitia || actor.user.id === target.id)) return false;
+  res.status(403).json({
+    error:
+      "Tai khoan dan quan thuoc pham vi quan ly cua Ban CHQS xa Yen The. Dong chi chua duoc cap pham vi nay."
+  });
+  return true;
+};
+
+/** unit_id ghi cho tài khoản dân quân: UUID của Ban CHQS nếu có trong units. */
+const resolveBanChqsUnitId = (units: UnitRow[]): string =>
+  units.find(unit => canonicalUnitName(unit.name) === BAN_CHQS_UNIT)?.id || BAN_CHQS_UNIT;
+
+/** Mật khẩu tạm riêng từng người, sinh bằng nguồn ngẫu nhiên an toàn. */
+const generateTemporaryPassword = (): string => {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = crypto.randomBytes(14);
+  const body = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+  return `Yt${body}7`;
+};
+
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,}$/;
+
+const normalizeUsername = (value: unknown): string =>
+  foldVietnamese(value).replace(/\s+/g, "");
+
+type MilitiaAssignmentScope = "all" | "village" | "category" | "village_category";
+
+interface MilitiaTargetSelection {
+  scope: MilitiaAssignmentScope;
+  villageIds: string[];
+  categories: string[];
+  targets: User[];
+}
+
+/**
+ * Resolve danh sách dân quân nhận giao học tập/kỳ thi phía máy chủ theo
+ * phạm vi toàn lực lượng / thôn / đối tượng / thôn+đối tượng.
+ * Chỉ gồm tài khoản đang hoạt động, chưa ra khỏi lực lượng.
+ */
+const resolveMilitiaTargets = async (
+  body: any,
+  villages: VillageCatalogItem[]
+): Promise<{ selection?: MilitiaTargetSelection; error?: string }> => {
+  const rawScope = String(body?.scope || body?.assignmentScope || "").trim();
+  const villageInputs = [
+    ...(Array.isArray(body?.villageIds) ? body.villageIds : []),
+    ...(Array.isArray(body?.assignedVillageIds) ? body.assignedVillageIds : []),
+    ...(body?.villageId ? [body.villageId] : []),
+    ...(body?.assignedVillageId ? [body.assignedVillageId] : [])
+  ];
+  const categoryInputs = [
+    ...(Array.isArray(body?.militiaCategories) ? body.militiaCategories : []),
+    ...(Array.isArray(body?.assignedMilitiaCategories) ? body.assignedMilitiaCategories : []),
+    ...(body?.militiaCategory ? [body.militiaCategory] : []),
+    ...(body?.assignedMilitiaCategory ? [body.assignedMilitiaCategory] : [])
+  ];
+
+  const villageIds: string[] = [];
+  for (const input of villageInputs) {
+    const resolved = resolveVillage(input, villages).village;
+    if (!resolved) return { error: `Thon/ban khong thuoc danh muc 12 thon/ban: ${input}` };
+    if (!villageIds.includes(resolved.id)) villageIds.push(resolved.id);
+  }
+  const categories: string[] = [];
+  for (const input of categoryInputs) {
+    const category = normalizeMilitiaCategory(input);
+    if (!category) return { error: `Doi tuong dan quan khong thuoc 4 loai chuan: ${input}` };
+    if (!categories.includes(category)) categories.push(category);
+  }
+
+  let scope: MilitiaAssignmentScope;
+  if (["all", "village", "category", "village_category"].includes(rawScope)) {
+    scope = rawScope as MilitiaAssignmentScope;
+  } else if (villageIds.length && categories.length) {
+    scope = "village_category";
+  } else if (villageIds.length) {
+    scope = "village";
+  } else if (categories.length) {
+    scope = "category";
+  } else {
+    scope = "all";
+  }
+
+  if ((scope === "village" || scope === "village_category") && !villageIds.length) {
+    return { error: "Vui long chon thon/ban de giao theo thon." };
+  }
+  if ((scope === "category" || scope === "village_category") && !categories.length) {
+    return { error: "Vui long chon doi tuong dan quan de giao theo doi tuong." };
+  }
+
+  const units = await dbEngine.getUnits().catch(() => [] as UnitRow[]);
+  const allUsers = await dbEngine.getUsers();
+  const targets = allUsers
+    .map(user => withOrganization(user, units))
+    .filter(
+      user =>
+        isMilitiaUser(user, units) &&
+        user.role === UserRole.MEMBER &&
+        user.accountStatus === AccountStatus.ACTIVE &&
+        normalizeForceStatus(user.forceStatus) !== "left_force"
+    )
+    .filter(user => {
+      const villageMatch =
+        !villageIds.length ||
+        villageIds.includes(resolveVillage(user.villageId || user.village, villages).village?.id || "");
+      const categoryMatch =
+        !categories.length ||
+        categories.includes(normalizeMilitiaCategory(user.militiaCategory) || "");
+      if (scope === "all") return true;
+      if (scope === "village") return villageMatch;
+      if (scope === "category") return categoryMatch;
+      return villageMatch && categoryMatch;
+    });
+
+  return { selection: { scope, villageIds, categories, targets } };
+};
+
 // ----------------------------------------------------
 // 1. AUTHENTICATION MODULE
 // ----------------------------------------------------
 
 app.post("/api/auth/register", async (req, res) => {
-  const { fullName, email, phone, password, unitId, unit } = req.body;
+  const { fullName, email, phone, password, unitId, unit, username } = req.body;
   const canonicalUnit = canonicalUnitName(unit || unitId);
   const normalizedEmail = String(email || "").trim().toLowerCase();
-  const normalizedPhone = String(phone || "").trim();
+  const normalizedPhone = normalizePhone(phone);
+  const normalizedUsername = username ? normalizeUsername(username) : "";
 
   if (!fullName || !email || !password || !isCanonicalUnitName(canonicalUnit)) {
     return res.status(400).json({ error: "Vui long nhap day du: ho ten, email, mat khau va don vi." });
@@ -272,6 +562,14 @@ app.post("/api/auth/register", async (req, res) => {
     if (normalizedPhone && await dbEngine.getAuthUserByLogin(normalizedPhone)) {
       return res.status(400).json({ error: "So dien thoai nay da duoc su dung de dang ky." });
     }
+    if (normalizedUsername) {
+      if (!USERNAME_PATTERN.test(normalizedUsername)) {
+        return res.status(400).json({ error: "Ten dang nhap khong dung dinh dang." });
+      }
+      if (await dbEngine.getAuthUserByLogin(normalizedUsername)) {
+        return res.status(400).json({ error: "Ten dang nhap nay da duoc su dung." });
+      }
+    }
 
     const now = new Date().toISOString();
     const newUser: User = {
@@ -281,6 +579,8 @@ app.post("/api/auth/register", async (req, res) => {
       phone: normalizedPhone,
       avatar: "",
       unitId: canonicalUnit,
+      organizationName: canonicalUnit,
+      username: normalizedUsername || undefined,
       role: UserRole.MEMBER,
       accountStatus: AccountStatus.PENDING,
       mustChangePassword: false,
@@ -308,11 +608,11 @@ app.post("/api/auth/register", async (req, res) => {
 });
 
 app.post("/api/auth/login", async (req, res) => {
-  const { email, phone, emailOrPhone, password } = req.body;
-  const login = String(emailOrPhone || email || phone || "").trim();
+  const { email, phone, emailOrPhone, username, login: loginField, password } = req.body;
+  const login = String(loginField || username || emailOrPhone || email || phone || "").trim();
 
   if (!login || !password || login.length > 254 || typeof password !== "string" || password.length > 256) {
-    return res.status(400).json({ error: "Vui long nhap email/so dien thoai va mat khau." });
+    return res.status(400).json({ error: "Vui long nhap ten dang nhap/email/so dien thoai va mat khau." });
   }
 
   const attemptKey = getLoginAttemptKey(req, login);
@@ -324,7 +624,7 @@ app.post("/api/auth/login", async (req, res) => {
     const authUser = await dbEngine.getAuthUserByLogin(login);
     if (!authUser || !authUser.passwordHash) {
       recordLoginFailure(attemptKey);
-      return res.status(401).json({ error: "Sai email/so dien thoai hoac mat khau." });
+      return res.status(401).json({ error: "Sai ten dang nhap/email/so dien thoai hoac mat khau." });
     }
 
     const passwordOk = await bcrypt.compare(password, authUser.passwordHash);
@@ -338,7 +638,7 @@ app.post("/api/auth/login", async (req, res) => {
         entityId: authUser.id,
         metadata: { reason: "invalid_credentials" }
       }).catch(() => undefined);
-      return res.status(401).json({ error: "Sai email/so dien thoai hoac mat khau." });
+      return res.status(401).json({ error: "Sai ten dang nhap/email/so dien thoai hoac mat khau." });
     }
 
     if (authUser.accountStatus === AccountStatus.PENDING) {
@@ -392,7 +692,9 @@ app.post("/api/auth/change-password", async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   try {
     assertPasswordPolicy(newPassword);
-    const authUser = await dbEngine.getAuthUserByLogin(user.email);
+    const authUser =
+      (await dbEngine.getAuthUserById(user.id)) ||
+      (user.email ? await dbEngine.getAuthUserByLogin(user.email) : undefined);
     if (!authUser || !authUser.passwordHash) {
       return res.status(401).json({ error: "Khong tim thay tai khoan." });
     }
@@ -428,9 +730,19 @@ app.post("/api/auth/logout", async (req, res) => {
 // ----------------------------------------------------
 
 app.get("/api/users", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR]), async (req, res) => {
-  const users = (await dbEngine.getUsers()).map(user => ({ ...user, unitId: canonicalUnitName(user.unitId) }));
-  if (req.user?.role === UserRole.ADMIN) return res.json(users);
-  res.json(users.filter(user => user.unitId === canonicalUnitName(req.user?.unitId) && user.role !== UserRole.ADMIN));
+  const actor = (await getActorContext(req))!;
+  const users = await dbEngine.getUsers();
+  // Người học không vào được endpoint này (requireRole). Admin hệ thống thấy
+  // toàn bộ tài khoản nhưng chi tiết dân quân bị che nếu không có scope
+  // Ban CHQS; chính trị viên/giảng viên chỉ thấy cùng đơn vị, chi tiết dân
+  // quân cũng bị che khi không có scope. Có scope Ban CHQS thì thấy dân quân.
+  const visible = users.filter(user => {
+    if (actor.canManageMilitia && isMilitiaUser(user, actor.units)) return true;
+    if (actor.user.role === UserRole.ADMIN) return true;
+    const presented = withOrganization(user, actor.units);
+    return presented.unitId === actor.organizationName && user.role !== UserRole.ADMIN;
+  });
+  res.json(visible.map(user => presentUserForActor(actor, user)));
 });
 
 app.get("/api/units", async (req, res) => {
@@ -442,11 +754,17 @@ app.get("/api/units", async (req, res) => {
 });
 
 app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
-  const { fullName, email, phone, temporaryPassword, role, unitId, unit, accountStatus } = req.body;
+  const {
+    fullName, email, phone, temporaryPassword, role, unitId, unit, accountStatus,
+    username, managementScopes, villageId, village, militiaCategory, forceStatus,
+    birthYear, position, joinedForceAt, note
+  } = req.body;
   const canonicalUnit = canonicalUnitName(unit || unitId);
   const normalizedEmail = String(email || "").trim().toLowerCase();
-  const normalizedPhone = String(phone || "").trim();
-  if (!fullName || !email || !temporaryPassword || !role || !isCanonicalUnitName(canonicalUnit)) {
+  const normalizedPhone = normalizePhone(phone);
+  const normalizedUsername = username ? normalizeUsername(username) : "";
+  const hasMilitiaFields = Boolean(villageId || village || militiaCategory);
+  if (!fullName || (!email && !normalizedUsername) || !temporaryPassword || !role || !isCanonicalUnitName(canonicalUnit)) {
     return res.status(400).json({ error: "Vui long nhap day du thong tin nguoi dung va mat khau tam thoi." });
   }
 
@@ -458,12 +776,45 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
     if (accountStatus && !Object.values(AccountStatus).includes(accountStatus)) {
       return res.status(400).json({ error: "Trang thai tai khoan khong hop le." });
     }
-    const existing = await dbEngine.getUserByEmail(normalizedEmail);
-    if (existing) {
+    const actor = (await getActorContext(req))!;
+    if (hasMilitiaFields && !actor.canManageMilitia) {
+      return res.status(403).json({
+        error: "Chi Ban CHQS scope moi tao duoc tai khoan co ho so dan quan. Hay dung POST /api/militia/users/bulk."
+      });
+    }
+    if (normalizedUsername && !USERNAME_PATTERN.test(normalizedUsername)) {
+      return res.status(400).json({ error: "Ten dang nhap khong dung dinh dang." });
+    }
+    const safeScopes = Array.isArray(managementScopes)
+      ? managementScopes.filter((scope: string) => MILITIA_MANAGEMENT_SCOPES.includes(scope))
+      : undefined;
+    let villageProfile: Partial<User> = {};
+    if (hasMilitiaFields) {
+      const villages = await dbEngine.getVillages();
+      const resolvedVillage = resolveVillage(villageId || village, villages).village;
+      const category = normalizeMilitiaCategory(militiaCategory);
+      if (!resolvedVillage || !category) {
+        return res.status(400).json({ error: "Thon/ban hoac doi tuong dan quan khong thuoc danh muc chuan." });
+      }
+      villageProfile = {
+        villageId: resolvedVillage.id,
+        village: resolvedVillage.name,
+        militiaCategory: category,
+        forceStatus: normalizeForceStatus(forceStatus),
+        birthYear: birthYear ? Number(birthYear) : undefined,
+        position: position || undefined,
+        joinedForceAt: joinedForceAt || undefined,
+        note: note || undefined
+      };
+    }
+    if (normalizedEmail && await dbEngine.getUserByEmail(normalizedEmail)) {
       return res.status(400).json({ error: "Email nay da ton tai." });
     }
     if (normalizedPhone && await dbEngine.getAuthUserByLogin(normalizedPhone)) {
       return res.status(400).json({ error: "So dien thoai nay da ton tai." });
+    }
+    if (normalizedUsername && await dbEngine.getAuthUserByLogin(normalizedUsername)) {
+      return res.status(400).json({ error: "Ten dang nhap nay da ton tai." });
     }
 
     const now = new Date().toISOString();
@@ -473,10 +824,15 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId: canonicalUnit,
+      unitId: hasMilitiaFields ? resolveBanChqsUnitId(actor.units) : canonicalUnit,
+      organizationName: hasMilitiaFields ? BAN_CHQS_UNIT : canonicalUnit,
+      username: normalizedUsername || undefined,
+      managementScopes: safeScopes,
+      ...villageProfile,
       role,
       accountStatus: accountStatus || AccountStatus.ACTIVE,
       mustChangePassword: true,
+      passwordChangedAt: now,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: ""
@@ -490,7 +846,12 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       action: "Tao tai khoan nguoi dung",
       entityType: "user",
       entityId: created.id,
-      metadata: { role: created.role, unitId: created.unitId }
+      metadata: {
+        role: created.role,
+        unitId: created.unitId,
+        username: created.username,
+        managementScopes: created.managementScopes
+      }
     });
     res.status(201).json(created);
   } catch (error: any) {
@@ -502,15 +863,23 @@ app.get("/api/users/:id", requireActiveUser, async (req, res) => {
   const targetUser = await dbEngine.getUserById(req.params.id);
   if (!targetUser) return res.status(404).json({ error: "Không tìm thấy quân nhân." });
   
-  const requestingUser = req.user!;
+  const actor = (await getActorContext(req))!;
+  const requestingUser = actor.user;
+  const presentedTarget = withOrganization(targetUser, actor.units);
   const canViewTarget = requestingUser.role === UserRole.ADMIN ||
     requestingUser.id === targetUser.id ||
-    ([UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(requestingUser.role) && requestingUser.unitId === targetUser.unitId);
+    (actor.canManageMilitia && isMilitiaUser(targetUser, actor.units)) ||
+    ([UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(requestingUser.role) &&
+      actor.organizationName !== "" &&
+      actor.organizationName === presentedTarget.organizationName);
   if (!canViewTarget) {
     return res.status(403).json({ error: "Không có quyền truy cập thông tin đồng chí khác." });
   }
 
-  res.json(targetUser);
+  // Admin/chính trị viên/giảng viên 3 phòng không có scope Ban CHQS chỉ nhận
+  // bản đã che chi tiết dân quân; bản thân người dùng và Ban CHQS scope
+  // nhận đầy đủ.
+  res.json(presentUserForActor(actor, targetUser));
 });
 
 app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
@@ -522,6 +891,9 @@ app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
   }
 
   try {
+    const targetUser = await dbEngine.getUserById(targetId);
+    if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+    if (await blockMilitiaTargetWithoutScope(req, res, targetUser)) return;
     const allowedFields = requestingUser.role === UserRole.ADMIN
       ? ["fullName", "email", "phone", "role", "unitId"]
       : ["fullName", "phone"];
@@ -539,8 +911,41 @@ app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
     if (targetId === requestingUser.id && updates.role) {
       return res.status(403).json({ error: "Nguoi dung khong the tu thay doi vai tro cua minh." });
     }
+    if (updates.phone !== undefined) updates.phone = normalizePhone(updates.phone);
+    if (updates.unitId !== undefined) updates.organizationName = updates.unitId;
     const updated = await dbEngine.updateUser(targetId, updates);
-    res.json(updated);
+    const actor = (await getActorContext(req))!;
+    res.json(presentUserForActor(actor, updated));
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+// Cấp/thu phạm vi quản lý dân quân: chỉ admin hệ thống, ghi nhật ký.
+// Đây là đường hợp lệ để admin/chính trị viên ngoài Ban CHQS được scope;
+// không cấp qua giao diện tự khai của người dùng.
+app.post("/api/users/:id/management-scopes", requireRole([UserRole.ADMIN]), async (req, res) => {
+  const scopes = Array.isArray(req.body?.managementScopes) ? req.body.managementScopes : null;
+  if (!scopes || scopes.some((scope: string) => !MILITIA_MANAGEMENT_SCOPES.includes(scope))) {
+    return res.status(400).json({
+      error: `managementScopes chi nhan cac gia tri: ${MILITIA_MANAGEMENT_SCOPES.join(", ")}.`
+    });
+  }
+  try {
+    const targetUser = await dbEngine.getUserById(req.params.id);
+    if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+    const user = await dbEngine.updateUser(req.params.id, {
+      managementScopes: Array.from(new Set(scopes))
+    });
+    await dbEngine.addAuditLog({
+      userId: req.user!.id,
+      userName: req.user!.fullName,
+      action: "Cap pham vi quan ly dan quan",
+      entityType: "user",
+      entityId: user.id,
+      metadata: { managementScopes: user.managementScopes }
+    });
+    res.json({ message: "Da cap nhat pham vi quan ly.", user });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -554,7 +959,11 @@ app.post("/api/users/:id/change-unit", requireRole([UserRole.ADMIN]), async (req
   try {
     const targetUser = await dbEngine.getUserById(req.params.id);
     if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
-    const user = await dbEngine.updateUser(req.params.id, { unitId: canonicalUnit });
+    if (await blockMilitiaTargetWithoutScope(req, res, targetUser)) return;
+    const user = await dbEngine.updateUser(req.params.id, {
+      unitId: canonicalUnit,
+      organizationName: canonicalUnit
+    });
     await dbEngine.addAuditLog({
       userId: req.user!.id,
       userName: req.user!.fullName,
@@ -569,12 +978,23 @@ app.post("/api/users/:id/change-unit", requireRole([UserRole.ADMIN]), async (req
   }
 });
 
-const canManageAccountStatus = (actor: RequestUser, target: User) =>
-  actor.role === UserRole.ADMIN ||
-  (actor.role === UserRole.POLITICAL_OFFICER &&
-    actor.id !== target.id &&
-    actor.unitId === target.unitId &&
-    target.role === UserRole.MEMBER);
+const canManageAccountStatus = async (req: express.Request, target: User): Promise<boolean> => {
+  const actor = await getActorContext(req);
+  if (!actor || actor.user.id === target.id) return false;
+  if (hasMilitiaDetail(target)) {
+    // Phê duyệt/tạm khóa/mở khóa dân quân thuộc Ban CHQS scope
+    // (admin/chính trị viên Ban CHQS hoặc được cấp managementScopes).
+    return actor.canManageMilitia;
+  }
+  if (actor.user.role === UserRole.ADMIN) return true;
+  const presentedTarget = withOrganization(target, actor.units);
+  return (
+    actor.user.role === UserRole.POLITICAL_OFFICER &&
+    actor.organizationName !== "" &&
+    actor.organizationName === presentedTarget.organizationName &&
+    target.role === UserRole.MEMBER
+  );
+};
 
 app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   const targetId = req.params.id;
@@ -583,7 +1003,7 @@ app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN, UserRole.POLITIC
   try {
     const targetUser = await dbEngine.getUserById(targetId);
     if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
-    if (!canManageAccountStatus(adminUser, targetUser)) {
+    if (!await canManageAccountStatus(req, targetUser)) {
       return res.status(403).json({ error: "Chi quan tri vien hoac chinh tri vien cung don vi moi duoc phe duyet hoc vien." });
     }
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.ACTIVE });
@@ -622,7 +1042,7 @@ app.post("/api/users/:id/reject", requireRole([UserRole.ADMIN, UserRole.POLITICA
   try {
     const targetUser = await dbEngine.getUserById(targetId);
     if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
-    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
+    if (!await canManageAccountStatus(req, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.REJECTED });
 
     await dbEngine.addAuditLog({
@@ -647,7 +1067,7 @@ app.post("/api/users/:id/suspend", requireRole([UserRole.ADMIN, UserRole.POLITIC
   try {
     const targetUser = await dbEngine.getUserById(targetId);
     if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
-    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
+    if (!await canManageAccountStatus(req, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(targetId, { accountStatus: AccountStatus.SUSPENDED });
 
     await dbEngine.addAuditLog({
@@ -669,7 +1089,7 @@ app.post("/api/users/:id/reactivate", requireRole([UserRole.ADMIN, UserRole.POLI
   try {
     const targetUser = await dbEngine.getUserById(req.params.id);
     if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
-    if (!canManageAccountStatus(req.user!, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
+    if (!await canManageAccountStatus(req, targetUser)) return res.status(403).json({ error: "Khong co quyen thay doi trang thai tai khoan nay." });
     const user = await dbEngine.updateUser(req.params.id, { accountStatus: AccountStatus.ACTIVE });
     await dbEngine.addAuditLog({
       userId: req.user!.id,
@@ -685,27 +1105,63 @@ app.post("/api/users/:id/reactivate", requireRole([UserRole.ADMIN, UserRole.POLI
   }
 });
 
-app.post("/api/users/:id/reset-password", requireRole([UserRole.ADMIN]), async (req, res) => {
-  const temporaryPassword = String(req.body.temporaryPassword || "");
-  try {
-    assertPasswordPolicy(temporaryPassword);
-    const targetUser = await dbEngine.getUserById(req.params.id);
-    if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
-    const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-    await dbEngine.updateUserPassword(targetUser.id, passwordHash, true);
-    await dbEngine.addAuditLog({
-      userId: req.user!.id,
-      userName: req.user!.fullName,
-      action: "Dat lai mat khau tam thoi",
-      entityType: "user",
-      entityId: targetUser.id
-    });
-    const user = await dbEngine.getUserById(targetUser.id);
-    res.json({ message: "Da dat lai mat khau tam thoi.", user });
-  } catch (error: any) {
-    res.status(400).json({ error: error.message || "Dat lai mat khau that bai." });
+app.post(
+  "/api/users/:id/reset-password",
+  requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER]),
+  async (req, res) => {
+    const providedPassword = String(req.body?.temporaryPassword || "");
+    try {
+      const targetUser = await dbEngine.getUserById(req.params.id);
+      if (!targetUser) return res.status(404).json({ error: "Khong tim thay tai khoan." });
+      const actor = (await getActorContext(req))!;
+      if (hasMilitiaDetail(targetUser)) {
+        if (!actor.canManageMilitia) {
+          return res.status(403).json({
+            error:
+              "Chi admin/chinh tri vien Ban CHQS xa Yen The hoac tai khoan duoc cap pham vi quan ly dan quan moi dat lai mat khau dan quan."
+          });
+        }
+      } else if (actor.user.role !== UserRole.ADMIN) {
+        return res.status(403).json({
+          error: "Chi quan tri vien he thong moi dat lai mat khau tai khoan khong thuoc luc luong dan quan."
+        });
+      }
+      const generated = !providedPassword;
+      const temporaryPassword = providedPassword || generateTemporaryPassword();
+      assertPasswordPolicy(temporaryPassword);
+      const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+      // Bắt buộc đổi ở lần đăng nhập tiếp theo; updatePassword cập nhật
+      // password_changed_at. Nhật ký không chứa mật khẩu.
+      await dbEngine.updateUserPassword(targetUser.id, passwordHash, true);
+      await dbEngine.addAuditLog({
+        userId: req.user!.id,
+        userName: req.user!.fullName,
+        action: "Dat lai mat khau tam thoi",
+        entityType: "user",
+        entityId: targetUser.id,
+        metadata: { username: targetUser.username, generatedByServer: generated }
+      });
+      const user = await dbEngine.getUserById(targetUser.id);
+      res.json({
+        message: "Da dat lai mat khau tam thoi. Tai khoan phai doi mat khau o lan dang nhap tiep theo.",
+        user: user ? presentUserForActor(actor, user) : user,
+        // Chỉ trả mật khẩu do máy chủ sinh, đúng một lần trong response này.
+        ...(generated
+          ? {
+              handover: {
+                id: targetUser.id,
+                fullName: targetUser.fullName,
+                username: targetUser.username,
+                temporaryPassword
+              }
+            }
+          : {})
+      });
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || "Dat lai mat khau that bai." });
+    }
   }
-});
+);
 
 app.post("/api/users/:id/change-role", requireRole([UserRole.ADMIN]), async (req, res) => {
   const role = req.body.role as UserRole;
@@ -716,6 +1172,9 @@ app.post("/api/users/:id/change-role", requireRole([UserRole.ADMIN]), async (req
     return res.status(400).json({ error: "Vai tro nguoi dung khong hop le." });
   }
   try {
+    const targetUser = await dbEngine.getUserById(req.params.id);
+    if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+    if (await blockMilitiaTargetWithoutScope(req, res, targetUser)) return;
     const user = await dbEngine.updateUser(req.params.id, { role });
     await dbEngine.addAuditLog({
       userId: req.user!.id,
@@ -728,6 +1187,755 @@ app.post("/api/users/:id/change-role", requireRole([UserRole.ADMIN]), async (req
     res.json({ message: "Da thay doi vai tro nguoi dung.", user });
   } catch (error: any) {
     res.status(404).json({ error: error.message || "Khong the thay doi vai tro." });
+  }
+});
+
+// ----------------------------------------------------
+// 2B. MILITIA FORCE MANAGEMENT (Ban CHQS xã Yên Thế)
+// Mọi endpoint quản trị ở đây đều qua requireMilitiaScope:
+// admin/chính trị viên Ban CHQS xã Yên Thế hoặc tài khoản được cấp
+// managementScopes. Admin/chính trị viên/giảng viên 3 phòng không tự
+// xem được chi tiết dân quân.
+// ----------------------------------------------------
+
+app.get("/api/militia/villages", requireActiveUser, async (req, res) => {
+  try {
+    const villages = await dbEngine.getVillages();
+    res.json({
+      villages,
+      // YT12 chưa có tên thật; báo rõ thay vì tự đặt tên.
+      placeholderVillages: villages.filter(village => village.isPlaceholderName)
+    });
+  } catch (error: any) {
+    res.status(503).json({ error: error.message || "Khong the tai danh muc thon/ban." });
+  }
+});
+
+app.patch("/api/militia/villages/:id", requireMilitiaScope, async (req, res) => {
+  const id = String(req.params.id || "").trim().toUpperCase();
+  const name = String(req.body?.name || "").trim();
+  const catalogItem = DEFAULT_VILLAGES.find(item => item.id === id);
+  if (!catalogItem) {
+    return res.status(400).json({ error: "Ma thon/ban chi nhan YT01..YT12." });
+  }
+  if (!name || name.length > 120) {
+    return res.status(400).json({ error: "Ten thon/ban khong hop le." });
+  }
+  try {
+    const before = (await dbEngine.getVillages()).find(item => item.id === id);
+    const village = await dbEngine.renameVillage(id, name);
+    await dbEngine.addAuditLog({
+      userId: req.user!.id,
+      userName: req.user!.fullName,
+      action: "Cap nhat ten thon/ban",
+      entityType: "village_catalog",
+      entityId: id,
+      metadata: { code: id, oldName: before?.name, newName: name }
+    });
+    res.json({ message: "Da cap nhat ten thon/ban.", village });
+  } catch (error: any) {
+    res.status(503).json({ error: error.message || "Khong the cap nhat ten thon/ban." });
+  }
+});
+
+app.get("/api/militia/users", requireMilitiaScope, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const villages = await dbEngine.getVillages();
+  const villageFilter = req.query.villageId
+    ? resolveVillage(String(req.query.villageId), villages).village?.id
+    : undefined;
+  const categoryFilter = req.query.militiaCategory
+    ? normalizeMilitiaCategory(String(req.query.militiaCategory)) || undefined
+    : undefined;
+  const statusFilter = req.query.forceStatus
+    ? normalizeForceStatus(String(req.query.forceStatus))
+    : undefined;
+  const query = foldVietnamese(req.query.q || "");
+
+  const users = (await dbEngine.getUsers())
+    .map(user => withOrganization(user, actor.units))
+    .filter(user => isMilitiaUser(user, actor.units))
+    .filter(user => !villageFilter || resolveVillage(user.villageId || user.village, villages).village?.id === villageFilter)
+    .filter(user => !categoryFilter || normalizeMilitiaCategory(user.militiaCategory) === categoryFilter)
+    .filter(user => !statusFilter || normalizeForceStatus(user.forceStatus) === statusFilter)
+    .filter(
+      user =>
+        !query ||
+        foldVietnamese(`${user.fullName} ${user.username || ""} ${user.phone}`).includes(query)
+    )
+    .sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
+
+  res.json({ users, total: users.length });
+});
+
+interface MilitiaBulkRowInput {
+  rowNumber: number;
+  fullName: string;
+  username: string;
+  email: string;
+  phone: string;
+  birthYear?: number;
+  villageInput: string;
+  categoryInput: string;
+  forceStatusInput: string;
+  position: string;
+  joinedForceAt: string;
+  note: string;
+  temporaryPassword: string;
+}
+
+const parseBulkRows = (body: any): { rows: MilitiaBulkRowInput[]; commonPassword: string } => {
+  const commonPassword = String(body?.temporaryPassword || "");
+  // Dạng văn bản CSV/TSV dán trực tiếp: kiểm tra bằng cùng bộ quy tắc
+  // militiaCatalog như giao diện xem trước.
+  const text = typeof body?.text === "string" ? body.text : typeof body?.csv === "string" ? body.csv : "";
+  if (text.trim()) {
+    const validated = validateMilitiaImport(parseDelimitedRows(text));
+    return {
+      commonPassword,
+      rows: validated.map(row => ({
+        rowNumber: row.rowNumber,
+        fullName: row.fullName,
+        username: row.username,
+        email: "",
+        phone: row.phone,
+        birthYear: row.birthYear,
+        villageInput: row.villageId || row.villageName,
+        categoryInput: row.militiaCategory || row.militiaCategoryLabel,
+        forceStatusInput: row.forceStatus,
+        position: row.position,
+        joinedForceAt: row.joinedForceAt,
+        note: row.note,
+        temporaryPassword: ""
+      }))
+    };
+  }
+  const list = Array.isArray(body)
+    ? body
+    : Array.isArray(body?.users)
+      ? body.users
+      : Array.isArray(body?.rows)
+        ? body.rows
+        : Array.isArray(body?.items)
+          ? body.items
+          : [];
+  return {
+    commonPassword,
+    rows: list.map((row: any, index: number) => ({
+      rowNumber: Number(row?.rowNumber) || index + 2,
+      fullName: String(row?.fullName || row?.name || "").trim(),
+      username: String(row?.username || "").trim(),
+      email: String(row?.email || "").trim().toLowerCase(),
+      phone: String(row?.phone || "").trim(),
+      birthYear: row?.birthYear ? Number(row.birthYear) : undefined,
+      villageInput: String(row?.villageId || row?.village || row?.villageName || "").trim(),
+      categoryInput: String(row?.militiaCategory || row?.category || "").trim(),
+      forceStatusInput: String(row?.forceStatus || row?.status || "").trim(),
+      position: String(row?.position || "").trim(),
+      joinedForceAt: String(row?.joinedForceAt || "").trim(),
+      note: String(row?.note || "").trim(),
+      temporaryPassword: String(row?.temporaryPassword || "")
+    }))
+  };
+};
+
+const KNOWN_FORCE_STATUS_INPUTS = new Set([
+  ...FORCE_STATUSES.map(status => status.code),
+  ...FORCE_STATUSES.map(status => foldVietnamese(status.label)),
+  "tam vang",
+  "vang mat",
+  "da ra khoi luc luong",
+  "ra khoi luc luong"
+]);
+
+app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const { rows, commonPassword } = parseBulkRows(req.body);
+  if (!rows.length) {
+    return res.status(400).json({ error: "Danh sach dan quan trong. Hay gui users/rows hoac text CSV." });
+  }
+  if (rows.length > 300) {
+    return res.status(400).json({ error: "Moi lan nhap toi da 300 dong. Hay chia nho danh sach." });
+  }
+  if (commonPassword) {
+    try {
+      assertPasswordPolicy(commonPassword);
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
+  }
+
+  const villages = await dbEngine.getVillages();
+  const existingUsers = await dbEngine.getUsers();
+  const existingUsernames = new Set(
+    existingUsers.flatMap(user => [user.username, user.email]).filter(Boolean).map(value => String(value).toLowerCase())
+  );
+  const existingEmails = new Set(
+    existingUsers.map(user => user.email).filter(Boolean).map(email => email.toLowerCase())
+  );
+  const existingPhones = new Set(
+    existingUsers.map(user => normalizePhone(user.phone)).filter(Boolean)
+  );
+  const seenUsernames = new Map<string, number>();
+  const seenEmails = new Map<string, number>();
+  const seenPhones = new Map<string, number>();
+  const unitId = resolveBanChqsUnitId(actor.units);
+
+  const created: User[] = [];
+  const handover: Array<Record<string, string | undefined>> = [];
+  const failed: Array<{ rowNumber: number; username?: string; error: string }> = [];
+
+  for (const row of rows) {
+    const errors: string[] = [];
+    const username = normalizeUsername(row.username || generateUsername(row.fullName, row.birthYear));
+    const phone = normalizePhone(row.phone);
+    const email = row.email;
+    const village = resolveVillage(row.villageInput, villages).village;
+    const category = normalizeMilitiaCategory(row.categoryInput);
+    const birthYear =
+      row.birthYear && row.birthYear >= 1900 && row.birthYear <= new Date().getFullYear()
+        ? row.birthYear
+        : undefined;
+
+    if (!row.fullName) errors.push("Thiếu họ và tên");
+    if (row.birthYear && !birthYear) errors.push("Năm sinh không hợp lệ");
+    if (!username || !USERNAME_PATTERN.test(username)) {
+      errors.push("Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang");
+    }
+    if (phone && !/^0\d{8,10}$/.test(phone)) errors.push("Số điện thoại không đúng định dạng");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push("Email không đúng định dạng");
+    if (!village) errors.push("Thôn/bản không thuộc danh mục 12 thôn/bản");
+    if (!category) errors.push("Đối tượng dân quân không thuộc 4 loại chuẩn");
+    if (
+      row.forceStatusInput &&
+      !KNOWN_FORCE_STATUS_INPUTS.has(foldVietnamese(row.forceStatusInput)) &&
+      !KNOWN_FORCE_STATUS_INPUTS.has(row.forceStatusInput)
+    ) {
+      errors.push("Trạng thái lực lượng không thuộc 3 trạng thái chuẩn");
+    }
+    if (username && existingUsernames.has(username)) errors.push("Tên đăng nhập đã tồn tại");
+    if (email && existingEmails.has(email)) errors.push("Email đã tồn tại");
+    if (phone && existingPhones.has(phone)) errors.push("Số điện thoại đã tồn tại");
+    if (username && seenUsernames.has(username)) {
+      errors.push(`Tên đăng nhập trùng với dòng ${seenUsernames.get(username)}`);
+    }
+    if (email && seenEmails.has(email)) errors.push(`Email trùng với dòng ${seenEmails.get(email)}`);
+    if (phone && seenPhones.has(phone)) {
+      errors.push(`Số điện thoại trùng với dòng ${seenPhones.get(phone)}`);
+    }
+    const temporaryPassword = row.temporaryPassword || commonPassword || generateTemporaryPassword();
+    if (temporaryPassword.length < 8) errors.push("Mật khẩu tạm phải có ít nhất 8 ký tự");
+
+    if (username && !seenUsernames.has(username)) seenUsernames.set(username, row.rowNumber);
+    if (email && !seenEmails.has(email)) seenEmails.set(email, row.rowNumber);
+    if (phone && !seenPhones.has(phone)) seenPhones.set(phone, row.rowNumber);
+
+    if (errors.length || !village || !category) {
+      failed.push({ rowNumber: row.rowNumber, username: username || undefined, error: errors.join("; ") });
+      continue;
+    }
+
+    const now = new Date().toISOString();
+    const forceStatus = normalizeForceStatus(row.forceStatusInput);
+    const user: User = {
+      id: crypto.randomUUID(),
+      fullName: row.fullName,
+      email,
+      phone,
+      avatar: "",
+      unitId,
+      organizationName: BAN_CHQS_UNIT,
+      username,
+      birthYear,
+      villageId: village.id,
+      village: village.name,
+      militiaCategory: category,
+      forceStatus,
+      position: row.position || undefined,
+      joinedForceAt: row.joinedForceAt || undefined,
+      note: row.note || undefined,
+      forceHistory: [
+        {
+          changedAt: now,
+          changedBy: actor.user.id,
+          toVillageId: village.id,
+          toCategory: category,
+          toStatus: forceStatus,
+          note: "Tạo tài khoản dân quân"
+        }
+      ],
+      role: UserRole.MEMBER,
+      accountStatus: AccountStatus.ACTIVE,
+      mustChangePassword: true,
+      passwordChangedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: ""
+    };
+
+    try {
+      const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+      const saved = await dbEngine.addUser(user, passwordHash);
+      await dbEngine.addForceHistory({
+        id: `fh_${Date.now()}_${saved.id}`,
+        userId: saved.id,
+        changedBy: actor.user.id,
+        toVillageId: village.id,
+        toCategory: category,
+        toStatus: forceStatus,
+        note: "Tạo tài khoản dân quân",
+        changedAt: now
+      });
+      created.push(withOrganization(saved, actor.units));
+      // Bàn giao đúng một lần trong response tạo tài khoản này; mật khẩu
+      // không ghi vào nhật ký, không lưu dạng rõ ở máy chủ.
+      handover.push({
+        id: saved.id,
+        fullName: saved.fullName,
+        username: saved.username,
+        phone: saved.phone,
+        villageId: village.id,
+        village: village.name,
+        militiaCategory: category,
+        temporaryPassword
+      });
+      existingUsernames.add(username);
+      if (email) existingEmails.add(email);
+      if (phone) existingPhones.add(phone);
+    } catch (error: any) {
+      failed.push({
+        rowNumber: row.rowNumber,
+        username,
+        error: error.message || "Không tạo được tài khoản."
+      });
+    }
+  }
+
+  await dbEngine.addAuditLog({
+    userId: actor.user.id,
+    userName: actor.user.fullName,
+    action: "Tao tai khoan dan quan hang loat",
+    entityType: "militia_bulk",
+    entityId: `bulk_${Date.now()}`,
+    metadata: {
+      createdCount: created.length,
+      failedCount: failed.length,
+      usernames: created.map(user => user.username)
+    }
+  });
+
+  const payload = {
+    message: `Da tao ${created.length} tai khoan dan quan${failed.length ? `, ${failed.length} dong loi` : ""}. Mat khau tam chi hien trong phan ban giao cua lan tao nay va phai doi o lan dang nhap dau.`,
+    createdCount: created.length,
+    failedCount: failed.length,
+    created,
+    users: created,
+    handover,
+    failed,
+    errors: failed
+  };
+  if (!created.length) {
+    return res.status(400).json({
+      ...payload,
+      error: failed[0]?.error || "Khong tao duoc tai khoan dan quan nao."
+    });
+  }
+  res.status(201).json(payload);
+});
+
+app.patch("/api/militia/users/:id", requireMilitiaScope, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const target = await dbEngine.getUserById(req.params.id);
+  if (!target) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+  if (!isMilitiaUser(target, actor.units) && resolveOrganizationName(target, actor.units) !== BAN_CHQS_UNIT) {
+    return res.status(403).json({ error: "Tài khoản không thuộc lực lượng dân quân Ban CHQS xã Yên Thế." });
+  }
+
+  const villages = await dbEngine.getVillages();
+  const updates: Partial<User> = {};
+  const body = req.body || {};
+
+  if (body.fullName !== undefined) {
+    const fullName = String(body.fullName).trim();
+    if (!fullName) return res.status(400).json({ error: "Họ và tên không được để trống." });
+    updates.fullName = fullName;
+  }
+  if (body.username !== undefined) {
+    const username = normalizeUsername(body.username);
+    if (!USERNAME_PATTERN.test(username)) {
+      return res.status(400).json({ error: "Tên đăng nhập không đúng định dạng." });
+    }
+    const clash = await dbEngine.getAuthUserByLogin(username);
+    if (clash && clash.id !== target.id) {
+      return res.status(400).json({ error: "Tên đăng nhập đã tồn tại." });
+    }
+    updates.username = username;
+  }
+  if (body.phone !== undefined) {
+    const phone = normalizePhone(body.phone);
+    if (phone && !/^0\d{8,10}$/.test(phone)) {
+      return res.status(400).json({ error: "Số điện thoại không đúng định dạng." });
+    }
+    if (phone) {
+      const clash = await dbEngine.getAuthUserByLogin(phone);
+      if (clash && clash.id !== target.id) {
+        return res.status(400).json({ error: "Số điện thoại đã tồn tại." });
+      }
+    }
+    updates.phone = phone;
+  }
+  if (body.email !== undefined) {
+    const email = String(body.email).trim().toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Email không đúng định dạng." });
+    }
+    if (email) {
+      const clash = await dbEngine.getUserByEmail(email);
+      if (clash && clash.id !== target.id) {
+        return res.status(400).json({ error: "Email đã tồn tại." });
+      }
+    }
+    updates.email = email;
+  }
+  if (body.birthYear !== undefined) {
+    const birthYear = body.birthYear ? Number(body.birthYear) : undefined;
+    if (birthYear && (birthYear < 1900 || birthYear > new Date().getFullYear())) {
+      return res.status(400).json({ error: "Năm sinh không hợp lệ." });
+    }
+    updates.birthYear = birthYear;
+  }
+
+  let nextVillageId = target.villageId;
+  if (body.villageId !== undefined || body.village !== undefined) {
+    const village = resolveVillage(body.villageId || body.village, villages).village;
+    if (!village) {
+      return res.status(400).json({ error: "Thôn/bản không thuộc danh mục 12 thôn/bản." });
+    }
+    updates.villageId = village.id;
+    updates.village = village.name;
+    nextVillageId = village.id;
+  }
+  let nextCategory = target.militiaCategory;
+  if (body.militiaCategory !== undefined || body.category !== undefined) {
+    const category = normalizeMilitiaCategory(body.militiaCategory || body.category);
+    if (!category) {
+      return res.status(400).json({ error: "Đối tượng dân quân không thuộc 4 loại chuẩn." });
+    }
+    updates.militiaCategory = category;
+    nextCategory = category;
+  }
+  let nextStatus = target.forceStatus;
+  if (body.forceStatus !== undefined || body.status !== undefined) {
+    const rawStatus = String(body.forceStatus || body.status || "");
+    if (!KNOWN_FORCE_STATUS_INPUTS.has(foldVietnamese(rawStatus)) && !KNOWN_FORCE_STATUS_INPUTS.has(rawStatus)) {
+      return res.status(400).json({ error: "Trạng thái lực lượng không thuộc 3 trạng thái chuẩn." });
+    }
+    nextStatus = normalizeForceStatus(rawStatus);
+    updates.forceStatus = nextStatus;
+  }
+  if (body.position !== undefined) updates.position = String(body.position).trim() || undefined;
+  if (body.joinedForceAt !== undefined) {
+    updates.joinedForceAt = String(body.joinedForceAt).trim() || undefined;
+  }
+  if (body.note !== undefined) updates.note = String(body.note).trim() || undefined;
+
+  const villageChanged = !!nextVillageId && nextVillageId !== target.villageId;
+  const categoryChanged = !!nextCategory && nextCategory !== target.militiaCategory;
+  const statusChanged = !!nextStatus && nextStatus !== target.forceStatus;
+  const historyNote = String(body.historyNote || "").trim() || undefined;
+  const now = new Date().toISOString();
+
+  if (villageChanged || categoryChanged || statusChanged) {
+    updates.forceHistory = [
+      ...(target.forceHistory || []),
+      {
+        changedAt: now,
+        changedBy: actor.user.id,
+        fromVillageId: target.villageId,
+        toVillageId: nextVillageId,
+        fromCategory: target.militiaCategory,
+        toCategory: nextCategory,
+        fromStatus: target.forceStatus,
+        toStatus: nextStatus,
+        note: historyNote
+      }
+    ];
+  }
+
+  try {
+    const updated = await dbEngine.updateUser(target.id, updates);
+    if (villageChanged || categoryChanged || statusChanged) {
+      await dbEngine.addForceHistory({
+        id: `fh_${Date.now()}_${target.id}`,
+        userId: target.id,
+        changedBy: actor.user.id,
+        fromVillageId: target.villageId,
+        toVillageId: nextVillageId,
+        fromCategory: target.militiaCategory,
+        toCategory: nextCategory,
+        fromStatus: target.forceStatus,
+        toStatus: nextStatus,
+        note: historyNote,
+        changedAt: now
+      });
+    }
+    await dbEngine.addAuditLog({
+      userId: actor.user.id,
+      userName: actor.user.fullName,
+      action: "Cap nhat ho so dan quan",
+      entityType: "user",
+      entityId: target.id,
+      metadata: {
+        username: updated.username,
+        changedFields: Object.keys(updates).filter(field => field !== "forceHistory"),
+        fromVillageId: target.villageId,
+        toVillageId: nextVillageId,
+        fromCategory: target.militiaCategory,
+        toCategory: nextCategory,
+        fromStatus: target.forceStatus,
+        toStatus: nextStatus
+      }
+    });
+    res.json({ message: "Đã cập nhật hồ sơ dân quân.", user: withOrganization(updated, actor.units) });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || "Không cập nhật được hồ sơ dân quân." });
+  }
+});
+
+app.get("/api/militia/report", requireMilitiaScope, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const villages = await dbEngine.getVillages();
+  const [allUsers, topics, progress, quizAttempts, examAttempts] = await Promise.all([
+    dbEngine.getUsers(),
+    dbEngine.getTopics(),
+    dbEngine.getProgress(),
+    dbEngine.getQuizAttempts(),
+    dbEngine.getExamAttempts()
+  ]);
+  const people = allUsers
+    .map(user => withOrganization(user, actor.units))
+    .filter(user => isMilitiaUser(user, actor.units));
+  const matrixResult = buildMilitiaMatrix(people, villages);
+  const requiredTopicCount = topics.filter(topic => topic.required).length;
+
+  const learningFor = (group: User[]) => {
+    const ids = new Set(group.map(user => user.id));
+    const groupProgress = progress.filter(item => ids.has(item.userId));
+    const completed = groupProgress.filter(item => item.status === LearningStatus.COMPLETED);
+    const quizzes = quizAttempts.filter(item => ids.has(item.userId) && item.status === "submitted");
+    const exams = examAttempts.filter(
+      item => ids.has(item.userId) && ["submitted", "graded", "reviewed"].includes(item.status)
+    );
+    const expected = group.length * requiredTopicCount;
+    return {
+      people: group.length,
+      activePeople: group.filter(user => normalizeForceStatus(user.forceStatus) === "active").length,
+      progressRecords: groupProgress.length,
+      completedProgress: completed.length,
+      completionRate: expected > 0 ? Math.min(100, Math.round((completed.length / expected) * 100)) : 0,
+      quizAttempts: quizzes.length,
+      quizAvgScore: quizzes.length
+        ? Math.round((quizzes.reduce((sum, item) => sum + item.score, 0) / quizzes.length) * 10) / 10
+        : 0,
+      examAttempts: exams.length,
+      examPassed: exams.filter(item => item.passed).length,
+      examAvgScore: exams.length
+        ? Math.round((exams.reduce((sum, item) => sum + item.score, 0) / exams.length) * 10) / 10
+        : 0
+    };
+  };
+
+  const matrix = matrixResult.matrix.map(row => {
+    const villagePeople = people.filter(
+      user => resolveVillage(user.villageId || user.village, villages).village?.id === row.village.id
+    );
+    const byStatus = Object.fromEntries(
+      FORCE_STATUSES.map(status => [
+        status.code,
+        villagePeople.filter(user => normalizeForceStatus(user.forceStatus) === status.code).length
+      ])
+    );
+    return {
+      villageId: row.village.id,
+      villageCode: row.village.code,
+      villageName: row.village.name,
+      isPlaceholderName: !!row.village.isPlaceholderName,
+      total: row.total,
+      byCategory: row.byCategory,
+      byStatus,
+      learning: learningFor(villagePeople)
+    };
+  });
+
+  res.json({
+    generatedAt: new Date().toISOString(),
+    total: matrixResult.total,
+    activeTotal: people.filter(user => normalizeForceStatus(user.forceStatus) === "active").length,
+    byCategory: matrixResult.byCategory,
+    byStatus: matrixResult.byStatus,
+    matrix,
+    placeholderVillages: villages.filter(village => village.isPlaceholderName),
+    learning: {
+      requiredTopicCount,
+      overall: learningFor(people),
+      byVillage: matrix.map(row => ({
+        villageId: row.villageId,
+        villageName: row.villageName,
+        ...row.learning
+      })),
+      byCategory: MILITIA_CATEGORIES.map(category => ({
+        militiaCategory: category.code,
+        label: category.label,
+        ...learningFor(
+          people.filter(user => normalizeMilitiaCategory(user.militiaCategory) === category.code)
+        )
+      }))
+    }
+  });
+});
+
+app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const body = req.body || {};
+  const targetType = String(body.targetType || (body.examId ? "exam" : "topic"));
+  const villages = await dbEngine.getVillages();
+  const { selection, error } = await resolveMilitiaTargets(body, villages);
+  if (error || !selection) {
+    return res.status(400).json({ error: error || "Pham vi giao khong hop le." });
+  }
+  if (!selection.targets.length) {
+    return res.status(400).json({
+      error: "Khong co dan quan dang hoat dong nao phu hop pham vi da chon. Chua giao noi dung nao."
+    });
+  }
+  const deadline = body.deadline ? String(body.deadline) : undefined;
+  const required = body.required !== undefined ? !!body.required : true;
+  const targetUserIds = selection.targets.map(user => user.id);
+  const now = new Date().toISOString();
+
+  try {
+    if (targetType === "exam") {
+      const examId = String(body.examId || "");
+      const exam = examId ? await dbEngine.getExamById(examId) : undefined;
+      if (!exam) return res.status(404).json({ error: "Không tìm thấy kỳ thi chính thức." });
+      const updatedExam = await dbEngine.updateExam(exam.id, {
+        assignedUserIds: Array.from(new Set([...(exam.assignedUserIds || []), ...targetUserIds])),
+        assignedVillageIds: selection.villageIds,
+        assignedMilitiaCategories: selection.categories,
+        assignmentScope: selection.scope
+      } as any);
+      await Promise.all(
+        selection.targets.map(member =>
+          dbEngine.addNotification({
+            id: `n_militia_exam_${Date.now()}_${member.id}`,
+            userId: member.id,
+            title: "Kỳ thi chính quy mới được phân công",
+            message: `Đồng chí thuộc diện tham gia kỳ thi: "${exam.title}". Vui lòng theo dõi thời gian làm bài.`,
+            type: "exam",
+            read: false,
+            createdAt: now
+          })
+        )
+      );
+      await dbEngine.addAuditLog({
+        userId: actor.user.id,
+        userName: actor.user.fullName,
+        action: "Giao ky thi theo thon/doi tuong dan quan",
+        entityType: "exam",
+        entityId: exam.id,
+        metadata: {
+          scope: selection.scope,
+          villageIds: selection.villageIds,
+          categories: selection.categories,
+          recipientCount: selection.targets.length
+        }
+      });
+      return res.json({
+        message: `Đã giao kỳ thi cho ${selection.targets.length} dân quân.`,
+        recipientCount: selection.targets.length,
+        assignedCount: selection.targets.length,
+        scope: selection.scope,
+        villageIds: selection.villageIds,
+        militiaCategories: selection.categories,
+        targetUserIds,
+        targetUsers: selection.targets.map(user => ({
+          id: user.id,
+          fullName: user.fullName,
+          username: user.username,
+          villageId: user.villageId,
+          militiaCategory: user.militiaCategory
+        })),
+        exam: updatedExam
+      });
+    }
+
+    const topicId = String(body.topicId || "");
+    const topic = topicId ? await dbEngine.getTopicById(topicId) : undefined;
+    if (!topic) return res.status(404).json({ error: "Không tìm thấy chuyên đề học tập." });
+    const updatedTopic = await dbEngine.updateTopic(topic.id, {
+      assignedUserIds: Array.from(new Set([...(topic.assignedUserIds || []), ...targetUserIds])),
+      assignedVillageIds: selection.villageIds,
+      assignedMilitiaCategories: selection.categories,
+      assignmentScope: selection.scope,
+      deadline: deadline || topic.deadline,
+      required
+    });
+    const assignments = await Promise.all(
+      selection.targets.map(member =>
+        dbEngine.addAssignment({
+          id: `assign_militia_${Date.now()}_${member.id}`,
+          topicId: topic.id,
+          assignedToUserId: member.id,
+          assignedVillageId: member.villageId,
+          assignedMilitiaCategory: normalizeMilitiaCategory(member.militiaCategory) || undefined,
+          assignmentScope: selection.scope,
+          assignedBy: actor.user.id,
+          required,
+          deadline: deadline || topic.deadline,
+          status: "pending",
+          createdAt: now
+        })
+      )
+    );
+    await Promise.all(
+      selection.targets.map(member =>
+        dbEngine.addNotification({
+          id: `n_militia_assign_${Date.now()}_${member.id}`,
+          userId: member.id,
+          title: "Chuyên đề huấn luyện bắt buộc mới",
+          message: `Đồng chí được phân công chuyên đề học tập: "${topic.title}". Vui lòng hoàn thành học tập trước ngày hạn định.`,
+          type: "info",
+          read: false,
+          createdAt: now
+        })
+      )
+    );
+    await dbEngine.addAuditLog({
+      userId: actor.user.id,
+      userName: actor.user.fullName,
+      action: "Giao chuyen de theo thon/doi tuong dan quan",
+      entityType: "topic",
+      entityId: topic.id,
+      metadata: {
+        scope: selection.scope,
+        villageIds: selection.villageIds,
+        categories: selection.categories,
+        recipientCount: selection.targets.length
+      }
+    });
+    return res.json({
+      message: `Đã giao chuyên đề cho ${selection.targets.length} dân quân.`,
+      recipientCount: selection.targets.length,
+      assignedCount: selection.targets.length,
+      scope: selection.scope,
+      villageIds: selection.villageIds,
+      militiaCategories: selection.categories,
+      targetUserIds,
+      assignments,
+      topic: updatedTopic
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || "Giao noi dung that bai." });
   }
 });
 
@@ -818,6 +2026,18 @@ app.patch("/api/learning/topics/:id", requireRole([UserRole.ADMIN, UserRole.INST
     if (!canManageTopicRecord(currentUser, existingTopic)) {
       return res.status(403).json({ error: "Không có quyền chỉnh sửa chuyên đề ngoài phạm vi đơn vị." });
     }
+    if (
+      req.body?.assignedVillageIds !== undefined ||
+      req.body?.assignedMilitiaCategories !== undefined ||
+      req.body?.assignmentScope !== undefined
+    ) {
+      const actor = await getActorContext(req);
+      if (!actor?.canManageMilitia) {
+        return res.status(403).json({
+          error: "Chi Ban CHQS scope moi giao chuyen de theo thon/doi tuong dan quan."
+        });
+      }
+    }
     const updated = await dbEngine.updateTopic(req.params.id, req.body);
     
     await dbEngine.addAuditLog({
@@ -835,9 +2055,16 @@ app.patch("/api/learning/topics/:id", requireRole([UserRole.ADMIN, UserRole.INST
   }
 });
 
-app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
+app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR, UserRole.POLITICAL_OFFICER]), async (req, res) => {
   const topicId = req.params.id;
   const { assignedUnitIds, assignedUserIds, deadline, required } = req.body;
+  const militiaScopeRequested =
+    req.body?.assignmentScope !== undefined ||
+    req.body?.scope !== undefined ||
+    req.body?.assignedVillageIds !== undefined ||
+    req.body?.assignedMilitiaCategories !== undefined ||
+    req.body?.villageId !== undefined ||
+    req.body?.militiaCategory !== undefined;
   const currentUser = req.user!;
   const safeAssignedUnitIds = Array.isArray(assignedUnitIds) ? assignedUnitIds : [];
   const safeAssignedUserIds = Array.isArray(assignedUserIds) ? assignedUserIds : [];
@@ -845,15 +2072,43 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
   try {
     const existingTopic = await dbEngine.getTopicById(topicId);
     if (!existingTopic) return res.status(404).json({ error: "Không tìm thấy chuyên đề học tập." });
-    if (!canManageTopicRecord(currentUser, existingTopic)) {
-      return res.status(403).json({ error: "Không có quyền phân phối chuyên đề ngoài phạm vi đơn vị." });
+    // Giao theo thôn/đối tượng dân quân: chỉ Ban CHQS scope, danh sách
+    // người nhận do máy chủ resolve (không tin assignedUserIds từ client).
+    let militiaSelection: MilitiaTargetSelection | null = null;
+    if (militiaScopeRequested) {
+      const actor = await getActorContext(req);
+      if (!actor?.canManageMilitia) {
+        return res.status(403).json({
+          error: "Chi Ban CHQS scope moi giao chuyen de theo thon/doi tuong dan quan."
+        });
+      }
+      const villages = await dbEngine.getVillages();
+      const resolved = await resolveMilitiaTargets(req.body, villages);
+      if (resolved.error || !resolved.selection) {
+        return res.status(400).json({ error: resolved.error || "Pham vi giao khong hop le." });
+      }
+      militiaSelection = resolved.selection;
+    } else {
+      if (!canManageTopicRecord(currentUser, existingTopic)) {
+        return res.status(403).json({ error: "Không có quyền phân phối chuyên đề ngoài phạm vi đơn vị." });
+      }
+      if (!await canAssignLearningTargets(currentUser, safeAssignedUnitIds, safeAssignedUserIds)) {
+        return res.status(403).json({ error: "Giảng viên chỉ được phân công trong phạm vi đơn vị được duyệt." });
+      }
     }
-    if (!await canAssignLearningTargets(currentUser, safeAssignedUnitIds, safeAssignedUserIds)) {
-      return res.status(403).json({ error: "Giảng viên chỉ được phân công trong phạm vi đơn vị được duyệt." });
-    }
+    const resolvedUserIds = militiaSelection
+      ? militiaSelection.targets.map(user => user.id)
+      : safeAssignedUserIds;
     const topic = await dbEngine.updateTopic(topicId, {
       assignedUnitIds: safeAssignedUnitIds,
-      assignedUserIds: safeAssignedUserIds,
+      assignedUserIds: resolvedUserIds,
+      ...(militiaSelection
+        ? {
+            assignedVillageIds: militiaSelection.villageIds,
+            assignedMilitiaCategories: militiaSelection.categories,
+            assignmentScope: militiaSelection.scope
+          }
+        : {}),
       deadline: deadline || undefined,
       required: required !== undefined ? !!required : true
     });
@@ -874,20 +2129,24 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
         }));
       });
     }
-    if (assignedUserIds && Array.isArray(assignedUserIds)) {
-      assignedUserIds.forEach((userId) => {
-        assignmentWrites.push(dbEngine.addAssignment({
-          id: `assign_${Date.now()}_${userId}`,
-          topicId,
-          assignedToUserId: userId,
-          assignedBy: currentUser.id,
-          required: topic.required,
-          deadline: topic.deadline,
-          status: "pending",
-          createdAt: new Date().toISOString()
-        }));
-      });
-    }
+    resolvedUserIds.forEach((userId) => {
+      const member = militiaSelection?.targets.find(user => user.id === userId);
+      assignmentWrites.push(dbEngine.addAssignment({
+        id: `assign_${Date.now()}_${userId}`,
+        topicId,
+        assignedToUserId: userId,
+        assignedVillageId: member?.villageId,
+        assignedMilitiaCategory: member
+          ? normalizeMilitiaCategory(member.militiaCategory) || undefined
+          : undefined,
+        assignmentScope: militiaSelection?.scope,
+        assignedBy: currentUser.id,
+        required: topic.required,
+        deadline: topic.deadline,
+        status: "pending",
+        createdAt: new Date().toISOString()
+      }));
+    });
     await Promise.all(assignmentWrites);
 
     // Log Audit
@@ -897,14 +2156,27 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
       action: "Phân phối giáo trình huấn luyện",
       entityType: "topic",
       entityId: topicId,
-      metadata: { title: topic.title, assignedUnits: assignedUnitIds }
+      metadata: {
+        title: topic.title,
+        assignedUnits: assignedUnitIds,
+        ...(militiaSelection
+          ? {
+              scope: militiaSelection.scope,
+              villageIds: militiaSelection.villageIds,
+              categories: militiaSelection.categories,
+              recipientCount: militiaSelection.targets.length
+            }
+          : {})
+      }
     });
 
     // Create notifications for members in units
     const allUsers = await dbEngine.getUsers();
-    const members = allUsers.filter(u => u.role === UserRole.MEMBER && 
-      (assignedUnitIds?.includes(u.unitId) || assignedUserIds?.includes(u.id))
-    );
+    const members = militiaSelection
+      ? militiaSelection.targets
+      : allUsers.filter(u => u.role === UserRole.MEMBER &&
+          (assignedUnitIds?.includes(u.unitId) || assignedUserIds?.includes(u.id))
+        );
 
     await Promise.all(members.map((member) => dbEngine.addNotification({
         id: `n_assign_${Date.now()}_${member.id}`,
@@ -916,7 +2188,17 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
         createdAt: new Date().toISOString()
       })));
 
-    res.json({ message: "Phân phối học tập thành công.", topic });
+    res.json({
+      message: "Phân phối học tập thành công.",
+      topic,
+      ...(militiaSelection
+        ? {
+            recipientCount: militiaSelection.targets.length,
+            targetUserIds: resolvedUserIds,
+            scope: militiaSelection.scope
+          }
+        : {})
+    });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1302,6 +2584,18 @@ app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), 
     if (req.body.topicIds && (!Array.isArray(req.body.topicIds) || !await canUseTopicsForExam(currentUser, req.body.topicIds))) {
       return res.status(403).json({ error: "Không có quyền gắn chuyên đề ngoài phạm vi được duyệt vào kỳ thi." });
     }
+    if (
+      req.body?.assignedVillageIds !== undefined ||
+      req.body?.assignedMilitiaCategories !== undefined ||
+      req.body?.assignmentScope !== undefined
+    ) {
+      const actor = await getActorContext(req);
+      if (!actor?.canManageMilitia) {
+        return res.status(403).json({
+          error: "Chi Ban CHQS scope moi giao ky thi theo thon/doi tuong dan quan."
+        });
+      }
+    }
     const updated = await dbEngine.updateExam(req.params.id, req.body);
     
     await dbEngine.addAuditLog({
@@ -1329,6 +2623,12 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
   if (!exam) return res.status(404).json({ error: "Không tìm thấy kỳ thi." });
 
   // Cannot take draft or archived exam
+  // Kỳ thi đã giao theo diện (thôn/đối tượng/người dùng) chỉ người thuộc
+  // danh sách máy chủ resolve mới được bắt đầu làm bài.
+  if (exam.assignedUserIds?.length && !exam.assignedUserIds.includes(user.id)) {
+    return res.status(403).json({ error: "Đồng chí không thuộc diện được phân công kỳ thi này." });
+  }
+
   const examStatus = (exam.status || "").toUpperCase();
   const lifecycle = (exam.lifecycleStatus || "").toUpperCase();
   if (examStatus === "DRAFT" || examStatus === "ARCHIVED" || lifecycle === "DRAFT" || lifecycle === "ARCHIVED") {
