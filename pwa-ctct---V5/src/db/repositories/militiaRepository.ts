@@ -4,8 +4,8 @@ import { DEFAULT_VILLAGES, VillageCatalogItem } from "../../utils/militiaCatalog
 /**
  * Danh mục thôn/bản (village_catalog) và lịch sử biến động lực lượng
  * (militia_force_history). Bảng do phần migration cuối schema.sql tạo:
- * 12 mã ổn định YT01..YT12, trong đó YT01..YT11 là tên thật do
- * Ban CHQS xã Yên Thế cung cấp, YT12 còn chờ bổ sung tên (không tự đặt tên).
+ * 12 mã ổn định YT01..YT12 với đủ 12 tên thật do Ban CHQS xã Yên Thế
+ * xác nhận; YT12 là Thôn Đồng Tâm.
  *
  * Khi bảng chưa được migration, đọc danh mục trả về DEFAULT_VILLAGES để
  * giao diện/báo cáo vẫn đủ 12 mã; ghi tên thôn thì lỗi rõ ràng.
@@ -42,12 +42,22 @@ const mapDbVillage = (row: any): VillageCatalogItem => ({
   isPlaceholderName: !!row.is_placeholder_name
 });
 
-/** Ghép dữ liệu DB lên danh mục chuẩn: luôn đủ 12 mã, tên DB được ưu tiên. */
+/** Ghép dữ liệu DB lên danh mục chuẩn: luôn đủ 12 mã, tên thật trong DB được ưu tiên.
+ * Dòng cũ còn tên chờ (ví dụ YT12 trước khi xác nhận Đồng Tâm) được thay bằng
+ * tên chuẩn để giao diện/báo cáo không tiếp tục cảnh báo thiếu tên. */
 const mergeVillages = (rows: VillageCatalogItem[]): VillageCatalogItem[] => {
   const byCode = new Map(rows.map(row => [row.code, row]));
   return DEFAULT_VILLAGES.map(item => {
     const stored = byCode.get(item.code);
     if (!stored) return item;
+    const storedIsPlaceholder = stored.isPlaceholderName || /^Thôn\/bản \d{2}(?:\s*\(chờ bổ sung tên\))?$/.test(stored.name);
+    if (storedIsPlaceholder && !item.isPlaceholderName) {
+      return {
+        ...item,
+        aliases: Array.from(new Set([...(item.aliases || []), ...(stored.aliases || [])])),
+        isPlaceholderName: false
+      };
+    }
     return {
       ...item,
       ...stored,
@@ -71,7 +81,7 @@ export const militiaRepository = {
   },
 
   /**
-   * Đổi/bổ sung tên thôn theo mã ổn định (ví dụ bổ sung tên thật cho YT12).
+   * Đổi tên thôn theo mã ổn định khi danh mục hành chính thay đổi.
    * Upsert theo id để chạy được cả khi dòng seed chưa có; mã ngoài
    * YT01..YT12 bị chặn ở tầng server trước khi gọi hàm này.
    */
