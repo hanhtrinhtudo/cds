@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
+import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
 import { 
   User, UserRole, AccountStatus, LearningTopic, LearningStatus, 
   Question, QuizAttempt, Exam, ExamAttempt, ExamAnswer, News, Notification, 
@@ -248,11 +249,12 @@ const canUseTopicsForExam = async (user: RequestUser, topicIds: string[]): Promi
 // ----------------------------------------------------
 
 app.post("/api/auth/register", async (req, res) => {
-  const { fullName, email, phone, password, unitId } = req.body;
+  const { fullName, email, phone, password, unitId, unit } = req.body;
+  const canonicalUnit = canonicalUnitName(unit || unitId);
   const normalizedEmail = String(email || "").trim().toLowerCase();
   const normalizedPhone = String(phone || "").trim();
 
-  if (!fullName || !email || !password || !unitId) {
+  if (!fullName || !email || !password || !isCanonicalUnitName(canonicalUnit)) {
     return res.status(400).json({ error: "Vui long nhap day du: ho ten, email, mat khau va don vi." });
   }
 
@@ -278,7 +280,7 @@ app.post("/api/auth/register", async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId,
+      unitId: canonicalUnit,
       role: UserRole.MEMBER,
       accountStatus: AccountStatus.PENDING,
       mustChangePassword: false,
@@ -296,7 +298,7 @@ app.post("/api/auth/register", async (req, res) => {
       action: "Dang ky tai khoan moi",
       entityType: "user",
       entityId: newUser.id,
-      metadata: { unitId }
+      metadata: { unitId: canonicalUnit }
     });
 
     res.json({ message: "Dang ky thanh cong! Vui long cho can bo chi huy phe duyet tai khoan.", user: newUser });
@@ -426,9 +428,9 @@ app.post("/api/auth/logout", async (req, res) => {
 // ----------------------------------------------------
 
 app.get("/api/users", requireRole([UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR]), async (req, res) => {
-  const users = await dbEngine.getUsers();
+  const users = (await dbEngine.getUsers()).map(user => ({ ...user, unitId: canonicalUnitName(user.unitId) }));
   if (req.user?.role === UserRole.ADMIN) return res.json(users);
-  res.json(users.filter(user => user.unitId === req.user?.unitId && user.role !== UserRole.ADMIN));
+  res.json(users.filter(user => user.unitId === canonicalUnitName(req.user?.unitId) && user.role !== UserRole.ADMIN));
 });
 
 app.get("/api/units", async (req, res) => {
@@ -440,10 +442,11 @@ app.get("/api/units", async (req, res) => {
 });
 
 app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
-  const { fullName, email, phone, temporaryPassword, role, unitId, accountStatus } = req.body;
+  const { fullName, email, phone, temporaryPassword, role, unitId, unit, accountStatus } = req.body;
+  const canonicalUnit = canonicalUnitName(unit || unitId);
   const normalizedEmail = String(email || "").trim().toLowerCase();
   const normalizedPhone = String(phone || "").trim();
-  if (!fullName || !email || !temporaryPassword || !role || !unitId) {
+  if (!fullName || !email || !temporaryPassword || !role || !isCanonicalUnitName(canonicalUnit)) {
     return res.status(400).json({ error: "Vui long nhap day du thong tin nguoi dung va mat khau tam thoi." });
   }
 
@@ -470,7 +473,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId,
+      unitId: canonicalUnit,
       role,
       accountStatus: accountStatus || AccountStatus.ACTIVE,
       mustChangePassword: true,
@@ -528,11 +531,39 @@ app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
     if (updates.role && (!Object.values(UserRole).includes(updates.role) || updates.role === UserRole.GUEST)) {
       return res.status(400).json({ error: "Vai tro nguoi dung khong hop le." });
     }
+    if (updates.unitId !== undefined) {
+      const canonicalUnit = canonicalUnitName(updates.unitId);
+      if (!isCanonicalUnitName(canonicalUnit)) return res.status(400).json({ error: "Vui lòng chọn đơn vị trong danh sách chuẩn." });
+      updates.unitId = canonicalUnit;
+    }
     if (targetId === requestingUser.id && updates.role) {
       return res.status(403).json({ error: "Nguoi dung khong the tu thay doi vai tro cua minh." });
     }
     const updated = await dbEngine.updateUser(targetId, updates);
     res.json(updated);
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+app.post("/api/users/:id/change-unit", requireRole([UserRole.ADMIN]), async (req, res) => {
+  const canonicalUnit = canonicalUnitName(req.body?.unit || req.body?.unitId);
+  if (!isCanonicalUnitName(canonicalUnit)) {
+    return res.status(400).json({ error: "Vui lòng chọn đơn vị trong danh sách chuẩn." });
+  }
+  try {
+    const targetUser = await dbEngine.getUserById(req.params.id);
+    if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+    const user = await dbEngine.updateUser(req.params.id, { unitId: canonicalUnit });
+    await dbEngine.addAuditLog({
+      userId: req.user!.id,
+      userName: req.user!.fullName,
+      action: "Chuẩn hóa đơn vị tài khoản",
+      entityType: "user",
+      entityId: req.params.id,
+      metadata: { unitId: canonicalUnit }
+    });
+    res.json({ message: "Đã cập nhật đơn vị tài khoản.", user });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
