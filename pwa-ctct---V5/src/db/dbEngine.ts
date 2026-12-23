@@ -19,8 +19,9 @@ import {
 } from "../types";
 import { aiRepository } from "./repositories/aiRepository";
 import { auditRepository } from "./repositories/auditRepository";
-import { examRepository } from "./repositories/examRepository";
+import { examRepository, ExamWithAssignment } from "./repositories/examRepository";
 import { learningRepository } from "./repositories/learningRepository";
+import { militiaRepository, ForceHistoryEntry } from "./repositories/militiaRepository";
 import { newsRepository } from "./repositories/newsRepository";
 import { notificationRepository } from "./repositories/notificationRepository";
 import { quizRepository } from "./repositories/quizRepository";
@@ -66,12 +67,23 @@ export const dbEngine = {
   async getAuthUserByLogin(login: string): Promise<UserAuthRecord | undefined> {
     return (await userRepository.getAuthUserByLogin(login)) || undefined;
   },
+  async getAuthUserById(id: string): Promise<UserAuthRecord | undefined> {
+    return (await userRepository.getAuthUserById(id)) || undefined;
+  },
   updateUser: (id: string, updates: Partial<User>): Promise<User> => userRepository.updateUser(id, updates),
   updateUserPassword: (id: string, passwordHash: string, mustChangePassword: boolean): Promise<void> =>
     userRepository.updatePassword(id, passwordHash, mustChangePassword),
   addUser: (user: User, passwordHash: string): Promise<User> => userRepository.addUser(user, passwordHash),
 
   getUnits: () => unitRepository.getUnits(),
+
+  // Danh mục thôn/bản + lịch sử biến động lực lượng dân quân Ban CHQS xã Yên Thế
+  getVillages: () => militiaRepository.getVillages(),
+  renameVillage: (id: string, name: string) => militiaRepository.renameVillage(id, name),
+  addForceHistory: (entry: ForceHistoryEntry): Promise<boolean> =>
+    militiaRepository.addForceHistory(entry),
+  getForceHistory: (userId: string): Promise<ForceHistoryEntry[]> =>
+    militiaRepository.getForceHistory(userId),
 
   getTopics: (): Promise<LearningTopic[]> => learningRepository.getTopics(),
   async getTopicById(id: string): Promise<LearningTopic | undefined> {
@@ -87,8 +99,15 @@ export const dbEngine = {
   getSectionsByTopicId: (topicId: string): Promise<LearningSection[]> =>
     learningRepository.getSectionsByTopicId(topicId),
   getAssignments: (): Promise<LearningAssignment[]> => learningRepository.getAssignments(),
-  getAssignmentsForUser: (userId: string, unitId: string): Promise<LearningAssignment[]> =>
-    learningRepository.getAssignmentsForUser(userId, unitId),
+  async getAssignmentsForUser(userId: string, unitId: string): Promise<LearningAssignment[]> {
+    const user = await userRepository.getUserById(userId);
+    return learningRepository.getAssignmentsForUser(
+      userId,
+      unitId,
+      user?.villageId,
+      user?.militiaCategory
+    );
+  },
   addAssignment: (assignment: LearningAssignment): Promise<LearningAssignment> =>
     learningRepository.addAssignment(assignment),
   getProgress: (): Promise<LearningProgress[]> => learningRepository.getAllProgress(),
@@ -131,12 +150,16 @@ export const dbEngine = {
   getQuizAttemptById: (id: string): Promise<QuizAttempt | null> => quizRepository.getQuizAttemptById(id),
   addQuizAttempt: (attempt: QuizAttempt): Promise<QuizAttempt> => quizRepository.addQuizAttempt(attempt),
 
-  getExams: (): Promise<Exam[]> => examRepository.getExams(),
-  async getExamById(id: string): Promise<Exam | undefined> {
+  getExams: (): Promise<ExamWithAssignment[]> => examRepository.getExams(),
+  async getExamById(id: string): Promise<ExamWithAssignment | undefined> {
     return (await examRepository.getExamById(id)) || undefined;
   },
-  addExam: (exam: Exam): Promise<Exam> => examRepository.addExam(exam),
-  updateExam: (id: string, updates: Partial<Exam>): Promise<Exam> => examRepository.updateExam(id, updates),
+  addExam: (exam: ExamWithAssignment): Promise<ExamWithAssignment> =>
+    examRepository.addExam(exam),
+  updateExam: (
+    id: string,
+    updates: Partial<ExamWithAssignment>
+  ): Promise<ExamWithAssignment> => examRepository.updateExam(id, updates),
   getExamAttempts: (): Promise<ExamAttempt[]> => examRepository.getExamAttempts(),
   getExamAttemptsForUser: (userId: string): Promise<ExamAttempt[]> => examRepository.getExamAttemptsForUser(userId),
   getExamAttemptById: (id: string): Promise<ExamAttempt | null> => examRepository.getExamAttemptById(id),
