@@ -1,4 +1,5 @@
 // Nhãn hiển thị thân thiện cho học viên: không lộ mã kỹ thuật, slug, tên file hay đường dẫn nội bộ.
+import { canonicalUnitName } from "./unitCatalog";
 
 export const normalizeSearchText = (value?: unknown): string =>
   String(value || "")
@@ -128,19 +129,8 @@ export const policyTypeLabel = (value?: unknown): string => {
   return raw;
 };
 
-/** Đơn vị hiển thị: thiếu/không rõ/mã kỹ thuật -> trạng thái cập nhật, không in mã thô. */
-export const displayUnitName = (value?: unknown): string => {
-  const raw = String(value || "").trim();
-  if (!raw) return "Đang cập nhật đơn vị";
-  const normalized = normalizeSearchText(raw);
-  if (
-    ["chua xac dinh", "unknown", "undefined", "null", "cds legacy unit"].includes(normalized) ||
-    /^[a-z0-9]+([_-][a-z0-9]+)+$/i.test(raw)
-  ) {
-    return "Đang cập nhật đơn vị";
-  }
-  return raw;
-};
+/** Đơn vị hiển thị luôn theo danh mục chuẩn; biến thể cũ được gom, giá trị lạ chờ admin xử lý. */
+export const displayUnitName = (value?: unknown): string => canonicalUnitName(value);
 
 /** Avatar: một chữ cái đầu của từ cuối họ tên. */
 export const avatarInitial = (fullName?: unknown): string => {
