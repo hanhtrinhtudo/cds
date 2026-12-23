@@ -1,12 +1,19 @@
 import { canonicalUnitName } from "./unitCatalog";
 
 export const MILITIA_CATEGORIES = [
-  { code: "first_year", label: "Chiến sĩ dân quân năm thứ nhất", shortLabel: "Năm thứ nhất", aliases: ["năm thứ nhất", "nam thu nhat", "dân quân năm thứ nhất", "chiến sĩ năm thứ nhất", "csdq năm thứ nhất", "ntn"] },
-  { code: "mobile", label: "Dân quân cơ động", shortLabel: "Cơ động", aliases: ["cơ động", "co dong", "dqcd", "dqcđ"] },
-  { code: "on_site", label: "Dân quân tại chỗ", shortLabel: "Tại chỗ", aliases: ["tại chỗ", "tai cho", "dqtc"] },
-  { code: "specialist", label: "Dân quân binh chủng", shortLabel: "Binh chủng", aliases: ["binh chủng", "binh chung", "dqbc"] }
+  { code: "first_year", label: "Chiến sĩ dân quân năm thứ nhất", shortLabel: "Năm thứ nhất", requiresVillage: true, villageOptional: false, isMilitia: true, aliases: ["năm thứ nhất", "nam thu nhat", "dân quân năm thứ nhất", "chiến sĩ năm thứ nhất", "csdq năm thứ nhất", "ntn"] },
+  { code: "mobile", label: "Dân quân cơ động", shortLabel: "Cơ động", requiresVillage: true, villageOptional: false, isMilitia: true, aliases: ["cơ động", "co dong", "dqcd", "dqcđ"] },
+  { code: "on_site", label: "Dân quân tại chỗ", shortLabel: "Tại chỗ", requiresVillage: true, villageOptional: false, isMilitia: true, aliases: ["tại chỗ", "tai cho", "dqtc"] },
+  { code: "specialist", label: "Dân quân binh chủng", shortLabel: "Binh chủng", requiresVillage: true, villageOptional: false, isMilitia: true, aliases: ["binh chủng", "binh chung", "dqbc"] },
+  { code: "standing_militia", label: "Dân quân thường trực", shortLabel: "DQ thường trực", requiresVillage: false, villageOptional: true, isMilitia: true, aliases: ["dân quân thường trực", "dan quan thuong truc", "dq thường trực", "dqtt"] },
+  { code: "ban_chqs_standing", label: "Lực lượng thường trực Ban CHQS xã Yên Thế", shortLabel: "Ban CHQS thường trực", requiresVillage: false, villageOptional: false, isMilitia: false, aliases: ["lực lượng thường trực ban chqs xã yên thế", "lực lượng thường trực ban chqs", "thường trực ban chqs xã yên thế", "thường trực ban chqs", "ban chqs thường trực", "cán bộ ban chqs xã yên thế", "cán bộ ban chqs"] }
 ] as const;
 export type MilitiaCategoryCode = (typeof MILITIA_CATEGORIES)[number]["code"];
+export const VILLAGE_FORCE_CATEGORIES = MILITIA_CATEGORIES.filter(category => category.code !== "ban_chqs_standing");
+export const forceGroupRequiresVillage = (value: unknown): boolean =>
+  MILITIA_CATEGORIES.find(item => item.code === normalizeMilitiaCategory(value))?.requiresVillage ?? true;
+export const forceGroupVillageOptional = (value: unknown): boolean =>
+  MILITIA_CATEGORIES.find(item => item.code === normalizeMilitiaCategory(value))?.villageOptional ?? false;
 
 export const FORCE_STATUSES = [
   { code: "active", label: "Đang phục vụ" },
@@ -81,6 +88,9 @@ export const normalizeMilitiaCategory = (value: unknown): MilitiaCategoryCode | 
     if (category.code === String(value||"").trim().toLowerCase() || category.code.replace(/_/g," ") === folded || foldVietnamese(category.label) === folded) return category.code;
     if (category.aliases.some(alias => foldVietnamese(alias) === folded || compact(alias) === packed)) return category.code;
   }
+  if (folded.includes("ban chqs") && (folded.includes("thuong truc") || folded.includes("can bo"))) return "ban_chqs_standing";
+  if (folded.includes("dan quan thuong truc") || packed === "dqtt") return "standing_militia";
+  if (folded === "thuong truc") return null; // Mơ hồ giữa hai nhóm thường trực.
   if (folded.includes("nam thu nhat") || folded.includes("nam 1")) return "first_year";
   if (folded.includes("co dong")) return "mobile";
   if (folded.includes("tai cho")) return "on_site";
@@ -166,21 +176,15 @@ export const villageName = (value: unknown, villages: VillageCatalogItem[] = DEF
   return resolved?.name || String(value || "").trim() || "Chưa xác định thôn/bản";
 };
 
-export const generateUsername = (fullName: unknown, birthYear?: unknown): string => {
-  const parts = foldVietnamese(fullName).split(" ").filter(Boolean);
-  if (!parts.length) return "";
-  const given = parts[parts.length - 1];
-  const initials = parts.slice(0, -1).map(part => part[0]).join("");
-  const year = String(birthYear || "").trim();
-  return `${given}${initials}${/^\d{4}$/.test(year) ? year.slice(-2) : ""}`.replace(/[^a-z0-9.]/g, "");
-};
+export const generateUsername = (fullName: unknown): string =>
+  foldVietnamese(fullName).replace(/[^a-z0-9]+/g, "");
 
 export const normalizePhone = (value: unknown): string => String(value || "").replace(/[\s.-]/g, "").replace(/^\+84/, "0");
 
 export type MilitiaImportField =
   | "fullName" | "username" | "temporaryPassword" | "unit" | "phone" | "birthYear"
   | "village" | "villageCode" | "militiaCategory" | "forceStatus" | "position"
-  | "joinedForceAt" | "note" | "mustChangePassword";
+  | "joinedForceAt" | "note" | "mustChangePassword" | "role";
 
 export interface MilitiaImportRow {
   rowNumber: number;
@@ -200,6 +204,7 @@ export interface MilitiaImportRow {
   joinedForceAt: string;
   note: string;
   mustChangePassword: boolean;
+  role: string;
   errors: string[];
   warnings: string[];
 }
@@ -247,12 +252,13 @@ const IMPORT_FIELD_LABELS: Record<MilitiaImportField, string> = {
   birthYear: "Năm sinh",
   village: "Thôn/bản",
   villageCode: "Mã thôn/bản",
-  militiaCategory: "Đối tượng dân quân",
+  militiaCategory: "Nhóm lực lượng",
   forceStatus: "Trạng thái lực lượng",
   position: "Chức vụ/biên chế",
   joinedForceAt: "Ngày vào lực lượng",
   note: "Ghi chú",
-  mustChangePassword: "Bắt buộc đổi mật khẩu lần đầu"
+  mustChangePassword: "Bắt buộc đổi mật khẩu lần đầu",
+  role: "Vai trò"
 };
 
 const IMPORT_HEADER_ALIASES: Record<string, MilitiaImportField> = {
@@ -273,6 +279,7 @@ const IMPORT_HEADER_ALIASES: Record<string, MilitiaImportField> = {
   mathonban: "villageCode", mathon: "villageCode", villageid: "villageCode",
   villagecode: "villageCode",
   doituong: "militiaCategory", doituongdanquan: "militiaCategory",
+  nhomlucluong: "militiaCategory", nhom: "militiaCategory",
   loaidanquan: "militiaCategory", loai: "militiaCategory",
   category: "militiaCategory", militiacategory: "militiaCategory",
   trangthai: "forceStatus", trangthailucluong: "forceStatus",
@@ -284,7 +291,8 @@ const IMPORT_HEADER_ALIASES: Record<string, MilitiaImportField> = {
   ghichu: "note", note: "note",
   batbuocdoimatkhaulandau: "mustChangePassword",
   doimatkhaulandau: "mustChangePassword",
-  mustchangepassword: "mustChangePassword"
+  mustchangepassword: "mustChangePassword",
+  vaitro: "role", quyen: "role", role: "role"
 };
 
 const IGNORED_IMPORT_HEADERS = new Set([
@@ -329,7 +337,7 @@ const detectImportHeader = (table: string[][]): DetectedImportHeader => {
     let score = Array.from(fields).reduce((sum, field) => sum + (weights[field] || 0), 0);
     // Hàng tiêu đề thật phải nhận diện được người và ít nhất một khóa phân loại.
     if (!fields.has("fullName")) score -= 8;
-    if (!fields.has("village") && !fields.has("villageCode")) score -= 6;
+    if (!fields.has("village") && !fields.has("villageCode")) score -= 2;
     if (!fields.has("militiaCategory")) score -= 6;
     // Ưu tiên nhẹ hàng sớm hơn khi điểm bằng nhau, nhưng không coi dòng tiêu đề
     // văn bản/ghi chú ở đầu file bàn giao là hàng cột.
@@ -437,7 +445,7 @@ const analyzeMilitiaImportTable = (
     const birthYear = parseImportBirthYear(raw.birthYear);
     if (!fullName) errors.push("Thiếu họ và tên");
     if (raw.birthYear && !birthYear) errors.push(`Năm sinh không hợp lệ: ${raw.birthYear}`);
-    const username = normalizeImportUsername(raw.username || generateUsername(fullName, birthYear));
+    const username = normalizeImportUsername(raw.username || generateUsername(fullName));
     if (!username) errors.push("Không tạo được tên đăng nhập");
     if (username && !/^[a-z0-9][a-z0-9._-]{2,}$/.test(username)) {
       errors.push("Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang");
@@ -455,22 +463,39 @@ const analyzeMilitiaImportTable = (
     // Số điện thoại trống chỉ là cảnh báo bổ sung hồ sơ, không chặn tạo tài khoản.
     if (!phone) warnings.push("Chưa có số điện thoại");
 
-    const villageByCode = raw.villageCode ? resolveVillage(raw.villageCode, villages) : null;
-    const villageByName = raw.village ? resolveVillage(raw.village, villages) : null;
-    const villageResolution = villageByCode?.village ? villageByCode : villageByName || villageByCode || resolveVillage("", villages);
-    if (villageByCode?.village && villageByName?.village && villageByCode.village.id !== villageByName.village.id) {
-      errors.push(`Mã thôn/bản ${raw.villageCode} không khớp thôn/bản “${raw.village}”`);
-    } else if (!villageResolution.village) {
-      const source = raw.village || raw.villageCode || "";
-      errors.push(source
-        ? `${villageResolution.reason || "Thôn/bản không hợp lệ"}: “${source}”`
-        : "Thiếu thôn/bản");
-    }
     const category = normalizeMilitiaCategory(raw.militiaCategory);
     if (!category) {
       errors.push(raw.militiaCategory
-        ? `Đối tượng dân quân “${raw.militiaCategory}” không thuộc 4 loại chuẩn`
-        : "Thiếu đối tượng dân quân");
+        ? `Nhóm lực lượng “${raw.militiaCategory}” không thuộc 6 nhóm chuẩn hoặc ghi chưa rõ hai nhóm thường trực`
+        : "Thiếu nhóm lực lượng");
+    }
+    const villageByCode = raw.villageCode ? resolveVillage(raw.villageCode, villages) : null;
+    const villageByName = raw.village ? resolveVillage(raw.village, villages) : null;
+    let villageResolution = villageByCode?.village ? villageByCode : villageByName || villageByCode || resolveVillage("", villages);
+    if (category === "ban_chqs_standing") {
+      if (raw.village || raw.villageCode) warnings.push("Lực lượng thường trực Ban CHQS không quản lý theo thôn/bản; thôn/bản trong file đã được bỏ qua");
+      villageResolution = resolveVillage("", villages);
+    } else if (villageByCode?.village && villageByName?.village && villageByCode.village.id !== villageByName.village.id) {
+      errors.push(`Mã thôn/bản ${raw.villageCode} không khớp thôn/bản “${raw.village}”`);
+    } else if (!villageResolution.village) {
+      const source = raw.village || raw.villageCode || "";
+      if (source) {
+        errors.push(`${villageResolution.reason || "Thôn/bản không hợp lệ"}: “${source}”`);
+      } else if (category === "standing_militia") {
+        warnings.push("Dân quân thường trực chưa ghi thôn/bản cư trú");
+      } else {
+        errors.push("Thiếu thôn/bản");
+      }
+    }
+    const roleRaw = foldVietnamese(raw.role).replace(/\s+/g, "_");
+    const role = ["admin", "political_officer", "instructor", "member", "user"].includes(roleRaw)
+      ? (roleRaw === "user" ? "member" : roleRaw)
+      : (foldVietnamese(raw.position).includes("chinh tri vien") || foldVietnamese(raw.position).includes("chi huy") ? "political_officer" : "member");
+    if (raw.role && !["admin", "political_officer", "instructor", "member", "user"].includes(roleRaw)) {
+      errors.push(`Vai trò “${raw.role}” không hợp lệ`);
+    }
+    if (role !== "member" && category !== "ban_chqs_standing") {
+      errors.push("Chỉ lực lượng thường trực Ban CHQS mới được cấp vai trò quản lý trong file nhập");
     }
 
     if (username && existingUsernames.has(username)) errors.push("Tên đăng nhập đã tồn tại");
@@ -490,7 +515,7 @@ const analyzeMilitiaImportTable = (
       phone,
       birthYear,
       villageId: villageResolution.village?.id || "",
-      villageName: villageResolution.village?.name || raw.village || raw.villageCode || "",
+      villageName: villageResolution.village?.name || (category === "ban_chqs_standing" ? "" : raw.village || raw.villageCode || ""),
       militiaCategory: category || "",
       militiaCategoryLabel: category ? militiaCategoryLabel(category) : raw.militiaCategory || "",
       forceStatus: normalizeForceStatus(raw.forceStatus),
@@ -498,6 +523,7 @@ const analyzeMilitiaImportTable = (
       joinedForceAt: raw.joinedForceAt || "",
       note: raw.note || "",
       mustChangePassword: parseImportBoolean(raw.mustChangePassword, true),
+      role,
       errors,
       warnings
     });
@@ -509,7 +535,8 @@ const analyzeMilitiaImportTable = (
     .map(item => item.header);
   const missingColumns: string[] = [];
   if (!detected.fields.has("fullName")) missingColumns.push(IMPORT_FIELD_LABELS.fullName);
-  if (!detected.fields.has("village") && !detected.fields.has("villageCode")) missingColumns.push(IMPORT_FIELD_LABELS.village);
+  if (!detected.fields.has("village") && !detected.fields.has("villageCode") &&
+      rows.some(row => forceGroupRequiresVillage(row.militiaCategory))) missingColumns.push(IMPORT_FIELD_LABELS.village);
   if (!detected.fields.has("militiaCategory")) missingColumns.push(IMPORT_FIELD_LABELS.militiaCategory);
   const categoryCounts = Object.fromEntries(MILITIA_CATEGORIES.map(category => [
     category.code,
@@ -543,7 +570,7 @@ export const analyzeMilitiaImportSheets = (
     return {
       rows: [], sheetName: "", headerRowNumber: 0, mappedColumns: [], unmappedColumns: [],
       missingColumns: [IMPORT_FIELD_LABELS.fullName, IMPORT_FIELD_LABELS.village, IMPORT_FIELD_LABELS.militiaCategory],
-      categoryCounts: { first_year: 0, mobile: 0, on_site: 0, specialist: 0 },
+      categoryCounts: { first_year: 0, mobile: 0, on_site: 0, specialist: 0, standing_militia: 0, ban_chqs_standing: 0 },
       validCount: 0, invalidCount: 0, warningCount: 0, sheetCandidates: []
     };
   }
@@ -588,11 +615,11 @@ export const buildMilitiaMatrix = <T extends MilitiaPersonLike>(people: T[], vil
   const militia = people.filter(isMilitiaPerson);
   const matrix = villages.map(village => {
     const villagePeople = militia.filter(person => resolveVillage(person.villageId || person.village, villages).village?.id === village.id);
-    const byCategory = Object.fromEntries(MILITIA_CATEGORIES.map(category => [
+    const byCategory = Object.fromEntries(VILLAGE_FORCE_CATEGORIES.map(category => [
       category.code,
       villagePeople.filter(person => normalizeMilitiaCategory(person.militiaCategory) === category.code).length
     ])) as Record<MilitiaCategoryCode, number>;
-    return { village, total: villagePeople.length, byCategory };
+    return { village, total: Object.values(byCategory).reduce((sum, value) => sum + value, 0), byCategory };
   });
   const byCategory = Object.fromEntries(MILITIA_CATEGORIES.map(category => [
     category.code,
@@ -602,7 +629,12 @@ export const buildMilitiaMatrix = <T extends MilitiaPersonLike>(people: T[], vil
     status.code,
     militia.filter(person => normalizeForceStatus(person.forceStatus) === status.code).length
   ])) as Record<ForceStatusCode, number>;
-  return { total: militia.length, matrix, byCategory, byStatus };
+  return {
+    total: militia.length,
+    villageTotal: matrix.reduce((sum, row) => sum + row.total, 0),
+    noVillageTotal: militia.filter(person => !resolveVillage(person.villageId || person.village, villages).village).length,
+    matrix, byCategory, byStatus
+  };
 };
 
 export const canManageMilitiaForce = (actor: {
