@@ -170,9 +170,9 @@ assert.match(server, /assertPersonalPasswordPolicy\(password\)/);
 assert.match(server, /assertPersonalPasswordPolicy\(newPassword\)/);
 assert.match(server, /ban_chqs_standing/);
 assert.match(server, /standing_militia/);
-assert.match(server, /assertTemporaryPasswordPolicy\(temporaryPassword, hasMilitiaDetail\(targetUser\)\)/);
+assert.match(server, /assertTemporaryPasswordPolicy\(temporaryPassword, hasMilitiaDetail\(targetUser\) && targetUser\.role !== UserRole\.ADMIN\)/);
 assert.match(server, /assertTemporaryPasswordPolicy\(commonPassword, true\)/);
-assert.match(server, /isAllowedTemporaryPassword\(temporaryPassword, true\)/);
+assert.match(server, /isAllowedTemporaryPassword\(temporaryPassword, bulkRole !== UserRole\.ADMIN\)/);
 
 // --- Repository: map trường mới, login username/email/phone, password_changed_at
 for (const column of [
