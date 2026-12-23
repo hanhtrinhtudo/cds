@@ -14,7 +14,6 @@ interface NewsCenterProps {
   activeNewsArg: News | null;
   onClearNewsArg: () => void;
   onNavigate: (tab: string, arg?: any) => void;
-  demoMode?: boolean;
 }
 
 const categories = [
@@ -37,7 +36,7 @@ function NewsImage({ src, alt, className }: { src?: string; alt: string; classNa
   return <img src={src} alt={alt} className={className} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
-export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavigate, demoMode = false }: NewsCenterProps) {
+export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavigate }: NewsCenterProps) {
   const [selectedNews, setSelectedNews] = useState<AppsScriptNews | null>(activeNewsArg as AppsScriptNews | null);
   const [newsCategory, setNewsCategory] = useState<(typeof categories)[number]>("Tin theo thời gian");
   const [onlineNews, setOnlineNews] = useState<AppsScriptNews[]>(news as AppsScriptNews[]);
@@ -88,11 +87,6 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     setSelectedNews(null);
     scrollAppToTop();
     if (category === "Tra cứu văn bản chính sách") return;
-    if (demoMode) {
-      setOnlineNews(dedupeNews(news as AppsScriptNews[]));
-      setFallback(false);
-      return;
-    }
     setLoading(true);
     try {
       let items: AppsScriptNews[];
@@ -130,20 +124,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     event?.preventDefault();
     setPolicyLoading(true);
     try {
-      const docs = demoMode ? [{
-        id: "demo-policy-doc",
-        title: "Văn bản minh họa phục vụ trình diễn tra cứu chính sách",
-        summary: "Không phải văn bản chính thức; khi vận hành thật cần đối chiếu nguồn văn bản đã kiểm chứng.",
-        so: "Minh họa",
-        loai: "Tài liệu trình diễn",
-        coquan: "Dữ liệu trình diễn",
-        linhvuc: "Giáo dục chính trị",
-        date: new Date().toISOString(),
-        link: "",
-        pdf: "",
-        sourceLabel: "Dữ liệu trình diễn",
-        documentKind: "related"
-      } as PolicyDoc] : await newsService.getPolicyDocs({ q, type, range, limit });
+      const docs = await newsService.getPolicyDocs({ q, type, range, limit });
       setPolicyDocs(docs);
       setFallback(newsService.wasFallbackUsed());
     } finally {

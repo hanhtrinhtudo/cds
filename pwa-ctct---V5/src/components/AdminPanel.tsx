@@ -87,6 +87,11 @@ export default function AdminPanel({
   const [selectedLearnerId, setSelectedLearnerId] = useState("");
   const [selectedLearnerSummary, setSelectedLearnerSummary] = useState<AnalyticsSummary>({});
   const [selectedLearnerPeqi, setSelectedLearnerPeqi] = useState<PEQIResult | null>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [userStatusFilter, setUserStatusFilter] = useState<"all" | "pending" | "active" | "suspended">("all");
+  const [userRoleFilter, setUserRoleFilter] = useState<"all" | UserRole>("all");
+  const [userActionBusyId, setUserActionBusyId] = useState("");
+  const [userActionMessage, setUserActionMessage] = useState("");
 
   // Topic form states
   const [showAddTopicForm, setShowAddTopicForm] = useState(false);
@@ -213,6 +218,50 @@ export default function AdminPanel({
   const pendingUsers = users.filter(u => u.accountStatus === "pending");
   const approvedUsers = users.filter(u => u.accountStatus !== "pending");
   const activeUsers = users.filter(u => u.accountStatus === "active");
+  const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const matchesUserFilters = (user: User) => {
+    const unitName = units.find(unit => unit.id === user.unitId)?.name || user.unitId || "";
+    const haystack = normalizeSearch(`${user.fullName} ${user.email || ""} ${user.phone || ""} ${unitName}`);
+    return (!userSearch.trim() || haystack.includes(normalizeSearch(userSearch.trim())))
+      && (userStatusFilter === "all" || user.accountStatus === userStatusFilter)
+      && (userRoleFilter === "all" || user.role === userRoleFilter);
+  };
+  const visiblePendingUsers = pendingUsers.filter(matchesUserFilters);
+  const visibleApprovedUsers = approvedUsers.filter(matchesUserFilters);
+  const roleLabel = (role: UserRole) => ({
+    [UserRole.MEMBER]: "Học viên",
+    [UserRole.INSTRUCTOR]: "Giảng viên",
+    [UserRole.POLITICAL_OFFICER]: "Chính trị viên",
+    [UserRole.ADMIN]: "Quản trị viên"
+  } as Record<UserRole, string>)[role] || "Cán bộ phụ trách";
+  const runUserStatusAction = async (user: User, status: AccountStatus) => {
+    const actionLabel = status === AccountStatus.ACTIVE ? "phê duyệt/kích hoạt" : status === AccountStatus.REJECTED ? "từ chối" : "tạm khóa";
+    if (status !== AccountStatus.ACTIVE && !window.confirm(`Đồng chí xác nhận ${actionLabel} tài khoản ${user.fullName}?`)) return;
+    setUserActionBusyId(user.id);
+    setUserActionMessage("");
+    try {
+      await onUpdateUserStatus(user.id, status);
+      setUserActionMessage(`Đã ${actionLabel} tài khoản ${user.fullName}.`);
+    } catch {
+      setUserActionMessage(`Chưa thể ${actionLabel} tài khoản ${user.fullName}. Vui lòng thử lại.`);
+    } finally {
+      setUserActionBusyId("");
+    }
+  };
+  const runUserRoleAction = async (user: User, role: UserRole) => {
+    if (role === user.role || !onChangeUserRole) return;
+    if (!window.confirm(`Đồng chí xác nhận đổi vai trò ${user.fullName} thành ${roleLabel(role)}?`)) return;
+    setUserActionBusyId(user.id);
+    setUserActionMessage("");
+    try {
+      await onChangeUserRole(user.id, role);
+      setUserActionMessage(`Đã đổi vai trò ${user.fullName} thành ${roleLabel(role)}.`);
+    } catch {
+      setUserActionMessage(`Chưa thể đổi vai trò ${user.fullName}. Vui lòng thử lại.`);
+    } finally {
+      setUserActionBusyId("");
+    }
+  };
   const analyticsMetric = (value: unknown, fallback = "--") => {
     if (typeof value === "number" && Number.isFinite(value)) return value.toLocaleString("vi-VN");
     if (typeof value === "string" && value.trim()) return value;
@@ -775,6 +824,26 @@ export default function AdminPanel({
       {/* 1. USERS LIST & APPROVAL PANEL */}
       {adminTab === "users" && (
         <div className="space-y-4 motion-fade-in" id="admin-users-subpanel">
+          <section className="pixel-surface space-y-3 p-4" aria-label="Tổng quan và tìm kiếm tài khoản">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-amber-50 p-3"><p className="text-lg font-extrabold text-amber-800">{pendingUsers.length}</p><p className="text-caption font-bold text-amber-800">Cần phê duyệt</p></div>
+              <div className="rounded-xl bg-green-50 p-3"><p className="text-lg font-extrabold text-green-800">{activeUsers.length}</p><p className="text-caption font-bold text-green-800">Đang hoạt động</p></div>
+              <div className="rounded-xl bg-[var(--app-color-surface-soft)] p-3"><p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{users.length}</p><p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tổng tài khoản</p></div>
+            </div>
+            <div className="grid gap-2 md:grid-cols-[1fr_180px_180px]">
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--app-color-border)] px-3">
+                <Search size={16} aria-hidden="true" />
+                <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none" aria-label="Tìm kiếm tài khoản" />
+              </label>
+              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
+                <option value="all">Mọi trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
+              </select>
+              <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
+                <option value="all">Mọi vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.ADMIN}>Quản trị viên</option>
+              </select>
+            </div>
+            {userActionMessage && <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">{userActionMessage}</p>}
+          </section>
           {currentUser.role === UserRole.ADMIN && !isStaticLegacyMode && (
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
@@ -833,8 +902,8 @@ export default function AdminPanel({
               </span>
             </h3>
 
-            {pendingUsers.length > 0 ? (
-              pendingUsers.map(u => {
+            {visiblePendingUsers.length > 0 ? (
+              visiblePendingUsers.map(u => {
                 const unitName = units.find(un => un.id === u.unitId)?.name || "Chưa xác định";
                 return (
                   <div key={u.id} className="flex flex-col gap-3 rounded-[var(--app-radius-card)] border border-amber-100 bg-amber-50/60 p-4 text-xs app-shadow-low">
@@ -851,14 +920,14 @@ export default function AdminPanel({
 
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
                       <button
-                        onClick={() => onUpdateUserStatus(u.id, AccountStatus.ACTIVE)}
+                        onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-xl transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <CheckCircle size={12} />
-                        <span>Duyệt nhập ngũ</span>
+                        <span>{userActionBusyId === u.id ? "Đang xử lý..." : "Phê duyệt"}</span>
                       </button>
                       <button
-                        onClick={() => onUpdateUserStatus(u.id, AccountStatus.REJECTED)}
+                        onClick={() => void runUserStatusAction(u, AccountStatus.REJECTED)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 bg-white hover:bg-red-50 text-red-700 font-extrabold text-caption uppercase rounded-xl border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <XCircle size={12} />
@@ -870,7 +939,7 @@ export default function AdminPanel({
               })
             ) : (
               <div className="pixel-surface p-4 py-6 text-center font-semibold text-[var(--app-color-text-muted)]">
-                Hiện không có tài khoản chờ duyệt.
+                Không có tài khoản chờ duyệt phù hợp bộ lọc.
               </div>
             )}
           </div>
@@ -878,11 +947,11 @@ export default function AdminPanel({
           {/* B. Approved military list */}
           <div className="space-y-2">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1">
-              Danh sách quân số chính thức ({approvedUsers.length} đ/c)
+              Danh sách quân số chính thức ({visibleApprovedUsers.length}/{approvedUsers.length} đ/c)
             </h3>
 
             <div className="space-y-2.5">
-              {approvedUsers.map(u => {
+              {visibleApprovedUsers.map(u => {
                 const unitName = units.find(un => un.id === u.unitId)?.name || "Chưa xác định";
                 return (
                   <div key={u.id} className="pixel-surface flex flex-col gap-3 p-4">
@@ -896,7 +965,7 @@ export default function AdminPanel({
                         </span>
                       </div>
                       <p className="text-[var(--app-color-text-muted)] font-semibold text-caption">
-                        Vai trò: {u.role === "member" ? "Học viên" : "Cán bộ phụ trách"} • {unitName}
+                        Vai trò: {roleLabel(u.role)} • {unitName}
                       </p>
                       <p className="text-caption text-[var(--app-color-text-muted)] font-mono">{u.email}</p>
                     </div>
@@ -905,7 +974,7 @@ export default function AdminPanel({
                       <div className="pt-2 border-t border-[var(--app-color-divider)] flex flex-wrap items-center gap-2 justify-end">
                         <select
                           value={u.role}
-                          onChange={e => onChangeUserRole?.(u.id, e.target.value as UserRole)}
+                          onChange={e => void runUserRoleAction(u, e.target.value as UserRole)} disabled={userActionBusyId === u.id}
                           className="mr-auto min-h-11 px-2 py-1.5 border border-[var(--app-color-border)] rounded-lg text-caption font-bold bg-white"
                           aria-label={`Vai trò của ${u.fullName}`}
                         >
@@ -924,14 +993,14 @@ export default function AdminPanel({
                         )}
                         {u.accountStatus === "active" ? (
                           <button
-                            onClick={() => onUpdateUserStatus(u.id, AccountStatus.SUSPENDED)}
+                            onClick={() => void runUserStatusAction(u, AccountStatus.SUSPENDED)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-caption uppercase rounded-lg transition border border-red-100 cursor-pointer"
                           >
                             Tạm khóa tài khoản
                           </button>
                         ) : (
                           <button
-                            onClick={() => onUpdateUserStatus(u.id, AccountStatus.ACTIVE)}
+                            onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-bold text-caption uppercase rounded-lg transition border border-[var(--app-color-border)] cursor-pointer"
                           >
                             Mở khóa tài khoản
@@ -942,9 +1011,9 @@ export default function AdminPanel({
                   </div>
                 );
               })}
-              {approvedUsers.length === 0 && (
+              {visibleApprovedUsers.length === 0 && (
                 <div className="pixel-surface p-4 py-6 text-center font-semibold text-[var(--app-color-text-muted)]">
-                  Hiện chưa có tài khoản đã kích hoạt.
+                  Không có tài khoản phù hợp bộ lọc.
                 </div>
               )}
             </div>

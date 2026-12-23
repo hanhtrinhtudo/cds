@@ -131,7 +131,6 @@ export default function ResultsAndRanking({
   }, [activeReviewArg]);
 
   useEffect(() => {
-    if (user.isDemoAccount) return;
     let active = true;
     examService.getLeaderboardExams().then(payload => {
       if (!active) return;
@@ -158,11 +157,6 @@ export default function ResultsAndRanking({
   }, []);
 
   useEffect(() => {
-    if (user.isDemoAccount) {
-      setRemoteLoading(false);
-      setRemoteFallback(false);
-      return;
-    }
     let active = true;
     if (!selectedBank && examOptions.length === 0) {
       setRemoteLoading(false);
@@ -265,7 +259,7 @@ export default function ResultsAndRanking({
   const liveLeaderboard = remoteLeaderboard
     .map(normalizeLeaderboardRow)
     .sort((a, b) => (a.rank - b.rank) || (b.points - a.points));
-  const leaderboard = user.isDemoAccount ? fallbackLeaderboard : remoteFallback ? [] : liveLeaderboard;
+  const leaderboard = remoteFallback ? [] : liveLeaderboard;
   const currentRankEntry = leaderboard.find(
     e => e.userId === user.id || e.fullName === displayPersonName(user.fullName)
   );

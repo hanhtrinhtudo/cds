@@ -51,7 +51,6 @@ export default function OfficialExam({
   userUnitName,
   exams,
   attempts,
-  allQuestions,
   onSaveExamAttempt,
   onSaveReview,
   activeExamArg,
@@ -82,13 +81,6 @@ export default function OfficialExam({
 
   useEffect(() => {
     let active = true;
-    if (user.isDemoAccount) {
-      setAvailableExams(exams as ExamWithBank[]);
-      setMockApiUnavailable(false);
-      setExamsLoadError(false);
-      setExamsLoading(false);
-      return () => { active = false; };
-    }
     setExamsLoading(true);
     Promise.all([examService.getMockExams(), examService.getOfficialExams()])
       .then(([mockBanks, officialBanks]) => {
@@ -130,7 +122,7 @@ export default function OfficialExam({
       })
       .finally(() => active && setExamsLoading(false));
     return () => { active = false; };
-  }, [exams, user.isDemoAccount]);
+  }, [exams]);
 
   useEffect(() => {
     if (!activeExamArg) return;
@@ -167,31 +159,6 @@ export default function OfficialExam({
     setStartError("");
     try {
       const target = selectedTargets[startKey] || selectedTargets[exam.bankId] || defaultExamTarget(exam);
-      if (user.isDemoAccount) {
-        const questions = allQuestions.slice(0, Math.min(10, allQuestions.length));
-        setFallback(false);
-        setExamQuestions(questions);
-        setRunnerAnswers({});
-        setCurrentQIdx(0);
-        setDurationSec(exam.durationSec || exam.durationMinutes * 60);
-        setTimeLeft(exam.durationSec || exam.durationMinutes * 60);
-        setSelectedExam(exam);
-        setExamMode("runner");
-        scrollAppToTop();
-        setActiveAttempt({
-          id: `demo_ea_${Date.now()}`,
-          examId: exam.bankId,
-          userId: user.id,
-          startedAt: new Date().toISOString(),
-          score: 0,
-          correctCount: 0,
-          wrongCount: 0,
-          passed: false,
-          status: "in_progress",
-          answers: {}
-        });
-        return;
-      }
       const response = exam.apiSource === "mock"
         ? await examService.getMockExamQuestions(exam.bankId, target)
         : await examService.getExamQuestions(exam.bankId, target);
@@ -326,9 +293,7 @@ export default function OfficialExam({
     setSubmitError("");
     setSubmitting(true);
     try {
-      const response = user.isDemoAccount
-        ? { attemptId, ts: submittedAt }
-        : await examService.submitExamResult(payload);
+      const response = await examService.submitExamResult(payload);
       attemptId = response.attemptId || attemptId;
       submittedAt = response.ts || submittedAt;
     } catch {

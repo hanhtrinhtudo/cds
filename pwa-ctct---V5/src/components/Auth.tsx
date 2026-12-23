@@ -4,17 +4,15 @@ import { authService } from "../services/authService";
 import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, Trophy, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
-import { DemoAccountRole, isDemoAccountsEnabled } from "../services/demoAccountService";
 
 interface AuthProps {
   currentUser: User | null;
   onLogin: (user: User | null) => void;
   onRegister: (userData: any) => void;
-  onDemoLogin?: (role: DemoAccountRole) => void;
   units: Unit[];
 }
 
-export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthProps) {
+export default function Auth({ currentUser, onLogin, units }: AuthProps) {
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +40,11 @@ export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthP
 
   const friendlyAuthError = (error: unknown, fallback: string) => {
     const message = error instanceof Error ? error.message : "";
-    if (/chờ phê duyệt|chưa được kích hoạt/i.test(message)) return message;
+    if (/chờ phê duyệt|chưa được kích hoạt|pending/i.test(message)) return "Tài khoản đang chờ phê duyệt. Đồng chí liên hệ quản trị đơn vị để được kích hoạt.";
+    if (/khóa|suspended|rejected|từ chối/i.test(message)) return "Tài khoản chưa được phép đăng nhập. Đồng chí liên hệ quản trị đơn vị để kiểm tra trạng thái.";
+    if (/sai|không đúng|invalid|unauthorized|401/i.test(message)) return "Tài khoản hoặc mật khẩu chưa đúng. Đồng chí kiểm tra lại và thử lại.";
+    if (/đã tồn tại|already|duplicate|409/i.test(message)) return "Tên đăng nhập đã được sử dụng. Đồng chí chọn tên đăng nhập khác.";
+    if (/network|fetch|kết nối|timeout/i.test(message)) return "Chưa kết nối được máy chủ. Đồng chí kiểm tra mạng và thử lại.";
     return fallback;
   };
 
@@ -113,6 +115,7 @@ export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthP
       })
       .then((res) => {
         setSuccessMsg(res.message || "Đăng ký đã được ghi nhận. Tài khoản chờ quản trị phê duyệt trước khi đăng nhập.");
+        setUsername(account);
         setActiveTab("login");
         setRegName("");
         setRegUsername("");
@@ -120,8 +123,8 @@ export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthP
         setRegPassword("");
         setRegConfirmPassword("");
       })
-      .catch(() => {
-        setError("Không thể đăng ký tài khoản. Vui lòng thử lại.");
+      .catch((error) => {
+        setError(friendlyAuthError(error, "Không thể đăng ký tài khoản. Vui lòng thử lại."));
       })
       .finally(() => setSubmitting(null));
   };
@@ -132,6 +135,10 @@ export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthP
     setError("");
     if (!password || !newPassword) {
       setError("Vui lòng nhập mật khẩu được cấp và mật khẩu mới.");
+      return;
+    }
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số.");
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -310,21 +317,11 @@ export default function Auth({ currentUser, onLogin, onDemoLogin, units }: AuthP
                 <section className="auth-support-note" aria-label="Hướng dẫn khôi phục mật khẩu">
                   <LockKeyhole size={15} aria-hidden="true" />
                   <span>
-                    <strong>Khôi phục mật khẩu:</strong> liên hệ quản trị đơn vị. Không gửi mật khẩu qua tin nhắn.
+                    <strong>Khôi phục mật khẩu:</strong> liên hệ quản trị đơn vị, cung cấp họ tên và tên đăng nhập để được cấp mật khẩu khởi tạo. Đăng nhập bằng mật khẩu khởi tạo rồi đổi ngay mật khẩu cá nhân. Không gửi mật khẩu qua tin nhắn.
                   </span>
                 </section>
               )}
               <PrimaryButton label={submitting === "login" ? "Đang đăng nhập..." : "Đăng nhập"} id="btn-login-submit" loading={submitting === "login"} disabled={Boolean(submitting)} />
-              {isDemoAccountsEnabled() && onDemoLogin && (
-                <section className="mt-5 border-t border-[var(--app-color-divider)] pt-4" aria-label="Tài khoản trình diễn">
-                  <p className="text-sm font-extrabold text-[var(--app-color-text-primary)]">Tài khoản trình diễn</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-muted)]">Chỉ dùng trên bản xem trước với dữ liệu minh họa tách riêng. Không đồng bộ hồ sơ chính thức.</p>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <button type="button" onClick={() => onDemoLogin("learner")} className="min-h-11 rounded-[10px] border border-[var(--app-color-brand-primary)] bg-white px-3 text-sm font-extrabold text-[var(--app-color-brand-primary)]">Người học trình diễn</button>
-                    <button type="button" onClick={() => onDemoLogin("political_officer")} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 text-sm font-extrabold text-white">Chính trị viên trình diễn</button>
-                  </div>
-                </section>
-              )}
             </form>
           ) : (
             <form onSubmit={handleRegister} className="auth-form auth-form-register" id="register-form" autoComplete="on" noValidate>
