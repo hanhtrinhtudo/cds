@@ -49,6 +49,6 @@ assert.match(server, /canManageAccountStatus/);
 assert.match(server, /actor\.user\.role === UserRole\.POLITICAL_OFFICER/);
 assert.match(server, /target\.role === UserRole\.MEMBER/);
 assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
-assert.match(frontend, /\["instructor", "giang-vien", "giảng viên"\]\.includes\(normalized\)\) return "instructor"/);
+assert.match(read("src/utils/roleCatalog.ts"), /instructor[\s\S]*giang_vien/);
 assert.match(provisioningDoc, /Đăng ký công khai chỉ tạo tài khoản người học/);
 assert.match(provisioningDoc, /Chỉ quản trị viên hiện hữu/);

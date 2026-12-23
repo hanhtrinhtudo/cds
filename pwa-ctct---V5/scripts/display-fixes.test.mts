@@ -11,11 +11,15 @@ import {
   displayPersonName,
   formatPercentVi,
   formatViDate,
+  formatViDateTime,
+  learningObjectiveItems,
   overallLearningPercent,
   stripFileNames
 } from "../src/utils/display";
-import { filterRelevantNews, isRelevantNews } from "../src/utils/newsRelevance";
-import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc";
+import { filterRelevantNews, isRelevantNews, sortNewsByPublishedAtDesc } from "../src/utils/newsRelevance";
+import { dedupePolicyDocs, normalizePolicyDoc, sortPolicyDocsByDateDesc } from "../src/utils/policyDoc";
+import { getNewsImageUrl, hasOwnNewsImage, NEWS_IMAGE_FALLBACK_URL } from "../src/utils/newsImage";
+import { parseTutorTextBlocks, stripTutorBulletPrefix } from "../src/utils/aiTutorText";
 import { permissionService } from "../src/services/permissionService";
 import { AccountStatus, UserRole } from "../src/types";
 import {
@@ -272,13 +276,13 @@ assert.match(mainSource, /AppErrorBoundary/);
 assert.match(mainSource, /Tải lại trang/);
 
 // 11. Trung tâm chất lượng giáo dục chính trị: đủ luồng bồi dưỡng, thảo luận,
-// kết quả học tập, đo hiệu quả, thi đua và kết xuất hồ sơ chính thức.
+// đánh giá toàn diện, đo hiệu quả, thi đua; không bịa dữ liệu hoặc hứa đồng bộ.
 const qualityCenter = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
 for (const label of [
   "Đối chiếu hệ giải pháp",
   "Kế hoạch bồi dưỡng",
   "Thảo luận, liên hệ thực tiễn",
-  "Ghi nhận kết quả học tập",
+  "Đánh giá toàn diện",
   "Ghi mốc đo hiệu quả",
   "Đề xuất thi đua, nêu gương",
   "Chưa đủ dữ liệu để kết luận hiệu quả",
@@ -289,7 +293,6 @@ for (const label of [
 ]) {
   assert.ok(qualityCenter.includes(label), `thiếu chức năng chất lượng: ${label}`);
 }
-assert.doesNotMatch(qualityCenter, /attitudeScore|behaviorScore|disciplineScore|assessment\.attitude|assessment\.behavior/);
 const qualityService = readFileSync(join(root, "src/services/educationQualityService.ts"), "utf8");
 assert.match(qualityService, /cdspct_education_quality_v1/);
 assert.match(qualityService, /editorialStatusLabel/);
@@ -549,3 +552,81 @@ const blankStandingTemplate = validateMilitiaImport(parseDelimitedRows([
   ",,123456,,Dân quân thường trực,Chiến sĩ,Có,Chờ bổ sung danh sách tiểu đội dự kiến năm 2027"
 ].join("\n")));
 assert.equal(blankStandingTemplate.length, 0);
+
+
+// 17. Slice UI: đăng ký không invalid ban đầu, panel trang chủ đóng khi đổi
+// route, tài liệu không kẹt trạng thái chuẩn bị, tin/văn bản theo thời gian
+// kèm nguồn/ngày và cảnh báo dữ liệu cũ, AI không hiện "• -"/label bị cắt.
+const authSlice = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
+assert.match(authSlice, /registerTouched\[field\]/, "lỗi đăng ký chỉ hiện sau khi chạm trường/gửi");
+assert.doesNotMatch(authSlice, /^\s+required\s*$/m, "không dùng required gốc gây invalid ban đầu");
+assert.doesNotMatch(authSlice, /minLength=/, "không dùng minLength gốc gây invalid ban đầu");
+assert.match(authSlice, /aria-invalid=\{Boolean\(visibleRegisterError\("unit"\)\)\}/);
+assert.match(authSlice, /không dùng 123456/, "hint mật khẩu ghi đủ quy tắc");
+assert.match(authSlice, /Mật khẩu nhập lại đã khớp/);
+
+const dashboardSlice = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
+assert.match(dashboardSlice, /setMorePanelOpen\(false\);\s*onNavigate\(tab, arg\)/, "đóng panel trước khi đổi route");
+assert.match(dashboardSlice, /Cần ôn lại và tin mới/, "panel ghi rõ nội dung");
+assert.match(dashboardSlice, /sortNewsByPublishedAtDesc/);
+
+const learningSlice = readFileSync(join(root, "src/components/LearningCenter.tsx"), "utf8");
+assert.match(learningSlice, /detailRequestRef/, "chống kết quả bài cũ ghi đè bài đang xem");
+assert.match(learningSlice, /!\(detailTopic\.pdfUrl && !pdfLoading\)/, "PDF đã hiện thì ẩn banner chuẩn bị");
+assert.match(learningSlice, /learningObjectiveItems\(detailTopic\.objective/);
+assert.deepEqual(
+  learningObjectiveItems("Nghiên cứu tài liệu: Kỷ luật quân đội", { title: "Kỷ luật quân đội", category: "Kỷ luật" }).length,
+  3,
+  "mục tiêu chung chung được suy ra từ tiêu đề bài"
+);
+assert.deepEqual(
+  learningObjectiveItems("1. Nắm  khái niệm ; 2. Vận dụng vào  nhiệm vụ.", { title: "Bài học" }),
+  ["Nắm khái niệm.", "Vận dụng vào nhiệm vụ."],
+  "mục tiêu được tách ý và chuẩn hóa dấu cách"
+);
+
+const newsSlice = readFileSync(join(root, "src/components/NewsCenter.tsx"), "utf8");
+assert.match(newsSlice, /sortNewsByPublishedAtDesc\(filterRelevantNews/);
+assert.match(newsSlice, /sortPolicyDocsByDateDesc/);
+assert.match(newsSlice, /StaleDataNotice/);
+assert.match(newsSlice, /Nguồn: \{sourceLabel\} · Ngày ban hành: \{issuedDate\}/);
+assert.match(newsSlice, /aspect-\[16\/9\]/, "ảnh tin cắt theo tỉ lệ 16/9");
+assert.doesNotMatch(newsSlice, /prioritizeNews/, "tin không xếp theo điểm liên quan thay thời gian");
+assert.deepEqual(
+  sortNewsByPublishedAtDesc([
+    { title: "Cũ nhưng liên quan cao", publishedAt: "2026-12-20T08:00:00" },
+    { title: "Mới nhất", publishedAt: "23/12/2026 09:30" },
+    { title: "Không rõ ngày", publishedAt: "không rõ" },
+    { title: "Giữa", publishedAt: "2026-12-22T08:00:00" }
+  ]).map(item => item.title),
+  ["Mới nhất", "Giữa", "Cũ nhưng liên quan cao", "Không rõ ngày"]
+);
+assert.equal(formatViDateTime("không rõ"), "Chưa ghi thời gian đăng");
+assert.equal(formatViDateTime("2026-12-23T09:05:00"), "23/12/2026 09:05");
+assert.equal(getNewsImageUrl({ title: "Tin thiếu ảnh" }), NEWS_IMAGE_FALLBACK_URL);
+assert.equal(getNewsImageUrl({ image: "không có ảnh", thumbnailUrl: "https://example.invalid/a.webp" }), "https://example.invalid/a.webp");
+assert.equal(hasOwnNewsImage({ cover: "/images/local.webp" }), true);
+assert.equal(hasOwnNewsImage({}), false);
+const sourcedDoc = normalizePolicyDoc({ so: "01/2026/NĐ-CP", title: "Nghị định về chính sách", source: "chinhphu", date: "2026-01-02" });
+assert.equal(sourcedDoc.sourceLabel, "Cổng Thông tin điện tử Chính phủ", "văn bản chính thức giữ nguồn dữ liệu");
+assert.equal(normalizePolicyDoc({ title: "Quy định kỷ luật" }).sourceLabel, "", "thiếu nguồn không gán mặc định");
+assert.deepEqual(
+  sortPolicyDocsByDateDesc([
+    normalizePolicyDoc({ title: "Văn bản cũ", date: "2025-01-01" }),
+    normalizePolicyDoc({ title: "Văn bản không ngày" }),
+    normalizePolicyDoc({ title: "Văn bản mới", date: "01/12/2026" })
+  ]).map(doc => doc.title),
+  ["Văn bản mới", "Văn bản cũ", "Văn bản không ngày"]
+);
+
+const aiSlice = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
+assert.match(aiSlice, /parseTutorTextBlocks/);
+assert.match(aiSlice, /sr-only">Tài liệu học tập/, "label chọn tài liệu không xếp chồng gây cắt trong toolbar");
+assert.doesNotMatch(aiSlice, /mt-6 inline-flex/, "nút xóa lịch sử không lệch khỏi toolbar");
+assert.equal(stripTutorBulletPrefix("• - Ý chính"), "Ý chính");
+assert.equal(stripTutorBulletPrefix("- • Ý chính"), "Ý chính");
+assert.deepEqual(parseTutorTextBlocks("Mở đầu\n• - Ý một\n- Ý hai\n1. Bước một"), [
+  { kind: "paragraph", text: "Mở đầu" },
+  { kind: "bulletList", items: ["Ý một", "Ý hai"] },
+  { kind: "numberedList", items: ["Bước một"] }
+]);
