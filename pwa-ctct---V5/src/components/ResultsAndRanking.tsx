@@ -26,6 +26,7 @@ import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, form
 import { scrollAppToTop } from "../utils/scroll";
 import { authService } from "../services/authService";
 import { resolveVillage } from "../utils/militiaCatalog";
+import { isStrongPersonalPassword } from "../utils/passwordPolicy";
 import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 
 type ExamOption = {
@@ -102,8 +103,8 @@ export default function ResultsAndRanking({
       setPasswordError("Vui lòng nhập đủ mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới.");
       return;
     }
-    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      setPasswordError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số.");
+    if (!isStrongPersonalPassword(newPassword)) {
+      setPasswordError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được là 123456.");
       return;
     }
     if (newPassword !== confirmPassword) {

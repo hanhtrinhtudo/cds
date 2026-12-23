@@ -6,6 +6,7 @@ import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
 import { CANONICAL_UNITS, isCanonicalUnitName } from "../utils/unitCatalog";
 import { resolveVillage } from "../utils/militiaCatalog";
+import { PERSONAL_PASSWORD_POLICY_MESSAGE, isStrongPersonalPassword } from "../utils/passwordPolicy";
 import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 
 interface AuthProps {
@@ -99,8 +100,8 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Vui lòng chọn đơn vị trong danh sách.");
       return;
     }
-    if (!regPassword || regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/[0-9]/.test(regPassword)) {
-      setError("Mật khẩu phải ít nhất 8 ký tự, gồm cả chữ và số.");
+    if (!isStrongPersonalPassword(regPassword)) {
+      setError(PERSONAL_PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -140,8 +141,12 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       setError("Vui lòng nhập mật khẩu được cấp và mật khẩu mới.");
       return;
     }
-    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số.");
+    if (!isStrongPersonalPassword(newPassword)) {
+      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên 123456.");
+      return;
+    }
+    if (newPassword === password) {
+      setError("Mật khẩu mới phải khác mật khẩu tạm được cấp.");
       return;
     }
     if (newPassword !== confirmNewPassword) {
