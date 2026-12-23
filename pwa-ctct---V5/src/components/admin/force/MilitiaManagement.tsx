@@ -475,6 +475,7 @@ export default function MilitiaManagement({
         ];
         const accountedUsernames = new Set([
           ...createdUsernames,
+          ...result.updatedUsernames.map(username => foldVietnamese(username)),
           ...result.skipped.map(item => foldVietnamese(item.username || "")),
           ...result.failed.map(item => foldVietnamese(item.username || ""))
         ]);
@@ -484,10 +485,10 @@ export default function MilitiaManagement({
         }
         setImportFailures(failures);
         setNotice(
-          `Máy chủ xác nhận: tạo ${result.createdCount}, bỏ qua ${result.skippedCount}, lỗi ${result.failedCount} trên ${prepared.length} dòng.` +
+          `Máy chủ xác nhận: tạo ${result.createdCount}, gắn hồ sơ tài khoản có sẵn ${result.updatedCount}, bỏ qua ${result.skippedCount}, lỗi ${result.failedCount} trên ${prepared.length} dòng.` +
           (createdPrepared.length ? " Xuất file bàn giao một lần rồi xóa mật khẩu khỏi màn hình." : " Xem nguyên nhân từng dòng ở cảnh báo bên dưới.")
         );
-        if (createdPrepared.length) {
+        if (createdPrepared.length || result.updatedCount) {
           try {
             setPeople(await militiaService.listUsers(villages));
           } catch {
