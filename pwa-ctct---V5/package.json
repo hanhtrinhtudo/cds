@@ -18,7 +18,8 @@
     "test:migration:staging": "node scripts/staging-migration.test.mjs",
     "test:migration:reconcile": "node scripts/staging-reconciliation.test.mjs",
     "test:display": "tsx scripts/display-fixes.test.mts",
-    "test:ai": "tsx scripts/ai-openai.test.mts"
+    "test:ai": "tsx scripts/ai-openai.test.mts",
+    "test:phase01": "tsx scripts/phase01-foundation.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

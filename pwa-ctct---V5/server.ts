@@ -8,6 +8,7 @@ import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
+import { LoginRateLimiter, isTokenPasswordVersionCurrent, passwordVersion } from "./src/utils/authSessionPolicy";
 import {
   MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
   PERSONAL_PASSWORD_POLICY_MESSAGE,
@@ -91,7 +92,7 @@ const getBearerToken = (req: express.Request): string | null => {
 
 const signAppToken = (user: User): string => {
   return jwt.sign(
-    { role: user.role, accountStatus: user.accountStatus },
+    { role: user.role, accountStatus: user.accountStatus, pwdv: passwordVersion(user.passwordChangedAt) },
     JWT_SECRET,
     {
       subject: user.id,
@@ -124,12 +125,10 @@ const getAuthUser = async (req: express.Request): Promise<User | null> => {
   if (!authUserId) return null;
   const user = (await dbEngine.getUserById(authUserId)) || null;
   if (!user) return null;
-  // Thu hồi token cũ sau khi đổi/đặt lại mật khẩu: token cấp trước thời
-  // điểm passwordChangedAt không còn hiệu lực (trừ token mới cấp ngay
-  // trong cùng giây đổi mật khẩu).
-  const changedAt = user.passwordChangedAt ? Date.parse(user.passwordChangedAt) : NaN;
-  const issuedAt = typeof payload?.iat === "number" ? payload.iat * 1000 : NaN;
-  if (Number.isFinite(changedAt) && Number.isFinite(issuedAt) && issuedAt < changedAt - 1000) {
+  // Thu hồi token cũ sau đổi/đặt lại mật khẩu bằng phiên bản mật khẩu
+  // chính xác tới mili giây; token cấp cùng giây nhưng trước thời điểm đổi
+  // vẫn bị từ chối vì pwdv không khớp passwordChangedAt hiện tại.
+  if (!isTokenPasswordVersionCurrent(payload?.pwdv, user.passwordChangedAt)) {
     return null;
   }
   return user;
@@ -154,26 +153,12 @@ const attachRequestUser = (req: express.Request, user: User) => {
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const loginRateLimiter = new LoginRateLimiter(LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
 
 const getLoginAttemptKey = (req: express.Request, login: string) => `${req.ip}:${login.toLowerCase()}`;
 
-const isLoginRateLimited = (key: string): boolean => {
-  const attempt = loginAttempts.get(key);
-  if (!attempt) return false;
-  if (attempt.resetAt <= Date.now()) {
-    loginAttempts.delete(key);
-    return false;
-  }
-  return attempt.count >= LOGIN_MAX_ATTEMPTS;
-};
-
-const recordLoginFailure = (key: string) => {
-  const current = loginAttempts.get(key);
-  loginAttempts.set(key, current && current.resetAt > Date.now()
-    ? { ...current, count: current.count + 1 }
-    : { count: 1, resetAt: Date.now() + LOGIN_WINDOW_MS });
-};
+const isLoginRateLimited = (key: string): boolean => loginRateLimiter.isLimited(key);
+const recordLoginFailure = (key: string) => loginRateLimiter.recordFailure(key);
 
 const assertPersonalPasswordPolicy = (password: string) => {
   if (!isStrongPersonalPassword(password)) {
@@ -690,7 +675,7 @@ app.post("/api/auth/login", async (req, res) => {
     }
 
     const updatedUser = await dbEngine.updateUser(authUser.id, { lastLoginAt: new Date().toISOString() });
-    loginAttempts.delete(attemptKey);
+    loginRateLimiter.clear(attemptKey);
     await dbEngine.addAuditLog({
       userId: updatedUser.id,
       userName: updatedUser.fullName,
