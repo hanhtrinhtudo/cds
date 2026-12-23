@@ -1,0 +1,40 @@
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, QualityRecordError } from "../../utils/educationQualityRecords";
+
+const memory = new MemoryQualityStore();
+const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
+async function client() { return (await import("../supabaseClient")).supabase; }
+const fromRow=(r:any):StoredQualityRecord=>({id:r.id,type:r.record_type,learnerId:r.learner_id||"",unit:r.unit||"",villageId:r.village_id||undefined,militiaCategory:r.militia_category||undefined,createdBy:r.created_by,assignedTo:r.assigned_to||undefined,status:r.status,payload:r.payload||{},version:Number(r.version||1),createdAt:r.created_at,updatedAt:r.updated_at,deletedAt:r.deleted_at||undefined,migrationBatchId:r.migration_batch_id||undefined});
+const toRow=(r:StoredQualityRecord)=>({id:r.id,record_type:r.type,learner_id:r.learnerId||null,unit:r.unit,village_id:r.villageId||null,militia_category:r.militiaCategory||null,created_by:r.createdBy,assigned_to:r.assignedTo||null,status:r.status,payload:r.payload,version:r.version,created_at:r.createdAt,updated_at:r.updatedAt,deleted_at:r.deletedAt||null,migration_batch_id:r.migrationBatchId||null});
+
+export const educationQualityRepository={
+  async list(actor:QualityActor){
+    if(useMemory())return memory.list(actor);
+    const supabase=await client();const{data,error}=await supabase.from("education_quality_records").select("*").is("deleted_at",null).order("updated_at",{ascending:false}).limit(1000);
+    if(error)throw error;return(data||[]).map(fromRow).filter(r=>canReadQualityRecord(actor,r));
+  },
+  async upsert(actor:QualityActor,input:any,expectedVersion?:number){
+    if(useMemory())return memory.upsert(actor,input,expectedVersion);
+    const supabase=await client();const id=String(input?.id||"");
+    const{data:existingRow,error:readError}=await supabase.from("education_quality_records").select("*").eq("id",id).maybeSingle();
+    if(readError)throw readError;const existing=existingRow?fromRow(existingRow):undefined;
+    const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing);
+    if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)return{record:existing,created:false,idempotent:true};
+    if(existing&&expectedVersion!==existing.version)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);
+    let query=existing?supabase.from("education_quality_records").update(toRow(next)).eq("id",id).eq("version",existing.version):supabase.from("education_quality_records").insert(toRow(next));
+    const{data,error}=await query.select("*").single();if(error)throw error;
+    return{record:fromRow(data),created:!existing,idempotent:false};
+  },
+  async migrate(actor:QualityActor,batchId:string,inputs:any[]){
+    if(useMemory())return memory.migrate(actor,batchId,inputs);
+    let created=0,skipped=0;const errors:any[]=[];
+    for(let index=0;index<inputs.length;index++){try{const r=await this.upsert(actor,{...inputs[index],migrationBatchId:batchId},inputs[index]?.version);r.created?created++:skipped++;}catch(e:any){errors.push({index,code:e.code||"ERROR",error:e.message});}}
+    return{batchId,created,skipped,errors,total:inputs.length};
+  },
+  async rollback(actor:QualityActor,batchId:string){
+    if(useMemory())return memory.rollback(actor,batchId);
+    if(!["admin","political_officer","instructor"].includes(actor.role))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới rollback đợt chuyển đổi.",403);
+    const supabase=await client();const now=new Date().toISOString();
+    const{data,error}=await supabase.from("education_quality_records").update({deleted_at:now,updated_at:now}).eq("migration_batch_id",batchId).is("deleted_at",null).select("id");
+    if(error)throw error;return{batchId,rolledBack:data?.length||0};
+  }
+};
