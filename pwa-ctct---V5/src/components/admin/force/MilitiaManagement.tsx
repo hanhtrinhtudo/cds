@@ -13,12 +13,13 @@ import {
   DEFAULT_VILLAGES,
   FORCE_STATUSES,
   MILITIA_CATEGORIES,
+  MilitiaImportAnalysis,
   MilitiaImportRow,
   VillageCatalogItem,
+  analyzeMilitiaImportSheets,
   buildMilitiaMatrix,
   foldVietnamese,
-  resolveVillage,
-  validateMilitiaImport
+  resolveVillage
 } from "../../../utils/militiaCatalog";
 import { canonicalUnitName } from "../../../utils/unitCatalog";
 import { permissionService } from "../../../services/permissionService";
@@ -40,7 +41,7 @@ import {
   militiaHandoffCsv,
   militiaImportTemplateCsv,
   militiaService,
-  parseMilitiaImportFile
+  parseMilitiaImportWorkbook
 } from "../../../services/militiaService";
 import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "../../ui";
 
@@ -127,6 +128,7 @@ export default function MilitiaManagement({
   const [resetHandoff, setResetHandoff] = useState<{ fullName: string; username: string; temporaryPassword: string } | null>(null);
 
   const [importRows, setImportRows] = useState<MilitiaImportRow[]>([]);
+  const [importAnalysis, setImportAnalysis] = useState<MilitiaImportAnalysis | null>(null);
   const [importFileName, setImportFileName] = useState("");
   const [passwordMode, setPasswordMode] = useState<"generated" | "shared">("shared");
   const [sharedPassword, setSharedPassword] = useState(MILITIA_SHARED_TEMPORARY_PASSWORD);
@@ -377,19 +379,23 @@ export default function MilitiaManagement({
     setImportFailures([]);
     setBusy("parse-import");
     try {
-      const table = await parseMilitiaImportFile(file);
-      const normalizedTable = table.map((row, rowIndex) => rowIndex === 0 ? row : row.map(cell => {
-        const category = MILITIA_CATEGORIES.find(item => item.code === cell.trim());
-        if (category) return category.label;
-        const status = FORCE_STATUSES.find(item => item.code === cell.trim());
-        return status ? status.label : cell;
-      }));
-      const rows = validateMilitiaImport(normalizedTable, villages, people);
-      setImportRows(rows);
+      const workbook = await parseMilitiaImportWorkbook(file);
+      // Tự chọn sheet danh sách đầy đủ nhất và tự tìm hàng cột, kể cả file
+      // bàn giao có tiêu đề/ghi chú/dòng trống phía trên hàng cột.
+      const analysis = analyzeMilitiaImportSheets(workbook.sheets, villages, people);
+      setImportAnalysis(analysis);
+      setImportRows(analysis.rows);
       setImportFileName(file.name);
-      if (!rows.length) setActionError("File chỉ có dòng tiêu đề, chưa có người nào để nhập.");
+      if (!analysis.rows.length) {
+        setActionError(analysis.missingColumns.length
+          ? `Chưa nhận diện được cột bắt buộc: ${analysis.missingColumns.join(", ")}. Hãy kiểm tra hàng tiêu đề của file.`
+          : "File chưa có người nào để nhập.");
+      } else if (analysis.missingColumns.length) {
+        setActionError(`File thiếu cột bắt buộc: ${analysis.missingColumns.join(", ")}. Các dòng liên quan đã được đánh dấu lỗi ở phần xem trước.`);
+      }
     } catch (error) {
       setImportRows([]);
+      setImportAnalysis(null);
       setImportFileName(file.name);
       setActionError(errorMessage(error, "Không đọc được file nhập."));
     } finally {
@@ -413,7 +419,9 @@ export default function MilitiaManagement({
     if (!window.confirm(`Tạo ${validImportRows.length} tài khoản dân quân từ các dòng hợp lệ?`)) return;
     const prepared = validImportRows.map(row => ({
       row,
-      temporaryPassword: passwordMode === "shared" ? sharedPassword.trim() : generateTemporaryPassword()
+      // File bàn giao/nhập chuẩn có mật khẩu tạm thì dùng đúng mật khẩu đó;
+      // chỉ sinh/áp mật khẩu chung khi file không ghi mật khẩu.
+      temporaryPassword: row.temporaryPassword || (passwordMode === "shared" ? sharedPassword.trim() : generateTemporaryPassword())
     }));
     void runAction("bulk-create", async () => {
       try {
@@ -428,6 +436,17 @@ export default function MilitiaManagement({
           militiaCategoryLabel: militiaCategoryDisplayLabel(item.row.militiaCategory)
         })));
         setImportRows(current => current.filter(row => !createdUsernames.has(foldVietnamese(row.username))));
+        setImportAnalysis(current => current ? {
+          ...current,
+          rows: current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username))),
+          validCount: current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username)) && row.errors.length === 0).length,
+          invalidCount: current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username)) && row.errors.length > 0).length,
+          warningCount: current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username)) && row.warnings.length > 0).length,
+          categoryCounts: Object.fromEntries(MILITIA_CATEGORIES.map(category => [
+            category.code,
+            current.rows.filter(row => !createdUsernames.has(foldVietnamese(row.username)) && row.errors.length === 0 && row.militiaCategory === category.code).length
+          ])) as MilitiaImportAnalysis["categoryCounts"]
+        } : current);
         const failures = result.failed.map(item => `${item.username ? `${item.username}: ` : ""}${item.error}`);
         const notCreated = prepared.filter(item => !createdUsernames.has(foldVietnamese(item.row.username)));
         if (notCreated.length && !failures.length) failures.push(`Máy chủ chưa xác nhận tạo ${notCreated.length} tài khoản; các dòng này vẫn ở phần xem trước.`);
@@ -883,7 +902,7 @@ export default function MilitiaManagement({
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
               <AppHeading level="h3" variant="title">Nhập tài khoản dân quân hàng loạt</AppHeading>
-              <AppCaption>Nhận CSV/TSV, Excel .xlsx (trang đầu) hoặc .xls dạng XML. Kiểm tra lỗi từng dòng trước khi tạo; chỉ dòng hợp lệ được gửi lên máy chủ.</AppCaption>
+              <AppCaption>Nhận CSV/TSV, Excel .xlsx nhiều trang hoặc .xls dạng XML, gồm cả file nhập chuẩn và file bàn giao tài khoản. Phần mềm tự chọn trang danh sách, tìm hàng cột và kiểm tra lỗi từng dòng trước khi tạo.</AppCaption>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => downloadTextFile("mau-nhap-dan-quan-yen-the.csv", militiaImportTemplateCsv())}>
@@ -904,7 +923,7 @@ export default function MilitiaManagement({
             </div>
             <Alert
               variant="info"
-              description="Cột bắt buộc: Họ và tên, Thôn/bản (mã YT01–YT12 hoặc tên thôn/bản, ví dụ YT12 hoặc Thôn Đồng Tâm), Đối tượng dân quân. Tên đăng nhập để trống sẽ được tạo từ họ tên và năm sinh."
+              description="Cột bắt buộc: Họ và tên, Thôn/bản (mã YT01–YT12 hoặc tên thôn/bản, ví dụ YT12 hoặc Thôn Đồng Tâm), Đối tượng dân quân. Số điện thoại trống chỉ cảnh báo bổ sung hồ sơ, không chặn tạo tài khoản."
             />
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
@@ -934,6 +953,14 @@ export default function MilitiaManagement({
                 <div>
                   <AppHeading level="h3" variant="title">Xem trước dữ liệu nhập</AppHeading>
                   <AppCaption>{validImportRows.length} dòng hợp lệ · {invalidImportRows.length} dòng lỗi · {importRows.filter(row => row.warnings.length).length} dòng có cảnh báo.</AppCaption>
+                  {importAnalysis && (
+                    <AppCaption className="mt-1 block">
+                      Đã nhận diện trang “{importAnalysis.sheetName || "CSV"}”, hàng cột dòng {importAnalysis.headerRowNumber}. Quân số hợp lệ: {MILITIA_CATEGORIES.map(category => `${category.shortLabel} ${importAnalysis.categoryCounts[category.code]}`).join(" · ")}.
+                      {importAnalysis.mappedColumns.length > 0 && <> Cột đã nhận diện: {importAnalysis.mappedColumns.map(item => item.header === item.label ? item.label : `${item.header} → ${item.label}`).join(", ")}.</>}
+                      {importAnalysis.unmappedColumns.length > 0 && <> Cột chưa nhận diện (không dùng khi tạo): {importAnalysis.unmappedColumns.join(", ")}.</>}
+                      {importAnalysis.missingColumns.length > 0 && <> Thiếu cột bắt buộc: {importAnalysis.missingColumns.join(", ")}.</>}
+                    </AppCaption>
+                  )}
                 </div>
                 <Button type="button" loading={busy === "bulk-create"} disabled={!validImportRows.length} onClick={createImportedAccounts}>
                   Tạo {validImportRows.length} tài khoản hợp lệ
