@@ -8,6 +8,7 @@ import {
   resolveVillage,
   validateMilitiaImport
 } from "../src/utils/militiaCatalog";
+import { assessMilitiaServerHealth, parseMilitiaBulkPayload } from "../src/services/militiaService";
 import {
   MILITIA_SHARED_TEMPORARY_PASSWORD,
   isAllowedMilitiaTemporaryPassword,
@@ -234,5 +235,75 @@ assert.match(appsScriptDoc, /handover/);
 assert.match(appsScriptDoc, /mật khẩu tạm chung\s*`123456`/);
 assert.match(appsScriptDoc, /không áp dụng cho `register`/);
 assert.match(appsScriptDoc, /không được giữ nguyên\s*`123456`/);
+
+// --- Health: Apps Script cũ 4 nhóm bị chặn trước nhập; bản mới 6 nhóm sẵn sàng
+const oldHealth = assessMilitiaServerHealth({
+  ok: true, build: "old", categories: 4, villages: 12,
+  actions: ["admin_bulk_create_militia"]
+});
+assert.equal(oldHealth.ready, false);
+assert.match(oldHealth.warnings.join(" "), /4\/6 nhóm/);
+const newHealth = assessMilitiaServerHealth({
+  ok: true, build: "2026-12-23-real-operation-v3-bulk-diagnostics", categories: 6, villages: 12,
+  actions: ["admin_bulk_create_militia", "admin_militia_report", "admin_assign_militia"]
+});
+assert.equal(newHealth.ready, true);
+
+// --- Bulk 14 dòng Ban CHQS: tạo/bỏ qua/lỗi tách riêng, gồm thiếu quyền vai trò quản lý
+const batch14 = Array.from({ length: 14 }, (_, index) => ({
+  rowNumber: index + 2,
+  fullName: `Người kiểm thử ${index + 1}`,
+  username: `kiemthu${index + 1}`,
+  militiaCategory: "ban_chqs_standing",
+  role: index < 4 ? "political_officer" : index < 8 ? "instructor" : "member",
+  temporaryPassword: "123456"
+}));
+const parsed14 = parseMilitiaBulkPayload({
+  ok: true,
+  build: "2026-12-23-real-operation-v3-bulk-diagnostics",
+  createdCount: 6, skippedCount: 0, failedCount: 8,
+  created: batch14.slice(8).map(row => ({ id: `U_${row.username}`, username: row.username, militiaCategory: row.militiaCategory })),
+  users: batch14.slice(8).map(row => ({ id: `U_${row.username}`, username: row.username })),
+  handover: batch14.slice(8).map(row => ({ username: row.username })),
+  skipped: [],
+  failed: batch14.slice(0, 8).map(row => ({
+    rowNumber: row.rowNumber, username: row.username, code: "VALIDATION_ERROR",
+    error: "Chỉ admin hệ thống mới tạo tài khoản quản lý hàng loạt"
+  }))
+}, batch14);
+assert.equal(parsed14.createdCount, 6);
+assert.equal(parsed14.skippedCount, 0);
+assert.equal(parsed14.failedCount, 8);
+assert.match(parsed14.failed[0].error, /admin hệ thống/);
+
+// --- Chạy lại file đã tạo: trùng tài khoản là bỏ qua, không phải lỗi chung
+const parsedDuplicates = parseMilitiaBulkPayload({
+  ok: true, createdCount: 0, failedCount: 14,
+  created: [], users: [], handover: [],
+  failed: batch14.map(row => ({
+    rowNumber: row.rowNumber, username: row.username,
+    error: "Tên đăng nhập đã tồn tại trên hệ thống"
+  }))
+}, batch14);
+assert.equal(parsedDuplicates.createdCount, 0);
+assert.equal(parsedDuplicates.skippedCount, 14);
+assert.equal(parsedDuplicates.failedCount, 0);
+
+// --- Phản hồi rỗng không còn bị hiểu là thành công
+const parsedEmpty = parseMilitiaBulkPayload({ ok: true, createdCount: 0, created: [], failed: [] }, batch14);
+assert.equal(parsedEmpty.failedCount, 1);
+assert.equal(parsedEmpty.failed[0].code, "EMPTY_BULK_RESPONSE");
+
+// --- Frontend đồng bộ action Apps Script, không còn báo chưa nối báo cáo/giao học tập
+const apiClient = read("src/services/apiClient.ts");
+const militiaService = read("src/services/militiaService.ts");
+assert.match(apiClient, /legacyRequest\("system\.health"\)/);
+assert.match(apiClient, /legacyRequest\("admin_bulk_create_militia"/);
+assert.match(apiClient, /legacyRequest\("admin_militia_report"\)/);
+assert.match(apiClient, /legacyRequest\("admin_assign_militia"/);
+assert.doesNotMatch(apiClient, /chưa được nối với Apps Script/);
+assert.match(militiaService, /APPS_SCRIPT_OUTDATED/);
+assert.match(server, /"\/api\/militia\/health"/);
+assert.match(server, /DUPLICATE_ACCOUNT/);
 
 console.log("Militia backend checks passed.");
