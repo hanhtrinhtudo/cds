@@ -6,10 +6,9 @@ import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
-import { QualityRecordError } from "./src/utils/educationQualityRecords";
 import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
-import { canonicalUnitName, isCanonicalUnitName, resolveUserUnitName } from "./src/utils/unitCatalog";
+import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
 import { LoginRateLimiter, isTokenPasswordVersionCurrent, passwordVersion } from "./src/utils/authSessionPolicy";
 import {
   MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE,
@@ -446,11 +445,9 @@ const blockMilitiaTargetWithoutScope = async (
   return true;
 };
 
-/** organization_name stores the canonical label; unit_id is a nullable UUID reference. */
-const resolveCanonicalUnitId = (units: UnitRow[], name: string): string =>
-  units.find(unit => unit.name === name)?.id ||
-  units.find(unit => canonicalUnitName(unit.name) === name)?.id || "";
-const resolveBanChqsUnitId = (units: UnitRow[]): string => resolveCanonicalUnitId(units, BAN_CHQS_UNIT);
+/** unit_id ghi cho tài khoản dân quân: UUID của Ban CHQS nếu có trong units. */
+const resolveBanChqsUnitId = (units: UnitRow[]): string =>
+  units.find(unit => canonicalUnitName(unit.name) === BAN_CHQS_UNIT)?.id || BAN_CHQS_UNIT;
 
 /** Mật khẩu tạm riêng từng người, sinh bằng nguồn ngẫu nhiên an toàn. */
 const generateTemporaryPassword = (): string => {
@@ -605,7 +602,7 @@ app.post("/api/auth/register", async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId: resolveCanonicalUnitId(await dbEngine.getUnits(), canonicalUnit),
+      unitId: canonicalUnit,
       organizationName: canonicalUnit,
       username: normalizedUsername || undefined,
       role: UserRole.MEMBER,
@@ -862,7 +859,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId: resolveCanonicalUnitId(actor.units, hasMilitiaFields ? BAN_CHQS_UNIT : canonicalUnit),
+      unitId: hasMilitiaFields ? resolveBanChqsUnitId(actor.units) : canonicalUnit,
       organizationName: hasMilitiaFields ? BAN_CHQS_UNIT : canonicalUnit,
       username: normalizedUsername || undefined,
       managementScopes: safeScopes,
@@ -944,13 +941,13 @@ app.patch("/api/users/:id", requireActiveUser, async (req, res) => {
     if (updates.unitId !== undefined) {
       const canonicalUnit = canonicalUnitName(updates.unitId);
       if (!isCanonicalUnitName(canonicalUnit)) return res.status(400).json({ error: "Vui lòng chọn đơn vị trong danh sách chuẩn." });
-      updates.organizationName = canonicalUnit;
-      updates.unitId = resolveCanonicalUnitId(await dbEngine.getUnits(), canonicalUnit);
+      updates.unitId = canonicalUnit;
     }
     if (targetId === requestingUser.id && updates.role) {
       return res.status(403).json({ error: "Nguoi dung khong the tu thay doi vai tro cua minh." });
     }
     if (updates.phone !== undefined) updates.phone = normalizePhone(updates.phone);
+    if (updates.unitId !== undefined) updates.organizationName = updates.unitId;
     const updated = await dbEngine.updateUser(targetId, updates);
     const actor = (await getActorContext(req))!;
     res.json(presentUserForActor(actor, updated));
@@ -999,7 +996,7 @@ app.post("/api/users/:id/change-unit", requireRole([UserRole.ADMIN]), async (req
     if (!targetUser) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
     if (await blockMilitiaTargetWithoutScope(req, res, targetUser)) return;
     const user = await dbEngine.updateUser(req.params.id, {
-      unitId: resolveCanonicalUnitId(await dbEngine.getUnits(), canonicalUnit),
+      unitId: canonicalUnit,
       organizationName: canonicalUnit
     });
     await dbEngine.addAuditLog({
@@ -1462,7 +1459,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     if (!category) errors.push("Nhóm lực lượng không thuộc 6 nhóm chuẩn");
     if (category && category !== "ban_chqs_standing" && category !== "standing_militia" && !village) errors.push("Thôn/bản không thuộc danh mục 12 thôn/bản");
     if (category === "standing_militia" && row.villageInput && !village) errors.push("Thôn/bản cư trú không thuộc danh mục 12 thôn/bản");
-    const bulkRole = ["admin", "political_officer", "instructor", "member", "user"].includes(row.role) ? (row.role === "user" ? UserRole.MEMBER : row.role as UserRole) : null;
+    const bulkRole = ["admin", "leader", "political_officer", "instructor", "member", "user"].includes(row.role) ? (row.role === "user" ? UserRole.MEMBER : row.role as UserRole) : null;
     if (!bulkRole) errors.push("Vai trò không hợp lệ");
     if (bulkRole && bulkRole !== UserRole.MEMBER && category !== "ban_chqs_standing") errors.push("Chỉ lực lượng thường trực Ban CHQS mới được cấp vai trò quản lý");
     if (bulkRole && bulkRole !== UserRole.MEMBER && actor.user.role !== UserRole.ADMIN) errors.push("Chỉ admin hệ thống mới tạo tài khoản quản lý hàng loạt");
@@ -2036,36 +2033,33 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
 
 // Education quality records: backend is the official source. The actor is
 // derived from the verified session; identity/role in the body is ignored.
-const qualityActor = async (req: express.Request) => ({
-  id: req.user!.id, role: req.user!.role, unitId: req.user!.unitId,
-  organizationName: resolveUserUnitName(req.user!, await dbEngine.getUnits()), managementScopes: req.user!.managementScopes,
-  fullName: req.user!.fullName,
+const qualityActor = (req: express.Request) => ({
+  id: req.user!.id, role: req.user!.role, unit: req.user!.unitId,
+  organizationName: req.user!.organizationName, managementScopes: req.user!.managementScopes,
   villageId: req.user!.villageId, militiaCategory: req.user!.militiaCategory
 });
 const qualityError = (res: express.Response, error: any) =>
-  res.status(error instanceof QualityRecordError ? error.status : 500).json(error instanceof QualityRecordError
-    ? { error: error.message, code: error.code }
-    : { error: "Không xử lý được hồ sơ chất lượng.", code: "QUALITY_RECORD_ERROR" });
+  res.status(Number(error?.status) || 500).json({ error: error?.message || "Không lưu được hồ sơ chất lượng.", code: error?.code || "QUALITY_RECORD_ERROR" });
 app.get("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { res.json({ records: await educationQualityRepository.list(await qualityActor(req)) }); }
+  try { res.json({ records: await educationQualityRepository.list(qualityActor(req)) }); }
   catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
+  try { res.json(await educationQualityRepository.upsert(qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
   catch (error) { qualityError(res, error); }
 });
 app.patch("/api/education-quality/records/:id", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion, true)); }
+  try { res.json(await educationQualityRepository.upsert(qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion)); }
   catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/migrate", requireActiveUser, async (req, res) => {
   try {
     if (req.body?.confirmed !== true) return res.status(400).json({ error: "Cần xác nhận rõ ràng trước khi chuyển dữ liệu cũ.", code: "MIGRATION_NOT_CONFIRMED" });
-    res.json(await educationQualityRepository.migrate(await qualityActor(req), String(req.body?.batchId || ""), Array.isArray(req.body?.records) ? req.body.records : []));
+    res.json(await educationQualityRepository.migrate(qualityActor(req), String(req.body?.batchId || ""), Array.isArray(req.body?.records) ? req.body.records : []));
   } catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/rollback", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.rollback(await qualityActor(req), String(req.body?.batchId || ""))); }
+  try { res.json(await educationQualityRepository.rollback(qualityActor(req), String(req.body?.batchId || ""))); }
   catch (error) { qualityError(res, error); }
 });
 
