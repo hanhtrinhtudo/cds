@@ -1,4 +1,5 @@
 import { canonicalUnitName } from "./unitCatalog";
+import { canonicalRole } from "./roleCatalog";
 
 export const MILITIA_CATEGORIES = [
   { code: "first_year", label: "Chiến sĩ dân quân năm thứ nhất", shortLabel: "Năm thứ nhất", requiresVillage: true, villageOptional: false, isMilitia: true, aliases: ["năm thứ nhất", "nam thu nhat", "dân quân năm thứ nhất", "chiến sĩ năm thứ nhất", "csdq năm thứ nhất", "ntn"] },
@@ -498,11 +499,19 @@ const analyzeMilitiaImportTable = (
         errors.push("Thiếu thôn/bản");
       }
     }
-    const roleRaw = foldVietnamese(raw.role).replace(/\s+/g, "_");
-    const role = ["admin", "political_officer", "instructor", "member", "user"].includes(roleRaw)
-      ? (roleRaw === "user" ? "member" : roleRaw)
-      : (foldVietnamese(raw.position).includes("chinh tri vien") || foldVietnamese(raw.position).includes("chi huy") ? "political_officer" : "member");
-    if (raw.role && !["admin", "political_officer", "instructor", "member", "user"].includes(roleRaw)) {
+    // Vai trò tường minh qua catalog chung (admin/political_officer/instructor/
+    // leader/member + alias). Thiếu cột vai trò mới suy từ chức vụ: chính trị
+    // viên -> political_officer; chỉ huy (trưởng) -> leader.
+    const explicitRole = raw.role ? canonicalRole(raw.role) : null;
+    const positionFolded = foldVietnamese(raw.position);
+    const role = explicitRole && explicitRole !== "guest"
+      ? explicitRole
+      : positionFolded.includes("chinh tri vien")
+        ? "political_officer"
+        : positionFolded.includes("chi huy")
+          ? "leader"
+          : "member";
+    if (raw.role && (!explicitRole || explicitRole === "guest")) {
       errors.push(`Vai trò “${raw.role}” không hợp lệ`);
     }
     if (role !== "member" && category !== "ban_chqs_standing") {
@@ -656,8 +665,8 @@ export const canManageMilitiaForce = (actor: {
   accountStatus?: string;
 } | null | undefined): boolean => {
   if (!actor || (actor.accountStatus && actor.accountStatus !== "active")) return false;
-  const role = String(actor.role || "").toLowerCase();
-  if (!["admin", "political_officer", "chi-huy", "chi_huy", "leader"].includes(role)) return false;
+  const role = canonicalRole(actor.role);
+  if (role !== "admin" && role !== "political_officer" && role !== "leader") return false;
   if (actor.managementScopes?.includes("militia_yen_the") || actor.managementScopes?.includes("ban_chqs_yen_the")) return true;
   return canonicalUnitName(actor.organizationName || actor.unitId) === "Ban CHQS xã Yên Thế";
 };

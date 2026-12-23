@@ -1,7 +1,7 @@
 // Chuẩn hóa văn bản chính sách để hiển thị: ngày dd/mm/yyyy, suy ra cơ quan/loại/lĩnh vực
 // từ dữ liệu sẵn có khi chắc chắn, khử trùng theo số hiệu/tiêu đề/link.
 // Trường không xác định được để rỗng để giao diện ẩn đi thay vì in dấu gạch dài.
-import { cleanNewsText, formatViDate, friendlySourceName, normalizeSearchText, policyTypeLabel } from "./display";
+import { cleanNewsText, formatViDate, friendlySourceName, normalizeSearchText, parseDisplayDateTime, policyTypeLabel } from "./display";
 
 export interface PolicyDoc {
   so: string;
@@ -126,7 +126,10 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
   const title =
     cleanNewsText(cleanField(String(row.title || row.ten || row.tenVanBan || "").replace(/_+/g, " "))) ||
     "Văn bản chính sách";
-  const sourceLabel = friendlySourceName(row.source || row.nguon || row.publisher || "");
+  // Chỉ ghi nguồn khi dữ liệu thật sự có nguồn; thiếu nguồn để trống để giao
+  // diện nói rõ "chưa ghi nguồn" thay vì gán mặc định một ban biên tập.
+  const explicitSource = cleanField(row.source || row.nguon || row.publisher || "");
+  const sourceLabel = explicitSource ? friendlySourceName(explicitSource) : "";
   const summary = cleanNewsText(cleanField(row.summary || row.tomtat || row.tomTat || row.description || ""), sourceLabel);
   const rawType = cleanField(row.loai || row.type || row.loaiVanBan || "");
   const loai = (rawType ? policyTypeLabel(rawType) : "") || inferPolicyType(so, title);
@@ -155,7 +158,8 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
     link,
     pdf,
     documentKind,
-    sourceLabel: documentKind === "related" ? sourceLabel : ""
+    // Văn bản chính thức cũng giữ nguồn dữ liệu để đối chiếu độ mới/cậy.
+    sourceLabel
   };
 };
 
@@ -207,3 +211,19 @@ export const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
   }
   return kept;
 };
+
+/**
+ * Văn bản mới ban hành trước; văn bản thiếu ngày xếp cuối (giữ thứ tự tương
+ * đối) để dữ liệu cũ/không rõ ngày không chen lên đầu danh sách.
+ */
+export const sortPolicyDocsByDateDesc = (docs: PolicyDoc[]): PolicyDoc[] =>
+  docs
+    .map((doc, index) => ({ doc, index, timestamp: parseDisplayDateTime(doc.date) }))
+    .sort((a, b) => {
+      if (a.timestamp === null && b.timestamp === null) return a.index - b.index;
+      if (a.timestamp === null) return 1;
+      if (b.timestamp === null) return -1;
+      if (b.timestamp !== a.timestamp) return b.timestamp - a.timestamp;
+      return a.index - b.index;
+    })
+    .map(entry => entry.doc);

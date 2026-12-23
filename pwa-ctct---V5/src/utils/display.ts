@@ -229,6 +229,55 @@ export const formatViDate = (value?: unknown): string => {
   return "";
 };
 
+/**
+ * Mốc thời gian từ dữ liệu tin/văn bản: ISO, dd/mm/yyyy (có thể kèm giờ),
+ * dd-mm-yyyy hoặc yyyy/mm/dd. Giá trị không đọc được trả null để nơi hiển thị
+ * ghi rõ "chưa ghi thời gian" và xếp xuống cuối, không suy đoán ngày.
+ */
+export const parseDisplayDateTime = (value?: unknown): number | null => {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+
+  const vi = raw.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+  );
+  if (vi) {
+    const [, day, month, year, hour = "0", minute = "0", second = "0"] = vi;
+    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+    const valid =
+      date.getFullYear() === Number(year) &&
+      date.getMonth() === Number(month) - 1 &&
+      date.getDate() === Number(day) &&
+      date.getHours() === Number(hour) &&
+      date.getMinutes() === Number(minute);
+    return valid ? date.getTime() : null;
+  }
+
+  const ymd = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (ymd && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) {
+    const [, year, month, day, hour = "0", minute = "0", second = "0"] = ymd;
+    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+    const valid =
+      date.getFullYear() === Number(year) &&
+      date.getMonth() === Number(month) - 1 &&
+      date.getDate() === Number(day);
+    return valid ? date.getTime() : null;
+  }
+
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+/** Ngày giờ hiển thị dd/mm/yyyy hh:mm; thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
+export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
+  const timestamp = parseDisplayDateTime(value);
+  if (timestamp === null) return fallback;
+  const date = new Date(timestamp);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 const FILE_EXTENSION = "(?:pdf|docx?|pptx?|xlsx?|zip|rar|txt|mp3|mp4)";
 
 /**
@@ -318,6 +367,74 @@ export const overallLearningPercent = (
 };
 
 /**
+ * Tiến độ theo số lượng đã hoàn thành/đã trả lời trên tổng số.
+ * Chưa làm câu nào thì luôn 0% (0/50, 0/9 đều là 0%), không tính câu đang xem.
+ */
+export const progressPercent = (completed: number, total: number): number => {
+  const done = Number(completed);
+  const all = Number(total);
+  if (!Number.isFinite(done) || !Number.isFinite(all) || all <= 0 || done <= 0) return 0;
+  return Math.min(100, (done / all) * 100);
+};
+
+/**
+ * Chuẩn hoá giá trị phần trăm từ nguồn dữ liệu: tỉ lệ thập phân nhỏ hơn 1
+ * (vd 0.15) là 15%; giá trị từ 1 trở lên giữ nguyên thang 0-100 (vd 15 là 15%).
+ * Giá trị đúng bằng 1 được hiểu là 1% theo thang 0-100 đang dùng ở kết quả kiểm tra.
+ */
+export const normalizePercentValue = (value: unknown): number => {
+  const numeric = Number(String(value ?? "").replace("%", "").replace(",", ".").trim());
+  if (!Number.isFinite(numeric) || numeric <= 0) return 0;
+  const percent = numeric < 1 ? numeric * 100 : numeric;
+  return Math.min(100, Math.round(percent * 10000) / 10000);
+};
+
+/**
+ * Định dạng nội dung câu hỏi: bảo đảm dấu cách sau số thứ tự
+ * ("Câu 1.Nội dung" -> "Câu 1. Nội dung", "1.Nội dung" -> "1. Nội dung"),
+ * không phá số thập phân ở đầu câu (vd "1.5 lần ...").
+ */
+export const formatQuestionText = (value?: unknown): string =>
+  String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(^|[.!?]\s+)Câu\s*(\d+)\s*([.:)])\s*/gi, "$1Câu $2$3 ")
+    .replace(/^(\d+)\s*([.)])(?!\d)\s*/, "$1$2 ")
+    .trim();
+
+/**
+ * Bỏ tiền tố số thứ tự có sẵn trong nội dung khi giao diện đã tự ghi
+ * "Câu n."/số câu, tránh lặp "Câu 1. Câu 1. ..." hoặc lệch số câu đang làm.
+ */
+export const stripLeadingQuestionNumber = (value?: unknown): string =>
+  formatQuestionText(value)
+    .replace(/^Câu\s*\d+\s*[.:)]\s*/i, "")
+    .replace(/^\d+\s*[.)]\s*/, "")
+    .trim();
+
+/**
+ * Định dạng phương án trả lời:
+ * - bỏ nhãn "A."/"B)" trùng với ký hiệu giao diện tự hiển thị (chỉ khi khớp vị trí);
+ * - tỉ lệ thập phân đứng riêng (vd "0.15", "0,125") hiển thị thành phần trăm ("15%", "12,5%");
+ * - "15 %" chuẩn hoá thành "15%"; dấu cách sau số thứ tự như câu hỏi.
+ */
+export const formatOptionText = (value?: unknown, index?: number): string => {
+  let text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (typeof index === "number" && index >= 0 && index < 26) {
+    const label = String.fromCharCode(65 + index);
+    text = text.replace(new RegExp(`^${label}\\s*[.):]\\s*`, "i"), "").trim();
+  }
+  const fraction = text.match(/^0[.,](\d+)$/);
+  if (fraction) {
+    const percent = normalizePercentValue(Number(`0.${fraction[1]}`));
+    return `${String(percent).replace(".", ",")}%`;
+  }
+  const percentText = text.match(/^(\d+(?:[.,]\d+)?)\s*%$/);
+  if (percentText) return `${percentText[1].replace(".", ",")}%`;
+  return formatQuestionText(text);
+};
+
+/**
  * Nhãn phần trăm không làm tròn mất tiến độ nhỏ: đang học dở (vd 1% của một bài)
  * không hiển thị thành 0%, và chưa xong toàn bộ không hiển thị thành 100%.
  */
@@ -331,3 +448,89 @@ export const formatPercentVi = (value: number): string => {
   const rounded = Math.round(value);
   return `${rounded >= 100 ? 99 : rounded}%`;
 };
+
+export interface LearningObjectiveContext {
+  title?: string;
+  category?: string;
+  description?: string;
+}
+
+const normalizeObjectiveSpacing = (value: unknown): string =>
+  stripFileNames(String(value || "").replace(/_+/g, " "))
+    .replace(/[\u00a0\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?%)\]])/g, "$1")
+    .replace(/([(\[])\s+/g, "$1")
+    .replace(/([:;,.!?])(?=[^\s\d])/g, "$1 ")
+    .replace(/\.{2,}/g, ".")
+    .trim();
+
+const sentenceCaseObjective = (value: string): string => {
+  const text = normalizeObjectiveSpacing(value).replace(/^[-–—•·*+\s]+/, "").trim();
+  if (!text) return "";
+  const capitalized = text.charAt(0).toLocaleUpperCase("vi") + text.slice(1);
+  return /[.!?…]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+};
+
+/**
+ * Mục tiêu học tập hiển thị dạng từng ý: chuẩn hóa dấu cách/dấu câu, tách
+ * danh sách đánh số hoặc ngăn bằng dấu chấm phẩy. Dữ liệu nguồn chỉ ghi chung
+ * chung kiểu "Nghiên cứu tài liệu: <tiêu đề>" thì suy ra mục tiêu học cụ thể
+ * từ chính tiêu đề/chuyên mục của bài, không bịa nội dung chuyên môn mới.
+ */
+export const learningObjectiveItems = (
+  objective?: unknown,
+  context: LearningObjectiveContext = {}
+): string[] => {
+  const title = normalizeObjectiveSpacing(context.title).replace(/[.:;]+$/, "");
+  const category = normalizeObjectiveSpacing(context.category).replace(/[.:;]+$/, "");
+  const raw = normalizeObjectiveSpacing(objective);
+  const normalizedRaw = normalizeSearchText(raw);
+  const normalizedTitle = normalizeSearchText(title);
+  const genericPatterns = [
+    /^nghien cuu tai lieu\b/,
+    /^hoc tap tai lieu\b/,
+    /^doc tai lieu\b/,
+    /^nam noi dung tai lieu\b/,
+    /^muc tieu (cua )?bai hoc (dang duoc cap nhat)?$/,
+    /^tai lieu hoc tap$/
+  ];
+  const isGeneric =
+    !raw ||
+    genericPatterns.some(pattern => pattern.test(normalizedRaw)) ||
+    (Boolean(normalizedTitle) && normalizedRaw === normalizedTitle) ||
+    (Boolean(normalizedTitle) && normalizedRaw === `nghien cuu ${normalizedTitle}`);
+
+  if (isGeneric) {
+    const subject = title || category || "nội dung bài học";
+    return [
+      sentenceCaseObjective(`Nắm nội dung cốt lõi của chuyên đề “${subject}”`),
+      sentenceCaseObjective(
+        category && normalizeSearchText(category) !== normalizedTitle
+          ? `Liên hệ nội dung ${category.toLocaleLowerCase("vi")} với nhiệm vụ của đồng chí tại địa phương`
+          : "Liên hệ nội dung đã học với nhiệm vụ của đồng chí tại địa phương"
+      ),
+      sentenceCaseObjective("Ghi lại ý chính, điểm còn chưa rõ và tự kiểm tra mức độ hiểu bài")
+    ].filter(Boolean);
+  }
+
+  const withLineBreaks = raw
+    .replace(/\s+(?=\d{1,2}[.)]\s+)/g, "\n")
+    .replace(/\s*;\s*/g, "\n");
+  const seen = new Set<string>();
+  return withLineBreaks
+    .split("\n")
+    .map(line => sentenceCaseObjective(line.replace(/^\d{1,2}[.)]\s*/, "")))
+    .filter(item => {
+      const key = normalizeSearchText(item);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
+/** Mục tiêu học tập dạng một đoạn (nơi không hiển thị danh sách). */
+export const formatLearningObjective = (
+  objective?: unknown,
+  context: LearningObjectiveContext = {}
+): string => learningObjectiveItems(objective, context).join(" ");

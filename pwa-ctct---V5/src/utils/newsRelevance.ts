@@ -1,7 +1,7 @@
 // Lọc tin phục vụ giáo dục chính trị: chỉ giữ tin chính trị/quốc phòng/Đảng/Nhà nước/
 // quân đội/đơn vị. Tin tai nạn, án mạng, giải trí, thể thao… bị loại trừ khi nội dung
 // thật sự liên quan (vd tòa án quân sự, quân đội cứu hộ, Bộ Quốc phòng xử lý sự cố).
-import { normalizeSearchText } from "./display";
+import { normalizeSearchText, parseDisplayDateTime } from "./display";
 
 export interface NewsRelevanceItem {
   title?: string;
@@ -153,3 +153,30 @@ export const isRelevantNews = (item: NewsRelevanceItem): boolean => {
 /** Lọc bỏ tin không liên quan; giữ nguyên thứ tự đầu vào. */
 export const filterRelevantNews = <T extends NewsRelevanceItem>(items: T[]): T[] =>
   items.filter(item => item?.title && isRelevantNews(item));
+
+export interface DatedNewsItem extends NewsRelevanceItem {
+  publishedAt?: string;
+  createdAt?: string;
+  date?: string;
+}
+
+/**
+ * Sắp xếp tin theo thời gian đăng giảm dần (mới nhất trước) cho danh sách
+ * "Tin theo thời gian": điểm liên quan không được đẩy tin cũ lên trên tin mới.
+ * Tin thiếu/không đọc được thời gian xếp cuối, giữ nguyên thứ tự tương đối.
+ */
+export const sortNewsByPublishedAtDesc = <T extends DatedNewsItem>(items: T[]): T[] =>
+  items
+    .map((item, index) => ({
+      item,
+      index,
+      timestamp: parseDisplayDateTime(item.publishedAt || item.createdAt || item.date)
+    }))
+    .sort((a, b) => {
+      if (a.timestamp === null && b.timestamp === null) return a.index - b.index;
+      if (a.timestamp === null) return 1;
+      if (b.timestamp === null) return -1;
+      if (b.timestamp !== a.timestamp) return b.timestamp - a.timestamp;
+      return a.index - b.index;
+    })
+    .map(entry => entry.item);
