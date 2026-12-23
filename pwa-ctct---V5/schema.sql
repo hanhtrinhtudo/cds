@@ -1459,3 +1459,32 @@ ALTER TABLE learning_assignments DROP CONSTRAINT IF EXISTS learning_assignments_
 ALTER TABLE learning_assignments ADD CONSTRAINT learning_assignments_assigned_militia_category_check
   CHECK (assigned_militia_category IS NULL OR assigned_militia_category IN
     ('first_year','mobile','on_site','specialist','standing_militia','ban_chqs_standing'));
+
+-- Phase 01 Remediation 03: official education-quality records.
+-- Apply only to an isolated test database first; never run as a production
+-- migration without a separate approved rollout. Express service-role access
+-- is authorized in the API; RLS denies direct anon/authenticated access.
+CREATE TABLE IF NOT EXISTS education_quality_records (
+    id TEXT PRIMARY KEY,
+    record_type TEXT NOT NULL CHECK (record_type IN ('reflection','remediation','assessment','effectiveness','recognition')),
+    learner_id TEXT,
+    unit TEXT NOT NULL DEFAULT '',
+    village_id TEXT,
+    militia_category TEXT CHECK (militia_category IS NULL OR militia_category IN ('first_year','mobile','on_site','specialist','standing_militia','ban_chqs_standing')),
+    created_by TEXT NOT NULL,
+    assigned_to TEXT,
+    status TEXT NOT NULL,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+    migration_batch_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS education_quality_records_scope_idx
+  ON education_quality_records (unit, record_type, learner_id, updated_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS education_quality_records_migration_idx
+  ON education_quality_records (migration_batch_id) WHERE migration_batch_id IS NOT NULL;
+ALTER TABLE education_quality_records ENABLE ROW LEVEL SECURITY;
+-- No permissive policy is created intentionally: browser clients must use
+-- the authenticated Express API, which enforces role and unit scope.

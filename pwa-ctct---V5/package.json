@@ -19,7 +19,8 @@
     "test:migration:reconcile": "node scripts/staging-reconciliation.test.mjs",
     "test:display": "tsx scripts/display-fixes.test.mts",
     "test:ai": "tsx scripts/ai-openai.test.mts",
-    "test:phase01": "tsx scripts/phase01-foundation.test.mts"
+    "test:phase01": "tsx scripts/phase01-foundation.test.mts",
+    "test:quality-backend": "tsx scripts/education-quality-backend.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

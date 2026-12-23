@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
+import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
 import { LoginRateLimiter, isTokenPasswordVersionCurrent, passwordVersion } from "./src/utils/authSessionPolicy";
@@ -2028,6 +2029,39 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
 // ----------------------------------------------------
 // 3. LEARNING MODULE
 // ----------------------------------------------------
+
+
+// Education quality records: backend is the official source. The actor is
+// derived from the verified session; identity/role in the body is ignored.
+const qualityActor = (req: express.Request) => ({
+  id: req.user!.id, role: req.user!.role, unit: req.user!.unitId,
+  organizationName: req.user!.organizationName, managementScopes: req.user!.managementScopes,
+  villageId: req.user!.villageId, militiaCategory: req.user!.militiaCategory
+});
+const qualityError = (res: express.Response, error: any) =>
+  res.status(Number(error?.status) || 500).json({ error: error?.message || "Không lưu được hồ sơ chất lượng.", code: error?.code || "QUALITY_RECORD_ERROR" });
+app.get("/api/education-quality/records", requireActiveUser, async (req, res) => {
+  try { res.json({ records: await educationQualityRepository.list(qualityActor(req)) }); }
+  catch (error) { qualityError(res, error); }
+});
+app.post("/api/education-quality/records", requireActiveUser, async (req, res) => {
+  try { res.json(await educationQualityRepository.upsert(qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
+  catch (error) { qualityError(res, error); }
+});
+app.patch("/api/education-quality/records/:id", requireActiveUser, async (req, res) => {
+  try { res.json(await educationQualityRepository.upsert(qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion)); }
+  catch (error) { qualityError(res, error); }
+});
+app.post("/api/education-quality/migrate", requireActiveUser, async (req, res) => {
+  try {
+    if (req.body?.confirmed !== true) return res.status(400).json({ error: "Cần xác nhận rõ ràng trước khi chuyển dữ liệu cũ.", code: "MIGRATION_NOT_CONFIRMED" });
+    res.json(await educationQualityRepository.migrate(qualityActor(req), String(req.body?.batchId || ""), Array.isArray(req.body?.records) ? req.body.records : []));
+  } catch (error) { qualityError(res, error); }
+});
+app.post("/api/education-quality/rollback", requireActiveUser, async (req, res) => {
+  try { res.json(await educationQualityRepository.rollback(qualityActor(req), String(req.body?.batchId || ""))); }
+  catch (error) { qualityError(res, error); }
+});
 
 app.get("/api/learning/topics", requireActiveUser, async (req, res) => {
   const user = req.user!;
