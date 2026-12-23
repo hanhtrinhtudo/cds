@@ -4,7 +4,9 @@ import {
   FORCE_STATUSES,
   MILITIA_CATEGORIES,
   MilitiaImportRow,
+  MilitiaImportSheet,
   VillageCatalogItem,
+  analyzeMilitiaImportSheets,
   foldVietnamese,
   normalizeForceStatus,
   normalizeMilitiaCategory,
@@ -441,11 +443,21 @@ const excelSerialToDate = (value: string): string => {
 
 const normalizeDateColumns = (table: string[][]): string[][] => {
   if (!table.length) return table;
-  const headers = table[0].map(header => foldVietnamese(header).replace(/\s+/g, ""));
+  // Hàng cột có thể không ở dòng đầu (file bàn giao có tiêu đề/ghi chú phía trên).
+  let headerRowIndex = 0;
+  let bestScore = -1;
+  table.slice(0, 50).forEach((row, rowIndex) => {
+    const headers = row.map(header => foldVietnamese(header).replace(/\s+/g, ""));
+    const score = headers.filter(header =>
+      ["hovaten", "hoten", "tendangnhap", "taikhoan", "thonban", "mathonban", "doituong", "doituongdanquan"].includes(header)
+    ).length;
+    if (score > bestScore) { bestScore = score; headerRowIndex = rowIndex; }
+  });
+  const headers = (table[headerRowIndex] || []).map(header => foldVietnamese(header).replace(/\s+/g, ""));
   const dateColumns = headers.map((header, index) => header.includes("ngay") ? index : -1).filter(index => index >= 0);
   const phoneColumns = headers.map((header, index) => ["sodienthoai", "dienthoai", "phone", "sdt"].includes(header) ? index : -1).filter(index => index >= 0);
   if (!dateColumns.length && !phoneColumns.length) return table;
-  return table.map((row, rowIndex) => rowIndex === 0 ? row : row.map((cell, column) => {
+  return table.map((row, rowIndex) => rowIndex <= headerRowIndex ? row : row.map((cell, column) => {
     if (dateColumns.includes(column)) return excelSerialToDate(cell);
     // Excel thường lưu số điện thoại dạng số và làm mất số 0 đầu.
     if (phoneColumns.includes(column) && /^[1-9]\d{8}$/.test(cell.trim())) return `0${cell.trim()}`;
@@ -453,21 +465,34 @@ const normalizeDateColumns = (table: string[][]): string[][] => {
   }));
 };
 
-const parseSpreadsheetXml = (text: string): string[][] => {
+const parseSpreadsheetXmlSheets = (text: string): MilitiaImportSheet[] => {
   const documentXml = new DOMParser().parseFromString(text, "application/xml");
   if (documentXml.querySelector("parsererror")) throw new Error("File .xls XML không đọc được. Hãy lưu lại thành .xlsx hoặc .csv.");
-  const rows = Array.from(documentXml.getElementsByTagNameNS("*", "Row"));
-  if (!rows.length) throw new Error("File .xls XML không có dòng dữ liệu.");
-  return normalizeDateColumns(rows.map(row => {
-    const cells: string[] = [];
-    Array.from(row.getElementsByTagNameNS("*", "Cell")).forEach(cell => {
-      const indexAttribute = cell.getAttribute("ss:Index") || cell.getAttributeNS("urn:schemas-microsoft-com:office:spreadsheet", "Index");
-      const target = indexAttribute ? Number(indexAttribute) - 1 : cells.length;
-      while (cells.length < target) cells.push("");
-      cells[target] = cell.textContent?.trim() || "";
+  const worksheets = Array.from(documentXml.getElementsByTagNameNS("*", "Worksheet"));
+  const sheetNodes = worksheets.length ? worksheets : [documentXml.documentElement];
+  const sheets = sheetNodes.map((worksheet, sheetIndex) => {
+    const name = worksheet.getAttribute("ss:Name") ||
+      worksheet.getAttributeNS("urn:schemas-microsoft-com:office:spreadsheet", "Name") ||
+      `Trang ${sheetIndex + 1}`;
+    const table: string[][] = [];
+    Array.from(worksheet.getElementsByTagNameNS("*", "Row")).forEach((row, fallbackIndex) => {
+      const indexAttribute = row.getAttribute("ss:Index") ||
+        row.getAttributeNS("urn:schemas-microsoft-com:office:spreadsheet", "Index");
+      const targetRow = indexAttribute ? Number(indexAttribute) - 1 : fallbackIndex;
+      while (table.length < targetRow) table.push([]);
+      const cells: string[] = [];
+      Array.from(row.getElementsByTagNameNS("*", "Cell")).forEach(cell => {
+        const cellIndexAttribute = cell.getAttribute("ss:Index") || cell.getAttributeNS("urn:schemas-microsoft-com:office:spreadsheet", "Index");
+        const target = cellIndexAttribute ? Number(cellIndexAttribute) - 1 : cells.length;
+        while (cells.length < target) cells.push("");
+        cells[target] = cell.textContent?.trim() || "";
+      });
+      table[targetRow] = cells;
     });
-    return cells;
-  }));
+    return { name, table: normalizeDateColumns(table) };
+  }).filter(sheet => sheet.table.some(row => row.some(Boolean)));
+  if (!sheets.length) throw new Error("File .xls XML không có dòng dữ liệu.");
+  return sheets;
 };
 
 interface ZipEntry { name: string; method: number; compressedSize: number; localOffset: number }
@@ -512,7 +537,7 @@ const unzipEntry = async (entry: ZipEntry, view: DataView, bytes: Uint8Array): P
   return new Uint8Array(await new Response(stream).arrayBuffer());
 };
 
-const parseXlsx = async (buffer: ArrayBuffer): Promise<string[][]> => {
+const parseXlsxSheets = async (buffer: ArrayBuffer): Promise<MilitiaImportSheet[]> => {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   const entries = readZipEntries(view, bytes);
@@ -524,59 +549,90 @@ const parseXlsx = async (buffer: ArrayBuffer): Promise<string[][]> => {
   };
   const workbookText = await readText("xl/workbook.xml");
   const relsText = await readText("xl/_rels/workbook.xml.rels");
-  let sheetPath = "xl/worksheets/sheet1.xml";
+  const sheetRefs: Array<{ name: string; path: string }> = [];
   if (workbookText && relsText) {
     const workbook = new DOMParser().parseFromString(workbookText, "application/xml");
-    const firstSheet = workbook.getElementsByTagNameNS("*", "sheet")[0];
-    const relId = firstSheet?.getAttribute("r:id") || firstSheet?.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
     const rels = new DOMParser().parseFromString(relsText, "application/xml");
-    const relation = Array.from(rels.getElementsByTagNameNS("*", "Relationship")).find(item => item.getAttribute("Id") === relId);
-    const target = relation?.getAttribute("Target");
-    if (target) sheetPath = target.startsWith("/") ? target.slice(1) : target.startsWith("xl/") ? target : `xl/${target.replace(/^\.\//, "")}`;
+    const relations = new Map(
+      Array.from(rels.getElementsByTagNameNS("*", "Relationship"))
+        .map(item => [item.getAttribute("Id") || "", item.getAttribute("Target") || ""])
+    );
+    Array.from(workbook.getElementsByTagNameNS("*", "sheet")).forEach((sheet, index) => {
+      const relId = sheet.getAttribute("r:id") || sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") || "";
+      const target = relations.get(relId) || "";
+      const path = target
+        ? target.startsWith("/") ? target.slice(1) : target.startsWith("xl/") ? target : `xl/${target.replace(/^\.\//, "")}`
+        : `xl/worksheets/sheet${index + 1}.xml`;
+      sheetRefs.push({ name: sheet.getAttribute("name") || `Trang ${index + 1}`, path });
+    });
   }
+  if (!sheetRefs.length) sheetRefs.push({ name: "Trang 1", path: "xl/worksheets/sheet1.xml" });
+
   const sharedText = await readText("xl/sharedStrings.xml");
   const sharedStrings = sharedText
     ? Array.from(new DOMParser().parseFromString(sharedText, "application/xml").getElementsByTagNameNS("*", "si")).map(item => item.textContent || "")
     : [];
-  const sheetText = await readText(sheetPath) || await readText("xl/worksheets/sheet1.xml");
-  if (!sheetText) throw new Error("Không tìm thấy trang tính đầu tiên trong file .xlsx.");
-  const sheet = new DOMParser().parseFromString(sheetText, "application/xml");
-  if (sheet.querySelector("parsererror")) throw new Error("Trang tính Excel không đọc được.");
-  const table = Array.from(sheet.getElementsByTagNameNS("*", "row")).map(row => {
-    const cells: string[] = [];
-    Array.from(row.getElementsByTagNameNS("*", "c")).forEach(cell => {
-      const reference = cell.getAttribute("r") || "";
-      const target = reference ? columnIndex(reference) : cells.length;
-      while (cells.length < target) cells.push("");
-      const type = cell.getAttribute("t");
-      const value = cell.getElementsByTagNameNS("*", "v")[0]?.textContent || "";
-      const inline = cell.getElementsByTagNameNS("*", "is")[0]?.textContent || "";
-      cells[target] = type === "s" ? sharedStrings[Number(value)] || "" : type === "inlineStr" ? inline : value;
+
+  const sheets: MilitiaImportSheet[] = [];
+  for (const ref of sheetRefs) {
+    const sheetText = await readText(ref.path);
+    if (!sheetText) continue;
+    const sheet = new DOMParser().parseFromString(sheetText, "application/xml");
+    if (sheet.querySelector("parsererror")) continue;
+    const table: string[][] = [];
+    Array.from(sheet.getElementsByTagNameNS("*", "row")).forEach((row, fallbackIndex) => {
+      const rowNumber = Number(row.getAttribute("r"));
+      const targetRow = Number.isFinite(rowNumber) && rowNumber > 0 ? rowNumber - 1 : fallbackIndex;
+      while (table.length < targetRow) table.push([]);
+      const cells: string[] = [];
+      Array.from(row.getElementsByTagNameNS("*", "c")).forEach(cell => {
+        const reference = cell.getAttribute("r") || "";
+        const target = reference ? columnIndex(reference) : cells.length;
+        while (cells.length < target) cells.push("");
+        const type = cell.getAttribute("t");
+        const value = cell.getElementsByTagNameNS("*", "v")[0]?.textContent || "";
+        const inline = cell.getElementsByTagNameNS("*", "is")[0]?.textContent || "";
+        cells[target] = type === "s" ? sharedStrings[Number(value)] || "" : type === "inlineStr" ? inline : value;
+      });
+      table[targetRow] = cells.map(cell => String(cell || "").trim());
     });
-    return cells.map(cell => String(cell || "").trim());
-  }).filter(row => row.some(Boolean));
-  if (!table.length) throw new Error("File Excel không có dữ liệu ở trang tính đầu tiên.");
-  return normalizeDateColumns(table);
+    if (table.some(row => row.some(Boolean))) {
+      sheets.push({ name: ref.name, table: normalizeDateColumns(table) });
+    }
+  }
+  if (!sheets.length) throw new Error("Không tìm thấy trang tính có dữ liệu trong file .xlsx.");
+  return sheets;
 };
 
-/** Đọc CSV/TSV, Excel .xlsx (trang đầu) hoặc .xls dạng XML ngay trên trình duyệt. */
-export const parseMilitiaImportFile = async (file: File): Promise<string[][]> => {
+export interface MilitiaImportWorkbook {
+  sheets: MilitiaImportSheet[];
+}
+
+/** Đọc mọi trang tính để tầng kiểm tra tự chọn sheet danh sách đầy đủ nhất. */
+export const parseMilitiaImportWorkbook = async (file: File): Promise<MilitiaImportWorkbook> => {
   const extension = file.name.split(".").pop()?.toLowerCase() || "";
   const buffer = await file.arrayBuffer();
-  if (extension === "xlsx") return parseXlsx(buffer);
+  if (extension === "xlsx") return { sheets: await parseXlsxSheets(buffer) };
   const text = decodeText(buffer);
   if (extension === "xls" || text.trimStart().startsWith("<?xml")) {
     if (!text.includes("<Workbook") && !text.includes(":Workbook")) {
       throw new Error("File .xls nhị phân chưa được hỗ trợ. Hãy lưu lại thành .xlsx hoặc .csv rồi nhập lại.");
     }
-    return parseSpreadsheetXml(text);
+    return { sheets: parseSpreadsheetXmlSheets(text) };
   }
   if (!["csv", "tsv", "txt"].includes(extension)) {
     throw new Error("Chỉ nhận file .csv, .tsv, .xlsx hoặc .xls XML.");
   }
   const rows = parseDelimitedRows(text);
-  if (!rows.length) throw new Error("File không có dữ liệu.");
-  return normalizeDateColumns(rows);
+  if (!rows.some(row => row.some(Boolean))) throw new Error("File không có dữ liệu.");
+  return { sheets: [{ name: "CSV", table: normalizeDateColumns(rows) }] };
+};
+
+/** Tương thích ngược: trả bảng của sheet danh sách được nhận diện tốt nhất. */
+export const parseMilitiaImportFile = async (file: File): Promise<string[][]> => {
+  const workbook = await parseMilitiaImportWorkbook(file);
+  const analysis = analyzeMilitiaImportSheets(workbook.sheets);
+  return workbook.sheets.find(sheet => sheet.name === analysis.sheetName)?.table || workbook.sheets[0]?.table || [];
 };
 
 export const importRowToBulkInput = (row: MilitiaImportRow, temporaryPassword: string): MilitiaBulkUserInput => ({
