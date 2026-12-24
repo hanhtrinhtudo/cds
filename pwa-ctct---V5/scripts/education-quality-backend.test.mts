@@ -30,9 +30,9 @@ const directory=[{id:"learner1",fullName:"Học viên Một",organizationName:"B
 const L={...learner,subjectDirectory:directory},O={...officer,subjectDirectory:directory},X={...outside,subjectDirectory:directory};
 const s2=new MemoryQualityStore();
 check("R02 client không giả được đơn vị/thôn/đối tượng",()=>{
-  const r=s2.upsert(O,{id:"assess_r02",type:"assessment",learnerId:"learner1",unit:"Phòng Chính trị",villageId:"YT12",militiaCategory:"specialist",payload:{learnerId:"learner1",learnerName:"Giả",period:"2026",attitude:4,behavior:4,discipline:4,mission:4,evidence:"e"}}).record;
+  const r=s2.upsert(O,{id:"assess_r02",type:"assessment",learnerId:"learner1",unit:"Phòng Chính trị",villageId:"YT12",militiaCategory:"specialist",payload:{learnerId:"learner1",learnerName:"Giả",period:"2026",mission:4,evidence:"e"}}).record;
   assert.equal(r.unit,"Ban CHQS xã Yên Thế");assert.equal(r.villageId,"YT01");assert.equal(r.militiaCategory,"mobile");assert.equal(r.payload.learnerName,"Học viên Một");
-  assert.throws(()=>s2.upsert(O,{id:"assess_bad",type:"assessment",learnerId:"missing",payload:{learnerId:"missing",period:"2026",attitude:4,behavior:4,discipline:4,mission:4,evidence:"e"}}),/không tồn tại/);
+  assert.throws(()=>s2.upsert(O,{id:"assess_bad",type:"assessment",learnerId:"missing",payload:{learnerId:"missing",period:"2026",mission:4,evidence:"e"}}),/không tồn tại/);
 });
 check("R03 thi đua: đề xuất/phê duyệt/công bố đúng quyền và chuyển trạng thái",()=>{
   const rec={id:"rec_r03",type:"recognition",learnerId:"learner2",status:"proposed",payload:{nomineeId:"learner2",nomineeName:"Giả",category:"Học tốt",evidence:"e",status:"proposed",proposedBy:"officer1"}};
@@ -46,7 +46,7 @@ check("R03 thi đua: đề xuất/phê duyệt/công bố đúng quyền và chu
 });
 check("R06 migration chỉ chèn, không sửa bản ghi hiện hữu",()=>{
   const before=s2.list(O).find(r=>r.id==="assess_r02")!;
-  const out=s2.migrate(L,"batch_r06",[{id:"assess_r02",type:"assessment",learnerId:"learner1",payload:{learnerId:"learner1",period:"khác",attitude:1,behavior:1,discipline:1,mission:1,evidence:"sửa"}},{id:"reflection_r06",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
+  const out=s2.migrate(L,"batch_r06",[{id:"assess_r02",type:"assessment",learnerId:"learner1",payload:{learnerId:"learner1",period:"khác",mission:1,evidence:"sửa"}},{id:"reflection_r06",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
   assert.equal(out.created,1);assert.equal(out.skipped,1);
   const after=s2.list(O).find(r=>r.id==="assess_r02")!;assert.equal(after.version,before.version);assert.equal(after.payload.period,"2026");
 });
@@ -67,7 +67,7 @@ check("FINAL R01/R02/R03/R06 imported backend-only, immutable, deleted migration
   assert.throws(()=>s4.upsert(O,{id:"badrec",type:"recognition",status:"proposed",payload:{nomineeName:"X",category:"c",evidence:"e",status:"proposed"}}),/ID đối tượng|nomineeId/);
   const rec=s4.upsert(L,{id:"recfinal",type:"recognition",learnerId:"learner2",status:"proposed",payload:{nomineeId:"learner2",category:"c",evidence:"e",status:"proposed"}}).record;
   assert.throws(()=>s4.upsert(L,{id:"recfinal",type:"recognition",learnerId:"learner1",status:"proposed",payload:{nomineeId:"learner1",category:"c",evidence:"e",status:"proposed"}},1),/Không được thay đổi/);
-  assert.throws(()=>s4.upsert(L,{id:"recfinal",type:"assessment",learnerId:"learner2",payload:{learnerId:"learner2",period:"p",attitude:3,behavior:3,discipline:3,mission:3,evidence:"e"}},1),/Không được thay đổi/);
+  assert.throws(()=>s4.upsert(L,{id:"recfinal",type:"assessment",learnerId:"learner2",payload:{learnerId:"learner2",period:"p",mission:3,evidence:"e"}},1),/Không được thay đổi/);
   const mig=s4.migrate(L,"bfinal",[{id:"mig1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
   assert.equal(mig.created,1);assert.equal(s4.list(L).find(r=>r.id==="mig1")?.imported,true);
   assert.equal(s4.rollback(O,"bfinal").rolledBack,1);
@@ -79,4 +79,14 @@ check("FINAL FIX R06 rollback rồi upsert thường bị từ chối",()=>{
   s5.migrate(L,"bfix",[{id:"gone1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
   assert.equal(s5.rollback(O,"bfix").rolledBack,1);
   assert.throws(()=>s5.upsert(L,{id:"gone1",type:"reflection",payload:{topicId:"t",situationResponse:"s2",commitment:"c"}}),/rollback\/xóa mềm/);
+});
+check("ROUND2 R07 synthetic >1000 scoped records no loss",()=>{
+  const s6=new MemoryQualityStore();
+  for(let i=0;i<1205;i++)s6.records.set(`r${i}`,{id:`r${i}`,type:"reflection",learnerId:"learner1",unit:"Ban CHQS xã Yên Thế",createdBy:"learner1",status:"submitted",payload:{topicId:"t",situationResponse:"s",commitment:"c"},version:1,createdAt:"2026-01-01",updatedAt:`2026-01-01T00:${String(i%60).padStart(2,"0")}:00Z`});
+  assert.equal(s6.list(L).length,1205);
+});
+check("ROUND2 R08 subjective fields stripped",()=>{
+  const s7=new MemoryQualityStore();
+  const r=s7.upsert(O,{id:"assess2",type:"assessment",learnerId:"learner1",payload:{learnerId:"learner1",period:"2026",mission:4,evidence:"kết quả kiểm tra",attitude:5,behavior:5,discipline:5}}).record;
+  assert.equal(r.payload.attitude,undefined);assert.equal(r.payload.mission,4);
 });
