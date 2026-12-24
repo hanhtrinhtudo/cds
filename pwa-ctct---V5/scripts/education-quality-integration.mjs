@@ -97,8 +97,9 @@ await write(manager, { ...recognition, status: "approved" }, 1);
 assert.ok((await records(manager)).some(row => row.id === recognition.id));
 assert.equal((await records(outside)).length, 0);
 
+const outsideUser = await api("/api/users", { token: admin }).then(r => (r.users||r).find(u=>u.email==="outside@example.test"));
 const outsideRecord = { id: "test_outside_effectiveness", type: "effectiveness", payload: {
-  phase: "baseline", measuredAt: "2026-06-01", completionRate: 70
+  createdBy: outsideUser.id, phase: "baseline", measuredAt: "2026-06-01", completionRate: 70
 } };
 assert.equal((await migrate(outside, [outsideRecord])).created, 1);
 assert.equal((await rollback(manager)).rolledBack, 1);
