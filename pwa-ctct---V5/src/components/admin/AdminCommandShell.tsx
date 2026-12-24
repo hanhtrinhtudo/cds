@@ -48,8 +48,8 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
 
     if (effectiveSection === "plan") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" />;
     if (effectiveSection === "exams") return (<div className="space-y-4">
-          <div><AppHeading level="h1" variant="headingL">Kiểm tra nhận thức</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra chính thức, kết quả và lịch sử được giữ nguyên; hồ sơ sổ đăng ký/phúc tra ở phần dưới.</AppCaption></div>
-          <AdminPanel {...adminProps} activeSection="exams" embedded />
+          <div><AppHeading level="h1" variant="headingL">Kiểm tra nhận thức</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra, kết quả và lịch sử ở ngay phần dưới; sổ đăng ký/phúc tra tiếp theo. Dữ liệu vừa tạo hiển thị ngay, không cần tải lại trang.</AppCaption></div>
+          <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
           <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-exams" />
         </div>);
     if (effectiveSection === "force") {
@@ -74,7 +74,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
 
     if (effectiveSection === "education") {
       return (
-        <><PoliticalEducationCenter
+        <><div><AppHeading level="h1" variant="headingL">Tổ chức giáo dục</AppHeading><AppCaption>Bài giảng đã phát hành, thư viện, lớp tương tác, tình huống và học tập trung thống nhất tại đây; mục Chất lượng không lặp lại học tập trung.</AppCaption></div><PoliticalEducationCenter
           users={adminProps.users}
           topics={adminProps.topics}
           exams={adminProps.exams}
