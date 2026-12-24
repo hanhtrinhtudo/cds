@@ -9,6 +9,7 @@ import OfficialExam from "./components/OfficialExam";
 import AITutor from "./components/AITutor";
 import ResultsAndRanking from "./components/ResultsAndRanking";
 import PoliticalEducationQualityCenter from "./components/PoliticalEducationQualityCenter";
+import CdsV2Center from "./components/CdsV2Center";
 import AdminPanel from "./components/AdminPanel";
 import AdminCommandShell from "./components/admin/AdminCommandShell";
 import NewsCenter from "./components/NewsCenter";
@@ -873,19 +874,19 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const desktopNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
     { tab: "learning", label: "Học tập", icon: GraduationCap },
-    { tab: "quality", label: "Chất lượng", icon: Target },
+    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
-    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
-    { tab: "ranking", label: "Cá nhân", icon: Trophy },
+    { tab: "ranking", label: "Hồ sơ", icon: Trophy },
+    { tab: "quality", label: "Khám phá", icon: Target },
     ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
   ];
   const mobileNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
     { tab: "learning", label: "Học tập", icon: GraduationCap },
-    { tab: "quality", label: "Chất lượng", icon: Target },
+    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
-    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
-    { tab: "ranking", label: "Cá nhân", icon: UserSquare2 }
+    { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
+    { tab: "quality", label: "Khám phá", icon: Target }
   ];
   const desktopMoreItems = [
     { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
@@ -1203,7 +1204,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <PoliticalEducationQualityCenter
+                    <><CdsV2Center currentUser={currentUser} /><PoliticalEducationQualityCenter
                       user={currentUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}
@@ -1212,7 +1213,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
                       onNavigate={handleNavigate}
-                    />
+                    /></>
                   );
                 }
 
