@@ -313,9 +313,6 @@ export interface ComprehensiveAssessment {
   learnerId: string;
   learnerName: string;
   period: string;
-  attitude: number;
-  behavior: number;
-  discipline: number;
   mission: number;
   evidence: string;
   assessorName: string;
@@ -329,9 +326,6 @@ export interface EffectivenessSnapshot {
   measuredAt: string;
   completionRate?: number;
   knowledgeScore?: number;
-  attitudeScore?: number;
-  behaviorScore?: number;
-  disciplineScore?: number;
   missionScore?: number;
   note: string;
   createdBy: string;
