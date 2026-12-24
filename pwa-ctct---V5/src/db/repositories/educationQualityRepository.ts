@@ -9,8 +9,19 @@ const toRow=(r:StoredQualityRecord)=>({id:r.id,record_type:r.type,learner_id:r.l
 export const educationQualityRepository={
   async list(actor:QualityActor){
     if(useMemory())return memory.list(actor);
-    const supabase=await client();const{data,error}=await supabase.from("education_quality_records").select("*").is("deleted_at",null).order("updated_at",{ascending:false}).limit(1000);
-    if(error)throw error;return(data||[]).map(fromRow).filter(r=>canReadQualityRecord(actor,r));
+    const supabase=await client();const rows:any[]=[];const pageSize=500;
+    for(let from=0;;from+=pageSize){
+      let query=supabase.from("education_quality_records").select("*").is("deleted_at",null);
+      if(actor.role!=="admin"){
+        const unit=String(actor.organizationName||actor.unit||"");
+        const manager=["leader","political_officer","instructor"].includes(String(actor.role));
+        query=manager&&unit?query.or(`learner_id.eq.${actor.id},created_by.eq.${actor.id},assigned_to.eq.${actor.id},unit.eq.${unit}`)
+          :query.or(`learner_id.eq.${actor.id},created_by.eq.${actor.id},assigned_to.eq.${actor.id}`);
+      }
+      const{data,error}=await query.order("updated_at",{ascending:false}).order("id",{ascending:true}).range(from,from+pageSize-1);
+      if(error)throw error;rows.push(...(data||[]));if(!data||data.length<pageSize)break;
+    }
+    return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
   },
   async upsert(actor:QualityActor,input:any,expectedVersion?:number){
     if(useMemory())return memory.upsert(actor,input,expectedVersion);
