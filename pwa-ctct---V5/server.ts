@@ -719,6 +719,7 @@ app.get("/api/auth/me", async (req, res) => {
   res.json(sanitizeUser(user));
 });
 
+const passwordChangeLocks=new Map<string,Promise<void>>();
 app.post("/api/auth/change-password", async (req, res) => {
   const user = await getAuthUser(req);
   if (!user) {
@@ -747,12 +748,12 @@ app.post("/api/auth/change-password", async (req, res) => {
       return res.status(400).json({ error: "Mat khau moi phai khac mat khau tam/hien tai." });
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
-    await dbEngine.updateUserPassword(user.id, passwordHash, false);
+    await dbEngine.updateUserPassword(user.id, passwordHash, false, authUser.passwordHash);
     await dbEngine.updateUser(user.id, { activationStatus: "activated", activationExpiresAt: undefined, activationCodeHash: undefined, activationCodeSalt: undefined });
     const updatedUser = await dbEngine.getUserById(user.id);
     res.json(toPublicLoginResponse(updatedUser!));
   } catch (error: any) {
-    res.status(400).json({ error: error.message || "Doi mat khau that bai." });
+    res.status(error.status || 400).json({ error: error.message || "Doi mat khau that bai." });
   }
 });
 
