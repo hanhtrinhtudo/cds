@@ -31,7 +31,8 @@
     "test:phase0203:api": "node scripts/phase0203-api-integration.mjs",
     "test:phase04": "tsx scripts/phase04.test.mts",
     "test:phase05": "tsx scripts/phase05.test.mts",
-    "test:phase06": "tsx scripts/phase06.test.mts"
+    "test:phase06": "tsx scripts/phase06.test.mts",
+    "test:cds-v2": "tsx scripts/cds-v2.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
