@@ -981,13 +981,25 @@ function analyticsPayload_(e) {
   try { body = JSON.parse(raw || "{}"); } catch (err) { body = {}; }
   return Object.assign({}, params, body);
 }
-function analyticsSheet_() {
-  var sheet = getOrCreateSheet_(ANALYTICS_SHEET_);
-  ensureHeaders_(sheet, ANALYTICS_HEADERS_);
-  return sheet;
+function analyticsSheet_() { return getOrCreateSheet_(ANALYTICS_SHEET_); }
+var ANALYTICS_DIRECTORY_CACHE_ = null;
+function analyticsDirectory_() {
+  if (ANALYTICS_DIRECTORY_CACHE_) return ANALYTICS_DIRECTORY_CACHE_;
+  var directory = {};
+  try { listAllUsers_().forEach(function(u){ directory[String(u.id)]=u; if(u.username) directory[String(u.username)]=u; }); } catch(e) {}
+  ANALYTICS_DIRECTORY_CACHE_ = directory;
+  return directory;
 }
 function analyticsRows_() {
-  return makeRowMap_(analyticsSheet_()).rows;
+  var sheet = analyticsSheet_(), lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return [];
+  var headers = sheet.getRange(1,1,1,lastCol).getValues()[0].map(function(h){return String(h||"").trim();});
+  var needed = ["EventID","UserID","Username","FullName","Unit","Role","EventType","ResourceType","ResourceID","ResourceTitle","Category","Score","ProgressPercent","Status","CreatedAt"];
+  var idx = {}; needed.forEach(function(h){ idx[h]=headers.indexOf(h); });
+  var count = Math.min(lastRow-1, 2000), start = lastRow-count+1;
+  return sheet.getRange(start,1,count,lastCol).getValues().map(function(row){
+    var o={}; needed.forEach(function(h){ o[h]=idx[h]>=0?row[idx[h]]:""; }); return o;
+  }).filter(function(r){ return r.EventID || r.CreatedAt; });
 }
 function analyticsRequireUser_(event, payload) {
   return requireAuthUser_(event, payload);
@@ -1110,7 +1122,7 @@ function analyticsEventsAdminList_(user, payload) {
   analyticsAssertAdmin_(user);
   return { ok: true, items: analyticsFilterRows_(analyticsRows_(), payload, true).map(analyticsPublicEvent_) };
 }
-function analyticsPublicEvent_(r){var directory={};try{listAllUsers_().forEach(function(u){directory[String(u.id)]=u;if(u.username)directory[String(u.username)]=u;});}catch(e){}var known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:r.Score===""?undefined:Number(r.Score),progressPercent:r.ProgressPercent===""?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
+function analyticsPublicEvent_(r){var directory=analyticsDirectory_();var known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:r.Score===""?undefined:Number(r.Score),progressPercent:r.ProgressPercent===""?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
 function analyticsSummarize_(rows) {
   var users = {};
   var units = {};
@@ -1150,7 +1162,7 @@ function analyticsSummarize_(rows) {
         peqiAverage: null
       };
     }),
-    recentEvents: rows.slice().sort(function(a,b){return Date.parse(b.CreatedAt||"")-Date.parse(a.CreatedAt||"");}).slice(0,100).map(analyticsPublicEvent_)
+    recentEvents: rows.slice().sort(function(a,b){return Date.parse(b.CreatedAt||"")-Date.parse(a.CreatedAt||"");}).slice(0,30).map(analyticsPublicEvent_)
   };
 }
 function analyticsSummaryAdmin_(user, payload) {
