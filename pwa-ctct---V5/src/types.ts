@@ -160,6 +160,9 @@ export interface QuizAttempt {
   totalQuestions: number;
   answers: { [questionId: string]: number[] }; // Key questionId, value array of chosen option indexes
   status: "in_progress" | "submitted";
+  assessmentType?: "review" | "mock" | "official";
+  gradedByBackend?: boolean;
+  classification?: string;
 }
 
 export interface Exam {
@@ -174,7 +177,11 @@ export interface Exam {
   passingScore: number; // e.g., 5.0 or 7.0 or 8.0 (scale of 10)
   allowReview: boolean;
   status: "active" | "inactive" | "expired";
-  lifecycleStatus?: "draft" | "scheduled" | "published" | "archived";
+  lifecycleStatus?: "draft" | "approved" | "scheduled" | "published" | "archived";
+  assessmentType?: "mock" | "official";
+  approvedBy?: string;
+  approvedAt?: string;
+  publishedAt?: string;
   createdBy: string;
 }
 
@@ -189,6 +196,10 @@ export interface ExamAttempt {
   wrongCount: number;
   passed: boolean;
   status: "in_progress" | "submitted" | "graded" | "reviewed" | "expired";
+  assessmentType?: "mock" | "official";
+  totalQuestions?: number;
+  gradedByBackend?: boolean;
+  classification?: string;
   answers: { [questionId: string]: number[] };
 }
 
@@ -253,7 +264,7 @@ export interface LearningAssignment {
   participantStatus?: "not_started"|"in_progress"|"completed"|"overdue"|"exempt"|"deferred"|"equivalent";
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
-  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string;
+  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number;
   createdAt: string; updatedAt?: string;
 }
 
