@@ -4,7 +4,7 @@ let passed=0; const check=(name:string,fn:()=>void)=>{fn();passed++;console.log(
 const learner={id:"learner1",role:"member",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"};
 const other={id:"learner2",role:"member",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế"};
 const officer={id:"officer1",role:"political_officer",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế"};
-const outside={id:"officer2",role:"political_officer",unit:"Phòng Chính trị",organizationName:"Phòng Chính trị"};
+const outside={id:"officer2",role:"political_officer",unit:"Phòng Chính trị",organizationName:"Phòng Chính trị",subjectDirectory:[{id:"learner1",fullName:"Học viên Một",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"}]};
 const store=new MemoryQualityStore();
 const reflection={id:"reflection_1",type:"reflection",payload:{topicId:"t1",topicTitle:"Bài 1",situationResponse:"Liên hệ",commitment:"Cam kết"}};
 check("1 tạo bản ghi hợp lệ",()=>assert.equal(store.upsert(learner,reflection).created,true));
@@ -24,3 +24,38 @@ check("9 migration rõ ràng idempotent và bảo toàn",()=>{
 });
 check("10 rollback đợt migration",()=>{assert.equal(store.rollback(officer,"batch1").rolledBack,1);assert.equal(store.list(learner).some(r=>r.id==="recognition_1"),false);});
 console.log(`Education quality backend checks passed: ${passed}/${passed}.`);
+
+// Remediation Round 1 regression checks (separate store)
+const directory=[{id:"learner1",fullName:"Học viên Một",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"},{id:"learner2",fullName:"Học viên Hai",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT02",militiaCategory:"on_site"}];
+const L={...learner,subjectDirectory:directory},O={...officer,subjectDirectory:directory},X={...outside,subjectDirectory:directory};
+const s2=new MemoryQualityStore();
+check("R02 client không giả được đơn vị/thôn/đối tượng",()=>{
+  const r=s2.upsert(O,{id:"assess_r02",type:"assessment",learnerId:"learner1",unit:"Phòng Chính trị",villageId:"YT12",militiaCategory:"specialist",payload:{learnerId:"learner1",learnerName:"Giả",period:"2026",attitude:4,behavior:4,discipline:4,mission:4,evidence:"e"}}).record;
+  assert.equal(r.unit,"Ban CHQS xã Yên Thế");assert.equal(r.villageId,"YT01");assert.equal(r.militiaCategory,"mobile");assert.equal(r.payload.learnerName,"Học viên Một");
+  assert.throws(()=>s2.upsert(O,{id:"assess_bad",type:"assessment",learnerId:"missing",payload:{learnerId:"missing",period:"2026",attitude:4,behavior:4,discipline:4,mission:4,evidence:"e"}}),/không tồn tại/);
+});
+check("R03 thi đua: đề xuất/phê duyệt/công bố đúng quyền và chuyển trạng thái",()=>{
+  const rec={id:"rec_r03",type:"recognition",learnerId:"learner2",status:"proposed",payload:{nomineeId:"learner2",nomineeName:"Giả",category:"Học tốt",evidence:"e",status:"proposed",proposedBy:"officer1"}};
+  const created=s2.upsert(L,rec).record;assert.equal(created.payload.proposedBy,"learner1");assert.equal(created.payload.nomineeName,"Học viên Hai");
+  assert.equal(s2.list({...other,subjectDirectory:directory}).some(r=>r.id==="rec_r03"),true); // nominee
+  assert.throws(()=>s2.upsert(L,{...rec,status:"approved",payload:{...rec.payload,status:"approved"}},1),/thẩm quyền/);
+  assert.throws(()=>s2.upsert(X,{...rec,status:"approved",payload:{...rec.payload,status:"approved"}},1),/quyền|phạm vi/);
+  assert.equal(s2.upsert(O,{...rec,status:"approved",payload:{...rec.payload,status:"approved"}},1).record.status,"approved");
+  assert.throws(()=>s2.upsert(O,{...rec,status:"proposed",payload:{...rec.payload,status:"proposed"}},2),/Chuyển trạng thái/);
+  assert.equal(s2.upsert(O,{...rec,status:"announced",payload:{...rec.payload,status:"announced"}},2).record.status,"announced");
+});
+check("R06 migration chỉ chèn, không sửa bản ghi hiện hữu",()=>{
+  const before=s2.list(O).find(r=>r.id==="assess_r02")!;
+  const out=s2.migrate(L,"batch_r06",[{id:"assess_r02",type:"assessment",learnerId:"learner1",payload:{learnerId:"learner1",period:"khác",attitude:1,behavior:1,discipline:1,mission:1,evidence:"sửa"}},{id:"reflection_r06",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
+  assert.equal(out.created,1);assert.equal(out.skipped,1);
+  const after=s2.list(O).find(r=>r.id==="assess_r02")!;assert.equal(after.version,before.version);assert.equal(after.payload.period,"2026");
+});
+check("R01 rollback chỉ bản migration chưa sửa và đúng phạm vi",()=>{
+  s2.upsert(L,{id:"reflection_r06",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c2"}},1);
+  assert.equal(s2.rollback(X,"batch_r06").rolledBack,0);
+  assert.equal(s2.rollback(O,"batch_r06").rolledBack,0); // edited after migration (version 2)
+  assert.equal(s2.list(L).some(r=>r.id==="reflection_r06"),true);
+  const s3=new MemoryQualityStore();s3.migrate(L,"b",[{id:"r1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
+  assert.equal(s3.rollback({...officer,subjectDirectory:directory},"b").rolledBack,1);
+});
+console.log(`Remediation Round 1 quality checks passed.`);
