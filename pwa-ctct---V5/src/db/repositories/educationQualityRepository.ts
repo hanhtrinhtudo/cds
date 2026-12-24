@@ -9,8 +9,8 @@ const toRow=(r:StoredQualityRecord)=>({id:r.id,record_type:r.type,learner_id:r.l
 export const educationQualityRepository={
   async list(actor:QualityActor){
     if(useMemory())return memory.list(actor);
-    const supabase=await client();const rows:any[]=[];const pageSize=500;
-    for(let from=0;;from+=pageSize){
+    const supabase=await client();const rows:any[]=[];const pageSize=200;let cursorUpdated:string|undefined,cursorId:string|undefined;
+    for(;;){
       let query=supabase.from("education_quality_records").select("*").is("deleted_at",null);
       if(actor.role!=="admin"){
         const unit=String(actor.organizationName||actor.unit||"");
@@ -18,8 +18,12 @@ export const educationQualityRepository={
         query=manager&&unit?query.or(`learner_id.eq.${actor.id},created_by.eq.${actor.id},assigned_to.eq.${actor.id},unit.eq.${unit}`)
           :query.or(`learner_id.eq.${actor.id},created_by.eq.${actor.id},assigned_to.eq.${actor.id}`);
       }
-      const{data,error}=await query.order("updated_at",{ascending:false}).order("id",{ascending:true}).range(from,from+pageSize-1);
-      if(error)throw error;rows.push(...(data||[]));if(!data||data.length<pageSize)break;
+      if(cursorUpdated&&cursorId)query=query.or(`updated_at.lt.${cursorUpdated},and(updated_at.eq.${cursorUpdated},id.gt.${cursorId})`);
+      const{data,error}=await query.order("updated_at",{ascending:false}).order("id",{ascending:true}).limit(pageSize);
+      if(error)throw error;
+      if(!data||data.length===0)break;
+      rows.push(...data);
+      const last=data[data.length-1];cursorUpdated=last.updated_at;cursorId=last.id;
     }
     return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
   },
@@ -57,8 +61,16 @@ export const educationQualityRepository={
     if(useMemory())return memory.rollback(actor,batchId);
     if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới rollback đợt chuyển đổi.",403);
     const supabase=await client();const now=new Date().toISOString();
-    const{data:rows,error:readError}=await supabase.from("education_quality_records").select("*").eq("migration_batch_id",batchId).eq("imported",true).eq("version",1).is("deleted_at",null);
-    if(readError)throw readError;
+    const rows:any[]=[];let rollbackCursor:string|undefined;
+    for(;;){
+      let q=supabase.from("education_quality_records").select("*").eq("migration_batch_id",batchId).eq("imported",true).eq("version",1).is("deleted_at",null);
+      if(actor.role!=="admin")q=q.eq("unit",String(actor.organizationName||actor.unit||""));
+      if(rollbackCursor)q=q.gt("id",rollbackCursor);
+      const{data,error:readError}=await q.order("id",{ascending:true}).limit(200);
+      if(readError)throw readError;
+      if(!data||data.length===0)break;
+      rows.push(...data);rollbackCursor=data[data.length-1].id;
+    }
     const actorUnit=String(actor.organizationName||actor.unit||"");
     const ids=(rows||[]).map(fromRow).filter(r=>actor.role==="admin"||r.unit===actorUnit).map(r=>r.id);
     if(!ids.length)return{batchId,rolledBack:0};
