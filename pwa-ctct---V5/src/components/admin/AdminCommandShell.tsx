@@ -7,6 +7,7 @@ import AdminCommandNav, { AdminCommandSection } from "./AdminCommandNav";
 import { PoliticalEducationCenter } from "./education";
 import { ForceManagement } from "./force";
 import PoliticalEducationQualityCenter from "../PoliticalEducationQualityCenter";
+import CdsV2Center from "../CdsV2Center";
 import { useCommandWorkflow } from "./workflow/useCommandWorkflow";
 import { permissionService } from "../../services/permissionService";
 import { roleLabelOf } from "../../utils/roleCatalog";
@@ -16,12 +17,12 @@ export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSec
   onPreviewLearner?: () => void;
 }
 
-const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, AdminPanelSection> = {
+const panelSection: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, AdminPanelSection> = {
   reports: "reports",
   system: "organizations"
 };
 
-const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "quality">, string> = {
+const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, string> = {
   reports: "Báo cáo chỉ huy",
   system: "Hệ thống"
 };
@@ -45,6 +46,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
       );
     }
 
+    if (effectiveSection === "plan" || effectiveSection === "exams") return <CdsV2Center currentUser={adminProps.currentUser} />;
     if (effectiveSection === "force") {
       return (
         <ForceManagement
