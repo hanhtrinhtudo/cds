@@ -21,14 +21,14 @@ export function legacyParticipantStatus(row:any):AssignmentStatus{
 export function paginate<T>(items:T[],page=1,pageSize=50){const size=Math.min(100,Math.max(1,Math.floor(pageSize)||50));const pages=Math.max(1,Math.ceil(items.length/size));const p=Math.min(pages,Math.max(1,Math.floor(page)||1));return{items:items.slice((p-1)*size,p*size),pagination:{page:p,pageSize:size,total:items.length,totalPages:pages,hasNext:p<pages,hasPrevious:p>1}};}
 export function canLearnerProgress(status:string,deferredUntil:string|undefined,now=new Date()){if(["exempt","equivalent","completed"].includes(status))return false;const d=validDate(deferredUntil);if(status==="deferred")return !!d&&d<=now;return true;}
 export function applyAssignmentUpdate<T extends Record<string,any>>(current:T,updates:Partial<T>,expectedVersion?:number):T{const version=Number(current.version||1);if(expectedVersion!==undefined&&Number(expectedVersion)!==version)throw Object.assign(new Error("Assignment version conflict"),{status:409,code:"VERSION_CONFLICT"});return{...current,...updates,deferredUntil:(updates as any).deferredUntil??current.deferredUntil,history:(updates as any).history??current.history,version:version+1};}
-export async function fetchAllPages<T>(fetchPage:(from:number,to:number)=>Promise<T[]>,pageSize=1000):Promise<T[]>{const out:T[]=[];for(let from=0;;from+=pageSize){const rows=await fetchPage(from,from+pageSize-1);out.push(...rows);if(rows.length<pageSize)return out;}}
+export async function fetchAllPages<T>(fetchPage:(from:number,to:number)=>Promise<T[]>,pageSize=1000):Promise<T[]>{const out:T[]=[];for(let from=0;;){const rows=await fetchPage(from,from+pageSize-1);if(!rows.length)return out;out.push(...rows);from+=rows.length;}}
 export function activeAssignmentExists(items:any[],topicId:string,userId:string){return items.some(a=>a.topicId===topicId&&a.assignedToUserId===userId&&!["exempt","completed","equivalent"].includes(a.participantStatus||""));}
 export function canAccessAssignment(actor:any,a:any,managerScopeIds?:Set<string>){return !!actor&&(a.assignedToUserId===actor.id||!!managerScopeIds?.has(a.assignedToUserId));}
 
 export const REVIEW_PASS_SCORE=6;
 export interface CompletionAssignmentRef{id?:string;createdAt?:string;assignedAt?:string}
 const evidenceTime=(v:any)=>validDate(v?.submittedAt||v?.createdAt||v?.updatedAt||v?.payload?.submittedAt);
-export function backendGradedQuiz(a:any){const total=Number(a.totalQuestions??a.total??a.Total),correct=Number(a.correctCount??a.correct??a.Correct),score=Number(a.score??a.Score);if(a.gradedByBackend===true)return Number.isFinite(score);return total>0&&Number.isFinite(correct)&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;}
+export function backendGradedQuiz(a:any){const total=Number(a.totalQuestions??a.total??a.Total),correct=Number(a.correctCount??a.correct??a.Correct),score=Number(a.score??a.Score);return a.gradedByBackend===true&&total>0&&Number.isFinite(correct)&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;}
 export function completionEvidence(reflections:any[],quizAttempts:any[],userId:string,topicId:string,assignment?:CompletionAssignmentRef){
  const since=validDate(assignment?.assignedAt||assignment?.createdAt);
  const inPeriod=(v:any)=>{const t=evidenceTime(v);return !since||(!!t&&t>=since);};
