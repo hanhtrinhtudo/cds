@@ -1,6 +1,10 @@
-import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError } from "../../utils/educationQualityRecords";
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, interactiveAggregate } from "../../utils/educationQualityRecords";
+import { quizRepository } from "./quizRepository";
 
 const memory = new MemoryQualityStore();
+async function allRaw(){if(useMemory())return[...memory.records.values()];const supabase=await client();const rows:any[]=[];let cursor:string|undefined;for(;;){let q=supabase.from("education_quality_records").select("*").is("deleted_at",null).order("id",{ascending:true}).limit(200);if(cursor)q=q.gt("id",cursor);const{data,error}=await q;if(error)throw error;if(!data?.length)break;rows.push(...data);cursor=data[data.length-1].id;}return rows.map(fromRow);}
+async function seededStore(){const store=new MemoryQualityStore({questions:await quizRepository.getQuestions()});for(const r of await allRaw())store.records.set(r.id,r);return store;}
+async function persist(record:StoredQualityRecord,created:boolean){if(useMemory()){memory.records.set(record.id,record);return;}const supabase=await client();const q=created?supabase.from("education_quality_records").insert(toRow(record)):supabase.from("education_quality_records").update(toRow(record)).eq("id",record.id).eq("version",record.version-1);const{error}=await q;if(error)throw error;}
 const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
 async function client() { return (await import("../supabaseClient")).supabase; }
 const fromRow=(r:any):StoredQualityRecord=>({id:r.id,type:r.record_type,learnerId:r.learner_id||"",unit:r.unit||"",villageId:r.village_id||undefined,militiaCategory:r.militia_category||undefined,createdBy:r.created_by,assignedTo:r.assigned_to||undefined,status:r.status,payload:r.payload||{},version:Number(r.version||1),createdAt:r.created_at,updatedAt:r.updated_at,deletedAt:r.deleted_at||undefined,migrationBatchId:r.migration_batch_id||undefined,imported:!!r.imported});
@@ -28,18 +32,23 @@ export const educationQualityRepository={
     return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
   },
   async upsert(actor:QualityActor,input:any,expectedVersion?:number){
-    if(useMemory())return memory.upsert(actor,input,expectedVersion);
+    if(useMemory()){memory.context.questions=await quizRepository.getQuestions();return memory.upsert(actor,input,expectedVersion);}
     const supabase=await client();const id=String(input?.id||"");
     const{data:existingRow,error:readError}=await supabase.from("education_quality_records").select("*").eq("id",id).maybeSingle();
     if(readError)throw readError;const existing=existingRow?fromRow(existingRow):undefined;
     if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
-    const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing);
+    const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing,{records:await allRaw(),questions:await quizRepository.getQuestions()});
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==existing.version)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);
     let query=existing?supabase.from("education_quality_records").update(toRow(next)).eq("id",id).eq("version",existing.version):supabase.from("education_quality_records").insert(toRow(next));
     const{data,error}=await query.select("*").single();if(error)throw error;
     return{record:fromRow(data),created:!existing,idempotent:false};
   },
+
+  async answerInteractive(actor:QualityActor,promptId:string,choice:number){const store=await seededStore();const r=store.answerInteractive(actor,promptId,choice);await persist(r.record,r.created);return r;},
+  async generateSpacedReviews(actor:QualityActor,attemptId:string,questions:any[],answers:Record<string,number[]>){const store=await seededStore();store.context.questions=questions;const before=new Map([...store.records.values()].map(r=>[r.id,r.version]));const out=store.generateSpacedReviews(actor,attemptId,questions,answers);for(const r of out)if(before.get(r.id)!==r.version)await persist(r,!before.has(r.id));return out;},
+  async answerSpacedReview(actor:QualityActor,id:string,choice:number){const store=await seededStore();const r=store.answerSpacedReview(actor,id,choice);await persist(r.record,false);return r;},
+  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);return interactiveAggregate(await allRaw(),promptId);},
   async migrate(actor:QualityActor,batchId:string,inputs:any[]){
     if(useMemory())return memory.migrate(actor,batchId,inputs);
     let created=0,skipped=0;const errors:any[]=[];
