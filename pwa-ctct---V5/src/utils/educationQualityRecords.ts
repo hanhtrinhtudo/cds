@@ -15,11 +15,11 @@ const FIELDS: Record<QualityRecordType,string[]> = {
   remediation:["learnerId","learnerName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt"],
   assessment:["learnerId","learnerName","period","mission","evidence","assessorName","createdAt"],
   effectiveness:["cohort","phase","measuredAt","completionRate","knowledgeScore","missionScore","note","createdBy"],
-  recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt"]
+  recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted"], remediation:["planned","in_progress","retest","completed"],
-  assessment:["recorded"], effectiveness:["baseline","follow_up"], recognition:["proposed","approved","announced"]
+  assessment:["recorded"], effectiveness:["baseline","follow_up"], recognition:["proposed","approved","announced","revoked"]
 };
 const text=(v:unknown,max=4000)=>String(v??"").trim().slice(0,max);
 const role=(a:QualityActor)=>String(a.role||"").toLowerCase();
@@ -95,9 +95,9 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(!sameUnit(actor,next)&&next.learnerId!==actor.id)throw new QualityRecordError("FORBIDDEN","Đề xuất thi đua ngoài phạm vi đơn vị.",403);
     if(!existing&&next.status!=="proposed")throw new QualityRecordError("FORBIDDEN","Đề xuất mới phải ở trạng thái đề xuất.",403);
     if(existing&&next.status!==existing.status){
-      const allowed=(existing.status==="proposed"&&next.status==="approved")||(existing.status==="approved"&&next.status==="announced");
+      const allowed=(existing.status==="proposed"&&["approved","revoked"].includes(next.status))||(existing.status==="approved"&&["announced","revoked"].includes(next.status))||(existing.status==="announced"&&next.status==="revoked");
       if(!allowed)throw new QualityRecordError("INVALID_TRANSITION","Chuyển trạng thái thi đua không hợp lệ.",409);
-      if(!(["admin","political_officer","leader"].includes(r)&&sameUnit(actor,next)))
+      if(next.learnerId===actor.id||!(["admin","political_officer","leader"].includes(r)&&sameUnit(actor,next)))
         throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền trong phạm vi mới phê duyệt/công bố thi đua.",403);
     }
     if(existing&&next.status===existing.status&&existing.createdBy!==actor.id&&!(isQualityManager(actor)&&sameUnit(actor,existing)))
