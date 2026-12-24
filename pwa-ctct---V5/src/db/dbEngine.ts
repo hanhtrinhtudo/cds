@@ -71,8 +71,8 @@ export const dbEngine = {
     return (await userRepository.getAuthUserById(id)) || undefined;
   },
   updateUser: (id: string, updates: Partial<User>): Promise<User> => userRepository.updateUser(id, updates),
-  updateUserPassword: (id: string, passwordHash: string, mustChangePassword: boolean): Promise<void> =>
-    userRepository.updatePassword(id, passwordHash, mustChangePassword),
+  updateUserPassword: (id: string, passwordHash: string, mustChangePassword: boolean, expectedHash?: string): Promise<void> =>
+    userRepository.updatePassword(id, passwordHash, mustChangePassword, expectedHash),
   addUser: (user: User, passwordHash: string): Promise<User> => userRepository.addUser(user, passwordHash),
 
   getUnits: () => unitRepository.getUnits(),
