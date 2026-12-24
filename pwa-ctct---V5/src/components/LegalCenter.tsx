@@ -32,32 +32,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   );
 
   // Common scenarios in military units / grassroots
-  const mockScenarios: LegalScenario[] = [
-    {
-      id: "sc1",
-      title: "Tạm hoãn nghĩa vụ quân sự khi đang học Đại học?",
-      situation: "Anh Lê Văn Hải nhận được giấy gọi sơ tuyển nghĩa vụ quân sự ở quê nhà. Anh Hải hiện đang học năm thứ 2 hệ đại học chính quy của một trường Đại học tại Hà Nội và muốn tạm hoãn thực hiện nghĩa vụ quân sự để tập trung học tập.",
-      question: "Trường hợp của anh Hải xử lý như thế nào theo đúng pháp luật?",
-      lawCitation: "Khoản 1 Điều 41 Luật Nghĩa vụ quân sự năm 2015.",
-      correctBehavior: "Anh Hải được quyền tạm hoãn gọi nhập ngũ trong thời bình do đang học tập tại cơ sở giáo dục đại học chính quy. Tuy nhiên, anh Hải KHÔNG ĐƯỢC tự ý bỏ qua lệnh khám sức khỏe sơ tuyển. Anh Hải cần xin giấy xác nhận sinh viên của nhà trường và nộp về Ban Chỉ huy Quân sự cấp xã ở quê nhà để hoàn thành hồ sơ xin tạm hoãn theo đúng thủ tục hành chính."
-    },
-    {
-      id: "sc2",
-      title: "Hành vi cản trở người khác thực hiện nghĩa vụ quân sự?",
-      situation: "Bà Nguyễn Thị M có con trai trong độ tuổi gọi nhập ngũ đã nhận lệnh gọi. Vì thương con và sợ con đi vất vả, bà M đã chủ động giấu lệnh gọi nhập ngũ của con, khóa cửa phòng không cho con đi tham gia tập trung tuyển quân theo thời gian quy định.",
-      question: "Hành vi của bà M vi phạm điều khoản nào và có bị xử lý hình sự hay không?",
-      lawCitation: "Nghị định 37/2022/NĐ-CP và Điều 332 Bộ luật Hình sự.",
-      correctBehavior: "Hành vi của bà M là hành vi cản trở việc thực hiện nghĩa vụ quân sự. Theo Nghị định 37/2022/NĐ-CP, hành vi cản trở công dân thực hiện nghĩa vụ quân sự có thể bị phạt hành chính từ 8.000.000đ đến 10.000.000đ. Nếu gây hậu quả nghiêm trọng hoặc đã bị xử lý hành chính mà còn tái phạm thì có thể bị truy cứu trách nhiệm hình sự về tội cản trở thực hiện nghĩa vụ quân sự."
-    },
-    {
-      id: "sc3",
-      title: "Quyền lợi trợ cấp của Dân quân tự vệ khi huấn luyện?",
-      situation: "Anh Trịnh Văn Ba là dân quân tại chỗ thôn Tân Sỏi. Anh được triệu tập tham gia tuần tra giữ gìn trật tự và huấn luyện quân sự tập trung 15 ngày tại xã. Anh Ba băn khoăn về quyền lợi kinh tế của gia đình trong những ngày anh không đi làm nương rẫy được.",
-      question: "Quyền lợi kinh tế của anh Ba được luật dân quân tự vệ bảo vệ thế nào?",
-      lawCitation: "Điều 34 Luật Dân quân tự vệ năm 2019.",
-      correctBehavior: "Khi được điều động làm nhiệm vụ huấn luyện, tuần tra, anh Ba sẽ được hưởng trợ cấp ngày công lao động (mức trợ cấp do UBND cấp tỉnh trình HĐND cùng cấp quyết định, nhưng không thấp hơn hệ số 0,08 mức lương cơ sở cho một ngày công). Đồng thời, anh được bảo đảm tiền ăn tương đương chế độ tiền ăn của chiến sĩ bộ binh, và được thanh toán chi phí đi lại nếu làm nhiệm vụ cách xa nơi cư trú."
-    }
-  ];
+  const mockScenarios: LegalScenario[] = []; // Chỉ hiển thị tình huống đã duyệt từ backend; chưa có nội dung duyệt thì để trống.
 
   const needle = normalizeSearchText(searchQuery);
   const filteredTopics = sortByAudiencePriority(
@@ -194,7 +169,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </button>
             ))}
           </div>
-          {filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Chưa có tình huống phù hợp với từ khóa. Đồng chí thử từ khóa ngắn hơn hoặc xóa tìm kiếm.</p>}
+          {filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Chưa có tình huống đã được phê duyệt để công bố.</p>}
         </div>
       </div>
 
