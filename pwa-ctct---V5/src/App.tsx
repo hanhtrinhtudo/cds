@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News } from "./types";
+import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
 import LearningCenter from "./components/LearningCenter";
@@ -31,6 +31,7 @@ import { RankingEntry, reportService } from "./services/reportService";
 import { legacyUnits } from "./data/cdsLegacyData";
 import { cdsLegacyService } from "./services/cdsLegacyService";
 import { reviewService } from "./services/reviewService";
+import { educationQualityService } from "./services/educationQualityService";
 import {
   persistenceService,
   PersistenceError,
@@ -71,6 +72,50 @@ const LEGACY_AUTH_UNITS: Unit[] = [
     description: "Thông tin đơn vị sẽ được cập nhật sau khi đăng nhập"
   }
 ];
+
+
+// --- Chuẩn hoá hiển thị phía giao diện: khử trùng cũ/mới, chỉ bài đã phát
+// hành mới tới người học, điểm 0 thật khác "chưa có điểm". ---
+const normalizeTitleKey = (value?: string) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const dedupeById = <T extends { id?: string }>(items: T[]): T[] => {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const item of items || []) { const key = String(item?.id || ""); if (key && seen.has(key)) continue; if (key) seen.add(key); out.push(item); }
+  return out;
+};
+const dedupeTopics = (items: LearningTopic[]): LearningTopic[] => {
+  const seen = new Set<string>(); const out: LearningTopic[] = [];
+  for (const item of items || []) {
+    if (!item?.title) continue;
+    const keys = [`id:${item.id}`, `title:${normalizeTitleKey(item.title)}`];
+    if (keys.some(key => seen.has(key))) continue;
+    keys.forEach(key => seen.add(key)); out.push(item);
+  }
+  return out;
+};
+const isLearnerVisibleTopic = (topic: LearningTopic) =>
+  !topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published";
+// Bài giảng/học liệu đã phát hành (bản ghi chất lượng) thành chuyên đề học
+// tập dùng chung cho Học tập, nhiệm vụ trang chủ, lớp tập trung và Ôn tập.
+const publishedRecordToTopic = (record: any): LearningTopic | null => {
+  const payload = record?.payload || {};
+  const title = String(payload.title || "").trim();
+  if (!title || record.status !== "published" || !["lesson", "library"].includes(record.type)) return null;
+  const legal = /pháp luật|luật|nghị định|thông tư/i.test(`${title} ${payload.topic || ""}`);
+  return {
+    id: record.id, title,
+    category: legal ? TopicCategory.LEGAL : TopicCategory.POLITICAL,
+    description: String(payload.source || payload.scope || "Bài giảng đã phát hành"),
+    objective: String(payload.reviewQuestions || payload.content || "").slice(0, 400),
+    content: String(payload.content || payload.reviewQuestions || ""),
+    contentType: "document", estimatedMinutes: 30, required: record.type === "lesson",
+    difficulty: "Trung bình", tags: ["Bài giảng đã phát hành"],
+    references: payload.contentRef ? [String(payload.contentRef)] : [],
+    createdBy: String(payload.instructor || ""), createdAt: record.createdAt || new Date().toISOString(),
+    updatedAt: record.updatedAt || new Date().toISOString(), editorialStatus: "published",
+    version: payload.versionLabel ? String(payload.versionLabel) : undefined,
+    discussionQuestions: payload.reviewQuestions ? [String(payload.reviewQuestions)] : undefined
+  };
+};
 
 const HASH_ROUTES: Record<string, string> = {
   "": "dashboard",
@@ -148,7 +193,8 @@ export default function App() {
 
   // Streak & Performance variables (derived / persistent)
   const [userStreak] = useState(0);
-  const [averageScore, setAverageScore] = useState(0);
+  const [averageScore, setAverageScore] = useState<number | null>(null);
+  const [publishedLessonTopics, setPublishedLessonTopics] = useState<LearningTopic[]>([]);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
@@ -185,6 +231,13 @@ export default function App() {
     initApp();
   }, []);
 
+  const loadPublishedLessonTopics = async () => {
+    try {
+      const records = await educationQualityService.loadRemoteRecords();
+      setPublishedLessonTopics(dedupeTopics((records as any[]).map(publishedRecordToTopic).filter(Boolean) as LearningTopic[]));
+    } catch { /* giữ danh sách đang hiển thị; lỗi tải không biến thành "chưa có bài" */ }
+  };
+
   const loadAllData = async () => {
   if (isLegacyAppsScriptAuthMode()) {
     const sessionUser = authService.getCurrentUser();
@@ -194,8 +247,9 @@ export default function App() {
     ]);
 
     setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-    setTopics(fetchedTopics);
-    setExams(fetchedExams);
+    setTopics(dedupeTopics(fetchedTopics));
+    setExams(dedupeById(fetchedExams));
+    void loadPublishedLessonTopics();
     setNotifications([]);
     setProgress(
       sessionUser
@@ -240,18 +294,19 @@ export default function App() {
         reportService.getRankings()
       ]);
 
-      setUsers(fetchedUsers);
+      setUsers(dedupeById(fetchedUsers));
       setUnits(fetchedUnits);
-      setTopics(fetchedTopics);
-      setExams(fetchedExams);
-      setAllQuestions(fetchedQuestions);
-      setQuizAttempts(fetchedQuizHistory);
-      setExamAttempts(fetchedExamHistory);
+      setTopics(dedupeTopics(fetchedTopics));
+      setExams(dedupeById(fetchedExams));
+      setAllQuestions(dedupeById(fetchedQuestions));
+      setQuizAttempts(dedupeById(fetchedQuizHistory));
+      setExamAttempts(dedupeById(fetchedExamHistory));
       setNews(dedupeNews(fetchedNews));
       setNotifications(fetchedNotifications);
       setAuditLogs(fetchedAuditLogs);
-      setRankings(fetchedRankings);
+      setRankings(dedupeById(fetchedRankings as any) as RankingEntry[]);
 
+      void loadPublishedLessonTopics();
       const meUser = authService.getCurrentUser();
       if (meUser) {
         const progresses = fetchedTopics.map((t: any) => t.progress).filter(Boolean) as LearningProgress[];
@@ -362,9 +417,9 @@ const loadOptionalLegacyData = async (sessionUser: User | null) => {
     canViewUsers ? userService.getUsers() : Promise.resolve([]),
     canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([])
   ]);
-  if (questionsResult.status === "fulfilled") setAllQuestions(questionsResult.value);
-  if (quizHistoryResult.status === "fulfilled") setQuizAttempts(quizHistoryResult.value);
-  if (examHistoryResult.status === "fulfilled") setExamAttempts(examHistoryResult.value);
+  if (questionsResult.status === "fulfilled") setAllQuestions(dedupeById(questionsResult.value));
+  if (quizHistoryResult.status === "fulfilled") setQuizAttempts(previous => dedupeById([...previous, ...quizHistoryResult.value]));
+  if (examHistoryResult.status === "fulfilled") setExamAttempts(previous => dedupeById([...previous, ...examHistoryResult.value]));
   if (sessionUser) {
     const realQuizAttempts = quizHistoryResult.status === "fulfilled"
       ? quizHistoryResult.value.filter(item => item.userId === sessionUser.id && item.status === "submitted")
@@ -374,8 +429,8 @@ const loadOptionalLegacyData = async (sessionUser: User | null) => {
       : [];
     setAverageScore(calculateLatestResultScore(sessionUser.id, realQuizAttempts, realExamAttempts));
   }
-  if (rankingsResult.status === "fulfilled") setRankings(rankingsResult.value);
-  if (usersResult.status === "fulfilled") setUsers(usersResult.value);
+  if (rankingsResult.status === "fulfilled") setRankings(dedupeById(rankingsResult.value as any) as RankingEntry[]);
+  if (usersResult.status === "fulfilled") setUsers(dedupeById(usersResult.value));
   if (auditResult.status === "fulfilled") setAuditLogs(auditResult.value);
 };
 
@@ -430,7 +485,7 @@ const latestScore = (scores: Array<{ score: number; at?: string }>) => {
   const valid = scores
     .filter(item => Number.isFinite(item.score))
     .sort((a, b) => scoreTimestamp(b.at) - scoreTimestamp(a.at));
-  return valid.length ? Number(valid[0].score.toFixed(1)) : 0;
+  return valid.length ? Number(valid[0].score.toFixed(1)) : null;
 };
 
 const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exams: ExamAttempt[]) => {
@@ -441,13 +496,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     .filter(item => item.sourceType === "official" && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt }));
   const latestOfficial = latestScore([...submittedExams, ...officialReviews]);
-  if (latestOfficial > 0) return latestOfficial;
+  if (latestOfficial !== null) return latestOfficial;
 
   const mockReviews = reviewService.getReviewHistory()
     .filter(item => item.sourceType === "mock" && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt }));
   const latestMock = latestScore(mockReviews);
-  if (latestMock > 0) return latestMock;
+  if (latestMock !== null) return latestMock;
 
   const practiceScores = quizzes
     .filter(item => item.userId === userId && item.status === "submitted" && Number.isFinite(item.score))
@@ -554,6 +609,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleAddTopic = async (newTopic: LearningTopic) => {
     try {
+      setTopics(previous => dedupeTopics([newTopic, ...previous]));
       await learningService.createTopic(newTopic);
       await loadAllData();
     } catch (err) {
@@ -746,6 +802,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleAddExam = async (newExam: Exam) => {
     try {
+      setExams(previous => dedupeById([newExam, ...previous]));
       await examService.createExam(newExam);
       await loadAllData();
     } catch (err) {
@@ -755,6 +812,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleUpdateExam = async (examId: string, updatedFields: Partial<Exam>) => {
     try {
+      setExams(previous => previous.map(exam => exam.id === examId ? { ...exam, ...updatedFields } : exam));
       await examService.updateExam(examId, updatedFields);
       await loadAllData();
     } catch (err) {
@@ -768,6 +826,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     mainViewportRef.current?.scrollTo({ top: 0, behavior: "auto" });
     scrollAppToTop();
   }, [activeTab, navigationSequence]);
+
+  React.useEffect(() => {
+    const onRecordsChanged = () => { void loadPublishedLessonTopics(); };
+    window.addEventListener("cds:records-changed", onRecordsChanged);
+    return () => window.removeEventListener("cds:records-changed", onRecordsChanged);
+  }, [currentUser?.id]);
 
   React.useEffect(() => {
     const updateOnlineStatus = () => setIsOnline(navigator.onLine);
@@ -793,6 +857,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       }
       setAccessDeniedTab(null);
       if (tab === "admin") setPreviewAsLearner(false);
+      void loadPublishedLessonTopics();
       setActiveTab(tab);
       setNavArg(null);
       setMobileMenuOpen(false);
@@ -801,6 +866,22 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [currentUser]);
+
+  // Làm mới dữ liệu hiển thị mỗi lần chuyển màn hình để bài/kỳ/kết quả vừa
+  // tạo hiện ngay, không cần tải lại trang (F5).
+  const refreshVisibleData = () => {
+    if (!currentUser || currentUser.mustChangePassword) return;
+    void loadPublishedLessonTopics();
+    if (isLegacyAppsScriptAuthMode()) {
+      void Promise.allSettled([learningService.getTopics(), examService.getExams()]).then(([topicsResult, examsResult]) => {
+        if (topicsResult.status === "fulfilled") setTopics(dedupeTopics(topicsResult.value));
+        if (examsResult.status === "fulfilled") setExams(dedupeById(examsResult.value));
+      });
+      void loadOptionalLegacyData(currentUser);
+    } else {
+      void loadAllData();
+    }
+  };
 
   const handleNavigate = (tab: string, arg?: any) => {
     if (!permissionService.canAccessRoute(currentUser, tab)) {
@@ -815,6 +896,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return;
     }
     setAccessDeniedTab(null);
+    refreshVisibleData();
     if (tab === "admin") setPreviewAsLearner(false);
     setActiveTab(tab);
     setNavArg(arg || null);
@@ -870,6 +952,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   const isAdminRole = permissionService.isManagement(currentUser);
+  // Bài đã phát hành đứng trước bản cũ trùng tên/mã để khử trùng cũ-mới.
+  const mergedTopics = dedupeTopics([...publishedLessonTopics, ...topics]);
+  const learnerUser: User = previewAsLearner ? { ...currentUser, role: UserRole.MEMBER } : currentUser;
   const showAccessDenied = Boolean(accessDeniedTab || !permissionService.canAccessRoute(currentUser, activeTab));
   const desktopNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
@@ -900,7 +985,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       <AdminCommandShell
         onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
         currentUser={currentUser}
-        topics={topics}
+        topics={mergedTopics}
         progress={progress}
         questions={allQuestions}
         exams={exams}
@@ -1101,8 +1186,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               ) : null}
               {!showAccessDenied && (() => {
                 // Filter topics assigned to current user if member
-                const assignedTopics = topics.filter(t => {
+                const assignedTopics = mergedTopics.filter(t => {
                   if (!previewAsLearner && permissionService.isManagement(currentUser)) return true;
+                  if (!isLearnerVisibleTopic(t)) return false;
                   const hasUnitAssign = t.assignedUnitIds && t.assignedUnitIds.length > 0;
                   const hasUserAssign = t.assignedUserIds && t.assignedUserIds.length > 0;
                   if (!hasUnitAssign && !hasUserAssign) return true;
@@ -1114,7 +1200,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "dashboard") {
                   return (
                     <Dashboard
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       exams={exams}
@@ -1131,8 +1217,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "learning") {
                   return (
-                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" /><LearningCenter
-                      user={currentUser}
+                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" /><LearningCenter
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       quizAttempts={quizAttempts}
@@ -1151,7 +1237,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "legal") {
                   return (
                     <LegalCenter
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       onNavigate={handleNavigate}
                     />
@@ -1160,8 +1246,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quiz") {
                   return (
-                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-review" /><PracticeQuiz
-                      user={currentUser}
+                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-review" /><PracticeQuiz
+                      user={learnerUser}
                       topics={assignedTopics}
                       allQuestions={allQuestions}
                       activeTopicArg={navArg}
@@ -1176,7 +1262,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "exams") {
                   return (
                     <OfficialExam
-                      user={currentUser}
+                      user={learnerUser}
                       userUnitName={units.find(unit => unit.id === currentUser.unitId)?.name}
                       exams={exams}
                       allQuestions={allQuestions}
@@ -1193,7 +1279,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "aitutor") {
                   return (
                     <AITutor
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
@@ -1204,8 +1290,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" /><PoliticalEducationQualityCenter
-                      user={currentUser}
+                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" /><PoliticalEducationQualityCenter
+                      user={learnerUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}
                       topics={assignedTopics}
@@ -1220,7 +1306,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "ranking") {
                   return (
                     <ResultsAndRanking
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       quizAttempts={quizAttempts}
@@ -1237,7 +1323,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   return (
                     <AdminPanel
                       currentUser={currentUser}
-                      topics={topics}
+                      topics={mergedTopics}
                       progress={progress}
                       questions={allQuestions}
                       exams={exams}
