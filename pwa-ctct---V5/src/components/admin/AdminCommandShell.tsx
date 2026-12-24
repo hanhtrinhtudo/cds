@@ -46,7 +46,8 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
       );
     }
 
-    if (effectiveSection === "plan" || effectiveSection === "exams") return <CdsV2Center currentUser={adminProps.currentUser} />;
+    if (effectiveSection === "plan") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" />;
+    if (effectiveSection === "exams") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-exams" />;
     if (effectiveSection === "force") {
       return (
         <ForceManagement
@@ -69,18 +70,18 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
 
     if (effectiveSection === "education") {
       return (
-        <PoliticalEducationCenter
+        <><PoliticalEducationCenter
           users={adminProps.users}
           topics={adminProps.topics}
           exams={adminProps.exams}
           questions={adminProps.questions}
-        />
+        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-education" /></>
       );
     }
 
     if (effectiveSection === "quality") {
       return (
-        <PoliticalEducationQualityCenter
+        <><PoliticalEducationQualityCenter
           user={adminProps.currentUser}
           users={adminProps.users}
           topics={adminProps.topics}
@@ -88,7 +89,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
           quizAttempts={adminProps.quizAttempts || []}
           examAttempts={adminProps.examAttempts || []}
           adminMode
-        />
+        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-quality" /></>
       );
     }
 
