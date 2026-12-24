@@ -1,4 +1,4 @@
-name: Phase 01, Phase 02 and Phase 03 integration
+name: Phase 01, Phase 02, Phase 03 and Phase 04 integration
 on:
   push:
     branches: [nang-cap-desktop-quan-khu]
@@ -18,6 +18,6 @@ jobs:
         env:
           CDS_QUALITY_TEST_WORK_ROOT: ${{ runner.temp }}
         run: bash scripts/education-quality-integration.sh
-      - name: Phase 02 and Phase 03 unit/integration
+      - name: Phase 02, Phase 03 and Phase 04 unit/integration
         working-directory: pwa-ctct---V5
         run: npm run test:phase02:integration
