@@ -1683,12 +1683,10 @@ function actionLogin_(body, ip, ua){
   const activationStatus = user.activationStatus || (user.mustChangePassword ? 'pending_handover' : 'activated');
   if (user.mustChangePassword && activationStatus !== 'ready')
     return j({ok:false,code:'HANDOVER_NOT_CONFIRMED',error:'Tài khoản chưa được xác nhận bàn giao trực tiếp.'});
-  if (user.mustChangePassword && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now())
-    return j({ok:false,code:'ACTIVATION_EXPIRED',error:'Thời hạn kích hoạt đã hết; liên hệ quản trị viên xác nhận bàn giao lại.'});
-  if (user.mustChangePassword && !verifyPasswordHash_(String(body.activationCode || ''), user.activationCodeSalt, user.activationCodeHash)) {
-    recordLoginFailure_(login);
-    auditLog({user:{username:login},event:'activation_code_fail',detail:{},ip:ip,ua:ua});
-    return j({ok:false,code:'ACTIVATION_CODE_INVALID',error:'Mã kích hoạt bàn giao không đúng.'});
+  if (user.mustChangePassword && (!user.activationExpiresAt || new Date(user.activationExpiresAt).getTime() < Date.now())) {
+    setUserFields_(user.rowIndex,{activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:'',activationCodeHash:'',activationCodeSalt:''});
+    auditLog({user:user,event:'first_login_window_expired',detail:{},ip:ip,ua:ua});
+    return j({ok:false,code:'FIRST_LOGIN_WINDOW_EXPIRED',error:'Cửa sổ đăng nhập lần đầu đã hết; liên hệ quản trị viên xác nhận bàn giao lại.'});
   }
   clearLoginFailures_(login);
   const sess = createSession(user.id, ip, ua);
@@ -1702,7 +1700,7 @@ function actionMe_(body){
 function actionChangePassword_(body, ip, ua){
   const user = requireActor_(body.token, true);
   if (user.mustChangePassword && user.activationStatus !== 'ready') throw new Error('HANDOVER_NOT_CONFIRMED: Tài khoản chưa được xác nhận bàn giao trực tiếp.');
-  if (user.mustChangePassword && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now()) throw new Error('ACTIVATION_EXPIRED: Thời hạn kích hoạt đã hết.');
+  if (user.mustChangePassword && (!user.activationExpiresAt || new Date(user.activationExpiresAt).getTime() < Date.now())) { setUserFields_(user.rowIndex,{activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:'',activationCodeHash:'',activationCodeSalt:''}); throw new Error('FIRST_LOGIN_WINDOW_EXPIRED: Cửa sổ đăng nhập lần đầu đã hết.'); }
   const current = String(body.currentPassword || body.oldPassword || '');
   const next = String(body.newPassword || '');
   if (!verifyPasswordHash_(current, user.salt, user.hash)) throw new Error('Mật khẩu hiện tại không đúng.');
@@ -2158,12 +2156,10 @@ function actionAdminConfirmHandover_(body, ip, ua){
   if (!isMilitiaUser_(target) && actor.role !== 'admin') throw new Error('Chỉ admin hệ thống mới xác nhận bàn giao tài khoản này.');
   if (!target.mustChangePassword) throw new Error('Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao.');
   if (body.identityVerified !== true) throw new Error('Cần xác minh đúng người sử dụng khi bàn giao trực tiếp.');
-  const now = new Date(), expires = new Date(now.getTime() + 72*60*60*1000);
-  const activationCode = String(10000000 + (parseInt(sha256Hex(Utilities.getUuid() + Utilities.getUuid()).slice(0,8),16) % 90000000));
-  const codeSalt = newSalt_();
-  setUserFields_(target.rowIndex,{activationStatus:'ready',handoverConfirmedAt:now.toISOString(),handoverConfirmedBy:actor.id,activationExpiresAt:expires.toISOString(),activationCodeHash:hashPassword_(activationCode,codeSalt),activationCodeSalt:codeSalt});
+  const now = new Date(), expires = new Date(now.getTime() + 15*60*1000);
+  setUserFields_(target.rowIndex,{activationStatus:'ready',handoverConfirmedAt:now.toISOString(),handoverConfirmedBy:actor.id,activationExpiresAt:expires.toISOString(),activationCodeHash:'',activationCodeSalt:''});
   auditLog({user:actor,event:'admin_confirm_handover',detail:{username:target.username,activationExpiresAt:expires.toISOString()},ip:ip,ua:ua});
-  return j({ok:true,message:'Đã xác nhận bàn giao; giao mã kích hoạt một lần trực tiếp cho đúng người sử dụng.',activationCode:activationCode,user:publicUser_(getUserById(target.id),false)});
+  return j({ok:true,message:'Đã xác nhận bàn giao. Người dùng đăng nhập bằng tài khoản và mật khẩu khởi tạo, rồi đổi mật khẩu trong 15 phút.',user:publicUser_(getUserById(target.id),false)});
 }
 
 /* ===== Education quality records: backend SSOT (Phase 01 R03) ===== */
