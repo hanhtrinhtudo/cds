@@ -165,6 +165,9 @@ export const dbEngine = {
   getExamAttemptsForUser: (userId: string): Promise<ExamAttempt[]> => examRepository.getExamAttemptsForUser(userId),
   getExamAttemptById: (id: string): Promise<ExamAttempt | null> => examRepository.getExamAttemptById(id),
   addExamAttempt: (attempt: ExamAttempt): Promise<ExamAttempt> => examRepository.addExamAttempt(attempt),
+  submitExamAttempt:(attempt:ExamAttempt)=>examRepository.submitExamAttempt(attempt),
+  getExamAttemptsPage:(scope:any,page?:number,pageSize?:number)=>examRepository.getExamAttemptsPage(scope,page,pageSize),
+  getExamAttemptsScoped:(scope:any)=>examRepository.getExamAttemptsScoped(scope),
   getExamAnswers: (): Promise<ExamAnswer[]> => examRepository.getExamAnswers(),
   addExamAnswers: (answers: ExamAnswer[]): Promise<ExamAnswer[]> => examRepository.addExamAnswers(answers),
 
