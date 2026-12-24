@@ -369,7 +369,7 @@ function mapDbAssignment(row: any): LearningAssignment {
     completionSource: row.completion_source||undefined, decisionReason: row.decision_reason||undefined,
     decisionBy: row.decision_by||undefined, decisionAt: row.decision_at||undefined,
     deferredUntil: row.deferred_until||undefined, history: Array.isArray(row.history)?row.history:[],
-    note: row.note||undefined, createdAt: row.created_at, updatedAt: row.updated_at||undefined
+    note: row.note||undefined, sourceAttemptId:row.source_attempt_id||undefined, remediation:!!row.remediation, createdAt: row.created_at, updatedAt: row.updated_at||undefined
   };
 }
 
@@ -392,7 +392,7 @@ function mapAssignmentToDb(assign: LearningAssignment): any {
     completed_at: assign.completedAt||null, completion_source: assign.completionSource||null,
     decision_reason: assign.decisionReason||null, decision_by: assign.decisionBy||null,
     decision_at: assign.decisionAt||null, deferred_until: assign.deferredUntil||null,
-    history: assign.history||[], note: assign.note||null, version: assign.version||1,
+    history: assign.history||[], note: assign.note||null, source_attempt_id:assign.sourceAttemptId||null, remediation:!!assign.remediation, version: assign.version||1,
     created_at: assign.createdAt, updated_at: assign.updatedAt||assign.createdAt
   };
 }
@@ -414,7 +414,7 @@ function mapDbProgress(row: any): LearningProgress {
 
 function mapPartialAssignmentToDb(u: Partial<LearningAssignment>): any {
   const d:any={updated_at:new Date().toISOString()};
-  const map:any={status:"status",participantStatus:"participant_status",progressPercent:"progress_percent",completedAt:"completed_at",completionSource:"completion_source",decisionReason:"decision_reason",decisionBy:"decision_by",decisionAt:"decision_at",deferredUntil:"deferred_until",history:"history",deadline:"deadline",required:"required",note:"note"};
+  const map:any={status:"status",participantStatus:"participant_status",progressPercent:"progress_percent",completedAt:"completed_at",completionSource:"completion_source",decisionReason:"decision_reason",decisionBy:"decision_by",decisionAt:"decision_at",deferredUntil:"deferred_until",history:"history",deadline:"deadline",required:"required",note:"note",sourceAttemptId:"source_attempt_id",remediation:"remediation"};
   for(const k of Object.keys(map)) if((u as any)[k]!==undefined)d[map[k]]=(u as any)[k]??null;
   return d;
 }
