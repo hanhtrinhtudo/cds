@@ -1,7 +1,7 @@
 import { getPersistenceApiUrl } from "./persistenceService";
 import { canonicalUnitName } from "../utils/unitCatalog";
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export type AnalyticsEventType =
   | "LOGIN" | "LOGOUT" | "APP_OPEN" | "TAB_OPEN"
@@ -67,12 +67,13 @@ export interface AnalyticsSummary {
   totalUsers?: number;
   activeToday?: number;
   loggedInToday?: number;
+  loginEventsToday?: number;
   learningToday?: number;
   completedTopics?: number;
   quizSubmissions?: number;
   averageScore?: number;
   weakLearners?: number;
-  units?: Array<{ unit: string; users: number; activeUsers: number; completionRate: number; averageScore: number; peqiAverage?: number }>;
+  units?: Array<{ unit: string; users: number; activeUsers: number; completionRate: number | null; averageScore: number | null; peqiAverage?: number | null; completionNumerator?: number; completionDenominator?: number }>;
   recentEvents?: AnalyticsEventRecord[];
 }
 
@@ -148,34 +149,34 @@ const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
 };
 
 const normalizeAnalyticsSummary = (summary: AnalyticsSummary): AnalyticsSummary => {
-  const grouped = new Map<string, NonNullable<AnalyticsSummary["units"]>[number] & { completionWeighted: number; scoreWeighted: number; peqiWeighted: number }>();
+  const grouped = new Map<string, any>();
   (summary.units || []).forEach(unit => {
     const name = canonicalUnitName(unit.unit);
-    const current = grouped.get(name) || { unit: name, users: 0, activeUsers: 0, completionRate: 0, averageScore: 0, peqiAverage: 0, completionWeighted: 0, scoreWeighted: 0, peqiWeighted: 0 };
-    const users = Number(unit.users || 0);
+    const current = grouped.get(name) || { unit: name, users: 0, activeUsers: 0, completionWeighted: 0, completionUsers: 0, scoreWeighted: 0, scoreUsers: 0, peqiWeighted: 0, peqiUsers: 0 };
+    const users = Math.max(0, Number(unit.users) || 0);
     current.users += users;
-    current.activeUsers += Number(unit.activeUsers || 0);
-    current.completionWeighted += Number(unit.completionRate || 0) * users;
-    current.scoreWeighted += Number(unit.averageScore || 0) * users;
-    current.peqiWeighted += Number(unit.peqiAverage || 0) * users;
+    current.activeUsers += Math.min(users, Math.max(0, Number(unit.activeUsers) || 0));
+    if (unit.completionRate !== null && unit.completionRate !== undefined && Number.isFinite(Number(unit.completionRate)) && users) { current.completionWeighted += Number(unit.completionRate) * users; current.completionUsers += users; }
+    if (unit.averageScore !== null && unit.averageScore !== undefined && Number.isFinite(Number(unit.averageScore)) && users) { current.scoreWeighted += Number(unit.averageScore) * users; current.scoreUsers += users; }
+    if (unit.peqiAverage !== null && unit.peqiAverage !== undefined && Number.isFinite(Number(unit.peqiAverage)) && users) { current.peqiWeighted += Number(unit.peqiAverage) * users; current.peqiUsers += users; }
     grouped.set(name, current);
   });
+  const seenEvents = new Set<string>();
   return {
     ...summary,
     units: Array.from(grouped.values()).map(unit => ({
-      unit: unit.unit,
-      users: unit.users,
-      activeUsers: unit.activeUsers,
-      completionRate: unit.users ? Math.round(unit.completionWeighted / unit.users) : 0,
-      averageScore: unit.users ? Math.round((unit.scoreWeighted / unit.users) * 10) / 10 : 0,
-      peqiAverage: unit.users ? Math.round(unit.peqiWeighted / unit.users) : 0
+      unit: unit.unit, users: unit.users, activeUsers: unit.activeUsers,
+      completionRate: unit.completionUsers ? Math.round(unit.completionWeighted / unit.completionUsers) : null,
+      completionDenominator: unit.completionUsers,
+      averageScore: unit.scoreUsers ? Math.round((unit.scoreWeighted / unit.scoreUsers) * 10) / 10 : null,
+      peqiAverage: null
     })),
-    recentEvents: (summary.recentEvents || []).map(event => ({ ...event, unit: canonicalUnitName(event.unit) }))
+    recentEvents: normalizeAnalyticsEvents(summary.recentEvents || []).filter(event=>{const k=String(event.eventId||"");if(!k)return true;if(seenEvents.has(k))return false;seenEvents.add(k);return true;})
   };
 };
 
-const normalizeAnalyticsEvents = (events: AnalyticsEventRecord[] = []) =>
-  events.map(event => ({ ...event, unit: canonicalUnitName(event.unit) }));
+export const normalizeAnalyticsEvent = (event:any):AnalyticsEventRecord=>({eventId:String(event.eventId||event.EventID||""),userId:String(event.userId||event.UserID||""),username:event.username||event.Username||undefined,fullName:event.fullName||event.FullName||undefined,unit:canonicalUnitName(event.unit||event.Unit),role:event.role||event.Role,eventType:event.eventType||event.EventType,resourceType:event.resourceType||event.ResourceType,resourceId:event.resourceId||event.ResourceID,resourceTitle:event.resourceTitle||event.ResourceTitle,category:event.category||event.Category,score:event.score??(event.Score===""?undefined:Number(event.Score)),progressPercent:event.progressPercent??(event.ProgressPercent===""?undefined:Number(event.ProgressPercent)),status:event.status||event.Status,createdAt:event.createdAt||event.CreatedAt||""});
+export const normalizeAnalyticsEvents = (events:any[]=[]):AnalyticsEventRecord[]=>events.map(normalizeAnalyticsEvent);
 
 export const analyticsService = {
   async health(token?: string): Promise<AnalyticsHealth> {
@@ -192,7 +193,7 @@ export const analyticsService = {
 },
 
   logEvent(token: string, event: AnalyticsEventPayload) {
-    return request<{ ok: true; created?: boolean; item?: AnalyticsEventRecord }>("analytics.event.log", token, sanitizeEvent(event) as unknown as Record<string, unknown>);
+    const payload = sanitizeEvent(event); if (!payload.eventId) payload.eventId = `evt_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`; return request<{ ok: true; created?: boolean; item?: AnalyticsEventRecord }>("analytics.event.log", token, payload as unknown as Record<string, unknown>);
   },
 
   async getMyEvents(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
