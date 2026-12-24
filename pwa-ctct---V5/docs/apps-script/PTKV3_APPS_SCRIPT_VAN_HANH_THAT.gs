@@ -1232,7 +1232,7 @@ function handleAnalyticsAction_(action, e) {
 const MILITIA_BUILD_ = '2026-12-23-phase01-remediation03-v5-role-leader';
 const CANONICAL_UNITS_ = ['Phòng Tham mưu','Phòng Chính trị','Phòng HC-KT','Ban CHQS xã Yên Thế'];
 const MILITIA_SCOPES_ = ['militia_yen_the','ban_chqs_yen_the'];
-const USER_EXTRA_HEADERS_ = ['email','phone','birthYear','villageId','villageName','militiaCategory','forceStatus','position','joinedForceAt','note','mustChangePassword','passwordChangedAt','managementScopes','forceHistory','activationStatus','handoverConfirmedAt','handoverConfirmedBy','activationExpiresAt'];
+const USER_EXTRA_HEADERS_ = ['email','phone','birthYear','villageId','villageName','militiaCategory','forceStatus','position','joinedForceAt','note','mustChangePassword','passwordChangedAt','managementScopes','forceHistory','activationStatus','handoverConfirmedAt','handoverConfirmedBy','activationExpiresAt','activationCodeHash','activationCodeSalt'];
 const VILLAGE_CATALOG_ = [
   {id:'YT01',code:'YT01',name:'Thôn Đề Nắm',aliases:['Đề Nắm','Thôn 01','1'],sortOrder:1},
   {id:'YT02',code:'YT02',name:'Thôn Hoàng Hoa Thám',aliases:['Hoàng Hoa Thám','Thôn 02','2'],sortOrder:2},
@@ -1482,7 +1482,8 @@ function userFromRow_(row, map, rowIndex){
     activationStatus: String(get('activationStatus') || ''),
     handoverConfirmedAt: String(get('handoverConfirmedAt') || ''),
     handoverConfirmedBy: String(get('handoverConfirmedBy') || ''),
-    activationExpiresAt: String(get('activationExpiresAt') || '')
+    activationExpiresAt: String(get('activationExpiresAt') || ''),
+    activationCodeHash: String(get('activationCodeHash') || ''), activationCodeSalt: String(get('activationCodeSalt') || '')
   };
 }
 function listAllUsers_(){
@@ -1690,9 +1691,13 @@ function actionLogin_(body, ip, ua){
   clearLoginFailures_(login);
   if (user.status === 'pending') return j({ok:false,error:'Tài khoản đang chờ phê duyệt.'});
   if (user.status !== 'active') return j({ok:false,error:'Tài khoản đang bị khóa hoặc đã bị từ chối.'});
-  if (user.activationStatus === 'pending_handover') return j({ok:false,code:'HANDOVER_NOT_CONFIRMED',error:'Tài khoản chưa được xác nhận bàn giao trực tiếp.'});
-  if (user.activationStatus === 'ready' && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now())
+  const activationStatus = user.activationStatus || (user.mustChangePassword ? 'pending_handover' : 'activated');
+  if (user.mustChangePassword && activationStatus !== 'ready')
+    return j({ok:false,code:'HANDOVER_NOT_CONFIRMED',error:'Tài khoản chưa được xác nhận bàn giao trực tiếp.'});
+  if (user.mustChangePassword && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now())
     return j({ok:false,code:'ACTIVATION_EXPIRED',error:'Thời hạn kích hoạt đã hết; liên hệ quản trị viên xác nhận bàn giao lại.'});
+  if (user.mustChangePassword && !verifyPasswordHash_(String(body.activationCode || ''), user.activationCodeSalt, user.activationCodeHash))
+    return j({ok:false,code:'ACTIVATION_CODE_INVALID',error:'Mã kích hoạt bàn giao không đúng.'});
   const sess = createSession(user.id, ip, ua);
   auditLog({user:user,event:'login_ok',detail:{mustChangePassword:Boolean(user.mustChangePassword)},ip:ip,ua:ua});
   return j({ok:true,token:sess.token,expire:sess.expire,user:publicUser_(user,false)});
@@ -1703,6 +1708,8 @@ function actionMe_(body){
 }
 function actionChangePassword_(body, ip, ua){
   const user = requireActor_(body.token, true);
+  if (user.mustChangePassword && user.activationStatus !== 'ready') throw new Error('HANDOVER_NOT_CONFIRMED: Tài khoản chưa được xác nhận bàn giao trực tiếp.');
+  if (user.mustChangePassword && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now()) throw new Error('ACTIVATION_EXPIRED: Thời hạn kích hoạt đã hết.');
   const current = String(body.currentPassword || body.oldPassword || '');
   const next = String(body.newPassword || '');
   if (!verifyPasswordHash_(current, user.salt, user.hash)) throw new Error('Mật khẩu hiện tại không đúng.');
@@ -1711,7 +1718,7 @@ function actionChangePassword_(body, ip, ua){
   const salt = newSalt_();
   setUserFields_(user.rowIndex, {
     'Mật khẩu (băm)':hashPassword_(next,salt),'Muối':salt,
-    mustChangePassword:false,passwordChangedAt:nowISO(),activationStatus:'activated',activationExpiresAt:''
+    mustChangePassword:false,passwordChangedAt:nowISO(),activationStatus:'activated',activationExpiresAt:'',activationCodeHash:'',activationCodeSalt:''
   });
   revokeSessions_(user.id, body.token);
   const updated = getUserById(user.id);
@@ -1804,7 +1811,7 @@ function actionAdminResetPassword_(body, ip, ua){
   const salt = newSalt_();
   setUserFields_(target.rowIndex, {
     'Mật khẩu (băm)':hashPassword_(temporary,salt),'Muối':salt,
-    mustChangePassword:true,passwordChangedAt:nowISO(),activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:''
+    mustChangePassword:true,passwordChangedAt:nowISO(),activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:'',activationCodeHash:'',activationCodeSalt:''
   });
   revokeSessions_(target.id, '');
   auditLog({user:actor,event:'admin_reset_password',detail:{username:target.username,militia:militia},ip:ip,ua:ua});
@@ -1977,7 +1984,7 @@ function actionAdminBulkCreateMilitia_(body, ip, ua){
         'Ngày tạo':t,'Cập nhật':t,email:row.email,phone:row.phone,birthYear:row.birthYear,
         villageId:row.village ? row.village.id : '',villageName:row.village ? row.village.name : '',militiaCategory:row.category,
         forceStatus:row.forceStatus,position:row.position,joinedForceAt:row.joinedForceAt,note:row.note,
-        mustChangePassword:true,passwordChangedAt:t,managementScopes:'[]',forceHistory:JSON.stringify(history),activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:''
+        mustChangePassword:true,passwordChangedAt:t,managementScopes:'[]',forceHistory:JSON.stringify(history),activationStatus:'pending_handover',handoverConfirmedAt:'',handoverConfirmedBy:'',activationExpiresAt:'',activationCodeHash:'',activationCodeSalt:''
       };
       created.push({id:id,fullName:row.fullName,username:row.username,unit:'Ban CHQS xã Yên Thế',role:row.role,status:'active',
         villageId:row.village ? row.village.id : '',village:row.village ? row.village.name : '',militiaCategory:row.category,forceStatus:row.forceStatus,mustChangePassword:true});
@@ -2140,15 +2147,18 @@ function actionAdminConfirmHandover_(body, ip, ua){
   if (isMilitiaUser_(target) && !canManageMilitiaForce_(actor)) throw new Error('Không có phạm vi xác nhận bàn giao lực lượng này.');
   if (!isMilitiaUser_(target) && actor.role !== 'admin') throw new Error('Chỉ admin hệ thống mới xác nhận bàn giao tài khoản này.');
   if (!target.mustChangePassword) throw new Error('Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao.');
+  if (body.identityVerified !== true) throw new Error('Cần xác minh đúng người sử dụng khi bàn giao trực tiếp.');
   const now = new Date(), expires = new Date(now.getTime() + 72*60*60*1000);
-  setUserFields_(target.rowIndex,{activationStatus:'ready',handoverConfirmedAt:now.toISOString(),handoverConfirmedBy:actor.id,activationExpiresAt:expires.toISOString()});
+  const activationCode = String(10000000 + Math.floor(Math.random()*90000000));
+  const codeSalt = newSalt_();
+  setUserFields_(target.rowIndex,{activationStatus:'ready',handoverConfirmedAt:now.toISOString(),handoverConfirmedBy:actor.id,activationExpiresAt:expires.toISOString(),activationCodeHash:hashPassword_(activationCode,codeSalt),activationCodeSalt:codeSalt});
   auditLog({user:actor,event:'admin_confirm_handover',detail:{username:target.username,activationExpiresAt:expires.toISOString()},ip:ip,ua:ua});
-  return j({ok:true,message:'Đã xác nhận bàn giao; tài khoản phải đăng nhập và đổi mật khẩu trong 72 giờ.',user:publicUser_(getUserById(target.id),false)});
+  return j({ok:true,message:'Đã xác nhận bàn giao; giao mã kích hoạt một lần trực tiếp cho đúng người sử dụng.',activationCode:activationCode,user:publicUser_(getUserById(target.id),false)});
 }
 
 /* ===== Education quality records: backend SSOT (Phase 01 R03) ===== */
 const QUALITY_SHEET_ = 'education_quality_records';
-const QUALITY_HEADERS_ = ['id','record_type','learner_id','unit','village_id','militia_category','created_by','assigned_to','status','payload_json','version','migration_batch_id','created_at','updated_at','deleted_at'];
+const QUALITY_HEADERS_ = ['id','record_type','learner_id','unit','village_id','militia_category','created_by','assigned_to','status','payload_json','version','migration_batch_id','imported','created_at','updated_at','deleted_at'];
 const QUALITY_TYPES_ = ['reflection','remediation','assessment','effectiveness','recognition'];
 const QUALITY_FIELDS_ = {
   reflection:['userId','userName','topicId','topicTitle','situationResponse','commitment','createdAt'],
@@ -2162,7 +2172,7 @@ function ensureQualitySheet_(ss){
   let sheet=ss.getSheetByName(QUALITY_SHEET_); if(!sheet)sheet=ss.insertSheet(QUALITY_SHEET_);
   ensureExtraHeaders_(sheet,QUALITY_HEADERS_); return sheet;
 }
-function qualityRows_(){
+function qualityRows_(includeDeleted){
   const sheet=ensureQualitySheet_(ensureTables_().ss); if(sheet.getLastRow()<2)return[];
   const hm=headerMap_(sheet), values=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getValues();
   return values.map(function(row,i){const g=function(n){return hm.map[n]==null?'':row[hm.map[n]];};let payload={};
@@ -2170,25 +2180,26 @@ function qualityRows_(){
     return{rowIndex:i+2,id:String(g('id')||''),type:String(g('record_type')||''),learnerId:String(g('learner_id')||''),
       unit:String(g('unit')||''),villageId:String(g('village_id')||'')||undefined,militiaCategory:String(g('militia_category')||'')||undefined,
       createdBy:String(g('created_by')||''),assignedTo:String(g('assigned_to')||'')||undefined,status:String(g('status')||''),
-      payload:payload,version:Number(g('version')||1),migrationBatchId:String(g('migration_batch_id')||'')||undefined,
+      payload:payload,version:Number(g('version')||1),migrationBatchId:String(g('migration_batch_id')||'')||undefined,imported:truthy_(g('imported')),
       createdAt:String(g('created_at')||''),updatedAt:String(g('updated_at')||''),deletedAt:String(g('deleted_at')||'')||undefined};})
-    .filter(function(r){return r.id&&!r.deletedAt;});
+    .filter(function(r){return r.id&&(includeDeleted||!r.deletedAt);});
 }
 function qualityIsManager_(actor){return ['admin','political_officer','instructor','leader'].indexOf(actor.role)>=0;}
-function qualitySameUnit_(actor,record){return actor.role==='admin'||canManageMilitiaForce_(actor)||canonicalUnitName_(actor.unit)===record.unit;}
+function qualitySameUnit_(actor,record){return actor.role==='admin'||canonicalUnitName_(actor.unit)===record.unit;}
 function qualityCanRead_(actor,r){
   if(r.learnerId===actor.id||r.createdBy===actor.id||r.assignedTo===actor.id)return true;
   if(r.type==='recognition')return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
   return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
 }
-function qualityNormalize_(actor,input,existing){
+function qualityNormalize_(actor,input,existing,backendOrigin){
   const type=String(input&&input.type||''); if(QUALITY_TYPES_.indexOf(type)<0)throw new Error('Loại hồ sơ không hợp lệ.');
   const raw=input.payload||input,payload={};
   QUALITY_FIELDS_[type].forEach(function(f){if(raw[f]!==undefined)payload[f]=typeof raw[f]==='number'?raw[f]:String(raw[f]||'').trim().slice(0,4000);});
-  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeName','category','evidence']}[type];
+  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
   if(type==='assessment')['attitude','behavior','discipline','mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
   let learnerId=String(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId||'');
+  if(['remediation','assessment','recognition'].indexOf(type)>=0&&!learnerId)throw new Error('MISSING_SUBJECT_ID: Hồ sơ bắt buộc có ID đối tượng hợp lệ.');
   if(type==='reflection'){learnerId=actor.id;payload.userId=actor.id;} if(type==='effectiveness')learnerId='';
   let status=String(input.status||payload.status||'');
   if(type==='reflection')status='submitted'; if(type==='assessment')status='recorded'; if(type==='effectiveness')status=String(payload.phase||'');
@@ -2206,10 +2217,12 @@ function qualityNormalize_(actor,input,existing){
     villageId:subject?(subject.villageId||undefined):(type==='reflection'?(actor.villageId||undefined):undefined),
     militiaCategory:subject?(subject.militiaCategory||undefined):(type==='reflection'?(actor.militiaCategory||undefined):undefined),
     createdBy:existing?existing.createdBy:actor.id,assignedTo:learnerId||undefined,status:status,payload:payload,
-    version:existing?existing.version+1:1,migrationBatchId:String(input.migrationBatchId||(existing&&existing.migrationBatchId)||'')||undefined,
+    version:existing?existing.version+1:1,migrationBatchId:existing?existing.migrationBatchId:(backendOrigin&&backendOrigin.migrationBatchId),imported:existing?!!existing.imported:!!(backendOrigin&&backendOrigin.imported),
     createdAt:existing?existing.createdAt:String(payload.createdAt||nowISO()),updatedAt:nowISO()};
 }
 function qualityAssertWrite_(actor,next,existing){
+  if(existing&&(next.type!==existing.type||next.learnerId!==existing.learnerId||next.unit!==existing.unit||next.migrationBatchId!==existing.migrationBatchId||!!next.imported!==!!existing.imported||next.createdBy!==existing.createdBy))
+    throw new Error('IMMUTABLE_FIELD: Không được thay đổi loại hồ sơ, đối tượng, đơn vị hoặc nguồn gốc bản ghi sau khi tạo.');
   if(existing&&!qualityCanRead_(actor,existing))throw new Error('Không đủ quyền truy cập bản ghi này.');
   if(next.type==='reflection'&&next.learnerId!==actor.id)throw new Error('Không đủ quyền ghi thảo luận của người khác.');
   if(['remediation','assessment'].indexOf(next.type)>=0&&!(qualityIsManager_(actor)&&qualitySameUnit_(actor,next)))throw new Error('Không đủ quyền ghi hồ sơ trong phạm vi này.');
@@ -2230,7 +2243,7 @@ function qualityWriteRow_(record,rowIndex){
   const sheet=ensureQualitySheet_(ensureTables_().ss),hm=headerMap_(sheet);
   const values={id:record.id,record_type:record.type,learner_id:record.learnerId,unit:record.unit,village_id:record.villageId||'',
     militia_category:record.militiaCategory||'',created_by:record.createdBy,assigned_to:record.assignedTo||'',status:record.status,
-    payload_json:JSON.stringify(record.payload),version:record.version,migration_batch_id:record.migrationBatchId||'',
+    payload_json:JSON.stringify(record.payload),version:record.version,migration_batch_id:record.migrationBatchId||'',imported:!!record.imported,
     created_at:record.createdAt,updated_at:record.updatedAt,deleted_at:record.deletedAt||''};
   const row=hm.headers.map(function(h){return values[h]==null?'':values[h];});
   if(rowIndex)sheet.getRange(rowIndex,1,1,row.length).setValues([row]);else sheet.appendRow(row);
@@ -2255,20 +2268,29 @@ function actionQualityMigrate_(body,ip,ua){
   const actor=requireActor_(body.token);if(body.confirmed!==true)throw new Error('Cần xác nhận rõ ràng trước khi chuyển dữ liệu cũ.');
   const batchId=String(body.batchId||'');if(!batchId)throw new Error('Thiếu mã đợt chuyển đổi.');
   let created=0,skipped=0;const errors=[];
-  (Array.isArray(body.records)?body.records:[]).forEach(function(input,index){try{
-    const existing=qualityRows_().filter(function(r){return r.id===String(input&&input.id||'');})[0];
-    if(existing){skipped++;return;}
-    const result=qualityUpsert_(actor,Object.assign({},input,{migrationBatchId:batchId}));
-    if(result.created)created++;else skipped++;
-  }catch(e){errors.push({index:index,error:String(e.message||e)});}});
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const known={};qualityRows_(true).forEach(function(r){known[r.id]=true;});
+    (Array.isArray(body.records)?body.records:[]).forEach(function(input,index){try{
+      const id=String(input&&input.id||'');
+      if(known[id]){skipped++;return;}
+      const next=qualityNormalize_(actor,input,null,{migrationBatchId:batchId,imported:true});
+      qualityAssertWrite_(actor,next,null);
+      if(known[next.id]){skipped++;return;}
+      qualityWriteRow_(next,null);known[next.id]=true;created++;
+    }catch(e){errors.push({index:index,error:String(e.message||e)});}});
+  }finally{lock.releaseLock();}
   auditLog({user:actor,event:'quality_records_migrate',detail:{batchId:batchId,created:created,skipped:skipped,errors:errors.length},ip:ip,ua:ua});
   return j({ok:true,batchId:batchId,created:created,skipped:skipped,errors:errors,total:(body.records||[]).length});
 }
 function actionQualityRollback_(body,ip,ua){
   const actor=requireActor_(body.token);if(!qualityIsManager_(actor))throw new Error('Không đủ quyền rollback đợt chuyển đổi.');
   const batchId=String(body.batchId||'');let rolledBack=0;
-  qualityRows_().filter(function(r){return r.migrationBatchId===batchId&&r.version===1&&qualitySameUnit_(actor,r);}).forEach(function(r){
-    r.deletedAt=nowISO();r.updatedAt=nowISO();r.version++;qualityWriteRow_(r,r.rowIndex);rolledBack++;});
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    qualityRows_().filter(function(r){return r.imported&&r.migrationBatchId===batchId&&r.version===1&&qualitySameUnit_(actor,r);}).forEach(function(r){
+      r.deletedAt=nowISO();r.updatedAt=nowISO();r.version++;qualityWriteRow_(r,r.rowIndex);rolledBack++;});
+  }finally{lock.releaseLock();}
   auditLog({user:actor,event:'quality_records_rollback',detail:{batchId:batchId,rolledBack:rolledBack},ip:ip,ua:ua});
   return j({ok:true,batchId:batchId,rolledBack:rolledBack});
 }
