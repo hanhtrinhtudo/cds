@@ -110,6 +110,7 @@ export const dbEngine = {
   },
   addAssignment: (assignment: LearningAssignment): Promise<LearningAssignment> =>
     learningRepository.addAssignment(assignment),
+  updateAssignment: (id: string, updates: Partial<LearningAssignment>) => learningRepository.updateAssignment(id, updates),
   getProgress: (): Promise<LearningProgress[]> => learningRepository.getAllProgress(),
   getProgressForUser: (userId: string): Promise<LearningProgress[]> =>
     learningRepository.getProgressForUser(userId),
