@@ -1488,3 +1488,9 @@ CREATE INDEX IF NOT EXISTS education_quality_records_migration_idx
 ALTER TABLE education_quality_records ENABLE ROW LEVEL SECURITY;
 -- No permissive policy is created intentionally: browser clients must use
 -- the authenticated Express API, which enforces role and unit scope.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_status TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS handover_confirmed_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS handover_confirmed_by TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_salt TEXT;
