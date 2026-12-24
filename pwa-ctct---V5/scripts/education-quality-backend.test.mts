@@ -74,3 +74,9 @@ check("FINAL R01/R02/R03/R06 imported backend-only, immutable, deleted migration
   const again=s4.migrate(L,"bfinal2",[{id:"mig1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"new"}}]);
   assert.equal(again.created,0);assert.equal(again.skipped,1); // deleted/rolled-back not recreated
 });
+check("FINAL FIX R06 rollback rồi upsert thường bị từ chối",()=>{
+  const s5=new MemoryQualityStore();
+  s5.migrate(L,"bfix",[{id:"gone1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
+  assert.equal(s5.rollback(O,"bfix").rolledBack,1);
+  assert.throws(()=>s5.upsert(L,{id:"gone1",type:"reflection",payload:{topicId:"t",situationResponse:"s2",commitment:"c"}}),/rollback\/xóa mềm/);
+});
