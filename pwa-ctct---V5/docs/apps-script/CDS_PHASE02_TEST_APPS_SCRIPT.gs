@@ -2165,15 +2165,15 @@ function actionAdminConfirmHandover_(body, ip, ua){
 /* ===== Education quality records: backend SSOT (Phase 01 R03) ===== */
 const QUALITY_SHEET_ = 'education_quality_records';
 const QUALITY_HEADERS_ = ['id','record_type','learner_id','unit','village_id','militia_category','created_by','assigned_to','status','payload_json','version','migration_batch_id','imported','created_at','updated_at','deleted_at'];
-const QUALITY_TYPES_ = ['reflection','remediation','assessment','effectiveness','recognition'];
+const QUALITY_TYPES_ = ['reflection','remediation','assessment','effectiveness','recognition','plan','lesson','library','interactive','spaced_review','scenario','register','inspection','resolution_task'];
 const QUALITY_FIELDS_ = {
-  reflection:['userId','userName','topicId','topicTitle','situationResponse','commitment','createdAt'],
+  reflection:['userId','userName','topicId','topicTitle','situationResponse','commitment','createdAt','assignmentId','sessionId'],
   remediation:['learnerId','learnerName','topicId','topicTitle','reason','action','dueDate','status','createdBy','createdAt','updatedAt','version','sourceAttemptId','remediation'],
   assessment:['learnerId','learnerName','period','mission','evidence','assessorName','createdAt'],
   effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','missionScore','note','createdBy'],
-  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey']
+  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId'],lesson:['title','planId','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef'],library:['title','source','versionLabel','scope','contentRef'],interactive:['sessionId','planId','phase','questionId','choice','correct','aggregate'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct'],scenario:['title','topic','context','question','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history'],inspection:['kind','period','basis','history','dossierRef'],resolution_task:['learnerId','title','basis','dueDate','actionPlan']
 };
-const QUALITY_STATUSES_ = {reflection:['submitted'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked']};
+const QUALITY_STATUSES_ = {reflection:['submitted'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired'],library:['draft','approved','published','retired'],interactive:['open','pre','teaching','question','post','closed'],spaced_review:['scheduled','due','completed'],scenario:['draft','approved','published','retired'],register:['open','locked'],inspection:['prepared','submitted','closed'],resolution_task:['assigned','in_progress','completed']};
 function ensureQualitySheet_(ss){
   let sheet=ss.getSheetByName(QUALITY_SHEET_); if(!sheet)sheet=ss.insertSheet(QUALITY_SHEET_);
   ensureExtraHeaders_(sheet,QUALITY_HEADERS_); return sheet;
@@ -2194,6 +2194,8 @@ function qualityIsManager_(actor){return ['admin','political_officer','instructo
 function qualitySameUnit_(actor,record){return actor.role==='admin'||canonicalUnitName_(actor.unit)===record.unit;}
 function qualityCanRead_(actor,r){
   if(r.learnerId===actor.id||r.createdBy===actor.id||r.assignedTo===actor.id)return true;
+  if(['lesson','library','scenario'].indexOf(r.type)>=0&&r.status==='published'&&qualitySameUnit_(actor,r))return true;
+  if(r.type==='plan'&&['approved','active'].indexOf(r.status)>=0&&qualitySameUnit_(actor,r))return true;
   if(r.type==='recognition')return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
   return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
 }
@@ -2201,12 +2203,12 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
   const type=String(input&&input.type||''); if(QUALITY_TYPES_.indexOf(type)<0)throw new Error('Loại hồ sơ không hợp lệ.');
   const raw=input.payload||input,payload={};
   QUALITY_FIELDS_[type].forEach(function(f){if(raw[f]!==undefined)payload[f]=typeof raw[f]==='number'?raw[f]:String(raw[f]||'').trim().slice(0,4000);});
-  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence']}[type];
+  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','planId','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['period','learnerId','result','source'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
   if(type==='assessment')['mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
   let learnerId=String(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId||'');
   if(['remediation','assessment','recognition'].indexOf(type)>=0&&!learnerId)throw new Error('MISSING_SUBJECT_ID: Hồ sơ bắt buộc có ID đối tượng hợp lệ.');
-  if(type==='reflection'){learnerId=actor.id;payload.userId=actor.id;} if(type==='effectiveness')learnerId='';
+  if(type==='reflection'||type==='interactive'||type==='spaced_review'){learnerId=actor.id;if(type==='reflection')payload.userId=actor.id;} if(['effectiveness','plan','lesson','library','scenario','inspection'].indexOf(type)>=0)learnerId='';
   let status=String(input.status||payload.status||'');
   if(type==='reflection')status='submitted'; if(type==='assessment')status='recorded'; if(type==='effectiveness')status=String(payload.phase||'');
   if(QUALITY_STATUSES_[type].indexOf(status)<0)throw new Error('Trạng thái hồ sơ không hợp lệ.');
@@ -2233,6 +2235,9 @@ function qualityAssertWrite_(actor,next,existing){
   if(next.type==='reflection'&&next.learnerId!==actor.id)throw new Error('Không đủ quyền ghi thảo luận của người khác.');
   if(['remediation','assessment'].indexOf(next.type)>=0&&!(qualityIsManager_(actor)&&qualitySameUnit_(actor,next)))throw new Error('Không đủ quyền ghi hồ sơ trong phạm vi này.');
   if(next.type==='effectiveness'&&!(['admin','political_officer','leader'].indexOf(actor.role)>=0&&qualitySameUnit_(actor,next)))throw new Error('Không đủ quyền ghi mốc hiệu quả.');
+  if(['plan','lesson','library','scenario','register','inspection','resolution_task'].indexOf(next.type)>=0&&!(qualityIsManager_(actor)&&qualitySameUnit_(actor,next)))throw new Error('Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.');
+  if(existing&&existing.type==='register'&&existing.status==='locked')throw new Error('REGISTER_LOCKED: Sổ đăng ký đã khóa kỳ.');
+  if(next.type==='lesson'&&next.status==='published'&&(!existing||existing.status!=='approved'))throw new Error('LESSON_NOT_APPROVED: Bài giảng chỉ phát hành sau khi phê duyệt.');
   if(next.type==='recognition'){
     if(!qualitySameUnit_(actor,next)&&next.learnerId!==actor.id)throw new Error('Không đủ quyền đề xuất thi đua ngoài phạm vi đơn vị.');
     if(!existing&&next.status!=='proposed')throw new Error('Không đủ quyền phê duyệt đề xuất mới.');
