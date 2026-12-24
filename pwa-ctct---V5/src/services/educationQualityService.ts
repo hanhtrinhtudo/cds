@@ -23,7 +23,7 @@ export const educationQualityService = {
   listDrafts(userId: string): any[] { try { return JSON.parse(localStorage.getItem(draftStorageKey(userId)) || "[]"); } catch { return []; } },
   async migrateLegacyReflections(userId: string, batchId: string, confirmed = false): Promise<any> {
     if (!confirmed) throw new Error("Cần xác nhận rõ ràng trước khi migration dữ liệu legacy.");
-    if (currentUserId() !== "anonymous" && userId !== currentUserId()) throw new Error("Chỉ migration hồ sơ của tài khoản hiện tại.");
+    if (currentUserId() === "anonymous" || userId !== currentUserId()) throw new Error("Chỉ migration hồ sơ của tài khoản hiện tại.");
     const local = this.loadLegacyLocal();
     const records = local.reflections.filter((x:any)=>x.userId===userId).map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x}));
     const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed });
@@ -46,7 +46,7 @@ export const educationQualityService = {
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
     const item = maybeItem || itemOrType;
-    const sessionUser = currentUserId(); const draftUser = maybeItem ? String(typeOrUser) : sessionUser; if (sessionUser !== "anonymous" && draftUser !== sessionUser) throw new Error("SESSION_CHANGED");
+    const sessionUser = currentUserId(); const draftUser = maybeItem ? String(typeOrUser) : sessionUser; if (sessionUser === "anonymous" || draftUser !== sessionUser) throw new Error("SESSION_CHANGED");
     const session = sessionKey();
     const { version, ...payload } = item || {};
     try {
