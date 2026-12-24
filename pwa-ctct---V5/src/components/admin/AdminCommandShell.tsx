@@ -47,7 +47,11 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
     }
 
     if (effectiveSection === "plan") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" />;
-    if (effectiveSection === "exams") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-exams" />;
+    if (effectiveSection === "exams") return (<div className="space-y-4">
+          <div><AppHeading level="h1" variant="headingL">Kiểm tra nhận thức</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra chính thức, kết quả và lịch sử được giữ nguyên; hồ sơ sổ đăng ký/phúc tra ở phần dưới.</AppCaption></div>
+          <AdminPanel {...adminProps} activeSection="exams" embedded />
+          <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-exams" />
+        </div>);
     if (effectiveSection === "force") {
       return (
         <ForceManagement
