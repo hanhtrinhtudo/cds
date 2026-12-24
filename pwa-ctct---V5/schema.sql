@@ -1512,3 +1512,17 @@ ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS deferred_until TIMESTA
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS note TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS learning_assignments_participant_active_uidx ON learning_assignments(topic_id,assigned_to_user_id) WHERE assigned_to_user_id IS NOT NULL AND participant_status NOT IN ('exempt','completed','equivalent');
+
+-- Phase 03 assessment integrity (test/compatible migration; do not auto-apply Production)
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL DEFAULT 'review';
+ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS graded_by_backend BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS classification TEXT;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL DEFAULT 'official';
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL DEFAULT 'official';
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS total_questions INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS graded_by_backend BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS classification TEXT;

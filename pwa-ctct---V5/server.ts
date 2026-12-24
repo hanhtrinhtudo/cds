@@ -1,6 +1,7 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
+import { gradeAnswers, classifyOfficialScore, summarizeAttempts } from "./src/utils/assessment";
 import { participationRate, effectiveStatus, effectiveDeadline, paginate, validDate, canLearnerProgress, completionEvidence } from "./src/utils/learningParticipation";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
@@ -2460,7 +2461,7 @@ app.get("/api/quiz/by-topic/:topicId", requireActiveUser, async (req, res) => {
 
 app.post("/api/quiz/questions", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
   const { topicId, type, questionText, options, correctAnswers, explanation, difficulty, reference, tags } = req.body;
-  if (!topicId || !type || !questionText || !Array.isArray(options) || !Array.isArray(correctAnswers)) {
+  if (!topicId || !type || !questionText || !Array.isArray(options) || options.length<2 || !Array.isArray(correctAnswers) || !correctAnswers.length || correctAnswers.some((v:any)=>!Number.isInteger(v)||v<0||v>=options.length) || !String(explanation||"").trim()) {
     return res.status(400).json({ error: "Dữ liệu câu hỏi không hợp lệ." });
   }
   const topic = await dbEngine.getTopicById(topicId);
@@ -2576,7 +2577,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
     const score = Math.round((correctCount / total) * 100) / 10;
     isPassed = score >= 6.0;
 
-    attempt.score = score; (attempt as any).gradedByBackend=true;
+    attempt.score = score; attempt.gradedByBackend=true; attempt.assessmentType="review"; attempt.classification=classifyOfficialScore(score);
     attempt.correctCount = correctCount;
     attempt.wrongCount = wrongCount;
     attempt.totalQuestions = total;
@@ -2584,13 +2585,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
 
     await dbEngine.addQuizAttempt(attempt);
 
-    // Auto-update progress based on the persisted quiz result
-    const progressList = await dbEngine.getProgressForUser(user.id);
-    const currentProg = progressList.find(p => p.topicId === attempt.topicId);
-    const statusToSet = isPassed ? LearningStatus.COMPLETED : LearningStatus.NEED_REVIEW;
-    await dbEngine.updateProgress(user.id, attempt.topicId!, currentProg?.progressPercent || 100, statusToSet, !isPassed);
-
-    // Notify
+    // Review result is evidence only; assignment completion also requires reflection.
     await dbEngine.addNotification({
       id: `n_quiz_${Date.now()}`,
       userId: user.id,
@@ -2649,7 +2644,7 @@ app.post("/api/quiz/submit", requireActiveUser, async (req, res) => {
 
   // Update attempt
   attempt.submittedAt = new Date().toISOString();
-  attempt.score = score; (attempt as any).gradedByBackend=true;
+  attempt.score = score; attempt.gradedByBackend=true; attempt.assessmentType="review"; attempt.classification=classifyOfficialScore(score);
   attempt.correctCount = correctCount;
   attempt.wrongCount = wrongCount;
   attempt.totalQuestions = total;
@@ -2697,15 +2692,11 @@ app.get("/api/quiz/history", requireActiveUser, async (req, res) => {
 // 5. OFFICIAL EXAMS MODULE
 // ----------------------------------------------------
 
-app.get("/api/exams", requireActiveUser, async (req, res) => {
-  res.json(await dbEngine.getExams());
-});
+app.get("/api/exams", requireActiveUser, async (req, res) => { const all=await dbEngine.getExams(); const manager=[UserRole.ADMIN,UserRole.INSTRUCTOR,UserRole.POLITICAL_OFFICER].includes(req.user!.role); res.json(manager?all:all.filter(e=>e.lifecycleStatus==="published")); });
 
 app.get("/api/exams/:id", requireActiveUser, async (req, res) => {
   const exam = await dbEngine.getExamById(req.params.id);
-  if (!exam) return res.status(404).json({ error: "Không tìm thấy kỳ thi chính thức." });
-  
-  // Get linked questions
+  if (!exam) return res.status(404).json({ error: "Không tìm thấy kỳ thi chính thức." }); if(req.user!.role===UserRole.MEMBER&&exam.lifecycleStatus!=="published")return res.status(403).json({error:"Đề chưa được công bố."});
   const allQuestions = await dbEngine.getQuestions();
   const examQuestions = allQuestions.filter(q => exam.topicIds.includes(q.topicId)).slice(0, exam.questionCount);
 
@@ -2716,7 +2707,7 @@ app.get("/api/exams/:id", requireActiveUser, async (req, res) => {
 });
 
 app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
-  const { title, description, topicIds, durationMinutes, questionCount, passingScore } = req.body;
+  const { title, description, topicIds, durationMinutes, questionCount, passingScore, assessmentType } = req.body;
   if (!title || !Array.isArray(topicIds) || !topicIds.length) {
     return res.status(400).json({ error: "Vui lòng nhập tên kỳ thi và chọn ít nhất 1 chuyên đề khảo thí." });
   }
@@ -2736,8 +2727,9 @@ app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async
     endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     passingScore: Number(passingScore) || 5,
     allowReview: true,
-    status: "active",
-    lifecycleStatus: "published",
+    status: "inactive",
+    lifecycleStatus: "draft",
+    assessmentType: assessmentType==="mock"?"mock":"official",
     createdBy: currentUser.id
   };
 
@@ -2792,7 +2784,7 @@ app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), 
         });
       }
     }
-    const updated = await dbEngine.updateExam(req.params.id, req.body);
+    if(req.body.lifecycleStatus&&req.body.lifecycleStatus!==existingExam.lifecycleStatus)return res.status(400).json({error:"Dùng quy trình phê duyệt/công bố đề."}); const {assessmentType:_ignoredType,approvedBy:_ignoredBy,approvedAt:_ignoredAt,publishedAt:_ignoredPub,...safeExamBody}=req.body; const updated = await dbEngine.updateExam(req.params.id, safeExamBody);
     
     await dbEngine.addAuditLog({
       userId: currentUser.id,
@@ -2809,6 +2801,9 @@ app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), 
   }
 });
 
+app.post("/api/exams/:id/approve", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus!=="draft")return res.status(409).json({error:"Chỉ phê duyệt đề ở trạng thái soạn thảo."});const questions=(await dbEngine.getQuestions()).filter(q=>exam.topicIds.includes(q.topicId));if(questions.length<exam.questionCount||questions.some(q=>!q.explanation||!q.correctAnswers.length))return res.status(422).json({error:"Ngân hàng câu hỏi chưa đủ hoặc thiếu đáp án/giải thích."});res.json(await dbEngine.updateExam(exam.id,{lifecycleStatus:"approved",approvedBy:req.user!.id,approvedAt:new Date().toISOString()}));});
+app.post("/api/exams/:id/publish", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus!=="approved")return res.status(409).json({error:"Đề phải được phê duyệt trước khi công bố."});res.json(await dbEngine.updateExam(exam.id,{lifecycleStatus:"published",status:"active",publishedAt:new Date().toISOString()}));});
+app.get("/api/exams/:id/results", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER,UserRole.INSTRUCTOR]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(req.user!.role===UserRole.INSTRUCTOR&&!canManageExamRecord(req.user!,exam))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const attempts=(await dbEngine.getExamAttempts()).filter(a=>a.examId===exam.id&&(a.assessmentType||exam.assessmentType||"official")===(exam.assessmentType||"official"));res.json({examId:exam.id,assessmentType:exam.assessmentType||"official",summary:summarizeAttempts(attempts),items:summarizeAttempts(attempts).history});});
 app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
   const { examId } = req.body;
   const user = req.user!;
@@ -2827,7 +2822,7 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
 
   const examStatus = (exam.status || "").toUpperCase();
   const lifecycle = (exam.lifecycleStatus || "").toUpperCase();
-  if (examStatus === "DRAFT" || examStatus === "ARCHIVED" || lifecycle === "DRAFT" || lifecycle === "ARCHIVED") {
+  if (lifecycle !== "PUBLISHED") {
     return res.status(400).json({ error: "Kỳ thi chưa sẵn sàng hoặc đã được lưu trữ." });
   }
 
@@ -2872,7 +2867,7 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
     wrongCount: 0,
     passed: false,
     status: "in_progress",
-    answers: {}
+    answers: {}, assessmentType: exam.assessmentType||"official", totalQuestions: exam.questionCount, gradedByBackend:false
   };
 
   await dbEngine.addExamAttempt(newAttempt);
@@ -2898,8 +2893,7 @@ app.post("/api/exam-attempts/save-attempt", requireActiveMember, async (req, res
   if (existing.status === "submitted" || existing.status === "graded" || existing.status === "expired") {
     return res.status(400).json({ error: "Bài thi đã nộp hoặc đã hết giờ, không thể sửa đổi." });
   }
-  attempt.examId = existing.examId;
-  attempt.startedAt = existing.startedAt;
+  attempt.examId = existing.examId; attempt.startedAt = existing.startedAt; attempt.status="in_progress"; attempt.score=0; attempt.correctCount=0; attempt.wrongCount=0; attempt.passed=false; attempt.gradedByBackend=false; attempt.assessmentType=existing.assessmentType;
 
   // Store or overwrite
   await dbEngine.addExamAttempt(attempt);
@@ -2928,7 +2922,7 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
   if (!attempt) return res.status(404).json({ error: "Không tìm thấy phiên làm bài thi." });
 
   if (attempt.status === "submitted" || attempt.status === "graded") {
-    return res.status(400).json({ error: "Đồng chí đã nộp bài thi này trước đó." });
+    return res.status(409).json({ error: "Đồng chí đã nộp bài thi này trước đó.",code:"ALREADY_SUBMITTED" });
   }
 
   const exam = await dbEngine.getExamById(attempt.examId);
@@ -2958,7 +2952,7 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
 
   // Grade update
   attempt.submittedAt = new Date().toISOString();
-  attempt.score = score; (attempt as any).gradedByBackend=true;
+  attempt.score = score; attempt.gradedByBackend=true; attempt.classification=classifyOfficialScore(score);
   attempt.correctCount = correctCount;
   attempt.wrongCount = wrongCount;
   attempt.passed = passed;
@@ -3002,12 +2996,10 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
     createdAt: new Date().toISOString()
   });
 
-  res.json({ attempt, passed, score });
+  res.json({ attempt, passed, score, classification:attempt.classification, assessmentType:attempt.assessmentType });
 });
 
-app.get("/api/exam-attempts/history", requireActiveUser, async (req, res) => {
-  res.json(await dbEngine.getExamAttemptsForUser(req.user!.id));
-});
+app.get("/api/exam-attempts/history", requireActiveUser, async (req, res) => {const all=await dbEngine.getExamAttemptsForUser(req.user!.id);const type=String(req.query.assessmentType||"official");res.json(summarizeAttempts(all.filter(a=>(a.assessmentType||"official")===type)));});
 
 // ----------------------------------------------------
 // 6. ANALYTICAL REPORTS MODULE (Calculated dynamically!)

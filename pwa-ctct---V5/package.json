@@ -25,7 +25,9 @@
     "test:admin-role-force": "tsx scripts/admin-role-force.test.mts",
     "test:official-exam": "tsx scripts/official-exam-submit.test.mts",
     "test:phase02": "tsx scripts/phase02.test.mts",
-    "test:phase02:integration": "tsx scripts/phase02-integration.mts"
+    "test:phase02:integration": "tsx scripts/phase02.test.mts && tsx scripts/phase03.test.mts",
+    "test:phase03": "tsx scripts/phase03.test.mts",
+    "test:phase0203:api": "node scripts/phase0203-api-integration.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
