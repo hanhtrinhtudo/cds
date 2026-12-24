@@ -1,0 +1,18 @@
+export const V2_RECORD_TYPES=["plan","lesson","library","interactive","spaced_review","scenario","register","inspection","resolution_task"] as const;
+export type V2RecordType=typeof V2_RECORD_TYPES[number];
+export const V2_STATUSES:Record<V2RecordType,string[]>={plan:["draft","registered","approved","active","closed"],lesson:["draft","submitted","approved","published","retired"],library:["draft","approved","published","retired"],interactive:["open","pre","teaching","question","post","closed"],spaced_review:["scheduled","due","completed"],scenario:["draft","approved","published","retired"],register:["open","locked"],inspection:["prepared","submitted","closed"],resolution_task:["assigned","in_progress","completed"]};
+export const canPublishLesson=(s:string)=>s==="approved";
+export const nextLessonStatus=(s:string,a:string)=>({draft:{submit:"submitted"},submitted:{approve:"approved",return:"draft"},approved:{publish:"published"},published:{retire:"retired"}} as any)[s]?.[a]||null;
+export const traceable=(x:any)=>Boolean(x?.planId);
+export const spacedDueDates=(from:string,correct=true)=>{const base=correct?[1,3,7,21]:[1,1,3,7];return base.map(d=>new Date(Date.parse(from)+d*864e5).toISOString())};
+export const nextSpacedInterval=(stage:number,correct:boolean)=>correct?[1,3,7,21][Math.min(stage,3)]:1;
+export const approvedScenarios=(rows:any[])=>rows.filter(r=>["approved","published"].includes(r.status)&&r.payload?.source&&r.payload?.basis);
+export const anonymousAggregate=(answers:any[])=>{const by:Record<string,number>={};answers.forEach(a=>by[String(a.choice)]=(by[String(a.choice)]||0)+1);return{total:answers.length,byChoice:by,correctRate:answers.length?answers.filter(a=>a.correct).length/answers.length:null}};
+export const lessonEffectiveness=(pre:any[],post:any[],completed:number,total:number)=>({pre:anonymousAggregate(pre),post:anonymousAggregate(post),gain:(anonymousAggregate(post).correctRate??0)-(anonymousAggregate(pre).correctRate??0),completionRate:total?completed/total:null,note:"Không tự đánh giá năng lực cán bộ chỉ bằng điểm người học."});
+export const registerCsv=(rows:any[])=>["period,learnerId,result,source",...rows.map(r=>[r.period,r.learnerId,r.result,r.source].map((v:any)=>`"${String(v??"").replaceAll('"','""')}"`).join(","))].join("\n");
+export const canEditRegister=(s:string)=>s==="open";
+export const inspectionKind=(k:string)=>({retest:"Kiểm tra lại",appeal:"Phúc khảo",inspection:"Phúc tra cấp có thẩm quyền"} as any)[k]||"Không xác định";
+export const aiAnswerAllowed=(a:any)=>Boolean(a?.citations?.length&&a.citations.every((c:any)=>c.source&&c.approved));
+export const resolutionApplicable=(u:any)=>Boolean(u?.isPartyMember||u?.partyMember||u?.role==="political_officer");
+export const learnerNav=["Trang chủ","Học tập","Ôn tập","Kiểm tra","Hồ sơ","Khám phá"];
+export const adminNav=["Tổng quan","Kế hoạch","Tổ chức giáo dục","Kiểm tra","Người học","Chất lượng","Báo cáo","Quản trị"];
