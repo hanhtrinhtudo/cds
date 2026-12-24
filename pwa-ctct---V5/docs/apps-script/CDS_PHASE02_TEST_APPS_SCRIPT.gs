@@ -33,7 +33,10 @@ const PERSISTENCE_SHEETS_ = {
 
 const PERSISTENCE_HEADERS_ = {
   learning_progress: ['ProgressID','UserID','TopicID','Status','ProgressPercent','NeedReview','StartedAt','CompletedAt','LastAccessedAt','UpdatedAt','Version'],
-  quiz_attempts: ['AttemptID','UserID','QuizType','TopicID','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','AnswersJSON','Status','Device','CreatedAt'],
+  quiz_attempts: ['AttemptID','UserID','QuizType','TopicID','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','AnswersJSON','Status','Device','CreatedAt','GradedByBackend','AssessmentType','Classification','AssignmentID'],
+  assessment_questions: ['QuestionID','TopicID','Type','QuestionText','OptionsJSON','CorrectAnswersJSON','Explanation','Difficulty','Reference','TagsJSON','Status','CreatedBy','UpdatedAt'],
+  assessment_exams: ['ExamID','Title','Description','TopicIDsJSON','DurationMinutes','QuestionCount','AssessmentType','LifecycleStatus','ApprovedBy','ApprovedAt','PublishedAt','CreatedBy','CreatedAt','UpdatedAt'],
+  assessment_results: ['ResultID','ExamID','UserID','AssessmentType','Score','Correct','Wrong','Total','Classification','AnswersJSON','SubmittedAt','GradedByBackend'],
   review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt'],
   bookmarks: ['BookmarkID','UserID','ResourceType','ResourceID','Active','CreatedAt','UpdatedAt']
 };
@@ -572,49 +575,30 @@ function progressUpsert_(user, payload){
   }
 }
 
+function assessmentSheet_(name){const sh=getOrCreateSpreadsheet_().getSheetByName(name)||getOrCreateSpreadsheet_().insertSheet(name);ensureHeaders_(sh,PERSISTENCE_HEADERS_[name]);return sh;}
+function assessmentQuestions_(topicIds){const sh=assessmentSheet_('assessment_questions');return makeRowMap_(sh).rows.filter(function(r){return r.Status!=='archived'&&(!topicIds||topicIds.indexOf(String(r.TopicID))>=0);}).map(function(r){return{id:String(r.QuestionID),topicId:String(r.TopicID),type:r.Type,questionText:r.QuestionText,options:JSON.parse(r.OptionsJSON||'[]'),correctAnswers:JSON.parse(r.CorrectAnswersJSON||'[]'),explanation:r.Explanation,difficulty:r.Difficulty,reference:r.Reference,tags:JSON.parse(r.TagsJSON||'[]')};});}
+function gradeAssessment_(questions,answers){let correct=0;questions.forEach(function(q){const a=Array.isArray(answers&&answers[q.id])?answers[q.id]:[];if(a.length===q.correctAnswers.length&&a.every(function(v){return q.correctAnswers.indexOf(v)>=0;}))correct++;});const total=questions.length,score=total?Math.round(correct/total*100)/10:0;return{correct:correct,wrong:total-correct,total:total,score:score,classification:score>=8?'Giỏi':score>=6.6?'Khá':score>=5?'Đạt':'Không đạt'};}
 function quizAttemptSave_(user, payload){
-  const attemptId = requireText_(payload.attemptId || payload.AttemptID, 'attemptId', 300);
-  const quizType = validateEnum_(payload.quizType || payload.QuizType, QUIZ_TYPES_, 'quizType');
-  const score = validateNumber_(payload.score, 'score', 0, 10);
-  const correct = validateNumber_(payload.correct, 'correct', 0, null);
-  const wrong = validateNumber_(payload.wrong, 'wrong', 0, null);
-  const skip = validateNumber_(payload.skip || 0, 'skip', 0, null);
-  const total = validateNumber_(payload.total, 'total', 0, null);
-  if (correct + wrong + skip !== total || total<=0 || Math.abs(score-Math.round(correct/total*100)/10)>0.05) throw new Error('INVALID_ATTEMPT_COUNTS_OR_SCORE');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const sheet = getOrCreateSheet_(PERSISTENCE_SHEETS_.quizAttempts);
-    const existing = findRowByKey_(makeRowMap_(sheet), { AttemptID: attemptId });
-    if (existing) {
-      if (String(existing.UserID) !== user.id) throw new Error('ATTEMPT_ID_CONFLICT');
-      return { ok: true, created: false, item: publicRow_(existing) };
-    }
-    const t = nowISO();
-    const item = {
-      AttemptID: attemptId,
-      UserID: user.id,
-      QuizType: quizType,
-      TopicID: String(payload.topicId || ''),
-      StartedAt: payload.startedAt || t,
-      SubmittedAt: t,
-      Score: score,
-      Correct: correct,
-      Wrong: wrong,
-      Skip: skip,
-      Total: total,
-      AnswersJSON: safeJsonStringify_(payload.answers || []),
-      Status: 'submitted',
-      Device: String(payload.device || '').slice(0, 200),
-      CreatedAt: t
-    };
-    writeObjectRow_(sheet, null, item);
-    return { ok: true, created: true, item };
-  } finally {
-    lock.releaseLock();
-  }
+  const attemptId=requireText_(payload.attemptId||payload.AttemptID,'attemptId',300);
+  const quizType=validateEnum_(payload.quizType||payload.QuizType,QUIZ_TYPES_,'quizType');
+  const topicId=String(payload.topicId||'');const questions=assessmentQuestions_([topicId]);
+  if(!questions.length)throw new Error('QUESTION_BANK_NOT_CONFIGURED');
+  const graded=gradeAssessment_(questions,payload.answers||{});
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{const sheet=getOrCreateSheet_(PERSISTENCE_SHEETS_.quizAttempts);const existing=findRowByKey_(makeRowMap_(sheet),{AttemptID:attemptId});
+    if(existing){if(String(existing.UserID)!==user.id)throw new Error('ATTEMPT_ID_CONFLICT');return{ok:true,created:false,item:publicRow_(existing)};}
+    const t=nowISO();const item={AttemptID:attemptId,UserID:user.id,QuizType:quizType,TopicID:topicId,StartedAt:payload.startedAt||t,SubmittedAt:t,Score:graded.score,Correct:graded.correct,Wrong:graded.wrong,Skip:0,Total:graded.total,AnswersJSON:safeJsonStringify_(payload.answers||{}),Status:'submitted',Device:String(payload.device||'').slice(0,200),CreatedAt:t,GradedByBackend:true,AssessmentType:'review',Classification:graded.classification,AssignmentID:String(payload.assignmentId||'')};
+    writeObjectRow_(sheet,null,item);return{ok:true,created:true,item:item};
+  }finally{lock.releaseLock();}
 }
+function actionAssessmentQuestionUpsert_(body){const actor=requireAdminActor_(body.token,true);const q=body.question||body;if(!q.topicId||!q.questionText||!Array.isArray(q.options)||q.options.length<2||!Array.isArray(q.correctAnswers)||!q.correctAnswers.length||q.correctAnswers.some(function(v){return !Number.isInteger(v)||v<0||v>=q.options.length;})||!String(q.explanation||'').trim())throw new Error('Câu hỏi cần chuyên đề, đáp án đúng và giải thích.');const sh=assessmentSheet_('assessment_questions');const id=String(q.id||('q_'+Utilities.getUuid().replace(/-/g,'').slice(0,16)));const old=findRowByKey_(makeRowMap_(sh),{QuestionID:id});const item={QuestionID:id,TopicID:q.topicId,Type:q.type||'single',QuestionText:q.questionText,OptionsJSON:JSON.stringify(q.options),CorrectAnswersJSON:JSON.stringify(q.correctAnswers),Explanation:q.explanation,Difficulty:q.difficulty||'Trung bình',Reference:q.reference||'',TagsJSON:JSON.stringify(q.tags||[]),Status:'active',CreatedBy:actor.id,UpdatedAt:nowISO()};writeObjectRow_(sh,old?old._rowNumber:null,item);return j({ok:true,item:Object.assign({id:id},q)});}
+function assessmentExamRows_(){return makeRowMap_(assessmentSheet_('assessment_exams')).rows;}
+function assessmentExamView_(r){return{id:String(r.ExamID),title:r.Title,description:r.Description,topicIds:JSON.parse(r.TopicIDsJSON||'[]'),durationMinutes:Number(r.DurationMinutes),questionCount:Number(r.QuestionCount),assessmentType:r.AssessmentType||'official',lifecycleStatus:r.LifecycleStatus,approvedBy:r.ApprovedBy,approvedAt:r.ApprovedAt,publishedAt:r.PublishedAt,createdBy:r.CreatedBy};}
+function actionAssessmentExamUpsert_(body){const actor=requireAdminActor_(body.token,true);if(!body.title||!Array.isArray(body.topicIds)||!body.topicIds.length)throw new Error('Đề cần tên và chuyên đề.');const sh=assessmentSheet_('assessment_exams');const id=String(body.id||('exam_'+Utilities.getUuid().replace(/-/g,'').slice(0,16)));const item={ExamID:id,Title:body.title,Description:body.description||'',TopicIDsJSON:JSON.stringify(body.topicIds),DurationMinutes:Number(body.durationMinutes||30),QuestionCount:Number(body.questionCount||10),AssessmentType:body.assessmentType==='mock'?'mock':'official',LifecycleStatus:'draft',ApprovedBy:'',ApprovedAt:'',PublishedAt:'',CreatedBy:actor.id,CreatedAt:nowISO(),UpdatedAt:nowISO()};writeObjectRow_(sh,null,item);return j({ok:true,item:assessmentExamView_(item)});}
+function actionAssessmentExamTransition_(body,next){const actor=requireAdminActor_(body.token,false);if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('Không đủ quyền phê duyệt/công bố.');const sh=assessmentSheet_('assessment_exams');const r=assessmentExamRows_().filter(function(x){return String(x.ExamID)===String(body.id);})[0];if(!r)throw new Error('Không tìm thấy đề.');if(next==='approved'&&r.LifecycleStatus!=='draft')throw new Error('Chỉ phê duyệt đề soạn thảo.');if(next==='published'&&r.LifecycleStatus!=='approved')throw new Error('Đề phải được phê duyệt trước.');const changes={LifecycleStatus:next,UpdatedAt:nowISO()};if(next==='approved'){changes.ApprovedBy=actor.id;changes.ApprovedAt=nowISO();}if(next==='published')changes.PublishedAt=nowISO();updateObjectRow_(sh,r._rowNumber,r,changes);return j({ok:true,item:assessmentExamView_(Object.assign({},r,changes))});}
+function actionAssessmentExams_(body){const actor=requireActor_(body.token);const manager=['admin','political_officer','instructor'].indexOf(actor.role)>=0;return j({ok:true,items:assessmentExamRows_().filter(function(r){return manager||r.LifecycleStatus==='published';}).map(assessmentExamView_)});}
+function actionAssessmentSubmit_(body){const actor=requireActor_(body.token);const lock=LockService.getScriptLock();lock.waitLock(30000);try{const exam=assessmentExamRows_().filter(function(r){return String(r.ExamID)===String(body.examId);})[0];if(!exam||exam.LifecycleStatus!=='published')throw new Error('Đề chưa được công bố.');const sh=assessmentSheet_('assessment_results');const dup=makeRowMap_(sh).rows.some(function(r){return String(r.ExamID)===String(body.examId)&&String(r.UserID)===actor.id;});if(dup)throw new Error('ALREADY_SUBMITTED');const qs=assessmentQuestions_(JSON.parse(exam.TopicIDsJSON||'[]')).slice(0,Number(exam.QuestionCount));if(qs.length<Number(exam.QuestionCount))throw new Error('QUESTION_BANK_NOT_CONFIGURED');const g=gradeAssessment_(qs,body.answers||{});const item={ResultID:'result_'+Utilities.getUuid().replace(/-/g,'').slice(0,16),ExamID:body.examId,UserID:actor.id,AssessmentType:exam.AssessmentType||'official',Score:g.score,Correct:g.correct,Wrong:g.wrong,Total:g.total,Classification:g.classification,AnswersJSON:JSON.stringify(body.answers||{}),SubmittedAt:nowISO(),GradedByBackend:true};writeObjectRow_(sh,null,item);return j({ok:true,item:item,score:g.score,classification:g.classification,assessmentType:item.AssessmentType});}finally{lock.releaseLock();}}
+function actionAssessmentResults_(body){const actor=requireActor_(body.token);const manager=['admin','political_officer','instructor'].indexOf(actor.role)>=0;const type=body.assessmentType||'official';const items=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){return (r.AssessmentType||'official')===type&&(!body.examId||String(r.ExamID)===String(body.examId))&&(manager||String(r.UserID)===actor.id);}).map(publicRow_);const scores=items.map(function(r){return Number(r.Score);});return j({ok:true,items:items,summary:{count:items.length,latest:items[items.length-1]||null,averageScore:scores.length?Math.round(scores.reduce(function(a,b){return a+b;},0)/scores.length*10)/10:null}});}
 
 function quizAttemptListMine_(user, payload){
   const items = makeRowMap_(getOrCreateSheet_(PERSISTENCE_SHEETS_.quizAttempts)).rows
@@ -2157,7 +2141,7 @@ function writeAssignmentParticipant_(a){const sh=assignmentParticipantSheet_();c
 function actionMyAssignments_(body){const actor=requireActor_(body.token);return j({ok:true,items:assignmentParticipants_().filter(function(a){return a.assignedToUserId===actor.id;}).map(assignmentView_)});}
 function actionAdminAssignmentReport_(body){requireMilitiaScope_(body.token);const ids={};listAllUsers_().filter(function(u){return isMilitiaUser_(u)&&u.status==='active'&&u.forceStatus!=='left_force'&&u.role!=='admin';}).forEach(function(u){ids[u.id]=true;});return j(Object.assign({ok:true},assignmentReport_(assignmentParticipants_().filter(function(a){return ids[a.assignedToUserId];}),body.page,body.pageSize)));}
 function actionAdminAssignmentDecision_(body,ip,ua){const lock=LockService.getScriptLock();lock.waitLock(30000);try{const actor=requireMilitiaScope_(body.token);const a=assignmentParticipants_().filter(function(x){return x.id===body.id;})[0];if(!a)throw new Error('Không tìm thấy nhiệm vụ.');const target=listAllUsers_().filter(function(u){return u.id===a.assignedToUserId;})[0];if(!target||!isMilitiaUser_(target))throw new Error('Ngoài phạm vi quản lý.');const decision=String(body.decision||''),reason=String(body.reason||'').trim();if(['exempt','deferred','equivalent','completed'].indexOf(decision)<0||!reason)throw new Error('Cần quyết định và căn cứ hợp lệ.');const dd=body.deferredUntil?new Date(body.deferredUntil):null;if(decision==='deferred'&&(!dd||!isFinite(dd.getTime())||dd<=new Date()))throw new Error('Thời hạn hoãn không hợp lệ hoặc phải ở tương lai.');if(body.expectedVersion!=null&&Number(body.expectedVersion)!==Number(a.version||1))throw new Error('VERSION_CONFLICT');const now=nowISO();a.participantStatus=decision;a.decisionReason=reason;a.decisionBy=actor.id;a.decisionAt=now;a.deferredUntil=decision==='deferred'?body.deferredUntil:(a.deferredUntil||'');a.completedAt=decision==='completed'||decision==='equivalent'?now:'';a.completionSource=decision==='completed'?'manager_confirm':decision==='equivalent'?'equivalent_confirm':'';a.updatedAt=now;a.version=Number(a.version||1)+1;a.history=(a.history||[]).concat([{action:decision,reason:reason,deferredUntil:a.deferredUntil,at:now,by:actor.id}]);writeAssignmentParticipant_(a);auditLog({user:actor,event:'admin_assignment_decision',detail:{id:a.id,decision:decision,reason:reason},ip:ip,ua:ua});return j({ok:true,item:assignmentView_(a)});}finally{lock.releaseLock();}}
-function assignmentCompletionEvidence_(userId,topicId,assignment){const since=assignment&&assignment.createdAt?new Date(assignment.createdAt):null;const inPeriod=function(v){if(!since||!isFinite(since.getTime()))return true;const t=v?new Date(v):null;return !!t&&isFinite(t.getTime())&&t>=since;};const match=function(id){return !id||!assignment||!assignment.id||id===assignment.id;};const refl=qualityRows_(false).some(function(r){return r.type==='reflection'&&r.learnerId===userId&&r.payload&&r.payload.topicId===topicId&&String(r.payload.situationResponse||'').trim()&&String(r.payload.commitment||'').trim()&&inPeriod(r.createdAt||r.updatedAt)&&match(r.payload.assignmentId);});let quiz=false;const sh=getOrCreateSpreadsheet_().getSheetByName(PERSISTENCE_SHEETS_.quizAttempts);if(sh&&sh.getLastRow()>1){quiz=makeRowMap_(sh).rows.some(function(r){const total=Number(r.Total),correct=Number(r.Correct),score=Number(r.Score);const graded=total>0&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;return r.UserID===userId&&r.TopicID===topicId&&String(r.Status).toLowerCase()==='submitted'&&score>=6&&graded&&inPeriod(r.SubmittedAt||r.CreatedAt)&&match(r.AssignmentID);});}return{hasReflection:refl,hasPassedReview:quiz,complete:refl&&quiz,passScore:6};}
+function assignmentCompletionEvidence_(userId,topicId,assignment){const since=assignment&&assignment.createdAt?new Date(assignment.createdAt):null;const inPeriod=function(v){if(!since||!isFinite(since.getTime()))return true;const t=v?new Date(v):null;return !!t&&isFinite(t.getTime())&&t>=since;};const match=function(id){return !id||!assignment||!assignment.id||id===assignment.id;};const refl=qualityRows_(false).some(function(r){return r.type==='reflection'&&r.learnerId===userId&&r.payload&&r.payload.topicId===topicId&&String(r.payload.situationResponse||'').trim()&&String(r.payload.commitment||'').trim()&&inPeriod(r.createdAt||r.updatedAt)&&match(r.payload.assignmentId);});let quiz=false;const sh=getOrCreateSpreadsheet_().getSheetByName(PERSISTENCE_SHEETS_.quizAttempts);if(sh&&sh.getLastRow()>1){quiz=makeRowMap_(sh).rows.some(function(r){const total=Number(r.Total),correct=Number(r.Correct),score=Number(r.Score);const graded=String(r.GradedByBackend).toLowerCase()==='true'&&total>0&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;return r.UserID===userId&&r.TopicID===topicId&&String(r.Status).toLowerCase()==='submitted'&&score>=6&&graded&&inPeriod(r.SubmittedAt||r.CreatedAt)&&match(r.AssignmentID);});}return{hasReflection:refl,hasPassedReview:quiz,complete:refl&&quiz,passScore:6};}
 function actionAssignmentProgress_(body){const lock=LockService.getScriptLock();lock.waitLock(30000);try{const actor=requireActor_(body.token);let evidence={hasReflection:false,hasPassedReview:false,complete:false,passScore:6};const pct=Math.max(0,Math.min(100,Number(body.progressPercent||0)));const now=nowISO();let updated=0;assignmentParticipants_().filter(function(a){return a.assignedToUserId===actor.id&&a.topicId===body.topicId&&['exempt','equivalent','completed'].indexOf(a.participantStatus)<0&&(a.participantStatus!=='deferred'||(a.deferredUntil&&isFinite(new Date(a.deferredUntil).getTime())&&new Date(a.deferredUntil)<=new Date()));}).forEach(function(a){a.progressPercent=Math.max(Number(a.progressPercent||0),pct);const itemEvidence=assignmentCompletionEvidence_(actor.id,body.topicId,a);if(itemEvidence.complete)evidence=itemEvidence;const done=pct>=100&&itemEvidence.complete;a.participantStatus=done?'completed':'in_progress';a.completedAt=done?now:'';a.completionSource=done?'reflection_and_review_quiz_verified':'';a.updatedAt=now;a.version=Number(a.version||1)+1;a.history=(a.history||[]).concat([{action:done?'completed':'progress',percent:pct,at:now,by:actor.id}]);writeAssignmentParticipant_(a);updated++;});return j({ok:true,updated:updated,progressPercent:pct,completionEvidence:evidence});}finally{lock.releaseLock();}}
 
 function actionAdminConfirmHandover_(body, ip, ua){
@@ -2326,7 +2310,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
+      'assessment_question_upsert','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exams','assessment_submit','assessment_results','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -2413,6 +2397,13 @@ function doPost(e){
     if (action === 'admin_assignment_report') return actionAdminAssignmentReport_(body);
     if (action === 'admin_assignment_decision') return actionAdminAssignmentDecision_(body, ip, ua);
     if (action === 'assignment_progress') return actionAssignmentProgress_(body);
+    if (action === 'assessment_question_upsert') return actionAssessmentQuestionUpsert_(body);
+    if (action === 'assessment_exam_upsert') return actionAssessmentExamUpsert_(body);
+    if (action === 'assessment_exam_approve') return actionAssessmentExamTransition_(body,'approved');
+    if (action === 'assessment_exam_publish') return actionAssessmentExamTransition_(body,'published');
+    if (action === 'assessment_exams') return actionAssessmentExams_(body);
+    if (action === 'assessment_submit') return actionAssessmentSubmit_(body);
+    if (action === 'assessment_results') return actionAssessmentResults_(body);
     if (action === 'quality_records_list') return actionQualityList_(body);
     if (action === 'quality_record_upsert') return actionQualityUpsert_(body, ip, ua);
     if (action === 'quality_records_migrate') return actionQualityMigrate_(body, ip, ua);
