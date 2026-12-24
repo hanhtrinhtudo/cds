@@ -199,6 +199,8 @@ const legacyRequest = async (action: string, payload: Record<string, any> = {}) 
 const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}): Promise<T | undefined> => {
   if (!LEGACY_AUTH_MODE || /^https?:\/\//i.test(endpoint)) return undefined;
   const method = (options.method || "GET").toUpperCase();
+  const parsedEndpoint = new URL(endpoint, "http://cds.local");
+  const pathname = parsedEndpoint.pathname;
   const body = options.body ? JSON.parse(String(options.body)) : {};
   const statusMatch = endpoint.match(/^\/api\/users\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const roleMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-role$/);
@@ -284,11 +286,11 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
 
 
   if (method === "GET" && endpoint === "/api/learning/my-assignments") return await legacyRequest("my_assignments") as T;
-  if (method === "GET" && endpoint === "/api/militia/assignments/report") return await legacyRequest("admin_assignment_report") as T;
+  if (method === "GET" && pathname === "/api/militia/assignments/report") { const q=parsedEndpoint.searchParams; return await legacyRequest("admin_assignment_report",{page:Number(q.get("page")||1),pageSize:Number(q.get("pageSize")||50)}) as T; }
   const decisionMatch = endpoint.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) return await legacyRequest("admin_assignment_decision", { id: decodeId(decisionMatch[1]), ...body }) as T;
-  if (method === "POST" && endpoint.startsWith("/api/learning/progress/")) {
-    return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: endpoint.endsWith("/complete") ? 100 : endpoint.endsWith("/start") ? 10 : body.progressPercent }) as T;
+  if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
+    return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
   }
   if (method === "GET" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
