@@ -300,6 +300,12 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const examResults=pathname.match(/^\/api\/exams\/([^/]+)\/results$/);
   if (method === "GET" && examResults) return await legacyRequest("assessment_results",{examId:decodeId(examResults[1]),page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
   const examReview=pathname.match(/^\/api\/exam-attempts\/([^/]+)\/review$/);if(method==="GET"&&examReview)return await legacyRequest("assessment_review",{id:decodeId(examReview[1])}) as T;
+  if(method==="GET"&&pathname==="/api/achievements/candidates")return await legacyRequest("achievement_candidates",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
+  if(method==="POST"&&pathname==="/api/achievements/proposals")return await legacyRequest("achievement_propose",body) as T;
+  const achievementDecision=pathname.match(/^\/api\/achievements\/([^/]+)\/decision$/);if(method==="POST"&&achievementDecision)return await legacyRequest("achievement_decision",{id:decodeId(achievementDecision[1]),...body}) as T;
+  if(method==="GET"&&pathname==="/api/achievements/mine")return await legacyRequest("achievement_mine") as T;
+  if(method==="GET"&&pathname==="/api/achievements/published")return await legacyRequest("achievement_published",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
+  if(method==="GET"&&pathname==="/api/achievements/stats")return await legacyRequest("achievement_stats",Object.fromEntries(parsedEndpoint.searchParams)) as T;
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
   if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;

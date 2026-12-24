@@ -600,6 +600,12 @@ export const militiaService = {
     };
   },
   async getAssignmentReport(page=1,pageSize=50): Promise<any> { return apiClient.get<any>(`/api/militia/assignments/report?page=${page}&pageSize=${pageSize}`); },
+  async achievementCandidates(page=1,pageSize=50){return apiClient.get<any>(`/api/achievements/candidates?page=${page}&pageSize=${pageSize}`);},
+  async proposeAchievement(learnerId:string,achievementType:string,period?:string){return apiClient.post<any>("/api/achievements/proposals",{learnerId,achievementType,period});},
+  async decideAchievement(id:string,decision:string,expectedVersion:number,reason=""){return apiClient.post<any>(`/api/achievements/${encodeURIComponent(id)}/decision`,{decision,expectedVersion,reason});},
+  async myAchievements(){return apiClient.get<any>("/api/achievements/mine");},
+  async publishedAchievements(){return apiClient.get<any>("/api/achievements/published?page=1&pageSize=50");},
+  async achievementStats(){return apiClient.get<any>("/api/achievements/stats?page=1&pageSize=50");},
   async assignRemedial(attemptId:string,topicId?:string,deadline?:string){return apiClient.post<any>("/api/militia/remedial-assignments",{attemptId,topicId,deadline});},
   async getExamReview(attemptId:string){return apiClient.get<any>(`/api/exam-attempts/${attemptId}/review`);},
   async getRemediationComparison(assignmentId:string){return apiClient.get<any>(`/api/remediation/${assignmentId}/comparison`);},
