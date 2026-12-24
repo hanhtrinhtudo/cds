@@ -63,6 +63,9 @@ export default function AITutor({
   onClearTopicArg,
   onAnalyticsEvent
 }: AITutorProps) {
+  topics = topics.filter((topic, index) =>
+    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
+    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [selectedTopicId, setSelectedTopicId] = useState("");

@@ -43,6 +43,11 @@ export default function PracticeQuiz({
   onSaveReview,
   onNavigate
 }: PracticeQuizProps) {
+  // Bài đã phát hành vào danh sách ôn tập; khử trùng cũ/mới, bỏ bài soạn thảo.
+  topics = topics.filter((topic, index) =>
+    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
+    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+  allQuestions = allQuestions.filter((question, index) => allQuestions.findIndex(item => item.id === question.id) === index);
   const topicAudienceFit = (topic?: LearningTopic) =>
     classifyAudienceFit(topic?.title, topic?.description, topic?.category, topic?.tags, topic?.objective, topic?.content);
   const questionAudienceFit = (question: Question) => {
@@ -55,7 +60,7 @@ export default function PracticeQuiz({
   // Config state
   const [quizMode, setQuizMode] = useState<"setup" | "running" | "ended">("setup");
   const [quizType, setQuizType] = useState<"topic" | "random" | "weak">("topic");
-  const [selectedTopicId, setSelectedTopicId] = useState<string>(activeTopicArg?.id || audienceSortedTopics[0]?.id || "");
+  const [selectedTopicId, setSelectedTopicId] = useState<string>((typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg?.id) || audienceSortedTopics[0]?.id || "");
   
   // Running state
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -173,16 +178,17 @@ export default function PracticeQuiz({
   };
 
   useEffect(() => {
-    if (!selectedTopicId && audienceSortedTopics[0]) setSelectedTopicId(audienceSortedTopics[0].id);
+    if ((!selectedTopicId || !topics.some(topic => topic.id === selectedTopicId)) && audienceSortedTopics[0]) setSelectedTopicId(audienceSortedTopics[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topics.length]);
 
   // Trigger topic-based setup from prop if activeTopicArg is set
   useEffect(() => {
     if (activeTopicArg) {
+      const topicId = typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg.id;
       setQuizType("topic");
-      setSelectedTopicId(activeTopicArg.id);
-      void startQuiz("topic", activeTopicArg.id);
+      setSelectedTopicId(topicId);
+      void startQuiz("topic", topicId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTopicArg]);
@@ -286,7 +292,7 @@ export default function PracticeQuiz({
             correctIndex,
             correctText: correctIndex >= 0 ? question.options[correctIndex] || "" : "",
             ok: isAnswerCorrect(question),
-            topic: question.tags?.[0] || question.topicId,
+            topic: question.tags?.[0] || topics.find(item => item.id === question.topicId)?.title || "Ôn trắc nghiệm",
             explain: cleanExplanation(question.explanation)
           };
         })

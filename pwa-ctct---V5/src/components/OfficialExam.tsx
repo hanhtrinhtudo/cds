@@ -84,15 +84,20 @@ export default function OfficialExam({
   const [examsLoadError, setExamsLoadError] = useState(false);
   const [startError, setStartError] = useState("");
   const [showHistory, setShowHistory] = useState<Record<string, boolean>>({});
+  const [reloadKey, setReloadKey] = useState(0);
   const [pendingStartExam, setPendingStartExam] = useState<ExamWithBank | null>(null);
   const [confirmExitModal, setConfirmExitModal] = useState(false);
 
   useEffect(() => {
     let active = true;
     setExamsLoading(true);
-    Promise.all([examService.getMockExams(), examService.getOfficialExams()])
-      .then(([mockBanks, officialBanks]) => {
+    // Một nguồn lỗi không làm mất danh sách của nguồn còn lại.
+    Promise.allSettled([examService.getMockExams(), examService.getOfficialExams()])
+      .then(([mockResult, officialResult]) => {
         if (!active) return;
+        const mockBanks = mockResult.status === "fulfilled" ? mockResult.value : [];
+        const officialBanks = officialResult.status === "fulfilled" ? officialResult.value : [];
+        const anyFailed = mockResult.status === "rejected" || officialResult.status === "rejected";
         const byId = new Map((exams as ExamWithBank[]).map(exam => [exam.bankId, exam]));
         const resolved = [...mockBanks, ...officialBanks].map(bank => byId.get(bank.bankId) || ({
           id: bank.bankId,
@@ -119,18 +124,20 @@ export default function OfficialExam({
           folderId: bank.folderId,
           apiSource: bank.apiSource
         } as ExamWithBank));
-        setAvailableExams(resolved);
-        setMockApiUnavailable(examService.hasMockApiError());
-        setExamsLoadError(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setMockApiUnavailable(true);
-        setExamsLoadError(true);
+        // Khử trùng cũ/mới theo nguồn+kỳ; giữ kỳ từ danh sách đã tải nếu
+        // nguồn ngân hàng tạm lỗi để danh sách không trống giả.
+        const seen = new Set<string>();
+        const merged = [...resolved, ...(exams as ExamWithBank[])].filter(exam => {
+          const key = `${exam.apiSource || exam.bankMode || ""}:${exam.bankId || exam.id}`;
+          if (seen.has(key)) return false; seen.add(key); return true;
+        });
+        setAvailableExams(merged);
+        setMockApiUnavailable(anyFailed || examService.hasMockApiError());
+        setExamsLoadError(anyFailed && merged.length === 0);
       })
       .finally(() => active && setExamsLoading(false));
     return () => { active = false; };
-  }, [exams]);
+  }, [exams, reloadKey]);
 
   useEffect(() => {
     if (!activeExamArg) return;
@@ -341,7 +348,7 @@ export default function OfficialExam({
     .map((question, index) => runnerAnswers[question.id]?.length ? null : index + 1)
     .filter((value): value is number => value !== null);
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const getUserAttempt = (examId: string) => activeAttempt?.examId === examId ? activeAttempt : attempts.find(attempt => attempt.userId === user.id && attempt.examId === examId);
+  const getUserAttempt = (examId: string) => activeAttempt?.examId === examId && activeAttempt.status !== "in_progress" ? activeAttempt : [...attempts].filter(attempt => attempt.userId === user.id && attempt.examId === examId && attempt.status !== "in_progress").sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)))[0];
   const handleBackToList = () => { setSelectedExam(null); setExamMode("list"); onClearExamArg(); scrollAppToTop(); };
 
   if (examMode === "runner" && selectedExam) {
@@ -400,10 +407,9 @@ export default function OfficialExam({
           <Award size={42} className={attempt?.passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
           <div><h2 className="text-base font-extrabold">Kết quả {selectedExam.bankMode === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
           <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
-            <p><span className="font-extrabold">Mã lượt làm:</span> {attempt?.id || "—"}</p>
-            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "—"}</p>
+            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "Chưa ghi nhận"}</p>
           </div>
-          <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Kết luận</p><p className={attempt?.passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700"}>{attempt?.passed ? "ĐẠT" : "CHƯA ĐẠT"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt?.score ?? 0}/10</p></div></div>
+          <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Kết luận</p><p className={attempt ? (attempt.passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{attempt ? (attempt.passed ? "ĐẠT" : "CHƯA ĐẠT") : "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? `${attempt.score}/10` : "Chưa có"}</p></div></div>
           <div className="text-left space-y-2">
             {examQuestions.map((question, index) => {
               const chosen = attempt?.answers[question.id]?.[0] ?? -1;
@@ -452,7 +458,7 @@ export default function OfficialExam({
           icon={<FileText size={24} />}
           title="Chưa tải được danh sách kiểm tra"
           description="Kết nối chưa ổn định nên chưa xác định được kỳ kiểm tra đang mở. Đồng chí có thể ôn trắc nghiệm, vào học tập và quay lại sau."
-          action={<Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>}
+          action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" variant="primary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại danh sách</Button><Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button></div>}
         />
       )}
       {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" /><h4 className="text-sm font-extrabold">Bắt đầu thi thử?</h4><p className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {pendingStartExam.questionCount} câu · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
@@ -461,8 +467,8 @@ export default function OfficialExam({
           const now = Date.now();
           const startTime = new Date(exam.startDate).getTime();
           const endTime = new Date(exam.endDate).getTime();
-          if (exam.bankStatus === "open") return "active" as const;
-          if (exam.bankStatus === "closed" || exam.bankStatus === "expired" || (Number.isFinite(endTime) && endTime < now)) return "closed" as const;
+          if (exam.bankStatus === "open" || (!exam.bankStatus && (exam.status === "active" || exam.lifecycleStatus === "published"))) return "active" as const;
+          if (exam.bankStatus === "closed" || exam.bankStatus === "expired" || exam.status === "expired" || (exam.bankStatus && Number.isFinite(endTime) && endTime < now)) return "closed" as const;
           if (exam.bankStatus === "upcoming" || exam.bankStatus === "scheduled" || (Number.isFinite(startTime) && startTime > now)) return "scheduled" as const;
           return "unavailable" as const;
         };

@@ -60,6 +60,11 @@ export default function ResultsAndRanking({
   onNavigate,
   activeReviewArg
 }: ResultsAndRankingProps) {
+  // Đồng bộ hiển thị hồ sơ/báo cáo: khử trùng cũ-mới ngay tại màn hình.
+  topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+  progress = progress.filter((item, index) => progress.findIndex(x => x.id === item.id || (x.userId === item.userId && x.topicId === item.topicId)) === index);
+  quizAttempts = quizAttempts.filter((item, index) => quizAttempts.findIndex(x => x.id === item.id) === index);
+  examAttempts = examAttempts.filter((item, index) => examAttempts.findIndex(x => x.id === item.id) === index);
   // Tabs: profile, leaderboard
   const [subTab, setSubTab] = useState<"profile" | "leaderboard">("profile");
   const [leaderboardScope, setLeaderboardScope] = useState<"overall" | "unit">("unit");
@@ -149,7 +154,7 @@ export default function ResultsAndRanking({
 
   useEffect(() => {
     loadReviewHistory();
-  }, []);
+  }, [quizAttempts.length, examAttempts.length]);
 
   useEffect(() => {
     if (activeReviewArg?.answers?.length) {
@@ -167,7 +172,7 @@ export default function ResultsAndRanking({
       const options = rows.map((row: any) => {
         const apiSource = row.apiSource === "mock" ? "mock" as const : "official" as const;
         const bank = String(row.bank || row.bankId || row.id || row.title || "");
-        const title = cleanExamTitle(row.title || row.bankTitle || row.bank || row.bankId);
+        const title = cleanExamTitle(row.title || row.bankTitle) || (apiSource === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức");
         return {
           key: `${apiSource}::${bank}`,
           bank,
@@ -175,7 +180,7 @@ export default function ResultsAndRanking({
           apiSource
         };
       }).filter((row: ExamOption) => row.bank);
-      setExamOptions(options);
+      setExamOptions(options.filter((option, index) => options.findIndex(item => item.key === option.key) === index));
       if (options.length) setSelectedBank(previous => previous || options[0].key);
     }).catch(error => {
       if (!active) return;
@@ -215,7 +220,7 @@ export default function ResultsAndRanking({
         hadFailure = true;
         if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được kết quả:", resultOutcome.reason);
         setRemoteResults([]);
-        setRemoteResultsEmpty(true);
+        setRemoteResultsEmpty(false);
       }
       if (leaderboardOutcome.status === "fulfilled") {
         const payload = leaderboardOutcome.value;
@@ -234,7 +239,7 @@ export default function ResultsAndRanking({
         hadFailure = true;
         if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được xếp hạng:", leaderboardOutcome.reason);
         setRemoteLeaderboard([]);
-        setRemoteLeaderboardEmpty(true);
+        setRemoteLeaderboardEmpty(false);
         setRemoteLeaderboardUnsupported(false);
       }
       setRemoteFallback(hadFailure);
@@ -244,8 +249,8 @@ export default function ResultsAndRanking({
 
   // User metrics calculation
   const userProgress = progress.filter(p => p.userId === user.id);
-  const userQuizAttempts = quizAttempts.filter(q => q.userId === user.id);
-  const userExamAttempts = examAttempts.filter(e => e.userId === user.id);
+  const userQuizAttempts = quizAttempts.filter(q => q.userId === user.id && q.status === "submitted" && Number.isFinite(q.score));
+  const userExamAttempts = examAttempts.filter(e => e.userId === user.id && e.status !== "in_progress" && Number.isFinite(e.score));
 
   const completedCount = userProgress.filter(p => p.status === LearningStatus.COMPLETED).length;
   const inProgressCount = userProgress.filter(p => p.status === LearningStatus.IN_PROGRESS).length;
@@ -263,7 +268,7 @@ export default function ResultsAndRanking({
 
   // Average quiz scores
   const totalQuizScore = userQuizAttempts.reduce((acc, q) => acc + q.score, 0);
-  const avgQuizScore = userQuizAttempts.length > 0 ? Number((totalQuizScore / userQuizAttempts.length).toFixed(1)) : 0;
+  const avgQuizScore = userQuizAttempts.length > 0 ? Number((totalQuizScore / userQuizAttempts.length).toFixed(1)) : null;
 
   // Exams passed count
   const examsPassedCount = userExamAttempts.filter(e => e.passed).length;
@@ -398,17 +403,14 @@ export default function ResultsAndRanking({
               {remoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{cleanExamTitle(result.bankTitle || result.title || result.bank || "Kỳ kiểm tra")}</p>
+                    <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{cleanExamTitle(result.bankTitle || result.title) || "Kỳ kiểm tra"}</p>
                     {formatViDate(result.ts || result.date || result.submittedAt) && (
                       <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(result.ts || result.date || result.submittedAt)}</p>
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-extrabold text-red-800">{formatPercentVi(normalizePercentValue(
-                      result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ??
-                      (result.total ? (Number(result.correct ?? result.score ?? 0) / Number(result.total)) * 100 : 0)
-                    ))}</p>
-                    <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts ?? 0} lượt</p>
+                    <p className="font-extrabold text-red-800">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatPercentVi(normalizePercentValue(pct)); })()}</p>
+                    {(result.attemptsUsed ?? result.attempts) != null && <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts} lượt</p>}
                   </div>
                 </div>
               ))}
@@ -464,7 +466,7 @@ export default function ResultsAndRanking({
           <section className="profile-area-progress order-3 pixel-surface p-4 lg:p-5" aria-label="Tiến độ học tập">
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>Tiến độ bài bắt buộc</span>
-              <span>{completedRequired}/{totalRequired} bài · {formatPercentVi(reqCompletionPercent)}</span>
+              <span>{totalRequired ? `${completedRequired}/${totalRequired} bài · ${formatPercentVi(reqCompletionPercent)}` : "Chưa có bài bắt buộc"}</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(reqCompletionPercent)}>
               <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, reqCompletionPercent))}%` }} />
@@ -476,7 +478,7 @@ export default function ResultsAndRanking({
                 <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
                   <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Thôn/bản</p>
-                    <p className="mt-1 font-extrabold">{ownVillage?.name || user.village || user.villageId}</p>
+                    <p className="mt-1 font-extrabold">{ownVillage?.name || user.village || "Chưa cập nhật"}</p>
                   </div>
                   <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="text-xs font-bold uppercase text-[var(--app-color-text-muted)]">Đối tượng</p>
@@ -609,7 +611,7 @@ export default function ResultsAndRanking({
                         <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase shrink-0 ${
                           attempt.passed ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
                         }`}>
-                          {attempt.score}/10 {attempt.passed ? "Đạt" : "Hỏng"}
+                          {attempt.score}/10 {attempt.passed ? "Đạt" : "Chưa đạt"}
                         </span>
                       </div>
                     ))}

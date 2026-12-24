@@ -30,7 +30,7 @@ interface DashboardProps {
   newsLoadError?: string | null;
   onNavigate: (tab: string, arg?: any) => void;
   streak: number;
-  averageScore: number;
+  averageScore: number | null;
 }
 
 export default function Dashboard({
@@ -50,7 +50,13 @@ export default function Dashboard({
   // trước khi đổi route để không còn mở phủ lên màn hình đích/khi quay lại.
   const [morePanelOpen, setMorePanelOpen] = useState(false);
   const [myAssignments, setMyAssignments] = useState<any[]>([]);
-  useEffect(()=>{learningService.getMyAssignments().then((x:any)=>setMyAssignments(Array.isArray(x)?x:x?.items||[])).catch(()=>setMyAssignments([]));},[user.id]);
+  const [assignmentsError, setAssignmentsError] = useState(false);
+  const [assignmentsLoading, setAssignmentsLoading] = useState(true);
+  useEffect(()=>{let active=true;setAssignmentsLoading(true);
+    learningService.getMyAssignments().then((x:any)=>{if(!active)return;const items=Array.isArray(x)?x:x?.items||[];
+      const seen=new Set<string>();setMyAssignments(items.filter((a:any)=>{const k=String(a.id||`${a.topicId}-${a.deadline||""}`);if(seen.has(k))return false;seen.add(k);return true;}));setAssignmentsError(false);})
+    .catch(()=>{if(active)setAssignmentsError(true);}).finally(()=>{if(active)setAssignmentsLoading(false);});
+    return ()=>{active=false;};},[user.id, topics.length]);
   const navigate = (tab: string, arg?: any) => {
     setMorePanelOpen(false);
     onNavigate(tab, arg);
@@ -60,7 +66,8 @@ export default function Dashboard({
     return progress.find(p => p.userId === user.id && p.topicId === topicId);
   };
 
-  const audienceSortedTopics = sortByAudiencePriority(topics, topic =>
+  const uniqueTopics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+  const audienceSortedTopics = sortByAudiencePriority(uniqueTopics, topic =>
     classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)
   );
 
@@ -69,7 +76,7 @@ export default function Dashboard({
       if ((e as Exam & { bankMode?: string }).bankMode === "mock") return false;
       if (e.status !== "active") return false;
       const submitted = examAttempts?.some(
-        att => att.userId === user.id && att.examId === e.id
+        att => att.userId === user.id && (att.examId === e.id || att.examId === (e as any).bankId)
       );
       return !submitted;
     });
@@ -145,7 +152,7 @@ export default function Dashboard({
         type: "topic",
         title: "Tiếp tục bài đang học",
         description: inProgressRequired.title,
-        detail: `Tiến độ: ${prog?.progressPercent || 0}% • ${inProgressRequired.estimatedMinutes} phút`,
+        detail: `${typeof prog?.progressPercent === "number" ? `Tiến độ: ${prog.progressPercent}% • ` : ""}${inProgressRequired.estimatedMinutes} phút`,
         actionText: "Mở bài học",
         target: "learning",
         targetArg: inProgressRequired,
@@ -188,13 +195,13 @@ export default function Dashboard({
 
   const priorityTask = getPriorityTask();
 
-  const completionRate = overallLearningPercent(topics, progress, user.id);
+  const completionRate = overallLearningPercent(uniqueTopics, progress, user.id);
 
-  const requiredTopics = topics.filter(topic => topic.required);
+  const requiredTopics = uniqueTopics.filter(topic => topic.required);
   const completedRequired = requiredTopics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.COMPLETED).length;
   const remainingRequired = Math.max(0, requiredTopics.length - completedRequired);
 
-  const weakTopics = topics.filter(t => {
+  const weakTopics = uniqueTopics.filter(t => {
     const prog = getTopicProgress(t.id);
     return prog?.status === LearningStatus.NEED_REVIEW;
   });
@@ -281,7 +288,7 @@ export default function Dashboard({
             <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:p-4" aria-label="Tổng quan học tập">
               <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bài còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
               <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{completedRequired}/{requiredTopics.length}</p></div>
-              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}</p></div>
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Điểm trung bình</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : averageScore.toFixed(1)}</p></div>
             </aside>
           </section>
           </div>
@@ -304,7 +311,25 @@ export default function Dashboard({
             })}
           </nav>
 
-{myAssignments.length>0&&(<section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4"><h3 className="text-sm font-extrabold">Nhiệm vụ học tập được giao</h3><div className="mt-2 space-y-2">{myAssignments.map(a=>(<div key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.remediation?"Ôn tập củng cố: ":""}{a.topicTitle||a.topicId}</strong> · {a.required?"Bắt buộc":"Tự học"} · {({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus]||a.participantStatus}{a.deadline?` · Hạn ${new Date(a.deadline).toLocaleDateString("vi-VN")}`:""} · Tiến độ {a.progressPercent||0}%{a.decisionReason?` · Căn cứ: ${a.decisionReason}`:""}<div className="mt-2"><Button type="button" size="sm" onClick={()=>navigate(a.remediation?"quiz":"learning",a.topicId)}>{a.participantStatus==="completed"||a.participantStatus==="equivalent"?"Xem lại bài học":a.remediation?"Ôn tập củng cố ngay":"Tiếp tục học"}</Button></div></div>))}</div></section>)}
+{(assignmentsLoading || assignmentsError || myAssignments.length > 0) && (
+            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4">
+              <h3 className="text-sm font-extrabold">Nhiệm vụ học tập được giao</h3>
+              {assignmentsLoading && <p className="mt-2 text-sm text-[var(--app-color-text-muted)]" role="status">Đang tải nhiệm vụ…</p>}
+              {!assignmentsLoading && assignmentsError && <p className="mt-2 text-sm font-semibold text-amber-900" role="alert">Chưa tải được nhiệm vụ được giao. Đây là lỗi tải, không phải chưa có nhiệm vụ; bài bắt buộc vẫn hiển thị ở nhiệm vụ hôm nay.</p>}
+              <div className="mt-2 space-y-2">{myAssignments.map(a => {
+                const topic = uniqueTopics.find(t => t.id === a.topicId);
+                const title = a.topicTitle || topic?.title || "Bài học được giao";
+                const statusLabel = ({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus] || "Chưa xác định";
+                return (<div key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
+                  <strong>{a.remediation ? "Ôn tập củng cố: " : ""}{title}</strong> · {a.required ? "Bắt buộc" : "Tự học"} · {statusLabel}
+                  {a.deadline ? ` · Hạn ${new Date(a.deadline).toLocaleDateString("vi-VN")}` : ""}
+                  {typeof a.progressPercent === "number" ? ` · Tiến độ ${a.progressPercent}%` : ""}
+                  {a.decisionReason ? ` · Căn cứ: ${a.decisionReason}` : ""}
+                  <div className="mt-2"><Button type="button" size="sm" onClick={() => navigate(a.remediation ? "quiz" : "learning", topic || a.topicId)}>{a.participantStatus === "completed" || a.participantStatus === "equivalent" ? "Xem lại bài học" : a.remediation ? "Ôn tập củng cố ngay" : "Tiếp tục học"}</Button></div>
+                </div>);
+              })}</div>
+            </section>
+          )}
           {(overdueTopics.length > 0 || dueSoonTopics.length > 0) && (
             <section className="rounded-[12px] border border-amber-200 bg-amber-50 p-4" aria-labelledby="learning-reminders-title">
               <h3 id="learning-reminders-title" className="text-sm font-extrabold text-amber-950">Nhắc nhiệm vụ học tập</h3>

@@ -34,7 +34,7 @@ import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, overallLearningPercent } from "../utils/display";
 import { Button, EmptyState } from "./ui";
 
-type QualityTab = "overview" | "centralized" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
+type QualityTab = "overview" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
 
 interface Props {
   user: User;
@@ -50,7 +50,6 @@ interface Props {
 
 const tabs: Array<{ id: QualityTab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "overview", label: "Tổng quan", icon: BarChart3 },
-  { id: "centralized", label: "Học tập trung", icon: CalendarClock },
   { id: "remediation", label: "Bồi dưỡng", icon: HeartHandshake },
   { id: "discussion", label: "Thảo luận", icon: MessageSquareText },
   { id: "assessment", label: "Đánh giá", icon: ClipboardCheck },
@@ -76,9 +75,13 @@ export default function PoliticalEducationQualityCenter({
   previewAsLearner = false,
   onNavigate
 }: Props) {
+  topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   const [tab, setTab] = useState<QualityTab>("overview");
   const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
   const [message, setMessage] = useState("");
+  const [recordsLoading, setRecordsLoading] = useState(true);
+  const [recordsError, setRecordsError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const canManageQuality = !previewAsLearner && permissionService.canViewUnitQuality(user);
   const canManageRemediation = canManageQuality && permissionService.canManageRemediation(user);
   const canAssessLearners = canManageQuality && permissionService.canAssessLearners(user);
@@ -121,17 +124,25 @@ export default function PoliticalEducationQualityCenter({
     note: ""
   });
   const [achievements,setAchievements]=useState<any>({candidates:[],published:[],mine:[]});
-  const [sessions,setSessions]=useState<any[]>([]); const [sessionForm,setSessionForm]=useState({title:"",topicId:topics[0]?.id||"",startsAt:"",endsAt:"",place:"",instructorName:"",scope:"all",villageId:"",militiaCategory:""}); const loadSessions=async()=>{try{const r=await militiaService.centralizedSessions();setSessions(r.items||[]);}catch{setSessions([]);}};
   const [recognition, setRecognition] = useState({ nomineeName: "", category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
 
   useEffect(() => {
     let cancelled = false;
+    setRecordsLoading(true);
     educationQualityService.loadRemote()
-      .then(remote => { if (!cancelled) setRecords(remote); })
-      .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; dữ liệu trên thiết bị chỉ là bản sao chưa xác nhận."); });
-    loadSessions(); Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),militiaService.myAchievements()]).then(([c,p,m])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
+      .then(remote => { if (!cancelled) { setRecords(remote); setRecordsError(false); } })
+      .catch(() => { if (!cancelled) { setRecordsError(true); setMessage("Chưa tải được hồ sơ từ máy chủ. Đây là lỗi tải, không phải hồ sơ trống."); } })
+      .finally(() => { if (!cancelled) setRecordsLoading(false); });
+    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),militiaService.myAchievements()]).then(([c,p,m])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
     return () => { cancelled = true; };
-  }, []);
+  }, [reloadKey]);
+  useEffect(() => {
+    setRemediation(current => ({ ...current, topicId: topics.some(t => t.id === current.topicId) ? current.topicId : topics[0]?.id || "", learnerId: learners.some(l => l.id === current.learnerId) ? current.learnerId : learners[0]?.id || user.id }));
+    setReflection(current => ({ ...current, topicId: topics.some(t => t.id === current.topicId) ? current.topicId : topics[0]?.id || "" }));
+    setAssessment(current => ({ ...current, learnerId: learners.some(l => l.id === current.learnerId) ? current.learnerId : learners[0]?.id || user.id }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topics.length, learners.length]);
+
   const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, next: EducationQualityRecords, success: string) => {
     try {
       const saved = await educationQualityService.saveRecord(type, item);
@@ -163,8 +174,8 @@ export default function PoliticalEducationQualityCenter({
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
   const ownScores = [
-    ...quizAttempts.filter(item => item.userId === user.id).map(item => item.score),
-    ...examAttempts.filter(item => item.userId === user.id).map(item => item.score)
+    ...quizAttempts.filter(item => item.userId === user.id && item.status === "submitted" && Number.isFinite(item.score)).map(item => item.score),
+    ...examAttempts.filter(item => item.userId === user.id && item.status !== "in_progress" && Number.isFinite(item.score)).map(item => item.score)
   ];
   const averageScore = ownScores.length ? ownScores.reduce((sum, score) => sum + score, 0) / ownScores.length : undefined;
   const approvedTopics = topics.filter(topic => topic.editorialStatus === "approved" || topic.editorialStatus === "published").length;
@@ -183,8 +194,17 @@ export default function PoliticalEducationQualityCenter({
     return { learner, completed, weakAttempts, overdue, inactive: learnerProgress.length === 0 };
   }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length);
 
+  const remediationTopicTitle = (plan: RemediationPlan) =>
+    topics.find(topic => topic.id === plan.topicId)?.title ||
+    (plan.topicTitle && plan.topicTitle !== plan.topicId ? plan.topicTitle : "Chuyên đề bồi dưỡng");
+  const remediationLearnerName = (plan: RemediationPlan) =>
+    displayPersonName(users.find(item => item.id === plan.learnerId)?.fullName || plan.learnerName || "Người học");
+  const remediationStatusVn = (status: string) =>
+    status === "planned" ? "Đã lập kế hoạch" : status === "in_progress" ? "Đang bồi dưỡng" : status === "retest" ? "Chờ kiểm tra lại" : status === "completed" ? "Đã hoàn thành" : "Chưa xác định";
+  const recognitionStatusVn = (status: string) =>
+    status === "proposed" ? "Đang đề xuất" : status === "approved" ? "Đã phê duyệt" : status === "announced" || status === "published" ? "Đã biểu dương" : "Chưa xác định";
   const visibleRemediationPlans = canManageQuality
-    ? records.remediationPlans
+    ? records.remediationPlans.filter((item, index) => records.remediationPlans.findIndex(x => x.id === item.id) === index)
     : records.remediationPlans.filter(item => item.learnerId === user.id);
   const visibleReflections = canManageQuality
     ? records.reflections
@@ -199,10 +219,10 @@ export default function PoliticalEducationQualityCenter({
     progress.some(item => item.userId === learner.id && item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
   ).length, 0);
   const unitRequiredSlots = learners.length * requiredTopics.length;
-  const unitCompletionPercent = unitRequiredSlots ? (unitCompletedSlots / unitRequiredSlots) * 100 : 0;
+  const unitCompletionPercent = unitRequiredSlots ? (unitCompletedSlots / unitRequiredSlots) * 100 : null;
   const unitScores = [
-    ...quizAttempts.map(item => item.score),
-    ...examAttempts.map(item => item.score)
+    ...quizAttempts.filter(item => item.status === "submitted" && Number.isFinite(item.score)).map(item => item.score),
+    ...examAttempts.filter(item => item.status !== "in_progress" && Number.isFinite(item.score)).map(item => item.score)
   ];
   const unitAverageScore = unitScores.length ? unitScores.reduce((sum, score) => sum + score, 0) / unitScores.length : undefined;
 
@@ -236,7 +256,7 @@ export default function PoliticalEducationQualityCenter({
       [],
       ["Chỉ tiêu", "Kết quả"],
       ["Bài bắt buộc hoàn thành", canManageQuality ? `${unitCompletedSlots}/${unitRequiredSlots} lượt học viên-bài` : `${completedRequired}/${requiredTopics.length}`],
-      ["Tiến độ bài bắt buộc", formatPercentVi(canManageQuality ? unitCompletionPercent : overallLearningPercent(topics, progress, user.id))],
+      ["Tiến độ bài bắt buộc", canManageQuality ? (unitCompletionPercent === null ? "Chưa có dữ liệu" : formatPercentVi(unitCompletionPercent)) : (requiredTopics.length ? formatPercentVi(overallLearningPercent(topics, progress, user.id)) : "Chưa có bài bắt buộc")],
       ["Điểm trung bình đã ghi nhận", (canManageQuality ? unitAverageScore : averageScore) === undefined ? "Chưa có dữ liệu" : (canManageQuality ? unitAverageScore : averageScore)!.toFixed(1)],
       ["Bài quá hạn", overdueTopics.length],
       ["Bài sắp đến hạn", dueSoonTopics.length],
@@ -244,7 +264,7 @@ export default function PoliticalEducationQualityCenter({
       ["Bài đã ghi phê duyệt hoặc phát hành", `${approvedTopics}/${topics.length}`],
       [],
       ["Kế hoạch bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái"],
-      ...visibleRemediationPlans.map(item => ["", item.learnerName, item.topicTitle, dateLabel(item.dueDate), item.status]),
+      ...visibleRemediationPlans.map(item => ["", remediationLearnerName(item), remediationTopicTitle(item), dateLabel(item.dueDate), remediationStatusVn(item.status)]),
       [],
       ["Đánh giá toàn diện", "Học viên", "Kỳ", "Nhiệm vụ"],
       ...visibleAssessments.map(item => ["", item.learnerName, item.period, item.mission]),
@@ -253,7 +273,7 @@ export default function PoliticalEducationQualityCenter({
       ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", dateLabel(item.measuredAt), item.completionRate ?? "", item.knowledgeScore ?? "", item.missionScore ?? ""]),
       [],
       ["Thi đua", "Cá nhân, tập thể", "Nội dung", "Trạng thái"],
-      ...visibleRecognitions.map(item => ["", item.nomineeName, item.category, item.status])
+      ...visibleRecognitions.map(item => ["", item.nomineeName, item.category, recognitionStatusVn(item.status)])
     ];
     downloadCsvReport("bao-cao-chat-luong-giao-duc-chinh-tri", rows);
     setMessage("Đã xuất báo cáo CSV. Tệp không chứa mật khẩu, đáp án hoặc dữ liệu cá nhân không cần thiết.");
@@ -387,6 +407,8 @@ export default function PoliticalEducationQualityCenter({
         {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua lưu trên máy chủ làm hồ sơ chính thức; bản trên thiết bị chỉ là bộ nhớ đệm." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
       </div>
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}
+      {recordsLoading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải hồ sơ chất lượng…</p>}
+      {!recordsLoading && recordsError && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">Chưa tải được hồ sơ. <button type="button" onClick={() => setReloadKey(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></div>}
 
       <nav className="no-scrollbar flex gap-2 overflow-x-auto pb-1" aria-label="Chức năng chất lượng giáo dục chính trị">
         {visibleTabs.map(item => {
@@ -405,12 +427,12 @@ export default function PoliticalEducationQualityCenter({
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
-              ["Tiến độ toàn đơn vị", formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} lượt học viên-bài bắt buộc`],
+              ["Tiến độ toàn đơn vị", unitCompletionPercent === null ? "Chưa có" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} lượt học viên-bài bắt buộc`],
               ["Điểm trung bình đơn vị", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitScores.length} lượt luyện tập, kiểm tra đã ghi nhận`],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành"],
               ["Nội dung đã phê duyệt", `${approvedTopics}/${topics.length}`, `${contentNeedingReview} bài cần ghi trạng thái hoặc cập nhật`]
             ] : [
-              ["Tiến độ của tôi", formatPercentVi(overallLearningPercent(topics, progress, user.id)), `${completedRequired}/${requiredTopics.length} bài hoàn thành`],
+              ["Tiến độ của tôi", requiredTopics.length ? formatPercentVi(overallLearningPercent(topics, progress, user.id)) : "Chưa có", `${completedRequired}/${requiredTopics.length} bài hoàn thành`],
               ["Điểm của tôi", averageScore === undefined ? "Chưa có" : averageScore.toFixed(1), `${ownScores.length} lượt luyện tập, kiểm tra`],
               ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"],
               ["Nội dung cần ôn", String(weakTopicIds.size), "Theo tiến độ và kết quả của chính đồng chí"]
@@ -501,9 +523,9 @@ export default function PoliticalEducationQualityCenter({
               {visibleRemediationPlans.length ? visibleRemediationPlans.map(plan => (
                 <article key={plan.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div><strong>{plan.learnerName}</strong><p className="mt-1">{plan.topicTitle}</p></div>
+                    <div><strong>{remediationLearnerName(plan)}</strong><p className="mt-1">{remediationTopicTitle(plan)}</p></div>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">
-                      {plan.status === "planned" ? "Đã lập kế hoạch" : plan.status === "in_progress" ? "Đang bồi dưỡng" : plan.status === "retest" ? "Chờ kiểm tra lại" : "Đã hoàn thành"}
+                      {remediationStatusVn(plan.status)}
                     </span>
                   </div>
                   <p className="mt-2 text-[var(--app-color-text-muted)]"><strong>Căn cứ:</strong> {plan.reason}</p>
@@ -666,25 +688,10 @@ export default function PoliticalEducationQualityCenter({
       )}
 
 
-      {tab === "centralized" && <section className={cardClass}><h3 className="text-lg font-extrabold">Giáo dục chính trị tập trung</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Lịch học, chuyên đề, địa điểm, người giảng và điểm danh do cán bộ xác nhận. Hoàn thành cần bằng chứng backend; không suy diễn tư tưởng hoặc kỷ luật từ điểm danh.</p>
-      {canManageQuality&&<form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={async e=>{e.preventDefault();try{await militiaService.createCentralizedSession({...sessionForm,startsAt:new Date(sessionForm.startsAt).toISOString(),endsAt:new Date(sessionForm.endsAt).toISOString()});setMessage("Đã tạo buổi học ở trạng thái dự thảo.");await loadSessions();}catch{setMessage("Chưa tạo được buổi học; kiểm tra chuyên đề, thời gian và phạm vi.");}}}>
-        <input required className={inputClass} placeholder="Tên buổi học" value={sessionForm.title} onChange={e=>setSessionForm({...sessionForm,title:e.target.value})}/>
-        <select required className={inputClass} value={sessionForm.topicId} onChange={e=>setSessionForm({...sessionForm,topicId:e.target.value})}>{topics.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
-        <input required type="datetime-local" className={inputClass} value={sessionForm.startsAt} onChange={e=>setSessionForm({...sessionForm,startsAt:e.target.value})}/>
-        <input required type="datetime-local" className={inputClass} value={sessionForm.endsAt} onChange={e=>setSessionForm({...sessionForm,endsAt:e.target.value})}/>
-        <input required className={inputClass} placeholder="Địa điểm" value={sessionForm.place} onChange={e=>setSessionForm({...sessionForm,place:e.target.value})}/>
-        <input required className={inputClass} placeholder="Người giảng" value={sessionForm.instructorName} onChange={e=>setSessionForm({...sessionForm,instructorName:e.target.value})}/>
-        <select className={inputClass} value={sessionForm.scope} onChange={e=>setSessionForm({...sessionForm,scope:e.target.value})}><option value="all">Toàn bộ lực lượng</option><option value="village">Theo thôn/bản</option><option value="category">Theo đối tượng</option></select>
-        <input className={inputClass} placeholder="Mã thôn (YT01) hoặc đối tượng (mobile)" value={sessionForm.scope==="village"?sessionForm.villageId:sessionForm.militiaCategory} onChange={e=>setSessionForm(sessionForm.scope==="village"?{...sessionForm,villageId:e.target.value}:{...sessionForm,militiaCategory:e.target.value})}/>
-        <Button type="submit" variant="primary">Tạo dự thảo</Button></form>}
-      <div className="mt-4 space-y-3">{sessions.map((s:any)=><article key={s.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{s.title}</strong><p>{s.topicTitle} · {new Date(s.startsAt).toLocaleString("vi-VN")} · {s.place} · {s.instructorName}</p><p>Trạng thái: {s.status} · Tham dự: {s.participants?.length||0}{s.myParticipant?` · Của tôi: ${s.myParticipant.attendanceStatus}/${s.myParticipant.completionStatus}`:""}</p>
-      <div className="mt-2 flex flex-wrap gap-2">{canManageQuality&&s.status==="draft"&&<Button size="sm" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"approved",s.version);loadSessions();}}>Phê duyệt</Button>}{canManageQuality&&s.status==="approved"&&<Button size="sm" variant="primary" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"published",s.version);loadSessions();}}>Công bố</Button>}{!canManageQuality&&s.status==="published"&&<Button size="sm" variant="primary" onClick={async()=>{await militiaService.registerCentralizedSession(s.id);loadSessions();}}>Đăng ký tham dự</Button>}{canManageQuality&&s.status==="published"&&<Button size="sm" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"completed",s.version);loadSessions();}}>Kết thúc buổi</Button>}</div>
-      {canManageQuality&&s.participants?.map((pt:any)=><div key={pt.id} className="mt-2 flex flex-wrap items-center gap-2"><span>{pt.learnerName}: {pt.attendanceStatus}/{pt.completionStatus}</span>{["present","absent","excused"].map(a=><Button key={a} size="sm" variant="secondary" onClick={async()=>{await militiaService.attendanceCentralizedSession(s.id,pt.userId,a,pt.version);loadSessions();}}>{a==="present"?"Có mặt":a==="absent"?"Vắng":"Có phép"}</Button>)}</div>)}
-      </article>)}</div></section>}
-      {tab === "recognition" && <section className={cardClass}><h3 className="text-lg font-extrabold">Ghi nhận kết quả, biểu dương</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ từ nhiệm vụ, kiểm tra chính thức và tiến bộ do backend xác nhận. Phần mềm chỉ hỗ trợ đề xuất; cán bộ có thẩm quyền quyết định, không tự động khen thưởng.</p>
-{canManageQuality&&<div className="mt-3 space-y-2">{achievements.candidates.map((c:any)=><article key={c.learnerId} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{c.learnerName}</strong><p>Hoàn thành {c.metrics.requiredCompleted}/{c.metrics.requiredTotal} nhiệm vụ · Điểm chính thức cao nhất {c.metrics.bestOfficialScore??"—"} · Tiến bộ {c.metrics.progressDelta}</p><div className="mt-2 flex flex-wrap gap-2">{c.basis.map((b:any)=><Button key={b.type} size="sm" variant="secondary" onClick={async()=>{try{await militiaService.proposeAchievement(c.learnerId,b.type);setMessage("Đã tạo đề xuất ghi nhận từ căn cứ backend.");}catch{setMessage("Chưa tạo được đề xuất; kiểm tra căn cứ/phạm vi.");}}}>{b.label}</Button>)}</div></article>)}</div>}
-<h4 className="mt-4 font-bold">Thành tích đã biểu dương</h4><div className="mt-2 space-y-2">{achievements.published.map((a:any)=><article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.learnerName}</strong> · {a.category}<p className="text-[var(--app-color-text-muted)]">Căn cứ: {a.sourceRefs?.length||0} nguồn backend · {dateLabel(a.evaluatedAt)} · {"Đã biểu dương"}</p></article>)}</div>
-<h4 className="mt-4 font-bold">Hồ sơ thành tích của tôi</h4><div className="mt-2 space-y-2">{achievements.mine.map((a:any)=><article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{a.category}</strong><p>{a.status} · {dateLabel(a.evaluatedAt)} · lịch sử {a.history?.length||0} mốc</p></article>)}</div></section>}
+      {tab === "recognition" && <section className={cardClass}><h3 className="text-lg font-extrabold">Ghi nhận kết quả, biểu dương</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ từ nhiệm vụ, kiểm tra chính thức và tiến bộ đã được ghi nhận. Phần mềm chỉ hỗ trợ đề xuất; cán bộ có thẩm quyền quyết định, không tự động khen thưởng.</p>
+{canManageQuality&&<div className="mt-3 space-y-2">{achievements.candidates.map((c:any)=><article key={c.learnerId} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{c.learnerName}</strong><p>Hoàn thành {c.metrics.requiredCompleted}/{c.metrics.requiredTotal} nhiệm vụ · Điểm chính thức cao nhất {c.metrics.bestOfficialScore??"—"} · Tiến bộ {c.metrics.progressDelta}</p><div className="mt-2 flex flex-wrap gap-2">{c.basis.map((b:any)=><Button key={b.type} size="sm" variant="secondary" onClick={async()=>{try{await militiaService.proposeAchievement(c.learnerId,b.type);setMessage("Đã tạo đề xuất ghi nhận từ căn cứ đã ghi nhận."); setReloadKey(key => key + 1);}catch{setMessage("Chưa tạo được đề xuất; kiểm tra căn cứ/phạm vi.");}}}>{b.label}</Button>)}</div></article>)}</div>}
+<h4 className="mt-4 font-bold">Thành tích đã biểu dương</h4><div className="mt-2 space-y-2">{achievements.published.map((a:any)=><article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.learnerName}</strong> · {a.category}<p className="text-[var(--app-color-text-muted)]">Căn cứ: {a.sourceRefs?.length||0} nguồn đã ghi nhận · {dateLabel(a.evaluatedAt)} · {"Đã biểu dương"}</p></article>)}</div>
+<h4 className="mt-4 font-bold">Hồ sơ thành tích của tôi</h4><div className="mt-2 space-y-2">{achievements.mine.map((a:any)=><article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{a.category}</strong><p>{recognitionStatusVn(a.status)} · {dateLabel(a.evaluatedAt)} · lịch sử {a.history?.length||0} mốc</p></article>)}</div></section>}
 {tab === "recognition" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
           <form onSubmit={submitRecognition} className={`${cardClass} space-y-4`}>
@@ -711,7 +718,7 @@ export default function PoliticalEducationQualityCenter({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><strong>{item.nomineeName}</strong><p className="mt-1">{item.category}</p></div>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">
-                      {item.status === "proposed" ? "Đang đề xuất" : item.status === "approved" ? "Đã phê duyệt" : "Đã biểu dương"}
+                      {recognitionStatusVn(item.status)}
                     </span>
                   </div>
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>

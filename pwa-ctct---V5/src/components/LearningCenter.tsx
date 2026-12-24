@@ -44,6 +44,10 @@ export default function LearningCenter({
   activeTopicArg,
   onClearTopicArg
 }: LearningCenterProps) {
+  // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
+  topics = topics.filter((topic, index) =>
+    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
+    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -74,9 +78,18 @@ export default function LearningCenter({
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
     if (activeTopicArg) {
-      void openTopicDetail(activeTopicArg, false);
+      const topic = typeof activeTopicArg === "string" ? topics.find(item => item.id === activeTopicArg) : activeTopicArg;
+      if (topic) void openTopicDetail(topic, false);
     }
-  }, [activeTopicArg]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTopicArg, topics.length]);
+
+  React.useEffect(() => {
+    if (!detailTopic) return;
+    const fresh = topics.find(item => item.id === detailTopic.id);
+    if (fresh && (fresh.title !== detailTopic.title || fresh.content !== detailTopic.content)) setDetailTopic(fresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topics]);
 
   const toggleBookmark = (topicId: string) => {
     onToggleBookmark(topicId, !bookmarkedIds.includes(topicId));
@@ -690,7 +703,7 @@ export default function LearningCenter({
 
       <header className="pt-1">
         <h2 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {formatPercentVi(overallLearningPercent(topics, progress, user.id))}</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topics.some(topic => topic.required) ? formatPercentVi(overallLearningPercent(topics, progress, user.id)) : "Chưa có bài bắt buộc"}</p>
       </header>
       {continueTopic && (
         <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
@@ -817,8 +830,8 @@ export default function LearningCenter({
               {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : (
                 <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
                   <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
-                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa có bài học phù hợp</p>
-                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Đồng chí thử thay đổi từ khóa hoặc bộ lọc; các bài học khác nằm ở mục Xem thêm.</p>
+                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">{topics.length ? "Chưa có bài học phù hợp với bộ lọc" : "Chưa có bài học đã phát hành"}</p>
+                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">{topics.length ? "Đồng chí thử thay đổi từ khóa hoặc bộ lọc; các bài học khác nằm ở mục Xem thêm." : "Khi bài giảng được phát hành, nội dung sẽ hiển thị tại đây."}</p>
                   {hasActiveFilter && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Xóa bộ lọc</button>}
                 </div>
               )}
