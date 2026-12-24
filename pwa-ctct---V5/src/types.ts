@@ -250,7 +250,11 @@ export interface LearningAssignment {
   required: boolean;
   deadline?: string;
   status: "pending" | "completed" | "overdue";
-  createdAt: string;
+  participantStatus?: "not_started"|"in_progress"|"completed"|"overdue"|"exempt"|"deferred"|"equivalent";
+  progressPercent?: number; completedAt?: string; completionSource?: string;
+  decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
+  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string;
+  createdAt: string; updatedAt?: string;
 }
 
 export interface ExamAnswer {
