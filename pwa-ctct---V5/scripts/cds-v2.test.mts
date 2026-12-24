@@ -14,7 +14,7 @@ const mgr={id:"m1",role:"admin",organizationName:"Ban CHQS xã Yên Thế"};
 const lesson=normalizeQualityRecord(mgr,{id:"l1",type:"lesson",status:"draft",payload:{title:"Bài",planId:"p1",source:"doc"}});
 assert.throws(()=>assertCanWriteQuality(mgr,{...lesson,status:"published"}),/phê duyệt/);
 const reg=normalizeQualityRecord(mgr,{id:"r1",type:"register",status:"locked",payload:{period:"2026-01",learnerId:"u1",result:"Đạt",source:"backend",sourceRef:"attempt-official-1"},learnerId:"u1"});
-assert.throws(()=>assertCanWriteQuality(mgr,reg,reg),/khóa/);
+assert.throws(()=>assertCanWriteQuality(mgr,{...reg,payload:{...reg.payload,result:"Khá"}},reg),/khóa/);
 console.log("CDS V2 PASS");
 
 // --- Final acceptance: F04/F06/F16 + backend rules (simulated time) ---
@@ -79,8 +79,16 @@ assert.throws(()=>store.upsert(mgr2,{id:"reg2",type:"register",learnerId:"u2",st
 // F16 AI guard
 const recs=[...store.records.values()];
 assert.equal(retrieveApprovedSources("dân quân tự vệ là gì",recs).length,0); // lesson/lib not published
-store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:{title:"Bài dân quân tự vệ",planId:"plan1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"}},1);
-store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:{title:"Bài dân quân tự vệ",planId:"plan1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"}},2);
+const lessonPayload={title:"Bài dân quân tự vệ",topicId:"t1",planId:"plan1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"};
+assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},1),/Chuyển trạng thái/); // draft cannot skip submitted
+store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"submitted",payload:lessonPayload},1);
+store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},2);
+const publishedLesson=store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:lessonPayload},3).record;
+// Publish retry with the pre-publish version is idempotent, not a contradiction.
+const republish=store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:lessonPayload},3);
+assert.equal(republish.idempotent,true);assert.equal(republish.record.version,publishedLesson.version);
+assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:{...lessonPayload,content:"Nội dung sửa sau phát hành."}},publishedLesson.version),/không sửa nội dung/);
+assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"draft",payload:lessonPayload},publishedLesson.version),/Chuyển trạng thái/);
 const src=retrieveApprovedSources("dân quân tự vệ",[...store.records.values()]);assert.equal(src.length,1);
 assert.equal(guardAIAnswer("Trả lời không trích dẫn",src).answer,AI_NO_SOURCE);
 assert.equal(guardAIAnswer("Bịa nguồn [S9]",src).ok,false);
@@ -115,3 +123,78 @@ const insp=store.upsert(mgr2,{id:"insp-cycle",type:"inspection",status:"prepared
 assert.equal(insp.status,"prepared");
 assert.match(registerCsv([{period:String(regCycle.payload.period),learnerId:"u1",result:String(regCycle.payload.result),source:String(regCycle.payload.source)}]),/2026-02/);
 console.log("CDS V2 COMPLETE CYCLE PASS");
+
+// --- Backend root-cause fixes ---
+import { gradePracticeAttempt, qualityCounts, recordsToQualityCollections, centralizedTransitionAllowed } from "../src/utils/educationQualityRecords.ts";
+import { readFileSync } from "node:fs";
+// 1) Actor vs subject: learnerName from subject directory, createdBy = actor id,
+//    even when the client payload carries the manager's display name.
+const dirNamed=[{id:"m1",unit,organizationName:unit,role:"admin",fullName:"Cán bộ Quản lý"},{id:"u9",unit,organizationName:unit,role:"member",fullName:"Học viên Chín"}];
+const mgrNamed={id:"m1",fullName:"Cán bộ Quản lý",role:"admin",organizationName:unit,subjectDirectory:dirNamed};
+const store2=new MQS({questions,now:"2026-03-01T08:00:00.000Z",confirmedResults:[
+  {id:"off-1",learnerId:"u9",period:"2026-03",score:5,result:"Đạt",source:"backend:official_exam"},
+  {id:"off-2",learnerId:"u9",period:"2026-03",score:7,result:"Khá",source:"backend:official_exam"}]});
+const remedNamed=store2.upsert(mgrNamed,{id:"remed-named",type:"remediation",learnerId:"u9",status:"planned",
+  payload:{learnerId:"u9",learnerName:"Cán bộ Quản lý",createdBy:"Cán bộ Quản lý",topicId:"t1",reason:"Điểm luyện 5/10",action:"Ôn tập",dueDate:"2026-03-08"}}).record;
+assert.equal(remedNamed.payload.learnerName,"Học viên Chín");
+assert.equal(remedNamed.payload.createdBy,"m1");assert.equal(remedNamed.createdBy,"m1");
+assert.equal(remedNamed.payload.status,"planned");
+assert.throws(()=>store2.upsert(mgrNamed,{id:"remed-bad",type:"remediation",learnerId:"u9",status:"planned",
+  payload:{learnerId:"m1",topicId:"t1",reason:"x",action:"y",dueDate:"2026-03-08"}}),/mâu thuẫn/);
+const remedSynced=store2.upsert(mgrNamed,{id:"remed-named",type:"remediation",learnerId:"u9",status:"in_progress",
+  payload:{...remedNamed.payload}},remedNamed.version).record;
+assert.equal(remedSynced.payload.status,"in_progress"); // stale payload status overwritten
+// 2) Practice 5/10: grade exactly the served set from a larger bank.
+const bank=Array.from({length:20},(_,i)=>({id:`pq${i}`,topicId:"t1",questionText:`Câu ${i}`,options:["A","B"],correctAnswers:[1]}));
+const answers10:Record<string,number[]>={};for(let i=0;i<10;i++)answers10[`pq${i}`]=[i<5?1:0];
+const graded5=gradePracticeAttempt(bank,answers10);
+assert.equal(graded5.totalQuestions,10);assert.equal(graded5.correctCount,5);
+assert.equal(graded5.wrongCount,5);assert.equal(graded5.score,5);assert.equal(graded5.classification,"Đạt");
+assert.throws(()=>gradePracticeAttempt(bank,{unknown_q:[1]}),/ngân hàng backend/);
+const gradedSkip=gradePracticeAttempt(bank,{pq0:[1]},["pq0","pq1"]);
+assert.equal(gradedSkip.skipCount,1);assert.equal(gradedSkip.wrongCount,0);assert.equal(gradedSkip.score,5);
+// 3) Centralized lifecycle: same-status retry idempotent, skips refused.
+assert.equal(centralizedTransitionAllowed("published","published"),true);
+assert.equal(centralizedTransitionAllowed("draft","published"),false);
+assert.equal(centralizedTransitionAllowed("completed","published"),false);
+assert.equal(centralizedTransitionAllowed("approved","published"),true);
+// 4) Register: no client/default Giỏi; backend aggregate of the whole period.
+const regAgg2=store2.upsert(mgrNamed,{id:"reg-agg",type:"register",learnerId:"u9",status:"open",
+  payload:{learnerId:"u9",sourceRef:"off-1",result:"Giỏi",source:"nhập tay"}}).record;
+assert.equal(regAgg2.payload.result,"Đạt"); // backend average (5+7)/2=6.0, client Giỏi discarded
+assert.equal(JSON.parse(String(regAgg2.payload.aggregate)).count,2);
+assert.equal(JSON.parse(String(regAgg2.payload.aggregate)).averageScore,6);
+assert.deepEqual(JSON.parse(String(regAgg2.payload.sourceRefs)),["off-1","off-2"]);
+assert.throws(()=>store2.upsert(mgrNamed,{id:"reg-bad-period",type:"register",learnerId:"u9",status:"open",
+  payload:{learnerId:"u9",period:"2026-04",sourceRef:"off-1"}}),/mâu thuẫn/);
+assert.throws(()=>store2.upsert(mgrNamed,{id:"reg-locked-create",type:"register",learnerId:"u9",status:"locked",
+  payload:{learnerId:"u9",sourceRef:"off-1"}}),/Không tạo trực tiếp|trạng thái/);
+// 5) AI exact topic/version/source; TEST lesson and unrelated questions refused.
+const aiRecords=[...store.records.values(),
+  {id:"lesson-test",type:"lesson",status:"published",learnerId:"",unit,createdBy:"m1",version:1,createdAt:"",updatedAt:"",
+   payload:{title:"Bài TEST dân quân tự vệ",topicId:"t1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương."}},
+  {id:"lesson-no-version",type:"lesson",status:"published",learnerId:"",unit,createdBy:"m1",version:1,createdAt:"",updatedAt:"",
+   payload:{title:"Bài dân quân tự vệ khác",topicId:"t1",source:"Tài liệu duyệt",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương."}}];
+const aiExact=retrieveApprovedSources("dân quân tự vệ",aiRecords,4,{topicId:"t1",versionLabel:"v2",source:"Tài liệu duyệt"});
+assert.equal(aiExact.length,1);assert.equal(aiExact[0].id,"lesson1");
+assert.equal(retrieveApprovedSources("dân quân tự vệ",aiRecords,4,{topicId:"t-other"}).length,0);
+assert.equal(retrieveApprovedSources("dân quân tự vệ",aiRecords,4,{versionLabel:"v9"}).length,0);
+assert.equal(retrieveApprovedSources("dân quân tự vệ",aiRecords,4,{source:"Nguồn khác"}).length,0);
+assert.equal(retrieveApprovedSources("dân quân tự vệ kinh tế thị trường chứng khoán ngân hàng",aiRecords).length,0);
+assert.ok(!retrieveApprovedSources("dân quân tự vệ",aiRecords).some(x=>x.id==="lesson-test"||x.id==="lesson-no-version"));
+// 6) Counts: real totals, null rate with no denominator, no collection pollution.
+assert.equal(qualityCounts([]).remediation.completionRate,null);
+assert.equal(qualityCounts([...store2.records.values()]).byType.remediation,1);
+const collections=recordsToQualityCollections([...store.records.values()]);
+assert.ok(collections.recognitions.every((r:any)=>r.nomineeId||r.category));
+assert.equal(collections.remediationPlans[0].createdBy,"m1");
+// 7) Server / Apps Script mirrors carry the same root-cause fixes.
+const serverSrc=readFileSync(new URL("../server.ts",import.meta.url),"utf8");
+const appsSrc=readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs",import.meta.url),"utf8");
+for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records)"])
+  assert.ok(serverSrc.includes(needle),`server missing ${needle}`);
+assert.ok(!serverSrc.includes("questions.length || 5"));
+for(const needle of ["QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records)","weakLearners: Object.keys"])
+  assert.ok(appsSrc.includes(needle),`apps script missing ${needle}`);
+assert.ok(!appsSrc.includes("weakLearners: 0"));
+console.log("CDS V2 BACKEND ROOT-CAUSE PASS");
