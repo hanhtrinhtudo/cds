@@ -41,19 +41,31 @@ await api("/api/auth/login", { method: "POST", status: 403, body: { email: "lear
 await api(`/api/users/${learnerId}/approve`, { method: "POST", token: admin });
 await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
 const handover = await api(`/api/users/${learnerId}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
-const temporary = await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared, activationCode: handover.activationCode } });
+assert.equal(handover.activationCode, undefined);
+assert.ok(Date.parse(handover.user.activationExpiresAt) - Date.now() <= 15*60*1000);
+await api("/api/auth/login", { method: "POST", status: 401, body: { email: "learner@example.test", password: "wrong-shared" } });
+// Expire the 15-minute window in the isolated DB; login must close it back to pending_handover.
+await fetch(new URL(`/rest/v1/users?id=eq.${learnerId}`, rest), { method: "PATCH", headers: { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ activation_expires_at: new Date(Date.now()-1000).toISOString() }) });
+await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
+await api(`/api/users/${learnerId}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
+const [temporary, concurrentTemporary] = await Promise.all([
+  api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared } }),
+  api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared } })
+]);
 assert.equal(temporary.user.mustChangePassword, true);
 await api(qualityPrefix + "/records", { token: temporary.token, status: 403 });
-const changed = await api("/api/auth/change-password", { method: "POST", token: temporary.token, body: {
-  currentPassword: shared, newPassword: personal
-} });
-await api("/api/auth/me", { token: temporary.token, status: 401 });
+const concurrentChanges = await Promise.allSettled([temporary, concurrentTemporary].map(session => api("/api/auth/change-password", { method: "POST", token: session.token, body: { currentPassword: shared, newPassword: personal } })));
+assert.equal(concurrentChanges.filter(x => x.status === "fulfilled").length, 1);
+assert.equal(concurrentChanges.filter(x => x.status === "rejected").length, 1);
+const changed = concurrentChanges.find(x => x.status === "fulfilled").value;
+await api("/api/auth/login", { method: "POST", status: 401, body: { email: "learner@example.test", password: shared } });
+await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: personal } });
 await api("/api/users", { method: "POST", token: changed.token, status: 403, body: {} });
 await api(`/api/users/${learnerId}/reset-password`, { method: "POST", token: admin, body: { temporaryPassword: shared } });
 await api(qualityPrefix + "/records", { token: changed.token, status: 401 });
 await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
 const resetHandover = await api(`/api/users/${learnerId}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
-const reset = await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared, activationCode: resetHandover.activationCode } });
+const reset = await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared } });
 assert.equal(reset.user.mustChangePassword, true);
 const learner = (await api("/api/auth/change-password", { method: "POST", token: reset.token, body: {
   currentPassword: shared, newPassword: personal
@@ -66,7 +78,7 @@ async function createOfficer(email, unit) {
   } });
   const createdOfficer = await api("/api/users", { method: "GET", token: admin }).then(r => (r.users||r).find(u=>u.email===email));
   const officerHandover = await api(`/api/users/${createdOfficer.id}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
-  const loginResult = await api("/api/auth/login", { method: "POST", body: { email, password: personal, activationCode: officerHandover.activationCode } });
+  const loginResult = await api("/api/auth/login", { method: "POST", body: { email, password: personal } });
   return (await api("/api/auth/change-password", { method: "POST", token: loginResult.token, body: {
     currentPassword: personal, newPassword: `Aa9_${randomUUID()}`
   } })).token;

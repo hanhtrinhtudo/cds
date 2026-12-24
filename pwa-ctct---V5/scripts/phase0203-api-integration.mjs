@@ -8,7 +8,7 @@ const shared="123456",personal=process.env.CDS_PHASE_LEARNER_PASSWORD||`Aa8_${ra
 const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"specialist",villageId:"YT01",forceStatus:"active",role:"member"}]}});
 const learnerId=bulk.created[0].id;await api(`/api/users/${learnerId}/approve`,{method:"POST",token:admin});
 const hand=await api(`/api/users/${learnerId}/confirm-handover`,{method:"POST",token:admin,body:{identityVerified:true}});
-const temp=await api("/api/auth/login",{method:"POST",body:{email:"phaselearner@example.test",password:shared,activationCode:hand.activationCode}});
+const temp=await api("/api/auth/login",{method:"POST",body:{email:"phaselearner@example.test",password:shared}});
 const learner=(await api("/api/auth/change-password",{method:"POST",token:temp.token,body:{currentPassword:shared,newPassword:personal}})).token;
 const learner2=(await login("phaselearner@example.test",personal)).token;
 await api("/api/militia/assignments/report",{token:learner,status:403});
