@@ -154,6 +154,11 @@ export const learningRepository = {
       });
   },
 
+  async updateAssignment(id: string, updates: Partial<LearningAssignment>): Promise<LearningAssignment> {
+    const { data, error } = await supabase.from("learning_assignments").update(mapPartialAssignmentToDb(updates)).eq("id", id).select().single();
+    if (error) throw new Error(`Failed to update assignment: ${error.message}`);
+    return mapDbAssignment(data);
+  },
   async addAssignment(assignment: LearningAssignment): Promise<LearningAssignment> {
     const dbAssignment = mapAssignmentToDb(assignment);
     const { data, error } = await supabase
@@ -370,7 +375,12 @@ function mapDbAssignment(row: any): LearningAssignment {
     required: row.required,
     deadline: row.deadline || undefined,
     status: row.status as any,
-    createdAt: row.created_at
+    participantStatus: row.participant_status || (row.status==="completed"?"completed":"not_started"),
+    progressPercent: Number(row.progress_percent||0), completedAt: row.completed_at||undefined,
+    completionSource: row.completion_source||undefined, decisionReason: row.decision_reason||undefined,
+    decisionBy: row.decision_by||undefined, decisionAt: row.decision_at||undefined,
+    deferredUntil: row.deferred_until||undefined, history: Array.isArray(row.history)?row.history:[],
+    note: row.note||undefined, createdAt: row.created_at, updatedAt: row.updated_at||undefined
   };
 }
 
@@ -389,7 +399,12 @@ function mapAssignmentToDb(assign: LearningAssignment): any {
     required: assign.required,
     deadline: assign.deadline || null,
     status: assign.status,
-    created_at: assign.createdAt
+    participant_status: assign.participantStatus||"not_started", progress_percent: assign.progressPercent||0,
+    completed_at: assign.completedAt||null, completion_source: assign.completionSource||null,
+    decision_reason: assign.decisionReason||null, decision_by: assign.decisionBy||null,
+    decision_at: assign.decisionAt||null, deferred_until: assign.deferredUntil||null,
+    history: assign.history||[], note: assign.note||null,
+    created_at: assign.createdAt, updated_at: assign.updatedAt||assign.createdAt
   };
 }
 
@@ -406,4 +421,11 @@ function mapDbProgress(row: any): LearningProgress {
     needReview: row.need_review,
     scoreImpact: row.score_impact ? Number(row.score_impact) : undefined
   };
+}
+
+function mapPartialAssignmentToDb(u: Partial<LearningAssignment>): any {
+  const d:any={updated_at:new Date().toISOString()};
+  const map:any={status:"status",participantStatus:"participant_status",progressPercent:"progress_percent",completedAt:"completed_at",completionSource:"completion_source",decisionReason:"decision_reason",decisionBy:"decision_by",decisionAt:"decision_at",deferredUntil:"deferred_until",history:"history",deadline:"deadline",required:"required",note:"note"};
+  for(const k of Object.keys(map)) if((u as any)[k]!==undefined)d[map[k]]=(u as any)[k]??null;
+  return d;
 }
