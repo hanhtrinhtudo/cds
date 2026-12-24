@@ -1494,3 +1494,4 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS handover_confirmed_by TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_salt TEXT;
+ALTER TABLE education_quality_records ADD COLUMN IF NOT EXISTS imported BOOLEAN NOT NULL DEFAULT FALSE;
