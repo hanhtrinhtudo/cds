@@ -112,6 +112,7 @@ export class MemoryQualityStore{
   list(actor:QualityActor){return [...this.records.values()].filter(r=>canReadQualityRecord(actor,r)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}
   upsert(actor:QualityActor,input:any,expectedVersion?:number,backendOrigin?:{migrationBatchId:string;imported:true}){
     const existing=this.records.get(text(input?.id,160));
+    if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
     const next=normalizeQualityRecord(actor,input,existing,new Date().toISOString(),backendOrigin);
     assertCanWriteQuality(actor,next,existing);
     if(existing&&samePayload(existing,next))return{record:existing,created:false,idempotent:true};
