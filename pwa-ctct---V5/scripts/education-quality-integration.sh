@@ -72,7 +72,7 @@ SET client_min_messages TO WARNING;
 SQL
   cat schema.sql
   printf "ALTER ROLE authenticator PASSWORD '%s';\n" "$CDS_TEST_DB_PASSWORD"
-  printf "INSERT INTO users (id,full_name,email,password_hash,organization_name,role,account_status,management_scopes) VALUES ('a0000000-0000-4000-8000-000000000001','Test Admin','admin@example.test','%s','Ban CHQS xã Yên Thế','admin','active','["militia_yen_the"]'::jsonb);\n" "$admin_hash"
+  printf "INSERT INTO users (id,full_name,email,password_hash,organization_name,role,account_status,management_scopes) VALUES ('a0000000-0000-4000-8000-000000000001','Test Admin','admin@example.test','%s','Ban CHQS xã Yên Thế','admin','active',jsonb_build_array('militia_yen_the'));\n" "$admin_hash"
   cat <<'SQL'
 INSERT INTO units(id,name,type) VALUES ('a0000000-0000-4000-8000-000000000002','Ban CHQS xã Yên Thế','test');
 INSERT INTO learning_topics(id,title,category,content,created_by)
