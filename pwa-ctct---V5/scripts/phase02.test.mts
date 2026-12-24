@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {participationRate,effectiveStatus,legacyParticipantStatus,paginate,canLearnerProgress,completionEvidence,validDate} from "../src/utils/learningParticipation.ts";
+import {participationRate,effectiveStatus,effectiveDeadline,legacyParticipantStatus,paginate,canLearnerProgress,completionEvidence,validDate,applyAssignmentUpdate,fetchAllPages,activeAssignmentExists,canAccessAssignment} from "../src/utils/learningParticipation.ts";
 const now=new Date("2026-12-24T00:00:00Z");
 assert.deepEqual(participationRate([{required:true,deadline:"2026-12-20",status:"completed"},{required:true,deadline:"2026-12-20",status:"equivalent"},{required:true,deadline:"2026-12-20",status:"in_progress"},{required:false,deadline:"2026-12-20",status:"completed"},{required:true,deadline:"2026-12-20",status:"exempt"},{required:true,deadline:"2026-12-20",status:"deferred",deferredUntil:"2026-12-30"}],now),{numerator:2,denominator:3,rate:2/3*100});
 assert.equal(participationRate([],now).rate,null);
@@ -13,8 +13,27 @@ const pg=paginate(Array.from({length:121},(_,i)=>i),3,50);assert.equal(pg.items.
 assert.equal(canLearnerProgress("exempt",undefined,now),false);
 assert.equal(canLearnerProgress("deferred","2026-12-30",now),false);
 assert.equal(canLearnerProgress("deferred","2026-12-20",now),true);
-const refl=[{type:"reflection",learnerId:"u1",payload:{topicId:"t1",situationResponse:"x",commitment:"y"}}];
-assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:5}],"u1","t1").complete,false);
-assert.equal(completionEvidence([],[{userId:"u1",topicId:"t1",status:"submitted",score:10}],"u1","t1").complete,false);
-assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:6}],"u1","t1").complete,true);
+// R03: deferred deadline survives display/business transitions and completed stats
+for(const st of ["deferred","overdue","in_progress","completed"] as const){const a={required:true,deadline:"2026-12-20T00:00:00Z",status:st,deferredUntil:"2026-12-25T00:00:00Z"};assert.equal(effectiveDeadline(a)?.toISOString(),"2026-12-25T00:00:00.000Z");}
+assert.deepEqual(participationRate([{required:true,deadline:"2026-12-20",status:"completed",deferredUntil:"2026-12-25"}],now),{numerator:0,denominator:0,rate:null});
+assert.deepEqual(participationRate([{required:true,deadline:"2026-12-20",status:"completed",deferredUntil:"2026-12-25"}],new Date("2026-12-26")),{numerator:1,denominator:1,rate:100});
+assert.equal(effectiveStatus({required:true,deadline:"2026-12-20",status:"in_progress",deferredUntil:"2026-12-25"},now),"in_progress");
+// R02/R05 concurrency, permissions, dedupe, repository paging, two sessions
+let shared:any={id:"a1",topicId:"t1",assignedToUserId:"u1",participantStatus:"deferred",deferredUntil:"2026-12-25",version:3,history:[{action:"deferred"}]};
+const sessionA={...shared},sessionB={...shared};
+shared=applyAssignmentUpdate(shared,{participantStatus:"exempt",history:[...shared.history,{action:"exempt"}]},sessionA.version);
+assert.throws(()=>applyAssignmentUpdate(shared,{participantStatus:"in_progress"},sessionB.version),(e:any)=>e.status===409&&e.code==="VERSION_CONFLICT");
+assert.equal(shared.participantStatus,"exempt");assert.equal(shared.deferredUntil,"2026-12-25");assert.equal(shared.history.length,2);
+assert.equal(activeAssignmentExists([shared],"t1","u1"),false);assert.equal(activeAssignmentExists([{...shared,participantStatus:"in_progress"}],"t1","u1"),true);
+assert.equal(canAccessAssignment({id:"u1"},shared),true);assert.equal(canAccessAssignment({id:"u2"},shared),false);assert.equal(canAccessAssignment({id:"m1"},shared,new Set(["u1"])),true);
+const all=await fetchAllPages(async(from,to)=>Array.from({length:2501},(_,i)=>i).slice(from,to+1),1000);assert.equal(all.length,2501);
+const pages=[1,2,51].map(page=>paginate(all,page,50));assert.deepEqual(pages.map(x=>x.items.length),[50,50,1]);assert.equal(pages[0].pagination.total,2501);
+const refl=[{type:"reflection",learnerId:"u1",createdAt:"2026-12-24T01:00:00Z",payload:{topicId:"t1",situationResponse:"x",commitment:"y"}}];
+assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:5,correctCount:5,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
+assert.equal(completionEvidence([],[{userId:"u1",topicId:"t1",status:"submitted",score:10,correctCount:10,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
+// client-inflated score and stale/wrong-assignment evidence rejected
+assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:10,correctCount:1,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
+assert.equal(completionEvidence([{...refl[0],createdAt:"2026-12-23T00:00:00Z"}],[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,submittedAt:"2026-12-23T01:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
+assert.equal(completionEvidence([{...refl[0],payload:{...refl[0].payload,assignmentId:"old"}}],[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
+assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,true);
 console.log("PASS Phase02 behavioral: formula/deferred/legacy/pagination/concurrency-guard/completion-evidence");
