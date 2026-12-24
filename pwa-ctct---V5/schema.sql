@@ -1532,3 +1532,10 @@ ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS remediation_assignment_id TEX
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS baseline_attempt_id TEXT;
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS source_attempt_id TEXT;
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS remediation BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Phase 06 centralized political-education sessions (test/compatible; no auto Production migration)
+CREATE TABLE IF NOT EXISTS centralized_sessions(id TEXT PRIMARY KEY,status TEXT NOT NULL,payload JSONB NOT NULL DEFAULT '{}'::jsonb,version INTEGER NOT NULL DEFAULT 1,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS centralized_session_participants(id TEXT PRIMARY KEY,status TEXT NOT NULL,payload JSONB NOT NULL DEFAULT '{}'::jsonb,version INTEGER NOT NULL DEFAULT 1,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE UNIQUE INDEX IF NOT EXISTS centralized_participant_uidx ON centralized_session_participants((payload->>'sessionId'),(payload->>'userId'));
+ALTER TABLE centralized_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE centralized_session_participants ENABLE ROW LEVEL SECURITY;
