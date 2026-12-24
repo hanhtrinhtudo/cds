@@ -185,7 +185,7 @@ function mapDbExam(row: any): ExamWithAssignment {
     allowReview: row.allow_review,
     status: row.status as any,
     lifecycleStatus: row.lifecycle_status as any,
-    createdBy: row.created_by || "",
+    createdBy: row.created_by || "", assessmentType: row.assessment_type || "official", approvedBy: row.approved_by || undefined, approvedAt: row.approved_at || undefined, publishedAt: row.published_at || undefined,
     assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [],
     assignedVillageIds: Array.isArray(row.assigned_village_ids) ? row.assigned_village_ids : [],
     assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
@@ -209,7 +209,7 @@ function mapExamToDb(exam: ExamWithAssignment): any {
     allow_review: exam.allowReview,
     status: exam.status,
     lifecycle_status: exam.lifecycleStatus || "draft",
-    created_by: exam.createdBy || null,
+    created_by: exam.createdBy || null, assessment_type: exam.assessmentType || "official", approved_by: exam.approvedBy || null, approved_at: exam.approvedAt || null, published_at: exam.publishedAt || null,
     ...(exam.assignedUserIds?.length ? { assigned_user_ids: exam.assignedUserIds } : {}),
     ...(exam.assignedVillageIds?.length
       ? { assigned_village_ids: exam.assignedVillageIds }
@@ -242,6 +242,10 @@ function mapPartialExamToDb(updates: Partial<ExamWithAssignment>): any {
     db.assigned_militia_categories = updates.assignedMilitiaCategories;
   }
   if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
+  if (updates.assessmentType !== undefined) db.assessment_type = updates.assessmentType;
+  if (updates.approvedBy !== undefined) db.approved_by = updates.approvedBy || null;
+  if (updates.approvedAt !== undefined) db.approved_at = updates.approvedAt || null;
+  if (updates.publishedAt !== undefined) db.published_at = updates.publishedAt || null;
   return db;
 }
 
@@ -257,7 +261,7 @@ function mapDbExamAttempt(row: any): ExamAttempt {
     wrongCount: row.wrong_count,
     passed: row.passed,
     status: row.status as any,
-    answers: row.answers || {}
+    answers: row.answers || {}, assessmentType: row.assessment_type || "official", totalQuestions: row.total_questions || 0, gradedByBackend: !!row.graded_by_backend, classification: row.classification || undefined
   };
 }
 
@@ -273,7 +277,7 @@ function mapExamAttemptToDb(attempt: ExamAttempt): any {
     wrong_count: attempt.wrongCount,
     passed: attempt.passed,
     status: attempt.status,
-    answers: attempt.answers
+    answers: attempt.answers, assessment_type: attempt.assessmentType || "official", total_questions: attempt.totalQuestions || 0, graded_by_backend: !!attempt.gradedByBackend, classification: attempt.classification || null
   };
 }
 
