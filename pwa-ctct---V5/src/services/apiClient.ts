@@ -283,6 +283,13 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   }
 
 
+  if (method === "GET" && endpoint === "/api/learning/my-assignments") return await legacyRequest("my_assignments") as T;
+  if (method === "GET" && endpoint === "/api/militia/assignments/report") return await legacyRequest("admin_assignment_report") as T;
+  const decisionMatch = endpoint.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
+  if (method === "POST" && decisionMatch) return await legacyRequest("admin_assignment_decision", { id: decodeId(decisionMatch[1]), ...body }) as T;
+  if (method === "POST" && endpoint.startsWith("/api/learning/progress/")) {
+    return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: endpoint.endsWith("/complete") ? 100 : endpoint.endsWith("/start") ? 10 : body.progressPercent }) as T;
+  }
   if (method === "GET" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
   }

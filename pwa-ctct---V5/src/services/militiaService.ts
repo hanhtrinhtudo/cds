@@ -100,7 +100,10 @@ export const MILITIA_REQUIRED_ACTIONS = [
   "admin_set_militia_profile",
   "admin_reset_password",
   "admin_militia_report",
-  "admin_assign_militia"
+  "admin_assign_militia",
+  "admin_assignment_report",
+  "admin_assignment_decision",
+  "my_assignments"
 ] as const;
 
 export interface MilitiaReport {
@@ -120,6 +123,7 @@ export interface MilitiaAssignmentInput {
   villageId?: string;
   militiaCategory?: string;
   deadline?: string;
+  required?: boolean;
   note?: string;
 }
 
@@ -594,6 +598,10 @@ export const militiaService = {
       message: payload?.message || payload?.data?.message,
       raw: payload
     };
+  },
+  async getAssignmentReport(): Promise<any> { return apiClient.get<any>("/api/militia/assignments/report"); },
+  async decideAssignment(id:string, decision:string, reason:string, deferredUntil?:string): Promise<any> {
+    return apiClient.post<any>(`/api/militia/assignments/${encodeURIComponent(id)}/decision`, {decision,reason,deferredUntil});
   }
 };
 
