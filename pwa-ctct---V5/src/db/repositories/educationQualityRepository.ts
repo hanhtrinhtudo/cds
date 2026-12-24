@@ -1,4 +1,4 @@
-import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, QualityRecordError } from "../../utils/educationQualityRecords";
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError } from "../../utils/educationQualityRecords";
 
 const memory = new MemoryQualityStore();
 const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
@@ -27,14 +27,26 @@ export const educationQualityRepository={
   async migrate(actor:QualityActor,batchId:string,inputs:any[]){
     if(useMemory())return memory.migrate(actor,batchId,inputs);
     let created=0,skipped=0;const errors:any[]=[];
-    for(let index=0;index<inputs.length;index++){try{const r=await this.upsert(actor,{...inputs[index],migrationBatchId:batchId},inputs[index]?.version);r.created?created++:skipped++;}catch(e:any){errors.push({index,code:e.code||"ERROR",error:e.message});}}
+    const supabase=await client();
+    for(let index=0;index<inputs.length;index++){try{
+      const id=String(inputs[index]?.id||"");
+      const{data:existingRow,error:readError}=await supabase.from("education_quality_records").select("id").eq("id",id).maybeSingle();
+      if(readError)throw readError;
+      if(existingRow){skipped++;continue;}
+      const r=await this.upsert(actor,{...inputs[index],migrationBatchId:batchId});r.created?created++:skipped++;
+    }catch(e:any){errors.push({index,code:e.code||"ERROR",error:e.message});}}
     return{batchId,created,skipped,errors,total:inputs.length};
   },
   async rollback(actor:QualityActor,batchId:string){
     if(useMemory())return memory.rollback(actor,batchId);
-    if(!["admin","leader","political_officer","instructor"].includes(actor.role))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới rollback đợt chuyển đổi.",403);
+    if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới rollback đợt chuyển đổi.",403);
     const supabase=await client();const now=new Date().toISOString();
-    const{data,error}=await supabase.from("education_quality_records").update({deleted_at:now,updated_at:now}).eq("migration_batch_id",batchId).is("deleted_at",null).select("id");
+    const{data:rows,error:readError}=await supabase.from("education_quality_records").select("*").eq("migration_batch_id",batchId).eq("version",1).is("deleted_at",null);
+    if(readError)throw readError;
+    const actorUnit=String(actor.organizationName||actor.unit||"");
+    const ids=(rows||[]).map(fromRow).filter(r=>actor.role==="admin"||hasMilitiaScope(actor)||r.unit===actorUnit).map(r=>r.id);
+    if(!ids.length)return{batchId,rolledBack:0};
+    const{data,error}=await supabase.from("education_quality_records").update({deleted_at:now,updated_at:now,version:2}).in("id",ids).eq("migration_batch_id",batchId).eq("version",1).is("deleted_at",null).select("id");
     if(error)throw error;return{batchId,rolledBack:data?.length||0};
   }
 };

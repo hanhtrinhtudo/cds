@@ -9,7 +9,7 @@ import { normalizePhone } from "../../utils/militiaCatalog";
 const LEGACY_USER_COLUMNS =
   "id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at";
 const USER_COLUMNS =
-  "id,full_name,email,phone,unit_id,organization_name,username,birth_year,village_id,village_name,militia_category,force_status,position,joined_force_at,note,password_changed_at,management_scopes,force_history,role,account_status,must_change_password,created_at,updated_at,last_login_at";
+  "id,full_name,email,phone,unit_id,organization_name,username,birth_year,village_id,village_name,militia_category,force_status,position,joined_force_at,note,password_changed_at,management_scopes,force_history,activation_status,handover_confirmed_at,handover_confirmed_by,activation_expires_at,role,account_status,must_change_password,created_at,updated_at,last_login_at";
 const AUTH_COLUMNS = `${USER_COLUMNS},password_hash`;
 const LEGACY_AUTH_COLUMNS = `${LEGACY_USER_COLUMNS},password_hash`;
 
@@ -256,6 +256,10 @@ function mapDbUser(row: any): User {
     role: row.role as UserRole,
     accountStatus: row.account_status as AccountStatus,
     mustChangePassword: !!row.must_change_password,
+    activationStatus: row.activation_status || undefined,
+    handoverConfirmedAt: row.handover_confirmed_at || undefined,
+    handoverConfirmedBy: row.handover_confirmed_by || undefined,
+    activationExpiresAt: row.activation_expires_at || undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastLoginAt: row.last_login_at || ""
@@ -294,6 +298,10 @@ function mapUserToDb(user: User): any {
     role: user.role,
     account_status: user.accountStatus,
     must_change_password: !!user.mustChangePassword,
+    activation_status: user.activationStatus || null,
+    handover_confirmed_at: user.handoverConfirmedAt || null,
+    handover_confirmed_by: user.handoverConfirmedBy || null,
+    activation_expires_at: user.activationExpiresAt || null,
     created_at: user.createdAt,
     updated_at: user.updatedAt,
     last_login_at: user.lastLoginAt || null
@@ -326,6 +334,10 @@ function mapPartialUserToDb(updates: Partial<User>): any {
   if (updates.role !== undefined) db.role = updates.role;
   if (updates.accountStatus !== undefined) db.account_status = updates.accountStatus;
   if (updates.mustChangePassword !== undefined) db.must_change_password = updates.mustChangePassword;
+  if (updates.activationStatus !== undefined) db.activation_status = updates.activationStatus || null;
+  if (updates.handoverConfirmedAt !== undefined) db.handover_confirmed_at = updates.handoverConfirmedAt || null;
+  if (updates.handoverConfirmedBy !== undefined) db.handover_confirmed_by = updates.handoverConfirmedBy || null;
+  if (updates.activationExpiresAt !== undefined) db.activation_expires_at = updates.activationExpiresAt || null;
   if (updates.updatedAt !== undefined) db.updated_at = updates.updatedAt;
   if (updates.lastLoginAt !== undefined) db.last_login_at = updates.lastLoginAt || null;
   return db;
