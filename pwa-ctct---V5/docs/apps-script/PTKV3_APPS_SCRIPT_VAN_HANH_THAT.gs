@@ -2166,8 +2166,8 @@ const QUALITY_TYPES_ = ['reflection','remediation','assessment','effectiveness',
 const QUALITY_FIELDS_ = {
   reflection:['userId','userName','topicId','topicTitle','situationResponse','commitment','createdAt'],
   remediation:['learnerId','learnerName','topicId','topicTitle','reason','action','dueDate','status','createdBy','createdAt','updatedAt'],
-  assessment:['learnerId','learnerName','period','attitude','behavior','discipline','mission','evidence','assessorName','createdAt'],
-  effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','attitudeScore','behaviorScore','disciplineScore','missionScore','note','createdBy'],
+  assessment:['learnerId','learnerName','period','mission','evidence','assessorName','createdAt'],
+  effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','missionScore','note','createdBy'],
   recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt']
 };
 const QUALITY_STATUSES_ = {reflection:['submitted'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced']};
@@ -2200,7 +2200,7 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
   QUALITY_FIELDS_[type].forEach(function(f){if(raw[f]!==undefined)payload[f]=typeof raw[f]==='number'?raw[f]:String(raw[f]||'').trim().slice(0,4000);});
   const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
-  if(type==='assessment')['attitude','behavior','discipline','mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
+  if(type==='assessment')['mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
   let learnerId=String(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId||'');
   if(['remediation','assessment','recognition'].indexOf(type)>=0&&!learnerId)throw new Error('MISSING_SUBJECT_ID: Hồ sơ bắt buộc có ID đối tượng hợp lệ.');
   if(type==='reflection'){learnerId=actor.id;payload.userId=actor.id;} if(type==='effectiveness')learnerId='';
