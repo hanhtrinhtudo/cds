@@ -2171,7 +2171,7 @@ const QUALITY_FIELDS_ = {
   remediation:['learnerId','learnerName','topicId','topicTitle','reason','action','dueDate','status','createdBy','createdAt','updatedAt','version','sourceAttemptId','remediation'],
   assessment:['learnerId','learnerName','period','mission','evidence','assessorName','createdAt'],
   effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','missionScore','note','createdBy'],
-  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId'],lesson:['title','planId','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef'],library:['title','source','versionLabel','scope','contentRef'],interactive:['kind','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','context','question','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history'],inspection:['kind','period','basis','history','dossierRef'],resolution_task:['learnerId','title','basis','dueDate','actionPlan']
+  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId'],lesson:['title','planId','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef','content','assignmentId'],library:['title','source','versionLabel','scope','contentRef','content','assignmentId'],interactive:['kind','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','context','question','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history','sourceRef','computedFrom','adjustmentBasis','adjustmentHistory','manualAdjustment'],inspection:['kind','period','basis','history','dossierRef'],resolution_task:['learnerId','title','basis','dueDate','actionPlan']
 };
 const QUALITY_STATUSES_ = {reflection:['submitted'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired'],library:['draft','approved','published','retired'],interactive:['open','pre','teaching','question','post','closed','answered'],spaced_review:['scheduled','due','completed'],scenario:['draft','approved','published','retired'],register:['open','locked'],inspection:['prepared','submitted','closed'],resolution_task:['assigned','in_progress','completed']};
 function ensureQualitySheet_(ss){
@@ -2204,7 +2204,7 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
   const type=String(input&&input.type||''); if(QUALITY_TYPES_.indexOf(type)<0)throw new Error('Loại hồ sơ không hợp lệ.');
   const raw=input.payload||input,payload={};
   QUALITY_FIELDS_[type].forEach(function(f){if(raw[f]!==undefined)payload[f]=typeof raw[f]==='number'?raw[f]:String(raw[f]||'').trim().slice(0,4000);});
-  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','planId','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['period','learnerId','result','source'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis']}[type];
+  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','planId','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['learnerId','sourceRef'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
   if(type==='assessment')['mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
   let learnerId=String(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId||'');
@@ -2250,7 +2250,24 @@ function qualityAssertWrite_(actor,next,existing){
   }
   if(next.type==='lesson'&&next.status==='published'&&!planId)throw new Error('PLAN_REQUIRED: Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.');
   if(['library','scenario'].indexOf(next.type)>=0&&next.status==='published'&&(!existing||existing.status!=='approved'))throw new Error('NOT_APPROVED: Học liệu/tình huống chỉ công bố sau khi phê duyệt.');
-  if(next.type==='register'&&allRows.some(function(r){return r.type==='register'&&r.status==='locked'&&r.unit===next.unit&&String(r.payload.period)===String(next.payload.period);}))throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa.');
+  if(next.type==='register'){
+    if(allRows.some(function(r){return r.id!==next.id&&r.type==='register'&&r.status==='locked'&&r.unit===next.unit&&String(r.payload.period)===String(next.payload.period);}))throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa.');
+    if(!existing){const ref=String(next.payload.sourceRef||'');
+      const attempt=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){return String(r.ResultID)===ref&&(r.AssessmentType||'official')==='official';})[0];
+      const fromRecord=allRows.filter(function(r){return r.id===ref&&['assessment','recognition'].indexOf(r.type)>=0&&r.learnerId===next.learnerId;})[0];
+      if(attempt){if(String(attempt.UserID)!==next.learnerId)throw new Error('REGISTER_SOURCE_MISMATCH');
+        next.payload.period=String(attempt.SubmittedAt||attempt.CreatedAt||'').slice(0,7);next.payload.result=String(attempt.Classification||attempt.Score);next.payload.source='backend:official_exam';}
+      else if(fromRecord){next.payload.result=String(fromRecord.payload.result||fromRecord.payload.evidence||fromRecord.status);next.payload.source='backend:'+fromRecord.type;}
+      else throw new Error('REGISTER_SOURCE_REQUIRED: Sổ đăng ký phải tổng hợp từ kết quả backend đã xác nhận.');
+      next.payload.computedFrom='backend_confirmed_result';next.payload.history=JSON.stringify([{action:'aggregated',at:nowISO(),by:actor.id,sourceRef:ref}]);
+    }else if(String(next.payload.result)!==String(existing.payload.result)){
+      if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('Chỉ cấp có thẩm quyền mới điều chỉnh sổ đăng ký.');
+      if(!String(next.payload.adjustmentBasis||'').trim())throw new Error('ADJUSTMENT_BASIS_REQUIRED: Điều chỉnh phải có căn cứ.');
+      let hist=[];try{hist=JSON.parse(existing.payload.adjustmentHistory||'[]');}catch(e){}
+      hist.push({at:nowISO(),by:actor.id,basis:next.payload.adjustmentBasis,from:existing.payload.result,to:next.payload.result,sourceRef:existing.payload.sourceRef||''});
+      next.payload.adjustmentHistory=JSON.stringify(hist);next.payload.manualAdjustment='true';next.payload.sourceRef=existing.payload.sourceRef;next.payload.computedFrom=existing.payload.computedFrom;
+    }
+  }
   if(next.type==='resolution_task'){const subj=findUserByIdOrUsername_(next.learnerId);if(!subj||!(subj.isPartyMember||subj.partyMember||subj.role==='political_officer'||/đảng viên/i.test(String(subj.position||''))))throw new Error('RESOLUTION_SCOPE: Nhiệm vụ nghị quyết chỉ giao đúng đối tượng Quy định 19.');}
   if(next.type==='interactive'){
     if(next.payload.kind==='prompt'){
@@ -2258,6 +2275,10 @@ function qualityAssertWrite_(actor,next,existing){
       if(['pre','mid','post'].indexOf(String(next.payload.phase))<0)throw new Error('INVALID_PHASE: pre/mid/post.');
       const opens=Date.parse(next.payload.opensAt),closes=Date.parse(next.payload.closesAt);
       if(!isFinite(opens)||!isFinite(closes)||closes<=opens)throw new Error('INVALID_WINDOW: Thời gian nhận trả lời không hợp lệ.');
+      const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(next.payload.sessionId);})[0];
+      if(!sess)throw new Error('SESSION_NOT_FOUND: sessionId phải là buổi học tập trung thực tế.');
+      if(sess.status!=='published')throw new Error('SESSION_NOT_PUBLISHED: Chỉ phát câu hỏi trong buổi đã công bố.');
+      if(opens<Date.parse(sess.startsAt)-900000||closes>Date.parse(sess.endsAt)+900000)throw new Error('OUTSIDE_SESSION: Thời gian câu hỏi ngoài buổi học.');
       const q=assessmentQuestions_().filter(function(x){return x.id===String(next.payload.questionId);})[0];
       if(!q)throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc ngân hàng backend.');
       next.payload.questionText=q.questionText;next.payload.optionsJson=JSON.stringify(q.options||[]);delete next.payload.correct;delete next.payload.aggregate;
@@ -2328,6 +2349,11 @@ function qualityUpsertInternal_(actor,input,expectedVersion){actor.__internal=tr
 function interactiveAggregate_(promptId){const answers=qualityRows_().filter(function(r){return r.type==='interactive'&&r.payload.kind==='answer'&&r.payload.promptId===promptId;});const by={};let correct=0;answers.forEach(function(a){by[a.payload.choice]=(by[a.payload.choice]||0)+1;if(String(a.payload.correct)==='true')correct++;});return{total:answers.length,byChoice:by,correct:correct,correctRate:answers.length?correct/answers.length:null};}
 function actionInteractiveAnswer_(body){const actor=requireActor_(body.token);const prompt=qualityRows_().filter(function(r){return r.id===String(body.promptId||'');})[0];
   if(!prompt||prompt.type!=='interactive'||prompt.payload.kind!=='prompt'||!qualityCanRead_(actor,prompt))throw new Error('PROMPT_NOT_FOUND');
+  const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(prompt.payload.sessionId);})[0];
+  if(!sess||sess.status!=='published')throw new Error('SESSION_NOT_PUBLISHED: Buổi học chưa công bố hoặc đã đóng.');
+  const part=centralizedRows_('CentralizedParticipants').filter(function(x){return x.sessionId===sess.id&&x.userId===actor.id;})[0];
+  if(!part&&!(sess.participantUserIds||[]).includes(actor.id))throw new Error('NOT_PARTICIPANT: Không thuộc đối tượng buổi học.');
+  if(part&&['absent','excused'].indexOf(part.attendanceStatus)>=0)throw new Error('NOT_PRESENT: Vắng/có phép không trả lời lớp tương tác.');
   const now=Date.now();if(now<Date.parse(prompt.payload.opensAt)||now>Date.parse(prompt.payload.closesAt))throw new Error('OUTSIDE_WINDOW: Ngoài thời gian nhận trả lời.');
   const q=assessmentQuestions_().filter(function(x){return x.id===String(prompt.payload.questionId);})[0];if(!q)throw new Error('QUESTION_NOT_FOUND');
   const choice=Number(body.choice);if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new Error('INVALID_CHOICE');
