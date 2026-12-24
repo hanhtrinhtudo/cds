@@ -127,7 +127,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       if(!confirmed&&!fromRecord)throw new QualityRecordError("REGISTER_SOURCE_REQUIRED","Sổ đăng ký phải tổng hợp từ kết quả backend đã xác nhận (sourceRef), không nhập kết quả thủ công.",422);
       if(confirmed){if(confirmed.learnerId!==next.learnerId)throw new QualityRecordError("REGISTER_SOURCE_MISMATCH","Kết quả backend không thuộc người học này.",422);
         next.payload.period=confirmed.period;next.payload.result=confirmed.result;next.payload.source=confirmed.source;next.payload.computedFrom="backend_confirmed_result";}
-      else{next.payload.result=text((fromRecord!.payload as any).result||(fromRecord!.payload as any).evidence||fromRecord!.status);next.payload.source="backend:"+fromRecord!.type;next.payload.computedFrom="backend_confirmed_result";}
+      else{next.payload.period=text((fromRecord!.payload as any).period)||text(next.payload.period);next.payload.result=text((fromRecord!.payload as any).result||(fromRecord!.payload as any).evidence||fromRecord!.status);next.payload.source="backend:"+fromRecord!.type;next.payload.computedFrom="backend_confirmed_result";}
       next.payload.history=JSON.stringify([{action:"aggregated",at:ctx.now||new Date().toISOString(),by:actor.id,sourceRef:ref}]);
     }else if(text(next.payload.result)!==text(existing.payload.result)){
       if(!["admin","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới điều chỉnh sổ đăng ký.",403);
