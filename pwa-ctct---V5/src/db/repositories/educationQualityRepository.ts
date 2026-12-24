@@ -1,9 +1,14 @@
 import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, interactiveAggregate } from "../../utils/educationQualityRecords";
 import { quizRepository } from "./quizRepository";
+import { centralizedRepository } from "./centralizedRepository";
+import { examRepository } from "./examRepository";
 
 const memory = new MemoryQualityStore();
 async function allRaw(){if(useMemory())return[...memory.records.values()];const supabase=await client();const rows:any[]=[];let cursor:string|undefined;for(;;){let q=supabase.from("education_quality_records").select("*").is("deleted_at",null).order("id",{ascending:true}).limit(200);if(cursor)q=q.gt("id",cursor);const{data,error}=await q;if(error)throw error;if(!data?.length)break;rows.push(...data);cursor=data[data.length-1].id;}return rows.map(fromRow);}
-async function seededStore(){const store=new MemoryQualityStore({questions:await quizRepository.getQuestions()});for(const r of await allRaw())store.records.set(r.id,r);return store;}
+async function qualityContext(){const [questions,sessions,participants,attempts]=await Promise.all([quizRepository.getQuestions(),centralizedRepository.listSessions().catch(()=>[]),centralizedRepository.listParticipants().catch(()=>[]),examRepository.getExamAttemptsScoped({assessmentType:"official"}).catch(()=>[])]);
+ const confirmedResults=attempts.filter((a:any)=>["submitted","graded","reviewed"].includes(a.status)).map((a:any)=>({id:a.id,learnerId:a.userId,period:String(a.submittedAt||a.createdAt||"").slice(0,7),result:a.classification||String(a.score),source:"backend:official_exam"}));
+ return{questions,sessions,participants,confirmedResults};}
+async function seededStore(){const store=new MemoryQualityStore(await qualityContext());for(const r of await allRaw())store.records.set(r.id,r);return store;}
 async function persist(record:StoredQualityRecord,created:boolean){if(useMemory()){memory.records.set(record.id,record);return;}const supabase=await client();const q=created?supabase.from("education_quality_records").insert(toRow(record)):supabase.from("education_quality_records").update(toRow(record)).eq("id",record.id).eq("version",record.version-1);const{error}=await q;if(error)throw error;}
 const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
 async function client() { return (await import("../supabaseClient")).supabase; }
@@ -32,12 +37,12 @@ export const educationQualityRepository={
     return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
   },
   async upsert(actor:QualityActor,input:any,expectedVersion?:number){
-    if(useMemory()){memory.context.questions=await quizRepository.getQuestions();return memory.upsert(actor,input,expectedVersion);}
+    if(useMemory()){Object.assign(memory.context,await qualityContext());return memory.upsert(actor,input,expectedVersion);}
     const supabase=await client();const id=String(input?.id||"");
     const{data:existingRow,error:readError}=await supabase.from("education_quality_records").select("*").eq("id",id).maybeSingle();
     if(readError)throw readError;const existing=existingRow?fromRow(existingRow):undefined;
     if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
-    const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing,{records:await allRaw(),questions:await quizRepository.getQuestions()});
+    const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing,{records:await allRaw(),...(await qualityContext())});
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==existing.version)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);
     let query=existing?supabase.from("education_quality_records").update(toRow(next)).eq("id",id).eq("version",existing.version):supabase.from("education_quality_records").insert(toRow(next));
