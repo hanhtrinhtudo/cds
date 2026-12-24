@@ -11,7 +11,7 @@ export class QualityRecordError extends Error { code: string; status: number;
   constructor(code: string, message: string, status = 400) { super(message); this.code = code; this.status = status; } }
 const TYPES: QualityRecordType[] = ["reflection","remediation","assessment","effectiveness","recognition"];
 const FIELDS: Record<QualityRecordType,string[]> = {
-  reflection:["userId","userName","topicId","topicTitle","situationResponse","commitment","createdAt"],
+  reflection:["userId","userName","topicId","topicTitle","situationResponse","commitment","createdAt","assignmentId","sessionId"],
   remediation:["learnerId","learnerName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt"],
   assessment:["learnerId","learnerName","period","mission","evidence","assessorName","createdAt"],
   effectiveness:["cohort","phase","measuredAt","completionRate","knowledgeScore","missionScore","note","createdBy"],
