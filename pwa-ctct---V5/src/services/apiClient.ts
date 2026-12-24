@@ -306,6 +306,10 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if(method==="GET"&&pathname==="/api/achievements/mine")return await legacyRequest("achievement_mine") as T;
   if(method==="GET"&&pathname==="/api/achievements/published")return await legacyRequest("achievement_published",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
   if(method==="GET"&&pathname==="/api/achievements/stats")return await legacyRequest("achievement_stats",Object.fromEntries(parsedEndpoint.searchParams)) as T;
+  if(method==="GET"&&pathname==="/api/centralized-sessions/report")return await legacyRequest("centralized_report",Object.fromEntries(parsedEndpoint.searchParams)) as T;
+  if(method==="GET"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_sessions",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
+  if(method==="POST"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_create",body) as T;
+  const sessionAction=pathname.match(/^\/api\/centralized-sessions\/([^/]+)\/(transition|register|attendance)$/);if(method==="POST"&&sessionAction)return await legacyRequest("centralized_"+sessionAction[2],{id:decodeId(sessionAction[1]),...body}) as T;
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
   if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;
