@@ -7,7 +7,7 @@ const LEGACY_KEY = "cdspct_education_quality_v1";
 const environmentKey = () => apiStorageScope();
 const currentUserId = () => { try { return JSON.parse(localStorage.getItem("current_user") || "{}").id || "anonymous"; } catch { return "anonymous"; } };
 const scopedKey = (kind: string) => `cdspct_quality_${kind}_v2:${environmentKey()}:${currentUserId()}`;
-const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("app_auth_token") || localStorage.getItem("ctct_token") || localStorage.getItem("ptkv3_token") || ""}`;
+const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("app_auth_token") || ""}`;
 const emptyRecords = (): EducationQualityRecords => ({ reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: [] });
 export const emptyQualityRecords = emptyRecords;
 const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
@@ -43,6 +43,7 @@ export const educationQualityService = {
     this.saveCache(records);
     return records;
   },
+  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); return r.records||[]; },
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
     const item = maybeItem || itemOrType;

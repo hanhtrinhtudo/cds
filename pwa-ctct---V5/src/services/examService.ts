@@ -287,28 +287,6 @@ export const normalizeMockResults = (payload: unknown) => {
 export const normalizeMockLeaderboard = (payload: unknown, params: LeaderboardParams): LeaderboardResponse =>
   normalizeMockLeaderboardPayload(payload, params);
 
-const fallbackBanks = async (): Promise<ExamBank[]> => {
-  const official = await cdsLegacyService.getOfficialExam();
-  const toBank = (exam: Exam): ExamBank => ({
-    bankId: "fallback_official_bank",
-    title: cleanExamTitle(exam.title),
-    folderId: "",
-    mode: "exam",
-    status: exam.status === "active" ? "open" : exam.status === "expired" ? "closed" : "upcoming",
-    statusLabel: exam.status === "active" ? "Đang mở" : exam.status === "expired" ? "Đã kết thúc" : "Sắp mở",
-    startAt: exam.startDate,
-    endAt: exam.endDate,
-    startAtLocal: new Date(exam.startDate).toLocaleString("vi-VN"),
-    endAtLocal: new Date(exam.endDate).toLocaleString("vi-VN"),
-    durationSec: exam.durationMinutes * 60,
-    totalOverride: exam.questionCount,
-    questionCount: exam.questionCount,
-    targets: [],
-    apiSource: "official"
-  });
-  return [toBank(official)];
-};
-
 const bankToExam = (bank: ExamBank): ExamWithBank => ({
   id: bank.bankId,
   bankId: bank.bankId,
@@ -335,25 +313,6 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   apiSource: bank.apiSource
 });
 
-const fallbackQuestions = async (bankId: string, target?: string): Promise<ExamQuestionsResponse> => {
-  const staticQuestions = await cdsLegacyService.getQuestions();
-  return {
-    ok: true,
-    bankId,
-    title: bankId === "fallback_mock_bank" ? "Thi thử" : "Kiểm tra nhận thức",
-    durationSec: 30 * 60,
-    total: staticQuestions.length,
-    target,
-    questions: staticQuestions.map((question, index) => ({
-      id: question.id || index + 1,
-      text: question.questionText,
-      opts: question.options,
-      correct: question.correctAnswers[0] ?? 0,
-      topic: question.tags?.[0] || question.topicId
-    }))
-  };
-};
-
 export const toUiQuestion = (question: LegacyExamQuestion, bankId: string): Question => ({
   id: String(question.id),
   topicId: bankId,
@@ -376,9 +335,8 @@ export const examService = {
       fallbackUsed = false;
       return banks;
     } catch (error) {
-      console.warn("[examService] Dùng ngân hàng đề dự phòng:", error instanceof Error ? error.message : error);
-      fallbackUsed = true;
-      return fallbackBanks();
+      fallbackUsed = false;
+      throw new Error(`Không tải được nguồn kiểm tra chính thức; không sử dụng đề thay thế. ${error instanceof Error ? error.message : ""}`.trim());
     }
   },
 
@@ -423,19 +381,15 @@ export const examService = {
   },
 
   async getExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
-    if (bankId.startsWith("fallback_")) {
-      fallbackUsed = true;
-      return fallbackQuestions(bankId, target);
-    }
+    if (bankId.startsWith("fallback_")) throw new Error("Nguồn đề dự phòng không được phép dùng cho kiểm tra chính thức.");
     try {
       const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target });
       if (!Array.isArray(payload.questions) || payload.questions.length === 0) throw new Error("Ngân hàng đề không có câu hỏi");
       fallbackUsed = false;
       return payload;
     } catch (error) {
-      console.warn("[examService] Dùng câu hỏi dự phòng:", error instanceof Error ? error.message : error);
-      fallbackUsed = true;
-      return fallbackQuestions(bankId, target);
+      fallbackUsed = false;
+      throw new Error(`Không tải được đề kiểm tra chính thức; không sử dụng đề thay thế. ${error instanceof Error ? error.message : ""}`.trim());
     }
   },
 

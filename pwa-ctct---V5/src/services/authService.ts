@@ -39,11 +39,7 @@ const persistLogin = (res: LoginResponse): { message: string; user: User } => {
 };
 
 const persistLegacyLogin = (res: LoginResponse): { message: string; user: User } => {
-  const userJson = JSON.stringify(res.user);
-  localStorage.setItem("ctct_token", res.token);
-  localStorage.setItem("ctct_user", userJson);
-  localStorage.setItem("ptkv3_token", res.token);
-  localStorage.setItem("ptkv3_user", userJson);
+  ["ctct_token","ctct_user","ptkv3_token","ptkv3_user"].forEach(k=>localStorage.removeItem(k));
   try {
     sessionStorage.setItem(
       "ptkv3:auth",
