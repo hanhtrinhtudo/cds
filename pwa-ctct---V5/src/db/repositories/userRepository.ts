@@ -170,9 +170,9 @@ export const userRepository = {
    * password_changed_at; mustChangePassword=true khi admin cấp/đặt lại,
    * false khi người dùng tự đổi.
    */
-  async updatePassword(id: string, passwordHash: string, mustChangePassword: boolean): Promise<void> {
+  async updatePassword(id: string, passwordHash: string, mustChangePassword: boolean, expectedHash?: string): Promise<void> {
     const now = new Date().toISOString();
-    const { error } = await supabase
+    let query = supabase
       .from("users")
       .update({
         password_hash: passwordHash,
@@ -181,7 +181,9 @@ export const userRepository = {
         updated_at: now
       })
       .eq("id", id);
-
+    if (expectedHash) query = query.eq("password_hash", expectedHash);
+    const { data, error } = await query.select("id").maybeSingle();
+    if (!error && expectedHash && !data) throw Object.assign(new Error("Password already changed"), { status: 409 });
     if (error && isMissingColumnError(error)) {
       // DB chưa migration cột password_changed_at: vẫn đổi được mật khẩu,
       // mốc thời gian sẽ có sau khi chạy migration ở schema.sql.
