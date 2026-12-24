@@ -2,7 +2,7 @@ import assert from "node:assert/strict";import{randomUUID}from"node:crypto";
 const app=new URL(`http://127.0.0.1:${Number(process.env.PORT)}`);
 async function api(path,{method="GET",token,body,status=200}={}){const r=await fetch(new URL(path,app),{method,headers:{"content-type":"application/json",...(token?{authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json().catch(()=>({}));assert.equal(r.status,status,`${method} ${path} ${r.status} ${j.error||""}`);return j;}
 const login=(email,password)=>api("/api/auth/login",{method:"POST",body:{email,password}});
-if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.latest.score,8);assert.equal(h.latest.classification,"Giỏi");console.log("PASS Phase03 official result durable after Express restart");process.exit(0);}
+if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.count,2);assert.equal(h.latest.score,10);assert.equal(h.latest.classification,"Giỏi");console.log("PASS Phase03 official result durable after Express restart");process.exit(0);}
 const{token:admin}=await login("admin@example.test",process.env.CDS_TEST_ADMIN_PASSWORD);
 const shared="123456",personal=process.env.CDS_PHASE_LEARNER_PASSWORD||`Aa8_${randomUUID()}`;
 const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"specialist",villageId:"YT01",forceStatus:"active",role:"member"}]}});
@@ -47,3 +47,19 @@ let hist=await api("/api/exam-attempts/history?assessmentType=official",{token:l
 const results=await api(`/api/exams/${official.id}/results`,{token:admin});assert.equal(results.items[0].classification,"Giỏi");
 await api(`/api/exams/${official.id}/results`,{token:learner,status:403});
 console.log("PASS Phase03 draft-approve-publish/backend grading/classification/mock-official separation/duplicate/permissions/history");
+// Phase04 remediation closed loop + Phase03 closeout pagination/concurrent/invalid answers
+const review=await api(`/api/exam-attempts/${off.attempt.id}/review`,{token:learner});assert.equal(review.wrongAnswers.length,2);assert.equal(review.wrongAnswers[0].explanation,"Because A");assert.equal(review.weakTopics[0].topicId,topic.id);assert.equal(review.recommendations[0].materialTopicId,topic.id);
+const remedial=await api("/api/militia/remedial-assignments",{method:"POST",token:admin,status:201,body:{attemptId:off.attempt.id,topicId:topic.id,deadline:new Date(Date.now()+86400000).toISOString()}});const remedialId=remedial.assignment.id;assert.equal(remedial.assignment.remediation,true);
+await api("/api/militia/remedial-assignments",{method:"POST",token:learner,status:403,body:{attemptId:off.attempt.id,topicId:topic.id}});
+assert.ok((await api("/api/learning/my-assignments",{token:learner})).some(a=>a.id===remedialId&&a.remediation));
+await api("/api/education-quality/records",{method:"POST",token:learner,body:{record:{id:"phase_reflection_remedial",type:"reflection",learnerId,payload:{userId:learnerId,topicId:topic.id,situationResponse:"Remedial notes",commitment:"Apply"}}}});
+assert.equal((await quiz(6)).score,6);prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.equal(prog.completionEvidence.complete,true);
+assert.equal((await api("/api/learning/my-assignments",{token:learner2})).find(a=>a.id===remedialId).participantStatus,"completed");
+const reassessExam=await makeExam("official");const ra=await api("/api/exam-attempts/start",{method:"POST",token:learner,body:{examId:reassessExam.id,remediationAssignmentId:remedialId}});assert.equal(ra.baselineAttemptId,off.attempt.id);assert.equal(ra.questionIds.length,10);
+await api("/api/exam-attempts/submit",{method:"POST",token:learner,status:400,body:{attemptId:ra.id,answers:{bad:[0]}}});
+const submitBody={attemptId:ra.id,answers:Object.fromEntries(questions.map(q=>[q.id,[0]])),score:0};
+const concurrent=await Promise.allSettled([0,1].map(()=>api("/api/exam-attempts/submit",{method:"POST",token:learner,body:submitBody})));assert.equal(concurrent.filter(x=>x.status==="fulfilled").length,1);assert.equal(concurrent.filter(x=>x.status==="rejected").length,1);
+const comparison=await api(`/api/remediation/${remedialId}/comparison`,{token:learner});assert.deepEqual([comparison.comparison.before.score,comparison.comparison.after.score,comparison.comparison.delta,comparison.comparison.historyPreserved],[8,10,2,true]);
+const pagedResults=await api(`/api/exams/${official.id}/results?page=1&pageSize=1`,{token:admin});assert.deepEqual([pagedResults.total,pagedResults.items.length,pagedResults.summary.count],[1,1,1]);
+hist=await api("/api/exam-attempts/history?assessmentType=official",{token:learner});assert.deepEqual([hist.count,hist.latest.score],[2,10]);
+console.log("PASS Phase04 review/weak-topic/remedial-assignment/backend-confirm/reassessment-linked/before-after/history/permissions + Phase03 results-pagination/concurrent-submit/invalid-answers");
