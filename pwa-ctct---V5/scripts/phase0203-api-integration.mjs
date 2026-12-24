@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";import{randomUUID}from"node:crypto";
+const app=new URL(`http://127.0.0.1:${Number(process.env.PORT)}`);
+async function api(path,{method="GET",token,body,status=200}={}){const r=await fetch(new URL(path,app),{method,headers:{"content-type":"application/json",...(token?{authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json().catch(()=>({}));assert.equal(r.status,status,`${method} ${path} ${r.status} ${j.error||""}`);return j;}
+const login=(email,password)=>api("/api/auth/login",{method:"POST",body:{email,password}});
+if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.latest.score,8);assert.equal(h.latest.classification,"Giỏi");console.log("PASS Phase03 official result durable after Express restart");process.exit(0);}
+const{token:admin}=await login("admin@example.test",process.env.CDS_TEST_ADMIN_PASSWORD);
+const shared="123456",personal=process.env.CDS_PHASE_LEARNER_PASSWORD||`Aa8_${randomUUID()}`;
+const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"mobile",villageId:"YT01",forceStatus:"active",role:"member"}]}});
+const learnerId=bulk.created[0].id;await api(`/api/users/${learnerId}/approve`,{method:"POST",token:admin});
+const hand=await api(`/api/users/${learnerId}/confirm-handover`,{method:"POST",token:admin,body:{identityVerified:true}});
+const temp=await api("/api/auth/login",{method:"POST",body:{email:"phaselearner@example.test",password:shared,activationCode:hand.activationCode}});
+const learner=(await api("/api/auth/change-password",{method:"POST",token:temp.token,body:{currentPassword:shared,newPassword:personal}})).token;
+const learner2=(await login("phaselearner@example.test",personal)).token;
+await api("/api/militia/assignments/report",{token:learner,status:403});
+const topic=await api("/api/learning/topics",{method:"POST",token:admin,body:{title:"Phase topic",category:"Synthetic",content:"Lesson",required:true}});
+const questions=[];for(let i=0;i<10;i++)questions.push(await api("/api/quiz/questions",{method:"POST",token:admin,status:201,body:{topicId:topic.id,type:"single",questionText:`Q${i}`,options:["A","B"],correctAnswers:[0],explanation:"Because A"}}));
+await api("/api/quiz/questions",{method:"POST",token:admin,status:400,body:{topicId:topic.id,type:"single",questionText:"Bad",options:["A","B"],correctAnswers:[0],explanation:""}});
+const assign=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()-1000).toISOString(),required:true}});
+assert.equal(assign.assignments.length,1);
+let report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.deepEqual([report.participation.numerator,report.participation.denominator],[0,1]);
+const dup=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()-1000).toISOString(),required:true}});assert.equal(dup.assignments.length,0);
+assert.equal((await api("/api/learning/my-assignments",{token:learner})).length,1);
+await api("/api/learning/progress/start",{method:"POST",token:learner,body:{topicId:topic.id}});
+let prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.equal(prog.completionEvidence.complete,false);
+await api("/api/education-quality/records",{method:"POST",token:learner,body:{record:{id:"phase_reflection",type:"reflection",learnerId,payload:{userId:learnerId,topicId:topic.id,situationResponse:"Notes",commitment:"Apply"}}}});
+prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.deepEqual([prog.completionEvidence.hasReflection,prog.completionEvidence.hasPassedReview],[true,false]);
+async function quiz(correct){const a=await api("/api/quiz/start",{method:"POST",token:learner,body:{topicId:topic.id}});return api("/api/quiz/submit",{method:"POST",token:learner,body:{attemptId:a.id,answers:Object.fromEntries(questions.map((q,i)=>[q.id,[i<correct?0:1]])),score:10}});}
+assert.equal((await quiz(5)).score,5);prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.equal(prog.completionEvidence.complete,false);
+assert.equal((await quiz(6)).score,6);prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.equal(prog.completionEvidence.complete,true);
+report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.deepEqual([report.participation.numerator,report.participation.denominator],[1,1]);
+assert.equal((await api("/api/learning/my-assignments",{token:learner2}))[0].participantStatus,"completed");
+// pagination beyond PostgREST cap 17 + decisions/version conflict
+const extra=[];for(let i=0;i<35;i++){const t=await api("/api/learning/topics",{method:"POST",token:admin,body:{title:`Page ${i}`,category:"Synthetic",content:"x"}});extra.push(t);await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:t.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()+86400000).toISOString(),required:false}});}
+report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.equal(report.total,36);assert.equal(report.items.length,36);
+const target=report.items.find(a=>a.topicId===extra[0].id);
+const decisions=await Promise.allSettled([0,1].map(()=>api(`/api/militia/assignments/${target.id}/decision`,{method:"POST",token:admin,body:{decision:"exempt",reason:"Synthetic",expectedVersion:target.version||1}})));
+assert.equal(decisions.filter(x=>x.status==="fulfilled").length,1);assert.equal(decisions.filter(x=>x.status==="rejected").length,1);
+for(const[d,decision]of[[1,"deferred"],[2,"equivalent"]]){const a=report.items.find(x=>x.topicId===extra[d].id);await api(`/api/militia/assignments/${a.id}/decision`,{method:"POST",token:admin,body:{decision,reason:"Synthetic",expectedVersion:a.version||1,deferredUntil:new Date(Date.now()+86400000).toISOString()}});}
+console.log("PASS Phase02 real API assignment/evidence/report 0/1->1/1/dedupe/pagination-cap/version-conflict/decisions/two sessions");
+// Phase03 lifecycle
+async function makeExam(type){const e=await api("/api/exams",{method:"POST",token:admin,body:{title:`${type} exam`,topicIds:[topic.id],durationMinutes:30,questionCount:10,assessmentType:type}});assert.equal(e.lifecycleStatus,"draft");assert.ok(!(await api("/api/exams",{token:learner})).some(x=>x.id===e.id));await api("/api/exam-attempts/start",{method:"POST",token:learner,status:400,body:{examId:e.id}});await api(`/api/exams/${e.id}/publish`,{method:"POST",token:admin,status:409});await api(`/api/exams/${e.id}/approve`,{method:"POST",token:admin});await api(`/api/exams/${e.id}/publish`,{method:"POST",token:admin});return e;}
+const official=await makeExam("official"),mock=await makeExam("mock");
+async function take(exam,correct){const a=await api("/api/exam-attempts/start",{method:"POST",token:learner,body:{examId:exam.id}});const saved=await api("/api/exam-attempts/save-attempt",{method:"POST",token:learner,body:{...a,score:10,status:"graded",answers:{}}});assert.equal(saved.score,0);const r=await api("/api/exam-attempts/submit",{method:"POST",token:learner,body:{attemptId:a.id,answers:Object.fromEntries(questions.map((q,i)=>[q.id,[i<correct?0:1]])),score:10}});await api("/api/exam-attempts/submit",{method:"POST",token:learner,status:409,body:{attemptId:a.id,answers:{}}});return r;}
+const off=await take(official,8);assert.deepEqual([off.score,off.classification,off.assessmentType],[8,"Giỏi","official"]);
+const mk=await take(mock,10);assert.equal(mk.assessmentType,"mock");
+let hist=await api("/api/exam-attempts/history?assessmentType=official",{token:learner2});assert.deepEqual([hist.count,hist.latest.score,hist.averageScore],[1,8,8]);
+const results=await api(`/api/exams/${official.id}/results`,{token:admin});assert.equal(results.items[0].classification,"Giỏi");
+await api(`/api/exams/${official.id}/results`,{token:learner,status:403});
+console.log("PASS Phase03 draft-approve-publish/backend grading/classification/mock-official separation/duplicate/permissions/history");

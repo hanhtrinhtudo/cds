@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {classifyOfficialScore,gradeAnswers,summarizeAttempts,roundScore} from "../src/utils/assessment";
+import {fetchAllPages,backendGradedQuiz} from "../src/utils/learningParticipation";
+for(const [s,c] of [[10,"Giỏi"],[8,"Giỏi"],[7.95,"Giỏi"],[7.9,"Khá"],[6.6,"Khá"],[6.55,"Khá"],[6.5,"Đạt"],[5,"Đạt"],[4.95,"Đạt"],[4.9,"Không đạt"]] as const)assert.equal(classifyOfficialScore(s),c,`${s}`);
+assert.equal(roundScore(6.65),6.7);
+const qs=Array.from({length:10},(_,i)=>({id:`q${i}`,correctAnswers:[0]}));
+assert.deepEqual(gradeAnswers(qs,Object.fromEntries(qs.map((q,i)=>[q.id,[i<8?0:1]]))),{correctCount:8,wrongCount:2,totalQuestions:10,score:8,classification:"Giỏi",detail:gradeAnswers(qs,Object.fromEntries(qs.map((q,i)=>[q.id,[i<8?0:1]]))).detail});
+const sum=summarizeAttempts([{status:"graded",score:5,submittedAt:"2026-01-01"},{status:"graded",score:9,submittedAt:"2026-01-02"}]);
+assert.equal(sum.latest.score,9);assert.equal(sum.averageScore,7);assert.equal(sum.history.length,2);
+assert.equal(backendGradedQuiz({score:10,correctCount:10,totalQuestions:10}),false);
+assert.equal(backendGradedQuiz({score:10,correctCount:10,totalQuestions:10,gradedByBackend:true}),true);
+const rows=Array.from({length:40},(_,i)=>i);let calls=0;
+assert.deepEqual(await fetchAllPages(async(from,to)=>{calls++;return rows.slice(from,Math.min(to+1,from+17));},50),rows);assert.ok(calls>=3);
+console.log("PASS Phase03 classification/rounding/grading/summary + Phase02 cap pagination/backend-graded evidence");
