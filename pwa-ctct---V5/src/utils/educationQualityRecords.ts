@@ -1,5 +1,6 @@
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition";
-export interface QualityActor { id: string; role: string; unit?: string; organizationName?: string; managementScopes?: string[]; villageId?: string; militiaCategory?: string; }
+export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; }
+export interface QualityActor { id: string; role: string; unit?: string; organizationName?: string; managementScopes?: string[]; villageId?: string; militiaCategory?: string; subjectDirectory?: QualitySubject[]; }
 export interface StoredQualityRecord {
   id: string; type: QualityRecordType; learnerId: string; unit: string; villageId?: string;
   militiaCategory?: string; createdBy: string; assignedTo?: string; status: string;
@@ -30,7 +31,7 @@ const sameUnit=(a:QualityActor,r:StoredQualityRecord)=>role(a)==="admin" || hasM
 export function canReadQualityRecord(a:QualityActor,r:StoredQualityRecord):boolean{
   if(r.deletedAt)return false;
   if(r.learnerId===a.id||r.createdBy===a.id||r.assignedTo===a.id)return true;
-  if(r.type==="recognition"&&r.status!=="proposed")return true;
+  if(r.type==="recognition")return isQualityManager(a)&&sameUnit(a,r);
   return isQualityManager(a)&&sameUnit(a,r);
 }
 function validatePayload(type:QualityRecordType,input:any):Record<string,unknown>{
@@ -56,13 +57,25 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   if(type==="reflection")status="submitted"; if(type==="assessment")status="recorded";
   if(type==="effectiveness")status=text(payload.phase,60);
   if(!STATUSES[type].includes(status))throw new QualityRecordError("INVALID_STATUS","Trạng thái hồ sơ không hợp lệ.");
-  const record:StoredQualityRecord={id,type,learnerId,unit:text(input.unit||unitOf(actor),200)||unitOf(actor),
-    villageId:text(input.villageId||actor.villageId,40)||undefined,militiaCategory:text(input.militiaCategory||actor.militiaCategory,60)||undefined,
-    createdBy:existing?.createdBy||actor.id,assignedTo:text(input.assignedTo||learnerId,160)||undefined,status,payload,
+  let subject:QualitySubject|undefined;
+  if(learnerId){
+    subject=(actor.subjectDirectory||[]).find(u=>u.id===learnerId);
+    if(actor.subjectDirectory&&!subject)throw new QualityRecordError("SUBJECT_NOT_FOUND","Đối tượng hồ sơ không tồn tại trong dữ liệu backend chính thức.",422);
+  }
+  if(subject){
+    if(type==="remediation"||type==="assessment"){payload.learnerId=subject.id;if(subject.fullName)payload.learnerName=subject.fullName;}
+    if(type==="recognition"){payload.nomineeId=subject.id;if(subject.fullName)payload.nomineeName=subject.fullName;}
+  }
+  const verifiedUnit=subject?text(subject.organizationName||subject.unit,200):"";
+  const record:StoredQualityRecord={id,type,learnerId,unit:verifiedUnit||unitOf(actor),
+    villageId:subject?.villageId||(type==="reflection"?actor.villageId:undefined),militiaCategory:subject?.militiaCategory||(type==="reflection"?actor.militiaCategory:undefined),
+    createdBy:existing?.createdBy||actor.id,assignedTo:learnerId||undefined,status,payload,
     version:existing?existing.version+1:1,createdAt:existing?.createdAt||text(payload.createdAt,60)||now,updatedAt:now,
     migrationBatchId:text(input.migrationBatchId||existing?.migrationBatchId,160)||undefined};
   // Server-derived identity fields; frontend cannot impersonate another creator.
   if(type==="reflection"){payload.userId=actor.id;}
+  if(type==="recognition")payload.proposedBy=existing?.payload?.proposedBy||actor.id;
+  if(type==="remediation"||type==="effectiveness")payload.createdBy=existing?.payload?.createdBy||actor.id;
   return record;
 }
 export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecord,existing?:StoredQualityRecord){
@@ -74,11 +87,18 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   if(next.type==="effectiveness"&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
     throw new QualityRecordError("FORBIDDEN","Chỉ chính trị viên/quản trị viên mới ghi mốc hiệu quả.",403);
   if(next.type==="recognition"){
+    if(!sameUnit(actor,next)&&next.learnerId!==actor.id)throw new QualityRecordError("FORBIDDEN","Đề xuất thi đua ngoài phạm vi đơn vị.",403);
     if(!existing&&next.status!=="proposed")throw new QualityRecordError("FORBIDDEN","Đề xuất mới phải ở trạng thái đề xuất.",403);
-    if(existing&&next.status!==existing.status&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
-      throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới phê duyệt thi đua.",403);
-    if(existing&&next.status===existing.status&&existing.createdBy!==actor.id&&!isQualityManager(actor))
+    if(existing&&next.status!==existing.status){
+      const allowed=(existing.status==="proposed"&&next.status==="approved")||(existing.status==="approved"&&next.status==="announced");
+      if(!allowed)throw new QualityRecordError("INVALID_TRANSITION","Chuyển trạng thái thi đua không hợp lệ.",409);
+      if(!(["admin","political_officer","leader"].includes(r)&&sameUnit(actor,next)))
+        throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền trong phạm vi mới phê duyệt/công bố thi đua.",403);
+    }
+    if(existing&&next.status===existing.status&&existing.createdBy!==actor.id&&!(isQualityManager(actor)&&sameUnit(actor,existing)))
       throw new QualityRecordError("FORBIDDEN","Không có quyền sửa đề xuất này.",403);
+    if(existing&&existing.status!=="proposed"&&next.status===existing.status&&!(["admin","political_officer","leader"].includes(r)&&sameUnit(actor,next)))
+      throw new QualityRecordError("FORBIDDEN","Hồ sơ đã phê duyệt chỉ cấp có thẩm quyền mới sửa.",403);
   }
 }
 const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>JSON.stringify({...a,version:0,updatedAt:""})===JSON.stringify({...b,version:0,updatedAt:""});
@@ -101,8 +121,8 @@ export class MemoryQualityStore{
     let created=0,skipped=0;const errors:any[]=[];
     inputs.forEach((input,index)=>{try{
       const existing=this.records.get(text(input?.id,160));
-      // Explicit migration only; ownership/scope is still enforced by upsert.
-      const result=this.upsert(actor,{...input,migrationBatchId:batchId},existing?.version);
+      if(existing){skipped++;return;}
+      const result=this.upsert(actor,{...input,migrationBatchId:batchId});
       if(result.created)created++;else skipped++;
     }catch(e:any){errors.push({index,code:e.code||"ERROR",error:e.message});}});
     return{batchId,created,skipped,errors,total:inputs.length};
@@ -110,7 +130,7 @@ export class MemoryQualityStore{
   rollback(actor:QualityActor,batchId:string){
     if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới rollback đợt chuyển đổi.",403);
     let rolledBack=0;const now=new Date().toISOString();
-    for(const r of this.records.values())if(r.migrationBatchId===batchId&&!r.deletedAt&&sameUnit(actor,r)){r.deletedAt=now;r.updatedAt=now;r.version++;rolledBack++;}
+    for(const r of this.records.values())if(r.migrationBatchId===batchId&&!r.deletedAt&&r.version===1&&sameUnit(actor,r)){r.deletedAt=now;r.updatedAt=now;r.version++;rolledBack++;}
     return{batchId,rolledBack};
   }
 }
