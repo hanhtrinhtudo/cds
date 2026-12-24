@@ -292,6 +292,15 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
     return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
   }
+  if (method === "POST" && pathname === "/api/quiz/questions") return await legacyRequest("assessment_question_upsert",{question:body}) as T;
+  if (method === "GET" && pathname === "/api/exams") return (await legacyRequest("assessment_exams"))?.items as T;
+  if (method === "POST" && pathname === "/api/exams") return (await legacyRequest("assessment_exam_upsert",body))?.item as T;
+  const examTransition=pathname.match(/^\/api\/exams\/([^/]+)\/(approve|publish)$/);
+  if (method === "POST" && examTransition) return (await legacyRequest(examTransition[2]==="approve"?"assessment_exam_approve":"assessment_exam_publish",{id:decodeId(examTransition[1])}))?.item as T;
+  const examResults=pathname.match(/^\/api\/exams\/([^/]+)\/results$/);
+  if (method === "GET" && examResults) return await legacyRequest("assessment_results",{examId:decodeId(examResults[1])}) as T;
+  if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;
+  if (method === "GET" && pathname === "/api/exam-attempts/history") return await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official"}) as T;
   if (method === "GET" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
   }
