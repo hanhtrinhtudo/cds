@@ -2049,3 +2049,60 @@ html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
 @media (max-width: 340px) {
   .app-bottom-nav-label { font-size: 10px; }
 }
+
+/* Đăng nhập: thẻ cân đối trong viewport, ảnh và biểu mẫu không lấn át nhau. */
+.auth-shell { min-height: 100dvh; padding: 24px; }
+.auth-card {
+  width: min(100%, 1060px) !important;
+  max-width: 1060px !important;
+  min-height: min(600px, calc(100dvh - 48px));
+  grid-template-columns: minmax(0, 55fr) minmax(360px, 45fr);
+  border-radius: 16px !important;
+  box-shadow: 0 16px 44px rgba(22,40,63,.14) !important;
+}
+.auth-intro { min-height: 0; height: 100%; }
+.auth-photo img { object-position: 58% 45%; }
+.auth-identity { left: 32px; right: 32px; bottom: 28px; gap: 14px; }
+.auth-emblem { width: 52px; height: 52px; flex-basis: 52px; }
+.auth-unit { font-size: 12px; letter-spacing: .12em; }
+.auth-identity h1 { font-size: clamp(30px, 2.6vw, 36px); line-height: 1.14; }
+.auth-form-panel { justify-content: center; padding: 36px 42px; }
+.auth-form-panel > * { width: min(100%, 364px); margin-inline: auto; }
+.auth-form-heading h2 { font-size: 27px; line-height: 1.22; }
+.auth-form-heading > p:last-child { margin-top: 7px; font-size: 14px; line-height: 1.5; }
+.auth-tabs { margin: 20px auto 18px; }
+.auth-tabs button { min-height: 40px; font-size: 14.5px; }
+.auth-form { gap: 14px; }
+.auth-form label { font-size: 14px; }
+.auth-form input, .auth-form select { min-height: 46px !important; padding-block: 10px !important; font-size: 15px; }
+.auth-form-options { min-height: 36px; }
+.auth-remember, .auth-text-button { min-height: 36px; font-size: 13.5px; }
+.auth-primary-button { min-height: 48px !important; margin-top: 2px; font-size: 15px; }
+@media (min-width: 1024px) and (max-height: 720px) {
+  .auth-shell { padding-block: 16px; }
+  .auth-card { min-height: calc(100dvh - 32px); }
+  .auth-form-panel { padding-block: 26px; }
+  .auth-identity { bottom: 22px; }
+  .auth-identity h1 { font-size: 30px; }
+}
+@media (max-width: 1023px) {
+  .auth-shell { justify-content: center; padding: 16px 14px 20px; }
+  .auth-card { width: min(100%, 560px) !important; min-height: 0; grid-template-columns: 1fr; border-radius: 14px !important; }
+  .auth-intro { height: auto; aspect-ratio: 16 / 7.6; }
+  .auth-photo img { object-position: 58% 42%; }
+  .auth-identity { left: 20px; right: 20px; bottom: 16px; }
+  .auth-identity h1 { font-size: 24px; }
+  .auth-form-panel { padding: 24px 22px 26px; }
+  .auth-form-panel > * { width: 100%; }
+  .auth-form-heading h2 { font-size: 24px; }
+  .auth-tabs { margin-block: 17px 16px; }
+}
+@media (max-width: 420px) {
+  .auth-shell { padding: 10px 10px 16px; }
+  .auth-intro { aspect-ratio: 16 / 8.4; }
+  .auth-identity { left: 16px; right: 16px; bottom: 13px; gap: 11px; }
+  .auth-emblem { width: 42px; height: 42px; flex-basis: 42px; }
+  .auth-unit { font-size: 10.5px; }
+  .auth-identity h1 { font-size: 21px; }
+  .auth-form-panel { padding: 21px 18px 23px; }
+}
