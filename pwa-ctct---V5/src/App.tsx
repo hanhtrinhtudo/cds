@@ -1131,7 +1131,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "learning") {
                   return (
-                    <LearningCenter
+                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" /><LearningCenter
                       user={currentUser}
                       topics={assignedTopics}
                       progress={progress}
@@ -1144,7 +1144,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onNavigate={handleNavigate}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
-                    />
+                    /></>
                   );
                 }
 
@@ -1160,7 +1160,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quiz") {
                   return (
-                    <PracticeQuiz
+                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-review" /><PracticeQuiz
                       user={currentUser}
                       topics={assignedTopics}
                       allQuestions={allQuestions}
@@ -1169,7 +1169,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onSaveQuizAttempt={handleSaveQuizAttempt}
                       onSaveReview={handleSaveReview}
                       onNavigate={handleNavigate}
-                    />
+                    /></>
                   );
                 }
 
@@ -1204,7 +1204,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><CdsV2Center currentUser={currentUser} /><PoliticalEducationQualityCenter
+                    <><CdsV2Center currentUser={currentUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" /><PoliticalEducationQualityCenter
                       user={currentUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}
