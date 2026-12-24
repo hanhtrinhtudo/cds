@@ -17,6 +17,7 @@ export const educationQualityRepository={
     const supabase=await client();const id=String(input?.id||"");
     const{data:existingRow,error:readError}=await supabase.from("education_quality_records").select("*").eq("id",id).maybeSingle();
     if(readError)throw readError;const existing=existingRow?fromRow(existingRow):undefined;
+    if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
     const next=normalizeQualityRecord(actor,input,existing);assertCanWriteQuality(actor,next,existing);
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==existing.version)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);
