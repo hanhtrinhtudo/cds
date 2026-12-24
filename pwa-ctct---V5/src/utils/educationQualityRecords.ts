@@ -13,8 +13,8 @@ const TYPES: QualityRecordType[] = ["reflection","remediation","assessment","eff
 const FIELDS: Record<QualityRecordType,string[]> = {
   reflection:["userId","userName","topicId","topicTitle","situationResponse","commitment","createdAt"],
   remediation:["learnerId","learnerName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt"],
-  assessment:["learnerId","learnerName","period","attitude","behavior","discipline","mission","evidence","assessorName","createdAt"],
-  effectiveness:["cohort","phase","measuredAt","completionRate","knowledgeScore","attitudeScore","behaviorScore","disciplineScore","missionScore","note","createdBy"],
+  assessment:["learnerId","learnerName","period","mission","evidence","assessorName","createdAt"],
+  effectiveness:["cohort","phase","measuredAt","completionRate","knowledgeScore","missionScore","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
@@ -40,8 +40,8 @@ function validatePayload(type:QualityRecordType,input:any):Record<string,unknown
   for(const f of FIELDS[type]) if(input[f]!==undefined) out[f]=typeof input[f]==="number"?input[f]:text(input[f]);
   const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"]};
   for(const f of req[type]) if(!text(out[f]))throw new QualityRecordError("MISSING_FIELD",`Thiếu trường bắt buộc: ${f}.`);
-  if(type==="assessment")for(const f of["attitude","behavior","discipline","mission"]){const n=Number(input[f]);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE",`Điểm ${f} phải từ 1 đến 5.`);out[f]=n;}
-  if(type==="effectiveness"){for(const f of["completionRate","knowledgeScore","attitudeScore","behaviorScore","disciplineScore","missionScore"]){if(input[f]===undefined||input[f]==="")continue;const n=Number(input[f]);if(!Number.isFinite(n)||n<0||n>100)throw new QualityRecordError("INVALID_SCORE",`Chỉ số ${f} không hợp lệ.`);out[f]=n;}}
+  if(type==="assessment")for(const f of["mission"]){const n=Number(input[f]);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE",`Điểm ${f} phải từ 1 đến 5.`);out[f]=n;}
+  if(type==="effectiveness"){for(const f of["completionRate","knowledgeScore","missionScore"]){if(input[f]===undefined||input[f]==="")continue;const n=Number(input[f]);if(!Number.isFinite(n)||n<0||n>100)throw new QualityRecordError("INVALID_SCORE",`Chỉ số ${f} không hợp lệ.`);out[f]=n;}}
   return out;
 }
 export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:StoredQualityRecord,now=new Date().toISOString(),backendOrigin?:{migrationBatchId:string;imported:true}):StoredQualityRecord{
