@@ -39,7 +39,9 @@ const learnerId = pending.user?.id ?? pending.id;
 assert.ok(learnerId);
 await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
 await api(`/api/users/${learnerId}/approve`, { method: "POST", token: admin });
-const temporary = await login("learner@example.test", shared);
+await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
+const handover = await api(`/api/users/${learnerId}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
+const temporary = await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared, activationCode: handover.activationCode } });
 assert.equal(temporary.user.mustChangePassword, true);
 await api(qualityPrefix + "/records", { token: temporary.token, status: 403 });
 const changed = await api("/api/auth/change-password", { method: "POST", token: temporary.token, body: {
@@ -49,7 +51,9 @@ await api("/api/auth/me", { token: temporary.token, status: 401 });
 await api("/api/users", { method: "POST", token: changed.token, status: 403, body: {} });
 await api(`/api/users/${learnerId}/reset-password`, { method: "POST", token: admin, body: { temporaryPassword: shared } });
 await api(qualityPrefix + "/records", { token: changed.token, status: 401 });
-const reset = await login("learner@example.test", shared);
+await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
+const resetHandover = await api(`/api/users/${learnerId}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
+const reset = await api("/api/auth/login", { method: "POST", body: { email: "learner@example.test", password: shared, activationCode: resetHandover.activationCode } });
 assert.equal(reset.user.mustChangePassword, true);
 const learner = (await api("/api/auth/change-password", { method: "POST", token: reset.token, body: {
   currentPassword: shared, newPassword: personal
@@ -60,7 +64,9 @@ async function createOfficer(email, unit) {
   await api("/api/users", { method: "POST", token: admin, status: 201, body: {
     email, fullName: "Synthetic Manager", unit, role: "political_officer", temporaryPassword: personal
   } });
-  const loginResult = await login(email, personal);
+  const createdOfficer = await api("/api/users", { method: "GET", token: admin }).then(r => (r.users||r).find(u=>u.email===email));
+  const officerHandover = await api(`/api/users/${createdOfficer.id}/confirm-handover`, { method: "POST", token: admin, body: { identityVerified: true } });
+  const loginResult = await api("/api/auth/login", { method: "POST", body: { email, password: personal, activationCode: officerHandover.activationCode } });
   return (await api("/api/auth/change-password", { method: "POST", token: loginResult.token, body: {
     currentPassword: personal, newPassword: `Aa9_${randomUUID()}`
   } })).token;
