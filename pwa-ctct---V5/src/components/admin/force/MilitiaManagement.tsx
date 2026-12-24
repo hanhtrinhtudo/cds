@@ -85,6 +85,8 @@ const withMilitiaUnit = (user: User): User => ({
 });
 
 const accountLabel = (user: User): string => {
+  if (user.activationStatus === "pending_handover") return "Chờ xác nhận bàn giao";
+  if (user.activationStatus === "ready") return "Đã bàn giao, chờ kích hoạt";
   if (user.mustChangePassword) return "Chờ đổi mật khẩu lần đầu";
   if (user.accountStatus === AccountStatus.ACTIVE) return "Đang hoạt động";
   if (user.accountStatus === AccountStatus.PENDING) return "Chờ phê duyệt";
@@ -876,6 +878,13 @@ export default function MilitiaManagement({
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" loading={busy === "save-profile"} onClick={saveProfile}>Lưu hồ sơ</Button>
+                {selectedPerson.activationStatus === "pending_handover" && (
+                  <Button type="button" loading={busy === "confirm-handover"} onClick={() => void runAction("confirm-handover", async () => {
+                    const result = await militiaService.confirmHandover(selectedPerson.id);
+                    setPeople(current => current.map(person => person.id === selectedPerson.id ? { ...person, activationStatus: "ready", handoverConfirmedAt: result.user?.handoverConfirmedAt, activationExpiresAt: result.user?.activationExpiresAt } : person));
+                    setNotice(result.message || "Đã xác nhận bàn giao tài khoản.");
+                  })}>Xác nhận đã bàn giao trực tiếp</Button>
+                )}
                 <Button type="button" variant="secondary" loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
                   {selectedPerson.accountStatus === AccountStatus.ACTIVE ? "Khóa tài khoản" : "Mở khóa tài khoản"}
                 </Button>
