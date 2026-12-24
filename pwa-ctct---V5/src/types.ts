@@ -40,6 +40,10 @@ export interface User {
   role: UserRole;
   accountStatus: AccountStatus;
   mustChangePassword?: boolean;
+  activationStatus?: "pending_handover" | "ready" | "activated";
+  handoverConfirmedAt?: string;
+  handoverConfirmedBy?: string;
+  activationExpiresAt?: string;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string;
