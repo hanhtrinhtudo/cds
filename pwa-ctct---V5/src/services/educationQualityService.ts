@@ -4,7 +4,7 @@ import { apiClient, apiStorageScope } from "./apiClient";
 import { recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
 
 const LEGACY_KEY = "cdspct_education_quality_v1";
-const environmentKey = () => apiStorageScope;
+const environmentKey = () => apiStorageScope();
 const currentUserId = () => { try { return JSON.parse(localStorage.getItem("current_user") || "{}").id || "anonymous"; } catch { return "anonymous"; } };
 const scopedKey = (kind: string) => `cdspct_quality_${kind}_v2:${environmentKey()}:${currentUserId()}`;
 const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("app_auth_token") || localStorage.getItem("ctct_token") || localStorage.getItem("ptkv3_token") || ""}`;
@@ -17,7 +17,16 @@ const parse = (raw: string | null): EducationQualityRecords => {
   return { reflections: asArray(p.reflections), remediationPlans: asArray(p.remediationPlans), assessments: asArray(p.assessments), effectiveness: asArray(p.effectiveness), recognitions: asArray(p.recognitions) };
 };
 
+export const draftStorageKey = (userId: string) => `cdspct_quality_drafts_v2:${environmentKey()}:${userId}`;
+export class QualitySaveError extends Error { draftSaved = true; }
 export const educationQualityService = {
+  listDrafts(userId: string): any[] { try { return JSON.parse(localStorage.getItem(draftStorageKey(userId)) || "[]"); } catch { return []; } },
+  async migrateLegacyReflections(userId: string, batchId: string): Promise<any> {
+    const local = this.loadLegacyLocal();
+    const records = local.reflections.filter((x:any)=>x.userId===userId).map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x}));
+    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+    return { created: result.created||0, skipped: result.skipped||0, failed: result.errors?.length||0 };
+  },
   /** Cache only. Official records come from loadRemote(). */
   load(): EducationQualityRecords { try { return parse(localStorage.getItem(scopedKey("cache"))); } catch { return emptyRecords(); } },
   loadLegacyLocal(): EducationQualityRecords { try { return parse(localStorage.getItem(LEGACY_KEY)); } catch { return emptyRecords(); } },
@@ -32,7 +41,10 @@ export const educationQualityService = {
     this.saveCache(records);
     return records;
   },
-  async saveRecord(type: QualityRecordType, item: any): Promise<any> {
+  async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
+    const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
+    const item = maybeItem || itemOrType;
+    const draftUser = maybeItem ? String(typeOrUser) : currentUserId();
     const session = sessionKey();
     const { version, ...payload } = item || {};
     try {
@@ -46,11 +58,11 @@ export const educationQualityService = {
       if (session !== sessionKey()) throw error;
       // Draft queue is explicitly unsynced; callers must not report success.
       try {
-        const drafts = JSON.parse(localStorage.getItem(scopedKey("drafts")) || "[]");
+        const drafts = JSON.parse(localStorage.getItem(draftStorageKey(draftUser)) || "[]");
         drafts.push({ type, item, queuedAt: new Date().toISOString() });
-        localStorage.setItem(scopedKey("drafts"), JSON.stringify(drafts.slice(-100)));
+        localStorage.setItem(draftStorageKey(draftUser), JSON.stringify(drafts.slice(-100)));
       } catch {}
-      throw error;
+      throw Object.assign(new QualitySaveError(error instanceof Error ? error.message : "Save failed"), { cause: error });
     }
   },
   async migrateLegacyLocal(batchId: string, confirmed = false): Promise<any> {
