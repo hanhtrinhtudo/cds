@@ -1,7 +1,7 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
-import { participationRate, effectiveStatus, paginate, validDate, canLearnerProgress, completionEvidence } from "./src/utils/learningParticipation";
+import { participationRate, effectiveStatus, effectiveDeadline, paginate, validDate, canLearnerProgress, completionEvidence } from "./src/utils/learningParticipation";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
@@ -1898,13 +1898,15 @@ app.get("/api/militia/report", requireMilitiaScope, async (req, res) => {
 });
 
 
-const assignmentView=(a:any,topic?:any,user?:any)=>({...a,topicTitle:topic?.title||a.topicTitle,learnerName:user?.fullName,participantStatus:effectiveStatus({required:a.required,deadline:a.deadline,status:a.participantStatus||(a.status==="completed"?"completed":"not_started"),deferredUntil:a.deferredUntil})});
-const assignmentReport=(items:any[],page=1,pageSize=50)=>{const views=items.map(a=>assignmentView(a));const count=(st:string)=>views.filter(a=>a.participantStatus===st).length;const part=participationRate(views.map(a=>({required:a.required,deadline:a.deadline,status:a.participantStatus,deferredUntil:a.deferredUntil})));const pg=paginate(views,page,pageSize);return{total:views.length,due:part.denominator,completed:count("completed")+count("equivalent"),incomplete:views.filter(a=>["not_started","in_progress","overdue"].includes(a.participantStatus)).length,overdue:count("overdue"),exempt:count("exempt"),deferred:count("deferred"),participation:part,items:pg.items,pagination:pg.pagination};};
-const verifyAssignmentCompletion=async(user:any,topicId:string)=>{const records=await educationQualityRepository.list({id:user.id,role:user.role,unit:user.unitId,organizationName:user.organizationName,managementScopes:user.managementScopes});const attempts=await dbEngine.getQuizAttemptsForUser(user.id);return completionEvidence(records,attempts,user.id,topicId);};
-const syncAssignmentProgress=async(userId:string,topicId:string,percent:number,verified=false)=>{
+const assignmentView=(a:any,topic?:any,user?:any)=>{const businessStatus=a.participantStatus||(a.status==="completed"?"completed":"not_started");const eff=effectiveDeadline({required:a.required,deadline:a.deadline,status:businessStatus,deferredUntil:a.deferredUntil});return{...a,topicTitle:topic?.title||a.topicTitle,learnerName:user?.fullName,businessStatus,effectiveDeadline:eff?.toISOString(),participantStatus:effectiveStatus({required:a.required,deadline:a.deadline,status:businessStatus,deferredUntil:a.deferredUntil})};};
+const assignmentReport=(items:any[],page=1,pageSize=50)=>{const views=items.map(a=>assignmentView(a));const count=(st:string)=>views.filter(a=>a.participantStatus===st).length;const part=participationRate(items.map(a=>({required:a.required,deadline:a.deadline,status:a.businessStatus||a.participantStatus,deferredUntil:a.deferredUntil})));const pg=paginate(views,page,pageSize);return{total:views.length,due:part.denominator,completed:count("completed")+count("equivalent"),incomplete:views.filter(a=>["not_started","in_progress","overdue"].includes(a.participantStatus)).length,overdue:count("overdue"),exempt:count("exempt"),deferred:count("deferred"),participation:part,items:pg.items,pagination:pg.pagination};};
+const verifyAssignmentCompletion=async(user:any,topicId:string,assignment?:any)=>{const records=await educationQualityRepository.list({id:user.id,role:user.role,unit:user.unitId,organizationName:user.organizationName,managementScopes:user.managementScopes});const attempts=await dbEngine.getQuizAttemptsForUser(user.id);return completionEvidence(records,attempts,user.id,topicId,assignment);};
+const verifyTopicCompletion=async(user:any,topicId:string)=>{const assignments=(await dbEngine.getAssignmentsForUser(user.id,"")).filter(a=>a.topicId===topicId&&a.assignedToUserId===user.id&&canLearnerProgress(a.participantStatus||"not_started",a.deferredUntil));if(!assignments.length)return verifyAssignmentCompletion(user,topicId);let last:any;for(const a of assignments){last=await verifyAssignmentCompletion(user,topicId,a);if(last.complete)return last;}return last;};
+const syncAssignmentProgress=async(userId:string,topicId:string,percent:number,verified=false,user?:any)=>{
  const items=await dbEngine.getAssignmentsForUser(userId,"");
  for(const a of items.filter(x=>x.topicId===topicId&&x.assignedToUserId===userId&&canLearnerProgress(x.participantStatus||"not_started",x.deferredUntil))){
-  const done=percent>=100&&verified;await dbEngine.updateAssignment(a.id,{participantStatus:done?"completed":"in_progress",progressPercent:Math.max(a.progressPercent||0,Math.min(100,percent)),status:done?"completed":"pending",completedAt:done?new Date().toISOString():undefined,completionSource:done?"reflection_and_review_quiz_verified":undefined,history:[...(a.history||[]),{action:done?"completed":"progress",percent,at:new Date().toISOString(),by:userId}]},a.version||1);
+  const evidence=percent>=100&&user?await verifyAssignmentCompletion(user,topicId,a):null;
+  const done=percent>=100&&(evidence?evidence.complete:verified);await dbEngine.updateAssignment(a.id,{participantStatus:done?"completed":"in_progress",progressPercent:Math.max(a.progressPercent||0,Math.min(100,percent)),status:done?"completed":"pending",completedAt:done?new Date().toISOString():undefined,completionSource:done?"reflection_and_review_quiz_verified":undefined,history:[...(a.history||[]),{action:done?"completed":"progress",percent,at:new Date().toISOString(),by:userId}]},a.version||1);
  }
 };
 app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
@@ -2389,10 +2391,11 @@ app.post("/api/militia/assignments/:id/decision", requireMilitiaScope, async (re
  if(!selection?.targets.some(u=>u.id===a.assignedToUserId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});
  const decision=String(req.body?.decision||"");const reason=String(req.body?.reason||"").trim();
  if(!["exempt","deferred","equivalent","completed"].includes(decision)||!reason)return res.status(400).json({error:"Cần quyết định và căn cứ hợp lệ."});
- const deferredUntil=decision==="deferred"?String(req.body?.deferredUntil||""):undefined;
+ const deferredUntil=decision==="deferred"?String(req.body?.deferredUntil||""):a.deferredUntil;
  const deferredDate=validDate(deferredUntil);if(decision==="deferred"&&(!deferredDate||deferredDate<=new Date()))return res.status(400).json({error:"Thời hạn hoãn không hợp lệ hoặc phải ở tương lai."});
  const now=new Date().toISOString();
- const updated=await dbEngine.updateAssignment(a.id,{participantStatus:decision as any,status:decision==="completed"||decision==="equivalent"?"completed":"pending",decisionReason:reason,decisionBy:actor.user.id,decisionAt:now,deferredUntil,completedAt:decision==="completed"||decision==="equivalent"?now:undefined,completionSource:decision==="completed"?"manager_confirm":decision==="equivalent"?"equivalent_confirm":undefined,history:[...(a.history||[]),{action:decision,reason,deferredUntil,at:now,by:actor.user.id}]},Number(req.body?.expectedVersion??a.version??1));
+ let updated;try{updated=await dbEngine.updateAssignment(a.id,{participantStatus:decision as any,status:decision==="completed"||decision==="equivalent"?"completed":"pending",decisionReason:reason,decisionBy:actor.user.id,decisionAt:now,deferredUntil,completedAt:decision==="completed"||decision==="equivalent"?now:undefined,completionSource:decision==="completed"?"manager_confirm":decision==="equivalent"?"equivalent_confirm":undefined,history:[...(a.history||[]),{action:decision,reason,deferredUntil,at:now,by:actor.user.id}]},Number(req.body?.expectedVersion??a.version??1));
+}catch(e:any){return res.status(e.status||500).json({error:e.message,code:e.code});}
  await dbEngine.addAuditLog({userId:actor.user.id,userName:actor.user.fullName,action:"Quyết định nhiệm vụ học tập",entityType:"learning_assignment",entityId:a.id,metadata:{decision,reason,deferredUntil}});
  res.json(assignmentView(updated));
 });
@@ -2412,9 +2415,9 @@ app.post("/api/learning/progress/update", requireActiveUser, async (req, res) =>
   if (!topicId) return res.status(400).json({ error: "Thông tin bài giảng không đúng." });
 
   const pct=Math.max(0,Math.min(100,Number(progressPercent)||0));
-  const evidence=pct>=100?await verifyAssignmentCompletion(user,topicId):null;
+  const evidence=pct>=100?await verifyTopicCompletion(user,topicId):null;
   const prog = await dbEngine.updateProgress(user.id, topicId, pct, evidence?.complete?LearningStatus.COMPLETED:LearningStatus.IN_PROGRESS, !!needReview);
-  await syncAssignmentProgress(user.id,topicId,pct,!!evidence?.complete);res.json({...prog,completionEvidence:evidence});
+  await syncAssignmentProgress(user.id,topicId,pct,!!evidence?.complete,user);res.json({...prog,completionEvidence:evidence});
 });
 
 app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) => {
@@ -2422,10 +2425,10 @@ app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) 
   const user = req.user!;
   if (!topicId) return res.status(400).json({ error: "Thông tin bài giảng không đúng." });
 
-  const evidence=await verifyAssignmentCompletion(user,topicId);
+  const evidence=await verifyTopicCompletion(user,topicId);
   if(!evidence.complete)return res.status(422).json({error:"Chưa đủ bài thu hoạch và bài ôn tập đạt 6/10 để hoàn thành.",code:"COMPLETION_EVIDENCE_MISSING",completionEvidence:evidence});
   const prog = await dbEngine.updateProgress(user.id, topicId, 100, LearningStatus.COMPLETED);
-  await syncAssignmentProgress(user.id,topicId,100,true);
+  await syncAssignmentProgress(user.id,topicId,100,true,user);
 
   // Audit completed lesson
   const topic = await dbEngine.getTopicById(topicId);
@@ -2573,7 +2576,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
     const score = Math.round((correctCount / total) * 100) / 10;
     isPassed = score >= 6.0;
 
-    attempt.score = score;
+    attempt.score = score; (attempt as any).gradedByBackend=true;
     attempt.correctCount = correctCount;
     attempt.wrongCount = wrongCount;
     attempt.totalQuestions = total;
@@ -2646,7 +2649,7 @@ app.post("/api/quiz/submit", requireActiveUser, async (req, res) => {
 
   // Update attempt
   attempt.submittedAt = new Date().toISOString();
-  attempt.score = score;
+  attempt.score = score; (attempt as any).gradedByBackend=true;
   attempt.correctCount = correctCount;
   attempt.wrongCount = wrongCount;
   attempt.totalQuestions = total;
@@ -2955,7 +2958,7 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
 
   // Grade update
   attempt.submittedAt = new Date().toISOString();
-  attempt.score = score;
+  attempt.score = score; (attempt as any).gradedByBackend=true;
   attempt.correctCount = correctCount;
   attempt.wrongCount = wrongCount;
   attempt.passed = passed;
