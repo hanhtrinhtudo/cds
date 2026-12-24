@@ -10,6 +10,7 @@ Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
 } });
 const setOrigin = (origin: string) => Object.defineProperty(globalThis, "location", { configurable: true, value: { origin } });
 setOrigin("https://test-one.example");
+entries.set("current_user", JSON.stringify({ id: "learner" }));
 const key = draftStorageKey("learner");
 assert.notEqual(draftStorageKey("second"), key);
 setOrigin("https://test-two.example");
@@ -46,7 +47,14 @@ globalThis.fetch = async (_url, options) => {
   assert.deepEqual(request.records.map((record: any) => record.id), ["my_old_reflection"]);
   return Response.json({ created: 1, skipped: 0, errors: [] });
 };
-assert.deepEqual(await educationQualityService.migrateLegacyReflections("learner", "my_batch"), { created: 1, skipped: 0, failed: 0 });
+await assert.rejects(educationQualityService.migrateLegacyReflections("learner", "unconfirmed_batch"));
+await assert.rejects(educationQualityService.migrateLegacyReflections("second", "other_batch", true));
+assert.equal(educationQualityService.listDrafts("second").length, 0);
+entries.delete("current_user");
+await assert.rejects(educationQualityService.migrateLegacyReflections("learner", "anonymous_batch", true));
+await assert.rejects(educationQualityService.saveRecord("learner", "reflection", records[0]));
+entries.set("current_user", JSON.stringify({ id: "learner" }));
+assert.deepEqual(await educationQualityService.migrateLegacyReflections("learner", "my_batch", true), { created: 1, skipped: 0, failed: 0 });
 assert.equal(entries.get(legacyKey), legacy);
 assert.equal(entries.get(legacyDraftKey), '["retained"]');
 console.log("PASS account/site draft isolation, legacy retention and reviewed owner-only migration");
