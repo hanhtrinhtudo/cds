@@ -32,7 +32,7 @@ if (process.argv.includes("--read-after-restart")) {
 const shared = "123456";
 const personal = `Aa8_${randomUUID()}`;
 const pending = await api("/api/militia/users/bulk", { method: "POST", token: admin, status: 201, body: {
-  commonPassword: shared,
+  temporaryPassword: shared,
   users: [{ email: "learner@example.test", username: "syntheticlearner", fullName: "Synthetic Learner", militiaCategory: "mobile", villageId: "YT01", forceStatus: "active", role: "member" }]
 } });
 const learnerId = pending.created?.[0]?.id ?? pending.users?.[0]?.id;
