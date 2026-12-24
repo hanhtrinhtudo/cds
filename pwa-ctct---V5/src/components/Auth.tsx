@@ -20,7 +20,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [activationCode, setActivationCode] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -80,7 +79,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
     setSubmitting("login");
     authService
-      .login(username.trim(), password, activationCode.trim() || undefined)
+      .login(username.trim(), password)
       .then((res) => onLogin(res.user))
       .catch((error) => {
         setError(friendlyAuthError(error, "Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại."));
@@ -341,8 +340,6 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 onChange={setPassword}
                 autoComplete="current-password"
               />
-
-              <TextInput label="Mã kích hoạt bàn giao (nếu đăng nhập lần đầu)" name="activation-code" placeholder="Nhập mã được giao trực tiếp" value={activationCode} onChange={setActivationCode} icon={<Key size={17} />} autoComplete="one-time-code" />
               <div className="auth-form-options">
                 <label className="auth-remember">
                   <input type="checkbox" />
