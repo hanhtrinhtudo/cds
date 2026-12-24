@@ -2,7 +2,7 @@ import assert from "node:assert/strict";import{randomUUID}from"node:crypto";
 const app=new URL(`http://127.0.0.1:${Number(process.env.PORT)}`);
 async function api(path,{method="GET",token,body,status=200}={}){const r=await fetch(new URL(path,app),{method,headers:{"content-type":"application/json",...(token?{authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json().catch(()=>({}));assert.equal(r.status,status,`${method} ${path} ${r.status} ${j.error||""}`);return j;}
 const login=(email,password)=>api("/api/auth/login",{method:"POST",body:{email,password}});
-if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.count,2);assert.equal(h.latest.score,10);assert.equal(h.latest.classification,"Giỏi");console.log("PASS Phase03 official result durable after Express restart");process.exit(0);}
+if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.count,2);assert.equal(h.latest.score,10);assert.equal(h.latest.classification,"Giỏi");const mine=await api("/api/achievements/mine",{token});assert.ok(mine.items.some(x=>x.status==="announced"&&x.history.length>=4));console.log("PASS Phase03 official result + Phase05 achievement history durable after Express restart");process.exit(0);}
 const{token:admin}=await login("admin@example.test",process.env.CDS_TEST_ADMIN_PASSWORD);
 const shared="123456",personal=process.env.CDS_PHASE_LEARNER_PASSWORD||`Aa8_${randomUUID()}`;
 const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"specialist",villageId:"YT01",forceStatus:"active",role:"member"}]}});
@@ -63,3 +63,21 @@ const comparison=await api(`/api/remediation/${remedialId}/comparison`,{token:le
 const pagedResults=await api(`/api/exams/${official.id}/results?page=1&pageSize=1`,{token:admin});assert.deepEqual([pagedResults.total,pagedResults.items.length,pagedResults.summary.count],[1,1,1]);
 hist=await api("/api/exam-attempts/history?assessmentType=official",{token:learner});assert.deepEqual([hist.count,hist.latest.score],[2,10]);
 console.log("PASS Phase04 review/weak-topic/remedial-assignment/backend-confirm/reassessment-linked/before-after/history/permissions + Phase03 results-pagination/concurrent-submit/invalid-answers");
+// Phase05 achievements closed loop
+const candidates=await api("/api/achievements/candidates?page=1&pageSize=1",{token:admin});assert.ok(candidates.items.some(c=>c.learnerId===learnerId&&c.eligibleTypes.includes("exemplary")));
+await api("/api/achievements/proposals",{method:"POST",token:learner,status:403,body:{learnerId,achievementType:"exemplary"}});
+await api("/api/achievements/proposals",{method:"POST",token:admin,status:403,body:{learnerId:"00000000-0000-4000-8000-000000000099",achievementType:"knowledge"}});
+await api("/api/achievements/proposals",{method:"POST",token:admin,status:422,body:{learnerId,achievementType:"knowledge",sourceRefs:["fake"]}});
+const proposal=await api("/api/achievements/proposals",{method:"POST",token:admin,status:201,body:{learnerId,achievementType:"exemplary",period:"2026-12"}});assert.equal(proposal.item.status,"proposed");assert.ok(proposal.item.sourceRefs.length>=2);
+const dupProposal=await api("/api/achievements/proposals",{method:"POST",token:admin,body:{learnerId,achievementType:"exemplary",period:"2026-12"}});assert.equal(dupProposal.deduplicated,true);assert.equal(dupProposal.item.id,proposal.item.id);
+await api(`/api/achievements/${proposal.item.id}/decision`,{method:"POST",token:learner,status:403,body:{decision:"confirm",expectedVersion:proposal.item.version}});
+const confirms=await Promise.allSettled([0,1].map(()=>api(`/api/achievements/${proposal.item.id}/decision`,{method:"POST",token:admin,body:{decision:"confirm",expectedVersion:proposal.item.version,reason:"Synthetic"}})));assert.equal(confirms.filter(x=>x.status==="fulfilled").length,1);assert.equal(confirms.filter(x=>x.status==="rejected").length,1);
+const confirmed=confirms.find(x=>x.status==="fulfilled").value.item;assert.equal(confirmed.status,"approved");
+const published=await api(`/api/achievements/${proposal.item.id}/decision`,{method:"POST",token:admin,body:{decision:"publish",expectedVersion:confirmed.version}});assert.equal(published.item.status,"announced");
+const adjusted=await api(`/api/achievements/${proposal.item.id}/decision`,{method:"POST",token:admin,body:{decision:"adjust",expectedVersion:published.item.version,note:"Adjusted synthetic basis",reason:"Synthetic"}});assert.ok(adjusted.item.history.length>=4);
+const mine=await api("/api/achievements/mine",{token:learner2});assert.ok(mine.items.some(x=>x.id===proposal.item.id&&x.status==="announced"));
+const pub=await api("/api/achievements/published?page=1&pageSize=1",{token:learner});assert.ok(pub.total>=1);assert.equal(pub.items.length,1);
+const stats=await api("/api/achievements/stats?page=1&pageSize=1&militiaCategory=specialist",{token:admin});assert.ok(stats.total>=1);assert.equal(stats.items.length,1);assert.ok(stats.byType.exemplary>=1);
+const revokeProposal=await api("/api/achievements/proposals",{method:"POST",token:admin,status:201,body:{learnerId,achievementType:"knowledge",period:"2026-12"}});
+const revoked=await api(`/api/achievements/${revokeProposal.item.id}/decision`,{method:"POST",token:admin,body:{decision:"revoke",expectedVersion:revokeProposal.item.version,reason:"Synthetic revoke"}});assert.equal(revoked.item.status,"revoked");assert.ok(revoked.item.history.length>=2);
+console.log("PASS Phase05 candidates/proposal-basis/dedupe/self-confirm/out-scope/insufficient/concurrent-confirm/publish/adjust/revoke/mine/published/stats-pagination");
