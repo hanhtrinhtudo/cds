@@ -13,7 +13,7 @@ async function api(path, { method = "GET", token, body, status = 200 } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const result = await response.json();
-  assert.equal(response.status, status, `${method} ${path} returned ${response.status} (${result.code || "no error code"})`);
+  assert.equal(response.status, status, `${method} ${path} returned ${response.status} (${result.code || result.error || "no error code"})`);
   return result;
 }
 const login = (email, password) => api("/api/auth/login", { method: "POST", body: { email, password } });
