@@ -153,6 +153,10 @@ export default function MilitiaManagement({
   const [assignmentCategory, setAssignmentCategory] = useState<string>(MILITIA_CATEGORIES[0].code);
   const [assignmentDeadline, setAssignmentDeadline] = useState("");
   const [assignmentNote, setAssignmentNote] = useState("");
+  const [assignmentRequired, setAssignmentRequired] = useState(true);
+  const [assignmentReport, setAssignmentReport] = useState<any>(null);
+  const loadAssignmentReport=async()=>{try{setAssignmentReport(await militiaService.getAssignmentReport());}catch{setAssignmentReport(null);}};
+  useEffect(()=>{if(subtab==="assignment")void loadAssignmentReport();},[subtab]);
 
   const [villageDrafts, setVillageDrafts] = useState<Record<string, string>>({});
 
@@ -547,6 +551,7 @@ export default function MilitiaManagement({
         villageId: assignmentScope === "village" || assignmentScope === "village_category" ? assignmentVillageId : undefined,
         militiaCategory: assignmentScope === "category" || assignmentScope === "village_category" ? assignmentCategory : undefined,
         deadline: assignmentDeadline ? new Date(assignmentDeadline).toISOString() : undefined,
+        required: assignmentRequired,
         note: assignmentNote.trim() || undefined
       });
       setNotice(result.recipientCount !== undefined
@@ -1181,7 +1186,8 @@ export default function MilitiaManagement({
             </label>
           </div>
           <Alert variant="info" description={`Dự kiến ${assignmentRecipients.length} đồng chí nhận nội dung theo danh sách hiện có.`} />
-          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={assignmentRequired} onChange={e=>setAssignmentRequired(e.target.checked)} /> Nhiệm vụ bắt buộc (bỏ chọn: tự học)</label>
+          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReport&&(<div className="mt-4 space-y-2 text-sm"><p><strong>Báo cáo nhiệm vụ:</strong> tổng {assignmentReport.total||0}, đến hạn {assignmentReport.due||0}, hoàn thành {assignmentReport.completed||0}, chưa hoàn thành {assignmentReport.incomplete||0}, quá hạn {assignmentReport.overdue||0}, miễn {assignmentReport.exempt||0}, hoãn {assignmentReport.deferred||0}; tỷ lệ {assignmentReport.participation?.rate==null?"chưa có dữ liệu":`${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`}</p>{(assignmentReport.items||[]).slice(0,50).map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2"><span className="min-w-48 flex-1">{a.learnerName||a.assignedToUserId} · {a.topicTitle||a.topicId} · {a.required?"Bắt buộc":"Tự học"} · {a.participantStatus} · {a.progressPercent||0}%</span>{["completed","exempt","deferred","equivalent"].map(d=>(<Button key={d} type="button" variant="secondary" onClick={async()=>{const reason=window.prompt("Căn cứ quyết định");if(!reason)return;const deferredUntil=d==="deferred"?window.prompt("Hoãn đến (YYYY-MM-DD)")||undefined:undefined;await militiaService.decideAssignment(a.id,d,reason,deferredUntil?new Date(deferredUntil).toISOString():undefined);await loadAssignmentReport();}}>{({completed:"Xác nhận hoàn thành",exempt:"Miễn",deferred:"Hoãn",equivalent:"Tương đương"} as any)[d]}</Button>))}</div>))}</div>)}
         </section>
       )}
 
