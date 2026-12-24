@@ -106,9 +106,6 @@ export default function PoliticalEducationQualityCenter({
   const [assessment, setAssessment] = useState({
     learnerId: learners[0]?.id || user.id,
     period: "",
-    attitude: 3,
-    behavior: 3,
-    discipline: 3,
     mission: 3,
     evidence: ""
   });
@@ -118,9 +115,6 @@ export default function PoliticalEducationQualityCenter({
     measuredAt: today(),
     completionRate: "",
     knowledgeScore: "",
-    attitudeScore: "",
-    behaviorScore: "",
-    disciplineScore: "",
     missionScore: "",
     note: ""
   });
@@ -212,9 +206,6 @@ export default function PoliticalEducationQualityCenter({
   const effectivenessRows: Array<[string, keyof EffectivenessSnapshot, string]> = [
     ["Tỷ lệ hoàn thành", "completionRate", "%"],
     ["Nhận thức", "knowledgeScore", "điểm"],
-    ["Thái độ", "attitudeScore", "/5"],
-    ["Hành vi", "behaviorScore", "/5"],
-    ["Kỷ luật", "disciplineScore", "/5"],
     ["Kết quả nhiệm vụ", "missionScore", "/5"]
   ];
 
@@ -251,10 +242,10 @@ export default function PoliticalEducationQualityCenter({
       ...visibleRemediationPlans.map(item => ["", item.learnerName, item.topicTitle, dateLabel(item.dueDate), item.status]),
       [],
       ["Đánh giá toàn diện", "Học viên", "Kỳ", "Thái độ", "Hành vi", "Kỷ luật", "Nhiệm vụ"],
-      ...visibleAssessments.map(item => ["", item.learnerName, item.period, item.attitude, item.behavior, item.discipline, item.mission]),
+      ...visibleAssessments.map(item => ["", item.learnerName, item.period, item.mission]),
       [],
       ["Đo hiệu quả", "Nhóm", "Mốc", "Ngày đo", "Hoàn thành", "Nhận thức", "Thái độ", "Hành vi", "Kỷ luật", "Nhiệm vụ"],
-      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", dateLabel(item.measuredAt), item.completionRate ?? "", item.knowledgeScore ?? "", item.attitudeScore ?? "", item.behaviorScore ?? "", item.disciplineScore ?? "", item.missionScore ?? ""]),
+      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", dateLabel(item.measuredAt), item.completionRate ?? "", item.knowledgeScore ?? "", item.missionScore ?? ""]),
       [],
       ["Thi đua", "Cá nhân, tập thể", "Nội dung", "Trạng thái"],
       ...visibleRecognitions.map(item => ["", item.nomineeName, item.category, item.status])
@@ -322,9 +313,6 @@ export default function PoliticalEducationQualityCenter({
       learnerId: learner.id,
       learnerName: displayPersonName(learner.fullName),
       period: assessment.period.trim(),
-      attitude: assessment.attitude,
-      behavior: assessment.behavior,
-      discipline: assessment.discipline,
       mission: assessment.mission,
       evidence: assessment.evidence.trim(),
       assessorName: displayPersonName(user.fullName),
@@ -344,9 +332,6 @@ export default function PoliticalEducationQualityCenter({
       measuredAt: effectiveness.measuredAt,
       completionRate: numberOrUndefined(effectiveness.completionRate),
       knowledgeScore: numberOrUndefined(effectiveness.knowledgeScore),
-      attitudeScore: numberOrUndefined(effectiveness.attitudeScore),
-      behaviorScore: numberOrUndefined(effectiveness.behaviorScore),
-      disciplineScore: numberOrUndefined(effectiveness.disciplineScore),
       missionScore: numberOrUndefined(effectiveness.missionScore),
       note: effectiveness.note.trim(),
       createdBy: displayPersonName(user.fullName)
@@ -581,9 +566,6 @@ export default function PoliticalEducationQualityCenter({
             <div><label className={labelClass} htmlFor="assessment-period">Kỳ đánh giá</label>
               <input id="assessment-period" required className={inputClass} value={assessment.period} onChange={event => setAssessment({ ...assessment, period: event.target.value })} placeholder="Ví dụ: Quý I năm 2026" /></div>
             {([
-              ["attitude", "Thái độ học tập"],
-              ["behavior", "Hành vi, trách nhiệm"],
-              ["discipline", "Ý thức kỷ luật"],
               ["mission", "Kết quả nhiệm vụ"]
             ] as const).map(([field, label]) => (
               <div key={field}>
@@ -603,9 +585,6 @@ export default function PoliticalEducationQualityCenter({
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <strong>{item.learnerName} · {item.period}</strong>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <span>Thái độ <strong>{item.attitude}/5</strong></span>
-                    <span>Hành vi <strong>{item.behavior}/5</strong></span>
-                    <span>Kỷ luật <strong>{item.discipline}/5</strong></span>
                     <span>Nhiệm vụ <strong>{item.mission}/5</strong></span>
                   </div>
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
@@ -634,9 +613,6 @@ export default function PoliticalEducationQualityCenter({
             {([
               ["completionRate", "Tỷ lệ hoàn thành (%)", "0", "100"],
               ["knowledgeScore", "Nhận thức (điểm 0-10)", "0", "10"],
-              ["attitudeScore", "Thái độ (1-5)", "1", "5"],
-              ["behaviorScore", "Hành vi (1-5)", "1", "5"],
-              ["disciplineScore", "Kỷ luật (1-5)", "1", "5"],
               ["missionScore", "Kết quả nhiệm vụ (1-5)", "1", "5"]
             ] as const).map(([field, label, min, max]) => (
               <div key={field}><label className={labelClass} htmlFor={`effectiveness-${field}`}>{label}</label>
