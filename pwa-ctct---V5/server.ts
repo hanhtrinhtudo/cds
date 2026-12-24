@@ -2133,7 +2133,7 @@ app.post("/api/centralized-sessions",requireMilitiaScope,async(req,res)=>{try{if
 app.get("/api/centralized-sessions",requireActiveUser,async(req,res)=>{const actor=(await getActorContext(req))!;const[sessions,participants]=await Promise.all([centralizedRepository.listSessions(),centralizedRepository.listParticipants()]);const manager=actor.canManageMilitia||actor.user.role===UserRole.ADMIN;const all=sessions.filter(s=>manager||(s.status==="published"&&sessionInScope(s,actor.user))).map(s=>sessionView(s,manager?participants:participants.filter(p=>p.userId===actor.user.id),actor.user.id));const pg=paginate(all,Number(req.query.page||1),Number(req.query.pageSize||50));res.json({items:pg.items,total:all.length,pagination:pg.pagination});});
 app.post("/api/centralized-sessions/:id/transition",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session)return res.status(404).json({error:"Không tìm thấy buổi học."});const next=String(req.body?.status||"");if(!(SESSION_TRANSITIONS[session.status]||[]).includes(next))return res.status(409).json({error:`Không thể chuyển ${session.status} → ${next}.`});const now=new Date().toISOString();const saved=await centralizedRepository.updateSession(session.id,{...session,status:next,history:[...(session.history||[]),{action:next,at:now,by:actor.user.id,reason:req.body?.reason||""}]},Number(req.body?.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
 app.post("/api/centralized-sessions/:id/register",requireActiveUser,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||session.status!=="published")return res.status(404).json({error:"Buổi học chưa công bố."});if(!sessionInScope(session,actor.user))return res.status(403).json({error:"Ngoài phạm vi tham dự."});const participants=await centralizedRepository.listParticipants();let mine=participants.find(p=>p.sessionId===session.id&&p.userId===actor.user.id);const now=new Date().toISOString();if(!mine)mine=await centralizedRepository.createParticipant({id:`sp_${session.id}_${actor.user.id}`,sessionId:session.id,userId:actor.user.id,learnerName:actor.user.fullName,unit:actor.user.organizationName||actor.user.unitId,villageId:actor.user.villageId,militiaCategory:actor.user.militiaCategory,status:"registered",registrationStatus:"registered",attendanceStatus:"pending",completionStatus:"pending",history:[{action:"registered",at:now,by:actor.user.id}],createdAt:now});else if(mine.registrationStatus!=="registered")mine=await centralizedRepository.updateParticipant(mine.id,{...mine,status:"registered",registrationStatus:"registered",history:[...(mine.history||[]),{action:"registered",at:now,by:actor.user.id}]},mine.version);res.json({item:mine});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
-app.post("/api/centralized-sessions/:id/attendance",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||!["published","completed"].includes(session.status))return res.status(409).json({error:"Chỉ điểm danh buổi đã công bố."});const participants=await centralizedRepository.listParticipants();const part=participants.find(p=>p.sessionId===session.id&&(p.id===req.body?.participantId||p.userId===req.body?.userId));if(!part)return res.status(404).json({error:"Không tìm thấy người tham dự thuộc buổi học."});const targets=await achievementTargets();if(!targets.some(u=>u.id===part.userId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const attendance=String(req.body?.attendanceStatus||"");if(!["present","absent","excused"].includes(attendance))return res.status(400).json({error:"Trạng thái điểm danh không hợp lệ."});const now=new Date().toISOString();let evidence:any={complete:false};if(attendance==="present"){const target=targets.find(u=>u.id===part.userId);evidence=await verifyAssignmentCompletion(target,session.topicId,{id:session.id,createdAt:session.startsAt});}const completion=attendance==="present"&&evidence.complete?"completed":"pending";const saved=await centralizedRepository.updateParticipant(part.id,{...part,status:completion==="completed"?"completed":attendance,attendanceStatus:attendance,completionStatus:completion,completionEvidence:evidence,checkedInAt:attendance==="present"?now:part.checkedInAt||null,checkedInBy:actor.user.id,history:[...(part.history||[]),{action:"attendance",attendanceStatus:attendance,completionStatus:completion,at:now,by:actor.user.id,note:req.body?.note||""}]},req.body?.expectedVersion===undefined?part.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+app.post("/api/centralized-sessions/:id/attendance",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||!["published","completed"].includes(session.status))return res.status(409).json({error:"Chỉ điểm danh buổi đã công bố."});const participants=await centralizedRepository.listParticipants();const part=participants.find(p=>p.sessionId===session.id&&(p.id===req.body?.participantId||p.userId===req.body?.userId));if(!part)return res.status(404).json({error:"Không tìm thấy người tham dự thuộc buổi học."});const targets=await achievementTargets();if(!targets.some(u=>u.id===part.userId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const attendance=String(req.body?.attendanceStatus||"");if(!["present","absent","excused"].includes(attendance))return res.status(400).json({error:"Trạng thái điểm danh không hợp lệ."});const now=new Date().toISOString();let evidence:any={complete:false};if(attendance==="present"){const target=targets.find(u=>u.id===part.userId);evidence=await verifyAssignmentCompletion(target,session.topicId,{id:session.id,sessionId:session.id,requireLinkedEvidence:true,createdAt:session.createdAt||session.startsAt});}const completion=attendance==="present"&&evidence.complete?"completed":"pending";const saved=await centralizedRepository.updateParticipant(part.id,{...part,status:completion==="completed"?"completed":attendance,attendanceStatus:attendance,completionStatus:completion,completionEvidence:evidence,checkedInAt:attendance==="present"?now:part.checkedInAt||null,checkedInBy:actor.user.id,history:[...(part.history||[]),{action:"attendance",attendanceStatus:attendance,completionStatus:completion,at:now,by:actor.user.id,note:req.body?.note||""}]},req.body?.expectedVersion===undefined?part.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
 app.get("/api/centralized-sessions/report",requireMilitiaScope,async(req,res)=>{const[sessions,participants]=await Promise.all([centralizedRepository.listSessions(),centralizedRepository.listParticipants()]);const report=sessionReport(sessions,participants,{from:String(req.query.from||""),to:String(req.query.to||""),unit:String(req.query.unit||""),villageId:String(req.query.villageId||""),militiaCategory:String(req.query.militiaCategory||"")});const pg=paginate(report.items,Number(req.query.page||1),Number(req.query.pageSize||50));res.json({...report,items:pg.items,pagination:pg.pagination});});
 
 app.get("/api/learning/topics", requireActiveUser, async (req, res) => {
@@ -2428,7 +2428,7 @@ app.post("/api/militia/assignments/:id/decision", requireMilitiaScope, async (re
 });
 
 app.post("/api/learning/progress/start", requireActiveUser, async (req, res) => {
-  const { topicId } = req.body;
+  const { topicId, assignmentId, sessionId } = req.body;
   const user = req.user!;
   if (!topicId) return res.status(400).json({ error: "Mục tiêu bài học cần thiết." });
 
@@ -2448,7 +2448,7 @@ app.post("/api/learning/progress/update", requireActiveUser, async (req, res) =>
 });
 
 app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) => {
-  const { topicId } = req.body;
+  const { topicId, assignmentId, sessionId } = req.body;
   const user = req.user!;
   if (!topicId) return res.status(400).json({ error: "Thông tin bài giảng không đúng." });
 
@@ -2539,9 +2539,11 @@ app.patch("/api/quiz/questions/:id", requireRole([UserRole.ADMIN, UserRole.INSTR
 });
 
 app.post("/api/quiz/start", requireActiveUser, async (req, res) => {
-  const { topicId } = req.body;
+  const { topicId, assignmentId, sessionId } = req.body;
   const user = req.user!;
   const questions = await dbEngine.getQuestionsByTopic(topicId);
+  if(sessionId){const session=(await centralizedRepository.listSessions()).find(x=>x.id===sessionId);if(!session||session.status!=="published"||session.topicId!==topicId||!sessionInScope(session,user))return res.status(403).json({error:"Buổi học tập trung không hợp lệ hoặc ngoài phạm vi."});}
+  if(assignmentId){const assignment=(await dbEngine.getAssignmentsForUser(user.id,"")).find(x=>x.id===assignmentId);if(!assignment||assignment.topicId!==topicId)return res.status(403).json({error:"Nhiệm vụ học tập không hợp lệ hoặc ngoài phạm vi."});}
 
   const attempt: QuizAttempt = {
     id: `qa_${Date.now()}`,
@@ -2553,7 +2555,7 @@ app.post("/api/quiz/start", requireActiveUser, async (req, res) => {
     correctCount: 0,
     wrongCount: 0,
     totalQuestions: questions.length || 5,
-    answers: {},
+    answers: {}, assignmentId:assignmentId||undefined, sessionId:sessionId||undefined,
     status: "in_progress"
   };
 
@@ -2580,7 +2582,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
   }
   if (existing) {
     attempt.topicId = existing.topicId;
-    attempt.startedAt = existing.startedAt;
+    attempt.startedAt = existing.startedAt; attempt.assignmentId=existing.assignmentId; attempt.sessionId=existing.sessionId;
   }
 
   // Grade and compute score server-side if status is submitted

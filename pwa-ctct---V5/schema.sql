@@ -1539,3 +1539,8 @@ CREATE TABLE IF NOT EXISTS centralized_session_participants(id TEXT PRIMARY KEY,
 CREATE UNIQUE INDEX IF NOT EXISTS centralized_participant_uidx ON centralized_session_participants((payload->>'sessionId'),(payload->>'userId'));
 ALTER TABLE centralized_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE centralized_session_participants ENABLE ROW LEVEL SECURITY;
+
+-- Phase07 linked centralized evidence
+ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS assignment_id TEXT;
+ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS session_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_session_id ON quiz_attempts(session_id);
