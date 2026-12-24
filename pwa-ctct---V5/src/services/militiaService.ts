@@ -233,6 +233,10 @@ export const normalizeMilitiaUser = (payload: any, villages: VillageCatalogItem[
     role: roleFromPayload(raw),
     accountStatus: mapAccountStatus(raw.accountStatus || raw.status || raw["Trạng thái"] || raw.trangThai),
     mustChangePassword: truthy(raw.mustChangePassword ?? raw.must_change_password ?? raw["Đổi mật khẩu lần đầu"]),
+    activationStatus: raw.activationStatus || raw.activation_status || undefined,
+    handoverConfirmedAt: raw.handoverConfirmedAt || undefined,
+    handoverConfirmedBy: raw.handoverConfirmedBy || undefined,
+    activationExpiresAt: raw.activationExpiresAt || undefined,
     createdAt: String(raw.createdAt || raw["Ngày tạo"] || now),
     updatedAt: String(raw.updatedAt || raw["Cập nhật"] || now),
     lastLoginAt: String(raw.lastLoginAt || "")
@@ -529,6 +533,10 @@ export const militiaService = {
     const updated = normalizeMilitiaUser(payload);
     if (!updated.id || updated.id !== id) throw incompleteBackendError("hồ sơ sau khi cập nhật");
     return updated;
+  },
+
+  async confirmHandover(id: string): Promise<{ message?: string; user?: User }> {
+    return apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/confirm-handover`, {});
   },
 
   async resetPassword(id: string, temporaryPassword: string): Promise<{ message?: string; user?: User; handover?: { fullName?: string; username?: string; temporaryPassword?: string } }> {

@@ -134,6 +134,10 @@ const normalizeLegacyUser = (rawInput: any) => {
     role: roleFromPayload(raw),
     accountStatus: mapLegacyStatus(raw?.accountStatus || raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
     mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
+    activationStatus: raw?.activationStatus || raw?.activation_status || undefined,
+    handoverConfirmedAt: raw?.handoverConfirmedAt || undefined,
+    handoverConfirmedBy: raw?.handoverConfirmedBy || undefined,
+    activationExpiresAt: raw?.activationExpiresAt || undefined,
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
     lastLoginAt: String(raw?.lastLoginAt || "")
@@ -196,6 +200,10 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
 
   const villageMatch = endpoint.match(/^\/api\/militia\/villages\/([^/]+)$/);
   const militiaUserMatch = endpoint.match(/^\/api\/militia\/users\/([^/]+)$/);
+  const confirmHandoverMatch = endpoint.match(/^\/api\/users\/([^/]+)\/confirm-handover$/);
+  if (method === "POST" && confirmHandoverMatch) {
+    return await legacyRequest("admin_confirm_handover", { id: decodeURIComponent(confirmHandoverMatch[1]) }) as T;
+  }
   const resetPasswordMatch = endpoint.match(/^\/api\/users\/([^/]+)\/reset-password$/);
   const decodeId = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
 
