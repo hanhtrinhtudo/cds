@@ -199,7 +199,7 @@ export interface ExamAttempt {
   assessmentType?: "mock" | "official";
   totalQuestions?: number;
   gradedByBackend?: boolean;
-  classification?: string;
+  classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string;
   answers: { [questionId: string]: number[] };
 }
 
@@ -264,7 +264,7 @@ export interface LearningAssignment {
   participantStatus?: "not_started"|"in_progress"|"completed"|"overdue"|"exempt"|"deferred"|"equivalent";
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
-  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number;
+  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean;
   createdAt: string; updatedAt?: string;
 }
 
