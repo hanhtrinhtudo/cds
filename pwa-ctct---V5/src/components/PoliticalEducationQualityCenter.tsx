@@ -195,7 +195,7 @@ export default function PoliticalEducationQualityCenter({
     : records.assessments.filter(item => item.learnerId === user.id);
   const visibleRecognitions = canManageQuality
     ? records.recognitions
-    : records.recognitions.filter(item => item.status !== "proposed" || item.proposedBy === displayPersonName(user.fullName));
+    : records.recognitions.filter(item => item.status !== "proposed" || item.proposedBy === user.id || (item as any).nomineeId === user.id);
   const unitCompletedSlots = learners.reduce((sum, learner) => sum + requiredTopics.filter(topic =>
     progress.some(item => item.userId === learner.id && item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
   ).length, 0);
@@ -364,7 +364,7 @@ export default function PoliticalEducationQualityCenter({
       category: recognition.category,
       evidence: recognition.evidence.trim(),
       status: "proposed",
-      proposedBy: displayPersonName(user.fullName),
+      proposedBy: user.id,
       createdAt: new Date().toISOString()
     };
     void persist("recognition", item, { ...records, recognitions: [item, ...records.recognitions] }, "Đã lưu đề xuất thi đua lên máy chủ. Việc biểu dương cần cấp có thẩm quyền phê duyệt.");
