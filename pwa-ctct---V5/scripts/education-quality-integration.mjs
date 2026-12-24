@@ -31,11 +31,11 @@ if (process.argv.includes("--read-after-restart")) {
 
 const shared = "123456";
 const personal = `Aa8_${randomUUID()}`;
-const pending = await api("/api/users", { method: "POST", token: admin, status: 201, body: {
-  email: "learner@example.test", fullName: "Synthetic Learner", unit: "Ban CHQS xã Yên Thế",
-  role: "member", temporaryPassword: shared, militiaCategory: "mobile", villageId: "YT01", accountStatus: "pending"
+const pending = await api("/api/militia/users/bulk", { method: "POST", token: admin, body: {
+  commonPassword: shared,
+  users: [{ email: "learner@example.test", username: "syntheticlearner", fullName: "Synthetic Learner", militiaCategory: "mobile", villageId: "YT01", forceStatus: "active", role: "member" }]
 } });
-const learnerId = pending.user?.id ?? pending.id;
+const learnerId = pending.created?.[0]?.id ?? pending.users?.[0]?.id;
 assert.ok(learnerId);
 await api("/api/auth/login", { method: "POST", status: 403, body: { email: "learner@example.test", password: shared } });
 await api(`/api/users/${learnerId}/approve`, { method: "POST", token: admin });
