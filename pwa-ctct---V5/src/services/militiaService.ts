@@ -599,7 +599,7 @@ export const militiaService = {
       raw: payload
     };
   },
-  async getAssignmentReport(): Promise<any> { return apiClient.get<any>("/api/militia/assignments/report"); },
+  async getAssignmentReport(page=1,pageSize=50): Promise<any> { return apiClient.get<any>(`/api/militia/assignments/report?page=${page}&pageSize=${pageSize}`); },
   async decideAssignment(id:string, decision:string, reason:string, deferredUntil?:string): Promise<any> {
     return apiClient.post<any>(`/api/militia/assignments/${encodeURIComponent(id)}/decision`, {decision,reason,deferredUntil});
   }
