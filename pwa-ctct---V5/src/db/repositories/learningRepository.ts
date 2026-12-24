@@ -1,4 +1,5 @@
 import { supabase } from "../supabaseClient";
+import { fetchAllPages } from "../../utils/learningParticipation";
 import { LearningTopic, LearningSection, LearningAssignment, LearningProgress, LearningStatus, TopicCategory } from "../../types";
 
 export const learningRepository = {
@@ -98,17 +99,8 @@ export const learningRepository = {
 
   // --- ASSIGNMENTS ---
   async getAssignments(): Promise<LearningAssignment[]> {
-    const { data, error } = await supabase
-      .from("learning_assignments")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in learningRepository.getAssignments:", error);
-      throw new Error(`Failed to fetch assignments: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbAssignment);
+    const rows=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch assignments: ${error.message}`);return data||[];});
+    return rows.map(mapDbAssignment);
   },
 
   async getAssignmentsForUser(
@@ -123,13 +115,7 @@ export const learningRepository = {
       ...(villageId ? [`assigned_village_id.eq.${villageId}`] : []),
       ...(militiaCategory ? [`assigned_militia_category.eq.${militiaCategory}`] : [])
     ];
-    const { data, error } = await supabase
-      .from("learning_assignments")
-      .select("*")
-      .or(conditions.join(","))
-      .order("created_at", { ascending: false });
-
-    if (error) throw new Error(`Failed to fetch user assignments: ${error.message}`);
+    const data=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").or(conditions.join(",")).order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch user assignments: ${error.message}`);return data||[];});
     // Lọc lại phía máy chủ: bản ghi theo thôn+đối tượng chỉ khớp khi cả hai
     // cùng đúng; bản ghi đã resolve theo từng người dùng luôn khớp theo userId.
     return (data || [])
