@@ -1688,7 +1688,6 @@ function actionLogin_(body, ip, ua){
     auditLog({user:{username:login},event:'login_fail',detail:{reason:'invalid_credentials'},ip:ip,ua:ua});
     return j({ok:false,error:'Tài khoản hoặc mật khẩu không đúng.'});
   }
-  clearLoginFailures_(login);
   if (user.status === 'pending') return j({ok:false,error:'Tài khoản đang chờ phê duyệt.'});
   if (user.status !== 'active') return j({ok:false,error:'Tài khoản đang bị khóa hoặc đã bị từ chối.'});
   const activationStatus = user.activationStatus || (user.mustChangePassword ? 'pending_handover' : 'activated');
@@ -1696,8 +1695,12 @@ function actionLogin_(body, ip, ua){
     return j({ok:false,code:'HANDOVER_NOT_CONFIRMED',error:'Tài khoản chưa được xác nhận bàn giao trực tiếp.'});
   if (user.mustChangePassword && user.activationExpiresAt && new Date(user.activationExpiresAt).getTime() < Date.now())
     return j({ok:false,code:'ACTIVATION_EXPIRED',error:'Thời hạn kích hoạt đã hết; liên hệ quản trị viên xác nhận bàn giao lại.'});
-  if (user.mustChangePassword && !verifyPasswordHash_(String(body.activationCode || ''), user.activationCodeSalt, user.activationCodeHash))
+  if (user.mustChangePassword && !verifyPasswordHash_(String(body.activationCode || ''), user.activationCodeSalt, user.activationCodeHash)) {
+    recordLoginFailure_(login);
+    auditLog({user:{username:login},event:'activation_code_fail',detail:{},ip:ip,ua:ua});
     return j({ok:false,code:'ACTIVATION_CODE_INVALID',error:'Mã kích hoạt bàn giao không đúng.'});
+  }
+  clearLoginFailures_(login);
   const sess = createSession(user.id, ip, ua);
   auditLog({user:user,event:'login_ok',detail:{mustChangePassword:Boolean(user.mustChangePassword)},ip:ip,ua:ua});
   return j({ok:true,token:sess.token,expire:sess.expire,user:publicUser_(user,false)});
@@ -2149,7 +2152,7 @@ function actionAdminConfirmHandover_(body, ip, ua){
   if (!target.mustChangePassword) throw new Error('Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao.');
   if (body.identityVerified !== true) throw new Error('Cần xác minh đúng người sử dụng khi bàn giao trực tiếp.');
   const now = new Date(), expires = new Date(now.getTime() + 72*60*60*1000);
-  const activationCode = String(10000000 + Math.floor(Math.random()*90000000));
+  const activationCode = String(10000000 + (parseInt(sha256Hex(Utilities.getUuid() + Utilities.getUuid()).slice(0,8),16) % 90000000));
   const codeSalt = newSalt_();
   setUserFields_(target.rowIndex,{activationStatus:'ready',handoverConfirmedAt:now.toISOString(),handoverConfirmedBy:actor.id,activationExpiresAt:expires.toISOString(),activationCodeHash:hashPassword_(activationCode,codeSalt),activationCodeSalt:codeSalt});
   auditLog({user:actor,event:'admin_confirm_handover',detail:{username:target.username,activationExpiresAt:expires.toISOString()},ip:ip,ua:ua});
@@ -2251,7 +2254,8 @@ function qualityWriteRow_(record,rowIndex){
 function qualityUpsert_(actor,input,expectedVersion){
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
-    const existing=qualityRows_().filter(function(r){return r.id===String(input&&input.id||'');})[0];
+    const existing=qualityRows_(true).filter(function(r){return r.id===String(input&&input.id||'');})[0];
+    if(existing&&existing.deletedAt)throw new Error('RECORD_DELETED: Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.');
     const next=qualityNormalize_(actor,input,existing);qualityAssertWrite_(actor,next,existing);
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)
       return{record:existing,created:false,idempotent:true};
