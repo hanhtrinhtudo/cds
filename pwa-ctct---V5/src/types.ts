@@ -44,6 +44,8 @@ export interface User {
   handoverConfirmedAt?: string;
   handoverConfirmedBy?: string;
   activationExpiresAt?: string;
+  activationCodeHash?: string;
+  activationCodeSalt?: string;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string;
