@@ -74,7 +74,12 @@ export const educationQualityRepository={
     const actorUnit=String(actor.organizationName||actor.unit||"");
     const ids=(rows||[]).map(fromRow).filter(r=>actor.role==="admin"||r.unit===actorUnit).map(r=>r.id);
     if(!ids.length)return{batchId,rolledBack:0};
-    const{data,error}=await supabase.from("education_quality_records").update({deleted_at:now,updated_at:now,version:2}).in("id",ids).eq("migration_batch_id",batchId).eq("imported",true).eq("version",1).is("deleted_at",null).select("id");
-    if(error)throw error;return{batchId,rolledBack:data?.length||0};
+    let rolledBack=0;
+    for(let i=0;i<ids.length;i+=100){
+      const chunk=ids.slice(i,i+100);
+      const{data,error}=await supabase.from("education_quality_records").update({deleted_at:now,updated_at:now,version:2}).in("id",chunk).eq("migration_batch_id",batchId).eq("imported",true).eq("version",1).is("deleted_at",null).select("id");
+      if(error)throw error;rolledBack+=data?.length||0;
+    }
+    return{batchId,rolledBack};
   }
 };
