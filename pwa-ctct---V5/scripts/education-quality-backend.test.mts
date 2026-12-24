@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { MemoryQualityStore } from "../src/utils/educationQualityRecords";
 let passed=0; const check=(name:string,fn:()=>void)=>{fn();passed++;console.log(`PASS ${name}`);};
-const learner={id:"learner1",role:"member",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"};
+const learner={subjectDirectory:[{id:"learner1",fullName:"Học viên Một",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"},{id:"learner2",fullName:"Học viên Hai",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT02",militiaCategory:"on_site"}],id:"learner1",role:"member",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"};
 const other={id:"learner2",role:"member",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế"};
 const officer={id:"officer1",role:"political_officer",unit:"Ban CHQS xã Yên Thế",organizationName:"Ban CHQS xã Yên Thế"};
 const outside={id:"officer2",role:"political_officer",unit:"Phòng Chính trị",organizationName:"Phòng Chính trị",subjectDirectory:[{id:"learner1",fullName:"Học viên Một",organizationName:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"}]};
@@ -12,14 +12,14 @@ check("2 đọc lại từ backend",()=>assert.equal(store.list(learner)[0].payl
 check("3 tải lại/thiết bị khác cùng backend",()=>assert.equal(store.list({...learner}).length,1));
 check("4 cập nhật với version",()=>assert.equal(store.upsert(learner,{...reflection,payload:{...reflection.payload,commitment:"Cam kết mới"}},1).record.version,2));
 check("5 gửi lại không trùng",()=>assert.equal(store.upsert(learner,{...reflection,payload:{...reflection.payload,commitment:"Cam kết mới"}},1).idempotent,true));
-check("6 tài khoản khác không đọc/sửa trái phép",()=>{assert.equal(store.list(other).length,0);assert.throws(()=>store.upsert(other,{...reflection,payload:{...reflection.payload,commitment:"x"}},2),/chính mình|quyền/);});
+check("6 tài khoản khác không đọc/sửa trái phép",()=>{assert.equal(store.list(other).length,0);assert.throws(()=>store.upsert(other,{...reflection,payload:{...reflection.payload,commitment:"x"}},2),/chính mình|quyền|Không được thay đổi/);});
 check("7 xung đột version bị chặn",()=>assert.throws(()=>store.upsert(learner,{...reflection,payload:{...reflection.payload,commitment:"khác"}},1),/thay đổi/));
 check("8 quản lý đúng phạm vi ghi bồi dưỡng, ngoài phạm vi bị chặn",()=>{
   const plan={id:"remediation_1",type:"remediation",learnerId:learner.id,status:"planned",payload:{learnerId:learner.id,topicId:"t1",reason:"Yếu",action:"Ôn",dueDate:"2026-12-30",status:"planned"}};
   assert.equal(store.upsert(officer,plan).created,true);assert.throws(()=>store.upsert(outside,{...plan,id:"remediation_2",unit:"Ban CHQS xã Yên Thế"}),/phạm vi/);
 });
 check("9 migration rõ ràng idempotent và bảo toàn",()=>{
-  const legacy=[{id:"recognition_1",type:"recognition",status:"proposed",payload:{nomineeName:"A",category:"Học tốt",evidence:"Kết quả",status:"proposed"}}];
+  const legacy=[{id:"recognition_1",type:"recognition",status:"proposed",learnerId:"learner2",payload:{nomineeId:"learner2",nomineeName:"A",category:"Học tốt",evidence:"Kết quả",status:"proposed"}}];
   assert.equal(store.migrate(learner,"batch1",legacy).created,1);assert.equal(store.migrate(learner,"batch1",legacy).created,0);
 });
 check("10 rollback đợt migration",()=>{assert.equal(store.rollback(officer,"batch1").rolledBack,1);assert.equal(store.list(learner).some(r=>r.id==="recognition_1"),false);});
@@ -59,3 +59,18 @@ check("R01 rollback chỉ bản migration chưa sửa và đúng phạm vi",()=>
   assert.equal(s3.rollback({...officer,subjectDirectory:directory},"b").rolledBack,1);
 });
 console.log(`Remediation Round 1 quality checks passed.`);
+check("FINAL R01/R02/R03/R06 imported backend-only, immutable, deleted migration",()=>{
+  const s4=new MemoryQualityStore();
+  const normal=s4.upsert(L,{id:"normal1",type:"reflection",migrationBatchId:"fake",imported:true,payload:{topicId:"t",situationResponse:"s",commitment:"c"}}).record;
+  assert.equal(normal.imported,false);assert.equal(normal.migrationBatchId,undefined);
+  assert.equal(s4.rollback(O,"fake").rolledBack,0);
+  assert.throws(()=>s4.upsert(O,{id:"badrec",type:"recognition",status:"proposed",payload:{nomineeName:"X",category:"c",evidence:"e",status:"proposed"}}),/ID đối tượng|nomineeId/);
+  const rec=s4.upsert(L,{id:"recfinal",type:"recognition",learnerId:"learner2",status:"proposed",payload:{nomineeId:"learner2",category:"c",evidence:"e",status:"proposed"}}).record;
+  assert.throws(()=>s4.upsert(L,{id:"recfinal",type:"recognition",learnerId:"learner1",status:"proposed",payload:{nomineeId:"learner1",category:"c",evidence:"e",status:"proposed"}},1),/Không được thay đổi/);
+  assert.throws(()=>s4.upsert(L,{id:"recfinal",type:"assessment",learnerId:"learner2",payload:{learnerId:"learner2",period:"p",attitude:3,behavior:3,discipline:3,mission:3,evidence:"e"}},1),/Không được thay đổi/);
+  const mig=s4.migrate(L,"bfinal",[{id:"mig1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"c"}}]);
+  assert.equal(mig.created,1);assert.equal(s4.list(L).find(r=>r.id==="mig1")?.imported,true);
+  assert.equal(s4.rollback(O,"bfinal").rolledBack,1);
+  const again=s4.migrate(L,"bfinal2",[{id:"mig1",type:"reflection",payload:{topicId:"t",situationResponse:"s",commitment:"new"}}]);
+  assert.equal(again.created,0);assert.equal(again.skipped,1); // deleted/rolled-back not recreated
+});
