@@ -539,7 +539,7 @@ export const militiaService = {
     return updated;
   },
 
-  async confirmHandover(id: string): Promise<{ message?: string; activationCode?: string; user?: User }> {
+  async confirmHandover(id: string): Promise<{ message?: string; user?: User }> {
     return apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/confirm-handover`, { identityVerified: true });
   },
 
