@@ -1108,8 +1108,9 @@ function analyticsEventsMine_(user, payload) {
 }
 function analyticsEventsAdminList_(user, payload) {
   analyticsAssertAdmin_(user);
-  return { ok: true, items: analyticsFilterRows_(analyticsRows_(), payload, true) };
+  return { ok: true, items: analyticsFilterRows_(analyticsRows_(), payload, true).map(analyticsPublicEvent_) };
 }
+function analyticsPublicEvent_(r){var directory={};try{listAllUsers_().forEach(function(u){directory[String(u.id)]=u;if(u.username)directory[String(u.username)]=u;});}catch(e){}var known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:r.Score===""?undefined:Number(r.Score),progressPercent:r.ProgressPercent===""?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
 function analyticsSummarize_(rows) {
   var users = {};
   var units = {};
@@ -1131,7 +1132,8 @@ function analyticsSummarize_(rows) {
   return {
     totalUsers: Object.keys(users).length,
     activeToday: Object.keys(todayRows.reduce(function(m,r){ if(r.UserID) m[r.UserID]=true; return m; }, {})).length,
-    loggedInToday: todayRows.filter(function(r){return r.EventType === "LOGIN";}).length,
+    loggedInToday: Object.keys(todayRows.filter(function(r){return r.EventType === "LOGIN";}).reduce(function(m,r){var k=String(r.UserID||r.Username||"");if(k)m[k]=true;return m;},{})).length,
+    loginEventsToday: todayRows.filter(function(r){return r.EventType === "LOGIN";}).length,
     learningToday: todayRows.filter(function(r){return ["OPEN_TOPIC","READ_PROGRESS","MARK_COMPLETE","QUIZ_SUBMIT"].indexOf(r.EventType)>=0;}).length,
     completedTopics: rows.filter(function(r){return r.EventType === "MARK_COMPLETE";}).length,
     quizSubmissions: quizRows.length,
@@ -1145,10 +1147,10 @@ function analyticsSummarize_(rows) {
         activeUsers: Object.keys(u.activeUsersMap).length,
         completionRate: null,
         averageScore: u.scoreCount ? Math.round(u.scoreTotal / u.scoreCount * 10) / 10 : null,
-        peqiAverage: u.scoreCount ? Math.round(Math.min(100, (u.scoreTotal / u.scoreCount) * 10)) : null
+        peqiAverage: null
       };
     }),
-    recentEvents: rows.slice(0, 20)
+    recentEvents: rows.slice().sort(function(a,b){return Date.parse(b.CreatedAt||"")-Date.parse(a.CreatedAt||"");}).slice(0,100).map(analyticsPublicEvent_)
   };
 }
 function analyticsSummaryAdmin_(user, payload) {
