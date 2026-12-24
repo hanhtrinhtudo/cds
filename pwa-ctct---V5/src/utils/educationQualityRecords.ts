@@ -3,9 +3,9 @@ export interface QualitySubject { id:string; fullName?:string; unit?:string; org
 export interface QualityQuestion { id:string; topicId?:string; questionText?:string; text?:string; options?:string[]; correctAnswers?:number[]; explanation?:string; }
 export interface QualitySession { id:string; status:string; startsAt?:string; endsAt?:string; topicId?:string; planId?:string; participantUserIds?:string[]; }
 export interface QualityParticipant { sessionId:string; userId:string; registrationStatus?:string; attendanceStatus?:string; status?:string; }
-export interface ConfirmedResult { id:string; learnerId:string; period:string; result:string; source:string; }
+export interface ConfirmedResult { id:string; learnerId:string; period:string; result:string; source:string; score?:number; }
 export interface QualityContext { records?:StoredQualityRecord[]; questions?:QualityQuestion[]; now?:string; internal?:boolean; sessions?:QualitySession[]; participants?:QualityParticipant[]; confirmedResults?:ConfirmedResult[]; }
-export interface QualityActor { id: string; role: string; unit?: string; organizationName?: string; managementScopes?: string[]; villageId?: string; militiaCategory?: string; subjectDirectory?: QualitySubject[]; }
+export interface QualityActor { id: string; fullName?: string; role: string; unit?: string; organizationName?: string; managementScopes?: string[]; villageId?: string; militiaCategory?: string; subjectDirectory?: QualitySubject[]; }
 export interface StoredQualityRecord {
   id: string; type: QualityRecordType; learnerId: string; unit: string; villageId?: string;
   militiaCategory?: string; createdBy: string; assignedTo?: string; status: string;
@@ -17,17 +17,55 @@ export class QualityRecordError extends Error { code: string; status: number;
 const TYPES: QualityRecordType[] = ["reflection","remediation","assessment","effectiveness","recognition","plan","lesson","library","interactive","spaced_review","scenario","register","inspection","resolution_task"];
 const FIELDS: Record<QualityRecordType,string[]> = {
   reflection:["userId","userName","topicId","topicTitle","situationResponse","commitment","createdAt","assignmentId","sessionId"],
-  remediation:["learnerId","learnerName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt"],
+  remediation:["learnerId","learnerName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt","sourceAttemptId","version"],
   assessment:["learnerId","learnerName","period","mission","evidence","assessorName","createdAt"],
   effectiveness:["cohort","phase","measuredAt","completionRate","knowledgeScore","missionScore","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 ,
-  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId"],lesson:["title","planId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId"],library:["title","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","context","question","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
+  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId"],lesson:["title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted"], remediation:["planned","in_progress","retest","completed"],
   assessment:["recorded"], effectiveness:["baseline","follow_up"], recognition:["proposed","approved","announced","revoked"], plan:["draft","registered","approved","active","closed"], lesson:["draft","submitted","approved","published","retired"], library:["draft","approved","published","retired"], interactive:["open","pre","teaching","question","post","closed","answered"], spaced_review:["scheduled","due","completed"], scenario:["draft","approved","published","retired"], register:["open","locked"], inspection:["prepared","submitted","closed"], resolution_task:["assigned","in_progress","completed"]
 };
+export const QUALITY_TRANSITIONS:Record<QualityRecordType,Record<string,string[]>>={
+  reflection:{submitted:[]},remediation:{planned:["in_progress","retest","completed"],in_progress:["retest","completed"],retest:["in_progress","completed"],completed:[]},
+  assessment:{recorded:[]},effectiveness:{baseline:[],follow_up:[]},
+  recognition:{proposed:["approved","revoked"],approved:["announced","revoked"],announced:["revoked"],revoked:[]},
+  plan:{draft:["registered"],registered:["approved"],approved:["active"],active:["closed"],closed:[]},
+  lesson:{draft:["submitted"],submitted:["approved","draft"],approved:["published"],published:["retired"],retired:[]},
+  library:{draft:["approved"],approved:["published"],published:["retired"],retired:[]},
+  interactive:{open:["closed"],pre:["closed"],teaching:["closed"],question:["closed"],post:["closed"],closed:[],answered:[]},
+  spaced_review:{scheduled:["due","completed","scheduled"],due:["completed","scheduled"],completed:["scheduled"]},
+  scenario:{draft:["approved"],approved:["published"],published:["retired"],retired:[]},
+  register:{open:["locked"],locked:[]},inspection:{prepared:["submitted"],submitted:["closed"],closed:[]},
+  resolution_task:{assigned:["in_progress"],in_progress:["completed"],completed:[]}};
+// Creation may register an already-approved plan/lesson (approver/source evidence
+// is in the payload) but may never create a published/locked/closed record:
+// publication and locking must be an explicit, auditable transition.
+const CREATION_STATUSES:Record<QualityRecordType,string[]>={reflection:["submitted"],remediation:["planned","in_progress"],assessment:["recorded"],effectiveness:["baseline","follow_up"],recognition:["proposed"],plan:["draft","registered","approved","active"],lesson:["draft","submitted","approved"],library:["draft","approved"],interactive:["open","pre","teaching","question","post","answered"],spaced_review:["scheduled","due"],scenario:["draft","approved"],register:["open"],inspection:["prepared"],resolution_task:["assigned","in_progress"]};
+export const CENTRALIZED_TRANSITIONS:Record<string,string[]>={draft:["approved","cancelled"],approved:["published","cancelled"],published:["completed","cancelled"],completed:[],cancelled:[]};
+export const centralizedTransitionAllowed=(from:string,to:string)=>from===to||(CENTRALIZED_TRANSITIONS[from]||[]).includes(to);
+export const classifyScore=(score:number)=>score>=8?"Giỏi":score>=6.6?"Khá":score>=5?"Đạt":"Không đạt";
+/** Backend grading of exactly the practiced question set. The topic bank may
+ * hold far more questions than the learner was served; grading the whole bank
+ * dilutes a real 5/10 into a fake score and invents wrong answers. Unknown
+ * question ids are refused instead of being silently graded as wrong. */
+export function gradePracticeAttempt(questions:QualityQuestion[],answers:Record<string,number[]>={},questionIds?:string[]){
+  const byId=new Map(questions.map(q=>[q.id,q]));
+  const ids=[...new Set(questionIds?.length?questionIds:Object.keys(answers||{}))];
+  if(!ids.length)throw new QualityRecordError("NO_QUESTIONS","Lượt luyện tập không có câu hỏi backend để chấm.",422);
+  const unknown=ids.filter(id=>!byId.has(id));
+  if(unknown.length)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend; không chấm điểm suy diễn.",422);
+  let correct=0,skip=0;const graded:QualityQuestion[]=[];
+  for(const id of ids){const q=byId.get(id)!;graded.push(q);const sel=answers?.[id];
+    if(sel!==undefined&&!Array.isArray(sel))throw new QualityRecordError("INVALID_ANSWER","Đáp án lựa chọn không hợp lệ.",422);
+    if(!Array.isArray(sel)||!sel.length){skip++;continue;}
+    if(sel.some(v=>!Number.isInteger(v)||v<0||v>=(q.options||[]).length))throw new QualityRecordError("INVALID_ANSWER","Đáp án lựa chọn không hợp lệ.",422);
+    const expected=q.correctAnswers||[];if(sel.length===expected.length&&sel.every(v=>expected.includes(v)))correct++;}
+  const total=ids.length,wrong=total-correct-skip,score=Math.round(correct/total*100)/10;
+  return{questions:graded,questionIds:ids,correctCount:correct,wrongCount:wrong,skipCount:skip,totalQuestions:total,score,classification:classifyScore(score),gradedByBackend:true};
+}
 const text=(v:unknown,max=4000)=>String(v??"").trim().slice(0,max);
 const role=(a:QualityActor)=>String(a.role||"").toLowerCase();
 const unitOf=(a:QualityActor)=>text(a.organizationName||a.unit,200);
@@ -57,6 +95,12 @@ function validatePayload(type:QualityRecordType,input:any):Record<string,unknown
 export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:StoredQualityRecord,now=new Date().toISOString(),backendOrigin?:{migrationBatchId:string;imported:true}):StoredQualityRecord{
   const type=input?.type as QualityRecordType;
   if(!TYPES.includes(type))throw new QualityRecordError("INVALID_TYPE","Loại hồ sơ không hợp lệ.");
+  const rawPayload=(input.payload&&typeof input.payload==="object")?input.payload:input;
+  // Top-level status is authoritative; a stale payload.status from the
+  // previous version is overwritten below, never stored as a contradiction.
+  const topLearner=text(input.learnerId,160),payloadLearner=text(rawPayload?.learnerId||rawPayload?.nomineeId,160);
+  if(topLearner&&payloadLearner&&topLearner!==payloadLearner&&type!=="reflection")
+    throw new QualityRecordError("SUBJECT_CONTRADICTION","Đối tượng bản ghi và đối tượng trong payload mâu thuẫn nhau.",409);
   const payload=validatePayload(type,input.payload||input);
   const id=text(input.id||payload.id,160); if(!id)throw new QualityRecordError("MISSING_ID","Thiếu mã bản ghi.");
   let learnerId=text(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId,160);
@@ -76,8 +120,11 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
     if(actor.subjectDirectory&&!subject)throw new QualityRecordError("SUBJECT_NOT_FOUND","Đối tượng hồ sơ không tồn tại trong dữ liệu backend chính thức.",422);
   }
   if(subject){
-    if(type==="remediation"||type==="assessment"){payload.learnerId=subject.id;if(subject.fullName)payload.learnerName=subject.fullName;}
-    if(type==="recognition"){payload.nomineeId=subject.id;if(subject.fullName)payload.nomineeName=subject.fullName;}
+    // Display identity comes from the subject directory, never from the
+    // client payload (which may carry the acting manager's own name).
+    if(type==="remediation"||type==="assessment"){payload.learnerId=subject.id;payload.learnerName=subject.fullName||subject.id;}
+    if(type==="recognition"){payload.nomineeId=subject.id;payload.nomineeName=subject.fullName||subject.id;}
+    if(type==="register"||type==="resolution_task"||type==="spaced_review")payload.learnerId=subject.id;
   }
   if(type==="interactive"&&payload.kind!=="answer"){delete payload.correct;delete payload.aggregate;}
   const verifiedUnit=subject?text(subject.organizationName||subject.unit,200):"";
@@ -87,9 +134,13 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
     version:existing?existing.version+1:1,createdAt:existing?.createdAt||text(payload.createdAt,60)||now,updatedAt:now,
     migrationBatchId:existing?.migrationBatchId||backendOrigin?.migrationBatchId,imported:existing?!!existing.imported:!!backendOrigin?.imported};
   // Server-derived identity fields; frontend cannot impersonate another creator.
-  if(type==="reflection"){payload.userId=actor.id;}
-  if(type==="recognition")payload.proposedBy=existing?.payload?.proposedBy||actor.id;
-  if(type==="remediation"||type==="effectiveness")payload.createdBy=existing?.payload?.createdBy||actor.id;
+  if(type==="reflection"){payload.userId=actor.id;payload.userName=actor.fullName||text(payload.userName)||actor.id;}
+  // createdBy/proposedBy are the acting account id from the verified session
+  // (existing record wins on update), never a client-supplied display name.
+  if(type==="recognition")payload.proposedBy=existing?.createdBy||actor.id;
+  if(type==="remediation"||type==="effectiveness")payload.createdBy=existing?.createdBy||actor.id;
+  if(type==="assessment")payload.assessorName=actor.fullName||text(payload.assessorName)||actor.id;
+  if(type==="remediation"||type==="recognition")payload.status=status;
   return record;
 }
 export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecord,existing?:StoredQualityRecord,ctx:QualityContext={}){
@@ -105,8 +156,18 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   if(next.type==="effectiveness"&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
     throw new QualityRecordError("FORBIDDEN","Chỉ chính trị viên/quản trị viên mới ghi mốc hiệu quả.",403);
   if(["plan","lesson","library","scenario","register","inspection","resolution_task"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.",403);
-  if(existing?.type==="register"&&existing.status==="locked")throw new QualityRecordError("REGISTER_LOCKED","Sổ đăng ký đã khóa kỳ.",409);
-  if(next.type==="lesson"&&next.status==="published"&&existing?.status!=="approved")throw new QualityRecordError("LESSON_NOT_APPROVED","Bài giảng chỉ phát hành sau khi phê duyệt.",409);
+  if(existing?.type==="register"&&existing.status==="locked"&&!(next.status==="locked"&&JSON.stringify(next.payload)===JSON.stringify(existing.payload)))throw new QualityRecordError("REGISTER_LOCKED","Sổ đăng ký đã khóa kỳ.",409);
+  // Centralized lifecycle: creation starts at an initial status, updates move
+  // only along QUALITY_TRANSITIONS, and a same-status retry is idempotent
+  // (re-publishing an already published lesson with identical payload is a
+  // no-op, not a contradiction). Published content is immutable in place.
+  if(!existing&&!ctx.internal&&!CREATION_STATUSES[next.type].includes(next.status))
+    throw new QualityRecordError("INVALID_INITIAL_STATUS",next.type==="lesson"&&next.status==="published"?"Bài giảng chỉ phát hành sau khi phê duyệt, không tạo trực tiếp ở trạng thái đã phát hành.":`Bản ghi ${next.type} không được tạo trực tiếp ở trạng thái ${next.status}.`,409);
+  if(existing&&next.status!==existing.status&&!(QUALITY_TRANSITIONS[next.type][existing.status]||[]).includes(next.status))
+    throw new QualityRecordError(next.type==="lesson"&&next.status==="published"?"LESSON_NOT_APPROVED":"INVALID_TRANSITION",
+      next.status==="published"?"Chỉ phát hành sau khi phê duyệt.":`Chuyển trạng thái ${next.type} từ ${existing.status} sang ${next.status} không hợp lệ.`,409);
+  if(existing&&existing.status==="published"&&["lesson","library","scenario"].includes(next.type)&&next.status==="published"&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+    throw new QualityRecordError("PUBLISHED_IMMUTABLE","Học liệu đã phát hành không sửa nội dung tại chỗ; hãy lưu trữ và tạo phiên bản mới.",409);
 
   const all=(ctx.records||[]).filter(r=>!r.deletedAt&&r.id!==next.id);
   const nowMs=Date.parse(ctx.now||new Date().toISOString());
@@ -116,25 +177,53 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(!plan||!["approved","active"].includes(plan.status)||plan.unit!==next.unit)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
   }
   if(next.type==="lesson"&&next.status==="published"&&!planId)throw new QualityRecordError("PLAN_REQUIRED","Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.",422);
-  for(const t of ["library","scenario"] as const)if(next.type===t&&next.status==="published"&&existing?.status!=="approved")throw new QualityRecordError("NOT_APPROVED","Học liệu/tình huống chỉ công bố sau khi phê duyệt.",409);
+  for(const t of ["library","scenario"] as const)if(next.type===t&&next.status==="published"&&existing?.status!=="approved"&&existing?.status!=="published")throw new QualityRecordError("NOT_APPROVED","Học liệu/tình huống chỉ công bố sau khi phê duyệt.",409);
   if(next.type==="register"){
     const locked=all.find(r=>r.type==="register"&&r.status==="locked"&&r.unit===next.unit&&text(r.payload.period)===text(next.payload.period)&&r.id!==next.id);
     if(locked)throw new QualityRecordError("REGISTER_LOCKED","Kỳ báo cáo đã khóa; không ghi thêm/sửa dữ liệu thuộc kỳ.",409);
     if(!existing){
-      const ref=text(next.payload.sourceRef,160);
+      // The register is a backend aggregate, never a client-entered result:
+      // any client "result" (including a form default such as Giỏi) is
+      // discarded and recomputed from confirmed backend results of the period.
+      const ref=text(next.payload.sourceRef,160);delete next.payload.result;delete next.payload.source;
       const confirmed=(ctx.confirmedResults||[]).find(x=>x.id===ref);
       const fromRecord=all.find(r=>r.id===ref&&["assessment","recognition"].includes(r.type)&&r.learnerId===next.learnerId);
       if(!confirmed&&!fromRecord)throw new QualityRecordError("REGISTER_SOURCE_REQUIRED","Sổ đăng ký phải tổng hợp từ kết quả backend đã xác nhận (sourceRef), không nhập kết quả thủ công.",422);
-      if(confirmed){if(confirmed.learnerId!==next.learnerId)throw new QualityRecordError("REGISTER_SOURCE_MISMATCH","Kết quả backend không thuộc người học này.",422);
-        next.payload.period=confirmed.period;next.payload.result=confirmed.result;next.payload.source=confirmed.source;next.payload.computedFrom="backend_confirmed_result";}
-      else{next.payload.period=text((fromRecord!.payload as any).period)||text(next.payload.period);next.payload.result=text((fromRecord!.payload as any).result||(fromRecord!.payload as any).evidence||fromRecord!.status);next.payload.source="backend:"+fromRecord!.type;next.payload.computedFrom="backend_confirmed_result";}
+      if(confirmed){
+        if(confirmed.learnerId!==next.learnerId)throw new QualityRecordError("REGISTER_SOURCE_MISMATCH","Kết quả backend không thuộc người học này.",422);
+        const wanted=text(next.payload.period);
+        if(wanted&&wanted!==confirmed.period)throw new QualityRecordError("REGISTER_PERIOD_MISMATCH","Kỳ báo cáo mâu thuẫn với kỳ của kết quả backend đã xác nhận.",422);
+        const periodResults=(ctx.confirmedResults||[]).filter(x=>x.learnerId===next.learnerId&&x.period===confirmed.period);
+        const scored=periodResults.filter(x=>Number.isFinite(x.score));
+        const average=scored.length?Math.round(scored.reduce((sum,x)=>sum+Number(x.score),0)/scored.length*10)/10:null;
+        next.payload.period=confirmed.period;
+        next.payload.result=average!==null?classifyScore(average):confirmed.result;
+        next.payload.source=confirmed.source;next.payload.computedFrom="backend_confirmed_result";
+        next.payload.sourceRefs=JSON.stringify(periodResults.map(x=>x.id));
+        next.payload.aggregate=JSON.stringify({count:periodResults.length,scoredCount:scored.length,averageScore:average,results:periodResults.map(x=>({id:x.id,result:x.result,score:Number.isFinite(x.score)?x.score:null,source:x.source}))});
+      }else{
+        const recPeriod=text((fromRecord!.payload as any).period);
+        const wanted=text(next.payload.period);
+        if(wanted&&recPeriod&&wanted!==recPeriod)throw new QualityRecordError("REGISTER_PERIOD_MISMATCH","Kỳ báo cáo mâu thuẫn với kỳ của hồ sơ backend.",422);
+        next.payload.period=recPeriod||wanted;
+        next.payload.result=text((fromRecord!.payload as any).result||(fromRecord!.payload as any).evidence||fromRecord!.status);
+        next.payload.source="backend:"+fromRecord!.type;next.payload.computedFrom="backend_confirmed_result";
+        next.payload.sourceRefs=JSON.stringify([ref]);
+        next.payload.aggregate=JSON.stringify({count:1,scoredCount:0,averageScore:null,results:[{id:ref,result:next.payload.result,score:null,source:next.payload.source}]});
+      }
+      if(!text(next.payload.result))throw new QualityRecordError("REGISTER_SOURCE_REQUIRED","Kết quả backend đã xác nhận chưa có kết luận để tổng hợp vào sổ.",422);
       next.payload.history=JSON.stringify([{action:"aggregated",at:ctx.now||new Date().toISOString(),by:actor.id,sourceRef:ref}]);
-    }else if(text(next.payload.result)!==text(existing.payload.result)){
+    }else{
+      next.payload.sourceRefs=existing.payload.sourceRefs;next.payload.aggregate=existing.payload.aggregate;
+      next.payload.source=existing.payload.source;next.payload.computedFrom=existing.payload.computedFrom;
+      next.payload.period=existing.payload.period;
+      if(text(next.payload.result)!==text(existing.payload.result)){
       if(!["admin","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới điều chỉnh sổ đăng ký.",403);
       const basis=text(next.payload.adjustmentBasis);if(!basis)throw new QualityRecordError("ADJUSTMENT_BASIS_REQUIRED","Điều chỉnh thủ công phải có căn cứ.",422);
       let hist:any[]=[];try{hist=JSON.parse(text(existing.payload.adjustmentHistory)||"[]")}catch{}
       hist.push({at:ctx.now||new Date().toISOString(),by:actor.id,basis,from:existing.payload.result,to:next.payload.result,sourceRef:existing.payload.sourceRef||""});
       next.payload.adjustmentHistory=JSON.stringify(hist);next.payload.manualAdjustment="true";next.payload.sourceRef=existing.payload.sourceRef;next.payload.computedFrom=existing.payload.computedFrom;
+      }
     }
   }
   if(next.type==="resolution_task"){
@@ -167,8 +256,6 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(!sameUnit(actor,next)&&next.learnerId!==actor.id)throw new QualityRecordError("FORBIDDEN","Đề xuất thi đua ngoài phạm vi đơn vị.",403);
     if(!existing&&next.status!=="proposed")throw new QualityRecordError("FORBIDDEN","Đề xuất mới phải ở trạng thái đề xuất.",403);
     if(existing&&next.status!==existing.status){
-      const allowed=(existing.status==="proposed"&&["approved","revoked"].includes(next.status))||(existing.status==="approved"&&["announced","revoked"].includes(next.status))||(existing.status==="announced"&&next.status==="revoked");
-      if(!allowed)throw new QualityRecordError("INVALID_TRANSITION","Chuyển trạng thái thi đua không hợp lệ.",409);
       if(next.learnerId===actor.id||!(["admin","political_officer","leader"].includes(r)&&sameUnit(actor,next)))
         throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền trong phạm vi mới phê duyệt/công bố thi đua.",403);
     }
@@ -268,10 +355,10 @@ export class MemoryQualityStore{
 }
 export function recordsToQualityCollections(records:StoredQualityRecord[]){
   const out:any={reflections:[],remediationPlans:[],assessments:[],effectiveness:[],recognitions:[]};
-  for(const r of records){const item={id:r.id,...r.payload,status:r.status,version:r.version,updatedAt:r.updatedAt};
+  for(const r of records){const item={id:r.id,...r.payload,learnerId:r.learnerId,createdBy:r.createdBy,status:r.status,version:r.version,updatedAt:r.updatedAt};
     if(r.type==="reflection")out.reflections.push(item);else if(r.type==="remediation")out.remediationPlans.push(item);
     else if(r.type==="assessment")out.assessments.push(item);else if(r.type==="effectiveness")out.effectiveness.push(item);
-    else out.recognitions.push(item);}
+    else if(r.type==="recognition")out.recognitions.push(item);}
   return out;
 }
 
@@ -283,4 +370,15 @@ export function interactiveAggregate(records:StoredQualityRecord[],promptId:stri
 }
 export function dueSpacedReviews(records:StoredQualityRecord[],learnerId:string,now=new Date().toISOString()){
   return records.filter(r=>r.type==="spaced_review"&&r.learnerId===learnerId&&r.status!=="completed"&&Date.parse(text(r.payload.dueAt))<=Date.parse(now)&&!r.deletedAt);
+}
+
+/** Real backend counts. A rate/average with no denominator is null
+ * (chưa có dữ liệu), never a fabricated 0 or 100. */
+export function qualityCounts(records:StoredQualityRecord[]){
+  const live=records.filter(r=>!r.deletedAt);const byType:Record<string,number>={},byStatus:Record<string,number>={};
+  for(const r of live){byType[r.type]=(byType[r.type]||0)+1;byStatus[`${r.type}:${r.status}`]=(byStatus[`${r.type}:${r.status}`]||0)+1;}
+  const remediation=live.filter(r=>r.type==="remediation");
+  const remediationCompleted=remediation.filter(r=>r.status==="completed").length;
+  return{total:live.length,byType,byStatus,
+    remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null}};
 }
