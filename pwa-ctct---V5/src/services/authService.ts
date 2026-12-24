@@ -202,10 +202,10 @@ export const authService = {
     return apiClient.post<{ message: string; user: User }>("/api/auth/register", { ...data, unit, unitId: unit });
   },
 
-  async login(emailOrPhone: string, password?: string): Promise<{ message: string; user: User }> {
+  async login(emailOrPhone: string, password?: string, activationCode?: string): Promise<{ message: string; user: User }> {
     if (!password) throw new Error("Vui lòng nhập mật khẩu.");
     if (LEGACY_AUTH_MODE) {
-      const payload = await legacyRequest("login", { username: emailOrPhone, account: emailOrPhone, password });
+      const payload = await legacyRequest("login", { username: emailOrPhone, account: emailOrPhone, password, activationCode });
       const token = tokenFromLegacy(payload);
       if (!token) throw new Error("Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.");
       const user = normalizeLegacyUser(payload);
@@ -218,7 +218,7 @@ export const authService = {
       return persistLegacyLogin({ message: payload.message || "Đăng nhập thành công.", token, user });
     }
 
-    const res = await apiClient.post<LoginResponse>("/api/auth/login", { emailOrPhone, password });
+    const res = await apiClient.post<LoginResponse>("/api/auth/login", { emailOrPhone, password, activationCode });
     apiClient.setAuthToken(res.token);
     try {
       const user = await apiClient.get<User>("/api/auth/me");

@@ -202,7 +202,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const militiaUserMatch = endpoint.match(/^\/api\/militia\/users\/([^/]+)$/);
   const confirmHandoverMatch = endpoint.match(/^\/api\/users\/([^/]+)\/confirm-handover$/);
   if (method === "POST" && confirmHandoverMatch) {
-    return await legacyRequest("admin_confirm_handover", { id: decodeURIComponent(confirmHandoverMatch[1]) }) as T;
+    return await legacyRequest("admin_confirm_handover", { id: decodeURIComponent(confirmHandoverMatch[1]), identityVerified: body?.identityVerified === true }) as T;
   }
   const resetPasswordMatch = endpoint.match(/^\/api\/users\/([^/]+)\/reset-password$/);
   const decodeId = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };

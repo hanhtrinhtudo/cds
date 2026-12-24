@@ -535,8 +535,8 @@ export const militiaService = {
     return updated;
   },
 
-  async confirmHandover(id: string): Promise<{ message?: string; user?: User }> {
-    return apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/confirm-handover`, {});
+  async confirmHandover(id: string): Promise<{ message?: string; activationCode?: string; user?: User }> {
+    return apiClient.post<any>(`/api/users/${encodeURIComponent(id)}/confirm-handover`, { identityVerified: true });
   },
 
   async resetPassword(id: string, temporaryPassword: string): Promise<{ message?: string; user?: User; handover?: { fullName?: string; username?: string; temporaryPassword?: string } }> {
