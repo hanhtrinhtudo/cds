@@ -871,7 +871,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       email: normalizedEmail,
       phone: normalizedPhone,
       avatar: "",
-      unitId: hasMilitiaFields ? resolveBanChqsUnitId(actor.units) : canonicalUnit,
+      unitId: hasMilitiaFields ? resolveBanChqsUnitId(actor.units) : actor.units.find(u => u.name === canonicalUnit)?.id,
       organizationName: hasMilitiaFields ? BAN_CHQS_UNIT : canonicalUnit,
       username: normalizedUsername || undefined,
       managementScopes: safeScopes,
