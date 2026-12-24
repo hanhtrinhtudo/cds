@@ -675,6 +675,8 @@ app.post("/api/auth/login", async (req, res) => {
       return res.status(403).json({ error: "Tai khoan da bi tu choi." });
     }
 
+    if (authUser.activationStatus === "pending_handover") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
+    if (authUser.activationStatus === "ready" && authUser.activationExpiresAt && Date.parse(authUser.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het; lien he quan tri vien xac nhan ban giao lai.", code: "ACTIVATION_EXPIRED" });
     const updatedUser = await dbEngine.updateUser(authUser.id, { lastLoginAt: new Date().toISOString() });
     loginRateLimiter.clear(attemptKey);
     await dbEngine.addAuditLog({
@@ -731,6 +733,7 @@ app.post("/api/auth/change-password", async (req, res) => {
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await dbEngine.updateUserPassword(user.id, passwordHash, false);
+    await dbEngine.updateUser(user.id, { activationStatus: "activated", activationExpiresAt: undefined });
     const updatedUser = await dbEngine.getUserById(user.id);
     res.json(toPublicLoginResponse(updatedUser!));
   } catch (error: any) {
@@ -866,6 +869,7 @@ app.post("/api/users", requireRole([UserRole.ADMIN]), async (req, res) => {
       ...villageProfile,
       role,
       accountStatus: accountStatus || AccountStatus.ACTIVE,
+      activationStatus: "pending_handover",
       mustChangePassword: true,
       passwordChangedAt: now,
       createdAt: now,
@@ -1168,6 +1172,7 @@ app.post(
       // Bắt buộc đổi ở lần đăng nhập tiếp theo; updatePassword cập nhật
       // password_changed_at. Nhật ký không chứa mật khẩu.
       await dbEngine.updateUserPassword(targetUser.id, passwordHash, true);
+      await dbEngine.updateUser(targetUser.id, { activationStatus: "pending_handover", handoverConfirmedAt: undefined, handoverConfirmedBy: undefined, activationExpiresAt: undefined });
       await dbEngine.addAuditLog({
         userId: req.user!.id,
         userName: req.user!.fullName,
@@ -1531,6 +1536,7 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
       ],
       role: bulkRole,
       accountStatus: AccountStatus.ACTIVE,
+      activationStatus: "pending_handover",
       mustChangePassword: true,
       passwordChangedAt: now,
       createdAt: now,
@@ -2031,35 +2037,48 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
 // ----------------------------------------------------
 
 
+app.post("/api/users/:id/confirm-handover", requireActiveUser, async (req, res) => {
+  const actor = (await getActorContext(req))!;
+  const target = await dbEngine.getUserById(req.params.id);
+  if (!target) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+  if (!(actor.user.role === UserRole.ADMIN || (actor.canManageMilitia && isMilitiaUser(target, actor.units)))) return res.status(403).json({ error: "Không có quyền xác nhận bàn giao tài khoản này." });
+  if (!target.mustChangePassword) return res.status(409).json({ error: "Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao." });
+  const now = new Date();
+  const updated = await dbEngine.updateUser(target.id, { activationStatus: "ready", handoverConfirmedAt: now.toISOString(), handoverConfirmedBy: actor.user.id, activationExpiresAt: new Date(now.getTime() + 72*60*60*1000).toISOString() });
+  await dbEngine.addAuditLog({ userId: actor.user.id, userName: actor.user.fullName, action: "Xac nhan ban giao tai khoan", entityType: "user", entityId: target.id, metadata: { username: target.username, activationExpiresAt: updated.activationExpiresAt } });
+  res.json({ message: "Đã xác nhận bàn giao; tài khoản phải đăng nhập và đổi mật khẩu trong 72 giờ.", user: updated });
+});
+
 // Education quality records: backend is the official source. The actor is
 // derived from the verified session; identity/role in the body is ignored.
-const qualityActor = (req: express.Request) => ({
+const qualityActor = async (req: express.Request) => ({
   id: req.user!.id, role: req.user!.role, unit: req.user!.unitId,
   organizationName: req.user!.organizationName, managementScopes: req.user!.managementScopes,
-  villageId: req.user!.villageId, militiaCategory: req.user!.militiaCategory
+  villageId: req.user!.villageId, militiaCategory: req.user!.militiaCategory,
+  subjectDirectory: (await dbEngine.getUsers()).map(u => ({ id:u.id, fullName:u.fullName, unit:u.unitId, organizationName:u.organizationName, villageId:u.villageId, militiaCategory:u.militiaCategory }))
 });
 const qualityError = (res: express.Response, error: any) =>
   res.status(Number(error?.status) || 500).json({ error: error?.message || "Không lưu được hồ sơ chất lượng.", code: error?.code || "QUALITY_RECORD_ERROR" });
 app.get("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { res.json({ records: await educationQualityRepository.list(qualityActor(req)) }); }
+  try { res.json({ records: await educationQualityRepository.list(await qualityActor(req)) }); }
   catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
+  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
   catch (error) { qualityError(res, error); }
 });
 app.patch("/api/education-quality/records/:id", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion)); }
+  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion)); }
   catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/migrate", requireActiveUser, async (req, res) => {
   try {
     if (req.body?.confirmed !== true) return res.status(400).json({ error: "Cần xác nhận rõ ràng trước khi chuyển dữ liệu cũ.", code: "MIGRATION_NOT_CONFIRMED" });
-    res.json(await educationQualityRepository.migrate(qualityActor(req), String(req.body?.batchId || ""), Array.isArray(req.body?.records) ? req.body.records : []));
+    res.json(await educationQualityRepository.migrate(await qualityActor(req), String(req.body?.batchId || ""), Array.isArray(req.body?.records) ? req.body.records : []));
   } catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/rollback", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.rollback(qualityActor(req), String(req.body?.batchId || ""))); }
+  try { res.json(await educationQualityRepository.rollback(await qualityActor(req), String(req.body?.batchId || ""))); }
   catch (error) { qualityError(res, error); }
 });
 
