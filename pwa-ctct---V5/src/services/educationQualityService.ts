@@ -57,9 +57,7 @@ export const educationQualityService = {
     if (!confirmed) throw new Error("Cần xác nhận rõ ràng trước khi migration dữ liệu legacy.");
     const local = this.loadLegacyLocal();
     const owner = currentUserId();
-    let role=""; try { role=JSON.parse(localStorage.getItem("current_user")||"{}").role||""; } catch {}
-    const manager=["admin","political_officer","leader","instructor"].includes(role);
-    const owned = (x:any) => x.userId===owner || x.proposedBy===owner || x.createdBy===owner || (manager && (x.learnerId || x.nomineeId || x.cohort));
+    const owned = (x:any) => x.userId===owner || x.proposedBy===owner || x.createdBy===owner;
     const all = [
       ...local.reflections.map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x})),
       ...local.remediationPlans.map((x:any)=>({id:x.id,type:"remediation",learnerId:x.learnerId,status:x.status,payload:x})),
