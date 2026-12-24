@@ -163,6 +163,8 @@ export interface QuizAttempt {
   assessmentType?: "review" | "mock" | "official";
   gradedByBackend?: boolean;
   classification?: string;
+  assignmentId?: string;
+  sessionId?: string;
 }
 
 export interface Exam {
