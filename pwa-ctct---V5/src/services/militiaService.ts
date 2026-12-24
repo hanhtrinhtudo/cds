@@ -600,6 +600,9 @@ export const militiaService = {
     };
   },
   async getAssignmentReport(page=1,pageSize=50): Promise<any> { return apiClient.get<any>(`/api/militia/assignments/report?page=${page}&pageSize=${pageSize}`); },
+  async assignRemedial(attemptId:string,topicId?:string,deadline?:string){return apiClient.post<any>("/api/militia/remedial-assignments",{attemptId,topicId,deadline});},
+  async getExamReview(attemptId:string){return apiClient.get<any>(`/api/exam-attempts/${attemptId}/review`);},
+  async getRemediationComparison(assignmentId:string){return apiClient.get<any>(`/api/remediation/${assignmentId}/comparison`);},
   async decideAssignment(id:string, decision:string, reason:string, deferredUntil?:string, expectedVersion?:number): Promise<any> {
     return apiClient.post<any>(`/api/militia/assignments/${encodeURIComponent(id)}/decision`, {decision,reason,deferredUntil,expectedVersion});
   }
