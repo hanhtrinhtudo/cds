@@ -27,6 +27,7 @@ import type {
   User
 } from "../types";
 import { LearningStatus, UserRole } from "../types";
+import { militiaService } from "../services/militiaService";
 import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
@@ -118,6 +119,7 @@ export default function PoliticalEducationQualityCenter({
     missionScore: "",
     note: ""
   });
+  const [achievements,setAchievements]=useState<any>({candidates:[],published:[],mine:[]});
   const [recognition, setRecognition] = useState({ nomineeName: "", category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
 
   useEffect(() => {
@@ -125,6 +127,7 @@ export default function PoliticalEducationQualityCenter({
     educationQualityService.loadRemote()
       .then(remote => { if (!cancelled) setRecords(remote); })
       .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; dữ liệu trên thiết bị chỉ là bản sao chưa xác nhận."); });
+    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),militiaService.myAchievements()]).then(([c,p,m])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
     return () => { cancelled = true; };
   }, []);
   const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, next: EducationQualityRecords, success: string) => {
@@ -660,7 +663,11 @@ export default function PoliticalEducationQualityCenter({
         </div>
       )}
 
-      {tab === "recognition" && (
+      {tab === "recognition" && <section className={cardClass}><h3 className="text-lg font-extrabold">Ghi nhận kết quả, biểu dương</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ từ nhiệm vụ, kiểm tra chính thức và tiến bộ do backend xác nhận. Phần mềm chỉ hỗ trợ đề xuất; cán bộ có thẩm quyền quyết định, không tự động khen thưởng.</p>
+{canManageQuality&&<div className="mt-3 space-y-2">{achievements.candidates.map((c:any)=><article key={c.learnerId} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{c.learnerName}</strong><p>Hoàn thành {c.metrics.requiredCompleted}/{c.metrics.requiredTotal} nhiệm vụ · Điểm chính thức cao nhất {c.metrics.bestOfficialScore??"—"} · Tiến bộ {c.metrics.progressDelta}</p><div className="mt-2 flex flex-wrap gap-2">{c.basis.map((b:any)=><Button key={b.type} size="sm" variant="secondary" onClick={async()=>{try{await militiaService.proposeAchievement(c.learnerId,b.type);setMessage("Đã tạo đề xuất ghi nhận từ căn cứ backend.");}catch{setMessage("Chưa tạo được đề xuất; kiểm tra căn cứ/phạm vi.");}}}>{b.label}</Button>)}</div></article>)}</div>}
+<h4 className="mt-4 font-bold">Thành tích đã xác nhận/công bố</h4><div className="mt-2 space-y-2">{achievements.published.map((a:any)=><article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.learnerName}</strong> · {a.category}<p className="text-[var(--app-color-text-muted)]">Căn cứ: {a.sourceRefs?.length||0} nguồn backend · {dateLabel(a.evaluatedAt)} · {a.status==="announced"?"Đã biểu dương":"Đã xác nhận"}</p></article>)}</div>
+<h4 className="mt-4 font-bold">Hồ sơ thành tích của tôi</h4><div className="mt-2 space-y-2">{achievements.mine.map((a:any)=><article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{a.category}</strong><p>{a.status} · {dateLabel(a.evaluatedAt)} · lịch sử {a.history?.length||0} mốc</p></article>)}</div></section>}
+{tab === "recognition" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
           <form onSubmit={submitRecognition} className={`${cardClass} space-y-4`}>
             <h3 className="text-lg font-extrabold">Đề xuất thi đua, nêu gương</h3>
