@@ -198,3 +198,10 @@ for(const needle of ["QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)
   assert.ok(appsSrc.includes(needle),`apps script missing ${needle}`);
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");
+import {normalizeAnalyticsEvents} from "../src/services/analyticsService.ts";
+import {deriveKpis} from "../src/components/admin/dashboard/dashboardUtils.ts";
+const ev=normalizeAnalyticsEvents([{EventID:"e1",UserID:"u1",Username:"phase01lifecycle",FullName:"Phase01 Lifecycle Learner",Unit:"Ban CHQS xã Yên Thế",EventType:"QUIZ_SUBMIT",Score:5,CreatedAt:"2026-12-25T01:00:00Z"}]);
+assert.equal(ev[0].fullName,"Phase01 Lifecycle Learner");assert.equal(ev[0].unit,"Ban CHQS xã Yên Thế");assert.equal(ev[0].score,5);
+const kpis=deriveKpis({loggedInToday:2,loginEventsToday:9,averageScore:5,weakLearners:1,completedTopics:1,quizSubmissions:1,units:[{unit:"Ban CHQS xã Yên Thế",users:2,activeUsers:2,completionRate:null,averageScore:5,peqiAverage:null}]},true,{participation:{numerator:1,denominator:2,rate:50},overdue:1,plansActive:1,plansTotal:1});
+assert.equal(kpis.some(k=>k.id==="peqiAverage"),false);assert.match(String(kpis.find(k=>k.id==="loggedInToday")?.description),/9 lượt/);assert.equal(kpis[0].value,"1/2 (50.0%)");
+console.log("ADMIN OVERVIEW UAT114-117 PASS");
