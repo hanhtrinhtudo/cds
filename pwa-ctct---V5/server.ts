@@ -675,8 +675,10 @@ app.post("/api/auth/login", async (req, res) => {
       return res.status(403).json({ error: "Tai khoan da bi tu choi." });
     }
 
-    if (authUser.activationStatus === "pending_handover") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
-    if (authUser.activationStatus === "ready" && authUser.activationExpiresAt && Date.parse(authUser.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het; lien he quan tri vien xac nhan ban giao lai.", code: "ACTIVATION_EXPIRED" });
+    const activationStatus = authUser.activationStatus || (authUser.mustChangePassword ? "pending_handover" : "activated");
+    if (authUser.mustChangePassword && activationStatus !== "ready") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
+    if (authUser.mustChangePassword && authUser.activationExpiresAt && Date.parse(authUser.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het; lien he quan tri vien xac nhan ban giao lai.", code: "ACTIVATION_EXPIRED" });
+    if (authUser.mustChangePassword && !(authUser.activationCodeHash && await bcrypt.compare(String(req.body?.activationCode || ""), authUser.activationCodeHash))) return res.status(403).json({ error: "Ma kich hoat ban giao khong dung.", code: "ACTIVATION_CODE_INVALID" });
     const updatedUser = await dbEngine.updateUser(authUser.id, { lastLoginAt: new Date().toISOString() });
     loginRateLimiter.clear(attemptKey);
     await dbEngine.addAuditLog({
@@ -724,6 +726,8 @@ app.post("/api/auth/change-password", async (req, res) => {
     if (!authUser || !authUser.passwordHash) {
       return res.status(401).json({ error: "Khong tim thay tai khoan." });
     }
+    if (user.mustChangePassword && user.activationStatus !== "ready") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
+    if (user.mustChangePassword && user.activationExpiresAt && Date.parse(user.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het.", code: "ACTIVATION_EXPIRED" });
     const passwordOk = await bcrypt.compare(currentPassword || "", authUser.passwordHash);
     if (!passwordOk) {
       return res.status(401).json({ error: "Mat khau hien tai khong dung." });
@@ -733,7 +737,7 @@ app.post("/api/auth/change-password", async (req, res) => {
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await dbEngine.updateUserPassword(user.id, passwordHash, false);
-    await dbEngine.updateUser(user.id, { activationStatus: "activated", activationExpiresAt: undefined });
+    await dbEngine.updateUser(user.id, { activationStatus: "activated", activationExpiresAt: undefined, activationCodeHash: undefined, activationCodeSalt: undefined });
     const updatedUser = await dbEngine.getUserById(user.id);
     res.json(toPublicLoginResponse(updatedUser!));
   } catch (error: any) {
@@ -1172,7 +1176,7 @@ app.post(
       // Bắt buộc đổi ở lần đăng nhập tiếp theo; updatePassword cập nhật
       // password_changed_at. Nhật ký không chứa mật khẩu.
       await dbEngine.updateUserPassword(targetUser.id, passwordHash, true);
-      await dbEngine.updateUser(targetUser.id, { activationStatus: "pending_handover", handoverConfirmedAt: undefined, handoverConfirmedBy: undefined, activationExpiresAt: undefined });
+      await dbEngine.updateUser(targetUser.id, { activationStatus: "pending_handover", handoverConfirmedAt: undefined, handoverConfirmedBy: undefined, activationExpiresAt: undefined, activationCodeHash: undefined, activationCodeSalt: undefined });
       await dbEngine.addAuditLog({
         userId: req.user!.id,
         userName: req.user!.fullName,
@@ -2043,10 +2047,12 @@ app.post("/api/users/:id/confirm-handover", requireActiveUser, async (req, res) 
   if (!target) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
   if (!(actor.user.role === UserRole.ADMIN || (actor.canManageMilitia && isMilitiaUser(target, actor.units)))) return res.status(403).json({ error: "Không có quyền xác nhận bàn giao tài khoản này." });
   if (!target.mustChangePassword) return res.status(409).json({ error: "Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao." });
+  if (req.body?.identityVerified !== true) return res.status(400).json({ error: "Cần xác minh đúng người sử dụng khi bàn giao trực tiếp." });
   const now = new Date();
-  const updated = await dbEngine.updateUser(target.id, { activationStatus: "ready", handoverConfirmedAt: now.toISOString(), handoverConfirmedBy: actor.user.id, activationExpiresAt: new Date(now.getTime() + 72*60*60*1000).toISOString() });
+  const activationCode = String(10000000 + Math.floor(Math.random()*90000000));
+  const updated = await dbEngine.updateUser(target.id, { activationStatus: "ready", handoverConfirmedAt: now.toISOString(), handoverConfirmedBy: actor.user.id, activationExpiresAt: new Date(now.getTime() + 72*60*60*1000).toISOString(), activationCodeHash: await bcrypt.hash(activationCode, 12) });
   await dbEngine.addAuditLog({ userId: actor.user.id, userName: actor.user.fullName, action: "Xac nhan ban giao tai khoan", entityType: "user", entityId: target.id, metadata: { username: target.username, activationExpiresAt: updated.activationExpiresAt } });
-  res.json({ message: "Đã xác nhận bàn giao; tài khoản phải đăng nhập và đổi mật khẩu trong 72 giờ.", user: updated });
+  res.json({ message: "Đã xác nhận bàn giao; giao mã kích hoạt một lần trực tiếp cho đúng người sử dụng.", activationCode, user: updated });
 });
 
 // Education quality records: backend is the official source. The actor is
