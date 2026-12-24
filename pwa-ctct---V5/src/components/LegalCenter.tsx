@@ -32,7 +32,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   );
 
   // Common scenarios in military units / grassroots
-  const mockScenarios: LegalScenario[] = []; // Chỉ hiển thị tình huống đã duyệt từ backend; chưa có nội dung duyệt thì để trống.
+  const approvedScenarios: LegalScenario[] = []; // Chỉ hiển thị tình huống đã duyệt từ backend; chưa có nội dung duyệt thì để trống.
 
   const needle = normalizeSearchText(searchQuery);
   const filteredTopics = sortByAudiencePriority(
@@ -42,7 +42,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
     topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective, topic.content)
   );
   const filteredScenarios = sortByAudiencePriority(
-    mockScenarios.filter(scenario =>
+    approvedScenarios.filter(scenario =>
       !needle || normalizeSearchText(`${scenario.title} ${scenario.situation} ${scenario.question} ${scenario.lawCitation}`).includes(needle)
     ),
     scenario => classifyAudienceFit(scenario.title, scenario.situation, scenario.question, scenario.lawCitation)
