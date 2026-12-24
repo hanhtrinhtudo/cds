@@ -21,10 +21,12 @@ export const draftStorageKey = (userId: string) => `cdspct_quality_drafts_v2:${e
 export class QualitySaveError extends Error { draftSaved = true; }
 export const educationQualityService = {
   listDrafts(userId: string): any[] { try { return JSON.parse(localStorage.getItem(draftStorageKey(userId)) || "[]"); } catch { return []; } },
-  async migrateLegacyReflections(userId: string, batchId: string): Promise<any> {
+  async migrateLegacyReflections(userId: string, batchId: string, confirmed = false): Promise<any> {
+    if (!confirmed) throw new Error("Cần xác nhận rõ ràng trước khi migration dữ liệu legacy.");
+    if (currentUserId() !== "anonymous" && userId !== currentUserId()) throw new Error("Chỉ migration hồ sơ của tài khoản hiện tại.");
     const local = this.loadLegacyLocal();
     const records = local.reflections.filter((x:any)=>x.userId===userId).map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x}));
-    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed });
     return { created: result.created||0, skipped: result.skipped||0, failed: result.errors?.length||0 };
   },
   /** Cache only. Official records come from loadRemote(). */
@@ -44,7 +46,7 @@ export const educationQualityService = {
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
     const item = maybeItem || itemOrType;
-    const draftUser = maybeItem ? String(typeOrUser) : currentUserId();
+    const sessionUser = currentUserId(); const draftUser = maybeItem ? String(typeOrUser) : sessionUser; if (sessionUser !== "anonymous" && draftUser !== sessionUser) throw new Error("SESSION_CHANGED");
     const session = sessionKey();
     const { version, ...payload } = item || {};
     try {
