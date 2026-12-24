@@ -2616,7 +2616,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
     attempt.submittedAt = new Date().toISOString();
 
     await dbEngine.addQuizAttempt(attempt);
-    await educationQualityRepository.generateSpacedReviews(await qualityActor(req),attempt.id,questions,attempt.answers||{});
+    try{await educationQualityRepository.generateSpacedReviews(await qualityActor(req),attempt.id,questions,attempt.answers||{});}catch(e:any){return res.status(500).json({error:e.message||"Không tạo được lịch ôn tập.",code:"SPACED_REVIEW_FAILED"});}
 
     // Review result is evidence only; assignment completion also requires reflection.
     await dbEngine.addNotification({
@@ -2685,7 +2685,7 @@ app.post("/api/quiz/submit", requireActiveUser, async (req, res) => {
   attempt.status = "submitted";
 
   await dbEngine.addQuizAttempt(attempt);
-  await educationQualityRepository.generateSpacedReviews(await qualityActor(req),attempt.id,questions,answers||{});
+  try{await educationQualityRepository.generateSpacedReviews(await qualityActor(req),attempt.id,questions,answers||{});}catch(e:any){return res.status(500).json({error:e.message||"Không tạo được lịch ôn tập.",code:"SPACED_REVIEW_FAILED"});}
 
   // Auto-update progress based on the persisted quiz result
   const progressList = await dbEngine.getProgressForUser(user.id);

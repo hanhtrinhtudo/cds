@@ -1466,7 +1466,7 @@ ALTER TABLE learning_assignments ADD CONSTRAINT learning_assignments_assigned_mi
 -- is authorized in the API; RLS denies direct anon/authenticated access.
 CREATE TABLE IF NOT EXISTS education_quality_records (
     id TEXT PRIMARY KEY,
-    record_type TEXT NOT NULL CHECK (record_type IN ('reflection','remediation','assessment','effectiveness','recognition')),
+    record_type TEXT NOT NULL CHECK (record_type IN ('reflection','remediation','assessment','effectiveness','recognition','plan','lesson','library','interactive','spaced_review','scenario','register','inspection','resolution_task')),
     learner_id TEXT,
     unit TEXT NOT NULL DEFAULT '',
     village_id TEXT,
@@ -1495,6 +1495,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_salt TEXT;
 ALTER TABLE education_quality_records ADD COLUMN IF NOT EXISTS imported BOOLEAN NOT NULL DEFAULT FALSE;
+DO $$ BEGIN ALTER TABLE education_quality_records DROP CONSTRAINT IF EXISTS education_quality_records_record_type_check; ALTER TABLE education_quality_records ADD CONSTRAINT education_quality_records_record_type_check CHECK (record_type IN ('reflection','remediation','assessment','effectiveness','recognition','plan','lesson','library','interactive','spaced_review','scenario','register','inspection','resolution_task')); END $$;
 
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS progress_percent INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS participant_status TEXT;
