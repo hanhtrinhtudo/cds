@@ -74,7 +74,7 @@ async function createOfficer(email, unit) {
 const manager = await createOfficer("manager@example.test", "Ban CHQS xã Yên Thế");
 const outside = await createOfficer("outside@example.test", "Phòng Chính trị");
 const reflection = (id, commitment = "Synthetic course review") => ({
-  id, type: "reflection", learnerId, payload: { topicId: "local_topic", situationResponse: "Synthetic course notes", commitment }
+  id, type: "reflection", learnerId, payload: { userId: learnerId, topicId: "local_topic", situationResponse: "Synthetic course notes", commitment }
 });
 const write = (token, record, expectedVersion) => api(qualityPrefix + "/records", { method: "POST", token, body: { record, expectedVersion } });
 const migrate = (token, records) => api(qualityPrefix + "/migrate", {
@@ -90,7 +90,7 @@ assert.equal((await write(learner, reflection("test_updated_import", "Edited off
 assert.equal((await write(learner, reflection("test_official", "Updated course commitment"), 1)).record.version, 2);
 
 const recognition = { id: "test_award", type: "recognition", learnerId, status: "proposed", payload: {
-  category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "Completed the synthetic course"
+  nomineeId: learnerId, category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "Completed the synthetic course"
 } };
 await write(learner, recognition);
 await write(manager, { ...recognition, status: "approved" }, 1);
