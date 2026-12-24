@@ -44,6 +44,8 @@ export const educationQualityService = {
     return records;
   },
   async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); return r.records||[]; },
+  async answerInteractive(promptId:string,choice:number):Promise<any>{return apiClient.post("/api/interactive/answer",{promptId,choice});},
+  async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
     const item = maybeItem || itemOrType;

@@ -323,6 +323,9 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (method === "POST" && endpoint === "/api/education-quality/migrate") {
     return await legacyRequest("quality_records_migrate", { batchId: body.batchId, records: body.records || [], confirmed: body.confirmed === true }) as T;
   }
+  if(method==="POST"&&pathname==="/api/interactive/answer")return await legacyRequest("interactive_answer",body) as T;
+  if(method==="POST"&&pathname==="/api/spaced-review/answer")return await legacyRequest("spaced_review_answer",body) as T;
+  const agg=pathname.match(/^\/api\/interactive\/([^/]+)\/aggregate$/);if(method==="GET"&&agg)return await legacyRequest("interactive_aggregate",{promptId:decodeId(agg[1])}) as T;
   if (method === "POST" && endpoint === "/api/education-quality/rollback") {
     return await legacyRequest("quality_records_rollback", { batchId: body.batchId }) as T;
   }
