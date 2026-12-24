@@ -1,13 +1,13 @@
 // Backend records are official; localStorage below is cache/draft only.
 import type { EducationQualityRecords } from "../types";
-import { apiClient } from "./apiClient";
+import { apiClient, apiStorageScope } from "./apiClient";
 import { recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
 
 const LEGACY_KEY = "cdspct_education_quality_v1";
-const environmentKey = () => `${location.hostname}:${(import.meta as any).env?.VITE_API_BASE_URL || "legacy"}`;
+const environmentKey = () => apiStorageScope;
 const currentUserId = () => { try { return JSON.parse(localStorage.getItem("current_user") || "{}").id || "anonymous"; } catch { return "anonymous"; } };
 const scopedKey = (kind: string) => `cdspct_quality_${kind}_v2:${environmentKey()}:${currentUserId()}`;
-const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("auth_token") || ""}`;
+const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("app_auth_token") || localStorage.getItem("ctct_token") || localStorage.getItem("ptkv3_token") || ""}`;
 const emptyRecords = (): EducationQualityRecords => ({ reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: [] });
 export const emptyQualityRecords = emptyRecords;
 const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
@@ -33,14 +33,17 @@ export const educationQualityService = {
     return records;
   },
   async saveRecord(type: QualityRecordType, item: any): Promise<any> {
+    const session = sessionKey();
     const { version, ...payload } = item || {};
     try {
       const result = await apiClient.post<{ record: StoredQualityRecord }>("/api/education-quality/records", {
         record: { id: item.id, type, unit: item.unit, villageId: item.villageId, militiaCategory: item.militiaCategory, learnerId: item.learnerId || item.userId || item.nomineeId, status: item.status, payload },
         expectedVersion: version
       });
+      if (session !== sessionKey()) throw new Error("SESSION_CHANGED");
       return { id: result.record.id, ...result.record.payload, status: result.record.status, version: result.record.version, updatedAt: result.record.updatedAt };
     } catch (error) {
+      if (session !== sessionKey()) throw error;
       // Draft queue is explicitly unsynced; callers must not report success.
       try {
         const drafts = JSON.parse(localStorage.getItem(scopedKey("drafts")) || "[]");
@@ -50,10 +53,13 @@ export const educationQualityService = {
       throw error;
     }
   },
-  async migrateLegacyLocal(batchId: string): Promise<any> {
+  async migrateLegacyLocal(batchId: string, confirmed = false): Promise<any> {
+    if (!confirmed) throw new Error("Cần xác nhận rõ ràng trước khi migration dữ liệu legacy.");
     const local = this.loadLegacyLocal();
     const owner = currentUserId();
-    const owned = (x:any) => [x.userId,x.learnerId,x.nomineeId,x.proposedBy,x.createdBy].includes(owner);
+    let role=""; try { role=JSON.parse(localStorage.getItem("current_user")||"{}").role||""; } catch {}
+    const manager=["admin","political_officer","leader","instructor"].includes(role);
+    const owned = (x:any) => x.userId===owner || x.proposedBy===owner || x.createdBy===owner || (manager && (x.learnerId || x.nomineeId || x.cohort));
     const all = [
       ...local.reflections.map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x})),
       ...local.remediationPlans.map((x:any)=>({id:x.id,type:"remediation",learnerId:x.learnerId,status:x.status,payload:x})),
@@ -63,7 +69,7 @@ export const educationQualityService = {
     ];
     const records = all.filter((r:any) => owned(r.payload));
     const preserved = all.length - records.length;
-    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed });
     return { ...result, preservedUnknownOwner: preserved };
     // Legacy key is never deleted or overwritten here.
   },

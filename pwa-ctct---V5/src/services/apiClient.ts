@@ -18,6 +18,11 @@ const viteEnv = ((import.meta as any).env || {}) as Record<string, string | unde
 const API_BASE_URL = (viteEnv.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
+export const apiStorageScope = (() => {
+  const raw = LEGACY_AUTH_MODE ? `legacy:${LEGACY_AUTH_API_URL}` : `express:${API_BASE_URL || (typeof location!=="undefined"?location.origin:"server")}`;
+  let hash = 0; for (let i=0;i<raw.length;i++) hash = ((hash<<5)-hash+raw.charCodeAt(i))|0;
+  return `backend-${Math.abs(hash).toString(36)}`;
+})();
 
 const getErrorMessage = (status: number, message?: string): string => {
   if (message) return message;
