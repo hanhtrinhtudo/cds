@@ -154,9 +154,12 @@ export const learningRepository = {
       });
   },
 
-  async updateAssignment(id: string, updates: Partial<LearningAssignment>): Promise<LearningAssignment> {
-    const { data, error } = await supabase.from("learning_assignments").update(mapPartialAssignmentToDb(updates)).eq("id", id).select().single();
+  async updateAssignment(id: string, updates: Partial<LearningAssignment>, expectedVersion?: number): Promise<LearningAssignment> {
+    let q=supabase.from("learning_assignments").update({...mapPartialAssignmentToDb(updates),version:(expectedVersion||1)+1}).eq("id", id);
+    if(expectedVersion!==undefined)q=q.eq("version",expectedVersion);
+    const { data, error } = await q.select().maybeSingle();
     if (error) throw new Error(`Failed to update assignment: ${error.message}`);
+    if(!data)throw Object.assign(new Error("Assignment version conflict"),{status:409,code:"VERSION_CONFLICT"});
     return mapDbAssignment(data);
   },
   async addAssignment(assignment: LearningAssignment): Promise<LearningAssignment> {
@@ -375,7 +378,7 @@ function mapDbAssignment(row: any): LearningAssignment {
     required: row.required,
     deadline: row.deadline || undefined,
     status: row.status as any,
-    participantStatus: row.participant_status || (row.status==="completed"?"completed":"not_started"),
+    participantStatus: row.participant_status && row.participant_status!=="not_started" ? row.participant_status : (row.status==="completed"||Number(row.progress_percent)>=100?"completed":Number(row.progress_percent)>0||row.status==="in_progress"?"in_progress":"not_started"), version:Number(row.version||1),
     progressPercent: Number(row.progress_percent||0), completedAt: row.completed_at||undefined,
     completionSource: row.completion_source||undefined, decisionReason: row.decision_reason||undefined,
     decisionBy: row.decision_by||undefined, decisionAt: row.decision_at||undefined,
@@ -403,7 +406,7 @@ function mapAssignmentToDb(assign: LearningAssignment): any {
     completed_at: assign.completedAt||null, completion_source: assign.completionSource||null,
     decision_reason: assign.decisionReason||null, decision_by: assign.decisionBy||null,
     decision_at: assign.decisionAt||null, deferred_until: assign.deferredUntil||null,
-    history: assign.history||[], note: assign.note||null,
+    history: assign.history||[], note: assign.note||null, version: assign.version||1,
     created_at: assign.createdAt, updated_at: assign.updatedAt||assign.createdAt
   };
 }
