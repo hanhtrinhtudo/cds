@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {spacedDueDates,approvedScenarios,anonymousAggregate,registerCsv,aiAnswerAllowed,resolutionApplicable,learnerNav,adminNav,nextLessonStatus} from "../src/utils/cdsV2.ts";
+import {normalizeQualityRecord,assertCanWriteQuality} from "../src/utils/educationQualityRecords.ts";
+assert.equal(spacedDueDates("2026-01-01T00:00:00Z").length,4);
+assert.equal(approvedScenarios([{status:"draft",payload:{source:"x",basis:"y"}},{status:"approved",payload:{source:"x",basis:"y"}}]).length,1);
+assert.equal(anonymousAggregate([{choice:1,correct:true},{choice:1,correct:false}]).correctRate,.5);
+assert.match(registerCsv([{period:"2026-01",learnerId:"u1",result:"Đạt",source:"backend"}]),/u1/);
+assert.equal(aiAnswerAllowed({citations:[{source:"doc",approved:true}]}),true);
+assert.equal(aiAnswerAllowed({citations:[]}),false);
+assert.equal(resolutionApplicable({isPartyMember:true}),true);
+assert.equal(learnerNav.length,6);assert.equal(adminNav.length,8);
+assert.equal(nextLessonStatus("approved","publish"),"published");
+const mgr={id:"m1",role:"admin",organizationName:"Ban CHQS xã Yên Thế"};
+const lesson=normalizeQualityRecord(mgr,{id:"l1",type:"lesson",status:"draft",payload:{title:"Bài",planId:"p1",source:"doc"}});
+assert.throws(()=>assertCanWriteQuality(mgr,{...lesson,status:"published"}),/phê duyệt/);
+const reg=normalizeQualityRecord(mgr,{id:"r1",type:"register",status:"locked",payload:{period:"2026-01",learnerId:"u1",result:"Đạt",source:"backend"},learnerId:"u1"});
+assert.throws(()=>assertCanWriteQuality(mgr,reg,reg),/khóa/);
+console.log("CDS V2 PASS");
