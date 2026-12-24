@@ -34,7 +34,7 @@ import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, overallLearningPercent } from "../utils/display";
 import { Button, EmptyState } from "./ui";
 
-type QualityTab = "overview" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
+type QualityTab = "overview" | "centralized" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
 
 interface Props {
   user: User;
@@ -50,6 +50,7 @@ interface Props {
 
 const tabs: Array<{ id: QualityTab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "overview", label: "Tổng quan", icon: BarChart3 },
+  { id: "centralized", label: "Học tập trung", icon: CalendarClock },
   { id: "remediation", label: "Bồi dưỡng", icon: HeartHandshake },
   { id: "discussion", label: "Thảo luận", icon: MessageSquareText },
   { id: "assessment", label: "Đánh giá", icon: ClipboardCheck },
@@ -120,6 +121,7 @@ export default function PoliticalEducationQualityCenter({
     note: ""
   });
   const [achievements,setAchievements]=useState<any>({candidates:[],published:[],mine:[]});
+  const [sessions,setSessions]=useState<any[]>([]); const [sessionForm,setSessionForm]=useState({title:"",topicId:topics[0]?.id||"",startsAt:"",endsAt:"",place:"",instructorName:"",scope:"all",villageId:"",militiaCategory:""}); const loadSessions=async()=>{try{const r=await militiaService.centralizedSessions();setSessions(r.items||[]);}catch{setSessions([]);}};
   const [recognition, setRecognition] = useState({ nomineeName: "", category: "Hoàn thành tốt nhiệm vụ học tập", evidence: "" });
 
   useEffect(() => {
@@ -127,7 +129,7 @@ export default function PoliticalEducationQualityCenter({
     educationQualityService.loadRemote()
       .then(remote => { if (!cancelled) setRecords(remote); })
       .catch(() => { if (!cancelled) setMessage("Chưa tải được hồ sơ từ máy chủ; dữ liệu trên thiết bị chỉ là bản sao chưa xác nhận."); });
-    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),militiaService.myAchievements()]).then(([c,p,m])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
+    loadSessions(); Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),militiaService.myAchievements()]).then(([c,p,m])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
     return () => { cancelled = true; };
   }, []);
   const persist = async (type: "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition", item: any, next: EducationQualityRecords, success: string) => {
@@ -663,9 +665,25 @@ export default function PoliticalEducationQualityCenter({
         </div>
       )}
 
+
+      {tab === "centralized" && <section className={cardClass}><h3 className="text-lg font-extrabold">Giáo dục chính trị tập trung</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Lịch học, chuyên đề, địa điểm, người giảng và điểm danh do cán bộ xác nhận. Hoàn thành cần bằng chứng backend; không suy diễn tư tưởng hoặc kỷ luật từ điểm danh.</p>
+      {canManageQuality&&<form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={async e=>{e.preventDefault();try{await militiaService.createCentralizedSession({...sessionForm,startsAt:new Date(sessionForm.startsAt).toISOString(),endsAt:new Date(sessionForm.endsAt).toISOString()});setMessage("Đã tạo buổi học ở trạng thái dự thảo.");await loadSessions();}catch{setMessage("Chưa tạo được buổi học; kiểm tra chuyên đề, thời gian và phạm vi.");}}}>
+        <input required className={inputClass} placeholder="Tên buổi học" value={sessionForm.title} onChange={e=>setSessionForm({...sessionForm,title:e.target.value})}/>
+        <select required className={inputClass} value={sessionForm.topicId} onChange={e=>setSessionForm({...sessionForm,topicId:e.target.value})}>{topics.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
+        <input required type="datetime-local" className={inputClass} value={sessionForm.startsAt} onChange={e=>setSessionForm({...sessionForm,startsAt:e.target.value})}/>
+        <input required type="datetime-local" className={inputClass} value={sessionForm.endsAt} onChange={e=>setSessionForm({...sessionForm,endsAt:e.target.value})}/>
+        <input required className={inputClass} placeholder="Địa điểm" value={sessionForm.place} onChange={e=>setSessionForm({...sessionForm,place:e.target.value})}/>
+        <input required className={inputClass} placeholder="Người giảng" value={sessionForm.instructorName} onChange={e=>setSessionForm({...sessionForm,instructorName:e.target.value})}/>
+        <select className={inputClass} value={sessionForm.scope} onChange={e=>setSessionForm({...sessionForm,scope:e.target.value})}><option value="all">Toàn bộ lực lượng</option><option value="village">Theo thôn/bản</option><option value="category">Theo đối tượng</option></select>
+        <input className={inputClass} placeholder="Mã thôn (YT01) hoặc đối tượng (mobile)" value={sessionForm.scope==="village"?sessionForm.villageId:sessionForm.militiaCategory} onChange={e=>setSessionForm(sessionForm.scope==="village"?{...sessionForm,villageId:e.target.value}:{...sessionForm,militiaCategory:e.target.value})}/>
+        <Button type="submit" variant="primary">Tạo dự thảo</Button></form>}
+      <div className="mt-4 space-y-3">{sessions.map((s:any)=><article key={s.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{s.title}</strong><p>{s.topicTitle} · {new Date(s.startsAt).toLocaleString("vi-VN")} · {s.place} · {s.instructorName}</p><p>Trạng thái: {s.status} · Tham dự: {s.participants?.length||0}{s.myParticipant?` · Của tôi: ${s.myParticipant.attendanceStatus}/${s.myParticipant.completionStatus}`:""}</p>
+      <div className="mt-2 flex flex-wrap gap-2">{canManageQuality&&s.status==="draft"&&<Button size="sm" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"approved",s.version);loadSessions();}}>Phê duyệt</Button>}{canManageQuality&&s.status==="approved"&&<Button size="sm" variant="primary" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"published",s.version);loadSessions();}}>Công bố</Button>}{!canManageQuality&&s.status==="published"&&<Button size="sm" variant="primary" onClick={async()=>{await militiaService.registerCentralizedSession(s.id);loadSessions();}}>Đăng ký tham dự</Button>}{canManageQuality&&s.status==="published"&&<Button size="sm" onClick={async()=>{await militiaService.transitionCentralizedSession(s.id,"completed",s.version);loadSessions();}}>Kết thúc buổi</Button>}</div>
+      {canManageQuality&&s.participants?.map((pt:any)=><div key={pt.id} className="mt-2 flex flex-wrap items-center gap-2"><span>{pt.learnerName}: {pt.attendanceStatus}/{pt.completionStatus}</span>{["present","absent","excused"].map(a=><Button key={a} size="sm" variant="secondary" onClick={async()=>{await militiaService.attendanceCentralizedSession(s.id,pt.userId,a,pt.version);loadSessions();}}>{a==="present"?"Có mặt":a==="absent"?"Vắng":"Có phép"}</Button>)}</div>)}
+      </article>)}</div></section>}
       {tab === "recognition" && <section className={cardClass}><h3 className="text-lg font-extrabold">Ghi nhận kết quả, biểu dương</h3><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ từ nhiệm vụ, kiểm tra chính thức và tiến bộ do backend xác nhận. Phần mềm chỉ hỗ trợ đề xuất; cán bộ có thẩm quyền quyết định, không tự động khen thưởng.</p>
 {canManageQuality&&<div className="mt-3 space-y-2">{achievements.candidates.map((c:any)=><article key={c.learnerId} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{c.learnerName}</strong><p>Hoàn thành {c.metrics.requiredCompleted}/{c.metrics.requiredTotal} nhiệm vụ · Điểm chính thức cao nhất {c.metrics.bestOfficialScore??"—"} · Tiến bộ {c.metrics.progressDelta}</p><div className="mt-2 flex flex-wrap gap-2">{c.basis.map((b:any)=><Button key={b.type} size="sm" variant="secondary" onClick={async()=>{try{await militiaService.proposeAchievement(c.learnerId,b.type);setMessage("Đã tạo đề xuất ghi nhận từ căn cứ backend.");}catch{setMessage("Chưa tạo được đề xuất; kiểm tra căn cứ/phạm vi.");}}}>{b.label}</Button>)}</div></article>)}</div>}
-<h4 className="mt-4 font-bold">Thành tích đã xác nhận/công bố</h4><div className="mt-2 space-y-2">{achievements.published.map((a:any)=><article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.learnerName}</strong> · {a.category}<p className="text-[var(--app-color-text-muted)]">Căn cứ: {a.sourceRefs?.length||0} nguồn backend · {dateLabel(a.evaluatedAt)} · {a.status==="announced"?"Đã biểu dương":"Đã xác nhận"}</p></article>)}</div>
+<h4 className="mt-4 font-bold">Thành tích đã biểu dương</h4><div className="mt-2 space-y-2">{achievements.published.map((a:any)=><article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.learnerName}</strong> · {a.category}<p className="text-[var(--app-color-text-muted)]">Căn cứ: {a.sourceRefs?.length||0} nguồn backend · {dateLabel(a.evaluatedAt)} · {"Đã biểu dương"}</p></article>)}</div>
 <h4 className="mt-4 font-bold">Hồ sơ thành tích của tôi</h4><div className="mt-2 space-y-2">{achievements.mine.map((a:any)=><article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{a.category}</strong><p>{a.status} · {dateLabel(a.evaluatedAt)} · lịch sử {a.history?.length||0} mốc</p></article>)}</div></section>}
 {tab === "recognition" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
