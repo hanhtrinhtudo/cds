@@ -685,10 +685,10 @@ app.post("/api/auth/login", async (req, res) => {
 
     const activationStatus = authUser.activationStatus || (authUser.mustChangePassword ? "pending_handover" : "activated");
     if (authUser.mustChangePassword && activationStatus !== "ready") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
-    if (authUser.mustChangePassword && authUser.activationExpiresAt && Date.parse(authUser.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het; lien he quan tri vien xac nhan ban giao lai.", code: "ACTIVATION_EXPIRED" });
-    if (authUser.mustChangePassword && !(authUser.activationCodeHash && await bcrypt.compare(String(req.body?.activationCode || ""), authUser.activationCodeHash))) {
-      recordLoginFailure(attemptKey);
-      return res.status(403).json({ error: "Ma kich hoat ban giao khong dung.", code: "ACTIVATION_CODE_INVALID" });
+    if (authUser.mustChangePassword && (!authUser.activationExpiresAt || Date.parse(authUser.activationExpiresAt) < Date.now())) {
+      await dbEngine.updateUser(authUser.id, { activationStatus: "pending_handover", handoverConfirmedAt: undefined, handoverConfirmedBy: undefined, activationExpiresAt: undefined, activationCodeHash: undefined, activationCodeSalt: undefined });
+      await dbEngine.addAuditLog({ userId: authUser.id, userName: authUser.fullName, action: "Cua so dang nhap lan dau het han", entityType: "user", entityId: authUser.id, metadata: { reason: "first_login_window_expired" } }).catch(() => undefined);
+      return res.status(403).json({ error: "Cua so dang nhap lan dau da het; lien he quan tri vien xac nhan ban giao lai.", code: "FIRST_LOGIN_WINDOW_EXPIRED" });
     }
     const updatedUser = await dbEngine.updateUser(authUser.id, { lastLoginAt: new Date().toISOString() });
     loginRateLimiter.clear(attemptKey);
@@ -738,7 +738,7 @@ app.post("/api/auth/change-password", async (req, res) => {
       return res.status(401).json({ error: "Khong tim thay tai khoan." });
     }
     if (user.mustChangePassword && user.activationStatus !== "ready") return res.status(403).json({ error: "Tai khoan chua duoc xac nhan ban giao truc tiep.", code: "HANDOVER_NOT_CONFIRMED" });
-    if (user.mustChangePassword && user.activationExpiresAt && Date.parse(user.activationExpiresAt) < Date.now()) return res.status(403).json({ error: "Thoi han kich hoat da het.", code: "ACTIVATION_EXPIRED" });
+    if (user.mustChangePassword && (!user.activationExpiresAt || Date.parse(user.activationExpiresAt) < Date.now())) { await dbEngine.updateUser(user.id, { activationStatus: "pending_handover", handoverConfirmedAt: undefined, handoverConfirmedBy: undefined, activationExpiresAt: undefined, activationCodeHash: undefined, activationCodeSalt: undefined }); return res.status(403).json({ error: "Cua so dang nhap lan dau da het.", code: "FIRST_LOGIN_WINDOW_EXPIRED" }); }
     const passwordOk = await bcrypt.compare(currentPassword || "", authUser.passwordHash);
     if (!passwordOk) {
       return res.status(401).json({ error: "Mat khau hien tai khong dung." });
@@ -2075,10 +2075,9 @@ app.post("/api/users/:id/confirm-handover", requireActiveUser, async (req, res) 
   if (!target.mustChangePassword) return res.status(409).json({ error: "Tài khoản đã kích hoạt/đổi mật khẩu, không cần xác nhận bàn giao." });
   if (req.body?.identityVerified !== true) return res.status(400).json({ error: "Cần xác minh đúng người sử dụng khi bàn giao trực tiếp." });
   const now = new Date();
-  const activationCode = String(randomInt(10000000, 100000000));
-  const updated = await dbEngine.updateUser(target.id, { activationStatus: "ready", handoverConfirmedAt: now.toISOString(), handoverConfirmedBy: actor.user.id, activationExpiresAt: new Date(now.getTime() + 72*60*60*1000).toISOString(), activationCodeHash: await bcrypt.hash(activationCode, 12) });
+  const updated = await dbEngine.updateUser(target.id, { activationStatus: "ready", handoverConfirmedAt: now.toISOString(), handoverConfirmedBy: actor.user.id, activationExpiresAt: new Date(now.getTime() + 15*60*1000).toISOString(), activationCodeHash: undefined, activationCodeSalt: undefined });
   await dbEngine.addAuditLog({ userId: actor.user.id, userName: actor.user.fullName, action: "Xac nhan ban giao tai khoan", entityType: "user", entityId: target.id, metadata: { username: target.username, activationExpiresAt: updated.activationExpiresAt } });
-  res.json({ message: "Đã xác nhận bàn giao; giao mã kích hoạt một lần trực tiếp cho đúng người sử dụng.", activationCode, user: sanitizeUser(updated) });
+  res.json({ message: "Đã xác nhận bàn giao. Người dùng đăng nhập bằng tài khoản và mật khẩu khởi tạo, rồi đổi mật khẩu trong 15 phút.", user: sanitizeUser(updated) });
 });
 
 // Education quality records: backend is the official source. The actor is
