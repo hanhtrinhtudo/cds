@@ -318,13 +318,15 @@ const normalizeConversation = (
 };
 
 
-async function fetchApprovedSources(event:NetlifyEvent,question:string){
+async function fetchApprovedSources(event:NetlifyEvent,question:string,scope:any={}){
   if(sensitiveRequest(question))return[];
   const url=process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
   const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
   if(!url||!token)return[];
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"quality_records_list",token})});
-  const data:any=await r.json();return retrieveApprovedSources(question,Array.isArray(data.records)?data.records:[]);}catch{return[];}
+  const data:any=await r.json();return retrieveApprovedSources(question,Array.isArray(data.records)?data.records:[],4,{
+    topicId:String(scope.topicId||"")||undefined,versionLabel:String(scope.versionLabel||"")||undefined,
+    source:String(scope.source||"")||undefined,title:String(scope.title||"")||undefined});}catch{return[];}
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
@@ -360,7 +362,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
-  const aiSources=await fetchApprovedSources(event,question);
+  const material=asRecord(asRecord(payload.context).currentMaterial);
+  const aiSources=await fetchApprovedSources(event,question,{topicId:payload.topicId||material.topicId,versionLabel:payload.versionLabel||material.versionLabel,source:payload.source||material.source});
   if(!aiSources.length)return jsonResponse(200,{ok:true,verified:false,data:{answer:AI_NO_SOURCE,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer:AI_NO_SOURCE,content:AI_NO_SOURCE});
   try {
     const generated = await generateAIText({
