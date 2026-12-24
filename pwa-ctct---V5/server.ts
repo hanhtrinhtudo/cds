@@ -187,7 +187,7 @@ const assertTemporaryPasswordPolicy = (
   }
 };
 
-const sanitizeUser = (user: any) => { const { activationCodeHash, activationCodeSalt, passwordHash, ...safe } = user || {}; return safe; };
+const sanitizeUser = (user: any) => { const { activationCodeHash, activationCodeSalt, passwordHash, salt, hash, ...safe } = user || {}; return safe; };
 const toPublicLoginResponse = (user: User) => ({
   message: "Dang nhap thanh cong.",
   token: signAppToken(user),
@@ -333,11 +333,11 @@ const resolveOrganizationName = (user: User, units: UnitRow[] = []): string => {
 
 const withOrganization = (user: User, units: UnitRow[] = []): User => {
   const organizationName = resolveOrganizationName(user, units);
-  return {
+  return sanitizeUser({
     ...user,
     unitId: organizationName || user.unitId,
     organizationName: organizationName || user.organizationName
-  };
+  });
 };
 
 /** Tài khoản có chi tiết dân quân (thôn/đối tượng) cần bảo vệ theo scope. */
@@ -417,7 +417,7 @@ const redactMilitiaDetail = (user: User): User => {
     forceHistory,
     ...rest
   } = user;
-  return { ...rest, email: "", phone: "" };
+  return sanitizeUser({ ...rest, email: "", phone: "" });
 };
 
 const presentUserForActor = (actor: ActorContext, target: User): User => {
@@ -627,7 +627,7 @@ app.post("/api/auth/register", async (req, res) => {
       metadata: { unitId: canonicalUnit }
     });
 
-    res.json({ message: "Dang ky thanh cong! Vui long cho can bo chi huy phe duyet tai khoan.", user: newUser });
+    res.json({ message: "Dang ky thanh cong! Vui long cho can bo chi huy phe duyet tai khoan.", user: sanitizeUser(newUser) });
   } catch (error: any) {
     res.status(400).json({ error: error.message || "Dang ky that bai." });
   }
@@ -993,7 +993,7 @@ app.post("/api/users/:id/management-scopes", requireRole([UserRole.ADMIN]), asyn
       entityId: user.id,
       metadata: { managementScopes: user.managementScopes }
     });
-    res.json({ message: "Da cap nhat pham vi quan ly.", user });
+    res.json({ message: "Da cap nhat pham vi quan ly.", user: sanitizeUser(user) });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1020,7 +1020,7 @@ app.post("/api/users/:id/change-unit", requireRole([UserRole.ADMIN]), async (req
       entityId: req.params.id,
       metadata: { unitId: canonicalUnit }
     });
-    res.json({ message: "Đã cập nhật đơn vị tài khoản.", user });
+    res.json({ message: "Đã cập nhật đơn vị tài khoản.", user: sanitizeUser(user) });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1077,7 +1077,7 @@ app.post("/api/users/:id/approve", requireRole([UserRole.ADMIN, UserRole.POLITIC
       createdAt: new Date().toISOString()
     });
 
-    res.json({ message: "Phê duyệt tài khoản thành công.", user });
+    res.json({ message: "Phê duyệt tài khoản thành công.", user: sanitizeUser(user) });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1102,7 +1102,7 @@ app.post("/api/users/:id/reject", requireRole([UserRole.ADMIN, UserRole.POLITICA
       metadata: { rejectedUser: user.fullName }
     });
 
-    res.json({ message: "Đã từ chối đơn đăng ký tài khoản.", user });
+    res.json({ message: "Đã từ chối đơn đăng ký tài khoản.", user: sanitizeUser(user) });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1127,7 +1127,7 @@ app.post("/api/users/:id/suspend", requireRole([UserRole.ADMIN, UserRole.POLITIC
       metadata: { suspendedUser: user.fullName }
     });
 
-    res.json({ message: "Đã tạm khóa tài khoản quân nhân.", user });
+    res.json({ message: "Đã tạm khóa tài khoản quân nhân.", user: sanitizeUser(user) });
   } catch (err: any) {
     res.status(404).json({ error: err.message });
   }
@@ -1147,7 +1147,7 @@ app.post("/api/users/:id/reactivate", requireRole([UserRole.ADMIN, UserRole.POLI
       entityId: user.id,
       metadata: { reactivatedUser: user.fullName }
     });
-    res.json({ message: "Da kich hoat lai tai khoan.", user });
+    res.json({ message: "Da kich hoat lai tai khoan.", user: sanitizeUser(user) });
   } catch (error: any) {
     res.status(404).json({ error: error.message || "Khong the kich hoat lai tai khoan." });
   }
@@ -1233,7 +1233,7 @@ app.post("/api/users/:id/change-role", requireRole([UserRole.ADMIN]), async (req
       entityId: user.id,
       metadata: { role }
     });
-    res.json({ message: "Da thay doi vai tro nguoi dung.", user });
+    res.json({ message: "Da thay doi vai tro nguoi dung.", user: sanitizeUser(user) });
   } catch (error: any) {
     res.status(404).json({ error: error.message || "Khong the thay doi vai tro." });
   }
@@ -1326,7 +1326,7 @@ app.get("/api/militia/users", requireMilitiaScope, async (req, res) => {
     )
     .sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
 
-  res.json({ users, total: users.length });
+  res.json({ users: users.map(sanitizeUser), total: users.length });
 });
 
 interface MilitiaBulkRowInput {
@@ -1614,8 +1614,8 @@ app.post("/api/militia/users/bulk", requireMilitiaScope, async (req, res) => {
     createdCount: created.length,
     skippedCount: skipped.length,
     failedCount: failed.length,
-    created,
-    users: created,
+    created: created.map(sanitizeUser),
+    users: created.map(sanitizeUser),
     handover,
     skipped,
     failed,
