@@ -13,8 +13,8 @@ interface TopUnitsPanelProps {
 
 export default function TopUnitsPanel({ loading, available, units, onSelect }: TopUnitsPanelProps) {
   const ranked = [...units]
-    .filter(unit => unit.peqiAverage !== undefined || unit.completionRate !== undefined || unit.averageScore !== undefined || unit.activeUsers !== undefined)
-    .sort((a, b) => Number(b.peqiAverage ?? b.completionRate ?? b.averageScore ?? b.activeUsers ?? 0) - Number(a.peqiAverage ?? a.completionRate ?? a.averageScore ?? a.activeUsers ?? 0))
+    .filter(unit => unit.completionRate !== undefined || unit.averageScore !== undefined || unit.activeUsers !== undefined)
+    .sort((a, b) => Number(b.completionRate ?? b.averageScore ?? b.activeUsers ?? 0) - Number(a.completionRate ?? a.averageScore ?? a.activeUsers ?? 0))
     .slice(0, 5);
 
   return (
@@ -38,7 +38,7 @@ export default function TopUnitsPanel({ loading, available, units, onSelect }: T
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{unit.unit}</AppText>
-                <AppCaption truncate>Chỉ số theo dõi {metricText(unit.peqiAverage)} • Hoàn thành {metricText(unit.completionRate, "%")} • Điểm {metricText(unit.averageScore)}</AppCaption>
+                <AppCaption truncate>Hoàn thành {metricText(unit.completionRate, "%")} • Điểm {metricText(unit.averageScore)}</AppCaption>
               </div>
               <AppCaption className="shrink-0 font-bold">{metricText(unit.activeUsers)}</AppCaption>
             </button>

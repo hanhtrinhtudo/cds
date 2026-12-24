@@ -19,7 +19,9 @@ const iconById: Record<string, React.ComponentType<{ size?: number }>> = {
   averageScore: Gauge,
   weakLearners: AlertTriangle,
   slowUnits: TrendingDown,
-  peqiAverage: Award
+  participation: ClipboardCheck,
+  overdue: AlertTriangle,
+  plans: BookOpenCheck
 };
 
 export default function CommandKpiGrid({ loading, available, kpis, onSelect }: CommandKpiGridProps) {

@@ -46,7 +46,7 @@ export default function UnitProgressPanel({ loading, available, units, onSelect 
                     <div className="h-2 overflow-hidden rounded-full bg-white">
                       <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${completion}%` }} />
                     </div>
-                    <AppCaption className="mt-1 font-bold">Hoàn thành {metricText(unit.completionRate, "%")} • Chỉ số theo dõi {metricText(unit.peqiAverage)}</AppCaption>
+                    <AppCaption className="mt-1 font-bold">Hoàn thành {metricText(unit.completionRate, "%")}</AppCaption>
                   </div>
                 ) : (
                   <AppCaption className="mt-2">Chưa có tín hiệu hoàn thành.</AppCaption>

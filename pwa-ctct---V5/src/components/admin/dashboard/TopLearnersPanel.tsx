@@ -13,8 +13,8 @@ interface TopLearnersPanelProps {
 
 export default function TopLearnersPanel({ loading, available, learners, onSelect }: TopLearnersPanelProps) {
   const ranked = learners
-    .filter(item => item.peqi !== undefined || item.completedTopics !== undefined || item.averageScore !== undefined || item.activityCount > 0)
-    .sort((a, b) => Number(b.peqi ?? b.completedTopics ?? b.averageScore ?? b.activityCount ?? 0) - Number(a.peqi ?? a.completedTopics ?? a.averageScore ?? a.activityCount ?? 0))
+    .filter(item => item.completedTopics !== undefined || item.averageScore !== undefined || item.activityCount > 0)
+    .sort((a, b) => Number(b.completedTopics ?? b.averageScore ?? b.activityCount ?? 0) - Number(a.completedTopics ?? a.averageScore ?? a.activityCount ?? 0))
     .slice(0, 6);
 
   return (
@@ -38,7 +38,7 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{learner.fullName}</AppText>
-                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Chỉ số theo dõi {metricText(learner.peqi)} • Điểm {metricText(learner.averageScore)}</AppCaption>
+                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Điểm {metricText(learner.averageScore)}</AppCaption>
               </div>
               <AppCaption className="shrink-0 text-right">{formatTime(learner.latestActivity)}</AppCaption>
             </button>

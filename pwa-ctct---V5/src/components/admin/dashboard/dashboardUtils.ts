@@ -46,9 +46,8 @@ export const formatTime = (value?: string): string => {
 
 export const unitStatus = (unit: UnitProgressItem): { label: string; tone: WidgetTone } => {
   const completion = Number(unit.completionRate ?? NaN);
-  const peqi = Number(unit.peqiAverage ?? NaN);
   const score = Number(unit.averageScore ?? NaN);
-  const signal = Number.isFinite(peqi) ? peqi : Number.isFinite(completion) ? completion : Number.isFinite(score) ? score * 10 : NaN;
+  const signal = Number.isFinite(completion) ? completion : NaN;
   if (!Number.isFinite(signal)) return { label: "Theo dõi", tone: "neutral" };
   if (signal >= 80) return { label: "Tốt", tone: "good" };
   if (signal >= 65) return { label: "Theo dõi", tone: "neutral" };
@@ -63,25 +62,24 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
   return "neutral";
 };
 
-export const deriveKpis = (summary: AnalyticsSummary, available: boolean): CommandKpi[] => {
-  const units = summary.units || [];
-  const slowUnits = available ? units.filter(unit => Number(unit.completionRate || 0) < 65).length : undefined;
-  const peqiAverage = (summary as AnalyticsSummary & { peqiAverage?: number }).peqiAverage;
+export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
+export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}): CommandKpi[] => {
+  const rate=work.participation?.rate;
   return [
-    { id: "loggedInToday", label: "Đã đăng nhập hôm nay", value: summary.loggedInToday, tone: "neutral", description: "Số tài khoản có phiên đăng nhập trong phạm vi đã chọn." },
-    { id: "learningToday", label: "Đang học", value: summary.learningToday, tone: "good", description: "Học viên có hoạt động học tập gần đây." },
-    { id: "completedToday", label: "Hoàn thành hôm nay", value: summary.completedTopics, tone: "good", description: "Lượt hoàn thành bài học/chuyên đề." },
-    { id: "submissions", label: "Nộp bài ôn tập / kiểm tra", value: summary.quizSubmissions, tone: "neutral", description: "Số lượt nộp bài đã ghi nhận." },
-    { id: "averageScore", label: "Điểm trung bình", value: summary.averageScore, tone: Number(summary.averageScore || 0) >= 8 ? "good" : Number(summary.averageScore || 0) > 0 ? "warning" : "neutral", description: "Điểm trung bình từ kết quả có dữ liệu." },
-    { id: "weakLearners", label: "Học viên cần hỗ trợ", value: summary.weakLearners, tone: Number(summary.weakLearners || 0) > 0 ? "warning" : "neutral", description: "Học viên có tín hiệu cần theo dõi." },
-    { id: "slowUnits", label: "Đơn vị chậm tiến độ", value: slowUnits, tone: Number(slowUnits || 0) > 0 ? "danger" : "neutral", description: "Đơn vị có tiến độ dưới ngưỡng theo dõi." },
-    { id: "peqiAverage", label: "Chỉ số theo dõi trung bình", value: peqiAverage, tone: Number(peqiAverage || 0) >= 80 ? "good" : Number(peqiAverage || 0) >= 50 ? "warning" : "neutral", description: "Chỉ số theo dõi học tập thử nghiệm, cần đối chiếu với đánh giá của cán bộ phụ trách." }
+    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate==null?null:`${work.participation!.numerator}/${work.participation!.denominator} (${rate.toFixed(1)}%)`,tone:rate==null?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ / tổng nhiệm vụ đến hạn."},
+    { id:"overdue",label:"Nhiệm vụ quá hạn",value:work.overdue,tone:Number(work.overdue||0)>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
+    { id:"averageScore",label:"Điểm kiểm tra trung bình",value:summary.averageScore,tone:Number(summary.averageScore||0)>=6.6?"good":summary.averageScore==null?"neutral":"warning",description:"Chỉ từ kết quả đã ghi nhận trong phạm vi đã chọn."},
+    { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:work.remediationNeeded??summary.weakLearners,tone:Number(work.remediationNeeded??summary.weakLearners??0)>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
+    { id:"completedToday",label:"Hoàn thành bài học",value:summary.completedTopics,tone:"good",description:"Lượt hoàn thành đã được backend ghi nhận."},
+    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:summary.quizSubmissions,tone:"neutral",description:"Số lượt nộp bài, không phải số người."},
+    { id:"plans",label:"Kế hoạch đang thực hiện",value:work.plansTotal==null?null:`${work.plansActive||0}/${work.plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt/đang thực hiện trên tổng kế hoạch đã đăng ký."},
+    { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:summary.loggedInToday,tone:"neutral",description:`Đếm theo người, không theo lượt${summary.loginEventsToday!=null?` (${summary.loginEventsToday} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
 };
-
 export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): LearnerSignal[] => {
   const map = new Map<string, LearnerSignal>();
-  events.forEach(event => {
+  const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
+  events.forEach(event => { const known:any=directory.get(event.userId)||directory.get(event.username||""); if(known){event={...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)};}
     const id = event.userId || event.username || event.fullName;
     if (!id) return;
     const existing = map.get(id);
@@ -110,7 +108,7 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
   });
   return Array.from(map.values())
     .filter(item => item.activityCount > 0 || item.averageScore !== undefined || item.completedTopics !== undefined)
-    .sort((a, b) => (b.peqi || 0) - (a.peqi || 0) || b.activityCount - a.activityCount)
+    .sort((a,b)=>(a.averageScore??99)-(b.averageScore??99)||b.activityCount-a.activityCount)
     .slice(0, 8);
 };
 
