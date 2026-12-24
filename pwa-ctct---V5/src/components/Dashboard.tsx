@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   User,
   LearningTopic,
@@ -17,6 +17,7 @@ import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceNam
 import { dedupeNews, filterRelevantNews } from "../services/newsService";
 import { sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
+import { learningService } from "../services/learningService";
 
 interface DashboardProps {
   user: User;
@@ -48,6 +49,8 @@ export default function Dashboard({
   // Panel "cần ôn lại + tin mới" do trạng thái này điều khiển: đóng ngay
   // trước khi đổi route để không còn mở phủ lên màn hình đích/khi quay lại.
   const [morePanelOpen, setMorePanelOpen] = useState(false);
+  const [myAssignments, setMyAssignments] = useState<any[]>([]);
+  useEffect(()=>{learningService.getMyAssignments().then((x:any)=>setMyAssignments(Array.isArray(x)?x:x?.items||[])).catch(()=>setMyAssignments([]));},[user.id]);
   const navigate = (tab: string, arg?: any) => {
     setMorePanelOpen(false);
     onNavigate(tab, arg);
@@ -301,6 +304,7 @@ export default function Dashboard({
             })}
           </nav>
 
+{myAssignments.length>0&&(<section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4"><h3 className="text-sm font-extrabold">Nhiệm vụ học tập được giao</h3><div className="mt-2 space-y-2">{myAssignments.map(a=>(<div key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>{a.topicTitle||a.topicId}</strong> · {a.required?"Bắt buộc":"Tự học"} · {({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus]||a.participantStatus}{a.deadline?` · Hạn ${new Date(a.deadline).toLocaleDateString("vi-VN")}`:""} · Tiến độ {a.progressPercent||0}%{a.decisionReason?` · Căn cứ: ${a.decisionReason}`:""}</div>))}</div></section>)}
           {(overdueTopics.length > 0 || dueSoonTopics.length > 0) && (
             <section className="rounded-[12px] border border-amber-200 bg-amber-50 p-4" aria-labelledby="learning-reminders-title">
               <h3 id="learning-reminders-title" className="text-sm font-extrabold text-amber-950">Nhắc nhiệm vụ học tập</h3>
