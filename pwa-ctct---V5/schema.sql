@@ -1526,3 +1526,9 @@ ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS total_questions INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS graded_by_backend BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS classification TEXT;
+
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS question_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS remediation_assignment_id TEXT;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS baseline_attempt_id TEXT;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS source_attempt_id TEXT;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS remediation BOOLEAN NOT NULL DEFAULT FALSE;
