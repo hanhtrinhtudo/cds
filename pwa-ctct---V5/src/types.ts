@@ -36,6 +36,7 @@ export interface User {
   note?: string;
   passwordChangedAt?: string;
   managementScopes?: string[];
+  isPartyMember?: boolean;
   forceHistory?: Array<{ changedAt: string; changedBy?: string; fromVillageId?: string; toVillageId?: string; fromCategory?: string; toCategory?: string; fromStatus?: string; toStatus?: string; note?: string }>;
   role: UserRole;
   accountStatus: AccountStatus;
