@@ -5,7 +5,7 @@ const login=(email,password)=>api("/api/auth/login",{method:"POST",body:{email,p
 if(process.argv.includes("--read-after-restart")){const{token}=await login("phaselearner@example.test",process.env.CDS_PHASE_LEARNER_PASSWORD);const h=await api("/api/exam-attempts/history?assessmentType=official",{token});assert.equal(h.latest.score,8);assert.equal(h.latest.classification,"Giỏi");console.log("PASS Phase03 official result durable after Express restart");process.exit(0);}
 const{token:admin}=await login("admin@example.test",process.env.CDS_TEST_ADMIN_PASSWORD);
 const shared="123456",personal=process.env.CDS_PHASE_LEARNER_PASSWORD||`Aa8_${randomUUID()}`;
-const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"mobile",villageId:"YT01",forceStatus:"active",role:"member"}]}});
+const bulk=await api("/api/militia/users/bulk",{method:"POST",token:admin,status:201,body:{temporaryPassword:shared,users:[{email:"phaselearner@example.test",username:"phaselearner",fullName:"Phase Learner",militiaCategory:"specialist",villageId:"YT01",forceStatus:"active",role:"member"}]}});
 const learnerId=bulk.created[0].id;await api(`/api/users/${learnerId}/approve`,{method:"POST",token:admin});
 const hand=await api(`/api/users/${learnerId}/confirm-handover`,{method:"POST",token:admin,body:{identityVerified:true}});
 const temp=await api("/api/auth/login",{method:"POST",body:{email:"phaselearner@example.test",password:shared,activationCode:hand.activationCode}});
@@ -15,10 +15,10 @@ await api("/api/militia/assignments/report",{token:learner,status:403});
 const topic=await api("/api/learning/topics",{method:"POST",token:admin,body:{title:"Phase topic",category:"Synthetic",content:"Lesson",required:true}});
 const questions=[];for(let i=0;i<10;i++)questions.push(await api("/api/quiz/questions",{method:"POST",token:admin,status:201,body:{topicId:topic.id,type:"single",questionText:`Q${i}`,options:["A","B"],correctAnswers:[0],explanation:"Because A"}}));
 await api("/api/quiz/questions",{method:"POST",token:admin,status:400,body:{topicId:topic.id,type:"single",questionText:"Bad",options:["A","B"],correctAnswers:[0],explanation:""}});
-const assign=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()-1000).toISOString(),required:true}});
+const assign=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"specialist",deadline:new Date(Date.now()-1000).toISOString(),required:true}});
 assert.equal(assign.assignments.length,1);
 let report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.deepEqual([report.participation.numerator,report.participation.denominator],[0,1]);
-const dup=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()-1000).toISOString(),required:true}});assert.equal(dup.assignments.length,0);
+const dup=await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:topic.id,scope:"category",militiaCategory:"specialist",deadline:new Date(Date.now()-1000).toISOString(),required:true}});assert.equal(dup.assignments.length,0);
 assert.equal((await api("/api/learning/my-assignments",{token:learner})).length,1);
 await api("/api/learning/progress/start",{method:"POST",token:learner,body:{topicId:topic.id}});
 let prog=await api("/api/learning/progress/update",{method:"POST",token:learner,body:{topicId:topic.id,progressPercent:100}});assert.equal(prog.completionEvidence.complete,false);
@@ -30,7 +30,7 @@ assert.equal((await quiz(6)).score,6);prog=await api("/api/learning/progress/upd
 report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.deepEqual([report.participation.numerator,report.participation.denominator],[1,1]);
 assert.equal((await api("/api/learning/my-assignments",{token:learner2}))[0].participantStatus,"completed");
 // pagination beyond PostgREST cap 17 + decisions/version conflict
-const extra=[];for(let i=0;i<35;i++){const t=await api("/api/learning/topics",{method:"POST",token:admin,body:{title:`Page ${i}`,category:"Synthetic",content:"x"}});extra.push(t);await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:t.id,scope:"category",militiaCategory:"mobile",deadline:new Date(Date.now()+86400000).toISOString(),required:false}});}
+const extra=[];for(let i=0;i<35;i++){const t=await api("/api/learning/topics",{method:"POST",token:admin,body:{title:`Page ${i}`,category:"Synthetic",content:"x"}});extra.push(t);await api("/api/militia/assignments",{method:"POST",token:admin,body:{targetType:"topic",topicId:t.id,scope:"category",militiaCategory:"specialist",deadline:new Date(Date.now()+86400000).toISOString(),required:false}});}
 report=await api("/api/militia/assignments/report?page=1&pageSize=50",{token:admin});assert.equal(report.total,36);assert.equal(report.items.length,36);
 const target=report.items.find(a=>a.topicId===extra[0].id);
 const decisions=await Promise.allSettled([0,1].map(()=>api(`/api/militia/assignments/${target.id}/decision`,{method:"POST",token:admin,body:{decision:"exempt",reason:"Synthetic",expectedVersion:target.version||1}})));
