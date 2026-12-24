@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {participationRate,effectiveStatus} from "../src/utils/learningParticipation.ts";
+const now=new Date("2026-12-24T00:00:00Z");
+assert.deepEqual(participationRate([{required:true,deadline:"2026-12-20",status:"completed"},{required:true,deadline:"2026-12-20",status:"equivalent"},{required:true,deadline:"2026-12-20",status:"in_progress"},{required:false,deadline:"2026-12-20",status:"completed"},{required:true,deadline:"2026-12-20",status:"exempt"},{required:true,deadline:"2026-12-20",status:"deferred",deferredUntil:"2026-12-30"}],now),{numerator:2,denominator:3,rate:2/3*100});
+assert.equal(participationRate([],now).rate,null);
+assert.equal(effectiveStatus({required:true,deadline:"2026-12-20",status:"in_progress"},now),"overdue");
+console.log("PASS Phase 02 participation formula/status");
+import {readFileSync} from "node:fs";
+const server=readFileSync("server.ts","utf8"),gas=readFileSync("../../../files/CDS_PHASE01_TEST_APPS_SCRIPT.gs","utf8");
+for(const x of ["/api/learning/my-assignments","/api/militia/assignments/report","/decision","syncAssignmentProgress","backend_progress_100","freshTargets"])assert.ok(server.includes(x),x);
+for(const x of ["my_assignments","admin_assignment_report","admin_assignment_decision","assignment_progress","LearningAssignmentParticipants"])assert.ok(gas.includes(x),x);
+assert.equal(effectiveStatus({required:true,deadline:"2026-12-20",status:"deferred",deferredUntil:"2026-12-30"},now),"deferred");
+console.log("PASS Phase02 routes/scope/dedupe/completion guards present");
