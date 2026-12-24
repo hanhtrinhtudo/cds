@@ -2257,7 +2257,7 @@ function qualityAssertWrite_(actor,next,existing){
       const fromRecord=allRows.filter(function(r){return r.id===ref&&['assessment','recognition'].indexOf(r.type)>=0&&r.learnerId===next.learnerId;})[0];
       if(attempt){if(String(attempt.UserID)!==next.learnerId)throw new Error('REGISTER_SOURCE_MISMATCH');
         next.payload.period=String(attempt.SubmittedAt||attempt.CreatedAt||'').slice(0,7);next.payload.result=String(attempt.Classification||attempt.Score);next.payload.source='backend:official_exam';}
-      else if(fromRecord){next.payload.result=String(fromRecord.payload.result||fromRecord.payload.evidence||fromRecord.status);next.payload.source='backend:'+fromRecord.type;}
+      else if(fromRecord){next.payload.period=String(fromRecord.payload.period||next.payload.period||'');next.payload.result=String(fromRecord.payload.result||fromRecord.payload.evidence||fromRecord.status);next.payload.source='backend:'+fromRecord.type;}
       else throw new Error('REGISTER_SOURCE_REQUIRED: Sổ đăng ký phải tổng hợp từ kết quả backend đã xác nhận.');
       next.payload.computedFrom='backend_confirmed_result';next.payload.history=JSON.stringify([{action:'aggregated',at:nowISO(),by:actor.id,sourceRef:ref}]);
     }else if(String(next.payload.result)!==String(existing.payload.result)){
