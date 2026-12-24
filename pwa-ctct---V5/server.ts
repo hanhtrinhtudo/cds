@@ -1,6 +1,7 @@
 import express from "express";
 import path from "path";
 import crypto from "crypto";
+import { participationRate, effectiveStatus } from "./src/utils/learningParticipation";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import bcrypt from "bcryptjs";
@@ -1896,6 +1897,15 @@ app.get("/api/militia/report", requireMilitiaScope, async (req, res) => {
   });
 });
 
+
+const assignmentView=(a:any,topic?:any,user?:any)=>({...a,topicTitle:topic?.title||a.topicTitle,learnerName:user?.fullName,participantStatus:effectiveStatus({required:a.required,deadline:a.deadline,status:a.participantStatus||(a.status==="completed"?"completed":"not_started"),deferredUntil:a.deferredUntil})});
+const assignmentReport=(items:any[])=>{const views=items.map(a=>assignmentView(a));const count=(st:string)=>views.filter(a=>a.participantStatus===st).length;const part=participationRate(views.map(a=>({required:a.required,deadline:a.deadline,status:a.participantStatus,deferredUntil:a.deferredUntil})));return{total:views.length,due:part.denominator,completed:count("completed")+count("equivalent"),incomplete:views.filter(a=>["not_started","in_progress","overdue"].includes(a.participantStatus)).length,overdue:count("overdue"),exempt:count("exempt"),deferred:count("deferred"),participation:part,items:views};};
+const syncAssignmentProgress=async(userId:string,topicId:string,percent:number)=>{
+ const items=await dbEngine.getAssignmentsForUser(userId,"");
+ for(const a of items.filter(x=>x.topicId===topicId&&x.assignedToUserId===userId&&!["exempt","deferred","equivalent","completed"].includes(x.participantStatus||""))){
+  const done=percent>=100;await dbEngine.updateAssignment(a.id,{participantStatus:done?"completed":"in_progress",progressPercent:Math.max(a.progressPercent||0,Math.min(100,percent)),status:done?"completed":"pending",completedAt:done?new Date().toISOString():undefined,completionSource:done?"backend_progress_100":undefined,history:[...(a.history||[]),{action:done?"completed":"progress",percent,at:new Date().toISOString(),by:userId}]});
+ }
+};
 app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
   const actor = (await getActorContext(req))!;
   const body = req.body || {};
@@ -1982,8 +1992,10 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       deadline: deadline || topic.deadline,
       required
     });
+    const existingAssignments = await dbEngine.getAssignments();
+    const freshTargets = selection.targets.filter(member=>!existingAssignments.some(a=>a.topicId===topic.id&&a.assignedToUserId===member.id&&!["exempt","completed","equivalent"].includes(a.participantStatus||"")));
     const assignments = await Promise.all(
-      selection.targets.map(member =>
+      freshTargets.map(member =>
         dbEngine.addAssignment({
           id: `assign_militia_${Date.now()}_${member.id}`,
           topicId: topic.id,
@@ -1994,7 +2006,8 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
           assignedBy: actor.user.id,
           required,
           deadline: deadline || topic.deadline,
-          status: "pending",
+          status: "pending", participantStatus: "not_started", progressPercent: 0, note: body.note,
+          history: [{action:"assigned",at:now,by:actor.user.id,required,deadline:deadline||topic.deadline}],
           createdAt: now
         })
       )
@@ -2279,7 +2292,8 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
         }));
       });
     }
-    resolvedUserIds.forEach((userId) => {
+    const existingTopicAssignments = await dbEngine.getAssignments();
+    resolvedUserIds.filter(userId=>!existingTopicAssignments.some(a=>a.topicId===topicId&&a.assignedToUserId===userId&&!["exempt","completed","equivalent"].includes(a.participantStatus||""))).forEach((userId) => {
       const member = militiaSelection?.targets.find(user => user.id === userId);
       assignmentWrites.push(dbEngine.addAssignment({
         id: `assign_${Date.now()}_${userId}`,
@@ -2293,7 +2307,8 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
         assignedBy: currentUser.id,
         required: topic.required,
         deadline: topic.deadline,
-        status: "pending",
+        status: "pending", participantStatus: "not_started", progressPercent: 0,
+        history: [{action:"assigned",at:new Date().toISOString(),by:currentUser.id,required:topic.required,deadline:topic.deadline}],
         createdAt: new Date().toISOString()
       }));
     });
@@ -2356,7 +2371,29 @@ app.post("/api/learning/topics/:id/assign", requireRole([UserRole.ADMIN, UserRol
 
 app.get("/api/learning/my-assignments", requireActiveUser, async (req, res) => {
   const user = req.user!;
-  res.json(await dbEngine.getAssignmentsForUser(user.id, user.unitId));
+  const items=await dbEngine.getAssignmentsForUser(user.id, user.unitId);
+  const topics=await dbEngine.getTopics();const progress=await dbEngine.getProgressForUser(user.id);
+  res.json(items.filter(a=>a.assignedToUserId===user.id).map(a=>assignmentView({...a,progressPercent:Math.max(a.progressPercent||0,progress.find(p=>p.topicId===a.topicId)?.progressPercent||0)},topics.find(t=>t.id===a.topicId),user)));
+});
+app.get("/api/militia/assignments/report", requireMilitiaScope, async (req,res)=>{
+ const villages=await dbEngine.getVillages();const {selection}=await resolveMilitiaTargets({scope:"all"},villages);
+ const ids=new Set(selection?.targets.map(u=>u.id)||[]);const users=await dbEngine.getUsers();const topics=await dbEngine.getTopics();
+ const items=(await dbEngine.getAssignments()).filter(a=>a.assignedToUserId&&ids.has(a.assignedToUserId)).map(a=>assignmentView(a,topics.find(t=>t.id===a.topicId),users.find(u=>u.id===a.assignedToUserId)));
+ res.json(assignmentReport(items));
+});
+app.post("/api/militia/assignments/:id/decision", requireMilitiaScope, async (req,res)=>{
+ const actor=(await getActorContext(req))!;const a=(await dbEngine.getAssignments()).find(x=>x.id===req.params.id);
+ if(!a||!a.assignedToUserId)return res.status(404).json({error:"Không tìm thấy nhiệm vụ."});
+ const villages=await dbEngine.getVillages();const {selection}=await resolveMilitiaTargets({scope:"all"},villages);
+ if(!selection?.targets.some(u=>u.id===a.assignedToUserId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});
+ const decision=String(req.body?.decision||"");const reason=String(req.body?.reason||"").trim();
+ if(!["exempt","deferred","equivalent","completed"].includes(decision)||!reason)return res.status(400).json({error:"Cần quyết định và căn cứ hợp lệ."});
+ const deferredUntil=decision==="deferred"?String(req.body?.deferredUntil||""):undefined;
+ if(decision==="deferred"&&(!deferredUntil||new Date(deferredUntil)<=new Date()))return res.status(400).json({error:"Thời hạn hoãn phải ở tương lai."});
+ const now=new Date().toISOString();
+ const updated=await dbEngine.updateAssignment(a.id,{participantStatus:decision as any,status:decision==="completed"||decision==="equivalent"?"completed":"pending",decisionReason:reason,decisionBy:actor.user.id,decisionAt:now,deferredUntil,completedAt:decision==="completed"||decision==="equivalent"?now:undefined,completionSource:decision==="completed"?"manager_confirm":decision==="equivalent"?"equivalent_confirm":undefined,history:[...(a.history||[]),{action:decision,reason,deferredUntil,at:now,by:actor.user.id}]});
+ await dbEngine.addAuditLog({userId:actor.user.id,userName:actor.user.fullName,action:"Quyết định nhiệm vụ học tập",entityType:"learning_assignment",entityId:a.id,metadata:{decision,reason,deferredUntil}});
+ res.json(assignmentView(updated));
 });
 
 app.post("/api/learning/progress/start", requireActiveUser, async (req, res) => {
@@ -2365,7 +2402,7 @@ app.post("/api/learning/progress/start", requireActiveUser, async (req, res) => 
   if (!topicId) return res.status(400).json({ error: "Mục tiêu bài học cần thiết." });
 
   const prog = await dbEngine.updateProgress(user.id, topicId, 10, LearningStatus.IN_PROGRESS);
-  res.json(prog);
+  await syncAssignmentProgress(user.id,topicId,10);res.json(prog);
 });
 
 app.post("/api/learning/progress/update", requireActiveUser, async (req, res) => {
@@ -2373,8 +2410,9 @@ app.post("/api/learning/progress/update", requireActiveUser, async (req, res) =>
   const user = req.user!;
   if (!topicId) return res.status(400).json({ error: "Thông tin bài giảng không đúng." });
 
-  const prog = await dbEngine.updateProgress(user.id, topicId, Number(progressPercent), status, !!needReview);
-  res.json(prog);
+  const pct=Math.max(0,Math.min(100,Number(progressPercent)||0));
+  const prog = await dbEngine.updateProgress(user.id, topicId, pct, pct>=100?LearningStatus.COMPLETED:LearningStatus.IN_PROGRESS, !!needReview);
+  await syncAssignmentProgress(user.id,topicId,pct);res.json(prog);
 });
 
 app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) => {
@@ -2383,6 +2421,7 @@ app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) 
   if (!topicId) return res.status(400).json({ error: "Thông tin bài giảng không đúng." });
 
   const prog = await dbEngine.updateProgress(user.id, topicId, 100, LearningStatus.COMPLETED);
+  await syncAssignmentProgress(user.id,topicId,100);
 
   // Audit completed lesson
   const topic = await dbEngine.getTopicById(topicId);

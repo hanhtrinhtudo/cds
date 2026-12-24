@@ -1495,3 +1495,15 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_expires_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_code_salt TEXT;
 ALTER TABLE education_quality_records ADD COLUMN IF NOT EXISTS imported BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS participant_status TEXT NOT NULL DEFAULT 'not_started';
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS progress_percent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS completion_source TEXT;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS decision_reason TEXT;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS decision_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS decision_at TIMESTAMPTZ;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS deferred_until TIMESTAMPTZ;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS history JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE learning_assignments ADD COLUMN IF NOT EXISTS note TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS learning_assignments_participant_active_uidx ON learning_assignments(topic_id,assigned_to_user_id) WHERE assigned_to_user_id IS NOT NULL AND participant_status NOT IN ('exempt','completed','equivalent');

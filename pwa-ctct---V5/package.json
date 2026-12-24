@@ -23,7 +23,8 @@
     "test:quality-backend": "tsx scripts/education-quality-backend.test.mts",
     "test:practice-ranking": "tsx scripts/practice-ranking.test.mts",
     "test:admin-role-force": "tsx scripts/admin-role-force.test.mts",
-    "test:official-exam": "tsx scripts/official-exam-submit.test.mts"
+    "test:official-exam": "tsx scripts/official-exam-submit.test.mts",
+    "test:phase02": "tsx scripts/phase02.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
