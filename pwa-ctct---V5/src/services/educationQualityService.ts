@@ -27,7 +27,7 @@ export const educationQualityService = {
     const local = this.loadLegacyLocal();
     const records = local.reflections.filter((x:any)=>x.userId===userId).map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x}));
     const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed });
-    return { created: result.created||0, skipped: result.skipped||0, failed: result.errors?.length||0 };
+    return { created: result.created??null, skipped: result.skipped??null, failed: Array.isArray(result.errors)?result.errors.length:(result.failed??null) };
   },
   /** Cache only. Official records come from loadRemote(). */
   load(): EducationQualityRecords { try { return parse(localStorage.getItem(scopedKey("cache"))); } catch { return emptyRecords(); } },
@@ -39,11 +39,11 @@ export const educationQualityService = {
     const session = sessionKey();
     const result = await apiClient.get<{ records: StoredQualityRecord[] }>("/api/education-quality/records");
     if (session !== sessionKey()) throw new Error("SESSION_CHANGED");
-    const records = recordsToQualityCollections(result.records || []) as EducationQualityRecords;
+    if (!Array.isArray(result.records)) throw new Error("INVALID_QUALITY_RECORDS"); const records = recordsToQualityCollections(result.records) as EducationQualityRecords;
     this.saveCache(records);
     return records;
   },
-  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); return r.records||[]; },
+  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS"); return r.records; },
   async answerInteractive(promptId:string,choice:number):Promise<any>{return apiClient.post("/api/interactive/answer",{promptId,choice});},
   async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
@@ -63,7 +63,7 @@ export const educationQualityService = {
       if (session !== sessionKey()) throw error;
       // Draft queue is explicitly unsynced; callers must not report success.
       try {
-        const drafts = JSON.parse(localStorage.getItem(draftStorageKey(draftUser)) || "[]");
+        const drafts = JSON.parse(localStorage.getItem(draftStorageKey(draftUser)) || "[]").filter((d:any)=>!(d.type===type&&d.item?.id===item?.id));
         drafts.push({ type, item, queuedAt: new Date().toISOString() });
         localStorage.setItem(draftStorageKey(draftUser), JSON.stringify(drafts.slice(-100)));
       } catch {}

@@ -193,9 +193,14 @@ export const normalizeMockBanks = (
 ): ExamBank[] => {
   const source = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
   const rows = Array.isArray(source.banks) ? source.banks : Array.isArray(source.items) ? source.items : [];
-  return rows.map((item, index) => {
+  const seenFiles = new Set<string>();
+  return rows.filter(item => { const row = item && typeof item === "object" ? item as Record<string, unknown> : {}; const fid = String(row.id || row.fileId || row.bankId || ""); if (!fid || seenFiles.has(fid)) return false; seenFiles.add(fid); return true; }).map((item, index) => {
     const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const fileId = String(row.id || row.fileId || row.bankId || "");
+    const declaredCount = Number(row.questionCount ?? row.totalQuestions ?? row.total ?? row.count);
+    const questionCount = Number.isFinite(declaredCount) && declaredCount > 0 ? Math.floor(declaredCount) : 50;
+    const declaredDuration = Number(row.durationSec ?? row.durationSeconds);
+    const durationSec = Number.isFinite(declaredDuration) && declaredDuration > 0 ? declaredDuration : 30 * 60;
     const title = cleanExamTitle(row.title || row.name, `Thi thử ${target.label}`);
     const bank: ExamBank = {
       bankId: `mock_${target.key}_${fileId || index + 1}`,
@@ -208,10 +213,10 @@ export const normalizeMockBanks = (
       endAt: "",
       startAtLocal: "Không giới hạn",
       endAtLocal: "Không giới hạn",
-      durationSec: 30 * 60,
-      totalOverride: 50,
-      questionCount: 50,
-      targets: [{ key: target.key, label: target.label, questionCount: 50 }],
+      durationSec,
+      totalOverride: questionCount,
+      questionCount,
+      targets: [{ key: target.key, label: target.label, questionCount }],
       apiSource: "mock",
       mockFileId: fileId,
       mockFileType: String(row.type || row.mimeType || "")
@@ -246,25 +251,27 @@ export const normalizeMockQuestions = (
       correct,
       topic: String(row.topic || target || "Thi thử")
     };
-  }).filter(question => question.text && question.opts.length);
+  }).filter(question => question.text && question.opts.filter(Boolean).length >= 2 && Number.isInteger(question.correct) && question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]);
+  const seenQ = new Set<string>(); const uniqueQuestions = questions.filter(q=>{const k=String(q.id);if(seenQ.has(k))return false;seenQ.add(k);return true;});
   return {
-    ok: questions.length > 0,
+    ok: uniqueQuestions.length > 0,
     bankId: bank.bankId,
     title: bank.title,
     durationSec: bank.durationSec,
-    total: questions.length,
+    total: uniqueQuestions.length,
     target,
-    questions
+    questions: uniqueQuestions
   };
 };
 
 export const normalizeMockSubmitResponse = (payload: unknown, request: SubmitExamPayload): SubmitExamResponse => {
   const source = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
   const pct = request.total ? Math.round((request.correct / request.total) * 100) : 0;
+  const confirmed = source.ok === true || source.success === true || Boolean(source.attemptId || source.id);
   return {
     ...source,
-    ok: source.ok !== false,
-    attemptId: String(source.attemptId || `mock_${Date.now()}`),
+    ok: confirmed && source.ok !== false && source.success !== false,
+    attemptId: String(source.attemptId || source.id || request.attemptId || ""),
     ts: String(source.ts || source.timestamp || new Date().toISOString()),
     pct: Number(source.pct ?? source.percent ?? pct),
     apiSource: "mock"
@@ -293,14 +300,14 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   title: cleanExamTitle(bank.title),
   description: bank.mode === "mock" ? "Bài thi thử để tự đánh giá kết quả ôn luyện." : "Bài kiểm tra nhận thức theo kế hoạch của đơn vị.",
   topicIds: [],
-  durationMinutes: Math.max(1, Math.ceil(Number(bank.durationSec || 0) / 60)),
+  durationMinutes: Number(bank.durationSec) > 0 ? Math.ceil(Number(bank.durationSec) / 60) : 0,
   questionCount: Number(bank.totalOverride || bank.questionCount || 0),
   startDate: bank.startAt || new Date(0).toISOString(),
   endDate: bank.endAt || new Date(8640000000000000).toISOString(),
   passingScore: 5,
   allowReview: true,
   status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
-  lifecycleStatus: bank.status === "open" ? "published" : "scheduled",
+  lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
   createdBy: "legacy_apps_script",
   bankMode: bank.mode,
   bankStatus: bank.status,
@@ -330,8 +337,9 @@ export const examService = {
   async getBanks(): Promise<ExamBank[]> {
     try {
       const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks");
-      const banks = Array.isArray(payload.banks) ? payload.banks.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const })) : [];
-      if (!banks.length) throw new Error("Chưa có kỳ kiểm tra.");
+      if (!Array.isArray(payload.banks)) throw new Error("Danh sách kỳ kiểm tra không đúng định dạng.");
+      const seenBanks = new Set<string>();
+      const banks = payload.banks.filter(bank => bank?.bankId && !seenBanks.has(String(bank.bankId)) && seenBanks.add(String(bank.bankId))).map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const }));
       fallbackUsed = false;
       return banks;
     } catch (error) {
@@ -349,7 +357,6 @@ export const examService = {
         payload: await getJson<unknown>("listBanks", { folderId: folder.folderId }, "mock")
       })));
       const banks = payloads.flatMap(({ folder, payload }) => normalizeMockBanks(payload, folder));
-      if (!banks.length) throw new Error("Chưa có kỳ thi thử.");
       mockApiError = false;
       return banks;
     } catch (error) {
@@ -360,7 +367,7 @@ export const examService = {
   },
 
   async getOfficialExams(): Promise<ExamBank[]> {
-    return (await this.getBanks()).filter(bank => bank.mode === "exam");
+    return (await this.getBanks()).filter(bank => ["exam","official","kiem_tra","kiemtra",""].includes(String(bank.mode||"").toLowerCase()));
   },
 
   async getMockExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
@@ -394,6 +401,8 @@ export const examService = {
   },
 
   async submitExamResult(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
+    if (!(payload.total > 0) || payload.correct < 0 || payload.wrong < 0 || payload.skip < 0 || payload.correct + payload.wrong + payload.skip !== payload.total) throw new Error("Số câu đúng/sai/bỏ qua không khớp tổng số câu; chưa nộp bài.");
+    if (!payload.attemptId) payload = { ...payload, attemptId: `attempt_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}` };
     const isMock = payload.extra?.apiSource === "mock" || payload.extra?.mode === "mock";
     const mockDetails = payload.answers.map(answer => ({
       index: answer.no,
@@ -488,7 +497,7 @@ export const examService = {
     }
     const officialRows = Array.isArray(official?.exams) ? official.exams.map((row: any) => ({ ...row, apiSource: "official" })) : [];
     const mockRows = mock.map(bank => ({ id: bank.bankId, bank: bank.bankId, title: bank.title, apiSource: "mock" }));
-    return { ...official, exams: [...mockRows, ...officialRows] };
+    const seenExams = new Set<string>(); return { ...official, exams: [...mockRows, ...officialRows].filter((row:any)=>{const k=`${row.apiSource}:${row.id||row.bank||row.title}`;if(seenExams.has(k))return false;seenExams.add(k);return true;}) };
   },
 
   async pingExamApi(): Promise<any> {
@@ -505,13 +514,17 @@ export const examService = {
 
   async getExamHistory(): Promise<ExamAttempt[]> {
     if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getExamHistory();
-    return apiClient.get<ExamAttempt[]>("/api/exam-attempts/history");
+    const rows = await apiClient.get<any>("/api/exam-attempts/history"); const items = Array.isArray(rows) ? rows : rows?.items || []; const seen = new Set<string>(); return items.filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
   },
 
   async getExams(): Promise<Exam[]> {
     if (isLegacyAppsScriptAuthMode()) {
-      const [official, mock] = await Promise.all([this.getOfficialExams(), this.getMockExams()]);
-      return [...official, ...mock].map(bankToExam);
+      const [officialResult, mockResult] = await Promise.allSettled([this.getOfficialExams(), this.getMockExams()]);
+      if (officialResult.status === "rejected" && mockResult.status === "rejected") throw officialResult.reason;
+      const official = officialResult.status === "fulfilled" ? officialResult.value : [];
+      const mock = mockResult.status === "fulfilled" ? mockResult.value : [];
+      const seen = new Set<string>();
+      return [...official, ...mock].filter(bank=>!seen.has(bank.bankId)&&seen.add(bank.bankId)).map(bankToExam);
     }
     return apiClient.get<Exam[]>("/api/exams");
   },
@@ -519,7 +532,8 @@ export const examService = {
   async getExamById(id: string): Promise<Exam & { questions: Question[] }> {
     if (isLegacyAppsScriptAuthMode()) {
       const exams = (await this.getExams()) as ExamWithBank[];
-      const exam = exams.find(item => item.id === id) || exams[0];
+      const exam = exams.find(item => item.id === id);
+      if (!exam) throw new Error("Không tìm thấy kỳ kiểm tra đã chọn.");
       const response = exam.apiSource === "mock" ? await this.getMockExamQuestions(exam.bankId) : await this.getExamQuestions(exam.bankId);
       return { ...exam, questions: response.questions.map(question => toUiQuestion(question, exam.bankId)) };
     }

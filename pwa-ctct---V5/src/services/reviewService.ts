@@ -73,26 +73,38 @@ export const reviewService = {
 
   hydrateRemoteReviews(userId: string, reviews: ReviewPack[]): void {
     activeUserId = userId;
-    hydratedRemoteReviews = reviews;
-    localStorage.setItem(scopedHistoryKey(userId), JSON.stringify(reviews.slice(0, 50)));
-    reviews.forEach(pack => localStorage.setItem(scopedLatestKey(userId, pack.sourceType), JSON.stringify(pack)));
+    const seen = new Set<string>();
+    hydratedRemoteReviews = [...reviews].sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).filter(pack=>{const k=`${pack.sourceType}:${pack.attemptId}`;if(seen.has(k))return false;seen.add(k);return true;});
+    // Official packs are server-confirmed only: never persisted to localStorage.
+    const cacheable = hydratedRemoteReviews.filter(pack => pack.sourceType !== "official");
+    localStorage.setItem(scopedHistoryKey(userId), JSON.stringify(cacheable.slice(0, 50)));
+    (["mock","practice","learningQuiz"] as ReviewSourceType[]).forEach(type=>{const latest=cacheable.find(pack=>pack.sourceType===type);if(latest)localStorage.setItem(scopedLatestKey(userId,type),JSON.stringify(latest));else localStorage.removeItem(scopedLatestKey(userId,type));});
+    localStorage.removeItem(scopedLatestKey(userId,"official"));
   },
 
   saveReviewPack(pack: ReviewPack): void {
+    const keyOf = (item: ReviewPack) => `${item.sourceType}:${item.attemptId}`;
+    if (pack.sourceType === "official") {
+      // In-memory only until server hydration confirms it; not official local data.
+      const base = hydratedRemoteReviews || safeReadPackList().filter(item=>item.sourceType!=="official");
+      hydratedRemoteReviews = [pack, ...base.filter(item => keyOf(item) !== keyOf(pack))].slice(0, 50);
+      return;
+    }
     const latestKey = activeUserId ? scopedLatestKey(activeUserId, pack.sourceType) : latestKeyByType[pack.sourceType];
     const historyKey = activeUserId ? scopedHistoryKey(activeUserId) : REVIEW_KEYS.history;
     localStorage.setItem(latestKey, JSON.stringify(pack));
-    const previous = safeReadPackList();
-    const next = [pack, ...previous.filter(item => item.attemptId !== pack.attemptId)].slice(0, 30);
+    const previous = safeReadPackList().filter(item=>item.sourceType!=="official");
+    const next = [pack, ...previous.filter(item => keyOf(item) !== keyOf(pack))].slice(0, 30);
     localStorage.setItem(historyKey, JSON.stringify(next));
-    if (hydratedRemoteReviews) hydratedRemoteReviews = next;
+    if (hydratedRemoteReviews) hydratedRemoteReviews = [pack, ...hydratedRemoteReviews.filter(item => keyOf(item) !== keyOf(pack))].slice(0,50);
   },
 
   getReviewHistory(): ReviewPack[] {
-    return hydratedRemoteReviews || safeReadPackList();
+    return hydratedRemoteReviews || safeReadPackList().filter(item=>item.sourceType!=="official");
   },
 
   getLatestReview(sourceType: ReviewSourceType): ReviewPack | null {
+    if (sourceType === "official") return hydratedRemoteReviews?.find(pack=>pack.sourceType==="official") || null;
     try {
       const value = activeUserId
         ? localStorage.getItem(scopedLatestKey(activeUserId, sourceType))

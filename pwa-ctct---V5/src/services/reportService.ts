@@ -1,15 +1,18 @@
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
-import { cdsLegacyService } from "./cdsLegacyService";
+import { examService } from "./examService";
+import { extractLeaderboardRows, normalizeLeaderboardRow } from "../utils/leaderboard";
 
 export interface PersonalReport {
-  completionRate: number;
-  completedCount: number;
-  avgScore: number;
+  completionRate: number | null;
+  completionNumerator?: number | null;
+  completionDenominator?: number | null;
+  completedCount: number | null;
+  avgScore: number | null;
   weakTopics: string[];
   recommendations: string[];
-  examAttemptsCount: number;
-  passedExamsCount: number;
+  examAttemptsCount: number | null;
+  passedExamsCount: number | null;
 }
 
 export interface InstructorReport {
@@ -48,24 +51,14 @@ export interface RankingEntry {
 
 export const reportService = {
   async getRankings(): Promise<RankingEntry[]> {
-    if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getLeaderboard();
+    if (isLegacyAppsScriptAuthMode()) { const payload = await examService.getLeaderboard({ scope: "user", limit: 50 }); return extractLeaderboardRows(payload).map((row, i) => { const r = normalizeLeaderboardRow(row, i); return { rank: r.rank, userId: r.userId, fullName: r.fullName, unitId: r.unitId, unitName: r.unitName, points: r.points, completionRate: r.completionRate }; }); }
     return apiClient.get<RankingEntry[]>("/api/rankings");
   },
   async getPersonalReport(): Promise<PersonalReport> {
     if (isLegacyAppsScriptAuthMode()) {
-      const myResults = await cdsLegacyService.getMyResults();
-      const tryResults = await cdsLegacyService.getTryResults();
-      const scores = [...myResults, ...tryResults].map(result => result.score).filter(score => typeof score === "number");
-      const avgScore = scores.length ? Number((scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1)) : 0;
-      return {
-        completionRate: 70,
-        completedCount: 1,
-        avgScore,
-        weakTopics: [],
-        recommendations: ["Tiếp tục ôn trắc nghiệm và xem lại giải thích sau mỗi bài làm."],
-        examAttemptsCount: myResults.length,
-        passedExamsCount: myResults.filter(result => result.passed).length
-      };
+      // Nguồn legacy không có endpoint báo cáo cá nhân đã xác nhận; không bịa
+      // 70%/1 bài/0 điểm và không trộn điểm thi thử vào điểm chính thức.
+      return { completionRate: null, completionNumerator: null, completionDenominator: null, completedCount: null, avgScore: null, weakTopics: [], recommendations: [], examAttemptsCount: null, passedExamsCount: null };
     }
     return apiClient.get<PersonalReport>("/api/reports/personal");
   },
