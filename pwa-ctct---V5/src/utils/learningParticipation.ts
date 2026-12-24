@@ -26,14 +26,14 @@ export function activeAssignmentExists(items:any[],topicId:string,userId:string)
 export function canAccessAssignment(actor:any,a:any,managerScopeIds?:Set<string>){return !!actor&&(a.assignedToUserId===actor.id||!!managerScopeIds?.has(a.assignedToUserId));}
 
 export const REVIEW_PASS_SCORE=6;
-export interface CompletionAssignmentRef{id?:string;createdAt?:string;assignedAt?:string}
+export interface CompletionAssignmentRef{id?:string;sessionId?:string;requireLinkedEvidence?:boolean;createdAt?:string;assignedAt?:string}
 const evidenceTime=(v:any)=>validDate(v?.submittedAt||v?.createdAt||v?.updatedAt||v?.payload?.submittedAt);
 export function backendGradedQuiz(a:any){const total=Number(a.totalQuestions??a.total??a.Total),correct=Number(a.correctCount??a.correct??a.Correct),score=Number(a.score??a.Score);return a.gradedByBackend===true&&total>0&&Number.isFinite(correct)&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;}
 export function completionEvidence(reflections:any[],quizAttempts:any[],userId:string,topicId:string,assignment?:CompletionAssignmentRef){
  const since=validDate(assignment?.assignedAt||assignment?.createdAt);
  const inPeriod=(v:any)=>{const t=evidenceTime(v);return !since||(!!t&&t>=since);};
- const assignmentMatches=(v:any)=>{const id=v.assignmentId||v.payload?.assignmentId;return !id||!assignment?.id||id===assignment.id;};
+ const assignmentMatches=(v:any)=>{const ids=[v.assignmentId,v.sessionId,v.payload?.assignmentId,v.payload?.sessionId].filter(Boolean);const target=assignment?.sessionId||assignment?.id;if(assignment?.requireLinkedEvidence)return !!target&&ids.includes(target);return !ids.length||!target||ids.includes(target);};
  const hasReflection=reflections.some(r=>r.type==="reflection"&&!r.deletedAt&&(r.learnerId===userId||r.payload?.userId===userId)&&r.payload?.topicId===topicId&&String(r.payload?.situationResponse||"").trim()&&String(r.payload?.commitment||"").trim()&&inPeriod(r)&&assignmentMatches(r));
  const hasPassedReview=quizAttempts.some(a=>(a.userId||a.UserID)===userId&&(a.topicId||a.TopicID)===topicId&&String(a.status||a.Status).toLowerCase()==="submitted"&&Number(a.score??a.Score)>=REVIEW_PASS_SCORE&&backendGradedQuiz(a)&&inPeriod(a)&&assignmentMatches(a));
- return{hasReflection,hasPassedReview,complete:hasReflection&&hasPassedReview,passScore:REVIEW_PASS_SCORE};
+ return{hasReflection,hasPassedReview,complete:hasReflection&&hasPassedReview,passScore:REVIEW_PASS_SCORE,linkedEvidenceRequired:!!assignment?.requireLinkedEvidence,sessionId:assignment?.sessionId||null};
 }
