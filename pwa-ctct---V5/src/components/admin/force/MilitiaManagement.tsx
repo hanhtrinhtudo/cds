@@ -887,7 +887,7 @@ export default function MilitiaManagement({
                   <Button type="button" loading={busy === "confirm-handover"} onClick={() => void runAction("confirm-handover", async () => {
                     const result = await militiaService.confirmHandover(selectedPerson.id);
                     setPeople(current => current.map(person => person.id === selectedPerson.id ? { ...person, activationStatus: "ready", handoverConfirmedAt: result.user?.handoverConfirmedAt, activationExpiresAt: result.user?.activationExpiresAt } : person));
-                    setNotice(`${result.message || "Đã xác nhận bàn giao tài khoản."}${result.activationCode ? ` Mã kích hoạt một lần: ${result.activationCode}. Chỉ giao trực tiếp cho đúng người sử dụng.` : ""}`);
+                    setNotice(result.message || "Đã xác nhận bàn giao. Người dùng đăng nhập và đổi mật khẩu trong 15 phút.");
                   })}>Xác nhận đã bàn giao trực tiếp</Button>
                 )}
                 <Button type="button" variant="secondary" loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
