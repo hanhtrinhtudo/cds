@@ -1,6 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
+import { retrieveApprovedSources, guardAIAnswer, aiPromptWithSources, sensitiveRequest, AI_NO_SOURCE } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -316,6 +317,15 @@ const normalizeConversation = (
   return normalized;
 };
 
+
+async function fetchApprovedSources(event:NetlifyEvent,question:string){
+  if(sensitiveRequest(question))return[];
+  const url=process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
+  const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
+  if(!url||!token)return[];
+  try{const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"quality_records_list",token})});
+  const data:any=await r.json();return retrieveApprovedSources(question,Array.isArray(data.records)?data.records:[]);}catch{return[];}
+}
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
@@ -350,17 +360,20 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
+  const aiSources=await fetchApprovedSources(event,question);
+  if(!aiSources.length)return jsonResponse(200,{ok:true,verified:false,data:{answer:AI_NO_SOURCE,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer:AI_NO_SOURCE,content:AI_NO_SOURCE});
   try {
     const generated = await generateAIText({
       systemInstruction: buildSystemInstruction(mode),
-      messages: normalizeConversation(payload, question)
+      messages: [{role:"user",content:aiPromptWithSources(question,aiSources)}]
     });
+    const guarded=guardAIAnswer(generated.text||"",aiSources);
     return jsonResponse(200, {
       ok: true,
       verified: true,
       data: {
-        answer: generated.text,
-        sources: [],
+        answer: guarded.answer,
+        sources: guarded.citations,
         mode,
         model: generated.model,
         provider: generated.provider,
@@ -368,8 +381,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
           ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
           : []
       },
-      answer: generated.text,
-      content: generated.text
+      answer: guarded.answer,
+      content: guarded.answer
     });
   } catch (error: any) {
     const failure = {
