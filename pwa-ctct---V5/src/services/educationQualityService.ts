@@ -3,8 +3,11 @@ import type { EducationQualityRecords } from "../types";
 import { apiClient } from "./apiClient";
 import { recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
 
-const STORAGE_KEY = "cdspct_education_quality_v1";
-const DRAFT_KEY = "cdspct_education_quality_drafts_v1";
+const LEGACY_KEY = "cdspct_education_quality_v1";
+const environmentKey = () => `${location.hostname}:${(import.meta as any).env?.VITE_API_BASE_URL || "legacy"}`;
+const currentUserId = () => { try { return JSON.parse(localStorage.getItem("current_user") || "{}").id || "anonymous"; } catch { return "anonymous"; } };
+const scopedKey = (kind: string) => `cdspct_quality_${kind}_v2:${environmentKey()}:${currentUserId()}`;
+const sessionKey = () => `${environmentKey()}:${currentUserId()}:${localStorage.getItem("auth_token") || ""}`;
 const emptyRecords = (): EducationQualityRecords => ({ reflections: [], remediationPlans: [], assessments: [], effectiveness: [], recognitions: [] });
 export const emptyQualityRecords = emptyRecords;
 const asArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
@@ -16,13 +19,15 @@ const parse = (raw: string | null): EducationQualityRecords => {
 
 export const educationQualityService = {
   /** Cache only. Official records come from loadRemote(). */
-  load(): EducationQualityRecords { try { return parse(localStorage.getItem(STORAGE_KEY)); } catch { return emptyRecords(); } },
-  loadLegacyLocal(): EducationQualityRecords { return this.load(); },
-  saveCache(records: EducationQualityRecords): void { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(records)); } catch {} },
+  load(): EducationQualityRecords { try { return parse(localStorage.getItem(scopedKey("cache"))); } catch { return emptyRecords(); } },
+  loadLegacyLocal(): EducationQualityRecords { try { return parse(localStorage.getItem(LEGACY_KEY)); } catch { return emptyRecords(); } },
+  saveCache(records: EducationQualityRecords): void { try { localStorage.setItem(scopedKey("cache"), JSON.stringify(records)); } catch {} },
   /** @deprecated Backend is official; retained only for cache compatibility. */
   save(records: EducationQualityRecords): void { this.saveCache(records); },
   async loadRemote(): Promise<EducationQualityRecords> {
+    const session = sessionKey();
     const result = await apiClient.get<{ records: StoredQualityRecord[] }>("/api/education-quality/records");
+    if (session !== sessionKey()) throw new Error("SESSION_CHANGED");
     const records = recordsToQualityCollections(result.records || []) as EducationQualityRecords;
     this.saveCache(records);
     return records;
@@ -38,24 +43,29 @@ export const educationQualityService = {
     } catch (error) {
       // Draft queue is explicitly unsynced; callers must not report success.
       try {
-        const drafts = JSON.parse(localStorage.getItem(DRAFT_KEY) || "[]");
+        const drafts = JSON.parse(localStorage.getItem(scopedKey("drafts")) || "[]");
         drafts.push({ type, item, queuedAt: new Date().toISOString() });
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(drafts.slice(-100)));
+        localStorage.setItem(scopedKey("drafts"), JSON.stringify(drafts.slice(-100)));
       } catch {}
       throw error;
     }
   },
   async migrateLegacyLocal(batchId: string): Promise<any> {
     const local = this.loadLegacyLocal();
-    const records = [
+    const owner = currentUserId();
+    const owned = (x:any) => [x.userId,x.learnerId,x.nomineeId,x.proposedBy,x.createdBy].includes(owner);
+    const all = [
       ...local.reflections.map((x:any)=>({id:x.id,type:"reflection",learnerId:x.userId,status:"submitted",payload:x})),
       ...local.remediationPlans.map((x:any)=>({id:x.id,type:"remediation",learnerId:x.learnerId,status:x.status,payload:x})),
       ...local.assessments.map((x:any)=>({id:x.id,type:"assessment",learnerId:x.learnerId,status:"recorded",payload:x})),
       ...local.effectiveness.map((x:any)=>({id:x.id,type:"effectiveness",status:x.phase,payload:x})),
       ...local.recognitions.map((x:any)=>({id:x.id,type:"recognition",status:x.status,payload:x}))
     ];
-    // Explicit user-confirmed migration only; local copy is retained for rollback/audit.
-    return apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+    const records = all.filter((r:any) => owned(r.payload));
+    const preserved = all.length - records.length;
+    const result:any = await apiClient.post("/api/education-quality/migrate", { batchId, records, confirmed: true });
+    return { ...result, preservedUnknownOwner: preserved };
+    // Legacy key is never deleted or overwritten here.
   },
   createId(prefix: string): string {
     const uuid = globalThis.crypto?.randomUUID?.();
