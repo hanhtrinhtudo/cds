@@ -2,7 +2,7 @@ import React from "react";
 import { X } from "lucide-react";
 import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState } from "../../ui";
 import { DrillDownPanelProps } from "./dashboardTypes";
-import { eventTypeLabel, formatTime, metricText } from "./dashboardUtils";
+import { eventLabel, finiteMetric, formatTime, metricText } from "./dashboardUtils";
 import { canonicalUnitName } from "../../../utils/unitCatalog";
 
 const readString = (value: unknown, key: string): string => {
@@ -32,7 +32,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
     <aside className="fixed inset-x-0 bottom-0 z-[var(--app-z-modal)] max-h-[78dvh] overflow-y-auto rounded-t-[var(--app-radius-sheet)] bg-[var(--app-color-surface)] p-4 shadow-[var(--app-shadow-overlay)] ring-1 ring-[var(--app-color-border)] md:absolute md:inset-y-4 md:right-4 md:left-auto md:w-[380px] md:rounded-[var(--app-radius-card)]" id="drill-down-panel">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <AppCaption overline>Drill Down</AppCaption>
+          <AppCaption overline>Chi tiết</AppCaption>
           <AppHeading level="h2" variant="title" truncate>{selection.title}</AppHeading>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={onClose} aria-label="Đóng chi tiết"><X size={17} /></Button>
@@ -42,7 +42,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
         {selection.mode === "unit" && selection.unit && (
           <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
             <AppText weight="black">{selection.unit.unit}</AppText>
-            <AppCaption>Hoạt động {metricText(selection.unit.activeUsers)}/{metricText(selection.unit.users)} • Hoàn thành {metricText(selection.unit.completionRate, "%")} • Điểm {metricText(selection.unit.averageScore)}</AppCaption>
+            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm trung bình {metricText(selection.unit.averageScore)}</AppCaption>
           </div>
         )}
 
@@ -56,7 +56,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
         {selection.mode === "event" && selection.event && (
           <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
             <div className="flex items-center justify-between gap-2">
-              <AppText weight="black">{eventTypeLabel[selection.event.eventType] || selection.event.eventType}</AppText>
+              <AppText weight="black">{eventLabel(selection.event.eventType)}</AppText>
               <Badge variant="info">{formatTime(selection.event.createdAt)}</Badge>
             </div>
             <AppCaption>{selection.event.fullName || selection.event.username || "Học viên"} • {canonicalUnitName(selection.event.unit)}</AppCaption>
@@ -73,7 +73,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
               {relatedEvents.map(event => (
                 <button type="button" key={event.eventId} onClick={() => event.userId && onOpenLearner?.(event.userId)} disabled={!event.userId || !onOpenLearner} className="min-h-11 w-full py-3 text-left disabled:cursor-default">
                   <AppText weight="bold" truncate>{event.fullName || event.username || "Học viên"}</AppText>
-                  <AppCaption truncate>{eventTypeLabel[event.eventType] || event.eventType}{event.resourceTitle ? ` • ${event.resourceTitle}` : ""}</AppCaption>
+                  <AppCaption truncate>{eventLabel(event.eventType)}{event.resourceTitle ? ` • ${event.resourceTitle}` : ""}</AppCaption>
                   <AppCaption>{formatTime(event.createdAt)}</AppCaption>
                 </button>
               ))}

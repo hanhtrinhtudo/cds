@@ -26,9 +26,10 @@ export interface UnitProgressItem {
   unit: string;
   users?: number;
   activeUsers?: number;
-  completionRate?: number;
-  averageScore?: number;
-  peqiAverage?: number;
+  completionRate?: number | null;
+  completionNumerator?: number;
+  completionDenominator?: number;
+  averageScore?: number | null;
 }
 
 export interface LearnerSignal {
@@ -36,7 +37,6 @@ export interface LearnerSignal {
   fullName: string;
   username?: string;
   unit?: string;
-  peqi?: number;
   completedTopics?: number;
   averageScore?: number;
   latestActivity?: string;
@@ -69,7 +69,6 @@ export interface CommandDashboardData {
   learners: LearnerSignal[];
   kpis: CommandKpi[];
   alerts: CommandAlert[];
-  peqiAverage?: number;
 }
 
 export interface CommandDashboardWidgetProps {
