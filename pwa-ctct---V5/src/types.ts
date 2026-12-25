@@ -182,6 +182,8 @@ export interface QuizAttempt {
   /** Bộ câu đã phục vụ cho lượt này; máy chủ chấm đúng bộ này. */
   questionIds?: string[];
   skipCount?: number;
+  lessonVersion?: string;
+  materialQuestions?: Array<{id:string;options:string[];correctIndex:number}>;
 }
 
 export interface Exam {

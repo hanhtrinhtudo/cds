@@ -206,6 +206,7 @@ export default function App() {
   const [publishedLessonTopics, setPublishedLessonTopics] = useState<LearningTopic[]>([]);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
+  const [persistenceLoadError, setPersistenceLoadError] = useState("");
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
@@ -362,8 +363,9 @@ const hydratePersistenceData = async (sessionUser: User): Promise<boolean> => {
     }
     const ownedProgress = remoteProgress.map(item => ({ ...item, userId: sessionUser.id }));
     const ownedAttempts = remoteAttempts.map(item => ({ ...item, userId: sessionUser.id }));
-    setProgress(ownedProgress);
-    setQuizAttempts(ownedAttempts);
+    setPersistenceLoadError("");
+    setProgress(previous => mergeProgressRecords(previous, ownedProgress));
+    setQuizAttempts(previous => mergeAttemptsById(previous, ownedAttempts));
     reviewService.hydrateRemoteReviews(sessionUser.id, remoteReviews);
     setBookmarkedTopicIds(remoteBookmarks.filter(item => item.active).map(item => item.resourceId));
     setAverageScore(calculateLatestResultScore(sessionUser.id, ownedAttempts, examAttempts));
@@ -371,6 +373,7 @@ const hydratePersistenceData = async (sessionUser: User): Promise<boolean> => {
     return true;
   } catch (error) {
     setPersistenceAvailable(false);
+    setPersistenceLoadError("Chưa tải được tiến độ và kết quả tự kiểm tra từ máy chủ; trạng thái hiển thị có thể chưa cập nhật, không đồng nghĩa chưa học.");
     if ((import.meta as any).env?.DEV) console.warn("[persistence] Hydration unavailable", error);
     return false;
   }
@@ -668,7 +671,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             : [...prev, updated];
         });
         const token = apiClient.getAuthToken();
-        if (persistenceAvailable && token) {
+        let confirmedOnServer = false;
+        if (token) {
           const payload = {
             topicId,
             status: String(status) as "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "NEED_REVIEW",
@@ -679,6 +683,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             const result = await persistenceService.upsertProgress(token, payload);
             const confirmed = { ...mapRemoteProgress(result.item), userId: user.id };
             setProgress(previous => mergeProgressRecords(previous, [confirmed]));
+            setPersistenceAvailable(true); setPersistenceLoadError("");
+            confirmedOnServer = true;
           } catch (error) {
             if (!(error instanceof PersistenceError) || error.retryable) {
               offlineSyncQueue.enqueue(user.id, "progress.upsert", payload, topicId);
@@ -691,12 +697,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           progressPercent: percent,
           status: String(status)
         });
-        return;
+        return confirmedOnServer;
       }
       await learningService.updateProgress(topicId, percent, status);
       await loadAllData();
+      return true;
     } catch (err) {
       console.error(err);
+      return false;
     }
   };
 
@@ -709,7 +717,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           return next;
         });
         const token = apiClient.getAuthToken();
-        if (persistenceAvailable && token) {
+        let confirmedOnServer = false;
+        if (token) {
           const payload: QuizAttemptWritePayload = {
             attemptId: attempt.id,
             quizType: attempt.topicId ? "learningQuiz" : "practice",
@@ -722,12 +731,16 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             skip: Math.max(0, attempt.totalQuestions - attempt.correctCount - attempt.wrongCount),
             total: attempt.totalQuestions,
             answers: attempt.answers,
-            device: "web"
+            device: "web",
+            lessonVersion: attempt.lessonVersion,
+            materialQuestions: attempt.materialQuestions
           };
           try {
             const result = await persistenceService.saveQuizAttempt(token, payload);
             const confirmed = { ...mapRemoteQuizAttempt(result.item), userId: attempt.userId };
             setQuizAttempts(previous => mergeAttemptsById(previous, [confirmed]));
+            setPersistenceAvailable(true); setPersistenceLoadError("");
+            confirmedOnServer = true;
           } catch (error) {
             if (!(error instanceof PersistenceError) || error.retryable) {
               offlineSyncQueue.enqueue(attempt.userId, "quizAttempt.save", payload as unknown as Record<string, unknown>, attempt.id);
@@ -741,12 +754,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           status: attempt.status,
           metadata: { correct: attempt.correctCount, wrong: attempt.wrongCount, total: attempt.totalQuestions }
         });
-        return;
+        return confirmedOnServer;
       }
       await apiClient.post("/api/quiz/save-attempt", attempt);
       await loadAllData();
+      return true;
     } catch (err) {
       console.error(err);
+      return false;
     }
   };
 
@@ -1236,6 +1251,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
                       previewAsLearner={previewAsLearner}
+                      persistenceLoadError={persistenceLoadError}
                     /><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" previewAsLearner={previewAsLearner} /></>
                   );
                 }
