@@ -58,15 +58,17 @@ export function completionCheck(input: {
   hasQuiz: boolean;
   bestQuizScore: number | null;
   passScore?: number;
+  reflectionRequired?: boolean;
+  reflectionReviewRequired?: boolean;
 }): CompletionCheck {
   const passScore = input.passScore ?? 6;
-  const reflectionDone = input.reflection === "submitted" || input.reflection === "reviewed";
+  const reflectionRequired=input.reflectionRequired!==false;const reviewRequired=reflectionRequired&&input.reflectionReviewRequired!==false;const reflectionDone=!reflectionRequired||(reviewRequired?input.reflection==="reviewed":input.reflection==="submitted"||input.reflection==="reviewed");
   const quizPassed = !input.hasQuiz ||
     (input.bestQuizScore !== null && input.bestQuizScore >= passScore);
   const missing: string[] = [];
   if (!reflectionDone) missing.push(input.reflection === "returned"
     ? "bổ sung bài thu hoạch theo nhận xét và nộp lại"
-    : "nộp bài thu hoạch/củng cố");
+    : input.reflection==="submitted"&&reviewRequired?"chờ cán bộ duyệt bài thu hoạch":"nộp bài thu hoạch/củng cố");
   if (input.hasQuiz && !quizPassed) missing.push(`đạt bài tự kiểm tra từ ${passScore}/10`);
   return {
     reflectionDone,
