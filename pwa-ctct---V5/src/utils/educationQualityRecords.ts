@@ -125,8 +125,14 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   // Top-level status is authoritative; a stale payload.status from the
   // previous version is overwritten below, never stored as a contradiction.
   const topLearner=text(input.learnerId,160),payloadLearner=text(rawPayload?.learnerId||rawPayload?.nomineeId,160);
-  if(topLearner&&payloadLearner&&topLearner!==payloadLearner&&type!=="reflection")
+  if(topLearner&&payloadLearner&&topLearner!==payloadLearner)
     throw new QualityRecordError("SUBJECT_CONTRADICTION","Đối tượng bản ghi và đối tượng trong payload mâu thuẫn nhau.",409);
+  if(type==="reflection"){
+    const declared=[topLearner,text(rawPayload?.userId,160)].filter(Boolean);
+    const owner=existing?.learnerId||actor.id;
+    if(declared.some(id=>id!==owner))
+      throw new QualityRecordError("FORBIDDEN","Không được ghi bài thu hoạch dưới danh nghĩa người học khác.",403);
+  }
   const payload=validatePayload(type,input.payload||input,!!backendOrigin);
   const id=text(input.id||payload.id,160); if(!id)throw new QualityRecordError("MISSING_ID","Thiếu mã bản ghi.");
   let learnerId=text(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId,160);
