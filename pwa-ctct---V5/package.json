@@ -35,7 +35,10 @@
     "test:cds-v2": "tsx scripts/cds-v2.test.mts",
     "test:r09": "tsx scripts/r09-exam.test.mts",
     "test:report": "tsx scripts/report-r11.test.mts",
-    "test:quality-r10": "tsx scripts/education-quality-r10.test.mts"
+    "test:quality-r10": "tsx scripts/education-quality-r10.test.mts",
+    "test:learner": "tsx scripts/learner-r13-r14.test.mts",
+    "test:learner-r15-r16": "tsx scripts/learner-r15-r16.test.mts",
+    "test:learner-r17-r20": "tsx scripts/learner-r17-r20.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
