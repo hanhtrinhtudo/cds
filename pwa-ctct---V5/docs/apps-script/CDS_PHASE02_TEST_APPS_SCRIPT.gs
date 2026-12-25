@@ -57,7 +57,8 @@ const PERSISTENCE_ACTIONS_ = [
   'review.save',
   'review.listMine',
   'bookmark.list',
-  'bookmark.toggle'
+  'bookmark.toggle',
+  'persistence.adminLearningData'
 ];
 const PERSISTENCE_MIGRATION_ = {
   localRecoverySupported: true,
@@ -736,6 +737,13 @@ function bookmarkToggle_(user, payload){
   }
 }
 
+function adminLearningData_(user, payload){
+  if(['admin','political_officer','instructor','leader'].indexOf(user.role)<0)throw new Error('FORBIDDEN');
+  var users=listAllUsers_().filter(function(u){return canonicalUnitName_(u.organizationName||u.unit)==='Ban CHQS xã Yên Thế'||u.villageId||u.militiaCategory;});
+  var ids={};users.forEach(function(u){ids[u.id]=true;});
+  var rows=function(sheet){return makeRowMap_(getOrCreateSheet_(sheet)).rows.filter(function(r){return ids[String(r.UserID)];}).map(publicRow_);};
+  return{ok:true,progress:rows(PERSISTENCE_SHEETS_.progress),quizAttempts:rows(PERSISTENCE_SHEETS_.quizAttempts),reviews:rows(PERSISTENCE_SHEETS_.reviews)};
+}
 function handlePersistenceAction_(action, event){
   try {
     const payload = parseJsonPayload_(event);
@@ -764,7 +772,8 @@ function handlePersistenceAction_(action, event){
       'review.save': reviewSave_,
       'review.listmine': reviewListMine_,
       'bookmark.list': bookmarkList_,
-      'bookmark.toggle': bookmarkToggle_
+      'bookmark.toggle': bookmarkToggle_,
+      'persistence.adminlearningdata': adminLearningData_
     };
     if (!handlers[action]) throw new Error('UNKNOWN_PERSISTENCE_ACTION');
     return j(handlers[action](user, payload));
@@ -792,7 +801,8 @@ function isPersistenceAction_(action) {
     a === 'review.save' ||
     a === 'review.listmine' ||
     a === 'bookmark.list' ||
-    a === 'bookmark.toggle'
+    a === 'bookmark.toggle' ||
+    a === 'persistence.adminlearningdata'
   );
 }
 
@@ -2408,7 +2418,9 @@ function qualityUpsert_(actor,input,expectedVersion){
   try{
     const existing=qualityRows_(true).filter(function(r){return r.id===String(input&&input.id||'');})[0];
     if(existing&&existing.deletedAt)throw new Error('RECORD_DELETED: Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.');
-    const next=qualityNormalize_(actor,input,existing);qualityAssertWrite_(actor,next,existing);
+    const next=qualityNormalize_(actor,input,existing);
+    if(next.type==='reflection'&&!existing){const dup=qualityRows_(false).filter(function(r){return r.type==='reflection'&&r.learnerId===next.learnerId&&String(r.payload.topicId||'')===String(next.payload.topicId||'')&&String(r.payload.assignmentId||'')===String(next.payload.assignmentId||'');})[0];if(dup&&(dup.status==='reviewed'||(String(dup.payload.situationResponse||'')===String(next.payload.situationResponse||'')&&String(dup.payload.commitment||'')===String(next.payload.commitment||''))))throw new Error('REFLECTION_DUPLICATE: Bài thu hoạch đã được ghi nhận; không tạo bản trùng.');}
+    qualityAssertWrite_(actor,next,existing);
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)
       return{record:existing,created:false,idempotent:true};
     if(existing&&Number(expectedVersion)!==existing.version)throw new Error('VERSION_CONFLICT: Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.');
