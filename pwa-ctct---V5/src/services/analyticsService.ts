@@ -73,7 +73,7 @@ export interface AnalyticsSummary {
   quizSubmissions?: number;
   averageScore?: number;
   weakLearners?: number;
-  units?: Array<{ unit: string; users: number; activeUsers: number; completionRate: number | null; averageScore: number | null; peqiAverage?: number | null; completionNumerator?: number; completionDenominator?: number }>;
+  units?: Array<{ unit: string; users: number; activeUsers: number; completionRate: number | null; averageScore: number | null; scoreCount?: number; peqiAverage?: number | null; completionNumerator?: number; completionDenominator?: number }>;
   recentEvents?: AnalyticsEventRecord[];
 }
 
@@ -148,34 +148,53 @@ const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
   };
 };
 
+export const finiteAnalyticsNumber = (value: unknown): number | undefined => {
+  if (value === null || value === undefined || value === "") return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
+};
 const normalizeAnalyticsSummary = (summary: AnalyticsSummary): AnalyticsSummary => {
   const grouped = new Map<string, any>();
   (summary.units || []).forEach(unit => {
     const name = canonicalUnitName(unit.unit);
-    const current = grouped.get(name) || { unit: name, users: 0, activeUsers: 0, completionWeighted: 0, completionUsers: 0, scoreWeighted: 0, scoreUsers: 0, peqiWeighted: 0, peqiUsers: 0 };
-    const users = Math.max(0, Number(unit.users) || 0);
+    const current = grouped.get(name) || { unit: name, users: 0, activeUsers: 0, completionNumerator: 0, completionDenominator: 0, scoreWeighted: 0, scoreCount: 0, unweightedScores: [] as number[] };
+    const users = Math.max(0, finiteAnalyticsNumber(unit.users) || 0);
     current.users += users;
-    current.activeUsers += Math.min(users, Math.max(0, Number(unit.activeUsers) || 0));
-    if (unit.completionRate !== null && unit.completionRate !== undefined && Number.isFinite(Number(unit.completionRate)) && users) { current.completionWeighted += Number(unit.completionRate) * users; current.completionUsers += users; }
-    if (unit.averageScore !== null && unit.averageScore !== undefined && Number.isFinite(Number(unit.averageScore)) && users) { current.scoreWeighted += Number(unit.averageScore) * users; current.scoreUsers += users; }
-    if (unit.peqiAverage !== null && unit.peqiAverage !== undefined && Number.isFinite(Number(unit.peqiAverage)) && users) { current.peqiWeighted += Number(unit.peqiAverage) * users; current.peqiUsers += users; }
+    current.activeUsers += Math.min(users, Math.max(0, finiteAnalyticsNumber(unit.activeUsers) || 0));
+    const numerator = finiteAnalyticsNumber(unit.completionNumerator);
+    const denominator = finiteAnalyticsNumber(unit.completionDenominator);
+    // Chỉ tính tiến độ khi backend cấp tử số/mẫu số thật; không suy từ tỷ lệ cũ.
+    if (numerator !== undefined && denominator !== undefined && denominator > 0 && numerator >= 0 && numerator <= denominator) {
+      current.completionNumerator += numerator;
+      current.completionDenominator += denominator;
+    }
+    const averageScore = finiteAnalyticsNumber(unit.averageScore);
+    const scoreCount = finiteAnalyticsNumber(unit.scoreCount);
+    if (averageScore !== undefined && scoreCount !== undefined && scoreCount > 0) {
+      current.scoreWeighted += averageScore * scoreCount;
+      current.scoreCount += scoreCount;
+    } else if (averageScore !== undefined) current.unweightedScores.push(averageScore);
     grouped.set(name, current);
   });
   const seenEvents = new Set<string>();
+  const numericSummary: AnalyticsSummary = { ...summary };
+  (["totalUsers","activeToday","loggedInToday","loginEventsToday","learningToday","completedTopics","quizSubmissions","averageScore","weakLearners"] as const)
+    .forEach(key => { numericSummary[key] = finiteAnalyticsNumber(summary[key]); });
   return {
-    ...summary,
+    ...numericSummary,
     units: Array.from(grouped.values()).map(unit => ({
       unit: unit.unit, users: unit.users, activeUsers: unit.activeUsers,
-      completionRate: unit.completionUsers ? Math.round(unit.completionWeighted / unit.completionUsers) : null,
-      completionDenominator: unit.completionUsers,
-      averageScore: unit.scoreUsers ? Math.round((unit.scoreWeighted / unit.scoreUsers) * 10) / 10 : null,
-      peqiAverage: null
+      completionNumerator: unit.completionDenominator ? unit.completionNumerator : undefined,
+      completionDenominator: unit.completionDenominator || undefined,
+      completionRate: unit.completionDenominator ? Math.round(unit.completionNumerator / unit.completionDenominator * 1000) / 10 : null,
+      scoreCount: unit.scoreCount || undefined,
+      averageScore: unit.scoreCount ? Math.round((unit.scoreWeighted / unit.scoreCount) * 10) / 10 : unit.unweightedScores.length === 1 ? unit.unweightedScores[0] : null
     })),
     recentEvents: normalizeAnalyticsEvents(summary.recentEvents || []).filter(event=>{const k=String(event.eventId||"");if(!k)return true;if(seenEvents.has(k))return false;seenEvents.add(k);return true;})
   };
 };
 
-export const normalizeAnalyticsEvent = (event:any):AnalyticsEventRecord=>({eventId:String(event.eventId||event.EventID||""),userId:String(event.userId||event.UserID||""),username:event.username||event.Username||undefined,fullName:event.fullName||event.FullName||undefined,unit:canonicalUnitName(event.unit||event.Unit),role:event.role||event.Role,eventType:event.eventType||event.EventType,resourceType:event.resourceType||event.ResourceType,resourceId:event.resourceId||event.ResourceID,resourceTitle:event.resourceTitle||event.ResourceTitle,category:event.category||event.Category,score:event.score??(event.Score===""?undefined:Number(event.Score)),progressPercent:event.progressPercent??(event.ProgressPercent===""?undefined:Number(event.ProgressPercent)),status:event.status||event.Status,createdAt:event.createdAt||event.CreatedAt||""});
+export const normalizeAnalyticsEvent = (event:any):AnalyticsEventRecord=>({eventId:String(event.eventId||event.EventID||""),userId:String(event.userId||event.UserID||""),username:event.username||event.Username||undefined,fullName:event.fullName||event.FullName||undefined,unit:canonicalUnitName(event.unit||event.Unit),role:event.role||event.Role,eventType:event.eventType||event.EventType,resourceType:event.resourceType||event.ResourceType,resourceId:event.resourceId||event.ResourceID,resourceTitle:event.resourceTitle||event.ResourceTitle,category:event.category||event.Category,score:finiteAnalyticsNumber(event.score??event.Score),progressPercent:finiteAnalyticsNumber(event.progressPercent??event.ProgressPercent),status:event.status||event.Status,createdAt:event.createdAt||event.CreatedAt||""});
 export const normalizeAnalyticsEvents = (events:any[]=[]):AnalyticsEventRecord[]=>events.map(normalizeAnalyticsEvent);
 
 export const analyticsService = {
