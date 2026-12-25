@@ -26,6 +26,8 @@ export interface ReviewPack {
   skip: number;
   answers: ReviewAnswer[];
   updatedAt?: string;
+  topicId?: string;
+  lessonVersion?: string;
 }
 
 export const REVIEW_KEYS = {

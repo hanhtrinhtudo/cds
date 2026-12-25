@@ -48,6 +48,8 @@ export interface QuizAttemptWritePayload {
   total: number;
   answers: Record<string, number[]> | unknown[];
   device?: string;
+  lessonVersion?: string;
+  materialQuestions?: Array<{id:string;options:string[];correctIndex:number}>;
 }
 
 export interface ReviewWritePayload extends Omit<ReviewPack, "sourceType"> {
@@ -152,6 +154,7 @@ export const mapRemoteProgress = (row: any): LearningProgress & { version?: numb
   updatedAt: String(value(row, "updatedAt", "UpdatedAt") || "")
 });
 
+const finiteOr = (v:any, fallback:number) => v===null||v===undefined||v===""||!Number.isFinite(Number(v)) ? fallback : Number(v);
 export const mapRemoteQuizAttempt = (row: any): QuizAttempt => ({
   id: String(value(row, "attemptId", "AttemptID") || ""),
   userId: String(value(row, "userId", "UserID") || ""),
@@ -159,16 +162,16 @@ export const mapRemoteQuizAttempt = (row: any): QuizAttempt => ({
   topicId: String(value(row, "topicId", "TopicID") || "") || undefined,
   startedAt: String(value(row, "startedAt", "StartedAt") || ""),
   submittedAt: String(value(row, "submittedAt", "SubmittedAt") || "") || undefined,
-  score: Number(value(row, "score", "Score") || 0),
-  correctCount: Number(value(row, "correct", "Correct") || 0),
-  wrongCount: Number(value(row, "wrong", "Wrong") || 0),
-  totalQuestions: Number(value(row, "total", "Total") || 0),
+  score: finiteOr(value(row, "score", "Score"), NaN),
+  correctCount: finiteOr(value(row, "correct", "Correct"), 0),
+  wrongCount: finiteOr(value(row, "wrong", "Wrong"), 0),
+  totalQuestions: finiteOr(value(row, "total", "Total"), 0),
   answers: (() => {
     const raw = value(row, "answers", "AnswersJSON");
     if (raw && typeof raw === "object") return raw;
     try { return JSON.parse(String(raw || "{}")); } catch { return {}; }
   })(),
-  status: "submitted"
+  status: (String(value(row,"status","Status")||"submitted").toLowerCase()==="in_progress" ? "in_progress" : "submitted") as QuizAttempt["status"]
 });
 
 export const mapRemoteReview = (row: any): ReviewPack => ({
@@ -182,6 +185,8 @@ export const mapRemoteReview = (row: any): ReviewPack => ({
   wrong: Number(value(row, "wrong", "Wrong") || 0),
   skip: Number(value(row, "skip", "Skip") || 0),
   updatedAt: String(value(row, "updatedAt", "UpdatedAt") || value(row, "submittedAt", "SubmittedAt") || ""),
+  topicId: String(value(row, "topicId", "TopicID") || "") || undefined,
+  lessonVersion: String(value(row, "lessonVersion", "LessonVersion") || "") || undefined,
   answers: (() => {
     const raw = value(row, "answers", "AnswersJSON");
     if (Array.isArray(raw)) return raw;
@@ -209,16 +214,16 @@ export const mergeProgressRecords = (local: VersionedProgress[], remote: Version
 };
 
 export const mergeAttemptsById = (local: QuizAttempt[], remote: QuizAttempt[]): QuizAttempt[] => {
-  const merged = new Map(local.map(item => [item.id, item]));
-  remote.forEach(item => merged.set(item.id, item)); // persisted immutable row is authoritative
+  const merged = new Map(local.filter(item=>item.id).map(item => [item.id, item]));
+  remote.filter(item=>item.id).forEach(item => merged.set(item.id, item)); // persisted immutable row is authoritative
   return Array.from(merged.values()).sort((a, b) => Date.parse(b.submittedAt || b.startedAt) - Date.parse(a.submittedAt || a.startedAt));
 };
 
 export const mergeReviewsByAttempt = (local: ReviewPack[], remote: ReviewPack[]): ReviewPack[] => {
-  const merged = new Map(local.map(item => [item.attemptId, item]));
+  const merged = new Map(local.filter(item=>item.attemptId).map(item => [`${item.sourceType}:${item.attemptId}`, item]));
   remote.forEach(item => {
-    const current = merged.get(item.attemptId);
-    if (!current || Date.parse(item.updatedAt || item.submittedAt) >= Date.parse(current.updatedAt || current.submittedAt)) merged.set(item.attemptId, item);
+    const current = merged.get(`${item.sourceType}:${item.attemptId}`);
+    if (!current || Date.parse(item.updatedAt || item.submittedAt) >= Date.parse(current.updatedAt || current.submittedAt)) merged.set(`${item.sourceType}:${item.attemptId}`, item);
   });
   return Array.from(merged.values()).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
 };
@@ -239,34 +244,52 @@ export const persistenceService = {
 
   async getProgress(token: string, topicId?: string): Promise<LearningProgress[]> {
     const result = await request<{ ok: true; items: any[] }>("progress.get", token, topicId ? { topicId } : {});
-    return (result.items || []).map(mapRemoteProgress);
+    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+    const byTopic = new Map<string, LearningProgress>();
+    result.items.map(mapRemoteProgress).filter(item=>item.topicId).forEach(item=>byTopic.set(item.topicId, resolveProgressConflict(byTopic.get(item.topicId) as any, item as any)));
+    return [...byTopic.values()];
   },
 
-  upsertProgress(token: string, payload: ProgressWritePayload) {
-    return request<{ ok: true; created: boolean; item: any }>("progress.upsert", token, payload as unknown as Record<string, unknown>, true);
+  async upsertProgress(token: string, payload: ProgressWritePayload) {
+    const result = await request<{ ok: true; created: boolean; item: any }>("progress.upsert", token, payload as unknown as Record<string, unknown>, true);
+    if (!result.item || String(result.item.topicId || result.item.TopicID || "") !== payload.topicId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    return result;
   },
 
-  saveQuizAttempt(token: string, payload: QuizAttemptWritePayload) {
-    return request<{ ok: true; created: boolean; item: any }>("quizAttempt.save", token, payload as unknown as Record<string, unknown>, true);
+  async saveQuizAttempt(token: string, payload: QuizAttemptWritePayload) {
+    if (!payload.attemptId || !(payload.total > 0) || payload.correct < 0 || payload.wrong < 0 || payload.skip < 0 || payload.correct + payload.wrong + payload.skip !== payload.total || !Number.isFinite(payload.score)) throw new PersistenceError("INVALID_QUIZ_COUNTS");
+    const result = await request<{ ok: true; created: boolean; item: any }>("quizAttempt.save", token, payload as unknown as Record<string, unknown>, true);
+    const confirmedId = String(result.item?.attemptId || result.item?.AttemptID || result.item?.id || "");
+    if (!result.item || confirmedId !== payload.attemptId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    return result;
   },
 
   async listQuizAttempts(token: string): Promise<QuizAttempt[]> {
     const result = await request<{ ok: true; items: any[] }>("quizAttempt.listMine", token);
-    return (result.items || []).map(mapRemoteQuizAttempt);
+    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+    return mergeAttemptsById([], result.items.map(mapRemoteQuizAttempt));
   },
 
-  saveReview(token: string, payload: ReviewWritePayload) {
-    return request<{ ok: true; created: boolean; item: any }>("review.save", token, payload as unknown as Record<string, unknown>, true);
+  async saveReview(token: string, payload: ReviewWritePayload) {
+    if (!payload.attemptId || !(payload.total > 0) || payload.correct + payload.wrong + payload.skip !== payload.total) throw new PersistenceError("INVALID_REVIEW_COUNTS");
+    const result = await request<{ ok: true; created: boolean; item: any }>("review.save", token, payload as unknown as Record<string, unknown>, true);
+    const confirmedId = String(result.item?.attemptId || result.item?.AttemptID || result.item?.id || "");
+    if (!result.item || confirmedId !== payload.attemptId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    return result;
   },
 
   async listReviews(token: string): Promise<ReviewPack[]> {
     const result = await request<{ ok: true; items: any[] }>("review.listMine", token);
-    return (result.items || []).map(mapRemoteReview);
+    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+    return mergeReviewsByAttempt([], result.items.map(mapRemoteReview));
   },
 
   async listBookmarks(token: string): Promise<BookmarkRecord[]> {
     const result = await request<{ ok: true; items: any[] }>("bookmark.list", token);
-    return (result.items || []).map(mapRemoteBookmark);
+    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+    const byResource = new Map<string, BookmarkRecord>();
+    result.items.map(mapRemoteBookmark).filter(item=>item.resourceId).forEach(item=>byResource.set(item.resourceId, resolveBookmarkConflict(byResource.get(item.resourceId), item)));
+    return [...byResource.values()];
   },
 
   toggleBookmark(token: string, payload: BookmarkWritePayload) {
