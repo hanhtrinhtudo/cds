@@ -1,19 +1,21 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
-import LearningCenter from "./components/LearningCenter";
-import LegalCenter from "./components/LegalCenter";
-import PracticeQuiz from "./components/PracticeQuiz";
-import OfficialExam from "./components/OfficialExam";
-import AITutor from "./components/AITutor";
-import ResultsAndRanking from "./components/ResultsAndRanking";
-import PoliticalEducationQualityCenter from "./components/PoliticalEducationQualityCenter";
-import CdsV2Center from "./components/CdsV2Center";
-import AdminPanel from "./components/AdminPanel";
-import AdminCommandShell from "./components/admin/AdminCommandShell";
-import NewsCenter from "./components/NewsCenter";
 import { AppCaption, AppHeading, AppLabel } from "./components/ui";
+// Heavy route screens load on first navigation instead of blocking login/home.
+const LearningCenter = lazy(() => import("./components/LearningCenter"));
+const LegalCenter = lazy(() => import("./components/LegalCenter"));
+const PracticeQuiz = lazy(() => import("./components/PracticeQuiz"));
+const OfficialExam = lazy(() => import("./components/OfficialExam"));
+const AITutor = lazy(() => import("./components/AITutor"));
+const ResultsAndRanking = lazy(() => import("./components/ResultsAndRanking"));
+const PoliticalEducationQualityCenter = lazy(() => import("./components/PoliticalEducationQualityCenter"));
+const CdsV2Center = lazy(() => import("./components/CdsV2Center"));
+const AdminPanel = lazy(() => import("./components/AdminPanel"));
+const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
+const NewsCenter = lazy(() => import("./components/NewsCenter"));
+const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải chuyên mục…</div>;
 import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
@@ -62,6 +64,13 @@ const settleBootstrap = async <T,>(request: Promise<T>, fallback: T): Promise<T>
   } finally {
     if (timer !== undefined) window.clearTimeout(timer);
   }
+};
+
+const deferNonCritical = (task: () => void, delayMs = 700) => {
+  const run = () => { try { task(); } catch { /* background only */ } };
+  const idle = (window as any).requestIdleCallback as ((cb: () => void, opts?: any) => number) | undefined;
+  if (idle) window.setTimeout(() => idle(run, { timeout: 2500 }), delayMs);
+  else window.setTimeout(run, delayMs);
 };
 
 const LEGACY_AUTH_UNITS: Unit[] = [
@@ -209,7 +218,7 @@ export default function App() {
           if (user) {
             setCurrentUser(user);
             enterManagementHomeIfDefaultRoute(user, setActiveTab);
-            if (!user.mustChangePassword) await loadAllData();
+            if (!user.mustChangePassword) void loadAllData();
           }
           return;
         }
@@ -219,7 +228,7 @@ export default function App() {
         if (user) {
           setCurrentUser(user);
           enterManagementHomeIfDefaultRoute(user, setActiveTab);
-          if (!user.mustChangePassword) await loadAllData();
+          if (!user.mustChangePassword) void loadAllData();
         }
       } catch (err) {
         console.error("Lỗi khởi tạo phiên đăng nhập:", err);
@@ -258,9 +267,12 @@ export default function App() {
         : []
     );
 
-    void loadOptionalLegacyData(sessionUser);
-    if (sessionUser) void hydratePersistenceData(sessionUser);
-    void loadNewsInBackground();
+    // First paint uses topics/exams already loaded. Questions/users/history,
+    // persistence and news are useful but must not compete with the first
+    // Apps Script calls or block the home/admin screen.
+    deferNonCritical(() => { void loadOptionalLegacyData(sessionUser); }, 500);
+    if (sessionUser) deferNonCritical(() => { void hydratePersistenceData(sessionUser); }, 1400);
+    deferNonCritical(() => { void loadNewsInBackground(); }, 2200);
     return;
   }
     try {
@@ -392,11 +404,13 @@ const logAnalyticsEvent = (eventType: AnalyticsEventType, event: Partial<Analyti
   if (!analyticsAvailable) return;
   const token = apiClient.getAuthToken();
   if (!token) return;
-  void analyticsService.logEvent(token, {
+  // Analytics writes are non-critical and Apps Script is slow: never compete
+  // with the data request for the screen the user just opened.
+  deferNonCritical(() => { void analyticsService.logEvent(token, {
     eventType,
     sessionId: analyticsSessionId,
     ...event
-  }).catch(() => undefined);
+  }).catch(() => undefined); }, 1200);
 };
 
   useEffect(() => {
@@ -982,6 +996,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
     return (
+      <Suspense fallback={<RouteFallback />}>
       <AdminCommandShell
         onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
         currentUser={currentUser}
@@ -1005,6 +1020,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         examAttempts={examAttempts}
         onLogout={handleLogout}
       />
+      </Suspense>
     );
   }
 
@@ -1172,7 +1188,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   <button type="button" onClick={() => handleNavigate("dashboard")} className="mt-5 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 font-extrabold text-white">Về trang chủ người học</button>
                 </section>
               ) : null}
-              {!showAccessDenied && (() => {
+              {!showAccessDenied && <Suspense fallback={<RouteFallback />}>{(() => {
                 // Filter topics assigned to current user if member
                 const assignedTopics = mergedTopics.filter(t => {
                   if (!previewAsLearner && permissionService.isManagement(currentUser)) return true;
@@ -1335,24 +1351,24 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 }
 
                 return null;
-              })()}
+              })()}</Suspense>}
 
               {!showAccessDenied && activeTab === "news" && (
-                <NewsCenter
+                <Suspense fallback={<RouteFallback />}><NewsCenter
                   news={news}
                   activeNewsArg={navArg}
                   onClearNewsArg={clearNavArg}
                   onNavigate={handleNavigate}
-                />
+                /></Suspense>
               )}
 
               {!showAccessDenied && activeTab === "news_detail" && (
-                <NewsCenter
+                <Suspense fallback={<RouteFallback />}><NewsCenter
                   news={news}
                   activeNewsArg={navArg}
                   onClearNewsArg={clearNavArg}
                   onNavigate={handleNavigate}
-                />
+                /></Suspense>
               )}
             </motion.div>
           </AnimatePresence>
