@@ -14,6 +14,8 @@ import {
   sortByAudiencePriority
 } from "../utils/audience";
 import { completionCheck, pickReflection, reflectionRecordId, reflectionState, REFLECTION_LABELS } from "../utils/learnerHome";
+import { lessonFileService } from "../services/lessonFileService";
+import { formatFileSize } from "../utils/lessonFile";
 
 
 interface LearningCenterProps {
@@ -587,6 +589,17 @@ export default function LearningCenter({
             </div>
           )}
 
+          {detailTopic.lessonFile?.fileId && (
+            <section className="mt-4 rounded-2xl border bg-slate-50 p-4" aria-label="Tài liệu bài giảng">
+              <strong>Tài liệu bài giảng</strong>
+              <p className="mt-1 text-sm">{detailTopic.lessonFile.fileName} · {formatFileSize(detailTopic.lessonFile.fileSize)}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white" onClick={async () => { try { await lessonFileService.open(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { alert(e.message || "Không mở được tài liệu."); } }}>Mở tài liệu</button>
+                <button type="button" className="min-h-11 rounded-xl border bg-white px-4 text-sm font-extrabold" onClick={async () => { try { await lessonFileService.save(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { alert(e.message || "Không tải được tài liệu."); } }}>Tải tài liệu</button>
+              </div>
+              <p className="mt-2 text-sm">Mở hoặc tải file chưa xác nhận hoàn thành; đồng chí vẫn thực hiện câu hỏi củng cố/bài thu hoạch theo yêu cầu.</p>
+            </section>
+          )}
           {/* References Section inside the same card */}
           {detailTopic.references && detailTopic.references.length > 0 && (
             <div className="mt-4 pt-4 border-t border-[var(--app-color-divider)]">

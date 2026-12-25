@@ -348,6 +348,8 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if (method === "GET" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
   }
+  if (method === "POST" && endpoint === "/api/lesson-files/upload") return await legacyRequest("lesson_file_upload", body) as T;
+  if (method === "POST" && endpoint === "/api/lesson-files/download") return await legacyRequest("lesson_file_download", body) as T;
   if (method === "POST" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_record_upsert", { record: body.record || body, expectedVersion: body.expectedVersion }) as T;
   }

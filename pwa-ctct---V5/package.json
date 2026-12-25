@@ -38,7 +38,8 @@
     "test:quality-r10": "tsx scripts/education-quality-r10.test.mts",
     "test:learner": "tsx scripts/learner-r13-r14.test.mts",
     "test:learner-r15-r16": "tsx scripts/learner-r15-r16.test.mts",
-    "test:learner-r17-r20": "tsx scripts/learner-r17-r20.test.mts"
+    "test:learner-r17-r20": "tsx scripts/learner-r17-r20.test.mts",
+    "test:lesson-upload": "tsx scripts/lesson-upload.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
