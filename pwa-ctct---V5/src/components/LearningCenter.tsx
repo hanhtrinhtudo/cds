@@ -252,7 +252,7 @@ export default function LearningCenter({
     const check = completionCheck({
       reflection: reflectionState(reflectionFor(topic.id)),
       hasQuiz: detailHasQuiz,
-      bestQuizScore: bestQuizScoreFor(topic.id)
+      bestQuizScore: bestQuizScoreFor(topic.id), reflectionRequired:(topic as any).reflectionRequired, reflectionReviewRequired:(topic as any).reflectionReviewRequired
     });
     if (!check.complete) {
       setCompletionMissing(check.missing);
@@ -466,7 +466,7 @@ export default function LearningCenter({
           const assignment = assignmentFor(detailTopic.id);
           const reflection = reflectionFor(detailTopic.id);
           const rState = reflectionState(reflection);
-          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreFor(detailTopic.id) });
+          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreFor(detailTopic.id), reflectionRequired:(detailTopic as any).reflectionRequired, reflectionReviewRequired:(detailTopic as any).reflectionReviewRequired });
           const participation = status === LearningStatus.COMPLETED ? "Đã hoàn thành"
             : assignment?.participantStatus === "overdue" ? "Tham gia: quá hạn, chưa hoàn thành"
             : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" ? "Đang tham gia học"
