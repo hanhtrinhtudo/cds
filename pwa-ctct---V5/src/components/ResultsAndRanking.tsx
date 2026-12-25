@@ -496,7 +496,7 @@ export default function ResultsAndRanking({
                 <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">
                   {user.position ? `Chức vụ/biên chế: ${user.position}` : ""}
                   {user.position && user.joinedForceAt ? " · " : ""}
-                  {user.joinedForceAt ? `Ngày vào lực lượng: ${formatViDate(user.joinedForceAt) || user.joinedForceAt}` : ""}
+                  {user.joinedForceAt ? `Ngày vào lực lượng: ${formatViDate(user.joinedForceAt) || "chưa ghi"}` : ""}
                 </p>
               )}
             </div>
@@ -516,7 +516,7 @@ export default function ResultsAndRanking({
                 <label className="block text-sm font-bold">Xác nhận mật khẩu mới
                   <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
                 </label>
-                {passwordChangedAt && <p className="text-xs text-[var(--app-color-text-muted)]">Lần đổi mật khẩu gần nhất: {formatViDate(passwordChangedAt) || passwordChangedAt}</p>}
+                {passwordChangedAt && <p className="text-xs text-[var(--app-color-text-muted)]">Lần đổi mật khẩu gần nhất: {formatViDate(passwordChangedAt) || "chưa ghi"}</p>}
                 <Button type="submit" loading={passwordBusy}>Đổi mật khẩu</Button>
               </form>
             </details>
@@ -658,7 +658,7 @@ export default function ResultsAndRanking({
                       <p className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">{reviewSourceLabel[pack.sourceType]}</p>
                       <p className="font-extrabold leading-snug line-clamp-2 mt-1">{pack.title}</p>
                       <p className="text-caption mt-1">Điểm {pack.score}/10 • {pack.correct}/{pack.total} đúng</p>
-                      <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{new Date(pack.submittedAt).toLocaleString("vi-VN")}</p>
+                      <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(pack.submittedAt) || "Chưa ghi thời gian"}</p>
                     </button>
                   ))}
                 </div>

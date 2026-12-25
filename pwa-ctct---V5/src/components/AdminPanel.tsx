@@ -1,16 +1,26 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
 import { isLegacyAppsScriptAuthMode } from "../services/authService";
 import { organizationService, flattenOrganizationTree, resolveOrganizationLocally } from "../services/organizationService";
 import { OrganizationAlias, OrganizationMigrationResult, OrganizationStats, OrganizationTreeNode } from "../types/organization";
 import { apiClient } from "../services/apiClient";
-import { analyticsService, AnalyticsEventRecord, AnalyticsSummary, PEQIResult } from "../services/analyticsService";
+import { analyticsService } from "../services/analyticsService";
+import { auditService } from "../services/auditService";
+import { educationQualityService } from "../services/educationQualityService";
+import { militiaService } from "../services/militiaService";
+import {
+  REPORT_CATEGORY_OPTIONS, REPORT_KIND_LABELS, REPORT_PERIOD_LABELS, REPORT_VILLAGE_OPTIONS,
+  ReportFilters, ReportKind, ReportPeriodPreset, ReportSourceStatus,
+  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport, formatReportValue, resolveReportPeriod
+} from "../services/reportService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
-import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, canonicalUnitName, groupCanonicalUnitStats, resolveUserUnitName } from "../utils/unitCatalog";
+import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, resolveUserUnitName } from "../utils/unitCatalog";
 import { canonicalRole, roleLabelOf } from "../utils/roleCatalog";
+import { ASSESSMENT_TYPE_LABELS, QUESTION_TYPE_LABELS, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, questionBankIssues, roundScore } from "../utils/assessment";
+import { examService } from "../services/examService";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -56,6 +66,8 @@ export default function AdminPanel({
   onAddExam,
   onUpdateExam,
   auditLogs = [],
+  quizAttempts = [],
+  examAttempts = [],
   activeSection,
   embedded = false
 }: AdminPanelProps) {
@@ -82,15 +94,15 @@ export default function AdminPanel({
   const [organizationLoading, setOrganizationLoading] = useState(false);
   const [organizationMessage, setOrganizationMessage] = useState("");
   const [migrationResult, setMigrationResult] = useState<OrganizationMigrationResult | null>(null);
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
-  const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
-  const [analyticsMessage, setAnalyticsMessage] = useState("");
-  const [analyticsRange, setAnalyticsRange] = useState<"today" | "7d" | "30d">("7d");
-  const [analyticsSummary, setAnalyticsSummary] = useState<AnalyticsSummary>({});
-  const [analyticsEvents, setAnalyticsEvents] = useState<AnalyticsEventRecord[]>([]);
-  const [selectedLearnerId, setSelectedLearnerId] = useState("");
-  const [selectedLearnerSummary, setSelectedLearnerSummary] = useState<AnalyticsSummary>({});
-  const [selectedLearnerPeqi, setSelectedLearnerPeqi] = useState<PEQIResult | null>(null);
+  // R11 Báo cáo: một bộ lọc dùng chung cho mọi loại báo cáo, số liệu chỉ từ máy chủ.
+  const [reportFilters, setReportFilters] = useState<ReportFilters>({ period: "30d", kind: "all" });
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportReloadKey, setReportReloadKey] = useState(0);
+  const [reportData, setReportData] = useState<{
+    analyticsEvents: any[]; assignmentItems: any[]; qualityRecords: any[];
+    centralizedSessions: any[]; assessmentAttempts: any[]; auditLogs: any[];
+    sources: Partial<Record<"analytics" | "assignments" | "quality" | "centralized" | "official" | "audit", ReportSourceStatus>>;
+  }>({ analyticsEvents: [], assignmentItems: [], qualityRecords: [], centralizedSessions: [], assessmentAttempts: [], auditLogs: [], sources: {} });
   const [userSearch, setUserSearch] = useState("");
   const [userStatusFilter, setUserStatusFilter] = useState<"all" | "pending" | "active" | "suspended">("all");
   const [userRoleFilter, setUserRoleFilter] = useState<"all" | UserRole>("all");
@@ -125,8 +137,17 @@ export default function AdminPanel({
   const [newExamTitle, setNewExamTitle] = useState("");
   const [newExamDesc, setNewExamDesc] = useState("");
   const [newExamDuration, setNewExamDuration] = useState(20);
-  const [newExamScore, setNewExamScore] = useState(7);
+  const [newExamType, setNewExamType] = useState<"mock" | "official">("official");
+  const [newExamQuestionCount, setNewExamQuestionCount] = useState(10);
+  const [newExamStart, setNewExamStart] = useState("");
+  const [newExamEnd, setNewExamEnd] = useState("");
+  const [newExamScope, setNewExamScope] = useState<"all" | "category">("all");
+  const [newExamCategory, setNewExamCategory] = useState("");
   const [newExamSelectedTopicIds, setNewExamSelectedTopicIds] = useState<string[]>([]);
+  const [questionFilter, setQuestionFilter] = useState("all");
+  const [examOverrides, setExamOverrides] = useState<Record<string, Partial<Exam>>>({});
+  const [examActionMessage, setExamActionMessage] = useState("");
+  const [examActionBusyId, setExamActionBusyId] = useState("");
 
   useEffect(() => {
     if (activeSection) setAdminTab(activeSection);
@@ -166,59 +187,114 @@ export default function AdminPanel({
   useEffect(() => {
     if (adminTab !== "reports") return;
     let cancelled = false;
-    const loadAnalytics = async () => {
+    const loadReport = async () => {
+      setReportLoading(true);
+      // Không giữ số liệu kỳ cũ dưới bộ lọc mới trong lúc tải.
+      const loadingSource: ReportSourceStatus = { state: "unavailable", message: "Đang tải số liệu từ máy chủ…" };
+      setReportData({
+        analyticsEvents: [], assignmentItems: [], qualityRecords: [], centralizedSessions: [],
+        assessmentAttempts: [], auditLogs: [],
+        sources: { analytics: loadingSource, assignments: loadingSource, quality: loadingSource, centralized: loadingSource, official: loadingSource, audit: loadingSource }
+      });
+      const period = resolveReportPeriod(reportFilters);
       const token = apiClient.getAuthToken();
-      if (!token) {
-        setAnalyticsAvailable(false);
-        setAnalyticsMessage("Chưa có phiên quản trị hợp lệ để tải phân tích.");
-        return;
-      }
-      setAnalyticsLoading(true);
-      setAnalyticsMessage("");
-      try {
-        const health = await analyticsService.health(token);
-        if (!analyticsService.isSupported(health)) {
-          if (!cancelled) {
-            setAnalyticsAvailable(false);
-            setAnalyticsMessage("Máy chủ chưa công bố kho phân tích học tập (analytics.health không hỗ trợ — có thể là backend cũ/v4). Báo cáo dưới đây chỉ gồm số liệu tài khoản trong phiên, không phải số liệu phân tích đã ghi trên máy chủ.");
+      const sourceError = (what: string): ReportSourceStatus => ({
+        state: "error",
+        message: `Chưa tải được ${what} từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.`
+      });
+      const loadAnalytics = async () => {
+        if (!token) throw new Error("no token");
+        // Không health preflight, không gọi summary/events/PEQI trùng lặp:
+        // một lần đọc sự kiện, lọc kỳ/phạm vi tại client như Tổng quan/Chất lượng.
+        const events = await analyticsService.adminListEvents(token, {
+          range: analyticsRangeForPeriod(reportFilters.period),
+          from: period.from.toISOString(), to: period.toExclusive.toISOString(), limit: 500
+        });
+        return { items: events, truncated: events.length >= 500 };
+      };
+      const loadAssignments = async () => {
+        const items: any[] = [];
+        let page = 1, truncated = false;
+        for (;;) {
+          const result: any = await militiaService.getAssignmentReport(page, 100);
+          items.push(...(Array.isArray(result?.items) ? result.items : []));
+          if (!result?.pagination?.hasNext) break;
+          if (page >= 20) { truncated = true; break; }
+          page++;
+        }
+        return { items, truncated };
+      };
+      const loadOfficial = async () => {
+        const examList = exams.filter(exam => !reportFilters.examId || exam.id === reportFilters.examId).slice(0, 20);
+        const attempts: any[] = [];
+        let truncated = exams.length > 20 && !reportFilters.examId;
+        const results = await Promise.allSettled(examList.map(async exam => {
+          const rows: any[] = [];
+          let page = 1;
+          for (;;) {
+            const payload: any = await apiClient.get(`/api/exams/${encodeURIComponent(exam.id)}/results?page=${page}&pageSize=100`);
+            const pageRows = Array.isArray(payload) ? payload : payload?.items || [];
+            rows.push(...pageRows.map((row: any) => ({ ...row, examId: row.examId || exam.id, assessmentType: row.assessmentType || exam.assessmentType || "official" })));
+            if (!payload?.pagination?.hasNext) break;
+            if (page >= 10) { truncated = true; break; }
+            page++;
           }
-          return;
+          return rows;
+        }));
+        let failures = 0;
+        results.forEach(r => { if (r.status === "fulfilled") attempts.push(...r.value); else failures++; });
+        if (examList.length && failures === examList.length) throw new Error("official results failed");
+        return { items: attempts, truncated: truncated || failures > 0 };
+      };
+      const [analytics, assignments, quality, centralized, official, audit] = await Promise.allSettled([
+        loadAnalytics(), loadAssignments(), educationQualityService.loadRemoteRecords(),
+        militiaService.centralizedSessions(), loadOfficial(), auditService.getAuditLogs()
+      ]);
+      if (cancelled) return;
+      const centralizedItems = centralized.status === "fulfilled"
+        ? ((centralized.value as any)?.items || (centralized.value as any)?.sessions || []) : [];
+      setReportData({
+        analyticsEvents: analytics.status === "fulfilled" ? analytics.value.items : [],
+        assignmentItems: assignments.status === "fulfilled" ? assignments.value.items : [],
+        qualityRecords: quality.status === "fulfilled" ? quality.value : [],
+        centralizedSessions: centralizedItems,
+        assessmentAttempts: official.status === "fulfilled" ? official.value.items : [],
+        auditLogs: audit.status === "fulfilled" ? audit.value : [],
+        sources: {
+          analytics: analytics.status === "fulfilled" ? { state: "ok", truncated: analytics.value.truncated } : sourceError("hoạt động học tập"),
+          assignments: assignments.status === "fulfilled" ? { state: "ok", truncated: assignments.value.truncated } : sourceError("nhiệm vụ học tập"),
+          quality: quality.status === "fulfilled" ? { state: "ok" } : sourceError("hồ sơ kế hoạch/chất lượng"),
+          centralized: centralized.status === "fulfilled" ? { state: "ok", truncated: centralizedItems.length >= 50 } : sourceError("học tập trung"),
+          official: official.status === "fulfilled" ? { state: "ok", truncated: official.value.truncated } : sourceError("kết quả kiểm tra"),
+          audit: audit.status === "fulfilled" ? { state: "ok" } : sourceError("nhật ký quản trị")
         }
-        const [summary, events] = await Promise.all([
-          analyticsService.getAdminSummary(token, { range: analyticsRange, limit: 100 }),
-          analyticsService.adminListEvents(token, { range: analyticsRange, limit: 100 })
-        ]);
-        if (cancelled) return;
-        setAnalyticsAvailable(true);
-        setAnalyticsSummary(summary);
-        setAnalyticsEvents(events);
-        const firstLearner = selectedLearnerId || users.find(user => user.role === UserRole.MEMBER)?.id || "";
-        if (firstLearner) {
-          setSelectedLearnerId(firstLearner);
-          const [userSummary, userPeqi] = await Promise.all([
-            analyticsService.getUserSummary(token, firstLearner),
-            analyticsService.getUserPEQI(token, firstLearner)
-          ]);
-          if (!cancelled) {
-            setSelectedLearnerSummary(userSummary);
-            setSelectedLearnerPeqi(userPeqi);
-          }
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setAnalyticsAvailable(false);
-          const detail = error instanceof Error && error.message ? error.message : "lỗi không xác định";
-          setAnalyticsMessage(`Chưa tải được phân tích học tập từ máy chủ: ${detail}. Số liệu hiển thị chỉ từ tài khoản trong phiên; chưa ghi thêm dữ liệu nào.`);
-        }
-      } finally {
-        if (!cancelled) setAnalyticsLoading(false);
-      }
+      });
+      setReportLoading(false);
     };
-    void loadAnalytics();
-    return () => {
-      cancelled = true;
-    };
-  }, [adminTab, analyticsRange, selectedLearnerId]);
+    void loadReport();
+    return () => { cancelled = true; };
+    // Chỉ tải lại khi kỳ/kỳ kiểm tra đổi hoặc bấm Làm mới; các bộ lọc còn lại lọc trên cùng tập dữ liệu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams]);
+
+  const report = useMemo(() => buildUnifiedReport({
+    users, topics, exams,
+    analyticsEvents: reportData.analyticsEvents, assignmentItems: reportData.assignmentItems,
+    qualityRecords: reportData.qualityRecords, centralizedSessions: reportData.centralizedSessions,
+    assessmentAttempts: reportData.assessmentAttempts, auditLogs: reportData.auditLogs,
+    sources: reportData.sources, filters: reportFilters
+  }), [users, topics, exams, reportData, reportFilters]);
+  const reportPlanOptions = reportData.qualityRecords.filter((r: any) => r.type === "plan");
+  const reportLessonOptions = [
+    ...reportData.qualityRecords.filter((r: any) => r.type === "lesson").map((r: any) => ({ value: r.id, label: r.payload?.title || "Bài giảng" })),
+    ...topics.map(topic => ({ value: topic.id, label: topic.title }))
+  ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index);
+  const exportReport = () => {
+    downloadCsvReport(
+      `bao-cao-giao-duc-chinh-tri-${reportFilters.period}-${new Date().toISOString().slice(0, 10)}.csv`,
+      buildReportExportRows(report, reportFilters)
+    );
+  };
 
   // Split users for approval flow
   const pendingUsers = users.filter(u => u.accountStatus === "pending");
@@ -280,91 +356,6 @@ export default function AdminPanel({
       setUserActionBusyId("");
     }
   };
-  const analyticsMetric = (value: unknown, fallback = "--") => {
-    if (typeof value === "number" && Number.isFinite(value)) return value.toLocaleString("vi-VN");
-    if (typeof value === "string" && value.trim()) return value;
-    return fallback;
-  };
-  const analyticsEventLabel = (eventType?: string) => ({
-    LOGIN: "Đăng nhập",
-    LOGOUT: "Đăng xuất",
-    APP_OPEN: "Mở ứng dụng",
-    TAB_OPEN: "Mở chuyên mục",
-    OPEN_TOPIC: "Mở bài học",
-    OPEN_DOCUMENT: "Mở tài liệu",
-    READ_PROGRESS: "Cập nhật tiến độ",
-    MARK_COMPLETE: "Hoàn thành bài học",
-    QUIZ_START: "Bắt đầu ôn tập",
-    QUIZ_SUBMIT: "Nộp bài ôn tập",
-    REVIEW_OPEN: "Xem lại bài",
-    REVIEW_COMPLETE: "Hoàn thành xem lại",
-    NEWS_VIEW: "Xem tin",
-    AI_PROMPT: "Hỏi AI",
-    AI_RESPONSE: "AI phản hồi"
-  } as Record<string, string>)[String(eventType || "")] || "Hoạt động học tập";
-  const riskFlagLabel = (flag: string) => ({
-    LOW_PEQI: "Chỉ số theo dõi thấp",
-    INACTIVE: "Chưa có hoạt động gần đây",
-    LOW_SCORE: "Điểm kiểm tra thấp",
-    INCOMPLETE: "Chưa hoàn thành nhiệm vụ học tập"
-  } as Record<string, string>)[flag] || "Cần cán bộ phụ trách xem xét";
-  const analyticsUnitStats = Array.from(
-    (analyticsSummary.units || []).reduce((stats, unit) => {
-      const name = canonicalUnitName(unit.unit);
-      const current = stats.get(name) || { unit: name, users: 0, activeUsers: 0, completionWeighted: 0, scoreWeighted: 0, peqiWeighted: 0 };
-      const usersCount = Number(unit.users || 0);
-      current.users += usersCount;
-      current.activeUsers += Number(unit.activeUsers || 0);
-      current.completionWeighted += Number(unit.completionRate || 0) * usersCount;
-      current.scoreWeighted += Number(unit.averageScore || 0) * usersCount;
-      current.peqiWeighted += Number(unit.peqiAverage || 0) * usersCount;
-      stats.set(name, current);
-      return stats;
-    }, new Map<string, { unit: string; users: number; activeUsers: number; completionWeighted: number; scoreWeighted: number; peqiWeighted: number }>())
-  ).map(([, unit]) => ({
-    unit: unit.unit,
-    users: unit.users,
-    activeUsers: unit.activeUsers,
-    completionRate: unit.users ? Math.round(unit.completionWeighted / unit.users) : 0,
-    averageScore: unit.users ? Math.round((unit.scoreWeighted / unit.users) * 10) / 10 : 0,
-    peqiAverage: unit.users ? Math.round(unit.peqiWeighted / unit.users) : 0
-  }));
-  const exportAggregateReport = () => {
-    const rangeLabel = analyticsRange === "today" ? "Hôm nay" : analyticsRange === "7d" ? "7 ngày" : "30 ngày";
-    const rows: Array<Array<string | number>> = [
-      ["Báo cáo tổng hợp giáo dục chính trị", "BAN CHQS XÃ YÊN THẾ"],
-      ["Thời gian xuất", new Date().toLocaleString("vi-VN")],
-      ["Khoảng thời gian phân tích", rangeLabel],
-      ["Phạm vi", analyticsAvailable ? "Số liệu phân tích học tập đã ghi nhận" : "Số liệu tài khoản hiện có; phân tích học tập chưa sẵn sàng"],
-      [],
-      ["Chỉ tiêu", "Giá trị"],
-      ["Tổng tài khoản", analyticsSummary.totalUsers ?? users.length],
-      ["Tài khoản đang hoạt động", activeUsers.length],
-      ["Tài khoản chờ duyệt", pendingUsers.length],
-      ["Đã đăng nhập trong kỳ", analyticsSummary.loggedInToday ?? "Chưa có dữ liệu"],
-      ["Đang học", analyticsSummary.learningToday ?? "Chưa có dữ liệu"],
-      ["Lượt hoàn thành bài học", analyticsSummary.completedTopics ?? "Chưa có dữ liệu"],
-      ["Lượt nộp bài ôn tập", analyticsSummary.quizSubmissions ?? "Chưa có dữ liệu"],
-      ["Điểm trung bình", analyticsSummary.averageScore ?? "Chưa có dữ liệu"],
-      ["Học viên cần hỗ trợ", analyticsSummary.weakLearners ?? "Chưa có dữ liệu"],
-      [],
-      ["Đơn vị", "Số tài khoản"]
-    ];
-    accountUnitStats.forEach(unit => rows.push([unit.name, unit.count]));
-    if (analyticsUnitStats.length) {
-      rows.push([], ["Đơn vị phân tích", "Quân số", "Hoạt động", "Hoàn thành (%)", "Điểm trung bình"]);
-      analyticsUnitStats.forEach(unit => rows.push([
-        unit.unit,
-        unit.users,
-        unit.activeUsers,
-        unit.completionRate,
-        unit.averageScore
-      ]));
-    }
-    downloadCsvReport(`bao-cao-giao-duc-chinh-tri-${new Date().toISOString().slice(0, 10)}.csv`, rows);
-  };
-  const accountUnitStats = groupCanonicalUnitStats(users, user => resolveUserUnitName(user, units));
-
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onCreateUser || !newUserName || !newUserEmail || !newUserPassword || !newUserUnitId) return;
@@ -454,62 +445,63 @@ export default function AdminPanel({
 
   const handleCreateExamSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newExamTitle || !onAddExam) return;
-
+    if (!newExamTitle.trim() || !onAddExam) return;
+    const bankCount = questions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length;
+    if (!newExamSelectedTopicIds.length) { setExamActionMessage("Chọn ít nhất một chuyên đề cho kỳ kiểm tra."); return; }
+    if (newExamQuestionCount < 1 || newExamQuestionCount > bankCount) {
+      setExamActionMessage(`Số câu phải từ 1 đến ${bankCount} (số câu hiện có của chuyên đề đã chọn).`);
+      return;
+    }
+    const startDate = newExamStart ? new Date(newExamStart) : new Date();
+    const endDate = newExamEnd ? new Date(newExamEnd) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      setExamActionMessage("Thời gian mở/đóng kỳ kiểm tra không hợp lệ.");
+      return;
+    }
+    // Tạo mới luôn là bản nháp: phê duyệt rồi công bố là hai bước riêng
+    // qua máy chủ. Sàn Đạt cố định 5 theo thang xếp loại, không nhập tay.
     const exam: Exam = {
       id: "exam_" + Date.now(),
-      title: newExamTitle,
+      title: newExamTitle.trim(),
       description: newExamDesc,
       topicIds: newExamSelectedTopicIds,
-      durationMinutes: Number(newExamDuration),
-      questionCount: newExamSelectedTopicIds.length * 5 || 10, // heuristic
-      startDate: new Date().toISOString(),
-      endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days later
-      passingScore: Number(newExamScore),
+      durationMinutes: Math.max(1, Number(newExamDuration) || 20),
+      questionCount: newExamQuestionCount,
+      startDate: startDate.toISOString(),
+      endDate: endDate.toISOString(),
+      passingScore: 5,
       allowReview: true,
-      status: "active",
-      lifecycleStatus: "published",
+      status: "inactive",
+      lifecycleStatus: "draft",
+      assessmentType: newExamType,
+      assignmentScope: newExamScope,
+      assignedMilitiaCategories: newExamScope === "category" && newExamCategory ? [newExamCategory] : [],
       createdBy: currentUser.id
     };
-
     onAddExam(exam);
-    setNewExamTitle("");
-    setNewExamDesc("");
-    setNewExamSelectedTopicIds([]);
+    setExamActionMessage("Đã tạo bản nháp kỳ kiểm tra. Cần phê duyệt rồi mới công bố; người học chưa thấy kỳ này.");
+    setNewExamTitle(""); setNewExamDesc(""); setNewExamSelectedTopicIds([]);
     setShowAddExamForm(false);
   };
 
-  // Unit completion calculations
-  const getUnitCompletionStats = () => {
-    return units.map(unit => {
-      const unitUsers = users.filter(u => u.unitId === unit.id && canonicalRole(u.role) === UserRole.MEMBER);
-      if (unitUsers.length === 0) return { ...unit, completionRate: 0, count: 0 };
-
-      let totalAssigned = 0;
-      let totalCompleted = 0;
-
-      unitUsers.forEach(u => {
-        const uProg = progress.filter(p => p.userId === u.id);
-        const compl = topics.filter(t => t.required).filter(t => {
-          const p = uProg.find(pr => pr.topicId === t.id);
-          return p && p.status === LearningStatus.COMPLETED;
-        }).length;
-
-        totalAssigned += topics.filter(t => t.required).length;
-        totalCompleted += compl;
-      });
-
-      const rate = totalAssigned > 0 ? Math.round((totalCompleted / totalAssigned) * 100) : 0;
-
-      return {
-        ...unit,
-        count: unitUsers.length,
-        completionRate: rate
-      };
-    });
+  const runExamLifecycle = async (exam: Exam, action: "approve" | "publish" | "archive") => {
+    setExamActionBusyId(exam.id); setExamActionMessage("");
+    try {
+      if (action === "archive") {
+        if (!onUpdateExam) throw new Error("Chưa có kênh cập nhật kỳ kiểm tra.");
+        onUpdateExam(exam.id, { status: "expired" });
+        setExamOverrides(previous => ({ ...previous, [exam.id]: { ...previous[exam.id], status: "expired" } }));
+        setExamActionMessage("Đã đóng/lưu trữ kỳ kiểm tra; kết quả và lịch sử vẫn giữ nguyên.");
+      } else {
+        const updated = action === "approve" ? await examService.approveExam(exam.id) : await examService.publishExam(exam.id);
+        setExamOverrides(previous => ({ ...previous, [exam.id]: { ...previous[exam.id], lifecycleStatus: updated.lifecycleStatus, status: updated.status } }));
+        setExamActionMessage(action === "approve" ? "Đã phê duyệt kỳ kiểm tra. Công bố là bước tiếp theo." : "Đã công bố kỳ kiểm tra cho đúng diện đối tượng.");
+      }
+    } catch (error) {
+      setExamActionMessage(error instanceof Error ? error.message : "Chưa thực hiện được thao tác vòng đời kỳ kiểm tra.");
+    } finally { setExamActionBusyId(""); }
   };
 
-  const unitStats = getUnitCompletionStats();
   const flatOrganizations = flattenOrganizationTree(organizationTree);
   const selectedOrganization =
     flatOrganizations.find(item => item.organizationId === selectedOrganizationId) ||
@@ -610,7 +602,7 @@ export default function AdminPanel({
 
         {isStaticLegacyMode && (
           <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900 leading-relaxed">
-            Hiện chỉ hỗ trợ quản trị tài khoản. Các chức năng quản lý nội dung và đề kiểm tra chưa được mở.
+            Ngân hàng câu hỏi, kỳ kiểm tra và kết quả hiển thị ở mục Kỳ thi. Tạo/phê duyệt/công bố kỳ mới thực hiện qua nguồn dữ liệu chính thức của đơn vị, không tạo bản nháp giả trên thiết bị.
           </div>
         )}
 
@@ -648,9 +640,9 @@ export default function AdminPanel({
 
           <button
             type="button"
-            disabled={isStaticLegacyMode || !canEditExams}
-            onClick={() => !isStaticLegacyMode && canEditExams && setAdminTab("exams")}
-            title={isStaticLegacyMode ? "Chức năng quản lý đề kiểm tra hiện chưa được mở" : undefined}
+            disabled={!canEditExams}
+            onClick={() => canEditExams && setAdminTab("exams")}
+            title={!canEditExams ? "Tài khoản chưa có quyền quản lý kiểm tra" : undefined}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "exams" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
             } ${isStaticLegacyMode ? "opacity-50 cursor-not-allowed" : ""}`}
@@ -1351,499 +1343,363 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* 3. EXAMS LIFECYCLE MANAGEMENT */}
-      {adminTab === "exams" && canEditExams && !isStaticLegacyMode && (
+      {/* 3. KIỂM TRA: ngân hàng câu hỏi, kỳ kiểm tra, kết quả.
+          Hiện diện ở cả chế độ nguồn Apps Script (chỉ đọc) lẫn máy chủ
+          ứng dụng; sổ đăng ký/phúc tra ở khối tiếp theo, không thay thế. */}
+      {adminTab === "exams" && canEditExams && (() => {
+        const lifecycleLabel: Record<string, string> = { draft: "Đang soạn thảo", approved: "Đã phê duyệt", scheduled: "Đã xếp lịch", published: "Đã công bố", archived: "Đã lưu trữ" };
+        const topicTitle = (id: string) => topics.find(t => t.id === id)?.title || id;
+        const learnerName = (id: string) => users.find(u => u.id === id)?.fullName || id;
+        const results = dedupeAttempts(examAttempts.filter(a => a.status !== "in_progress"))
+          .sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
+        const officialResults = results.filter(a => (a.assessmentType || "official") === "official");
+        const mockResults = results.filter(a => a.assessmentType === "mock");
+        const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
+        const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
+          ["Loại", "Kỳ kiểm tra", "Người học", "Thời điểm nộp", "Điểm", "Xếp loại", "Đúng", "Sai", "Tổng câu", "Mã lượt"],
+          ...results.map(a => [(a.assessmentType || "official") === "mock" ? "Thi thử" : "Kiểm tra chính thức", exams.find(e => e.id === a.examId)?.title || a.examId, learnerName(a.userId), a.submittedAt || "", roundScore(a.score), a.classification || classifyOfficialScore(a.score), a.correctCount, a.wrongCount, a.totalQuestions || "", a.id])
+        ]);
+        return (
         <div className="space-y-4 motion-fade-in" id="admin-exams-subpanel">
-          <div className="flex justify-between items-center px-1">
-            <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Thi cử & Khảo thí chính trị chính thức</h3>
-            {onAddExam && (
-              <button
-                onClick={() => setShowAddExamForm(!showAddExamForm)}
-                className="py-1.5 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption rounded-lg transition flex items-center gap-1 cursor-pointer"
-              >
-                <Plus size={12} />
-                <span>{showAddExamForm ? "Đóng" : "Mở đợt thi mới"}</span>
+          <div className="flex flex-wrap justify-between items-center gap-2 px-1">
+            <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Kiểm tra nhận thức</h3>
+            {onAddExam && !isStaticLegacyMode && (
+              <button onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
+                <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
           </div>
+          <p className="px-1 text-caption font-semibold text-[var(--app-color-text-muted)]">Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5. Thi thử tách riêng, không vào sổ kết quả chính thức. Sổ đăng ký và hồ sơ kiểm tra lại/phúc khảo/phúc tra ở khối ngay dưới.</p>
+          {isStaticLegacyMode && <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900">Đang dùng nguồn ngân hàng kiểm tra của đơn vị: mục này hiển thị ngân hàng câu hỏi ôn tập, các kỳ và kết quả đã ghi nhận. Tạo/phê duyệt/công bố kỳ mới thực hiện trên nguồn chính thức đó; phần mềm không tạo kỳ nháp giả hay lưu kết quả chính thức trên thiết bị.</div>}
+          {examActionMessage && <div className="p-3 rounded-2xl bg-slate-50 border text-caption font-bold" role="status">{examActionMessage}</div>}
 
-          {/* Add Exam Form */}
-          {showAddExamForm && (
-            <form onSubmit={handleCreateExamSubmit} className="pixel-surface motion-fade-in space-y-3 p-4 text-xs">
-              <h4 className="font-extrabold text-[var(--app-color-text-primary)] text-xs border-b pb-2">THIẾT LẬP KỲ KIỂM TRA</h4>
-              
-              <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tên kỳ thi</label>
-                <input
-                  type="text"
-                  required
-                  value={newExamTitle}
-                  onChange={(e) => setNewExamTitle(e.target.value)}
-                  placeholder="Ví dụ: Kiểm tra chuyên đề Tư tưởng Hồ Chí Minh năm 2026"
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs font-semibold focus:ring-2 focus:ring-red-800"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mô tả quy chế phòng thi</label>
-                <input
-                  type="text"
-                  required
-                  value={newExamDesc}
-                  onChange={(e) => setNewExamDesc(e.target.value)}
-                  placeholder="Các yêu cầu về kỷ luật và chấm điểm..."
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800"
-                />
-              </div>
-
+          {showAddExamForm && onAddExam && !isStaticLegacyMode && (
+            <form onSubmit={handleCreateExamSubmit} className="pixel-surface space-y-3 p-4 text-xs">
+              <h4 className="font-extrabold text-xs border-b pb-2">SOẠN KỲ KIỂM TRA — LƯU BẢN NHÁP, CHƯA CÔNG BỐ</h4>
+              <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
+                <input type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs font-semibold" /></div>
+              <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Mô tả/quy chế</label>
+                <input type="text" value={newExamDesc} onChange={e => setNewExamDesc(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs" /></div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Thời gian làm bài (Phút)</label>
-                  <input
-                    type="number"
-                    value={newExamDuration}
-                    onChange={(e) => setNewExamDuration(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Điểm sàn ĐẠT (Thang 10)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={newExamScore}
-                    onChange={(e) => setNewExamScore(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg text-xs"
-                  />
-                </div>
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Loại</span>
+                  <select value={newExamType} onChange={e => setNewExamType(e.target.value as "mock" | "official")} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs">
+                    <option value="official">Kiểm tra chính thức</option><option value="mock">Thi thử</option>
+                  </select></label>
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Thời gian làm bài (phút)</span>
+                  <input type="number" min={1} value={newExamDuration} onChange={e => setNewExamDuration(Number(e.target.value))} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Số câu</span>
+                  <input type="number" min={1} value={newExamQuestionCount} onChange={e => setNewExamQuestionCount(Number(e.target.value))} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Phạm vi đối tượng</span>
+                  <select value={newExamScope} onChange={e => setNewExamScope(e.target.value as "all" | "category")} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs">
+                    <option value="all">Toàn bộ người học thuộc diện</option><option value="category">Theo nhóm lực lượng</option>
+                  </select></label>
+                {newExamScope === "category" && <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Nhóm lực lượng</span>
+                  <select required value={newExamCategory} onChange={e => setNewExamCategory(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs">
+                    <option value="">Chọn nhóm</option>
+                    <option value="first_year">Chiến sĩ dân quân năm thứ nhất</option><option value="mobile">Dân quân cơ động</option>
+                    <option value="on_site">Dân quân tại chỗ</option><option value="specialist">Dân quân binh chủng</option>
+                    <option value="standing_militia">Dân quân thường trực</option><option value="ban_chqs_standing">Lực lượng thường trực Ban CHQS</option>
+                  </select></label>}
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Mở từ</span>
+                  <input type="datetime-local" value={newExamStart} onChange={e => setNewExamStart(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
+                <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Đóng lúc</span>
+                  <input type="datetime-local" value={newExamEnd} onChange={e => setNewExamEnd(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
               </div>
-
-              <div className="space-y-1.5 pt-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption block">Lựa chọn chuyên đề giáo dục kiểm tra</label>
-                <div className="space-y-1 bg-slate-50 p-3 rounded-xl max-h-36 overflow-y-auto border border-[var(--app-color-divider)]">
+              <div className="space-y-1.5">
+                <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng hiện có {questions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
+                <div className="space-y-1 bg-slate-50 p-3 rounded-xl max-h-36 overflow-y-auto">
                   {topics.map(t => (
-                    <div key={t.id} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        id={`check-topic-${t.id}`}
-                        checked={newExamSelectedTopicIds.includes(t.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setNewExamSelectedTopicIds([...newExamSelectedTopicIds, t.id]);
-                          } else {
-                            setNewExamSelectedTopicIds(newExamSelectedTopicIds.filter(id => id !== t.id));
-                          }
-                        }}
-                        className="w-3.5 h-3.5 text-[var(--app-color-brand-primary)] border-[var(--app-color-border-strong)] rounded cursor-pointer"
-                      />
-                      <label htmlFor={`check-topic-${t.id}`} className="font-semibold text-[var(--app-color-text-secondary)] cursor-pointer select-none truncate">
-                        {t.title}
-                      </label>
-                    </div>
+                    <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
+                      <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
+                      <span className="truncate">{t.title} · {questions.filter(q => q.topicId === t.id).length} câu</span>
+                    </label>
                   ))}
                 </div>
               </div>
-
-              <div className="flex gap-2 pt-2 border-t border-[var(--app-color-divider)]">
-                <button
-                  type="button"
-                  onClick={() => setShowAddExamForm(false)}
-                  className="flex-1 py-3 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold rounded-xl text-caption min-h-11 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={newExamSelectedTopicIds.length === 0}
-                  className={`flex-1 py-3 font-extrabold rounded-xl text-caption min-h-11 cursor-pointer text-white app-shadow-low ${
-                    newExamSelectedTopicIds.length === 0 ? "bg-slate-300 cursor-not-allowed" : "bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)]"
-                  }`}
-                >
-                  Phát hành đợt thi
-                </button>
+              <div className="flex gap-2 pt-2 border-t">
+                <button type="button" onClick={() => setShowAddExamForm(false)} className="flex-1 min-h-11 bg-slate-100 font-bold rounded-xl text-caption">Hủy</button>
+                <button type="submit" disabled={newExamSelectedTopicIds.length === 0} className="flex-1 min-h-11 bg-[var(--app-color-brand-primary)] disabled:bg-slate-300 text-white font-extrabold rounded-xl text-caption">Lưu bản nháp</button>
               </div>
             </form>
           )}
 
-          {/* List of current exams */}
-          <div className="space-y-2.5">
-            {exams.map(exam => {
+          <section className="pixel-surface space-y-3 p-4" aria-label="Ngân hàng câu hỏi">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-extrabold text-xs">NGÂN HÀNG CÂU HỎI ({visibleQuestions.length}/{questions.length})</h4>
+              <select aria-label="Lọc ngân hàng câu hỏi" value={questionFilter} onChange={e => setQuestionFilter(e.target.value)} className="min-h-11 rounded-lg border bg-white px-2 text-xs font-bold">
+                <option value="all">Tất cả loại</option><option value="review">Ôn tập</option><option value="mock">Thi thử</option><option value="official">Kiểm tra chính thức</option>
+                <option value="single">Một đáp án</option><option value="multiple">Nhiều đáp án</option><option value="true_false">Đúng/Sai</option><option value="scenario">Tình huống</option>
+              </select>
+            </div>
+            {!visibleQuestions.length && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có câu hỏi thuộc loại đã lọc trong dữ liệu đã tải.</p>}
+            <div className="max-h-96 space-y-2 overflow-y-auto">
+              {visibleQuestions.slice(0, 100).map(q => {
+                const issues = questionBankIssues(q);
+                return (
+                  <article key={q.id} className="rounded-xl bg-slate-50 p-3 text-xs">
+                    <p className="font-bold">{q.questionText}</p>
+                    <p className="mt-1 text-caption text-[var(--app-color-text-muted)]">
+                      Chuyên đề: {q.topicTitle || topicTitle(q.topicId)} · Bài giảng: {q.lessonTitle || q.lessonId || "chưa gắn"} · Loại câu: {QUESTION_TYPE_LABELS[q.type] || q.type} · Dùng cho: {(q.assessmentTypes || []).map(t => ASSESSMENT_TYPE_LABELS[t] || t).join(", ") || "chưa phân loại"} · Nguồn: {q.source || q.reference || "chưa ghi"} · Phiên bản: {q.versionLabel || "chưa ghi"}{q.bankStatus ? ` · Trạng thái: ${q.bankStatus}` : ""}
+                    </p>
+                    {issues.length > 0 && <p className="mt-1 text-caption font-bold text-amber-800">Cần bổ sung hồ sơ câu hỏi: {issues.join("; ")}.</p>}
+                  </article>
+                );
+              })}
+            </div>
+            {visibleQuestions.length > 100 && <p className="text-caption font-semibold">Đang hiển thị 100 câu đầu; dùng bộ lọc để thu hẹp ngân hàng.</p>}
+          </section>
+
+          <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
+            <h4 className="px-1 font-extrabold text-xs">KỲ KIỂM TRA ({exams.length})</h4>
+            {!exams.length && <p className="pixel-surface p-4 text-caption font-semibold">Chưa có kỳ kiểm tra nào trong dữ liệu đã tải.</p>}
+            {exams.map(rawExam => {
+              const exam = { ...rawExam, ...(examOverrides[rawExam.id] || {}) };
               const lifeStatus = exam.lifecycleStatus || "published";
+              const availability = examAvailability(exam);
+              const type = examAssessmentType(exam);
               return (
                 <div key={exam.id} className="pixel-surface flex flex-col gap-3 p-4 text-xs">
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
-                      <p className="font-extrabold text-[var(--app-color-text-primary)] leading-snug">{exam.title}</p>
-                      <p className="text-caption text-[var(--app-color-text-muted)] font-semibold leading-relaxed mt-1">{exam.description}</p>
-                      <p className="text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase mt-1 flex items-center gap-1">
-                        <Clock size={10} />
-                        <span>{exam.durationMinutes} phút • Sàn đạt: {exam.passingScore}/10đ • {exam.questionCount} câu hỏi</span>
-                      </p>
+                      <p className="font-extrabold leading-snug">{exam.title}</p>
+                      <p className="text-caption text-[var(--app-color-text-muted)] font-semibold mt-1">{exam.description}</p>
+                      <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {exam.questionCount} câu · {exam.startDate ? new Date(exam.startDate).toLocaleString("vi-VN") : "—"} — {exam.endDate ? new Date(exam.endDate).toLocaleString("vi-VN") : "—"}</p>
+                      <p className="text-caption text-[var(--app-color-text-muted)]">Chuyên đề: {(exam.topicIds || []).map(topicTitle).join(", ") || "theo ngân hàng của kỳ"} · Phạm vi: {exam.assignmentScope === "category" ? `nhóm ${(exam.assignedMilitiaCategories || []).join(", ")}` : exam.assignedUserIds?.length ? `${exam.assignedUserIds.length} người được giao` : "toàn bộ người học thuộc diện"}</p>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase tracking-wide border ${
-                      lifeStatus === "published" && exam.status === "active" ? "bg-red-50 border-red-200 text-red-700" :
-                      lifeStatus === "archived" || exam.status === "expired" ? "bg-slate-100 text-[var(--app-color-text-muted)] border-transparent" : "bg-blue-50 text-blue-700 border-blue-200"
-                    }`}>
-                      {lifeStatus === "published" && exam.status === "active" ? "ĐANG THI" :
-                       lifeStatus === "archived" || exam.status === "expired" ? "LƯU TRỮ" : "NHÁP"}
+                    <span className="shrink-0 px-2 py-0.5 rounded-full font-extrabold text-caption uppercase border bg-slate-50">
+                      {lifecycleLabel[lifeStatus] || lifeStatus} · {availability.status === "active" ? "Đang mở" : availability.status === "scheduled" ? "Sắp mở" : availability.status === "closed" ? "Đã đóng" : "Chưa mở"}
                     </span>
                   </div>
-
-                  {/* Lifecycle and evaluation controls */}
-                  {onUpdateExam && (
-                    <div className="pt-2 border-t border-[var(--app-color-divider)] flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          id={`allow-review-${exam.id}`}
-                          checked={exam.allowReview}
-                          onChange={(e) => onUpdateExam(exam.id, { allowReview: e.target.checked })}
-                          className="w-4 h-4 text-[var(--app-color-brand-primary)] border-[var(--app-color-border-strong)] rounded cursor-pointer"
-                        />
-                        <label htmlFor={`allow-review-${exam.id}`} className="font-bold text-[var(--app-color-text-muted)] cursor-pointer text-caption uppercase tracking-wide">
-                          Xem lại bài thi & đáp án
+                  {!isStaticLegacyMode && (
+                    <div className="pt-2 border-t flex flex-wrap items-center gap-2">
+                      {onUpdateExam && lifeStatus !== "published" && (
+                        <label className="mr-auto flex min-h-11 items-center gap-1.5 font-bold text-caption uppercase cursor-pointer">
+                          <input type="checkbox" checked={exam.allowReview} onChange={e => onUpdateExam(exam.id, { allowReview: e.target.checked })} className="w-4 h-4" />
+                          Cho xem lại bài và đáp án
                         </label>
-                      </div>
-
-                      {lifeStatus === "published" && exam.status === "active" ? (
-                        <button
-                          onClick={() => onUpdateExam(exam.id, { lifecycleStatus: "archived", status: "expired" })}
-                          className="py-1 px-2.5 bg-slate-100 hover:bg-slate-200 text-[var(--app-color-text-secondary)] font-extrabold text-caption uppercase rounded-lg transition flex items-center gap-1 cursor-pointer"
-                        >
-                          <Archive size={11} />
-                          <span>Lưu trữ</span>
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => onUpdateExam(exam.id, { lifecycleStatus: "published", status: "active" })}
-                          className="py-1 px-2.5 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-extrabold text-caption uppercase rounded-lg transition flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check size={11} />
-                          <span>Công bố lại</span>
-                        </button>
                       )}
+                      {lifeStatus === "draft" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "published" && exam.status === "active" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
+                      {lifeStatus === "published" && <span className="text-caption font-semibold text-[var(--app-color-text-muted)]">Kỳ đã công bố không sửa nội dung tại chỗ; đóng kỳ rồi soạn kỳ mới nếu cần thay đổi.</span>}
                     </div>
                   )}
                 </div>
               );
             })}
-          </div>
-        </div>
-      )}
+          </section>
 
-      {/* 4. STATISTICAL REPORTS & AUDIT TRAIL LOG */}
+          <section className="pixel-surface space-y-3 p-4" aria-label="Kết quả kiểm tra">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-extrabold text-xs">KẾT QUẢ ĐÃ GHI NHẬN — CHÍNH THỨC {officialResults.length} LƯỢT · THI THỬ {mockResults.length} LƯỢT</h4>
+              {results.length > 0 && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả CSV</button>}
+            </div>
+            {!results.length && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này. Đây không phải kết luận chưa ai làm bài nếu nguồn kết quả chưa tải được.</p>}
+            <div className="max-h-96 space-y-2 overflow-y-auto">
+              {results.slice(0, 100).map(a => (
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
+                  <span className="font-bold">{(a.assessmentType || "official") === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {exams.find(e => e.id === a.examId)?.title || a.examId}</span>
+                  <span>{a.submittedAt ? new Date(a.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm"}</span>
+                  <span className="font-extrabold">{roundScore(a.score)}/10 · {a.classification || classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
+                </div>
+              ))}
+            </div>
+            {quizAttempts.length > 0 && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập/luyện trắc nghiệm: {quizAttempts.length} lượt đã tải — tách riêng, không tính là kết quả kiểm tra chính thức.</p>}
+          </section>
+        </div>
+        );
+      })()}
+
+      {/* 4. BÁO CÁO THỐNG NHẤT (R11) */}
       {adminTab === "reports" && (
         <div className="space-y-4 motion-fade-in" id="admin-reports-subpanel">
           <div className="pixel-surface space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Báo cáo quản lý học tập</h3>
+                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Báo cáo giáo dục chính trị</h3>
                 <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                  Theo dõi hoạt động học tập, hồ sơ điện tử và chỉ số chất lượng giáo dục chính trị.
+                  {report.period.label} · {report.scopeLabel}
+                </p>
+                <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
+                  Số liệu từ máy chủ theo cùng nguồn với Tổng quan và Chất lượng; ôn tập/thi thử tách riêng khỏi kiểm tra chính thức.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                onClick={exportAggregateReport}
-                className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
-              >
-                Xuất báo cáo CSV
-              </button>
-              <select
-                value={analyticsRange}
-                onChange={event => setAnalyticsRange(event.target.value as "today" | "7d" | "30d")}
-                className="min-h-11 shrink-0 rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-extrabold"
-                aria-label="Khoảng thời gian phân tích"
-              >
-                <option value="today">Hôm nay</option>
-                <option value="7d">7 ngày</option>
-                <option value="30d">30 ngày</option>
-              </select>
+                <button type="button" onClick={() => setReportReloadKey(key => key + 1)} disabled={reportLoading}
+                  className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold disabled:opacity-60">
+                  {reportLoading ? "Đang tải…" : "Làm mới"}
+                </button>
+                <button type="button" onClick={exportReport} disabled={reportLoading || !report.period.valid}
+                  className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-60">
+                  Xuất báo cáo CSV
+                </button>
               </div>
             </div>
 
-            {analyticsMessage && (
-              <div className="rounded-2xl bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900">
-                {analyticsMessage}
-              </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Loại báo cáo
+                <select value={reportFilters.kind} aria-label="Loại báo cáo"
+                  onChange={event => setReportFilters(f => ({ ...f, kind: event.target.value as ReportKind }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  {(Object.keys(REPORT_KIND_LABELS) as ReportKind[]).map(kind => (
+                    <option key={kind} value={kind}>{REPORT_KIND_LABELS[kind]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ báo cáo
+                <select value={reportFilters.period} aria-label="Kỳ báo cáo"
+                  onChange={event => setReportFilters(f => ({ ...f, period: event.target.value as ReportPeriodPreset }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  {(Object.keys(REPORT_PERIOD_LABELS) as ReportPeriodPreset[]).map(period => (
+                    <option key={period} value={period}>{REPORT_PERIOD_LABELS[period]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Thôn/bản
+                <select value={reportFilters.villageId || ""} aria-label="Thôn/bản"
+                  onChange={event => setReportFilters(f => ({ ...f, villageId: event.target.value || undefined }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  <option value="">Tất cả thôn/bản</option>
+                  {REPORT_VILLAGE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đối tượng lực lượng
+                <select value={reportFilters.category || ""} aria-label="Đối tượng lực lượng"
+                  onChange={event => setReportFilters(f => ({ ...f, category: event.target.value || undefined }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  <option value="">Tất cả đối tượng</option>
+                  {REPORT_CATEGORY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kế hoạch
+                <select value={reportFilters.planId || ""} aria-label="Kế hoạch"
+                  onChange={event => setReportFilters(f => ({ ...f, planId: event.target.value || undefined }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  <option value="">Tất cả kế hoạch</option>
+                  {reportPlanOptions.map((plan: any) => <option key={plan.id} value={plan.id}>{plan.payload?.title || "Kế hoạch"}</option>)}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Bài giảng / chuyên đề
+                <select value={reportFilters.lessonId || ""} aria-label="Bài giảng hoặc chuyên đề"
+                  onChange={event => setReportFilters(f => ({ ...f, lessonId: event.target.value || undefined }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  <option value="">Tất cả bài giảng/chuyên đề</option>
+                  {reportLessonOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra
+                <select value={reportFilters.examId || ""} aria-label="Kỳ kiểm tra"
+                  onChange={event => setReportFilters(f => ({ ...f, examId: event.target.value || undefined }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  <option value="">Tất cả kỳ kiểm tra</option>
+                  {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{exam.assessmentType === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
+                </select>
+              </label>
+              {reportFilters.period === "custom" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Từ ngày
+                    <input type="date" value={reportFilters.customFrom || ""} aria-label="Từ ngày"
+                      onChange={event => setReportFilters(f => ({ ...f, customFrom: event.target.value }))}
+                      className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
+                  </label>
+                  <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đến ngày
+                    <input type="date" value={reportFilters.customTo || ""} aria-label="Đến ngày"
+                      onChange={event => setReportFilters(f => ({ ...f, customTo: event.target.value }))}
+                      className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
+                  </label>
+                </div>
+              )}
+            </div>
+            {!report.period.valid && (
+              <div className="rounded-2xl bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900" role="alert">{report.period.error}</div>
             )}
+            {reportLoading && <p className="text-caption font-bold text-[var(--app-color-text-muted)]" role="status">Đang tải số liệu báo cáo từ máy chủ…</p>}
 
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                ["Đăng nhập", analyticsSummary.loggedInToday],
-                ["Đang học", analyticsSummary.learningToday],
-                ["Hoàn thành", analyticsSummary.completedTopics],
-                ["Điểm TB", analyticsSummary.averageScore]
-              ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
-                  <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{analyticsMetric(value)}</p>
-                  <p className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">{label}</p>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              {report.activity.map(metric => (
+                <div key={metric.label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
+                  <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
+                  <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
+                  {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
                 </div>
               ))}
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                ["Hoạt động hôm nay", analyticsSummary.activeToday],
-                ["Nộp bài ôn tập", analyticsSummary.quizSubmissions],
-                ["Học viên cần hỗ trợ", analyticsSummary.weakLearners],
-                ["Tổng tài khoản", analyticsSummary.totalUsers ?? users.length]
-              ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
-                  <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{analyticsMetric(value)}</p>
-                  <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{label}</p>
-                </div>
-              ))}
-            </div>
-
-            {!analyticsAvailable && !analyticsLoading && (
-              <p className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                Phần hiển thị phân tích đã sẵn sàng. Cần kết nối kho phân tích để ghi và đọc dữ liệu thật.
+            {report.activityState === "empty" && (
+              <p className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
+                Chưa có hoạt động học tập được ghi nhận trong kỳ và phạm vi đã chọn (số 0 ở trên là số liệu thật).
+              </p>
+            )}
+            {(report.activityState === "error" || report.activityState === "unavailable") && (
+              <p className="rounded-2xl bg-amber-50 p-3 text-caption font-bold text-amber-900" role="alert">
+                Chưa tải được hoạt động học tập từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.
               </p>
             )}
           </div>
 
-          {analyticsAvailable && (
-            <>
-              <div className="pixel-surface space-y-3 p-4">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Tổng hợp theo đơn vị</h4>
-                {analyticsUnitStats.length > 0 ? (
-                  <div className="space-y-2">
-                    {analyticsUnitStats.map(unit => (
-                      <div key={unit.unit} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-[var(--app-color-text-primary)]">{unit.unit}</span>
-                          <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">
-                            Chỉ số theo dõi {analyticsMetric(unit.peqiAverage)}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-caption font-semibold text-[var(--app-color-text-muted)]">
-                          Quân số {unit.users} • Hoạt động {unit.activeUsers} • Hoàn thành {unit.completionRate}% • Điểm TB {unit.averageScore}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
-                    Chưa có dữ liệu đơn vị trong khoảng thời gian đã chọn.
-                  </p>
-                )}
+          {report.sections.map(section => (
+            <div key={section.id} className="pixel-surface space-y-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">{section.title}</h4>
+                <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-caption font-extrabold">
+                  {section.state === "ok" ? "Có dữ liệu" : section.state === "empty" ? "Chưa có dữ liệu" : section.state === "error" ? "Lỗi tải dữ liệu" : "Nguồn chưa sẵn sàng"}
+                </span>
               </div>
-
-              <div className="pixel-surface space-y-3 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Hồ sơ học viên</h4>
-                  <select
-                    value={selectedLearnerId}
-                    onChange={event => setSelectedLearnerId(event.target.value)}
-                    className="min-h-11 max-w-[170px] rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold"
-                    aria-label="Chọn học viên"
-                  >
-                    {users.filter(user => user.role === UserRole.MEMBER).map(user => (
-                      <option key={user.id} value={user.id}>{user.fullName}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="rounded-2xl bg-red-50/70 p-3">
-                  <p className="text-label font-extrabold text-[var(--app-color-text-primary)]">
-                    {users.find(user => user.id === selectedLearnerId)?.fullName || "Chưa chọn học viên"}
-                  </p>
-                  <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">
-                    Chỉ số theo dõi học tập (thử nghiệm): {selectedLearnerPeqi ? `${selectedLearnerPeqi.score}/100 • ${selectedLearnerPeqi.level}` : "Chưa có dữ liệu"}
-                  </p>
-                  {selectedLearnerPeqi?.riskFlags?.length ? (
-                    <p className="mt-1 text-caption font-bold text-amber-800">Nội dung cần xem xét: {selectedLearnerPeqi.riskFlags.map(flag => riskFlagLabel(flag)).join(", ")}</p>
-                  ) : null}
-                  {selectedLearnerPeqi?.recommendation && (
-                    <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
-                      {selectedLearnerPeqi.recommendation}
-                    </p>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    ["Phiên học", selectedLearnerSummary.activeToday],
-                    ["Bài hoàn thành", selectedLearnerSummary.completedTopics],
-                    ["Bài ôn", selectedLearnerSummary.quizSubmissions]
-                  ].map(([label, value]) => (
-                    <div key={String(label)} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
-                      <p className="text-base font-extrabold text-[var(--app-color-text-primary)]">{analyticsMetric(value)}</p>
-                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{label}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pixel-surface space-y-3 p-4">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Dòng thời gian hoạt động gần đây</h4>
-                {analyticsEvents.length > 0 ? (
-                  <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                    {analyticsEvents.slice(0, 20).map(event => (
-                      <div key={event.eventId} className="rounded-xl bg-[var(--app-color-surface-soft)] p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-extrabold text-[var(--app-color-text-primary)]">{event.fullName || event.username || event.userId}</span>
-                          <span className="text-caption font-mono font-bold text-[var(--app-color-text-muted)]">
-                            {event.createdAt ? new Date(event.createdAt).toLocaleString("vi-VN") : ""}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-caption font-bold text-[var(--app-color-brand-primary)]">{analyticsEventLabel(event.eventType)}</p>
-                        <p className="text-caption font-semibold text-[var(--app-color-text-muted)] truncate">
-                          {event.resourceTitle || event.resourceType || "Hoạt động học tập"}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
-                    Chưa có hoạt động được ghi nhận trong khoảng thời gian này.
-                  </p>
-                )}
-              </div>
-            </>
-          )}
-
-          {isStaticLegacyMode && (
-            <>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="pixel-surface p-3 text-center">
-                  <span className="text-lg font-extrabold text-[var(--app-color-brand-primary)]">{users.length}</span>
-                  <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Tài khoản</p>
-                </div>
-                <div className="pixel-surface p-3 text-center">
-                  <span className="text-lg font-extrabold text-green-700">{activeUsers.length}</span>
-                  <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Hoạt động</p>
-                </div>
-                <div className="pixel-surface p-3 text-center">
-                  <span className="text-lg font-extrabold text-amber-700">{pendingUsers.length}</span>
-                  <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Chờ duyệt</p>
-                </div>
-              </div>
-
-              <div className="pixel-surface space-y-3 p-4">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">
-                  Đơn vị ghi nhận trong danh sách tài khoản
-                </h4>
-                {accountUnitStats.length > 0 ? (
-                  <div className="space-y-2">
-                    {accountUnitStats.map(unit => (
-                      <div key={unit.name} className="flex min-h-11 items-center justify-between rounded-xl bg-[var(--app-color-surface-soft)] px-3">
-                        <span className="font-bold text-[var(--app-color-text-primary)]">{unit.name}</span>
-                        <span className="text-caption font-extrabold text-[var(--app-color-text-secondary)]">{unit.count} tài khoản</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="py-3 text-center text-caption text-[var(--app-color-text-muted)]">
-                    Hiện chưa có thông tin đơn vị trong danh sách tài khoản.
-                  </p>
-                )}
-              </div>
-
-              <div className="pixel-surface space-y-2 p-4">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">
-                  Phạm vi dữ liệu phân tích
-                </h4>
-                {[
-                  ["Tiến độ học tập", "Hệ thống hiện chưa ghi nhận tiến độ tổng hợp cho quản trị."],
-                  ["Kết quả kiểm tra", "Hệ thống hiện chưa cung cấp danh sách kết quả tổng hợp cho quản trị."],
-                  ["Bảng xếp hạng", "Hệ thống hiện chưa cung cấp bảng xếp hạng tổng hợp trong khu vực quản trị."],
-                  ["Lượt đọc tin", "Hiện chưa có bản ghi lượt đọc tin theo tài khoản."],
-                  ["Hoạt động AI", "Hiện chưa có bản ghi sử dụng AI theo tài khoản."]
-                ].map(([title, description]) => (
-                  <div key={title} className="rounded-xl bg-[var(--app-color-surface-soft)] p-3">
-                    <p className="font-extrabold text-[var(--app-color-text-primary)]">{title}</p>
-                    <p className="mt-0.5 text-caption leading-relaxed text-[var(--app-color-text-muted)]">{description}</p>
+              {section.note && (
+                <p className={`rounded-xl p-3 text-caption font-semibold leading-relaxed ${section.state === "error" || section.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+                  role={section.state === "error" ? "alert" : undefined}>{section.note}</p>
+              )}
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {section.metrics.map(metric => (
+                  <div key={metric.label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
+                    <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
+                    <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
+                    {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
                   </div>
                 ))}
               </div>
-            </>
-          )}
-          
-          {!isStaticLegacyMode && (
-            <>
-              {/* Quick Metrics grid */}
-              <div className="grid grid-cols-3 gap-2">
-                <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
-                  <span className="text-lg font-extrabold text-green-700">{analyticsAvailable ? analyticsMetric(analyticsSummary.completedTopics) : "--"}</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Lượt hoàn thành</p>
+              {section.rows.length > 0 && (
+                <div className="max-h-80 overflow-auto rounded-xl border border-[var(--app-color-divider)]">
+                  <table className="w-full min-w-[560px] text-left text-caption">
+                    <thead><tr>{section.headers.map(header => (
+                      <th key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
+                    ))}</tr></thead>
+                    <tbody>{section.rows.map((row, rowIndex) => (
+                      <tr key={rowIndex} className="border-t border-[var(--app-color-divider)]">
+                        {row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 font-semibold">{cell}</td>)}
+                      </tr>
+                    ))}</tbody>
+                  </table>
                 </div>
-                <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
-                  <span className="text-lg font-extrabold text-blue-800">{users.filter(u => canonicalRole(u.role) === UserRole.MEMBER).length}</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Học viên</p>
-                </div>
-                <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-center app-shadow-low">
-                  <span className="text-lg font-extrabold text-red-800">{exams.length}</span>
-                  <p className="text-caption text-[var(--app-color-text-muted)] uppercase font-extrabold tracking-wider mt-0.5">Kỳ kiểm tra</p>
-                </div>
-              </div>
+              )}
+            </div>
+          ))}
 
-              {/* Unit Stats progress bars */}
-              <div className="pixel-surface space-y-3 p-4">
-                <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider border-b border-[var(--app-color-divider)] pb-2 flex items-center justify-between">
-                  <span>Tiến độ hoàn thành theo đơn vị</span>
-                  <BarChart3 size={11} className="text-[var(--app-color-text-muted)]" />
-                </h4>
-                
-                <div className="space-y-3">
-                  {unitStats.map(stat => (
-                    <div key={stat.id} className="space-y-1">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="font-bold text-[var(--app-color-text-primary)]">{stat.name}</span>
-                        <span className="font-extrabold text-green-700">{stat.completionRate}%</span>
-                      </div>
-
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-green-600 rounded-full transition-all duration-300" style={{ width: `${stat.completionRate}%` }}></div>
-                      </div>
-                      
-                      <div className="flex justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold uppercase">
-                        <span>Quân số: {stat.count} Đ/c</span>
-                        <span className={stat.completionRate >= 80 ? "text-green-700" : "text-amber-600"}>
-                          {stat.count === 0 ? "Chưa có học viên" : stat.completionRate >= 80 ? "Tiến độ tốt" : "Cần đôn đốc"}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* AUDIT TRAIL LOG CARD */}
           <div className="pixel-surface space-y-3 p-4">
-            <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider border-b border-[var(--app-color-divider)] pb-2 flex items-center justify-between">
-              <span>Nhật ký hoạt động quản trị</span>
-              <BookOpen size={11} className="text-[var(--app-color-text-muted)]" />
-            </h4>
-
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-              {auditLogs.length > 0 ? (
-                auditLogs.map((log: any, index: number) => (
-                  <div key={log.id || log.ID || `audit_${index}`} className="p-2.5 bg-slate-50 border border-[var(--app-color-divider)] rounded-xl flex flex-col gap-0.5 leading-snug text-caption">
-                    <div className="flex justify-between items-center">
-                      <span className="font-extrabold text-[var(--app-color-text-secondary)]">{log.userName || log.user || log.username || log.actor || "Tài khoản hệ thống"}</span>
-                      <span className="text-caption text-[var(--app-color-text-muted)] font-mono font-bold">
-                        {log.createdAt || log.timestamp || log.ts
-                          ? new Date(log.createdAt || log.timestamp || log.ts).toLocaleString("vi-VN")
-                          : "Chưa ghi nhận thời gian"}
-                      </span>
+            <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Nhật ký hoạt động quản trị</h4>
+            {report.audit.note && (
+              <p className={`rounded-xl p-3 text-caption font-semibold ${report.audit.state === "error" || report.audit.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+                role={report.audit.state === "error" ? "alert" : undefined}>{report.audit.note}</p>
+            )}
+            {report.audit.rows.length > 0 && (
+              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                {report.audit.rows.map((row, index) => (
+                  <div key={`${row.time}-${index}`} className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-caption">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold">{row.actor}</span>
+                      <span className="font-bold text-[var(--app-color-text-muted)]">{row.time}</span>
                     </div>
-                    <p className="text-[var(--app-color-text-secondary)] font-semibold mt-0.5">
-                      Đã thực hiện: <span className="text-[var(--app-color-brand-primary)] font-extrabold">{log.action}</span>
-                    </p>
-                    <p className="text-caption text-[var(--app-color-text-muted)] font-medium truncate">
-                      Mục tiêu: {log.target || log.entityId || log.resource || log.details || "Chưa có thông tin"}
+                    <p className="mt-1 font-semibold">
+                      <span className="font-extrabold text-[var(--app-color-brand-primary)]">{row.action}</span>
+                      {" · Đối tượng: "}{row.subject}{" · Phạm vi: "}{row.scope}
                     </p>
                   </div>
-                ))
-              ) : (
-                <p className="text-center text-caption text-[var(--app-color-text-muted)] py-4">
-                  Hiện chưa có hoạt động quản trị được ghi nhận.
-                </p>
-              )}
+                ))}
+              </div>
+            )}
+            <div className="space-y-1">
+              {report.sourceNotes.map(note => (
+                <p key={note} className="text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">{note}</p>
+              ))}
             </div>
           </div>
         </div>
