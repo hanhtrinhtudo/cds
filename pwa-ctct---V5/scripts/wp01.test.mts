@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";import fs from "node:fs";import {DEFAULT_ORGANIZATIONS} from "../src/services/organizationService";import {completionEvidence,participationRate} from "../src/utils/learningParticipation";import {completionCheck,pickReflection,reflectionRecordId} from "../src/utils/learnerHome";
+import assert from "node:assert/strict";import {DEFAULT_ORGANIZATIONS} from "../src/services/organizationService";import {completionEvidence,participationRate} from "../src/utils/learningParticipation";import {completionCheck,pickReflection,reflectionRecordId} from "../src/utils/learnerHome";
 const org=(id:string)=>DEFAULT_ORGANIZATIONS.find(o=>o.organizationId===id)!;
 assert.equal(org("ORG_YENTHE").parentOrganizationId,"ORG_BCHQS_BN");assert.equal(org("ORG_YENTHE").path,"ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE");assert.equal(org("ORG_BCHQS_BN").canonicalName,"Bộ CHQS thành phố Bắc Ninh");assert.ok(org("ORG_PTKV3"));
 const quiz=[{userId:"a",topicId:"t",status:"submitted",score:8,totalQuestions:10,correctCount:8,gradedByBackend:true}];
@@ -15,7 +15,25 @@ assert.equal(completionCheck({reflection:"reviewed",hasQuiz:true,bestQuizScore:1
 assert.equal(reflectionRecordId("a","t","as1"),reflectionRecordId("a","t","as1")); // DI01 deterministic
 assert.equal(pickReflection(refl("submitted"),"b","t"),null);
 assert.deepEqual(participationRate([{id:"1",required:true,status:"completed",deadline:"2020-01-01"},{id:"1",required:true,status:"completed",deadline:"2020-01-01"}] as any),{numerator:1,denominator:1,rate:100}); // BR09/DI01
-for(const f of ["docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs"]){const s=fs.readFileSync(f,"utf8");assert.match(s,/ORG_YENTHE.*ORG_BCHQS_BN/);assert.match(s,/reflectionApproved/);assert.match(s,/qualitySameUnit_/);assert.match(s,/LockService/);assert.match(s,/payload\.history=JSON\.stringify\(hist\)/);}
-const server=fs.readFileSync("server.ts","utf8");assert.match(server,/reflectionReviewRequired/);
-console.log("WP01 PASS ORG SEC BR LC DI regression");
-assert.match(fs.readFileSync("docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs","utf8"),/ORGANIZATION_TREE_/);
+// Current reflection wins: an old reviewed version must not mask a newer
+// returned/resubmitted version (BR03/BR04, LC05-LC07).
+const version=(status:string,updatedAt:string,version=1,assignmentId?:string)=>({id:`r-${status}-${version}`,type:"reflection",learnerId:"a",status,version,createdAt:updatedAt,updatedAt,payload:{topicId:"t",assignmentId,situationResponse:"x",commitment:"y",submittedAt:updatedAt}});
+let evidence=completionEvidence([version("reviewed","2026-12-25T01:00:00Z",1),version("returned","2026-12-25T02:00:00Z",2)],quiz,"a","t");
+assert.deepEqual([evidence.reflectionStatus,evidence.reflectionApproved,evidence.complete],["returned",false,false]);
+evidence=completionEvidence([version("reviewed","2026-12-25T01:00:00Z",1),version("returned","2026-12-25T02:00:00Z",2),version("submitted","2026-12-25T03:00:00Z",3)],quiz,"a","t");
+assert.deepEqual([evidence.reflectionStatus,evidence.complete],["submitted",false]);
+evidence=completionEvidence([version("returned","2026-12-25T02:00:00Z",2),version("submitted","2026-12-25T03:00:00Z",3),version("reviewed","2026-12-25T04:00:00Z",4)],quiz,"a","t");
+assert.deepEqual([evidence.reflectionStatus,evidence.complete],["reviewed",true]);
+// Equal timestamps: higher version wins; conservative tie-break never lets
+// reviewed mask returned at the same version/time.
+assert.equal(completionEvidence([version("reviewed","2026-12-25T01:00:00Z",1),version("returned","2026-12-25T01:00:00Z",2)],quiz,"a","t").reflectionStatus,"returned");
+assert.equal(completionEvidence([version("reviewed","2026-12-25T01:00:00Z",2),version("returned","2026-12-25T01:00:00Z",2)],quiz,"a","t").complete,false);
+// Exact assignment linkage beats a newer unlinked/other-assignment record.
+evidence=completionEvidence([version("reviewed","2026-12-25T05:00:00Z",9),version("returned","2026-12-25T02:00:00Z",2,"as1")],quiz,"a","t",{id:"as1"});
+assert.deepEqual([evidence.reflectionStatus,evidence.complete],["returned",false]);
+// Organization ids/paths are unique, so repeated sync cannot create a second
+// Yên Thế node under PTKV3 (ORG03/ORG07 unit evidence).
+assert.equal(new Set(DEFAULT_ORGANIZATIONS.map(o=>o.organizationId)).size,DEFAULT_ORGANIZATIONS.length);
+assert.equal(DEFAULT_ORGANIZATIONS.filter(o=>o.organizationId==="ORG_YENTHE").length,1);
+assert.notEqual(org("ORG_YENTHE").parentOrganizationId,"ORG_PTKV3");
+console.log("WP01 PASS current-reflection ORG BR LC regression (API evidence in wp01-api-integration)");

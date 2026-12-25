@@ -107,6 +107,7 @@ start_app
 export CDS_PHASE_LEARNER_PASSWORD="Aa8_$(openssl rand -hex 8)"
 node scripts/education-quality-integration.mjs
 node scripts/phase0203-api-integration.mjs
+node scripts/wp01-api-integration.mjs
 kill "$dev_pid"
 wait "$dev_pid" || true
 dev_pid=
