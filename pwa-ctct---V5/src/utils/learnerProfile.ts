@@ -1,0 +1,440 @@
+// Hồ sơ người học thống nhất: mọi con số tổng hợp đều suy ra từ cùng các
+// danh sách chi tiết bên dưới, nên không thể có "0 lượt luyện" cạnh lịch sử
+// luyện tập, hay điểm/tên kỳ/loại bài lệch nhau giữa các mục.
+// Chỉ dùng dữ liệu máy chủ đã ghi nhận của chính người học; không suy diễn
+// tư tưởng, phẩm chất chính trị hay kỷ luật từ điểm số.
+
+export interface ProfileWrongAnswer {
+  questionText: string;
+  chosenText: string;
+  correctText: string;
+  explanation: string;
+  topicTitle: string;
+}
+
+export interface ProfileHistoryEntry {
+  id: string;
+  kind: "practice" | "mock" | "official";
+  typeLabel: string;
+  title: string;
+  topicTitle: string;
+  submittedAt: string;
+  score: number | null;
+  correct: number | null;
+  wrong: number | null;
+  skip: number | null;
+  total: number | null;
+  passed: boolean | null;
+  classification: string;
+  reviewAllowed: boolean;
+  reviewNote: string;
+  wrongAnswers: ProfileWrongAnswer[];
+  isRetest: boolean;
+}
+
+export interface LearnerProfile {
+  generatedAt: string;
+  source: string;
+  partial: boolean;
+  unavailable: string[];
+  activeOfficialExam: boolean;
+  tasks: Array<{
+    id: string; title: string; topicTitle: string; required: boolean;
+    status: string; statusLabel: string; progressPercent: number;
+    deadline: string; completedAt: string; remediation: boolean;
+  }>;
+  progress: {
+    requiredCompleted: number; requiredTotal: number;
+    requiredPercent: number | null;
+    dueCompleted: number; dueTotal: number; duePercent: number | null;
+    completedTopics: number; inProgressTopics: number; needReviewTopics: number;
+    note: string;
+  };
+  practiceHistory: ProfileHistoryEntry[];
+  mockResults: ProfileHistoryEntry[];
+  officialResults: ProfileHistoryEntry[];
+  summary: {
+    practiceCount: number; practiceAverage: number | null;
+    mockCount: number; officialCount: number; officialPassed: number;
+    latestPractice: ProfileHistoryEntry | null;
+    latestOfficial: ProfileHistoryEntry | null;
+  };
+  reflections: Array<{
+    id: string; topicTitle: string; topicVersion: string; status: string;
+    statusLabel: string; submittedAt: string; content: string;
+    commitment: string; instructorComment: string; commentedAt: string;
+  }>;
+  weakTopics: Array<{
+    topicId: string; topicTitle: string; correct: number; total: number;
+    wrong: number; accuracyPercent: number | null; evidence: string;
+  }>;
+  remediation: Array<{
+    id: string; title: string; status: string; statusLabel: string;
+    deadline: string; sourceTitle: string;
+  }>;
+  retests: Array<{
+    id: string; title: string; submittedAt: string; score: number | null;
+    baselineScore: number | null; delta: number | null; comparable: boolean;
+    note: string;
+  }>;
+  achievements: Array<{
+    id: string; title: string; period: string; status: string;
+    statusLabel: string; confirmedAt: string; publishedAt: string; basis: string;
+  }>;
+  achievementNote: string;
+}
+
+const TASK_STATUS: Record<string, string> = {
+  not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành",
+  equivalent: "Đã công nhận tương đương", overdue: "Quá hạn", exempt: "Được miễn",
+  deferred: "Được hoãn", pending: "Chờ thực hiện", planned: "Đã lên kế hoạch",
+  retest: "Chờ kiểm tra lại", submitted: "Đã nộp", reviewed: "Đã có nhận xét",
+  returned: "Trả lại bổ sung", approved: "Đã xác nhận", announced: "Đã biểu dương"
+};
+export const profileStatusLabel = (status?: string) =>
+  TASK_STATUS[String(status || "")] || "Chưa xác định";
+
+const finite = (v: any): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const validDate = (v: any): string => {
+  const s = String(v || "");
+  return s && Number.isFinite(Date.parse(s)) ? s : "";
+};
+const byDateDesc = (a: { submittedAt: string }, b: { submittedAt: string }) =>
+  String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""));
+const dedupe = <T,>(rows: T[], key: (r: T) => string): T[] => {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const r of rows) { const k = key(r); if (k && seen.has(k)) continue; if (k) seen.add(k); out.push(r); }
+  return out;
+};
+const sameSet = (a: any, b: any) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v: any) => b.includes(v));
+
+function wrongFromAttempt(attempt: any, questions: any[], topicTitleOf: (id: string) => string): ProfileWrongAnswer[] {
+  const answers = attempt?.answers && typeof attempt.answers === "object" ? attempt.answers : {};
+  const ids: string[] = Array.isArray(attempt?.questionIds) && attempt.questionIds.length
+    ? attempt.questionIds.map(String) : Object.keys(answers);
+  const out: ProfileWrongAnswer[] = [];
+  for (const id of ids) {
+    const q = questions.find(item => String(item.id) === id);
+    if (!q || !Array.isArray(q.correctAnswers) || !q.correctAnswers.length) continue;
+    const chosen = Array.isArray(answers[id]) ? answers[id] : [];
+    if (sameSet(chosen, q.correctAnswers)) continue;
+    const text = (idxs: number[]) => idxs.map(i => String(q.options?.[i] || "")).filter(Boolean).join("; ");
+    out.push({
+      questionText: String(q.questionText || q.question || ""),
+      chosenText: chosen.length ? text(chosen) : "Chưa chọn",
+      correctText: text(q.correctAnswers),
+      explanation: String(q.explanation || ""),
+      topicTitle: String(q.topicTitle || q.topic || topicTitleOf(String(q.topicId || "")) || "")
+    });
+  }
+  return out;
+}
+
+function wrongFromReview(review: any): ProfileWrongAnswer[] {
+  if (!Array.isArray(review?.answers)) return [];
+  return review.answers.filter((a: any) => a && a.ok === false).map((a: any) => ({
+    questionText: String(a.qtext || a.questionText || ""),
+    chosenText: String(a.chosenText || (Number(a.chosen) < 0 ? "Chưa chọn" : "")),
+    correctText: String(a.correctText || ""),
+    explanation: String(a.explain || a.explanation || ""),
+    topicTitle: String(a.topic || a.topicTitle || "")
+  }));
+}
+
+export interface LearnerProfileInput {
+  userId: string;
+  topics?: any[]; assignments?: any[]; progress?: any[];
+  quizAttempts?: any[]; examAttempts?: any[]; exams?: any[];
+  questions?: any[]; qualityRecords?: any[]; achievements?: any[];
+  reviews?: any[]; remoteResults?: any[];
+  generatedAt?: string; source?: string; unavailable?: string[];
+}
+
+export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile {
+  const userId = String(input.userId || "");
+  const topics = dedupe((input.topics || []).filter(t => t?.id), t => String(t.id));
+  const topicTitleOf = (id: string) => topics.find(t => String(t.id) === id)?.title || "";
+  const exams = dedupe((input.exams || []).filter(e => e?.id), e => String(e.id));
+  const questions = input.questions || [];
+  const own = (row: any) => !row?.userId || String(row.userId) === userId;
+
+  const assignments = dedupe(
+    (input.assignments || []).filter(a => a && (!a.assignedToUserId || String(a.assignedToUserId) === userId)),
+    a => String(a.id || `${a.topicId}:${a.deadline || ""}`)
+  );
+  const tasks = assignments.map(a => {
+    const status = String(a.participantStatus || a.businessStatus || a.status || "not_started");
+    return {
+      id: String(a.id || ""), title: String(a.topicTitle || topicTitleOf(String(a.topicId || "")) || a.title || "Nhiệm vụ học tập"),
+      topicTitle: String(a.topicTitle || topicTitleOf(String(a.topicId || "")) || ""),
+      required: a.required === true, status, statusLabel: profileStatusLabel(status),
+      progressPercent: Math.min(100, Math.max(0, finite(a.progressPercent) ?? 0)),
+      deadline: validDate(a.effectiveDeadline || a.deadline), completedAt: validDate(a.completedAt),
+      remediation: Boolean(a.remediation || a.sourceAttemptId)
+    };
+  }).sort((a, b) => String(a.deadline || "9999").localeCompare(String(b.deadline || "9999")));
+
+  const progressRows = dedupe((input.progress || []).filter(p => p && own(p) && p.topicId), p => String(p.topicId));
+  const progressByTopic = new Map(progressRows.map(p => [String(p.topicId), p]));
+  const requiredTopics = topics.filter(t => t.required);
+  // Mẫu số so sánh được: nhiệm vụ bắt buộc đã giao; nếu chưa giao nhiệm vụ
+  // nào thì dùng chuyên đề bắt buộc đã phát hành. Ghi rõ tử/mẫu khi hiển thị.
+  const requiredTasks = tasks.filter(t => t.required);
+  const requiredCompleted = requiredTasks.length
+    ? requiredTasks.filter(t => ["completed", "equivalent"].includes(t.status)).length
+    : requiredTopics.filter(t => progressByTopic.get(String(t.id))?.status === "completed").length;
+  const requiredTotal = requiredTasks.length || requiredTopics.length;
+  const now = Date.parse(input.generatedAt || new Date().toISOString());
+  const dueTasks = requiredTasks.filter(t => t.deadline && Date.parse(t.deadline) <= now);
+  const dueCompleted = dueTasks.filter(t => ["completed", "equivalent"].includes(t.status)).length;
+  const pct = (n: number, d: number) => d > 0 ? Math.round((n / d) * 1000) / 10 : null;
+
+  const reviews = dedupe((input.reviews || []).filter(r => r?.attemptId), r => `${r.sourceType}:${r.attemptId}`);
+  const reviewByAttempt = new Map(reviews.map(r => [String(r.attemptId), r]));
+
+  const practiceAttempts = dedupe(
+    (input.quizAttempts || []).filter(q => q && own(q) && q.status === "submitted" && finite(q.score) !== null),
+    q => String(q.id)
+  );
+  const practiceHistory: ProfileHistoryEntry[] = practiceAttempts.map(q => {
+    const review = reviewByAttempt.get(String(q.id));
+    const total = finite(q.totalQuestions ?? q.total) ?? (review ? finite(review.total) : null);
+    const correct = finite(q.correctCount ?? q.correct) ?? (review ? finite(review.correct) : null);
+    const wrong = finite(q.wrongCount ?? q.wrong) ?? (review ? finite(review.wrong) : null);
+    const topicTitle = String(q.topicTitle || topicTitleOf(String(q.topicId || "")) || review?.title || "");
+    return {
+      id: String(q.id), kind: "practice" as const,
+      typeLabel: q.topicId ? "Ôn tập bài học" : "Tự luyện trắc nghiệm",
+      title: topicTitle || "Ôn trắc nghiệm", topicTitle,
+      submittedAt: validDate(q.submittedAt || q.startedAt || review?.submittedAt),
+      score: finite(q.score), correct, wrong,
+      skip: finite(q.skipCount ?? q.skip) ?? (review ? finite(review.skip) : (total !== null && correct !== null && wrong !== null ? Math.max(0, total - correct - wrong) : null)),
+      total, passed: finite(q.score) !== null ? Number(q.score) >= 6 : null,
+      classification: String(q.classification || ""), reviewAllowed: true, reviewNote: "",
+      wrongAnswers: review ? wrongFromReview(review) : wrongFromAttempt(q, questions, topicTitleOf),
+      isRetest: false
+    };
+  });
+  // Bài xem lại đã lưu trên máy chủ nhưng lượt làm chưa về cùng nguồn vẫn là
+  // lịch sử thật: gộp vào để tổng số và chi tiết không mâu thuẫn.
+  for (const review of reviews.filter(r => ["practice", "learningQuiz"].includes(String(r.sourceType)))) {
+    if (practiceHistory.some(e => e.id === String(review.attemptId))) continue;
+    if (finite(review.score) === null) continue;
+    practiceHistory.push({
+      id: String(review.attemptId), kind: "practice",
+      typeLabel: review.sourceType === "learningQuiz" ? "Ôn tập bài học" : "Tự luyện trắc nghiệm",
+      title: String(review.title || "Ôn trắc nghiệm"), topicTitle: String(review.title || ""),
+      submittedAt: validDate(review.submittedAt), score: finite(review.score),
+      correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
+      total: finite(review.total), passed: Number(review.score) >= 6, classification: "",
+      reviewAllowed: true, reviewNote: "", wrongAnswers: wrongFromReview(review), isRetest: false
+    });
+  }
+  practiceHistory.sort(byDateDesc);
+
+  const examAttempts = dedupe(
+    (input.examAttempts || []).filter(e => e && own(e) && ["submitted", "graded", "reviewed"].includes(String(e.status)) && finite(e.score) !== null),
+    e => String(e.id)
+  );
+  const examEntry = (e: any): ProfileHistoryEntry => {
+    const exam = exams.find(x => String(x.id) === String(e.examId));
+    const kind = (e.assessmentType || exam?.assessmentType) === "mock" ? "mock" as const : "official" as const;
+    const review = reviewByAttempt.get(String(e.id));
+    const reviewAllowed = exam ? exam.allowReview !== false : Boolean(review);
+    const title = String(e.examTitle || e.title || exam?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
+    return {
+      id: String(e.id), kind,
+      typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức",
+      title, topicTitle: (exam?.topicIds || []).map((id: string) => topicTitleOf(String(id))).filter(Boolean).join("; "),
+      submittedAt: validDate(e.submittedAt || e.startedAt || review?.submittedAt),
+      score: finite(e.score), correct: finite(e.correctCount ?? e.correct) ?? (review ? finite(review.correct) : null),
+      wrong: finite(e.wrongCount ?? e.wrong) ?? (review ? finite(review.wrong) : null),
+      skip: finite(e.skipCount ?? e.skip) ?? (review ? finite(review.skip) : null),
+      total: finite(e.totalQuestions ?? e.total) ?? (review ? finite(review.total) : null),
+      passed: typeof e.passed === "boolean" ? e.passed : null,
+      classification: String(e.classification || ""),
+      reviewAllowed,
+      reviewNote: reviewAllowed ? "" : "Kỳ này chưa mở xem đáp án; kết quả vẫn được ghi nhận.",
+      wrongAnswers: reviewAllowed ? (review ? wrongFromReview(review) : wrongFromAttempt(e, questions, topicTitleOf)) : [],
+      isRetest: Boolean(e.remediationAssignmentId || e.baselineAttemptId)
+    };
+  };
+  const examEntries = examAttempts.map(examEntry);
+  for (const review of reviews.filter(r => ["mock", "official"].includes(String(r.sourceType)))) {
+    if (examEntries.some(e => e.id === String(review.attemptId)) || finite(review.score) === null) continue;
+    examEntries.push({
+      id: String(review.attemptId), kind: review.sourceType === "mock" ? "mock" : "official",
+      typeLabel: review.sourceType === "mock" ? "Thi thử" : "Kiểm tra chính thức",
+      title: String(review.title || (review.sourceType === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")),
+      topicTitle: "", submittedAt: validDate(review.submittedAt), score: finite(review.score),
+      correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
+      total: finite(review.total), passed: null, classification: "", reviewAllowed: true,
+      reviewNote: "", wrongAnswers: wrongFromReview(review), isRetest: false
+    });
+  }
+  // Kết quả từ nguồn thi chính thức/thi thử đã ghi nhận (theo kỳ đã chọn ở
+  // màn hình): chỉ bổ sung khi chưa có lượt tương ứng, không nhân đôi.
+  for (const r of input.remoteResults || []) {
+    const kind = r?.apiSource === "mock" || r?.sourceType === "mock" ? "mock" as const : "official" as const;
+    const title = String(r?.bankTitle || r?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
+    const submittedAt = validDate(r?.ts || r?.date || r?.submittedAt);
+    const pctScore = finite(r?.pct ?? r?.PCT ?? r?.percentAvg ?? r?.percent);
+    const score = finite(r?.score) ?? (pctScore !== null ? Math.round((pctScore > 10 ? pctScore / 10 : pctScore) * 10) / 10 : null);
+    if (score === null) continue;
+    if (examEntries.some(e => e.kind === kind && e.title === title && e.submittedAt === submittedAt && e.score === score)) continue;
+    examEntries.push({
+      id: String(r?.attemptId || r?.id || `${kind}:${title}:${submittedAt}:${score}`), kind,
+      typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức", title, topicTitle: "",
+      submittedAt, score, correct: finite(r?.correct), wrong: null, skip: null,
+      total: finite(r?.total), passed: typeof r?.passed === "boolean" ? r.passed : null,
+      classification: String(r?.classification || ""), reviewAllowed: false,
+      reviewNote: "Xem đáp án tại mục Kiểm tra khi kỳ mở xem lại.", wrongAnswers: [], isRetest: false
+    });
+  }
+  const mockResults = examEntries.filter(e => e.kind === "mock").sort(byDateDesc);
+  const officialResults = examEntries.filter(e => e.kind === "official").sort(byDateDesc);
+
+  const records = (input.qualityRecords || []).filter(r => r && (!r.learnerId || String(r.learnerId) === userId));
+  const reflections = records.filter(r => r.type === "reflection").map(r => {
+    const p = r.payload || {};
+    let history: any[] = [];
+    try { history = Array.isArray(p.history) ? p.history : JSON.parse(String(p.history || "[]")); } catch { history = []; }
+    const comment = [...history].reverse().find(h => h?.comment || h?.reviewNote || h?.note);
+    return {
+      id: String(r.id), topicTitle: String(p.topicTitle || topicTitleOf(String(p.topicId || "")) || "Bài thu hoạch"),
+      topicVersion: String(p.topicVersion || ""), status: String(r.status || p.status || "submitted"),
+      statusLabel: profileStatusLabel(String(r.status || p.status || "submitted")),
+      submittedAt: validDate(p.createdAt || r.createdAt),
+      content: String(p.situationResponse || p.content || ""), commitment: String(p.commitment || ""),
+      instructorComment: String(p.reviewNote || comment?.comment || comment?.reviewNote || comment?.note || ""),
+      commentedAt: validDate(p.reviewedAt || comment?.at)
+    };
+  }).sort(byDateDesc);
+
+  // Nội dung chưa vững: chỉ từ câu trả lời đã ghi nhận, kèm tử/mẫu số.
+  const weakMap = new Map<string, { topicId: string; topicTitle: string; correct: number; total: number }>();
+  const addWeak = (topicId: string, topicTitle: string, correct: number, total: number) => {
+    if (!topicTitle || total <= 0) return;
+    const key = topicId || topicTitle.toLowerCase();
+    const cur = weakMap.get(key) || { topicId, topicTitle, correct: 0, total: 0 };
+    cur.correct += correct; cur.total += total; weakMap.set(key, cur);
+  };
+  for (const q of practiceAttempts) {
+    const title = topicTitleOf(String(q.topicId || "")) || String(q.topicTitle || "");
+    const total = finite(q.totalQuestions ?? q.total), correct = finite(q.correctCount ?? q.correct);
+    if (title && total !== null && correct !== null) addWeak(String(q.topicId || ""), title, correct, total);
+  }
+  for (const entry of [...practiceHistory, ...officialResults, ...mockResults]) {
+    for (const w of entry.wrongAnswers) if (w.topicTitle) addWeak("", w.topicTitle, 0, 1);
+  }
+  for (const p of progressRows.filter(p => p.status === "need_review" || p.needReview)) {
+    const title = topicTitleOf(String(p.topicId));
+    if (title && !weakMap.has(String(p.topicId))) addWeak(String(p.topicId), title, 0, 0);
+  }
+  const weakTopics = [...weakMap.values()]
+    .filter(w => w.total === 0 || w.correct / w.total < 0.6)
+    .map(w => ({
+      ...w, wrong: Math.max(0, w.total - w.correct),
+      accuracyPercent: pct(w.correct, w.total),
+      evidence: w.total > 0 ? `${w.correct}/${w.total} câu đúng trong các lượt đã ghi nhận` : "Được đánh dấu cần ôn lại sau bài học"
+    }))
+    .sort((a, b) => (a.accuracyPercent ?? -1) - (b.accuracyPercent ?? -1))
+    .slice(0, 5);
+
+  const remediationFromTasks = tasks.filter(t => t.remediation).map(t => ({
+    id: t.id, title: t.title, status: t.status, statusLabel: t.statusLabel,
+    deadline: t.deadline, sourceTitle: "Ôn tập củng cố sau kết quả kiểm tra"
+  }));
+  const remediationFromRecords = records.filter(r => r.type === "remediation").map(r => {
+    const p = r.payload || {};
+    return {
+      id: String(r.id), title: String(p.topicTitle || p.title || p.action || "Kế hoạch ôn tập củng cố"),
+      status: String(r.status || p.status || "planned"),
+      statusLabel: profileStatusLabel(String(r.status || p.status || "planned")),
+      deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || "")
+    };
+  });
+  const remediation = dedupe([...remediationFromTasks, ...remediationFromRecords], r => r.id || r.title);
+
+  const attemptById = new Map(examAttempts.map(e => [String(e.id), e]));
+  const retests = examAttempts.filter(e => e.remediationAssignmentId || e.baselineAttemptId).map(e => {
+    const baseline = e.baselineAttemptId ? attemptById.get(String(e.baselineAttemptId)) : undefined;
+    const entry = examEntries.find(x => x.id === String(e.id));
+    const score = finite(e.score), baselineScore = baseline ? finite(baseline.score) : null;
+    const comparable = Boolean(baseline && score !== null && baselineScore !== null &&
+      String(baseline.examId || "") === String(e.examId || ""));
+    return {
+      id: String(e.id), title: entry?.title || "Kiểm tra lại",
+      submittedAt: validDate(e.submittedAt || e.startedAt), score, baselineScore,
+      delta: comparable ? Math.round((Number(score) - Number(baselineScore)) * 10) / 10 : null,
+      comparable,
+      note: comparable ? "So sánh cùng kỳ kiểm tra với lượt gốc."
+        : baseline ? "Lượt gốc khác kỳ nên không tính chênh lệch điểm."
+        : "Chưa liên kết lượt gốc nên chưa so sánh được."
+    };
+  }).sort(byDateDesc);
+
+  const achievementRows = [
+    ...(input.achievements || []),
+    ...records.filter(r => r.type === "recognition").map(r => ({
+      id: r.id, status: r.status, category: r.payload?.category, period: r.payload?.period,
+      confirmedAt: r.payload?.confirmedAt, publishedAt: r.payload?.publishedAt,
+      basis: r.payload?.evidence || r.payload?.basis
+    }))
+  ];
+  const achievements = dedupe(achievementRows, a => String(a.id || `${a.category}:${a.period}`))
+    .filter(a => ["approved", "announced"].includes(String(a.status)))
+    .map(a => ({
+      id: String(a.id || ""), title: String(a.category || a.title || "Thành tích đã xác nhận"),
+      period: String(a.period || ""), status: String(a.status),
+      statusLabel: profileStatusLabel(String(a.status)),
+      confirmedAt: validDate(a.confirmedAt), publishedAt: validDate(a.publishedAt),
+      basis: String(typeof a.basis === "string" ? a.basis : "")
+    }));
+
+  const practiceScores = practiceHistory.map(e => e.score).filter((s): s is number => s !== null);
+  return {
+    generatedAt: input.generatedAt || new Date().toISOString(),
+    source: input.source || "backend",
+    partial: Boolean(input.unavailable?.length),
+    unavailable: input.unavailable || [],
+    activeOfficialExam: (input.examAttempts || []).some(e =>
+      e && own(e) && e.status === "in_progress" && (e.assessmentType || "official") === "official"),
+    tasks,
+    progress: {
+      requiredCompleted, requiredTotal, requiredPercent: pct(requiredCompleted, requiredTotal),
+      dueCompleted, dueTotal: dueTasks.length, duePercent: pct(dueCompleted, dueTasks.length),
+      completedTopics: progressRows.filter(p => p.status === "completed").length,
+      inProgressTopics: progressRows.filter(p => p.status === "in_progress").length,
+      needReviewTopics: progressRows.filter(p => p.status === "need_review" || p.needReview).length,
+      note: requiredTotal > 0
+        ? `Hoàn thành ${requiredCompleted}/${requiredTotal} nhiệm vụ/chuyên đề bắt buộc${dueTasks.length ? `; đến hạn ${dueCompleted}/${dueTasks.length}` : ""}. Tiến độ học tập tách riêng khỏi kết quả kiểm tra.`
+        : "Chưa có nhiệm vụ bắt buộc được giao nên chưa tính tỷ lệ hoàn thành."
+    },
+    practiceHistory, mockResults, officialResults,
+    summary: {
+      practiceCount: practiceHistory.length,
+      practiceAverage: practiceScores.length
+        ? Math.round((practiceScores.reduce((a, b) => a + b, 0) / practiceScores.length) * 10) / 10 : null,
+      mockCount: mockResults.length, officialCount: officialResults.length,
+      officialPassed: officialResults.filter(e => e.passed === true).length,
+      latestPractice: practiceHistory[0] || null, latestOfficial: officialResults[0] || null
+    },
+    reflections, weakTopics, remediation, retests, achievements,
+    achievementNote: "Chỉ hiển thị thành tích đã được cán bộ xác nhận. Quyền truy cập học liệu/tính năng không phải thành tích."
+  };
+}
+
+/** Xếp hạng chỉ dành cho người đã có kết quả đủ điều kiện; không xếp hạng âm/không đạt. */
+export function qualifiedRanking<T extends { points?: number; attempts?: number; score?: number }>(rows: T[]): T[] {
+  return rows.filter(r => {
+    const attempts = finite((r as any).attempts ?? (r as any).attemptsUsed ?? (r as any).count);
+    const score = finite((r as any).points ?? (r as any).score ?? (r as any).pct);
+    return score !== null && score > 0 && (attempts === null || attempts > 0);
+  });
+}

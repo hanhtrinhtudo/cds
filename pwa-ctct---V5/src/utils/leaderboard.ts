@@ -22,6 +22,7 @@ export interface LeaderboardEntry {
   /** Tên đơn vị gốc từ nguồn, dùng để khớp phạm vi đơn vị trước khi chuẩn hoá nhãn. */
   rawUnitName: string;
   points: number;
+  attempts: number;
   completionRate: number;
   badge: string;
   /** Khóa nhận diện bản thân (id/tài khoản/email/họ tên đã chuẩn hoá), không hiển thị. */
@@ -95,6 +96,7 @@ export const normalizeLeaderboardRow = (entry: any, index: number): LeaderboardE
     unitName: displayUnitName(rawUnit),
     rawUnitName: rawUnit,
     points: normalizePercentValue(pct),
+    attempts: Number.isFinite(attempts) ? attempts : 0,
     completionRate: normalizePercentValue(pick(map, ["completionPct", "completionRate"]) ?? pct),
     badge: `${Number.isFinite(attempts) ? attempts : 0} lượt`,
     identityKeys
