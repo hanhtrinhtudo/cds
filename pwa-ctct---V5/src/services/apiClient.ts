@@ -46,7 +46,35 @@ function setAuthToken(token: string): void {
 
 function clearAuthToken(): void {
   localStorage.removeItem(TOKEN_KEY);
+  clearApiCache();
 }
+
+// In-memory only (never persisted): duplicate page mounts share one Apps
+// Script request, and short-lived GET data can render immediately while a
+// background revalidation refreshes it. Any mutation invalidates everything,
+// so a successful write is never followed by a pre-write cached read.
+type ApiCacheEntry = { at: number; value: unknown };
+const apiCache = new Map<string, ApiCacheEntry>();
+const apiInFlight = new Map<string, Promise<unknown>>();
+let apiCacheGeneration = 0;
+export const clearApiCache = () => { apiCacheGeneration++; apiCache.clear(); apiInFlight.clear(); };
+const tokenFingerprint = () => {
+  const token = getAuthToken() || "anonymous";
+  let hash = 2166136261;
+  for (let i = 0; i < token.length; i++) hash = Math.imul(hash ^ token.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
+};
+const cloneCached = <T,>(value: T): T => {
+  try { return structuredClone(value); } catch { return JSON.parse(JSON.stringify(value)); }
+};
+const cachePolicy = (endpoint: string): { freshMs: number; staleMs: number } | null => {
+  if (/^https?:\/\//i.test(endpoint)) return null;
+  if (endpoint.startsWith("/api/education-quality/records")) return { freshMs: 20_000, staleMs: 120_000 };
+  if (endpoint.startsWith("/api/users") || endpoint.startsWith("/api/militia/users")) return { freshMs: 20_000, staleMs: 120_000 };
+  if (/^\/api\/(learning|exams|quiz|rankings|militia|centralized-sessions|achievements)/.test(endpoint)) return { freshMs: 15_000, staleMs: 90_000 };
+  if (endpoint.startsWith("/api/audit-logs")) return { freshMs: 15_000, staleMs: 60_000 };
+  return null;
+};
 
 
 const mapLegacyStatus = (status: unknown): string => {
@@ -114,7 +142,7 @@ const normalizeLegacyUser = (rawInput: any) => {
   const hasMilitiaProfile = Boolean(villageRaw || category);
   const unit = canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || (hasMilitiaProfile ? "Ban CHQS xã Yên Thế" : ""));
   return {
-    id: String(raw?.id || raw?.ID || raw?.userId || login || `legacy_${Date.now()}`),
+    id: String(raw?.id || raw?.ID || raw?.userId || login || ""),
     fullName: String(raw?.fullName || raw?.name || raw?.["Họ và tên"] || raw?.hoTen || raw?.displayName || login || "Người dùng"),
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
     phone: String(raw?.phone || raw?.["Số điện thoại"] || raw?.soDienThoai || raw?.sdt || (!String(login).includes("@") && login !== username ? login : "")),
@@ -219,7 +247,9 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   }
   if (method === "GET" && endpoint === "/api/militia/villages") {
     const payload = await legacyRequest("admin_list_villages");
-    const rows = legacyPayloadList(payload).map(row => normalizeLegacyVillage(row));
+    const rawRows = legacyPayloadList(payload);
+    if (!rawRows.length) throw new ApiError("[APPS_SCRIPT_OUTDATED] Máy chủ chưa trả danh mục thôn/bản.", 501, { code: "APPS_SCRIPT_OUTDATED" });
+    const rows = rawRows.map(row => normalizeLegacyVillage(row));
     const byCode = new Map(rows.map(row => [row.code, row]));
     return DEFAULT_VILLAGES.map(item => byCode.get(item.code) || item) as T;
   }
@@ -238,7 +268,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       ? payload.created
       : Array.isArray(payload?.users)
         ? payload.users
-        : legacyPayloadList(payload);
+        : [];
     const created = createdRows.map(normalizeLegacyUser);
     return { ...payload, created, users: created } as T;
   }
@@ -256,7 +286,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       password: body.temporaryPassword,
       mustChangePassword: true
     });
-    return { message: payload?.message || "Đã đặt lại mật khẩu tạm.", user: normalizeLegacyUser(payload) } as T;
+    return { message: payload?.message || "Đã đặt lại mật khẩu tạm.", user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
   }
   if (method === "POST" && endpoint === "/api/auth/change-password") {
     const payload = await legacyRequest("change_password", {
@@ -264,7 +294,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       oldPassword: body.currentPassword,
       newPassword: body.newPassword
     });
-    return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: normalizeLegacyUser(payload) } as T;
+    return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
   }
   if (method === "GET" && endpoint === "/api/militia/report") {
     return await legacyRequest("admin_militia_report") as T;
@@ -280,12 +310,13 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       militiaCategory: body.militiaCategory || body.assignedMilitiaCategory,
       deadline: body.deadline,
       required: body.required,
-      note: body.note
+      note: body.note,
+      idempotencyKey: body.idempotencyKey
     }) as T;
   }
 
 
-  if (method === "GET" && endpoint === "/api/learning/my-assignments") return await legacyRequest("my_assignments") as T;
+  if (method === "GET" && endpoint === "/api/learning/my-assignments") { const r:any=await legacyRequest("my_assignments"); return (Array.isArray(r)?r:r?.items||r?.assignments||[]) as T; }
   if (method === "GET" && pathname === "/api/militia/assignments/report") { const q=parsedEndpoint.searchParams; return await legacyRequest("admin_assignment_report",{page:Number(q.get("page")||1),pageSize:Number(q.get("pageSize")||50)}) as T; }
   const decisionMatch = endpoint.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) return await legacyRequest("admin_assignment_decision", { id: decodeId(decisionMatch[1]), ...body }) as T;
@@ -293,7 +324,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
   }
   if (method === "POST" && pathname === "/api/quiz/questions") return await legacyRequest("assessment_question_upsert",{question:body}) as T;
-  if (method === "GET" && pathname === "/api/exams") return (await legacyRequest("assessment_exams"))?.items as T;
+  if (method === "GET" && pathname === "/api/exams") { const r:any=await legacyRequest("assessment_exams"); const items=Array.isArray(r)?r:r?.items; if(!Array.isArray(items)) throw new ApiError("[APPS_SCRIPT_OUTDATED] Máy chủ chưa trả danh sách kỳ kiểm tra.",501,{code:"APPS_SCRIPT_OUTDATED"}); return items as T; }
   if (method === "POST" && pathname === "/api/exams") return (await legacyRequest("assessment_exam_upsert",body))?.item as T;
   const examTransition=pathname.match(/^\/api\/exams\/([^/]+)\/(approve|publish)$/);
   if (method === "POST" && examTransition) return (await legacyRequest(examTransition[2]==="approve"?"assessment_exam_approve":"assessment_exam_publish",{id:decodeId(examTransition[1])}))?.item as T;
@@ -313,7 +344,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
   if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;
-  if (method === "GET" && pathname === "/api/exam-attempts/history") return await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official"}) as T;
+  if (method === "GET" && pathname === "/api/exam-attempts/history") { const r:any=await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official"}); return (Array.isArray(r)?r:r?.items||[]) as T; }
   if (method === "GET" && endpoint === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
   }
@@ -381,6 +412,10 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
 };
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || "GET").toUpperCase();
+  const policy = method === "GET" ? cachePolicy(endpoint) : null;
+  const cacheKey = policy ? `${tokenFingerprint()}:${endpoint}` : "";
+  const execute = async (): Promise<T> => {
   const legacyResult = await legacyApiRequest<T>(endpoint, options);
   if (legacyResult !== undefined) return legacyResult;
   const token = getAuthToken();
@@ -416,11 +451,38 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     if (contentType && contentType.includes("application/json")) {
       return await response.json() as T;
     }
-    return {} as T;
+    const text = await response.text().catch(() => "");
+    if (!text.trim() && (options.method || "GET").toUpperCase() === "GET") return {} as T;
+    try { return JSON.parse(text) as T; } catch { throw new ApiError("Máy chủ trả về dữ liệu không phải JSON; chưa xác nhận kết quả.", response.status || 502); }
   } catch (error: any) {
     if (error instanceof ApiError) throw error;
     throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0, error);
   }
+  };
+  if (!policy) {
+    const result = await execute();
+    if (method !== "GET") clearApiCache();
+    return result;
+  }
+  const cached = apiCache.get(cacheKey);
+  const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
+  const revalidate = () => {
+    const pending = apiInFlight.get(cacheKey) as Promise<T> | undefined;
+    if (pending) return pending;
+    const generation = apiCacheGeneration;
+    const next = execute().then(value => {
+      if (generation === apiCacheGeneration) apiCache.set(cacheKey, { at: Date.now(), value: cloneCached(value) });
+      return value;
+    }).finally(() => { if (apiInFlight.get(cacheKey) === next) apiInFlight.delete(cacheKey); });
+    apiInFlight.set(cacheKey, next);
+    return next;
+  };
+  if (cached && age <= policy.freshMs) return cloneCached(cached.value) as T;
+  if (cached && age <= policy.staleMs) {
+    void revalidate().catch(() => undefined);
+    return cloneCached(cached.value) as T;
+  }
+  return cloneCached(await revalidate());
 }
 
 export const apiClient = {

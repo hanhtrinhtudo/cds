@@ -101,7 +101,16 @@ export class AnalyticsError extends Error {
   }
 }
 
-const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
+const analyticsCache = new Map<string, { at: number; value: unknown }>();
+const analyticsInFlight = new Map<string, Promise<unknown>>();
+let analyticsCacheGeneration = 0;
+const analyticsCacheKey = (action: string, token: string | undefined, payload: Record<string, unknown>) => {
+  const raw = `${token || ""}:${action}:${JSON.stringify(payload)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) hash = Math.imul(hash ^ raw.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
+};
+const requestOnce = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
   const base = getPersistenceApiUrl();
   if (!base) throw new AnalyticsError("ANALYTICS_URL_MISSING");
   const controller = new AbortController();
@@ -132,6 +141,32 @@ const request = async <T>(action: string, token?: string, payload: Record<string
   } finally {
     window.clearTimeout(timeout);
   }
+};
+
+const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
+  const cacheable = action === "analytics.health" || action.startsWith("analytics.summary.") || action.startsWith("analytics.events.");
+  if (!cacheable) {
+    const result = await requestOnce<T>(action, token, payload);
+    if (action === "analytics.event.log") { analyticsCacheGeneration++; analyticsCache.clear(); analyticsInFlight.clear(); }
+    return result;
+  }
+  const key = analyticsCacheKey(action, token, payload);
+  const cached = analyticsCache.get(key);
+  const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
+  const revalidate = () => {
+    const pending = analyticsInFlight.get(key) as Promise<T> | undefined;
+    if (pending) return pending;
+    const generation = analyticsCacheGeneration;
+    const next = requestOnce<T>(action, token, payload).then(value => {
+      if (generation === analyticsCacheGeneration) analyticsCache.set(key, { at: Date.now(), value: structuredClone(value) });
+      return value;
+    }).finally(() => { if (analyticsInFlight.get(key) === next) analyticsInFlight.delete(key); });
+    analyticsInFlight.set(key, next);
+    return next;
+  };
+  if (cached && age <= 30_000) return structuredClone(cached.value) as T;
+  if (cached && age <= 180_000) { void revalidate().catch(() => undefined); return structuredClone(cached.value) as T; }
+  return structuredClone(await revalidate());
 };
 
 const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
