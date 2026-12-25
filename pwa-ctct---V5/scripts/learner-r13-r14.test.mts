@@ -56,7 +56,8 @@ assert.equal(completionCheck({ reflection: "none", hasQuiz: false, bestQuizScore
 assert.equal(completionCheck({ reflection: "submitted", hasQuiz: true, bestQuizScore: 5 }).complete, false);
 assert.equal(completionCheck({ reflection: "returned", hasQuiz: true, bestQuizScore: 9 }).complete, false);
 assert.equal(completionCheck({ reflection: "reviewed", hasQuiz: true, bestQuizScore: 6 }).complete, true);
-assert.equal(completionCheck({ reflection: "submitted", hasQuiz: false, bestQuizScore: null }).complete, true);
+assert.equal(completionCheck({ reflection: "submitted", hasQuiz: false, bestQuizScore: null }).complete, false); // WP01 pending review
+assert.equal(completionCheck({ reflection: "submitted", hasQuiz: false, bestQuizScore: null, reflectionReviewRequired:false }).complete, true);
 assert.ok(completionCheck({ reflection: "returned", hasQuiz: false, bestQuizScore: null })
   .missing[0].includes("bổ sung"));
 
