@@ -2,7 +2,7 @@ import React from "react";
 import { X } from "lucide-react";
 import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState } from "../../ui";
 import { DrillDownPanelProps } from "./dashboardTypes";
-import { eventLabel, finiteMetric, formatTime, metricText } from "./dashboardUtils";
+import { eventLabel, finiteMetric, formatTime, metricText, resourceTitleLabel } from "./dashboardUtils";
 import { canonicalUnitName } from "../../../utils/unitCatalog";
 
 const readString = (value: unknown, key: string): string => {
@@ -42,7 +42,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
         {selection.mode === "unit" && selection.unit && (
           <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
             <AppText weight="black">{selection.unit.unit}</AppText>
-            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm trung bình {metricText(selection.unit.averageScore)}</AppCaption>
+            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm luyện tập trung bình {metricText(selection.unit.averageScore)}</AppCaption>
           </div>
         )}
 
@@ -73,7 +73,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
               {relatedEvents.map(event => (
                 <button type="button" key={event.eventId} onClick={() => event.userId && onOpenLearner?.(event.userId)} disabled={!event.userId || !onOpenLearner} className="min-h-11 w-full py-3 text-left disabled:cursor-default">
                   <AppText weight="bold" truncate>{event.fullName || event.username || "Học viên"}</AppText>
-                  <AppCaption truncate>{eventLabel(event.eventType)}{event.resourceTitle ? ` • ${event.resourceTitle}` : ""}</AppCaption>
+                  <AppCaption truncate>{eventLabel(event.eventType)}{event.resourceTitle ? ` • ${resourceTitleLabel(event.resourceTitle)}` : ""}</AppCaption>
                   <AppCaption>{formatTime(event.createdAt)}</AppCaption>
                 </button>
               ))}

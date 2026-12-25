@@ -2,7 +2,7 @@ import React from "react";
 import { Clock3 } from "lucide-react";
 import { AnalyticsEventRecord } from "../../../services/analyticsService";
 import { AppCaption, AppHeading, AppText, EmptyState, Skeleton } from "../../ui";
-import { eventLabel, finiteMetric, formatTime, metricText } from "./dashboardUtils";
+import { eventLabel, finiteMetric, formatTime, metricText, resourceTitleLabel } from "./dashboardUtils";
 
 interface RealtimeActivityFeedProps {
   loading: boolean;
@@ -45,7 +45,7 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
                 <AppText weight="bold" truncate>{event.fullName || event.username || "Học viên"}</AppText>
                 <AppCaption truncate>
                   {eventLabel(event.eventType)}
-                  {event.resourceTitle ? ` • ${event.resourceTitle}` : ""}
+                  {event.resourceTitle ? ` • ${resourceTitleLabel(event.resourceTitle)}` : ""}
                 </AppCaption>
                 <AppCaption truncate>{event.unit || "Chưa xác định đơn vị"}</AppCaption>
               </div>

@@ -41,6 +41,9 @@ export const metricText = (value: unknown, suffix = ""): string => {
   return "--";
 };
 export const eventLabel = (eventType?: string): string => eventTypeLabel[String(eventType || "")] || "Hoạt động học tập";
+// Historical resourceTitle values are display-mapped only; stored history is unchanged.
+export const resourceTitleLabel = (value?: string): string => ({ ranking: "Xếp hạng", exams: "Kiểm tra" } as Record<string,string>)[String(value || "").trim().toLowerCase()] || String(value || "");
+export const buildOverviewRequestFilters = (filters:{range:"today"|"7d"|"30d";unit:string;eventType?:string;search?:string}) => ({range:filters.range,unit:filters.unit==="all"?undefined:filters.unit,eventType:filters.eventType,query:filters.search,limit:100});
 
 export const formatTime = (value?: string): string => {
   if (!value) return "";
@@ -76,7 +79,7 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
   return [
     { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
-    { id:"averageScore",label:"Điểm kiểm tra trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:"Chỉ tính từ kết quả đã ghi nhận trong phạm vi đã chọn."},
+    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:"Tính từ kết quả luyện tập đã ghi nhận trong phạm vi đã chọn; không phải kết quả kiểm tra chính thức."},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
     { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
     { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:"Số lượt nộp bài, không phải số người."},

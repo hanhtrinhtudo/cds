@@ -37,7 +37,7 @@ export default function UnitProgressPanel({ loading, available, units, onSelect 
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <AppText weight="black" truncate>{unit.unit}</AppText>
-                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động` : "Chưa có dữ liệu người tham gia"} • Điểm trung bình {metricText(unit.averageScore)}</AppCaption>
+                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động` : "Chưa có dữ liệu người tham gia"} • Điểm luyện tập trung bình {metricText(unit.averageScore)}</AppCaption>
                   </div>
                   <Badge variant={toneBadgeVariant(status.tone)}>{status.label}</Badge>
                 </div>

@@ -13,7 +13,7 @@ import RealtimeActivityFeed from "./RealtimeActivityFeed";
 import TopLearnersPanel from "./TopLearnersPanel";
 import UnitProgressPanel from "./UnitProgressPanel";
 import { CommandDashboardFilters, DrillDownSelection, UnitProgressItem } from "./dashboardTypes";
-import { deriveAlerts, deriveKpis, deriveLearners, OverviewWork } from "./dashboardUtils";
+import { buildOverviewRequestFilters, deriveAlerts, deriveKpis, deriveLearners, OverviewWork } from "./dashboardUtils";
 import { militiaService } from "../../../services/militiaService";
 import { educationQualityService } from "../../../services/educationQualityService";
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
@@ -66,7 +66,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         // Root-cause UAT-114: no health preflight + duplicate summary/events sheet reads.
         // One summary call carries recentEvents; assignment/plan data load in parallel and
         // degrade independently instead of blanking the whole overview.
-        const requestFilters = {range:filters.range,unit:filters.unit==="all"?undefined:filters.unit,eventType:filters.eventType,query:filters.search,limit:100};
+        const requestFilters = buildOverviewRequestFilters(filters);
         const [summaryResult,assignmentResult,recordsResult]=await Promise.allSettled([
           analyticsService.getAdminSummary(token,requestFilters),
           militiaService.getAssignmentReport(1,100),
@@ -128,7 +128,6 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
     <div className="relative space-y-4" id="command-dashboard">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <AppCaption overline>Tổng quan quản trị</AppCaption>
           <AppHeading level="h1" variant="headingL">Tổng quan quản trị</AppHeading>
           <AppCaption>Tình hình học tập, ôn luyện và kết quả giáo dục chính trị theo phạm vi quản lý.</AppCaption>
         </div>

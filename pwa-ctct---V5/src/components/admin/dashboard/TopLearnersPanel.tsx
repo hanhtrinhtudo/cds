@@ -38,7 +38,7 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{learner.fullName}</AppText>
-                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Điểm trung bình {metricText(learner.averageScore)}{finiteMetric(learner.completedTopics) !== undefined ? ` • Hoàn thành ${metricText(learner.completedTopics)} bài` : ""}</AppCaption>
+                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Điểm luyện tập trung bình {metricText(learner.averageScore)}{finiteMetric(learner.completedTopics) !== undefined ? ` • Hoàn thành ${metricText(learner.completedTopics)} bài` : ""}</AppCaption>
               </div>
               <AppCaption className="shrink-0 text-right">{formatTime(learner.latestActivity)}</AppCaption>
             </button>
