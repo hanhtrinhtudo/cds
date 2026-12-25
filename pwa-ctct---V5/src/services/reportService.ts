@@ -276,7 +276,14 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   // --- Hoạt động học tập (cùng tập sự kiện máy chủ với Tổng quan/Chất lượng) ---
   const events = dedupeById(input.analyticsEvents || [])
     .filter(e => inPeriod(e.createdAt))
-    .filter(e => learnerInScope(e.userId || e.username, undefined, undefined) || (!filters.villageId && !filters.category && canonicalUnitName(e.unit) === REPORT_UNIT_NAME));
+    .filter(e => learnerInScope(e.userId || e.username, undefined, undefined) || (!filters.villageId && !filters.category && canonicalUnitName(e.unit) === REPORT_UNIT_NAME))
+    // Lesson filter applies to activity metrics too (BUG-07: 4 stayed 4).
+    .filter(e => !filters.lessonId || !["MARK_COMPLETE","QUIZ_SUBMIT","OPEN_TOPIC","READ_PROGRESS"].includes(e.eventType) || matchLesson(e.resourceId));
+  const uniqueCompletions = new Map<string, any>();
+  events.filter(e => e.eventType === "MARK_COMPLETE").forEach(e => {
+    const key = `${e.userId || e.username || ""}:${e.resourceId || ""}`;
+    if (!uniqueCompletions.has(key)) uniqueCompletions.set(key, e);
+  });
   const distinctPeople = (rows: any[]) => new Set(rows.map(e => String(e.userId || e.username || "")).filter(Boolean)).size;
   const loginEvents = events.filter(e => e.eventType === "LOGIN");
   const learningEvents = events.filter(e => ["OPEN_TOPIC", "READ_PROGRESS", "MARK_COMPLETE", "QUIZ_SUBMIT"].includes(e.eventType));
@@ -284,7 +291,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const activity: ReportMetric[] = [
     { label: "Người đã đăng nhập", value: activityState === "ok" ? distinctPeople(loginEvents) : activityState === "empty" ? 0 : null, detail: `${loginEvents.length} lượt đăng nhập` },
     { label: "Người có hoạt động học", value: activityState === "ok" ? distinctPeople(learningEvents) : activityState === "empty" ? 0 : null },
-    { label: "Lượt hoàn thành bài học", value: activityState === "ok" ? events.filter(e => e.eventType === "MARK_COMPLETE").length : activityState === "empty" ? 0 : null },
+    { label: "Bài học đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận` },
     { label: "Quân số thuộc phạm vi lọc", value: scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u))).length }
   ];
 
@@ -339,7 +346,9 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     filters.examId ? noLinkNote("kỳ kiểm tra") : undefined);
 
   // --- Ôn tập / thi thử (tách khỏi kiểm tra chính thức) ---
-  const practiceEvents = events.filter(e => e.eventType === "QUIZ_SUBMIT" && matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId);
+  const practiceSeen = new Set<string>();
+  const practiceEvents = events.filter(e => e.eventType === "QUIZ_SUBMIT" && matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId)
+    .filter(e => { const k = String(e.eventId || "").startsWith("quiz_") ? String(e.eventId) : `${e.userId||e.username}:${e.resourceId}:${e.score}:${String(e.createdAt||"").slice(0,16)}`; if (practiceSeen.has(k)) return false; practiceSeen.add(k); return true; });
   const practiceScores = practiceEvents.map(e => finiteReportNumber(e.score)).filter((n): n is number => n !== null && n >= 0 && n <= 10);
   const attempts = dedupeById(input.assessmentAttempts || [])
     .filter(a => inPeriod(a.submittedAt || a.startedAt || a.createdAt))

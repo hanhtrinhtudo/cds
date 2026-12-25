@@ -12,7 +12,7 @@ export type PersistenceAction =
   | "progress.get" | "progress.upsert"
   | "quizAttempt.save" | "quizAttempt.listMine"
   | "review.save" | "review.listMine"
-  | "bookmark.list" | "bookmark.toggle";
+  | "bookmark.list" | "bookmark.toggle" | "persistence.adminLearningData";
 
 export interface PersistenceHealth {
   ok: boolean;
@@ -208,8 +208,9 @@ export const resolveProgressConflict = (local: VersionedProgress | undefined, re
 };
 
 export const mergeProgressRecords = (local: VersionedProgress[], remote: VersionedProgress[]): VersionedProgress[] => {
-  const merged = new Map(local.map(item => [item.topicId, item]));
-  remote.forEach(item => merged.set(item.topicId, resolveProgressConflict(merged.get(item.topicId), item)));
+  const key = (item: VersionedProgress) => `${item.userId}:${item.topicId}`;
+  const merged = new Map(local.map(item => [key(item), item]));
+  remote.forEach(item => merged.set(key(item), resolveProgressConflict(merged.get(key(item)), item)));
   return Array.from(merged.values());
 };
 
@@ -294,6 +295,17 @@ export const persistenceService = {
 
   toggleBookmark(token: string, payload: BookmarkWritePayload) {
     return request<{ ok: true; created: boolean; item: any }>("bookmark.toggle", token, payload as unknown as Record<string, unknown>, true);
+  },
+
+  /** Admin-only scoped learning rows (server enforces role + unit scope). */
+  async adminLearningData(token: string): Promise<{ progress: LearningProgress[]; quizAttempts: QuizAttempt[]; reviews: ReviewPack[] }> {
+    const result = await request<{ ok: true; progress?: any[]; quizAttempts?: any[]; reviews?: any[] }>("persistence.adminLearningData", token);
+    if (!Array.isArray(result.progress) || !Array.isArray(result.quizAttempts)) throw new PersistenceError("INVALID_RESPONSE", true);
+    return {
+      progress: mergeProgressRecords([], result.progress.map(mapRemoteProgress)),
+      quizAttempts: mergeAttemptsById([], result.quizAttempts.map(mapRemoteQuizAttempt)),
+      reviews: mergeReviewsByAttempt([], (result.reviews || []).map(mapRemoteReview))
+    };
   }
 };
 
