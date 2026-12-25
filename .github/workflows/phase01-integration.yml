@@ -14,6 +14,9 @@ jobs:
           cache-dependency-path: pwa-ctct---V5/package-lock.json
       - working-directory: pwa-ctct---V5
         run: npm ci
+      - name: WP-01 core business rules and security
+        working-directory: pwa-ctct---V5
+        run: npm run test:wp01
       - working-directory: pwa-ctct---V5
         env:
           CDS_QUALITY_TEST_WORK_ROOT: ${{ runner.temp }}
