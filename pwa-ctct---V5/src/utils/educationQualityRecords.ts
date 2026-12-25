@@ -16,7 +16,7 @@ export class QualityRecordError extends Error { code: string; status: number;
   constructor(code: string, message: string, status = 400) { super(message); this.code = code; this.status = status; } }
 const TYPES: QualityRecordType[] = ["reflection","remediation","assessment","effectiveness","recognition","plan","lesson","library","interactive","spaced_review","scenario","register","inspection","resolution_task"];
 const FIELDS: Record<QualityRecordType,string[]> = {
-  reflection:["userId","userName","topicId","topicTitle","topicVersion","situationResponse","commitment","createdAt","assignmentId","sessionId","status","reviewNote","reviewedBy","reviewedAt","history"],
+  reflection:["userId","userName","topicId","topicTitle","topicVersion","situationResponse","commitment","createdAt","assignmentId","sessionId","status","reviewNote","reviewedBy","reviewedAt","submittedAt","history"],
   remediation:["learnerId","learnerName","unitName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt","sourceAttemptId","evidenceRefs","evidenceSummary","weakTopics","baselineScore","baselineAttemptId","reviewAssignmentId","retestAttemptId","afterScore","completionEvidence","history","version"],
   assessment:["learnerId","learnerName","unitName","period","mission","result","evidence","sourceRefs","assessorName","createdAt"],
   effectiveness:["cohort","phase","measuredAt","periodStart","periodEnd","source","completionNumerator","completionDenominator","completionRate","knowledgeScoreSum","knowledgeCount","knowledgeScore","remediationNumerator","remediationDenominator","remediationRate","attendanceNumerator","attendanceDenominator","attendanceRate","note","createdBy"],
@@ -170,6 +170,7 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   if(type==="assessment")payload.assessorName=actor.fullName||text(payload.assessorName)||actor.id;
   if(type==="remediation"||type==="recognition"||type==="reflection")payload.status=status;
   if(type==="reflection"&&existing&&status!=="submitted"){payload.reviewedBy=actor.id;payload.reviewedAt=now;}
+  if(type==="reflection"){let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}const changed=!existing||existing.status!==status||text(existing.payload.situationResponse)!==text(payload.situationResponse)||text(existing.payload.commitment)!==text(payload.commitment);if(changed)hist.push({action:status,at:now,by:actor.id,from:existing?.status||null,reviewNote:text(payload.reviewNote)||undefined});payload.history=JSON.stringify(hist);payload.submittedAt=status==="submitted"?now:text(existing?.payload.submittedAt)||now;}
   // Invalid client dates never reach storage/display as "Invalid Date".
   for(const f of["createdAt","dueDate","measuredAt","periodStart","periodEnd"])if(payload[f]&&!Number.isFinite(Date.parse(text(payload[f]))))delete payload[f];
   if(payload.topicTitle&&payload.topicId&&text(payload.topicTitle)===text(payload.topicId))payload.topicTitle="Bài học";
