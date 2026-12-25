@@ -1,7 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, guardAIAnswer, aiPromptWithSources, sensitiveRequest, AI_NO_SOURCE } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -318,15 +318,14 @@ const normalizeConversation = (
 };
 
 
-async function fetchApprovedSources(event:NetlifyEvent,question:string,scope:any={}){
-  if(sensitiveRequest(question))return[];
+async function fetchApprovedSources(event:NetlifyEvent,question:string,ctx:any){
   const url=process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
   const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
   if(!url||!token)return[];
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"quality_records_list",token})});
-  const data:any=await r.json();return retrieveApprovedSources(question,Array.isArray(data.records)?data.records:[],4,{
-    topicId:String(scope.topicId||"")||undefined,versionLabel:String(scope.versionLabel||"")||undefined,
-    source:String(scope.source||"")||undefined,title:String(scope.title||"")||undefined});}catch{return[];}
+  const data:any=await r.json();
+  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),Array.isArray(data.records)?data.records:[],4,aiScopeForContext(ctx));
+  return relevantSourcesForContext(found,ctx);}catch{return[];}
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
@@ -362,15 +361,19 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
-  const material=asRecord(asRecord(payload.context).currentMaterial);
-  const aiSources=await fetchApprovedSources(event,question,{topicId:payload.topicId||material.topicId,versionLabel:payload.versionLabel||material.versionLabel,source:payload.source||material.source});
-  if(!aiSources.length)return jsonResponse(200,{ok:true,verified:false,data:{answer:AI_NO_SOURCE,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer:AI_NO_SOURCE,content:AI_NO_SOURCE});
+  const aiCtx=normalizeAIContext(payload);
+  const refusal=sensitiveRequest(question)
+    ? "AI không xử lý nội dung mật hoặc thông tin đăng nhập. Đồng chí chỉ hỏi nội dung học tập đã công bố."
+    : aiBoundaryRefusal(question,aiCtx);
+  if(refusal)return jsonResponse(200,{ok:true,verified:false,data:{answer:refusal,sources:[],mode,warnings:["AI_BOUNDARY"]},answer:refusal,content:refusal});
+  const aiSources=await fetchApprovedSources(event,question,aiCtx);
+  if(!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
   try {
     const generated = await generateAIText({
       systemInstruction: buildSystemInstruction(mode),
-      messages: [{role:"user",content:aiPromptWithSources(question,aiSources)}]
+      messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}]
     });
-    const guarded=guardAIAnswer(generated.text||"",aiSources);
+    const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx);
     return jsonResponse(200, {
       ok: true,
       verified: true,
