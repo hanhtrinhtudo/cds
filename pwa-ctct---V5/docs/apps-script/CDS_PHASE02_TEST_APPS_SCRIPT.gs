@@ -2467,6 +2467,8 @@ function actionSpacedReviewAnswer_(body){const actor=requireActor_(body.token);c
 
 const LESSON_FILE_TYPES_={doc:['application/msword'],docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],pdf:['application/pdf'],ppt:['application/vnd.ms-powerpoint'],pptx:['application/vnd.openxmlformats-officedocument.presentationml.presentation']};
 function lessonFileFolder_(){const name='CDS_BAI_GIANG';const it=DriveApp.getFoldersByName(name);return it.hasNext()?it.next():DriveApp.createFolder(name);}
+// Chạy thủ công một lần trong trình chỉnh sửa Apps Script để cấp quyền Drive cho tải bài giảng.
+function authorizeLessonFileDrive(){const folder=lessonFileFolder_();const result={ok:true,folderId:folder.getId(),folderName:folder.getName()};Logger.log('Đã cấp quyền Drive cho thư mục bài giảng: '+JSON.stringify(result));return result;}
 function actionLessonFileUpload_(body){
   const actor=requireActor_(body.token);
   if(!qualityIsManager_(actor))throw new Error('FORBIDDEN: Chỉ cán bộ quản lý bài giảng được tải file.');
