@@ -363,9 +363,16 @@ const hydratePersistenceData = async (sessionUser: User): Promise<boolean> => {
     }
     const ownedProgress = remoteProgress.map(item => ({ ...item, userId: sessionUser.id }));
     const ownedAttempts = remoteAttempts.map(item => ({ ...item, userId: sessionUser.id }));
+    // Admin/quality/force screens must aggregate scoped server rows for all
+    // learners, never the admin's own session rows (WP01-BUG-03).
+    let scopedProgress: LearningProgress[] = [], scopedAttempts: QuizAttempt[] = [];
+    if (permissionService.isManagement(sessionUser)) {
+      const scoped = await persistenceService.adminLearningData(token);
+      scopedProgress = scoped.progress; scopedAttempts = scoped.quizAttempts;
+    }
     setPersistenceLoadError("");
-    setProgress(previous => mergeProgressRecords(previous, ownedProgress));
-    setQuizAttempts(previous => mergeAttemptsById(previous, ownedAttempts));
+    setProgress(previous => mergeProgressRecords(previous, [...ownedProgress, ...scopedProgress]));
+    setQuizAttempts(previous => mergeAttemptsById(previous, [...ownedAttempts, ...scopedAttempts]));
     reviewService.hydrateRemoteReviews(sessionUser.id, remoteReviews);
     setBookmarkedTopicIds(remoteBookmarks.filter(item => item.active).map(item => item.resourceId));
     setAverageScore(calculateLatestResultScore(sessionUser.id, ownedAttempts, examAttempts));
@@ -692,6 +699,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           }
         }
         logAnalyticsEvent(status === LearningStatus.COMPLETED ? "MARK_COMPLETE" : "READ_PROGRESS", {
+          eventId: status === LearningStatus.COMPLETED ? `complete_${user.id}_${topicId}` : undefined,
           resourceType: "learning_topic",
           resourceId: topicId,
           progressPercent: percent,
@@ -748,6 +756,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           }
         }
         logAnalyticsEvent("QUIZ_SUBMIT", {
+          eventId: `quiz_${attempt.id}`,
           resourceType: attempt.topicId ? "learning_topic" : "practice_quiz",
           resourceId: attempt.topicId || attempt.id,
           score: attempt.score,
