@@ -194,7 +194,7 @@ const appsSrc=readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SC
 for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records)"])
   assert.ok(serverSrc.includes(needle),`server missing ${needle}`);
 assert.ok(!serverSrc.includes("questions.length || 5"));
-for(const needle of ["QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records)","weakLearners: Object.keys"])
+for(const needle of ["Phase02/03 QA","phase0203-static","QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records)","weakLearners: Object.keys"])
   assert.ok(appsSrc.includes(needle),`apps script missing ${needle}`);
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");

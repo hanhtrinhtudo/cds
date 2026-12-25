@@ -154,8 +154,8 @@ try {
   );
   const chatBody = JSON.parse(chat.body);
   assert.equal(chat.statusCode, 200);
-  assert.equal(chatBody.data.provider, "openai");
-  assert.equal(chatBody.data.answer, "Function trả lời giả lập.");
+  assert.notEqual(chatBody.data.provider, "openai"); // R18: no approved source -> no model call
+  assert.match(String(chatBody.data.answer), /Chưa đủ căn cứ|chưa đủ/i);
   assert.ok(!chat.body.includes("sk-test-openai-key"));
 
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
