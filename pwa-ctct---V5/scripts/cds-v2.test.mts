@@ -199,7 +199,7 @@ for(const needle of ["QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");
 import {normalizeAnalyticsEvents} from "../src/services/analyticsService.ts";
-import {deriveKpis,deriveLearners,eventLabel,metricText,unitStatus} from "../src/components/admin/dashboard/dashboardUtils.ts";
+import {buildOverviewRequestFilters,deriveKpis,deriveLearners,eventLabel,metricText,resourceTitleLabel,unitStatus} from "../src/components/admin/dashboard/dashboardUtils.ts";
 import {readFileSync as readOverviewFile} from "node:fs";
 const ev=normalizeAnalyticsEvents([{EventID:"e1",UserID:"u1",Username:"phase01lifecycle",FullName:"Phase01 Lifecycle Learner",Unit:"Ban CHQS xã Yên Thế",EventType:"QUIZ_SUBMIT",Score:5,CreatedAt:"2026-12-25T01:00:00Z"}]);
 assert.equal(ev[0].fullName,"Phase01 Lifecycle Learner");assert.equal(ev[0].unit,"Ban CHQS xã Yên Thế");assert.equal(ev[0].score,5);
@@ -216,3 +216,14 @@ assert.ok(!overviewSrc.includes("chỉ số theo dõi"));assert.ok(!overviewSrc.
 assert.equal((overviewSrc.match(/<CommandAlertsPanel/g)||[]).length,1);assert.equal((overviewSrc.match(/<QuickActionsPanel/g)||[]).length,1);assert.ok(!overviewSrc.includes("<TopUnitsPanel"));
 assert.ok(overviewSrc.includes("completionNumerator"));assert.ok(overviewSrc.includes("nhiệm vụ bắt buộc đến hạn"));
 console.log("ADMIN OVERVIEW UAT114-123 PASS");
+// Final overview acceptance: one title, historical log labels, practice-score naming,
+// time/unit filters, first-load parallel logic, desktop/mobile responsive classes.
+assert.equal((overviewSrc.match(/Tổng quan quản trị/g)||[]).length,1);
+assert.equal(resourceTitleLabel("ranking"),"Xếp hạng");assert.equal(resourceTitleLabel("exams"),"Kiểm tra");assert.equal(resourceTitleLabel("Bài học 1"),"Bài học 1");
+const practiceKpi=kpis.find(k=>k.id==="averageScore");assert.equal(practiceKpi?.label,"Điểm luyện tập trung bình");assert.match(String(practiceKpi?.description),/không phải kết quả kiểm tra chính thức/);
+assert.deepEqual(buildOverviewRequestFilters({range:"today",unit:"all"}),{range:"today",unit:undefined,eventType:undefined,query:undefined,limit:100});
+assert.deepEqual(buildOverviewRequestFilters({range:"7d",unit:"Ban CHQS xã Yên Thế"}),{range:"7d",unit:"Ban CHQS xã Yên Thế",eventType:undefined,query:undefined,limit:100});
+assert.equal(buildOverviewRequestFilters({range:"30d",unit:"all"}).range,"30d");
+assert.ok(overviewSrc.includes("Promise.allSettled"));assert.ok(!overviewSrc.includes("analyticsService.health"));assert.ok(overviewSrc.includes("recentEvents"));
+for(const cls of ["flex flex-col gap-3 md:flex-row","flex flex-col gap-3 lg:flex-row","grid gap-4 xl:grid-cols-[0.95fr_1.05fr]","grid gap-4 xl:grid-cols-[1.05fr_0.95fr]","overflow-x-auto"]) assert.ok(overviewSrc.includes(cls),`responsive missing ${cls}`);
+console.log("ADMIN OVERVIEW FINAL ACCEPTANCE PASS");
