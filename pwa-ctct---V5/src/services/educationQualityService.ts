@@ -58,7 +58,7 @@ export const educationQualityService = {
         expectedVersion: version
       });
       if (session !== sessionKey()) throw new Error("SESSION_CHANGED");
-      return { id: result.record.id, ...result.record.payload, status: result.record.status, version: result.record.version, updatedAt: result.record.updatedAt };
+      return { id: result.record.id, ...result.record.payload, learnerId: result.record.learnerId, userId: type === "reflection" ? result.record.learnerId : (result.record.payload as any)?.userId, nomineeId: type === "recognition" ? result.record.learnerId : (result.record.payload as any)?.nomineeId, createdBy: result.record.createdBy, createdAt: result.record.createdAt, status: result.record.status, version: result.record.version, updatedAt: result.record.updatedAt };
     } catch (error) {
       if (session !== sessionKey()) throw error;
       // Draft queue is explicitly unsynced; callers must not report success.

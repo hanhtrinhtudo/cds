@@ -55,7 +55,11 @@ export interface AnalyticsEventRecord extends AnalyticsEventPayload {
 }
 
 export interface AnalyticsFilters {
-  range?: "today" | "7d" | "30d";
+  // "all" + from/to: kỳ dài hơn 30 ngày lấy toàn bộ rồi lọc theo ngày ở client,
+  // vì máy chủ hiện chỉ hiểu today/7d/30d và tự coi giá trị lạ là 7 ngày.
+  range?: "today" | "7d" | "30d" | "all";
+  from?: string;
+  to?: string;
   unit?: string;
   eventType?: string;
   userId?: string;
@@ -180,6 +184,11 @@ const normalizeAnalyticsSummary = (summary: AnalyticsSummary): AnalyticsSummary 
   const numericSummary: AnalyticsSummary = { ...summary };
   (["totalUsers","activeToday","loggedInToday","loginEventsToday","learningToday","completedTopics","quizSubmissions","averageScore","weakLearners"] as const)
     .forEach(key => { numericSummary[key] = finiteAnalyticsNumber(summary[key]); });
+  // Backend cũ trả averageScore=0 khi chưa có điểm nào; chỉ giữ 0 khi có
+  // bằng chứng scoreCount > 0, tránh hiển thị điểm 0 giả ở Tổng quan/Báo cáo.
+  const totalScoreCount = (summary.units || []).reduce((sum, u) => sum + (finiteAnalyticsNumber(u.scoreCount) || 0), 0);
+  if (finiteAnalyticsNumber(summary.averageScore) === 0 && totalScoreCount === 0) numericSummary.averageScore = undefined;
+
   return {
     ...numericSummary,
     units: Array.from(grouped.values()).map(unit => ({
@@ -188,14 +197,19 @@ const normalizeAnalyticsSummary = (summary: AnalyticsSummary): AnalyticsSummary 
       completionDenominator: unit.completionDenominator || undefined,
       completionRate: unit.completionDenominator ? Math.round(unit.completionNumerator / unit.completionDenominator * 1000) / 10 : null,
       scoreCount: unit.scoreCount || undefined,
-      averageScore: unit.scoreCount ? Math.round((unit.scoreWeighted / unit.scoreCount) * 10) / 10 : unit.unweightedScores.length === 1 ? unit.unweightedScores[0] : null
+      averageScore: unit.scoreCount ? Math.round((unit.scoreWeighted / unit.scoreCount) * 10) / 10 : unit.unweightedScores.length === 1 && unit.unweightedScores[0] !== 0 ? unit.unweightedScores[0] : null
     })),
     recentEvents: normalizeAnalyticsEvents(summary.recentEvents || []).filter(event=>{const k=String(event.eventId||"");if(!k)return true;if(seenEvents.has(k))return false;seenEvents.add(k);return true;})
   };
 };
 
 export const normalizeAnalyticsEvent = (event:any):AnalyticsEventRecord=>({eventId:String(event.eventId||event.EventID||""),userId:String(event.userId||event.UserID||""),username:event.username||event.Username||undefined,fullName:event.fullName||event.FullName||undefined,unit:canonicalUnitName(event.unit||event.Unit),role:event.role||event.Role,eventType:event.eventType||event.EventType,resourceType:event.resourceType||event.ResourceType,resourceId:event.resourceId||event.ResourceID,resourceTitle:event.resourceTitle||event.ResourceTitle,category:event.category||event.Category,score:finiteAnalyticsNumber(event.score??event.Score),progressPercent:finiteAnalyticsNumber(event.progressPercent??event.ProgressPercent),status:event.status||event.Status,createdAt:event.createdAt||event.CreatedAt||""});
-export const normalizeAnalyticsEvents = (events:any[]=[]):AnalyticsEventRecord[]=>events.map(normalizeAnalyticsEvent);
+export const normalizeAnalyticsEvents = (events:any[]=[]):AnalyticsEventRecord[]=>{
+  const seen=new Set<string>();
+  return events.map(normalizeAnalyticsEvent)
+    .filter(event=>{const k=String(event.eventId||"");if(!k)return true;if(seen.has(k))return false;seen.add(k);return true;})
+    .sort((a,b)=>(Date.parse(b.createdAt||"")||0)-(Date.parse(a.createdAt||"")||0));
+};
 
 export const analyticsService = {
   async health(token?: string): Promise<AnalyticsHealth> {

@@ -5,6 +5,7 @@ import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanExamTitle, cleanExplanation } from "../utils/display";
 import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
 import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
+import { classifyOfficialScore, examAssessmentType, isOfficialPass, roundScore } from "../utils/assessment";
 export { normalizeOfficialSubmitResponse };
 
 export interface ExamTarget {
@@ -52,6 +53,13 @@ export interface LegacyExamQuestion {
   opts: string[];
   correct: number;
   topic?: string;
+  topicId?: string;
+  lessonId?: string;
+  lessonTitle?: string;
+  source?: string;
+  versionLabel?: string;
+  questionType?: string;
+  explanation?: string;
 }
 
 export interface ExamQuestionsResponse {
@@ -102,6 +110,9 @@ export interface SubmitExamResponse {
   attemptId: string;
   ts: string;
   pct: number;
+  score?: number;
+  classification?: string;
+  passed?: boolean;
   [key: string]: unknown;
 }
 
@@ -134,6 +145,7 @@ export interface LeaderboardResponse {
 }
 
 let fallbackUsed = false;
+const inFlightSubmits = new Map<string, Promise<SubmitExamResponse>>();
 let mockApiError = false;
 const mockBankRegistry = new Map<string, ExamBank>();
 
@@ -249,7 +261,14 @@ export const normalizeMockQuestions = (
       text: String(row.question || row.text || ""),
       opts,
       correct,
-      topic: String(row.topic || target || "Thi thử")
+      topic: String(row.topic || row.topicTitle || target || "Thi thử"),
+      topicId: String(row.topicId || ""),
+      lessonId: String(row.lessonId || ""),
+      lessonTitle: String(row.lessonTitle || row.lesson || ""),
+      source: String(row.source || row.reference || ""),
+      versionLabel: String(row.versionLabel || row.version || ""),
+      questionType: String(row.questionType || row.type || "single"),
+      explanation: String(row.explanation || "")
     };
   }).filter(question => question.text && question.opts.filter(Boolean).length >= 2 && Number.isInteger(question.correct) && question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]);
   const seenQ = new Set<string>(); const uniqueQuestions = questions.filter(q=>{const k=String(q.id);if(seenQ.has(k))return false;seenQ.add(k);return true;});
@@ -308,6 +327,7 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   allowReview: true,
   status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
   lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
+  assessmentType: bank.apiSource === "mock" || bank.mode === "mock" ? "mock" : "official",
   createdBy: "legacy_apps_script",
   bankMode: bank.mode,
   bankStatus: bank.status,
@@ -320,17 +340,23 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   apiSource: bank.apiSource
 });
 
-export const toUiQuestion = (question: LegacyExamQuestion, bankId: string): Question => ({
+export const toUiQuestion = (question: LegacyExamQuestion, bankId: string, mode: "mock" | "official" = "official"): Question => ({
   id: String(question.id),
-  topicId: bankId,
-  type: QuestionType.SINGLE,
+  topicId: question.topicId || bankId,
+  type: (Object.values(QuestionType) as string[]).includes(String(question.questionType || "")) ? question.questionType as QuestionType : QuestionType.SINGLE,
   questionText: question.text,
   options: Array.isArray(question.opts) ? question.opts : [],
   correctAnswers: [Number(question.correct)],
   explanation: cleanExplanation((question as any).explanation) || (question.topic ? `Chủ đề: ${question.topic}` : ""),
   difficulty: "Trung bình",
-  reference: "",
-  tags: [question.topic || "Kiểm tra"]
+  reference: question.source || "",
+  tags: [question.topic || "Kiểm tra"],
+  lessonId: question.lessonId || undefined,
+  lessonTitle: question.lessonTitle || undefined,
+  topicTitle: question.topic || undefined,
+  source: question.source || undefined,
+  versionLabel: question.versionLabel || undefined,
+  assessmentTypes: [mode]
 });
 
 export const examService = {
@@ -360,9 +386,9 @@ export const examService = {
       mockApiError = false;
       return banks;
     } catch (error) {
-      console.warn("[examService] Không tải được dữ liệu Thi thử từ Apps Script:", error instanceof Error ? error.message : error);
+      // Không trả danh sách rỗng giả: nơi gọi phân biệt lỗi tải với chưa có kỳ.
       mockApiError = true;
-      return [];
+      throw new Error(`Không tải được danh sách Thi thử. ${error instanceof Error ? error.message : ""}`.trim());
     }
   },
 
@@ -392,8 +418,24 @@ export const examService = {
     try {
       const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target });
       if (!Array.isArray(payload.questions) || payload.questions.length === 0) throw new Error("Ngân hàng đề không có câu hỏi");
+      const seenQ = new Set<string>();
+      const questions = payload.questions.map((row: any, index: number) => ({
+        id: row.id ?? `${bankId}_${index + 1}`,
+        text: String(row.text || row.question || row.questionText || ""),
+        opts: Array.isArray(row.opts) ? row.opts.map(String) : Array.isArray(row.options) ? row.options.map(String) : [],
+        correct: Number(row.correct ?? row.correctIndex ?? (Array.isArray(row.correctAnswers) ? row.correctAnswers[0] : -1)),
+        topic: String(row.topic || row.topicTitle || target || ""),
+        topicId: String(row.topicId || ""), lessonId: String(row.lessonId || ""),
+        lessonTitle: String(row.lessonTitle || row.lesson || ""),
+        source: String(row.source || row.reference || ""),
+        versionLabel: String(row.versionLabel || row.version || ""),
+        questionType: String(row.questionType || row.type || "single"),
+        explanation: String(row.explanation || "")
+      })).filter(q => q.text && q.opts.filter(Boolean).length >= 2 && Number.isInteger(q.correct) && q.correct >= 0 && q.correct < q.opts.length)
+        .filter(q => { const k = String(q.id); if (seenQ.has(k)) return false; seenQ.add(k); return true; });
+      if (!questions.length) throw new Error("Ngân hàng đề không có câu hỏi hợp lệ");
       fallbackUsed = false;
-      return payload;
+      return { ...payload, questions, total: questions.length };
     } catch (error) {
       fallbackUsed = false;
       throw new Error(`Không tải được đề kiểm tra chính thức; không sử dụng đề thay thế. ${error instanceof Error ? error.message : ""}`.trim());
@@ -401,6 +443,15 @@ export const examService = {
   },
 
   async submitExamResult(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
+    // Cùng một lượt nộp (bấm hai lần/hết giờ trùng xác nhận) chỉ gửi một lần.
+    const dedupeKey = payload.attemptId ? `${payload.bankId}:${payload.attemptId}` : "";
+    if (dedupeKey && inFlightSubmits.has(dedupeKey)) return inFlightSubmits.get(dedupeKey)!;
+    const run = this.submitExamResultOnce(payload);
+    if (dedupeKey) { inFlightSubmits.set(dedupeKey, run); run.finally(() => inFlightSubmits.delete(dedupeKey)).catch(() => undefined); }
+    return run;
+  },
+
+  async submitExamResultOnce(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
     if (!(payload.total > 0) || payload.correct < 0 || payload.wrong < 0 || payload.skip < 0 || payload.correct + payload.wrong + payload.skip !== payload.total) throw new Error("Số câu đúng/sai/bỏ qua không khớp tổng số câu; chưa nộp bài.");
     if (!payload.attemptId) payload = { ...payload, attemptId: `attempt_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}` };
     const isMock = payload.extra?.apiSource === "mock" || payload.extra?.mode === "mock";
@@ -451,14 +502,17 @@ export const examService = {
       try { result = JSON.parse(text); } catch { result = { transportResponse: text || "empty" }; }
       const normalized = normalizeMockSubmitResponse(result, payload);
       if (!normalized.ok) throw new Error(String((result as Record<string, unknown>)?.error || "Không thể ghi kết quả Thi thử"));
-      return normalized;
+      const mockScore = roundScore(Number((normalized as any).score ?? normalized.pct / 10));
+      return { ...normalized, score: mockScore, classification: classifyOfficialScore(mockScore), passed: isOfficialPass(mockScore) };
     }
     const text = await response.text();
     let result: unknown;
     try { result = JSON.parse(text); } catch {
       throw new Error("Apps Script Kiểm tra trả về nội dung không phải JSON khi nộp bài");
     }
-    return normalizeOfficialSubmitResponse(result, payload);
+    const normalized = normalizeOfficialSubmitResponse(result, payload);
+    const backendScore = roundScore(Number((normalized as any).score ?? normalized.pct / 10));
+    return { ...normalized, score: backendScore, classification: String((normalized as any).classification || classifyOfficialScore(backendScore)), passed: isOfficialPass(backendScore) };
   },
 
   async getResultSummary(params: ResultSummaryParams): Promise<any> {
@@ -514,7 +568,12 @@ export const examService = {
 
   async getExamHistory(): Promise<ExamAttempt[]> {
     if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getExamHistory();
-    const rows = await apiClient.get<any>("/api/exam-attempts/history"); const items = Array.isArray(rows) ? rows : rows?.items || []; const seen = new Set<string>(); return items.filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
+    const [official, mock] = await Promise.all([
+      apiClient.get<any>("/api/exam-attempts/history?assessmentType=official"),
+      apiClient.get<any>("/api/exam-attempts/history?assessmentType=mock").catch(() => null)
+    ]);
+    const items = [official, mock].flatMap(rows => Array.isArray(rows) ? rows : rows?.history || rows?.items || []);
+    const seen = new Set<string>(); return items.filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
   },
 
   async getExams(): Promise<Exam[]> {
@@ -535,7 +594,7 @@ export const examService = {
       const exam = exams.find(item => item.id === id);
       if (!exam) throw new Error("Không tìm thấy kỳ kiểm tra đã chọn.");
       const response = exam.apiSource === "mock" ? await this.getMockExamQuestions(exam.bankId) : await this.getExamQuestions(exam.bankId);
-      return { ...exam, questions: response.questions.map(question => toUiQuestion(question, exam.bankId)) };
+      return { ...exam, questions: response.questions.map(question => toUiQuestion(question, exam.bankId, examAssessmentType(exam))) };
     }
     return apiClient.get<Exam & { questions: Question[] }>(`/api/exams/${id}`);
   },
@@ -552,9 +611,15 @@ export const examService = {
     return apiClient.post<ExamAttempt>("/api/exam-attempts/start", { examId });
   },
 
-  async submitExam(attemptId: string, answers: { [questionId: string]: number[] }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number }> {
-    return apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number }>("/api/exam-attempts/submit", { attemptId, answers });
-  }
+  async submitExam(attemptId: string, answers: { [questionId: string]: number[] }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }> {
+    return apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }>("/api/exam-attempts/submit", { attemptId, answers });
+  },
+
+  /** Vòng đời kỳ kiểm tra qua endpoint phê duyệt/công bố của máy chủ;
+   *  không sửa lifecycleStatus bằng PATCH (máy chủ từ chối). */
+  async approveExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/approve`, {}); },
+  async publishExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/publish`, {}); },
+  async getExamResults(id: string): Promise<any> { return apiClient.get<any>(`/api/exams/${id}/results?page=1&pageSize=200`); }
 };
 
 export default examService;
