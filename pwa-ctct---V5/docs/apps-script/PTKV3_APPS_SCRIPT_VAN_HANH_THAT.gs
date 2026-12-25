@@ -2303,6 +2303,42 @@ function qualityUpsert_(actor,input,expectedVersion){
     return{record:next,created:!existing,idempotent:false};
   }finally{lock.releaseLock();}
 }
+
+const LESSON_FILE_TYPES_={doc:['application/msword'],docx:['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],pdf:['application/pdf'],ppt:['application/vnd.ms-powerpoint'],pptx:['application/vnd.openxmlformats-officedocument.presentationml.presentation']};
+function lessonFileFolder_(){const name='CDS_BAI_GIANG';const it=DriveApp.getFoldersByName(name);return it.hasNext()?it.next():DriveApp.createFolder(name);}
+function actionLessonFileUpload_(body){
+  const actor=requireActor_(body.token);
+  if(!qualityIsManager_(actor))throw new Error('FORBIDDEN: Chỉ cán bộ quản lý bài giảng được tải file.');
+  const fileName=String(body.fileName||'').trim().slice(0,240);
+  const ext=(fileName.split('.').pop()||'').toLowerCase();
+  const mime=String(body.fileMime||LESSON_FILE_TYPES_[ext]&&LESSON_FILE_TYPES_[ext][0]||'').toLowerCase();
+  const size=Number(body.fileSize||0);
+  if(!LESSON_FILE_TYPES_[ext])throw new Error('Chỉ tải file Word (.doc, .docx), PDF (.pdf) hoặc PowerPoint (.ppt, .pptx).');
+  if(mime&&LESSON_FILE_TYPES_[ext].indexOf(mime)<0&&mime!=='application/octet-stream')throw new Error('Định dạng file không khớp phần mở rộng.');
+  if(!size||size>10*1024*1024)throw new Error('File phải có dung lượng từ 1 byte đến 10 MB.');
+  const bytes=Utilities.base64Decode(String(body.dataBase64||''));
+  if(bytes.length!==size)throw new Error('File tải lên không đầy đủ; hãy thử lại.');
+  const blob=Utilities.newBlob(bytes,LESSON_FILE_TYPES_[ext][0],fileName);
+  const file=lessonFileFolder_().createFile(blob);
+  // Private by default: never setSharing. Access is mediated by download action.
+  file.setDescription(JSON.stringify({kind:'cds_lesson_file',uploadedBy:actor.id,unit:actor.unit||'',uploadedAt:nowISO()}));
+  return j({ok:true,file:{fileId:file.getId(),fileName:fileName,fileMime:LESSON_FILE_TYPES_[ext][0],fileSize:size,fileExt:ext,uploadedAt:nowISO(),uploadedBy:actor.id}});
+}
+function actionLessonFileDownload_(body){
+  const actor=requireActor_(body.token);
+  const fileId=String(body.fileId||'').trim();
+  if(!fileId)throw new Error('Thiếu tài liệu bài giảng.');
+  const record=qualityRows_().find(function(r){return r.type==='lesson'&&r.payload&&String(r.payload.fileId||'')===fileId;});
+  let allowed=false;
+  if(record)allowed=qualityCanRead_(actor,record)&&(qualityIsManager_(actor)||record.status==='published');
+  const file=DriveApp.getFileById(fileId);
+  let meta={};try{meta=JSON.parse(file.getDescription()||'{}');}catch(e){}
+  if(!record&&qualityIsManager_(actor)&&meta.kind==='cds_lesson_file'&&String(meta.uploadedBy||'')===actor.id)allowed=true;
+  if(!allowed)throw new Error('FORBIDDEN: Đồng chí không có quyền mở tài liệu này.');
+  const blob=file.getBlob();const bytes=blob.getBytes();
+  if(bytes.length>10*1024*1024)throw new Error('Tài liệu vượt quá giới hạn mở trực tiếp 10 MB.');
+  return j({ok:true,file:{fileId:fileId,fileName:file.getName(),fileMime:blob.getContentType(),fileSize:bytes.length,dataBase64:Utilities.base64Encode(bytes)}});
+}
 function actionQualityList_(body){const actor=requireActor_(body.token);return j({ok:true,records:qualityRows_().filter(function(r){return qualityCanRead_(actor,r);})});}
 function actionQualityUpsert_(body,ip,ua){const actor=requireActor_(body.token);const result=qualityUpsert_(actor,body.record||body,body.expectedVersion);
   auditLog({user:actor,event:'quality_record_upsert',detail:{id:result.record.id,type:result.record.type,created:result.created},ip:ip,ua:ua});
@@ -2348,7 +2384,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'admin_assign_militia','admin_confirm_handover','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
+      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -2431,6 +2467,8 @@ function doPost(e){
     if (action === 'admin_set_militia_profile') return actionAdminSetMilitiaProfile_(body, ip, ua);
     if (action === 'admin_militia_report') return actionAdminMilitiaReport_(body);
     if (action === 'admin_assign_militia') return actionAdminAssignMilitia_(body, ip, ua);
+    if (action === 'lesson_file_upload') return actionLessonFileUpload_(body);
+    if (action === 'lesson_file_download') return actionLessonFileDownload_(body);
     if (action === 'quality_records_list') return actionQualityList_(body);
     if (action === 'quality_record_upsert') return actionQualityUpsert_(body, ip, ua);
     if (action === 'quality_records_migrate') return actionQualityMigrate_(body, ip, ua);
