@@ -23,7 +23,7 @@ const panelSection: Record<Exclude<AdminCommandSection, "overview" | "plan" | "f
 };
 
 const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, string> = {
-  reports: "Báo cáo chỉ huy",
+  reports: "Báo cáo",
   system: "Hệ thống"
 };
 
@@ -48,9 +48,9 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
 
     if (effectiveSection === "plan") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" />;
     if (effectiveSection === "exams") return (<div className="space-y-4">
-          <div><AppHeading level="h1" variant="headingL">Kiểm tra nhận thức</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra, kết quả và lịch sử ở ngay phần dưới; sổ đăng ký/phúc tra tiếp theo. Dữ liệu vừa tạo hiển thị ngay, không cần tải lại trang.</AppCaption></div>
+          <div><AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra, kết quả và lịch sử ở ngay phần dưới; sổ đăng ký/phúc tra tiếp theo. Dữ liệu vừa tạo hiển thị ngay, không cần tải lại trang.</AppCaption></div>
           <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
-          <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-exams" />
+          <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-exams" />
         </div>);
     if (effectiveSection === "force") {
       return (
@@ -93,7 +93,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
           quizAttempts={adminProps.quizAttempts || []}
           examAttempts={adminProps.examAttempts || []}
           adminMode
-        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-quality" /></>
+        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-quality" /></>
       );
     }
 
