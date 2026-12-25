@@ -111,6 +111,9 @@ export interface LearningTopic {
   discussionQuestions?: string[];
   version?: string;
   lessonFile?: { fileId: string; fileName?: string; fileMime?: string; fileSize?: number; fileExt?: string };
+  reflectionRequired?: boolean;
+  reflectionReviewRequired?: boolean;
+  quizRequired?: boolean;
   reviewedBy?: string;
   reviewedAt?: string;
   reviewDueAt?: string;
