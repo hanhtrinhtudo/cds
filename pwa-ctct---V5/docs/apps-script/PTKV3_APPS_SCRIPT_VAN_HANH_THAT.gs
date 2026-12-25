@@ -1239,6 +1239,7 @@ function handleAnalyticsAction_(action, e) {
 /* ============================================================
  * VAN HANH THAT: DON VI CHUAN + DAN QUAN BAN CHQS XA YEN THE
  * ============================================================ */
+const ORGANIZATION_TREE_=[{organizationId:'ORG_QK1',parentOrganizationId:'',level:1,path:'ORG_QK1',canonicalName:'Quân khu 1'},{organizationId:'ORG_BCHQS_BN',parentOrganizationId:'ORG_QK1',level:2,path:'ORG_QK1/ORG_BCHQS_BN',canonicalName:'Bộ CHQS thành phố Bắc Ninh'},{organizationId:'ORG_YENTHE',parentOrganizationId:'ORG_BCHQS_BN',level:3,path:'ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE',canonicalName:'Ban CHQS xã Yên Thế'},{organizationId:'ORG_PTKV3',parentOrganizationId:'ORG_BCHQS_BN',level:3,path:'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3',canonicalName:'Ban Chỉ huy PTKV3'}];
 const MILITIA_BUILD_ = '2026-12-23-phase01-remediation03-v5-role-leader';
 const CANONICAL_UNITS_ = ['Phòng Tham mưu','Phòng Chính trị','Phòng HC-KT','Ban CHQS xã Yên Thế'];
 const MILITIA_SCOPES_ = ['militia_yen_the','ban_chqs_yen_the'];
