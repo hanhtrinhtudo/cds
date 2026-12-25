@@ -19,7 +19,8 @@ const analyticsHelper = "Từ dữ liệu học tập đã ghi nhận";
 const unavailableHelper = "Chưa đủ dữ liệu để xác nhận";
 
 const valueOrDash = (value: unknown): string | number =>
-  typeof value === "number" || typeof value === "string"
+  (typeof value === "number" && Number.isFinite(value)) ||
+  (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim()))
     ? value
     : "--";
 
@@ -31,8 +32,10 @@ export const uniqueUserCount = (events: any[]) =>
 
 export const averageScore = (events: any[]) => {
   const scores = events
-    .map(event => Number(event.score ?? event.Score))
-    .filter(score => Number.isFinite(score));
+    .map(event => event.score ?? event.Score)
+    .filter(score => score !== null && score !== undefined && score !== "")
+    .map(score => Number(score))
+    .filter(score => Number.isFinite(score) && score >= 0 && score <= 10);
 
   if (!scores.length) return undefined;
 
