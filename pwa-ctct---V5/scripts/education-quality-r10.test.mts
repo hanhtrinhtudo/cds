@@ -49,6 +49,13 @@ check("hiệu quả thật: tử/mẫu, nguồn, kỳ; không thang tùy tiện"
       source: m.source, completionNumerator: 1, completionDenominator: 2, completionRate: 99, missionScore: 5 } }).record;
   assert.equal(saved.payload.completionRate, 50); // derived, client rate ignored
   assert.equal(saved.payload.missionScore, undefined);
+  // Legacy effectiveness rows migrate/rollback; strict rule is for new writes.
+  const legacy = new MemoryQualityStore();
+  const outsideOfficer = { ...officer, id: "outside-officer", unit: "Phòng Chính trị", organizationName: "Phòng Chính trị" };
+  assert.equal(legacy.migrate(outsideOfficer, "quality_test_batch", [{ id: "legacy_eff", type: "effectiveness",
+    payload: { cohort: "Synthetic cohort", phase: "baseline", measuredAt: "2026-06-01", completionRate: 70 } }]).created, 1);
+  assert.equal(legacy.rollback(officer, "quality_test_batch").rolledBack, 0);
+  assert.equal(legacy.rollback(outsideOfficer, "quality_test_batch").rolledBack, 1);
 });
 
 check("regression: Phase01 Lifecycle 5/10, không phải Phase01 Test (actor)", () => {
