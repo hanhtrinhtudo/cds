@@ -9,7 +9,8 @@ import {
   PoliticalAISource,
   toPoliticalAIUser
 } from "../services/aiService";
-import { reviewService } from "../services/reviewService";
+import { learnerProfileService } from "../services/learnerProfileService";
+import type { LearnerProfile } from "../utils/learnerProfile";
 import { AppCaption, AppHeading, IconButton } from "./ui";
 import { ChatBubble, ChatComposer } from "./product";
 import { AppBottomBar, AppPage, AppScrollable, AppWorkspace } from "./layout";
@@ -64,10 +65,29 @@ export default function AITutor({
   onAnalyticsEvent
 }: AITutorProps) {
   topics = topics.filter((topic, index) =>
-    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
+    (!topic.editorialStatus || topic.editorialStatus === "published") &&
     topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   const [messages, setMessages] = useState<TutorMessage[]>([]);
-  const [inputText, setInputText] = useState("");
+  const draftKey = `cds_ai_draft:${user.id}`;
+  const [inputText, setInputText] = useState(() => {
+    try { return sessionStorage.getItem(draftKey) || ""; } catch { return ""; }
+  });
+  const [profile, setProfile] = useState<LearnerProfile | null>(null);
+  const [exactArg, setExactArg] = useState<any>(null);
+  const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode } | null>(null);
+  useEffect(() => {
+    try {
+      if (inputText) sessionStorage.setItem(draftKey, inputText);
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* nháp chỉ để khôi phục khi tải lại trang */ }
+  }, [draftKey, inputText]);
+  useEffect(() => {
+    let active = true;
+    learnerProfileService.load(user.id, { topics }).then(loaded => { if (active) setProfile(loaded); }).catch(() => undefined);
+    return () => { active = false; };
+    // Chỉ tải hồ sơ của chính người học một lần khi mở AI.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id]);
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -106,20 +126,28 @@ export default function AITutor({
     [selectedTopicId, topics]
   );
 
-  const recentReview = useMemo(
-    () => reviewService.getReviewHistory()[0] || null,
-    [messages.length]
-  );
+  const recentPractice = profile?.summary.latestPractice || null;
+  const ownWrongAnswers = useMemo(() => {
+    const fromArg = Array.isArray(exactArg?.wrongAnswers) ? exactArg.wrongAnswers : [];
+    if (fromArg.length) return fromArg;
+    return recentPractice?.wrongAnswers || [];
+  }, [exactArg, recentPractice]);
 
   useEffect(() => {
     if (!activeTopicArg) return;
-
-    const matchingTopic = topics.find(topic => topic.id === activeTopicArg.id);
+    const matchingTopic = topics.find(topic => topic.id === activeTopicArg.id || topic.id === activeTopicArg.topicId);
     if (matchingTopic) setSelectedTopicId(matchingTopic.id);
-
-    const title = activeTopicArg.title || activeTopicArg.name || "tài liệu đang học";
-    setInputText(`Tóm tắt tài liệu: "${title}". Nêu nội dung cốt lõi và câu hỏi tự ôn.`);
+    // Ngữ cảnh chính xác từ bài học/tình huống/tin tức/câu sai được giữ nguyên
+    // để máy chủ truy xuất đúng phạm vi, không suy từ tiêu đề chung chung.
+    setExactArg(activeTopicArg);
+    const title = activeTopicArg.title || activeTopicArg.name || activeTopicArg.topicTitle || "tài liệu đang học";
+    if (activeTopicArg.questionText || activeTopicArg.wrongAnswers?.length) {
+      setInputText("Giải thích câu sai của tôi trong chuyên đề này.");
+    } else if (!inputText) {
+      setInputText(`Tóm tắt tài liệu: "${title}". Nêu nội dung cốt lõi và câu hỏi tự ôn.`);
+    }
     onClearTopicArg();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTopicArg, onClearTopicArg, topics]);
 
   const hasUserMessage = useMemo(
@@ -155,31 +183,33 @@ export default function AITutor({
     return undefined;
   }, [messages.length, loading]);
 
-  const presets: Array<{ label: string; mode: PoliticalAIMode; prompt: string }> = [
+  const presets: Array<{ label: string; mode: PoliticalAIMode; prompt: string; task: string }> = [
     {
-      label: "Tóm tắt",
-      mode: "FAST",
-      prompt: "Tóm tắt tài liệu đang chọn; nêu 3 ý chính và điểm áp dụng tại địa phương."
+      label: "Giải thích câu sai",
+      mode: "EXPLAIN", task: "explain_wrong",
+      prompt: ownWrongAnswers.length
+        ? `Giải thích ${ownWrongAnswers.length} câu sai gần nhất của tôi${recentPractice ? ` trong “${recentPractice.title}” (${recentPractice.score}/10)` : ""}: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào.`
+        : "Giải thích câu sai gần nhất của tôi: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào."
     },
     {
-      label: "Giải thích",
-      mode: "EXPLAIN",
-      prompt: "Giải thích nội dung khó hiểu bằng ngôn ngữ dễ hiểu và liên hệ thực tiễn tại địa phương."
+      label: "Giải thích khái niệm",
+      mode: "EXPLAIN", task: "concept",
+      prompt: "Giải thích khái niệm cốt lõi của bài/chuyên đề đang chọn bằng ngôn ngữ dễ hiểu, kèm ví dụ tại địa phương."
+    },
+    {
+      label: "Tóm tắt",
+      mode: "FAST", task: "summary",
+      prompt: "Tóm tắt bài/chuyên đề đang chọn; nêu 3 ý chính và điểm áp dụng tại địa phương."
     },
     {
       label: "Ôn tập",
-      mode: "DRILL",
-      prompt: "Tạo câu hỏi ôn tập từ tài liệu đang chọn, ưu tiên tình huống thực tiễn tại địa phương."
+      mode: "DRILL", task: "review",
+      prompt: "Tạo câu hỏi ôn tập từ bài/chuyên đề đang chọn, ưu tiên nội dung tôi còn chưa vững."
     },
     {
-      label: "Tra cứu",
-      mode: "POLICY",
-      prompt: "Tra cứu và giải thích quy định liên quan đến nội dung đang học; không bịa số hiệu văn bản."
-    },
-    {
-      label: "Kế hoạch",
-      mode: "STUDY_PLAN",
-      prompt: "Lập kế hoạch học tập ngắn ngày, phù hợp thời gian làm việc tại địa phương và kết quả ôn tập gần đây."
+      label: "Tình huống",
+      mode: "DEEP", task: "scenario",
+      prompt: "Đưa một tình huống thực tiễn thuộc bài/chuyên đề đang chọn và hướng xử lý để tôi tự đối chiếu."
     }
   ];
 
@@ -200,6 +230,7 @@ export default function AITutor({
     }
 
     if (
+      text.includes("câu sai") ||
       text.includes("lỗi sai") ||
       text.includes("đáp án") ||
       text.includes("vì sao") ||
@@ -226,52 +257,48 @@ export default function AITutor({
     return selectedTopic ? "DEEP" : "FAST";
   };
 
-  const buildRequest = (question: string, requestMode: PoliticalAIMode): PoliticalAIRequest => {
+  const buildRequest = (question: string, requestMode: PoliticalAIMode, task?: string): PoliticalAIRequest => {
     const fileId = fileIdFromTopic(selectedTopic);
-
-    const safeReview = recentReview
-      ? {
-          sourceType: recentReview.sourceType,
-          attemptId: recentReview.attemptId,
-          title: recentReview.title,
-          submittedAt: recentReview.submittedAt,
-          score: recentReview.score,
-          total: recentReview.total,
-          correct: recentReview.correct,
-          wrong: recentReview.wrong,
-          skip: recentReview.skip,
-          answers: recentReview.answers.slice(0, 20)
-        }
-      : {};
-
+    const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong"
+      : requestMode === "FAST" ? "summary" : requestMode === "DRILL" ? "review" : "concept");
+    const exact = {
+      task: inferredTask,
+      lessonTitle: exactArg?.lessonTitle || selectedTopic?.title || exactArg?.title,
+      topicId: exactArg?.topicId || selectedTopic?.id,
+      topicTitle: exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title || selectedTopic?.title,
+      versionLabel: exactArg?.versionLabel || selectedTopic?.version,
+      source: exactArg?.source || selectedTopic?.references?.[0],
+      scope: exactArg?.scope,
+      questionText: exactArg?.questionText,
+      chosenAnswer: exactArg?.chosenAnswer,
+      correctAnswer: exactArg?.correctAnswer,
+      explanation: exactArg?.explanation,
+      wrongAnswers: inferredTask === "explain_wrong" ? ownWrongAnswers : (exactArg?.wrongAnswers || []),
+      remediationTitle: profile?.remediation?.[0]?.title,
+      activeOfficialExam: Boolean(profile?.activeOfficialExam)
+    };
     return {
       mode: requestMode,
       question,
       fileId: fileId || undefined,
-      materialTitle: selectedTopic?.title,
-      section: selectedTopic?.description,
+      materialTitle: selectedTopic?.title || exactArg?.title,
+      section: selectedTopic?.description || exactArg?.description,
       user: toPoliticalAIUser(user),
       context: {
+        exact,
         currentMaterial: selectedTopic
           ? {
-              id: selectedTopic.id,
-              title: selectedTopic.title,
-              category: selectedTopic.category,
-              description: selectedTopic.description,
-              objective: selectedTopic.objective,
-              tags: selectedTopic.tags,
-              references: selectedTopic.references
+              id: selectedTopic.id, topicId: selectedTopic.id,
+              title: selectedTopic.title, category: selectedTopic.category,
+              description: selectedTopic.description, objective: selectedTopic.objective,
+              tags: selectedTopic.tags, references: selectedTopic.references,
+              versionLabel: selectedTopic.version, source: selectedTopic.references?.[0]
             }
-          : {},
-        recentReview: safeReview,
-        weakTopics: topics
-          .filter(topic => topic.status === LearningStatus.NEED_REVIEW)
-          .map(topic => ({ id: topic.id, title: topic.title })),
+          : (exactArg ? { title: exactArg.title, topicId: exactArg.topicId, versionLabel: exactArg.versionLabel, source: exactArg.source, scope: exactArg.scope } : {}),
+        weakTopics: (profile?.weakTopics || []).map(item => ({ id: item.topicId, title: item.topicTitle })),
         policyDocs: [],
         questionBank: [],
-        conversation: messages
-          .slice(-6)
-          .map(message => ({ role: message.role, content: message.content }))
+        conversation: messages.slice(-6).map(message => ({ role: message.role, content: message.content }))
       }
     };
   };
@@ -303,14 +330,24 @@ export default function AITutor({
   const handleSendMessage = async (
     event?: React.FormEvent,
     customPrompt?: string,
-    customMode?: PoliticalAIMode
+    customMode?: PoliticalAIMode,
+    customTask?: string
   ) => {
     event?.preventDefault();
 
     const question = (customPrompt || inputText).trim();
     if (!question || loading || !aiEnabled) return;
-
+    if (profile?.activeOfficialExam) {
+      setErrorMsg("Đồng chí đang trong kỳ kiểm tra chính thức. AI không hỗ trợ trả lời trong kỳ kiểm tra; sau khi nộp bài, AI có thể giúp ôn lại câu sai nếu kỳ mở xem đáp án.");
+      return;
+    }
     const requestMode = customMode || detectMode(question);
+    setLastQuestion({ text: question, mode: requestMode });
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setErrorMsg("Đang mất kết nối mạng. Câu hỏi đã được giữ lại; khi có mạng, đồng chí bấm Thử lại để gửi.");
+      setInputText(question);
+      return;
+    }
 
     setErrorMsg("");
     setInputText("");
@@ -332,11 +369,11 @@ export default function AITutor({
       resourceId: selectedTopic?.id,
       resourceTitle: selectedTopic?.title,
       category: selectedTopic?.category,
-      metadata: { mode: requestMode, hasMaterial: Boolean(selectedTopic), hasReview: Boolean(recentReview) }
+      metadata: { mode: requestMode, hasMaterial: Boolean(selectedTopic), hasReview: Boolean(recentPractice) }
     });
 
     try {
-      const response = await requestAI(buildRequest(question, requestMode));
+      const response = await requestAI(buildRequest(question, requestMode, customTask));
       setAiStatus("available");
       setAiErrorCode("");
       onAnalyticsEvent?.("AI_RESPONSE", {
@@ -361,7 +398,9 @@ export default function AITutor({
           role: "model",
           content: response.answer,
           sources: response.sources,
-          warnings: response.warnings,
+          warnings: (response.warnings || []).map(w => w === "NO_APPROVED_SOURCE"
+                ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
+                : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI." : w),
           createdAt: new Date().toISOString()
         }
       ]);
@@ -469,10 +508,16 @@ export default function AITutor({
             </div>
 
             <div className="border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
-              {selectedTopic ? (
-                <span><strong>Tài liệu đối chiếu:</strong> {selectedTopic.title}{permissionService.isManagement(user) ? ` · ${editorialStatusLabel(selectedTopic.editorialStatus)}${selectedTopic.version ? ` · Phiên bản ${selectedTopic.version}` : ""}` : ""}. Câu trả lời chỉ để tham khảo, cần đối chiếu tài liệu và văn bản chính thức.</span>
+              {profile?.activeOfficialExam ? (
+                <span><strong>Đang trong kỳ kiểm tra chính thức:</strong> AI không hỗ trợ trả lời trong kỳ kiểm tra.</span>
+              ) : selectedTopic || exactArg?.title ? (
+                <span><strong>Ngữ cảnh đối chiếu:</strong> {selectedTopic?.title || exactArg.title}
+                  {(selectedTopic?.version || exactArg?.versionLabel) ? ` · Phiên bản ${selectedTopic?.version || exactArg.versionLabel}` : ""}
+                  {(selectedTopic?.references?.[0] || exactArg?.source) ? ` · Nguồn: ${selectedTopic?.references?.[0] || exactArg.source}` : ""}
+                  {ownWrongAnswers.length ? ` · ${ownWrongAnswers.length} câu sai đã ghi nhận` : ""}.
+                  Câu trả lời tách căn cứ đã duyệt khỏi phần giải thích tham khảo; AI không thay cán bộ giảng dạy.</span>
               ) : (
-                <span>Chưa chọn tài liệu đối chiếu. Câu trả lời chỉ để tham khảo, cần đối chiếu tài liệu và văn bản chính thức; không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
+                <span>Chưa chọn tài liệu đối chiếu. AI chỉ trả lời khi có học liệu đã duyệt đúng chủ đề; không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
               )}
             </div>
             {aiStatus === "unconfigured" && (
@@ -500,7 +545,7 @@ export default function AITutor({
               showDisclaimer={!hasUserMessage}
               onPresetClick={preset => {
                 const match = presets.find(item => item.label === preset.label);
-                if (match) void handleSendMessage(undefined, match.prompt, match.mode);
+                if (match) void handleSendMessage(undefined, match.prompt, match.mode, match.task);
               }}
             />
           </AppBottomBar>
@@ -526,7 +571,7 @@ export default function AITutor({
                     key={preset.label}
                     type="button"
                     disabled={!aiEnabled || loading}
-                    onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode)}
+                    onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task)}
                     className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                   >
                     <span className="block break-words text-sm font-bold leading-snug text-[var(--app-color-text-primary)]">{preset.label}</span>
@@ -550,9 +595,13 @@ export default function AITutor({
           {loading && <ChatBubble role="model" content={null} loading />}
 
           {errorMsg && (
-            <div className="mr-auto flex max-w-[94%] items-start gap-2 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
-              <AlertCircle size={15} className="mt-0.5 shrink-0" />
+            <div className="mr-auto flex max-w-[94%] flex-wrap items-center gap-2 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800" role="alert">
+              <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
+              {lastQuestion && !profile?.activeOfficialExam && (
+                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode)}
+                  className="min-h-11 rounded-[9px] border border-red-200 bg-white px-3 font-extrabold disabled:opacity-50">Thử lại</button>
+              )}
             </div>
           )}
 

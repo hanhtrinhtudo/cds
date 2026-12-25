@@ -9,7 +9,6 @@ import {
   ShieldAlert,
   Settings,
   Moon,
-  Bell,
   LogOut,
   CheckCircle,
   RefreshCw,
@@ -30,6 +29,8 @@ import { authService } from "../services/authService";
 import { resolveVillage } from "../utils/militiaCatalog";
 import { isStrongPersonalPassword } from "../utils/passwordPolicy";
 import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
+import { learnerProfileService } from "../services/learnerProfileService";
+import { buildLearnerProfile, qualifiedRanking, LearnerProfile, ProfileHistoryEntry } from "../utils/learnerProfile";
 
 type ExamOption = {
   key: string;
@@ -80,6 +81,11 @@ export default function ResultsAndRanking({
   const [reviewHistory, setReviewHistory] = useState<ReviewPack[]>([]);
   const [selectedReview, setSelectedReview] = useState<ReviewPack | null>(null);
   const [reviewFilter, setReviewFilter] = useState<"all" | "correct" | "wrong" | "skipped">("all");
+  const [profile, setProfile] = useState<LearnerProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState("");
+  const [profileReload, setProfileReload] = useState(0);
+  const [selectedEntry, setSelectedEntry] = useState<ProfileHistoryEntry | null>(null);
   
   // Interactive settings state
   const [darkMode, setDarkMode] = useState(() => {
@@ -98,8 +104,6 @@ export default function ResultsAndRanking({
   const [passwordMessage, setPasswordMessage] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordChangedAt, setPasswordChangedAt] = useState(user.passwordChangedAt || "");
-  const [notificationEnabled, setNotificationEnabled] = useState(true);
-  const [dailyReminder, setDailyReminder] = useState(true);
 
   const ownVillage = resolveVillage(user.villageId || user.village).village;
   const handleChangePassword = async (event: React.FormEvent) => {
@@ -213,7 +217,7 @@ export default function ResultsAndRanking({
       if (!active) return;
       let hadFailure = false;
       if (resultOutcome.status === "fulfilled") {
-        const results = extractRows(resultOutcome.value);
+        const results = extractRows(resultOutcome.value).map((row: any) => ({ ...row, apiSource }));
         setRemoteResults(results);
         setRemoteResultsEmpty(results.length === 0);
       } else {
@@ -247,6 +251,30 @@ export default function ResultsAndRanking({
     return () => { active = false; };
   }, [selectedBank, user.fullName, user.unitId, units, examOptions]);
 
+  useEffect(() => {
+    let active = true;
+    setProfileLoading(true);
+    learnerProfileService.load(user.id, {
+      topics, progress, quizAttempts, examAttempts, remoteResults
+    }).then(loaded => {
+      if (!active) return;
+      setProfile(loaded);
+      setProfileError("");
+    }).catch(() => {
+      if (active) setProfileError("Chưa đồng bộ được hồ sơ từ máy chủ. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại.");
+    }).finally(() => { if (active) setProfileLoading(false); });
+    return () => { active = false; };
+    // Tải lại khi mở hồ sơ, khi kết quả kỳ thi về, hoặc khi bấm Tải lại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id, profileReload, remoteResults]);
+
+  // Một nguồn số liệu duy nhất cho mọi mục trong hồ sơ.
+  const unifiedProfile = profile || buildLearnerProfile({
+    userId: user.id, topics, progress, quizAttempts, examAttempts,
+    reviews: reviewHistory, remoteResults, source: "dang-dong-bo",
+    unavailable: profileLoading ? [] : ["hồ sơ máy chủ"]
+  });
+
   // User metrics calculation
   const userProgress = progress.filter(p => p.userId === user.id);
   const userQuizAttempts = quizAttempts.filter(q => q.userId === user.id && q.status === "submitted" && Number.isFinite(q.score));
@@ -273,40 +301,22 @@ export default function ResultsAndRanking({
   // Exams passed count
   const examsPassedCount = userExamAttempts.filter(e => e.passed).length;
 
-  // Weak topics detection & recommendations
-  const getWeakTopics = () => {
-    // Topics marked as NEED_REVIEW or where quiz score < 6
-    const weakList: { topic: LearningTopic; reason: string }[] = [];
-    
-    topics.forEach(topic => {
-      const p = userProgress.find(pr => pr.topicId === topic.id);
-      const quizzesForTopic = userQuizAttempts.filter(q => q.topicId === topic.id);
-      const lowestScore = quizzesForTopic.length > 0 ? Math.min(...quizzesForTopic.map(q => q.score)) : null;
-
-      if (p && p.status === LearningStatus.NEED_REVIEW) {
-        weakList.push({ topic, reason: "Được đánh dấu cần nghiên cứu sâu thêm" });
-      } else if (lowestScore !== null && lowestScore < 6) {
-        weakList.push({ topic, reason: `Điểm trắc nghiệm thấp nhất đạt ${lowestScore}/10` });
-      }
-    });
-
-    return weakList.slice(0, 2); // Show top 2 weak topics
-  };
-
-  const weakTopics = getWeakTopics();
-  const latestQuizAttempt = [...userQuizAttempts].sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)))[0];
-  const latestExamAttempt = [...userExamAttempts].sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)))[0];
+  // Nội dung chưa vững, lượt gần nhất và mục tiêu đều từ hồ sơ thống nhất.
+  const weakTopics = unifiedProfile.weakTopics;
+  const latestQuizAttempt = unifiedProfile.summary.latestPractice;
+  const latestExamAttempt = unifiedProfile.summary.latestOfficial;
+  const weakTopicObject = weakTopics.length ? topics.find(t => t.id === weakTopics[0].topicId) : undefined;
   const nextGoal = weakTopics.length
-    ? { title: "Củng cố nội dung chưa vững", detail: weakTopics[0].topic.title, action: "Ôn lại bài", tab: "learning", arg: weakTopics[0].topic }
-    : completedRequired < totalRequired
-      ? { title: "Hoàn thành bài bắt buộc còn lại", detail: `Đã hoàn thành ${completedRequired}/${totalRequired} bài bắt buộc.`, action: "Vào học tập", tab: "learning", arg: undefined }
-      : userQuizAttempts.length === 0
+    ? { title: "Củng cố nội dung chưa vững", detail: `${weakTopics[0].topicTitle} · ${weakTopics[0].evidence}`, action: weakTopicObject ? "Ôn lại bài" : "Ôn trắc nghiệm", tab: weakTopicObject ? "learning" : "quiz", arg: weakTopicObject }
+    : unifiedProfile.progress.requiredTotal > 0 && unifiedProfile.progress.requiredCompleted < unifiedProfile.progress.requiredTotal
+      ? { title: "Hoàn thành nhiệm vụ bắt buộc còn lại", detail: unifiedProfile.progress.note, action: "Vào học tập", tab: "learning", arg: undefined }
+      : unifiedProfile.summary.practiceCount === 0
         ? { title: "Làm bài tự luyện đầu tiên", detail: "Kết quả tự luyện giúp xác định nội dung cần củng cố.", action: "Bắt đầu tự luyện", tab: "quiz", arg: undefined }
         : { title: "Duy trì ôn luyện định kỳ", detail: "Xem lại câu sai gần nhất và luyện thêm để giữ vững kiến thức.", action: "Luyện trắc nghiệm", tab: "quiz", arg: undefined };
 
-  const leaderboard = remoteLeaderboard
-    .map(normalizeLeaderboardRow)
-    .sort((a, b) => (a.rank - b.rank) || (b.points - a.points));
+  const leaderboard = qualifiedRanking(remoteLeaderboard.map(normalizeLeaderboardRow))
+    .sort((a, b) => (b.points - a.points) || (b.attempts - a.attempts))
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
   const myUnitName = units.find(unit => unit.id === user.unitId)?.name || user.organizationName || "";
   const scopedLeaderboard = selectLeaderboardScope(leaderboard, leaderboardScope, [
     user.unitId,
@@ -378,6 +388,15 @@ export default function ResultsAndRanking({
           variant="warning"
           description="Không thể cập nhật kết quả mới. Một số thông tin có thể chưa được hiển thị."
         />
+      )}
+      {subTab === "profile" && profileLoading && (
+        <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang đồng bộ hồ sơ học tập…</p>
+      )}
+      {subTab === "profile" && !profileLoading && (profileError || unifiedProfile.partial) && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+          <span>{profileError || `Chưa tải được: ${unifiedProfile.unavailable.join(", ")}. Phần còn lại vẫn hiển thị; mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
+          <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại hồ sơ</button>
+        </div>
       )}
      
       {subTab === "leaderboard" && (
@@ -454,11 +473,11 @@ export default function ResultsAndRanking({
             <div className="grid gap-2 text-xs sm:grid-cols-2">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                 <p className="font-extrabold text-[var(--app-color-text-primary)]">Tự luyện gần nhất</p>
-                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestQuizAttempt ? `${latestQuizAttempt.score}/10 · ${latestQuizAttempt.correctCount}/${latestQuizAttempt.totalQuestions} câu đúng` : "Chưa có lượt tự luyện."}</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestQuizAttempt ? `${latestQuizAttempt.score}/10 · ${latestQuizAttempt.correct ?? "—"}/${latestQuizAttempt.total ?? "—"} câu đúng · ${formatViDate(latestQuizAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có lượt tự luyện."}</p>
               </div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                 <p className="font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra gần nhất</p>
-                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.score}/10 · ${latestExamAttempt.passed ? "Đạt" : "Chưa đạt"}` : "Chưa có kết quả kiểm tra."}</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${latestExamAttempt.score}/10${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có kết quả kiểm tra chính thức."}</p>
               </div>
             </div>
           </section>
@@ -466,10 +485,10 @@ export default function ResultsAndRanking({
           <section className="profile-area-progress order-3 pixel-surface p-4 lg:p-5" aria-label="Tiến độ học tập">
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>Tiến độ bài bắt buộc</span>
-              <span>{totalRequired ? `${completedRequired}/${totalRequired} bài · ${formatPercentVi(reqCompletionPercent)}` : "Chưa có bài bắt buộc"}</span>
+              <span>{unifiedProfile.progress.requiredTotal ? `${unifiedProfile.progress.requiredCompleted}/${unifiedProfile.progress.requiredTotal} · ${formatPercentVi(unifiedProfile.progress.requiredPercent ?? 0)}` : "Chưa có nhiệm vụ bắt buộc"}</span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(reqCompletionPercent)}>
-              <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, reqCompletionPercent))}%` }} />
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(unifiedProfile.progress.requiredPercent ?? 0)}>
+              <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, unifiedProfile.progress.requiredPercent ?? 0))}%` }} />
             </div>
 
             <div className="mt-4 border-t border-[var(--app-color-divider)] pt-4">
@@ -501,6 +520,99 @@ export default function ResultsAndRanking({
               )}
             </div>
 
+
+          </section>
+
+
+          <section className="order-3 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Nhiệm vụ học tập">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-extrabold">Nhiệm vụ học tập</h3>
+              <span className="text-xs font-semibold text-[var(--app-color-text-muted)]">{unifiedProfile.progress.note}</span>
+            </div>
+            {unifiedProfile.tasks.length ? (
+              <div className="space-y-2">
+                {unifiedProfile.tasks.slice(0, 8).map(task => (
+                  <div key={task.id || task.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-bold leading-snug">{task.title}</p>
+                      <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">
+                        {task.required ? "Bắt buộc" : "Tự chọn"}{task.remediation ? " · Ôn tập củng cố" : ""}
+                        {task.deadline ? ` · Hạn ${formatViDate(task.deadline) || "chưa ghi"}` : ""}
+                        {task.completedAt ? ` · Hoàn thành ${formatViDate(task.completedAt) || ""}` : ""}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-extrabold">{task.statusLabel} · {Math.round(task.progressPercent)}%</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading ? "Đang tải nhiệm vụ…" : "Chưa có nhiệm vụ học tập được giao."}</p>
+            )}
+            <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${unifiedProfile.summary.practiceAverage}/10` : ""}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.mockCount}</p><p>Thi thử</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.achievements.length}</p><p>Thành tích đã xác nhận</p></div>
+            </div>
+          </section>
+
+          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Bài thu hoạch và nhận xét">
+            <h3 className="text-sm font-extrabold">Bài thu hoạch và nhận xét</h3>
+            {unifiedProfile.reflections.length ? unifiedProfile.reflections.slice(0, 5).map(item => (
+              <article key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
+                <p className="font-bold">{item.topicTitle}{item.topicVersion ? ` · Phiên bản ${item.topicVersion}` : ""}</p>
+                <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}</p>
+                {item.content && <p className="mt-2 leading-relaxed">{item.content}</p>}
+                {item.commitment && <p className="mt-1 leading-relaxed"><strong>Cam kết vận dụng:</strong> {item.commitment}</p>}
+                {item.instructorComment
+                  ? <p className="mt-2 rounded-[8px] bg-white p-2.5"><strong>Nhận xét của cán bộ:</strong> {item.instructorComment}{item.commentedAt ? ` (${formatViDate(item.commentedAt) || ""})` : ""}</p>
+                  : <p className="mt-2 text-xs text-[var(--app-color-text-muted)]">Chưa có nhận xét của cán bộ.</p>}
+              </article>
+            )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có bài thu hoạch đã nộp.</p>}
+          </section>
+
+          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Ôn tập củng cố và kiểm tra lại">
+            <h3 className="text-sm font-extrabold">Ôn tập củng cố và kiểm tra lại</h3>
+            {unifiedProfile.remediation.length || unifiedProfile.retests.length ? (
+              <div className="space-y-2 text-sm">
+                {unifiedProfile.remediation.map(item => (
+                  <div key={item.id || item.title} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                    <p className="font-bold">{item.title}</p>
+                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${item.sourceTitle}` : ""}</p>
+                  </div>
+                ))}
+                {unifiedProfile.retests.map(item => (
+                  <div key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
+                    <p className="font-bold">Kiểm tra lại: {item.title}</p>
+                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">
+                      {item.score !== null ? `${item.score}/10` : "Chưa có điểm"}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}
+                      {item.delta !== null ? ` · Thay đổi ${item.delta >= 0 ? "+" : ""}${item.delta} điểm so với lượt gốc` : ` · ${item.note}`}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có nhiệm vụ ôn tập củng cố hoặc lượt kiểm tra lại.</p>}
+          </section>
+
+          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Thành tích đã xác nhận">
+            <h3 className="text-sm font-extrabold">Thành tích đã xác nhận</h3>
+            {unifiedProfile.achievements.length ? unifiedProfile.achievements.map(item => (
+              <div key={item.id || item.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
+                <div><p className="font-bold">{item.title}</p>
+                  <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.period ? `Kỳ ${item.period} · ` : ""}{item.statusLabel}{item.confirmedAt ? ` · Xác nhận ${formatViDate(item.confirmedAt) || ""}` : ""}</p></div>
+                <Award size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
+              </div>
+            )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích được cán bộ xác nhận.</p>}
+            <p className="text-xs text-[var(--app-color-text-muted)]">{unifiedProfile.achievementNote}</p>
+          </section>
+
+
+          <section className="order-5 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Tài khoản và mật khẩu">
+            <h3 className="text-sm font-extrabold">Tài khoản và mật khẩu</h3>
+            <p className="text-sm text-[var(--app-color-text-muted)]">
+              Tài khoản: <strong className="text-[var(--app-color-text-primary)]">{user.username || user.email || "Chưa cập nhật"}</strong>
+              {user.mustChangePassword ? " · Đang dùng mật khẩu tạm, cần đổi ngay." : " · Mật khẩu cá nhân đã được thiết lập."}
+            </p>
             <details className="mt-4 rounded-[10px] border border-[var(--app-color-border)] bg-white" open={Boolean(user.mustChangePassword)}>
               <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-extrabold">Đổi mật khẩu</summary>
               <form onSubmit={handleChangePassword} className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
@@ -523,113 +635,136 @@ export default function ResultsAndRanking({
           </section>
 
           <details className="profile-area-history order-5 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]" open={historyOpen} onToggle={event => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}>
-            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử, xem lại và cài đặt</summary>
+            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử và xem lại bài đã nộp</summary>
             <div className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
-          {/* Weak Topics & Smart Recommendations Section */}
           <div className="pixel-surface space-y-2.5 p-3">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
               <ShieldAlert size={14} className="text-red-500 shrink-0" />
               <span>Nội dung cần ôn lại</span>
             </h4>
-
             {weakTopics.length > 0 ? (
               <div className="space-y-2.5">
-                {weakTopics.map(item => (
-                  <div key={item.topic.id} className="p-2.5 bg-red-50/50 rounded-2xl text-xs space-y-2">
+                {weakTopics.map(item => {
+                  const topicObject = topics.find(t => t.id === item.topicId);
+                  const wrongAnswers = [...unifiedProfile.practiceHistory, ...unifiedProfile.officialResults]
+                    .flatMap(entry => entry.wrongAnswers)
+                    .filter(w => !w.topicTitle || w.topicTitle === item.topicTitle).slice(0, 5);
+                  return (
+                  <div key={item.topicId || item.topicTitle} className="p-2.5 bg-red-50/50 rounded-2xl text-xs space-y-2">
                     <div>
-                      <p className="font-bold text-[var(--app-color-text-primary)] leading-snug">{item.topic.title}</p>
-                      <p className="text-caption text-red-700 font-bold mt-0.5">{item.reason}</p>
+                      <p className="font-bold text-[var(--app-color-text-primary)] leading-snug">{item.topicTitle}</p>
+                      <p className="text-caption text-red-700 font-bold mt-0.5">{item.evidence}{item.accuracyPercent !== null ? ` (${formatPercentVi(item.accuracyPercent)})` : ""}</p>
                     </div>
-                    <button
-                      onClick={() => onNavigate("aitutor", item.topic)}
-                      className="inline-flex items-center gap-1 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)] hover:text-[var(--app-color-brand-primary-dark)] bg-white px-2.5 py-1 rounded-full cursor-pointer"
-                    >
-                      <Sparkles size={10} />
-                      <span>Hỏi AI</span>
-                    </button>
-                  </div>
-                ))}
+                    <div className="flex flex-wrap gap-2">
+                      {topicObject && <button type="button" onClick={() => onNavigate("learning", topicObject)} className="min-h-11 rounded-full bg-white px-3 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)]">Ôn lại bài</button>}
+                      <button type="button"
+                        onClick={() => onNavigate("aitutor", {
+                          title: item.topicTitle, topicId: item.topicId, topicTitle: item.topicTitle,
+                          versionLabel: topicObject?.version, source: topicObject?.references?.[0],
+                          wrongAnswers
+                        })}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-3 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)]">
+                        <Sparkles size={10} /><span>Hỏi AI về câu sai</span>
+                      </button>
+                    </div>
+                  </div>);
+                })}
               </div>
             ) : (
-              userQuizAttempts.length + userExamAttempts.length + completedCount > 0 ? (
+              unifiedProfile.summary.practiceCount + unifiedProfile.summary.officialCount > 0 ? (
                 <div className="p-3 rounded-2xl bg-green-50/50 text-center text-xs space-y-2 text-green-800 font-bold">
                   <CheckCircle size={20} className="mx-auto text-green-600" />
-                  <p>Chưa phát hiện nội dung cần ôn lại từ kết quả gần đây. Đồng chí tiếp tục duy trì ôn luyện thường xuyên.</p>
+                  <p>Chưa phát hiện nội dung cần ôn lại từ kết quả đã ghi nhận. Đồng chí tiếp tục duy trì ôn luyện thường xuyên.</p>
                 </div>
               ) : (
                 <div className="p-3 rounded-2xl bg-slate-50 text-center text-xs space-y-2 text-[var(--app-color-text-secondary)] font-bold">
                   <BookOpen size={20} className="mx-auto text-[var(--app-color-text-muted)]" />
-                  <p>Chưa đủ dữ liệu để đánh giá. Đồng chí hoàn thành bài học hoặc bài ôn tập đầu tiên để hệ thống gợi ý nội dung cần củng cố.</p>
+                  <p>Chưa đủ dữ liệu để xác định nội dung cần củng cố. Đồng chí hoàn thành bài học hoặc bài ôn tập đầu tiên.</p>
                 </div>
               )
             )}
           </div>
 
-          {/* Detailed Logs Accordion Card (Quiz & Official exam attempts) */}
           <div className="space-y-2.5">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-widest pl-1">Lịch sử bài đã nộp</h4>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Quiz Log */}
-              <div className="pixel-surface space-y-2 p-3">
-                <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider pb-1 flex items-center gap-1.5">
-                  <ClipboardList size={12} className="text-[var(--app-color-brand-primary)]" />
-                  <span>Trắc nghiệm nhanh ({userQuizAttempts.length})</span>
+            {([
+              { label: "Tự luyện", entries: unifiedProfile.practiceHistory, empty: "Chưa thực hiện tự luyện nào.", action: () => onNavigate("quiz"), actionLabel: "Bắt đầu tự luyện" },
+              { label: "Thi thử", entries: unifiedProfile.mockResults, empty: "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
+              { label: "Kiểm tra chính thức", entries: unifiedProfile.officialResults, empty: "Chưa có kết quả kiểm tra chính thức.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ kiểm tra" }
+            ]).map(group => (
+              <div key={group.label} className="pixel-surface space-y-2 p-3">
+                <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">
+                  {group.label} ({group.entries.length})
                 </p>
-                {userQuizAttempts.length > 0 ? (
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {userQuizAttempts.map(attempt => {
-                      const topic = topics.find(t => t.id === attempt.topicId);
-                      return (
-                        <div key={attempt.id} className="p-2 bg-slate-50 rounded-xl text-body-s flex justify-between items-center gap-2">
-                          <span className="font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{topic?.title || "Ôn tập tổng hợp"}</span>
-                          <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase shrink-0 ${
-                            attempt.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-                          }`}>
-                            {attempt.score}/10
+                {group.entries.length ? (
+                  <div className="space-y-2">
+                    {group.entries.slice(0, 10).map(entry => (
+                      <button key={`${entry.kind}:${entry.id}`} type="button"
+                        onClick={() => setSelectedEntry(selectedEntry?.id === entry.id ? null : entry)}
+                        className="flex w-full min-h-11 items-center justify-between gap-3 rounded-xl bg-slate-50 p-2.5 text-left text-body-s">
+                        <span className="min-w-0">
+                          <span className="block font-bold leading-snug text-[var(--app-color-text-primary)]">{entry.title}</span>
+                          <span className="mt-0.5 block text-caption text-[var(--app-color-text-muted)]">
+                            {entry.typeLabel}{entry.topicTitle && entry.topicTitle !== entry.title ? ` · ${entry.topicTitle}` : ""}
+                            {entry.submittedAt ? ` · ${formatViDate(entry.submittedAt) || "chưa ghi ngày"}` : " · chưa ghi ngày"}
+                            {entry.correct !== null && entry.total !== null ? ` · ${entry.correct}/${entry.total} câu đúng` : ""}
                           </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="py-3 text-center"><p className="text-caption text-[var(--app-color-text-muted)]">Chưa thực hiện tự luyện nào.</p><button type="button" onClick={() => onNavigate("quiz")} className="mt-1 min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Bắt đầu tự luyện</button></div>
-                )}
-              </div>
-
-              {/* Official Exam Log */}
-              <div className="pixel-surface space-y-2 p-3">
-                <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider pb-1 flex items-center gap-1.5">
-                  <Calendar size={12} className="text-red-700" />
-                  <span>Kiểm tra chính thức ({userExamAttempts.length})</span>
-                </p>
-                {userExamAttempts.length > 0 ? (
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {userExamAttempts.map(attempt => (
-                      <div key={attempt.id} className="p-2 bg-slate-50 rounded-xl text-body-s flex justify-between items-center gap-2">
-                        <span className="font-bold text-[var(--app-color-text-primary)] truncate leading-none">Chính trị viên đợt 1</span>
-                        <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase shrink-0 ${
-                          attempt.passed ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-                        }`}>
-                          {attempt.score}/10 {attempt.passed ? "Đạt" : "Chưa đạt"}
                         </span>
-                      </div>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-caption font-extrabold ${entry.score !== null && entry.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
+                          {entry.score !== null ? `${entry.score}/10` : "Chưa có điểm"}{entry.passed === null ? "" : entry.passed ? " · Đạt" : " · Chưa đạt"}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 ) : (
-                  <div className="py-3 text-center"><p className="text-caption text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra.</p><button type="button" onClick={() => onNavigate("exams")} className="mt-1 min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xem kỳ kiểm tra</button></div>
+                  <div className="py-2 text-center">
+                    <p className="text-caption text-[var(--app-color-text-muted)]">{group.empty}</p>
+                    <button type="button" onClick={group.action} className="mt-1 min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">{group.actionLabel}</button>
+                  </div>
                 )}
               </div>
-            </div>
+            ))}
+            {selectedEntry && (
+              <div className="pixel-surface space-y-2 p-3" aria-label="Chi tiết bài đã chọn">
+                <p className="text-sm font-extrabold">{selectedEntry.title} · {selectedEntry.typeLabel} · {selectedEntry.score}/10</p>
+                <p className="text-xs text-[var(--app-color-text-muted)]">
+                  {selectedEntry.submittedAt ? formatViDate(selectedEntry.submittedAt) : "Chưa ghi ngày"}
+                  {selectedEntry.correct !== null ? ` · Đúng ${selectedEntry.correct}` : ""}
+                  {selectedEntry.wrong !== null ? ` · Sai ${selectedEntry.wrong}` : ""}
+                  {selectedEntry.skip !== null ? ` · Bỏ qua ${selectedEntry.skip}` : ""}
+                  {selectedEntry.total !== null ? ` · Tổng ${selectedEntry.total} câu` : ""}
+                </p>
+                {!selectedEntry.reviewAllowed
+                  ? <p className="text-sm font-semibold">{selectedEntry.reviewNote || "Kỳ này chưa mở xem đáp án."}</p>
+                  : selectedEntry.wrongAnswers.length
+                    ? selectedEntry.wrongAnswers.map((answer, index) => (
+                        <div key={index} className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
+                          <p className="font-bold">{stripLeadingQuestionNumber(answer.questionText)}</p>
+                          <p className="mt-1">Đã chọn: {answer.chosenText || "Chưa chọn"}</p>
+                          <p>Đáp án đúng: {answer.correctText || "Chưa ghi"}</p>
+                          {answer.explanation && <p className="mt-1 text-[var(--app-color-text-muted)]">Giải thích: {answer.explanation}</p>}
+                          {answer.topicTitle && <p className="mt-1 text-xs text-[var(--app-color-text-muted)]">Chuyên đề: {answer.topicTitle}</p>}
+                        </div>
+                      ))
+                    : <p className="text-sm text-[var(--app-color-text-muted)]">Không có câu sai được ghi nhận trong lượt này, hoặc chi tiết đáp án chưa được đồng bộ.</p>}
+                {selectedEntry.reviewAllowed && selectedEntry.wrongAnswers.length > 0 && (
+                  <button type="button" onClick={() => onNavigate("aitutor", {
+                    title: selectedEntry.title, topicTitle: selectedEntry.topicTitle || selectedEntry.title,
+                    wrongAnswers: selectedEntry.wrongAnswers
+                  })} className="min-h-11 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-sm font-extrabold text-white">
+                    Hỏi AI về câu sai
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          
           <div className="pixel-surface space-y-2.5 p-3">
             <div className="flex items-start justify-between gap-3 pb-1">
               <div>
                 <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">Xem lại bài đã nộp</h4>
                 <p className="text-caption text-[var(--app-color-text-muted)] mt-1 leading-relaxed">
-                  Lịch sử xem lại được lưu trên thiết bị đang sử dụng.
+                  Nội dung xem lại đồng bộ từ hệ thống; kết quả chính thức không lưu riêng trên thiết bị.
                 </p>
               </div>
               <Button type="button" onClick={loadReviewHistory} variant="secondary" size="sm">
@@ -729,7 +864,7 @@ export default function ResultsAndRanking({
           <div className="pixel-surface space-y-3 p-3">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
               <Settings size={14} className="text-[var(--app-color-text-muted)] shrink-0" />
-              <span>Cài đặt</span>
+              <span>Cài đặt hiển thị</span>
             </h4>
 
             <div className="space-y-3">
@@ -751,41 +886,6 @@ export default function ResultsAndRanking({
                 </button>
               </div>
 
-              {/* Notification toggle */}
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <Bell size={14} className="text-[var(--app-color-text-muted)]" />
-                  <span className="font-bold text-[var(--app-color-text-secondary)]">Thông báo từ ban chỉ huy</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={notificationEnabled}
-                  aria-label="Thông báo từ ban chỉ huy"
-                  onClick={() => setNotificationEnabled(!notificationEnabled)}
-                  className="app-switch cursor-pointer"
-                >
-                  <div className="app-switch-thumb" />
-                </button>
-              </div>
-
-              {/* Daily Reminder toggle */}
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <BookOpen size={14} className="text-[var(--app-color-text-muted)]" />
-                  <span className="font-bold text-[var(--app-color-text-secondary)]">Nhắc nhở học tập hàng ngày</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={dailyReminder}
-                  aria-label="Nhắc nhở học tập hằng ngày"
-                  onClick={() => setDailyReminder(!dailyReminder)}
-                  className="app-switch cursor-pointer"
-                >
-                  <div className="app-switch-thumb" />
-                </button>
-              </div>
             </div>
           </div>
             </div>
@@ -798,7 +898,7 @@ export default function ResultsAndRanking({
           <div className="pixel-surface space-y-2.5 p-3">
             <div className="flex items-center justify-between">
               <div>
-                <div><h3 className="text-lg font-extrabold text-[var(--app-color-text-primary)]">Xếp hạng</h3><p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">Kết quả học tập và kiểm tra.</p></div>
+                <p className="text-[13px] text-[var(--app-color-text-muted)]">Chỉ xếp hạng học viên đã có kết quả đủ điều kiện trong kỳ/nội dung đang chọn.</p>
               </div>
 
               {/* Scope filter chips */}
@@ -829,7 +929,7 @@ export default function ResultsAndRanking({
 
           {!isManagementViewer && !remoteLeaderboardUnsupported && visibleLeaderboard.length > 0 && (
             <p className="text-xs font-medium text-[var(--app-color-text-muted)]">
-              Bảng xếp hạng hiển thị tối đa 10 vị trí đầu; họ tên học viên khác được ẩn, vị trí của đồng chí vẫn hiển thị.
+              Bảng xếp hạng hiển thị tối đa 10 vị trí đầu; họ tên học viên khác được ẩn. Vị trí của đồng chí chỉ hiển thị khi đã có kết quả đủ điều kiện.
             </p>
           )}
 

@@ -194,7 +194,10 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
 
   const displayedNews = useMemo(
     () => {
-      const relevant = sortNewsByPublishedAtDesc(filterRelevantNews(dedupeNews(onlineNews)));
+      const valid = dedupeNews(onlineNews).filter(item =>
+        String(item.title || "").trim() && String(item.source || "").trim() &&
+        parseDisplayDateTime(item.publishedAt) !== null);
+      const relevant = sortNewsByPublishedAtDesc(filterRelevantNews(valid));
       const needle = normalizeSearchText(newsQuery);
       return needle
         ? relevant.filter(item => normalizeSearchText(`${item.title} ${item.summary || ""} ${item.category || ""} ${item.source || ""}`).includes(needle))
@@ -260,7 +263,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               </a>
             )}
             <div className="pt-1 flex flex-col gap-1.5">
-              <button onClick={() => onNavigate("aitutor", { title: `Góc nhìn bản tin: ${selectedNews.title}`, category: selectedNews.category, description: selectedNews.summary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
+              <button onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: cleanNewsText(selectedNews.summary, selectedNews.source) })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
                 <Sparkles size={13} className="text-yellow-300 fill-current" /> Hỏi AI
               </button>
               <button type="button" onClick={() => void navigator.clipboard?.writeText(selectedNews.link || window.location.href)} className="w-full py-2.5 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11">
@@ -415,6 +418,8 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           {!policyLoading && policyDocs.length === 0 && !policyLoadError && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản hoặc tin liên quan phù hợp. Đồng chí thử từ khóa ngắn hơn, bỏ dấu hoặc chọn “Tất cả loại”.</div>}
         </section>
       ) : (
+        <>
+        {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin{newsQuery.trim() ? " phù hợp với tìm kiếm" : ""} trong chuyên mục “{newsCategory}”, mới nhất xếp trước. Mỗi tin ghi nguồn và ngày đăng để đối chiếu.</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]">Đang tải tin tức...</div>}
           {!loading && displayedNews.map(item => (
@@ -447,6 +452,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           ))}
           {!loading && displayedNews.length === 0 && !newsLoadError && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
         </div>
+        </>
       )}
         </AppStack>
       </AppContainer>

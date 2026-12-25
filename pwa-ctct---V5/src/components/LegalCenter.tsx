@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { User, LearningTopic, TopicCategory } from "../types";
 import { BookOpen, Search, Scale, ShieldAlert, MessageSquare, HelpCircle, ChevronRight, AlertCircle, Bookmark } from "lucide-react";
 import { normalizeSearchText } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
+import { educationQualityService } from "../services/educationQualityService";
+import { learnerVisibleScenarios, scenarioOptions } from "../utils/cdsV2";
 
 interface LegalCenterProps {
   user: User;
@@ -14,16 +16,26 @@ interface LegalCenterProps {
 interface LegalScenario {
   id: string;
   title: string;
+  topic: string;
   situation: string;
   question: string;
+  options: string[];
   lawCitation: string;
   correctBehavior: string;
+  explanation: string;
+  source: string;
+  versionLabel: string;
 }
 
 export default function LegalCenter({ user, topics, onNavigate }: LegalCenterProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedScenario, setSelectedScenario] = useState<LegalScenario | null>(null);
+  const [scenarioChoice, setScenarioChoice] = useState("");
+  const [scenarioRevealed, setScenarioRevealed] = useState(false);
 
+  topics = topics.filter((topic, index) =>
+    (!topic.editorialStatus || topic.editorialStatus === "published") &&
+    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   // Filter legal-related topics
   const legalTopics = topics.filter(t => 
     t.category === TopicCategory.LEGAL || 
@@ -32,7 +44,28 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   );
 
   // Common scenarios in military units / grassroots
-  const approvedScenarios: LegalScenario[] = []; // Chỉ hiển thị tình huống đã duyệt từ backend; chưa có nội dung duyệt thì để trống.
+  const [approvedScenarios, setApprovedScenarios] = useState<LegalScenario[]>([]);
+  const [scenariosLoading, setScenariosLoading] = useState(true);
+  const [scenariosError, setScenariosError] = useState(false);
+  const [scenariosReload, setScenariosReload] = useState(0);
+  useEffect(() => {
+    let active = true; setScenariosLoading(true);
+    educationQualityService.loadRemoteRecords()
+      .then(records => {
+        if (!active) return;
+        const seen = new Set<string>();
+        setApprovedScenarios(learnerVisibleScenarios(records as any[])
+          .filter(r => { const k = String(r.payload.title).trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+          .map(r => ({ id: r.id, title: r.payload.title, topic: r.payload.topic || "",
+            situation: r.payload.context, question: r.payload.question, options: scenarioOptions(r),
+            lawCitation: r.payload.basis, correctBehavior: r.payload.guidance,
+            explanation: r.payload.explanation, source: r.payload.source, versionLabel: r.payload.versionLabel })));
+        setScenariosError(false);
+      })
+      .catch(() => { if (active) setScenariosError(true); })
+      .finally(() => { if (active) setScenariosLoading(false); });
+    return () => { active = false; };
+  }, [scenariosReload]);
 
   const needle = normalizeSearchText(searchQuery);
   const filteredTopics = sortByAudiencePriority(
@@ -105,25 +138,42 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </p>
             </div>
 
+            <p className="rounded-xl bg-amber-50 p-3 font-semibold">Bài tập tình huống tự luyện, không phải thi thử hay kiểm tra chính thức và không ghi điểm chính thức. Chủ đề: {selectedScenario.topic} · Nguồn: {selectedScenario.source} · Phiên bản {selectedScenario.versionLabel}.</p>
+            <div className="space-y-2" role="radiogroup" aria-label="Phương án xử lý">
+              {selectedScenario.options.map((option, index) => (
+                <label key={index} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-white p-3">
+                  <input type="radio" name="legal-scenario-option" checked={scenarioChoice === option}
+                    onChange={() => { setScenarioChoice(option); setScenarioRevealed(false); }} />
+                  <span>{option}</span>
+                </label>
+              ))}
+            </div>
+            <button type="button" disabled={!scenarioChoice} onClick={() => setScenarioRevealed(true)}
+              className="min-h-11 w-full rounded-xl bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white disabled:opacity-50">
+              Xem hướng xử lý và giải thích
+            </button>
+            {scenarioRevealed && (
             <div className="space-y-1.5">
-              <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)] flex items-center gap-1">
-                <span>Căn cứ áp dụng chính thức</span>
-                <span className="px-1.5 py-0.5 bg-blue-100 text-blue-900 font-extrabold rounded text-caption">
-                  {selectedScenario.lawCitation}
-                </span>
+              <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">
+                Căn cứ áp dụng: {selectedScenario.lawCitation}
               </p>
               <div className="bg-white p-3.5 rounded-2xl border border-blue-100/50 leading-relaxed">
-                <p className="font-bold text-[var(--app-color-brand-primary)] text-body-s mb-1">Cách giải quyết thấu lý đạt tình:</p>
+                <p className="font-bold text-[var(--app-color-brand-primary)] text-body-s mb-1">Hướng xử lý:</p>
                 <p className="text-[var(--app-color-text-secondary)] font-medium text-body-s">{selectedScenario.correctBehavior}</p>
+                <p className="mt-2 text-[var(--app-color-text-secondary)] font-medium text-body-s"><strong>Giải thích:</strong> {selectedScenario.explanation}</p>
               </div>
             </div>
+            )}
 
             {/* AI Call to Action Trigger */}
             <div className="flex flex-col gap-2 pt-1.5">
               <button
                 onClick={() => onNavigate("aitutor", {
-                  title: `Tình huống: ${selectedScenario.title}`,
-                  category: TopicCategory.LEGAL,
+                  title: selectedScenario.title, topicTitle: selectedScenario.topic,
+                  versionLabel: selectedScenario.versionLabel, source: selectedScenario.source,
+                  questionText: selectedScenario.question, chosenAnswer: scenarioChoice,
+                  correctAnswer: scenarioRevealed ? selectedScenario.correctBehavior : "",
+                  explanation: scenarioRevealed ? selectedScenario.explanation : "",
                   description: selectedScenario.situation
                 })}
                 className="w-full py-3 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-xl transition app-shadow-low flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
@@ -157,7 +207,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             {filteredScenarios.map(sc => (
               <button
                 key={sc.id}
-                onClick={() => { setSelectedScenario(sc); scrollAppToTop(); }}
+                onClick={() => { setSelectedScenario(sc); setScenarioChoice(""); setScenarioRevealed(false); scrollAppToTop(); }}
                 className={`w-full p-3.5 rounded-2xl text-left text-xs transition border cursor-pointer min-h-[50px] flex items-center justify-between gap-2 active:scale-98 ${
                   selectedScenario?.id === sc.id
                     ? "bg-blue-50 border-blue-300 text-blue-950 font-bold app-shadow-low"
@@ -169,7 +219,9 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </button>
             ))}
           </div>
-          {filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Chưa có tình huống đã được phê duyệt để công bố.</p>}
+          {scenariosLoading && <p role="status" className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Đang tải tình huống đã công bố…</p>}
+          {!scenariosLoading && scenariosError && <p role="alert" className="rounded-[10px] bg-amber-50 p-3 text-center text-xs font-semibold text-amber-950">Chưa tải được tình huống. Đây là lỗi tải, không phải chưa có tình huống. <button type="button" onClick={() => setScenariosReload(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></p>}
+          {!scenariosLoading && !scenariosError && filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">{searchQuery.trim() ? "Chưa có tình huống phù hợp với tìm kiếm." : "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích, căn cứ, nguồn và phiên bản."}</p>}
         </div>
       </div>
 

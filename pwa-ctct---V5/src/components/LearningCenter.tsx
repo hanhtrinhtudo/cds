@@ -13,6 +13,7 @@ import {
   classifyAudienceFit,
   sortByAudiencePriority
 } from "../utils/audience";
+import { completionCheck, pickReflection, reflectionRecordId, reflectionState, REFLECTION_LABELS } from "../utils/learnerHome";
 
 
 interface LearningCenterProps {
@@ -28,6 +29,7 @@ interface LearningCenterProps {
   onNavigate: (tab: string, arg?: any) => void;
   activeTopicArg: LearningTopic | null;
   onClearTopicArg: () => void;
+  previewAsLearner?: boolean;
 }
 
 export default function LearningCenter({
@@ -42,7 +44,8 @@ export default function LearningCenter({
   onToggleBookmark,
   onNavigate,
   activeTopicArg,
-  onClearTopicArg
+  onClearTopicArg,
+  previewAsLearner = false
 }: LearningCenterProps) {
   // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
   topics = topics.filter((topic, index) =>
@@ -74,6 +77,27 @@ export default function LearningCenter({
   const [reflectionResponse, setReflectionResponse] = useState("");
   const [reflectionCommitment, setReflectionCommitment] = useState("");
   const [reflectionMessage, setReflectionMessage] = useState("");
+  const [myAssignments, setMyAssignments] = useState<any[]>([]);
+  const [myReflections, setMyReflections] = useState<any[]>([]);
+  const [reflectionBusy, setReflectionBusy] = useState(false);
+  const [completionMissing, setCompletionMissing] = useState<string[]>([]);
+  const loadLearnerRecords = React.useCallback(async () => {
+    const [assignments, records] = await Promise.allSettled([
+      learningService.getMyAssignments(),
+      educationQualityService.loadRemoteRecords()
+    ]);
+    if (assignments.status === "fulfilled") setMyAssignments(assignments.value as any[]);
+    if (records.status === "fulfilled") {
+      setMyReflections((records.value as any[]).filter(r => r.type === "reflection" &&
+        (r.learnerId === user.id || r.payload?.userId === user.id)));
+    }
+  }, [user.id]);
+  React.useEffect(() => { void loadLearnerRecords(); }, [loadLearnerRecords]);
+  const assignmentFor = (topicId: string) =>
+    myAssignments.find(a => a.topicId === topicId && !["completed", "equivalent", "exempt"].includes(String(a.participantStatus || ""))) ||
+    myAssignments.find(a => a.topicId === topicId);
+  const reflectionFor = (topicId: string) =>
+    pickReflection(myReflections, user.id, topicId, assignmentFor(topicId)?.id);
 
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
@@ -92,6 +116,7 @@ export default function LearningCenter({
   }, [topics]);
 
   const toggleBookmark = (topicId: string) => {
+    if (previewAsLearner) return; // xem trước: không ghi dữ liệu bằng quyền quản trị
     onToggleBookmark(topicId, !bookmarkedIds.includes(topicId));
   };
 
@@ -113,7 +138,7 @@ export default function LearningCenter({
     detailRequestRef.current = requestId;
     const isCurrentRequest = () => detailRequestRef.current === requestId;
     const prog = getTopicProgress(topic.id);
-    if (shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
+    if (!previewAsLearner && shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
       onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
     }
     setDetailTopic(topic);
@@ -127,9 +152,11 @@ export default function LearningCenter({
     setDetailHasQuiz(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")) || false);
     setLearningFallback(learningService.wasFallbackUsed());
     resetMaterialQuiz();
-    setReflectionResponse("");
-    setReflectionCommitment("");
+    const existingReflection = reflectionFor(topic.id);
+    setReflectionResponse(String(existingReflection?.payload?.situationResponse || ""));
+    setReflectionCommitment(String(existingReflection?.payload?.commitment || ""));
     setReflectionMessage("");
+    void loadLearnerRecords();
     try {
       const detail = await learningService.getTopicById(topic.id);
       if (!isCurrentRequest()) return;
@@ -161,17 +188,42 @@ export default function LearningCenter({
   };
 
   const saveReflection = async () => {
-    if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim()) return;
+    if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim() || reflectionBusy) return;
+    if (previewAsLearner) {
+      setReflectionMessage("Chế độ xem trước người học chỉ để xem giao diện; không nộp bài thu hoạch bằng tài khoản quản trị.");
+      return;
+    }
+    const assignment = assignmentFor(detailTopic.id);
+    const existing = reflectionFor(detailTopic.id);
+    if (existing && reflectionState(existing) === "reviewed") {
+      setReflectionMessage("Bài thu hoạch đã được duyệt; không nộp bản trùng. Cần bổ sung thêm, đồng chí trao đổi với cán bộ phụ trách.");
+      return;
+    }
+    setReflectionBusy(true);
     try {
+      // Mã xác định theo người học + nhiệm vụ/bài: nộp lại cập nhật cùng một
+      // bản ghi (kèm phiên bản), máy chủ cũng từ chối nội dung trùng.
       await educationQualityService.saveRecord("reflection", {
-        id: educationQualityService.createId("reflection"), userId: user.id,
+        id: existing?.id || reflectionRecordId(user.id, detailTopic.id, assignment?.id),
+        version: existing?.version,
+        status: "submitted",
+        userId: user.id,
         userName: displayPersonName(user.fullName), topicId: detailTopic.id, topicTitle: detailTopic.title,
-        situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(), createdAt: new Date().toISOString()
+        topicVersion: detailTopic.version || "Hiện hành",
+        assignmentId: assignment?.id,
+        situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(),
+        history: [...(Array.isArray(existing?.payload?.history) ? existing.payload.history : []),
+          { action: existing ? "resubmitted" : "submitted", at: new Date().toISOString(), by: user.id }],
+        createdAt: existing?.createdAt || new Date().toISOString()
       });
-      setReflectionResponse(""); setReflectionCommitment("");
-      setReflectionMessage("Đã lưu nội dung thảo luận, liên hệ thực tiễn lên máy chủ.");
-    } catch {
-      setReflectionMessage("Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+      setReflectionMessage("Đã nộp bài thu hoạch lên máy chủ — trạng thái: đã nộp, chờ cán bộ duyệt.");
+      await loadLearnerRecords();
+    } catch (error: any) {
+      setReflectionMessage(/trùng|DUPLICATE/i.test(String(error?.message || ""))
+        ? "Nội dung này đã được ghi nhận trước đó; hệ thống không tạo bản trùng."
+        : "Chưa nộp được lên máy chủ. Nội dung đang giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức; đồng chí thử nộp lại khi có mạng.");
+    } finally {
+      setReflectionBusy(false);
     }
   };
 
@@ -179,22 +231,33 @@ export default function LearningCenter({
     void openTopicDetail(topic);
   };
 
-  const handleCompleteTopic = (topic: LearningTopic) => {
-    if (detailHasQuiz) {
-      // Check if user has passed the quiz (score >= 6)
-      const passedQuiz = quizAttempts.some(qa => qa.userId === user.id && qa.topicId === topic.id && qa.score >= 6);
-      const passedMaterialQuiz = quizSubmitted && quizScore !== null && quizScore >= 6;
-      if (!passedQuiz && !passedMaterialQuiz) {
-        setShowQuizWarning(true);
-        return;
-      }
-    }
+  const bestQuizScoreFor = (topicId: string) => {
+    const scores = quizAttempts
+      .filter(qa => qa.userId === user.id && qa.topicId === topicId && Number.isFinite(qa.score))
+      .map(qa => qa.score);
+    if (detailTopic?.id === topicId && quizSubmitted && quizScore !== null) scores.push(quizScore);
+    return scores.length ? Math.max(...scores) : null;
+  };
 
-    onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100);
-    // update current local state if in detail view
-    if (detailTopic && detailTopic.id === topic.id) {
-      // just let state sync via props
+  const handleCompleteTopic = (topic: LearningTopic) => {
+    if (previewAsLearner) {
+      setCompletionMissing(["thoát chế độ xem trước và đăng nhập bằng tài khoản người học để ghi nhận hoàn thành"]);
+      setShowQuizWarning(true);
+      return;
     }
+    // Hoàn thành theo minh chứng: bài thu hoạch đã nộp + tự kiểm tra đạt
+    // (nếu bài có câu hỏi). Mở bài/đăng nhập/thời gian học không tính.
+    const check = completionCheck({
+      reflection: reflectionState(reflectionFor(topic.id)),
+      hasQuiz: detailHasQuiz,
+      bestQuizScore: bestQuizScoreFor(topic.id)
+    });
+    if (!check.complete) {
+      setCompletionMissing(check.missing);
+      setShowQuizWarning(true);
+      return;
+    }
+    onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100);
   };
 
   const handleBackToList = () => {
@@ -228,6 +291,7 @@ export default function LearningCenter({
 
   const submitMaterialQuiz = () => {
     if (!detailTopic || !quizQuestions.length) return;
+    if (previewAsLearner) { setQuizError("Chế độ xem trước người học chỉ để xem; không ghi kết quả ôn tập bằng tài khoản quản trị."); return; }
     const correct = quizQuestions.filter(question => quizAnswers[question.id] === question.answer).length;
     const score = Number(((correct / quizQuestions.length) * 10).toFixed(1));
     const wrong = quizQuestions.length - correct;
@@ -394,8 +458,39 @@ export default function LearningCenter({
         )}
 
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[detailTopic.required ? "Bắt buộc" : "Tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.deadline ? `Hạn ${new Date(detailTopic.deadline).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${new Date(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
         </p>
+        {(() => {
+          const assignment = assignmentFor(detailTopic.id);
+          const reflection = reflectionFor(detailTopic.id);
+          const rState = reflectionState(reflection);
+          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreFor(detailTopic.id) });
+          const participation = status === LearningStatus.COMPLETED ? "Đã hoàn thành"
+            : assignment?.participantStatus === "overdue" ? "Tham gia: quá hạn, chưa hoàn thành"
+            : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" ? "Đang tham gia học"
+            : "Chưa bắt đầu";
+          return (
+            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-sm" aria-label="Nhiệm vụ và điều kiện hoàn thành">
+              <h3 className="font-extrabold">Nhiệm vụ của bài học</h3>
+              <p className="mt-1 text-[var(--app-color-text-secondary)]">
+                {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}
+                Đọc tài liệu, nộp bài thu hoạch/củng cố{detailHasQuiz ? " và đạt bài tự kiểm tra từ 6/10" : ""} để hoàn thành.
+                Mở bài, đăng nhập hoặc thời gian học không tự tính hoàn thành.
+              </p>
+              <ul className="mt-2 space-y-1 font-semibold">
+                <li>{participation}</li>
+                <li>{check.reflectionDone ? "✓" : "○"} Bài thu hoạch: {REFLECTION_LABELS[rState]}</li>
+                {detailHasQuiz && <li>{check.quizPassed ? "✓" : "○"} Tự kiểm tra: {bestQuizScoreFor(detailTopic.id) === null ? "chưa làm" : `điểm cao nhất ${bestQuizScoreFor(detailTopic.id)}/10`}</li>}
+              </ul>
+              {reflection?.payload?.reviewNote && (
+                <p className="mt-2 rounded-[8px] bg-amber-50 p-3"><strong>Nhận xét của cán bộ:</strong> {reflection.payload.reviewNote}</p>
+              )}
+              {Array.isArray(reflection?.payload?.history) && reflection.payload.history.length > 0 && (
+                <p className="mt-2 text-[var(--app-color-text-muted)]">Lịch sử nộp: {reflection.payload.history.map((h: any) => `${h.action === "resubmitted" ? "Nộp lại" : "Đã nộp"} ${h.at ? new Date(h.at).toLocaleString("vi-VN") : ""}`).join(" · ")}</p>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Primary reading resource doc */}
         <div className="pixel-surface space-y-4 p-4">
@@ -446,7 +541,7 @@ export default function LearningCenter({
                 <label htmlFor="lesson-reflection-commitment" className="block text-sm font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
                 <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
               </div>
-              <button type="button" onClick={saveReflection} disabled={!reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">Ghi nội dung thảo luận</button>
+              <button type="button" onClick={saveReflection} disabled={reflectionBusy || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
               {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
             </div>
           </section>
@@ -645,7 +740,7 @@ export default function LearningCenter({
                 className="min-h-11 py-2 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-xl transition shadow flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle size={14} />
-                <span>Hoàn thành bài</span>
+                <span>Xác nhận hoàn thành</span>
               </button>
             )}
           </div>
@@ -659,9 +754,9 @@ export default function LearningCenter({
                 <Award size={24} className="motion-status-change" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-extrabold text-[var(--app-color-text-primary)] text-xs uppercase">Yêu cầu trắc nghiệm</h3>
+                <h3 className="font-extrabold text-[var(--app-color-text-primary)] text-xs uppercase">Chưa đủ điều kiện hoàn thành</h3>
                 <p className="text-caption text-[var(--app-color-text-muted)] leading-relaxed font-semibold">
-                  Đồng chí chưa hoàn tất hoặc chưa đạt yêu cầu của bài trắc nghiệm tự luyện Chuyên đề này. Vui lòng đạt điểm tối thiểu <strong className="text-amber-600">6/10</strong> để đủ điều kiện hoàn thành bài học.
+                  Đồng chí cần: {completionMissing.join("; ") || "nộp bài thu hoạch và đạt bài tự kiểm tra"}. Hoàn thành được ghi nhận theo minh chứng trên máy chủ, không theo việc mở bài hay thời gian học.
                 </p>
               </div>
               <div className="flex flex-col gap-1.5 pt-2">
@@ -800,9 +895,11 @@ export default function LearningCenter({
             status === LearningStatus.IN_PROGRESS ? "Tiếp tục học" :
             status === LearningStatus.NEED_REVIEW ? "Ôn lại bài" :
             "Mở bài học";
+          const assignment = assignmentFor(topic.id);
+          const rState = reflectionState(reflectionFor(topic.id));
           return (
+            <div key={topic.id} className="space-y-1">
             <LearningCard
-              key={topic.id}
               title={stripFileNames(topic.title) || topic.title}
               description={stripFileNames(topic.description)}
               category={topic.category}
@@ -820,6 +917,13 @@ export default function LearningCenter({
               bookmarkAriaLabel={isBookmarked ? `Bỏ lưu ${topic.title}` : `Lưu ${topic.title}`}
               onToggleBookmark={() => toggleBookmark(topic.id)}
             />
+            <p className="px-1 text-[13px] font-semibold text-[var(--app-color-text-muted)]">
+              {[assignment ? (assignment.remediation ? "Ôn tập củng cố được giao" : assignment.required ? "Được giao · Bắt buộc" : "Được giao") : topic.required ? "Bắt buộc" : "Tự học",
+                (assignment?.effectiveDeadline || assignment?.deadline || topic.deadline) ? `Hạn ${new Date(assignment?.effectiveDeadline || assignment?.deadline || topic.deadline as string).toLocaleDateString("vi-VN")}` : "",
+                topic.version ? `Phiên bản ${topic.version}` : "",
+                rState !== "none" ? REFLECTION_LABELS[rState] : ""].filter(Boolean).join(" · ")}
+            </p>
+            </div>
           );
         };
         const primaryTopics = filteredTopics.filter(topic => topicAudienceFit(topic) !== "regular_reference");
