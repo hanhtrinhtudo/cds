@@ -1,0 +1,23 @@
+name: Phase 01, Phase 02, Phase 03 and Phase 04, Phase 05, Phase 06 and Phase 07 integration
+on:
+  push:
+    branches: [nang-cap-desktop-quan-khu]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: pwa-ctct---V5/package-lock.json
+      - working-directory: pwa-ctct---V5
+        run: npm ci
+      - working-directory: pwa-ctct---V5
+        env:
+          CDS_QUALITY_TEST_WORK_ROOT: ${{ runner.temp }}
+        run: bash scripts/education-quality-integration.sh
+      - name: Phase 02, Phase 03, Phase 04, Phase 05, Phase 06 and Phase 07 unit/integration
+        working-directory: pwa-ctct---V5
+        run: npm run test:phase02:integration

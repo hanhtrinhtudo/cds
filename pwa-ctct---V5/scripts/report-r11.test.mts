@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import {
+  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport,
+  formatReportValue, normalizeAuditRows, resolveReportPeriod, safeReportDateLabel
+} from "../src/services/reportService.ts";
+
+const now = new Date("2026-12-25T10:00:00+07:00");
+// Kỳ báo cáo theo lịch
+assert.equal(resolveReportPeriod({ period: "today" }, now).from.getDate(), 25);
+assert.equal(resolveReportPeriod({ period: "7d" }, now).from.getDate(), 19);
+assert.equal(resolveReportPeriod({ period: "month" }, now).from.getDate(), 1);
+assert.equal(resolveReportPeriod({ period: "quarter" }, now).from.getMonth(), 9);
+assert.equal(resolveReportPeriod({ period: "year" }, now).from.getMonth(), 0);
+assert.equal(resolveReportPeriod({ period: "custom", customFrom: "2026-12-01", customTo: "2026-12-10" }, now).valid, true);
+assert.equal(resolveReportPeriod({ period: "custom", customFrom: "2026-12-10", customTo: "2026-12-01" }, now).valid, false);
+assert.equal(analyticsRangeForPeriod("quarter"), "all");
+assert.equal(analyticsRangeForPeriod("7d"), "7d");
+// 0 thật khác chưa có dữ liệu; không NaN/Invalid Date
+assert.equal(formatReportValue(0), "0");
+assert.equal(formatReportValue(null), "Chưa có dữ liệu");
+assert.equal(formatReportValue(Number.NaN), "Chưa có dữ liệu");
+assert.equal(safeReportDateLabel("không-phải-ngày"), "Chưa ghi thời gian");
+assert.equal(safeReportDateLabel(""), "Chưa ghi thời gian");
+
+const users = [
+  { id: "u1", fullName: "Nguyễn Văn A", username: "a", organizationName: "Ban CHQS xã Yên Thế", villageId: "YT01", militiaCategory: "mobile" },
+  { id: "u2", fullName: "Trần Văn B", username: "b", organizationName: "Ban CHQS xã Yên Thế", villageId: "YT02", militiaCategory: "on_site" },
+  { id: "dept", fullName: "Cán bộ phòng", username: "dept", organizationName: "Phòng Chính trị" }
+];
+const base = {
+  users, topics: [{ id: "t1", title: "Chuyên đề 1" }],
+  exams: [
+    { id: "e1", title: "Kiểm tra chính thức", assessmentType: "official", passingScore: 5 },
+    { id: "e2", title: "Thi thử", assessmentType: "mock", passingScore: 5 }
+  ],
+  analyticsEvents: [
+    { eventId: "ev1", userId: "u1", eventType: "LOGIN", createdAt: "2026-12-24T08:00:00+07:00" },
+    { eventId: "ev1", userId: "u1", eventType: "LOGIN", createdAt: "2026-12-24T08:00:00+07:00" },
+    { eventId: "ev2", userId: "u1", eventType: "QUIZ_SUBMIT", resourceId: "t1", score: 8, createdAt: "2026-12-24T09:00:00+07:00" },
+    { eventId: "ev3", userId: "dept", eventType: "QUIZ_SUBMIT", score: 10, createdAt: "2026-12-24T09:00:00+07:00" },
+    { eventId: "ev4", userId: "u2", eventType: "MARK_COMPLETE", createdAt: "2026-12-24T10:00:00+07:00" }
+  ],
+  assignmentItems: [
+    { id: "a1", assignedToUserId: "u1", topicId: "t1", required: true, participantStatus: "completed", deadline: "2026-12-20T00:00:00+07:00" },
+    { id: "a2", assignedToUserId: "u2", topicId: "t1", required: true, participantStatus: "overdue", deadline: "2026-12-20T00:00:00+07:00" },
+    { id: "a3", assignedToUserId: "u2", topicId: "t1", required: true, participantStatus: "exempt", deadline: "2026-12-20T00:00:00+07:00" }
+  ],
+  qualityRecords: [
+    { id: "p1", type: "plan", status: "active", createdAt: "2026-12-01T08:00:00+07:00", payload: { title: "Kế hoạch tháng 12", startsAt: "2026-12-01T08:00:00+07:00", endsAt: "2026-12-31T08:00:00+07:00" } },
+    { id: "l1", type: "lesson", status: "published", createdAt: "2026-12-02T08:00:00+07:00", updatedAt: "2026-12-03T08:00:00+07:00", payload: { title: "Bài giảng 1", planId: "p1", topicId: "t1" } },
+    { id: "r1", type: "remediation", status: "in_progress", learnerId: "u2", createdAt: "2026-12-10T08:00:00+07:00", payload: { learnerId: "u2", topicId: "t1", topicTitle: "Chuyên đề 1", dueDate: "2026-12-20T08:00:00+07:00" } },
+    { id: "reg1", type: "register", status: "locked", learnerId: "u1", createdAt: "2026-12-15T08:00:00+07:00", payload: { period: "2026-12", learnerId: "u1", result: "Giỏi" } },
+    { id: "ins1", type: "inspection", status: "prepared", createdAt: "2026-12-16T08:00:00+07:00", payload: { kind: "inspection", period: "2026-12", basis: "Kế hoạch kiểm tra" } },
+    { id: "eff1", type: "effectiveness", status: "baseline", createdAt: "2026-12-05T08:00:00+07:00", payload: { cohort: "DQ cơ động", measuredAt: "2026-12-05T08:00:00+07:00", knowledgeScore: 6, completionRate: 50 } }
+  ],
+  centralizedSessions: [{
+    id: "s1", title: "Buổi học tập trung", topicId: "t1", startsAt: "2026-12-18T08:00:00+07:00",
+    participants: [
+      { id: "sp1", userId: "u1", villageId: "YT01", militiaCategory: "mobile", attendanceStatus: "present", completionStatus: "completed" },
+      { id: "sp2", userId: "u2", villageId: "YT02", militiaCategory: "on_site", attendanceStatus: "absent", completionStatus: "pending" },
+      { id: "sp3", userId: "u2", villageId: "YT02", militiaCategory: "on_site", attendanceStatus: "pending", completionStatus: "pending" }
+    ]
+  }],
+  assessmentAttempts: [
+    { id: "at1", examId: "e1", userId: "u1", status: "graded", score: 8.5, submittedAt: "2026-12-22T08:00:00+07:00" },
+    { id: "at1", examId: "e1", userId: "u1", status: "graded", score: 8.5, submittedAt: "2026-12-22T08:00:00+07:00" },
+    { id: "at2", examId: "e1", userId: "u2", status: "graded", score: 4, submittedAt: "2026-12-22T08:00:00+07:00" },
+    { id: "at3", examId: "e2", userId: "u1", status: "graded", score: 10, submittedAt: "2026-12-22T09:00:00+07:00" },
+    { id: "at4", examId: "e1", userId: "dept", status: "graded", score: 10, submittedAt: "2026-12-22T09:00:00+07:00" }
+  ],
+  auditLogs: [
+    { time: "2026-12-23T08:00:00+07:00", userId: "u1", username: "a", event: "admin_set_status", detail: JSON.stringify({ username: "b", status: "active", password: "secret-value", token: "secret-token" }) },
+    { time: "sai-ngày", userId: "u1", event: "login_ok", detail: "{}" }
+  ],
+  now
+};
+const report = buildUnifiedReport({ ...base, filters: { period: "month", kind: "all" } });
+const section = (id: string) => report.sections.find(s => s.id === id)!;
+assert.equal(report.sections.length, 10);
+assert.equal(report.activity[0].value, 1); // đăng nhập đếm theo người, khử trùng sự kiện
+assert.match(report.activity[0].detail || "", /1 lượt/);
+assert.equal(section("task").metrics[1].value, 50); // 1/2 nhiệm vụ bắt buộc đến hạn, miễn không vào mẫu số
+assert.equal(section("task").metrics[1].detail, "1/2 nhiệm vụ");
+assert.equal(section("practice").metrics[0].value, 1); // không tính cán bộ phòng cấp trên
+assert.equal(section("practice").metrics[3].value, 1); // thi thử tách riêng
+assert.equal(section("official").metrics[0].value, 2); // khử trùng + không cộng thi thử/phòng
+assert.equal(section("official").metrics[2].value, 6.3);
+assert.equal(section("classification").metrics[0].value, 1); // Giỏi
+assert.equal(section("classification").metrics[3].value, 1); // Không đạt
+assert.equal(section("centralized").metrics[4].value, 50); // 1/(1 có mặt+1 vắng), chưa điểm danh không vào mẫu số
+assert.equal(section("effectiveness").metrics[5].value, null); // chưa có cặp đo sau
+assert.equal(section("register_inspection").metrics[0].value, 1);
+assert.equal(report.audit.rows.length, 1); // nhật ký sai ngày bị loại khỏi kỳ
+assert.equal(report.audit.rows[0].actor, "Nguyễn Văn A");
+assert.equal(report.audit.rows[0].subject, "Trần Văn B");
+assert.equal(report.audit.rows[0].action, "Đổi trạng thái tài khoản");
+assert.ok(!JSON.stringify(report).includes("secret-value") && !JSON.stringify(report).includes("secret-token"));
+assert.ok(!JSON.stringify(report).includes("NaN") && !JSON.stringify(report).includes("Invalid Date"));
+
+// Lọc thôn/đối tượng/kế hoạch/bài giảng/kỳ kiểm tra trên cùng một màn hình
+const filtered = buildUnifiedReport({ ...base, filters: { period: "month", kind: "official", villageId: "YT01", category: "mobile", examId: "e1" } });
+assert.equal(filtered.sections.length, 1);
+assert.equal(filtered.sections[0].metrics[0].value, 1);
+assert.match(filtered.scopeLabel, /Thôn Đề Nắm/);
+assert.match(filtered.scopeLabel, /Dân quân cơ động/);
+const byPlanLesson = buildUnifiedReport({ ...base, filters: { period: "month", kind: "lesson_quality", planId: "p1", lessonId: "l1" } });
+assert.equal(byPlanLesson.sections[0].metrics[0].value, 1);
+
+// Rỗng thật = 0 + empty; lỗi tải = error + null, không giả 0
+const empty = buildUnifiedReport({ users, filters: { period: "today", kind: "all" }, now });
+assert.equal(empty.activityState, "empty");
+assert.equal(empty.activity[0].value, 0);
+assert.equal(empty.sections.find(s => s.id === "official")!.state, "empty");
+assert.equal(empty.sections.find(s => s.id === "official")!.metrics[2].value, null);
+const failed = buildUnifiedReport({
+  users, filters: { period: "today", kind: "all" }, now,
+  sources: { analytics: { state: "error" }, official: { state: "error" } }
+});
+assert.equal(failed.activityState, "error");
+assert.equal(failed.activity[0].value, null);
+assert.equal(failed.sections.find(s => s.id === "official")!.state, "error");
+assert.equal(failed.sections.find(s => s.id === "official")!.metrics[0].value, null);
+
+// Xuất khớp hiển thị: tiêu đề, kỳ, phạm vi, thời gian xuất, cùng chỉ số
+const rows = buildReportExportRows(report, { period: "month", kind: "all" }, now);
+const flat = rows.map(r => r.join("|")).join("\n");
+assert.match(flat, /Báo cáo tổng hợp giáo dục chính trị/);
+assert.match(flat, /Kỳ báo cáo/);
+assert.match(flat, /Phạm vi\|Ban CHQS xã Yên Thế/);
+assert.match(flat, /Thời gian xuất/);
+assert.match(flat, /Hoàn thành nhiệm vụ bắt buộc đến hạn\|50%/);
+assert.match(flat, /Nhật ký hoạt động quản trị/);
+assert.ok(!flat.includes("secret"));
+
+// Audit normalize độc lập: không lộ thông tin đăng nhập
+const audit = normalizeAuditRows(base.auditLogs, users);
+assert.ok(!JSON.stringify(audit).includes("secret"));
+
+console.log("REPORT R11 PASS");

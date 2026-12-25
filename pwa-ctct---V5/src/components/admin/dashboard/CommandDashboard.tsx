@@ -11,10 +11,12 @@ import DrillDownPanel from "./DrillDownPanel";
 import QuickActionsPanel from "./QuickActionsPanel";
 import RealtimeActivityFeed from "./RealtimeActivityFeed";
 import TopLearnersPanel from "./TopLearnersPanel";
-import TopUnitsPanel from "./TopUnitsPanel";
 import UnitProgressPanel from "./UnitProgressPanel";
 import { CommandDashboardFilters, DrillDownSelection, UnitProgressItem } from "./dashboardTypes";
-import { deriveAlerts, deriveKpis, deriveLearners } from "./dashboardUtils";
+import { buildOverviewRequestFilters, deriveAlerts, deriveKpis, deriveLearners, OverviewWork } from "./dashboardUtils";
+import { militiaService } from "../../../services/militiaService";
+import { educationQualityService } from "../../../services/educationQualityService";
+import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
 
 export interface CommandDashboardProps {
   users: User[];
@@ -41,6 +43,8 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
   const [events, setEvents] = useState<AnalyticsEventRecord[]>([]);
   const [selection, setSelection] = useState<DrillDownSelection | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [work,setWork]=useState<OverviewWork>({});
+  const [unitProgress,setUnitProgress]=useState<Array<{unit:string;completionNumerator?:number;completionDenominator?:number;completionRate?:number|null}>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,38 +63,27 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
       }
 
       try {
-        const health = await analyticsService.health(token);
-        if (!analyticsService.isSupported(health)) {
-          if (!cancelled) {
-            setAvailable(false);
-            setSummary(emptySummary);
-            setEvents([]);
-          }
-          return;
-        }
-
-        const requestFilters = {
-          range: filters.range,
-          unit: filters.unit === "all" ? undefined : filters.unit,
-          eventType: filters.eventType,
-          query: filters.search,
-          limit: 100
-        };
-
-        const [nextSummary, nextEvents] = await Promise.all([
-          analyticsService.getAdminSummary(token, requestFilters),
-          analyticsService.adminListEvents(token, requestFilters)
+        // Root-cause UAT-114: no health preflight + duplicate summary/events sheet reads.
+        // One summary call carries recentEvents; assignment/plan data load in parallel and
+        // degrade independently instead of blanking the whole overview.
+        const requestFilters = buildOverviewRequestFilters(filters);
+        const [summaryResult,assignmentResult,recordsResult]=await Promise.allSettled([
+          analyticsService.getAdminSummary(token,requestFilters),
+          militiaService.getAssignmentReport(1,100),
+          educationQualityService.loadRemoteRecords()
         ]);
-
-        if (!cancelled) {
-          setSummary(nextSummary || emptySummary);
-          setEvents(Array.isArray(nextEvents) ? nextEvents : []);
-          setAvailable(true);
-        }
+        if(summaryResult.status==="rejected") throw summaryResult.reason;
+        const nextSummary=summaryResult.value||emptySummary;
+        const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
+        const nextEvents=(nextSummary.recentEvents||[]).map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
+        const report:any=assignmentResult.status==="fulfilled"?assignmentResult.value:null;
+        const records:any[]=recordsResult.status==="fulfilled"?recordsResult.value:[];
+        const plans=records.filter(r=>r.type==="plan");
+        if(!cancelled){setSummary(nextSummary);setEvents(nextEvents);setAvailable(true);setUnitProgress(Array.isArray(report?.byUnit)?report.byUnit:[]);setWork({participation:report?.participation,overdue:report?.overdue,incomplete:report?.incomplete,plansTotal:recordsResult.status==="fulfilled"?plans.length:undefined,plansActive:plans.filter(r=>["approved","active"].includes(r.status)).length,remediationNeeded:records.filter(r=>r.type==="remediation"&&!["completed","closed"].includes(r.status)).length||undefined});}
       } catch {
         if (!cancelled) {
           setAvailable(false);
-          setError("Không thể tải dữ liệu chỉ huy. Vui lòng thử lại.");
+          setError("Không thể tải dữ liệu tổng quan. Vui lòng thử lại.");
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -99,11 +92,24 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
 
     void load();
     return () => { cancelled = true; };
-  }, [filters.range, filters.unit, filters.eventType, filters.search, reloadKey]);
+  }, [filters.range, filters.unit, filters.eventType, filters.search, reloadKey, users]);
 
-  const units = useMemo<UnitProgressItem[]>(() => summary.units || [], [summary.units]);
+  const units = useMemo<UnitProgressItem[]>(() => {
+    const merged = new Map<string, UnitProgressItem>();
+    (summary.units || []).forEach(unit => merged.set(canonicalUnitName(unit.unit), { ...unit, unit: canonicalUnitName(unit.unit) }));
+    unitProgress.forEach(item => {
+      const name = canonicalUnitName(item.unit);
+      const numerator = Number(item.completionNumerator), denominator = Number(item.completionDenominator);
+      const valid = Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 && numerator >= 0 && numerator <= denominator;
+      merged.set(name, { ...(merged.get(name) || { unit: name }), unit: name,
+        completionNumerator: valid ? numerator : undefined,
+        completionDenominator: valid ? denominator : undefined,
+        completionRate: valid ? Math.round(numerator / denominator * 1000) / 10 : null });
+    });
+    return Array.from(merged.values());
+  }, [summary.units, unitProgress]);
   const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER)), [events, users]);
-  const kpis = useMemo(() => deriveKpis(summary, available), [summary, available]);
+  const kpis = useMemo(() => deriveKpis(summary, available, work), [summary, available, work]);
   const alerts = useMemo(() => deriveAlerts(summary, units, learners, available), [summary, units, learners, available]);
 
   const unitOptions = useMemo(() => {
@@ -122,8 +128,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
     <div className="relative space-y-4" id="command-dashboard">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <AppCaption overline>Dashboard chỉ huy</AppCaption>
-          <AppHeading level="h1" variant="headingL">Tổng quan chỉ huy</AppHeading>
+          <AppHeading level="h1" variant="headingL">Tổng quan quản trị</AppHeading>
           <AppCaption>Tình hình học tập, ôn luyện và kết quả giáo dục chính trị theo phạm vi quản lý.</AppCaption>
         </div>
         <Button type="button" variant="secondary" size="sm" onClick={() => setReloadKey(key => key + 1)} leftIcon={<RefreshCw size={16} />}>
@@ -154,7 +159,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         </div>
       </section>
 
-      {error && <Alert variant="warning" title="Dữ liệu chỉ huy tạm thời chưa tải được" description={error} />}
+      {error && <Alert variant="warning" title="Dữ liệu tổng quan tạm thời chưa tải được" description={error} />}
 
       <CommandKpiGrid
         loading={loading}
@@ -163,6 +168,10 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         onSelect={kpi => setSelection({ mode: "kpi", title: kpi.label, kpiId: kpi.id })}
       />
 
+      <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
+        <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
+        <QuickActionsPanel onNavigate={onNavigateSection} />
+      </div>
       <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
         <RealtimeActivityFeed
           loading={loading}
@@ -173,19 +182,13 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <TopUnitsPanel loading={loading} available={available} units={units} onSelect={openUnit} />
+      <div>
         <TopLearnersPanel
           loading={loading}
           available={available}
           learners={learners}
           onSelect={learner => onOpenLearner ? onOpenLearner(learner.userId) : setSelection({ mode: "learner", title: `Học viên: ${learner.fullName}`, learner })}
         />
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-        <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
-        <QuickActionsPanel onNavigate={onNavigateSection} />
       </div>
 
       <DrillDownPanel selection={selection} events={events} onClose={() => setSelection(null)} onOpenLearner={onOpenLearner} />

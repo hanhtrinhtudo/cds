@@ -1,6 +1,7 @@
 import React from "react";
 import { AnalyticsSummary } from "../../services/analyticsService";
 import { AppCaption, AppHeading } from "../ui";
+import { canonicalUnitName } from "../../utils/unitCatalog";
 
 export default function AdminUnitAnalytics({ units = [] }: { units?: NonNullable<AnalyticsSummary["units"]> }) {
   return (
@@ -11,7 +12,7 @@ export default function AdminUnitAnalytics({ units = [] }: { units?: NonNullable
           {units.slice(0, 5).map(unit => (
             <div key={unit.unit} className="rounded-xl bg-[var(--app-color-surface-soft)] p-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="truncate font-bold">{unit.unit || "Chưa xác định"}</span>
+                <span className="truncate font-bold">{canonicalUnitName(unit.unit)}</span>
                 <span className="shrink-0 font-extrabold text-[var(--app-color-brand-primary)]">{unit.completionRate}%</span>
               </div>
               <AppCaption>{unit.activeUsers}/{unit.users} hoạt động · Điểm TB {unit.averageScore}</AppCaption>

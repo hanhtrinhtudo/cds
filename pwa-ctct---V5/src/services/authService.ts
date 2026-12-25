@@ -1,5 +1,8 @@
 import { AccountStatus, User, UserRole } from "../types";
 import { apiClient } from "./apiClient";
+import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
+import { foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
+import { normalizeUserRole, roleFromPayload } from "../utils/roleCatalog";
 
 type LoginResponse = { message: string; token: string; user: User };
 type LegacyAuthAction =
@@ -10,7 +13,8 @@ type LegacyAuthAction =
   | "admin_set_role"
   | "admin_set_status"
   | "admin_list_users"
-  | "admin_list_audit";
+  | "admin_list_audit"
+  | "change_password";
 
 type RegisterInput = {
   fullName?: string;
@@ -23,27 +27,25 @@ type RegisterInput = {
   unit?: string;
 };
 
-const LEGACY_AUTH_MODE = import.meta.env.VITE_AUTH_MODE === "legacy_apps_script";
-const LEGACY_AUTH_API_URL = (import.meta.env.VITE_LEGACY_AUTH_API_URL || "").trim();
+const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
+const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
 
 const persistLogin = (res: LoginResponse): { message: string; user: User } => {
+  res = { ...res, user: { ...res.user, role: normalizeUserRole(res.user?.role) } };
   apiClient.setAuthToken(res.token);
   localStorage.setItem("current_user", JSON.stringify(res.user));
   return { message: res.message, user: res.user };
 };
 
 const persistLegacyLogin = (res: LoginResponse): { message: string; user: User } => {
-  const userJson = JSON.stringify(res.user);
-  localStorage.setItem("ctct_token", res.token);
-  localStorage.setItem("ctct_user", userJson);
-  localStorage.setItem("ptkv3_token", res.token);
-  localStorage.setItem("ptkv3_user", userJson);
+  ["ctct_token","ctct_user","ptkv3_token","ptkv3_user"].forEach(k=>localStorage.removeItem(k));
   try {
     sessionStorage.setItem(
       "ptkv3:auth",
       JSON.stringify({
         userId: res.user.id || "",
-        username: res.user.email || res.user.phone || res.user.id || "",
+        username: res.user.username || res.user.email || res.user.phone || res.user.id || "",
         fullName: res.user.fullName || "",
         unit: res.user.unitId || "",
       })
@@ -54,13 +56,6 @@ const persistLegacyLogin = (res: LoginResponse): { message: string; user: User }
   return persistLogin(res);
 };
 
-const mapLegacyRole = (role: unknown): UserRole => {
-  const normalized = String(role || "").trim().toLowerCase();
-  if (normalized === "admin") return UserRole.ADMIN;
-  if (["chi-huy", "chỉ huy", "officer", "political_officer"].includes(normalized)) return UserRole.POLITICAL_OFFICER;
-  if (["instructor", "giang-vien", "giảng viên"].includes(normalized)) return UserRole.INSTRUCTOR;
-  return UserRole.MEMBER;
-};
 
 const mapLegacyStatus = (status: unknown): AccountStatus => {
   const normalized = String(status || "").trim().toLowerCase();
@@ -77,24 +72,70 @@ const pickLegacyUser = (payload: any): any => {
   return payload?.user || payload?.data?.user || payload?.data || payload?.profile || payload;
 };
 
+const categoryCodeOf = (value: unknown) => {
+  const raw = String(value || "").trim();
+  return MILITIA_CATEGORIES.find(item => item.code === raw)?.code || normalizeMilitiaCategory(raw);
+};
+const forceStatusCodeOf = (value: unknown) => {
+  const raw = String(value || "").trim();
+  return FORCE_STATUSES.find(item => item.code === raw)?.code || normalizeForceStatus(raw);
+};
+const legacyTruthy = (value: unknown): boolean =>
+  value === true || value === 1 || ["true", "1", "yes", "co", "có", "x"].includes(foldVietnamese(value));
+
+const legacyScopes = (value: unknown): string[] | undefined => {
+  if (Array.isArray(value)) return value.map(String).map(item => item.trim()).filter(Boolean);
+  if (typeof value === "string" && value.trim()) {
+    try { const parsed = JSON.parse(value); if (Array.isArray(parsed)) return legacyScopes(parsed); } catch { /* chuỗi phân tách */ }
+    return value.split(/[,;|]/).map(item => item.trim()).filter(Boolean);
+  }
+  return undefined;
+};
+
+const legacyHistory = (value: unknown): User["forceHistory"] => {
+  if (Array.isArray(value)) return value as User["forceHistory"];
+  if (typeof value === "string" && value.trim()) {
+    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : undefined; } catch { return undefined; }
+  }
+  return undefined;
+};
+
 const normalizeLegacyUser = (payload: any): User => {
   const raw = pickLegacyUser(payload);
   const now = new Date().toISOString();
-  const login = raw?.username || raw?.["Tài khoản"] || raw?.taiKhoan || raw?.account || raw?.email || raw?.phone || "";
+  const username = String(raw?.username || raw?.["Tài khoản"] || raw?.taiKhoan || raw?.account || "").trim() || undefined;
+  const login = username || raw?.email || raw?.phone || "";
+  const villageRaw = raw?.villageId || raw?.villageCode || raw?.village || raw?.["Thôn/bản"] || raw?.["Thôn"] || raw?.thonBan || raw?.thon || "";
+  const village = resolveVillage(villageRaw).village;
+  const category = categoryCodeOf(raw?.militiaCategory || raw?.category || raw?.["Đối tượng"] || raw?.doiTuong || "");
+  const hasMilitiaProfile = Boolean(villageRaw || category);
+  const unit = canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || (hasMilitiaProfile ? "Ban CHQS xã Yên Thế" : ""));
   return {
     id: String(raw?.id || raw?.ID || raw?.userId || login || `legacy_${Date.now()}`),
     fullName: String(raw?.fullName || raw?.name || raw?.["Họ và tên"] || raw?.hoTen || raw?.displayName || login || "Người dùng"),
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
-    phone: String(raw?.phone || (!String(login).includes("@") ? login : "")),
+    phone: String(raw?.phone || raw?.["Số điện thoại"] || raw?.soDienThoai || raw?.sdt || ""),
     avatar: "",
-    unitId: String(raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || ""),
+    unitId: unit,
     organizationId: raw?.organizationId || raw?.OrganizationID || raw?.orgId || undefined,
-    organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || undefined,
+    organizationName: raw?.organizationName || raw?.OrganizationName || raw?.canonicalOrganizationName || (unit !== "Chưa xác định đơn vị" ? unit : undefined),
     organizationPath: raw?.organizationPath || raw?.OrganizationPath || undefined,
     scopeLevel: raw?.scopeLevel || raw?.ScopeLevel || undefined,
-    role: mapLegacyRole(raw?.role || raw?.["Vai trò"] || raw?.vaiTro),
-    accountStatus: mapLegacyStatus(raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
-    mustChangePassword: Boolean(raw?.mustChangePassword || raw?.must_change_password),
+    username,
+    birthYear: Number(raw?.birthYear || raw?.["Năm sinh"] || raw?.namSinh || 0) || undefined,
+    villageId: village?.id || (String(villageRaw || "").trim() || undefined),
+    village: village?.name || String(raw?.village || raw?.["Thôn/bản"] || raw?.thonBan || "").trim() || undefined,
+    militiaCategory: category || undefined,
+    forceStatus: hasMilitiaProfile ? forceStatusCodeOf(raw?.forceStatus || raw?.["Trạng thái lực lượng"] || raw?.trangThaiLucLuong) : undefined,
+    position: String(raw?.position || raw?.["Chức vụ"] || raw?.chucVu || "").trim() || undefined,
+    joinedForceAt: String(raw?.joinedForceAt || raw?.["Ngày vào lực lượng"] || raw?.ngayVaoLucLuong || "").trim() || undefined,
+    note: String(raw?.note || raw?.["Ghi chú"] || raw?.ghiChu || "").trim() || undefined,
+    passwordChangedAt: String(raw?.passwordChangedAt || raw?.password_changed_at || "").trim() || undefined,
+    managementScopes: legacyScopes(raw?.managementScopes || raw?.management_scopes || raw?.scopes),
+    forceHistory: legacyHistory(raw?.forceHistory || raw?.force_history),
+    role: roleFromPayload(raw),
+    accountStatus: mapLegacyStatus(raw?.accountStatus || raw?.status || raw?.["Trạng thái"] || raw?.trangThai),
+    mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
     lastLoginAt: String(raw?.lastLoginAt || now),
@@ -122,7 +163,12 @@ const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, a
     throw new Error("Không thể kết nối hệ thống đăng nhập.");
   }
   if (json?.ok === false || json?.success === false || json?.error) {
-    throw new Error("Yêu cầu chưa được xử lý. Vui lòng thử lại.");
+    const detail = String(json.error || json.message || "Yêu cầu chưa được xử lý. Vui lòng thử lại.");
+    const code = String(json.code || json.errorCode || "");
+    if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
+      throw new Error(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`);
+    }
+    throw new Error(code ? `[${code}] ${detail}` : detail);
   }
   return json;
 };
@@ -137,16 +183,19 @@ export const authService = {
     if (LEGACY_AUTH_MODE) {
       const name = data.name || data.fullName || "";
       const username = data.username || data.email || data.phone || "";
-      const unit = data.unit || data.unitId || "";
+      const unit = canonicalUnitName(data.unit || data.unitId || "");
+      if (!isCanonicalUnitName(unit)) throw new Error("Vui lòng chọn đơn vị trong danh sách.");
       const payload = await legacyRequest("register", {
         name,
         username,
         unit,
         password: data.password,
       });
-      return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ Ban Chỉ huy/quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
+      return { message: "Đăng ký đã được ghi nhận. Tài khoản chờ quản trị phê duyệt trước khi đăng nhập.", user: normalizeLegacyUser(payload) };
     }
-    return apiClient.post<{ message: string; user: User }>("/api/auth/register", data);
+    const unit = canonicalUnitName(data.unit || data.unitId || "");
+    if (!isCanonicalUnitName(unit)) throw new Error("Vui lòng chọn đơn vị trong danh sách.");
+    return apiClient.post<{ message: string; user: User }>("/api/auth/register", { ...data, unit, unitId: unit });
   },
 
   async login(emailOrPhone: string, password?: string): Promise<{ message: string; user: User }> {
@@ -157,10 +206,10 @@ export const authService = {
       if (!token) throw new Error("Không thể đăng nhập. Vui lòng kiểm tra thông tin và thử lại.");
       const user = normalizeLegacyUser(payload);
       if (user.accountStatus === AccountStatus.PENDING) {
-        throw new Error("Tài khoản đang chờ phê duyệt. Vui lòng liên hệ Ban Chỉ huy/quản trị để được kích hoạt.");
+        throw new Error("Tài khoản đang chờ phê duyệt. Vui lòng liên hệ quản trị để được kích hoạt.");
       }
       if (user.accountStatus !== AccountStatus.ACTIVE) {
-        throw new Error("Tài khoản chưa được kích hoạt. Vui lòng liên hệ Ban Chỉ huy/quản trị.");
+        throw new Error("Tài khoản chưa được kích hoạt. Vui lòng liên hệ quản trị.");
       }
       return persistLegacyLogin({ message: payload.message || "Đăng nhập thành công.", token, user });
     }
@@ -178,6 +227,19 @@ export const authService = {
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<{ message: string; user: User }> {
+    if (LEGACY_AUTH_MODE) {
+      const token = apiClient.getAuthToken();
+      if (!token) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      const payload = await legacyRequest("change_password", {
+        token,
+        currentPassword,
+        oldPassword: currentPassword,
+        newPassword
+      });
+      const user = { ...normalizeLegacyUser(payload), mustChangePassword: false, passwordChangedAt: new Date().toISOString() };
+      // Apps Script có thể cấp token mới sau khi đổi mật khẩu; nếu không, giữ token hiện tại.
+      return persistLegacyLogin({ message: payload.message || "Đã đổi mật khẩu.", token: tokenFromLegacy(payload) || token, user });
+    }
     const res = await apiClient.post<LoginResponse>("/api/auth/change-password", {
       currentPassword,
       newPassword,
@@ -223,7 +285,8 @@ export const authService = {
     const raw = localStorage.getItem("current_user");
     if (!raw) return null;
     try {
-      return JSON.parse(raw) as User;
+      const user = JSON.parse(raw) as User;
+      return { ...user, role: normalizeUserRole(user?.role) };
     } catch {
       return null;
     }

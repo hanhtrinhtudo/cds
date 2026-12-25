@@ -29,16 +29,16 @@ export const CDS_LEGACY_MEMBER_ID = "cds_legacy_member";
 export const legacyUnits: Unit[] = [
   {
     id: CDS_LEGACY_UNIT_ID,
-    name: "Đơn vị học tập",
+    name: "Ban CHQS xã Yên Thế",
     type: "legacy_static",
-    description: "Đơn vị tham gia học tập và kiểm tra"
+    description: "Học tập và kiểm tra"
   }
 ];
 
 export const legacyUsers: User[] = [
   {
     id: CDS_LEGACY_MEMBER_ID,
-    fullName: "Đồng chí học viên",
+    fullName: "Học viên",
     email: "hocvien@ptkv.vn",
     phone: "",
     avatar: "",
@@ -76,7 +76,7 @@ export const legacyTopics: LearningTopic[] = [
       "2. Bản chất, truyền thống, kỷ luật và nguyên tắc tổ chức của Quân đội nhân dân Việt Nam.",
       "3. Công tác Đảng, công tác chính trị; công tác tư tưởng trong đơn vị.",
       "4. Phổ biến giáo dục pháp luật, điều lệnh, chính sách mới và văn bản cần tra cứu.",
-      "5. Học viên vắng mặt có thể đọc lại tài liệu, ôn trắc nghiệm và xem giải thích sau khi làm bài."
+      "5. Đồng chí vắng mặt có thể đọc lại tài liệu, ôn trắc nghiệm và xem giải thích sau khi làm bài."
     ].join("\n\n"),
     contentType: "document",
     estimatedMinutes: 35,
@@ -99,7 +99,7 @@ export const legacyTopics: LearningTopic[] = [
     title: "Phổ biến giáo dục pháp luật / Tra cứu văn bản chính sách",
     category: TopicCategory.LEGAL,
     description: "Tin chính sách mới và công cụ tra cứu văn bản phục vụ học tập.",
-    objective: "Giúp cán bộ, chiến sĩ tiếp cận nhanh chính sách mới, văn bản pháp luật và nội dung tuyên truyền phổ biến giáo dục pháp luật.",
+    objective: "Tiếp cận nhanh chính sách mới, văn bản pháp luật và nội dung tuyên truyền phổ biến giáo dục pháp luật.",
     content: [
       "Màn hình Tin tức cung cấp các nhóm: Tin theo thời gian, Tin trong ngày, Tin chính trị ĐCSVN, Chính sách mới và Tra cứu văn bản chính sách.",
       "Nội dung được cập nhật từ nguồn tin tức và văn bản chính sách đã cấu hình."
@@ -393,7 +393,7 @@ export const legacyRankingEntries: RankingEntry[] = [
   {
     rank: 1,
     userId: CDS_LEGACY_MEMBER_ID,
-    fullName: "Đồng chí học viên",
+    fullName: "Học viên",
     unitId: CDS_LEGACY_UNIT_ID,
     unitName: "Đơn vị học tập",
     points: 95,

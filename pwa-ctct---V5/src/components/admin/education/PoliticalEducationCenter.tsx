@@ -57,25 +57,13 @@ export default function PoliticalEducationCenter({
       setAnalyticsLoading(true);
 
       try {
-        const health = await analyticsService.health(token);
-
-        if (!analyticsService.isSupported(health)) {
-          if (!cancelled) {
-            setAnalyticsAvailable(false);
-            setAnalyticsEvents([]);
-            setAnalyticsSummary(null);
-          }
-          return;
-        }
-
-        const [summary, events] = await Promise.all([
-          analyticsService.getAdminSummary(token, { range }),
-          analyticsService.adminListEvents(token, { range, limit: 200 })
-        ]);
+        // Cùng nguồn sự kiện máy chủ với Tổng quan/Báo cáo; không health
+        // preflight và không đọc summary trùng lặp (specs chỉ dùng events).
+        const events = await analyticsService.adminListEvents(token, { range, limit: 500 });
 
         if (!cancelled) {
           setAnalyticsAvailable(true);
-          setAnalyticsSummary(summary);
+          setAnalyticsSummary(null);
           setAnalyticsEvents(Array.isArray(events) ? events : []);
         }
       } catch {

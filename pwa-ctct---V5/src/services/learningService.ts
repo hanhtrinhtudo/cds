@@ -108,9 +108,11 @@ const quizHasQuestions = async (fileId: string): Promise<boolean> => {
 
 const normalizeQuizOptions = (row: LegacyMaterialQuizRow): string[] => {
   const value = row.options || row.opts || row.choices;
-  if (Array.isArray(value)) return value.map(item => String(item));
-  if (value && typeof value === "object") return ["A", "B", "C", "D"].map(key => value[key]).filter(Boolean).map(String);
-  return ["A", "B", "C", "D"].map(key => row[key] || row[key.toLowerCase()]).filter(Boolean).map(String);
+  // Giữ nguyên vị trí A-D (kể cả ô trống) để đáp án dạng chữ cái/số không bị lệch;
+  // ô trống chỉ bị loại sau khi đã xác định đáp án đúng theo vị trí gốc.
+  if (Array.isArray(value)) return value.map(item => String(item ?? "").trim());
+  if (value && typeof value === "object") return ["A", "B", "C", "D"].map(key => String(value[key] ?? "").trim());
+  return ["A", "B", "C", "D"].map(key => String(row[key] || row[key.toLowerCase()] || "").trim());
 };
 
 const normalizeAnswer = (answer: unknown, options: string[]): string => {
@@ -126,12 +128,14 @@ const normalizeAnswer = (answer: unknown, options: string[]): string => {
 };
 
 const mapQuizRow = (row: LegacyMaterialQuizRow, index: number, fileId: string): MaterialQuizQuestion => {
-  const options = normalizeQuizOptions(row);
+  const rawOptions = normalizeQuizOptions(row);
+  const answer = normalizeAnswer(row.answer ?? row.correct ?? row.dapAn, rawOptions);
+  const options = rawOptions.filter(Boolean);
   return {
     id: String(row.id || row.qid || row.no || `${fileId}_quiz_${index + 1}`),
     question: String(row.q || row.question || row.text || row["cau-hoi"] || `Câu hỏi ${index + 1}`),
     options,
-    answer: normalizeAnswer(row.answer ?? row.correct ?? row.dapAn, options),
+    answer,
     explanation: String(row.explanation || row.giaiThich || row["giai-thich"] || ""),
     topic: String(row.topic || row.chuDe || row["chu-de"] || "")
   };
@@ -193,7 +197,10 @@ export const learningService = {
     if (!fileId || fileId === topicId) return [];
     const payload = await legacyLearningAction<{ items?: LegacyMaterialQuizRow[] }>("quiz.getByFile", { fileId, limit });
     const rows = Array.isArray(payload?.items) ? payload.items : [];
-    return rows.map((row, index) => mapQuizRow(row, index, fileId)).filter(item => item.question && item.options.length);
+    return rows
+      .map((row, index) => mapQuizRow(row, index, fileId))
+      // Chỉ giữ câu dùng được: đủ phương án và đáp án khớp một phương án thật.
+      .filter(item => item.question && item.options.length >= 2 && item.options.includes(item.answer));
   },
 
   async getMaterialSummary(topicId: string): Promise<string> {

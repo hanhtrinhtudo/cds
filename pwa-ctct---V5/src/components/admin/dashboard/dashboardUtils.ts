@@ -1,6 +1,7 @@
 import { AnalyticsEventRecord, AnalyticsSummary } from "../../../services/analyticsService";
 import { User } from "../../../types";
 import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone } from "./dashboardTypes";
+import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
 
 export const eventTypeLabel: Record<string, string> = {
   LOGIN: "Đăng nhập",
@@ -18,9 +19,9 @@ export const eventTypeLabel: Record<string, string> = {
   REVIEW_OPEN: "Xem lại đáp án",
   REVIEW_COMPLETE: "Hoàn thành xem lại",
   NEWS_VIEW: "Xem tin",
-  AI_OPEN: "Mở AI Chính trị viên",
-  AI_PROMPT: "Hỏi AI",
-  AI_RESPONSE: "AI phản hồi",
+  AI_OPEN: "Mở trợ lý học tập",
+  AI_PROMPT: "Hỏi trợ lý học tập",
+  AI_RESPONSE: "Trợ lý học tập phản hồi",
   PROFILE_OPEN: "Mở hồ sơ",
   RESULTS_OPEN: "Mở kết quả",
   ADMIN_OPEN: "Mở quản trị",
@@ -28,13 +29,21 @@ export const eventTypeLabel: Record<string, string> = {
   ADMIN_VIEW_REPORT: "Xem báo cáo"
 };
 
-export const metricText = (value: unknown, suffix = ""): string => {
-  if (value === null || value === undefined || value === "") return "--";
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}${suffix}`;
-  }
-  return `${value}${suffix}`;
+export const finiteMetric = (value: unknown): number | undefined => {
+  if (value === null || value === undefined || value === "") return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
 };
+export const metricText = (value: unknown, suffix = ""): string => {
+  const number = finiteMetric(value);
+  if (number !== undefined) return `${Number.isInteger(number) ? number : number.toFixed(1)}${suffix}`;
+  if (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim())) return `${value}${suffix}`;
+  return "--";
+};
+export const eventLabel = (eventType?: string): string => eventTypeLabel[String(eventType || "")] || "Hoạt động học tập";
+// Historical resourceTitle values are display-mapped only; stored history is unchanged.
+export const resourceTitleLabel = (value?: string): string => ({ ranking: "Xếp hạng", exams: "Kiểm tra" } as Record<string,string>)[String(value || "").trim().toLowerCase()] || String(value || "");
+export const buildOverviewRequestFilters = (filters:{range:"today"|"7d"|"30d";unit:string;eventType?:string;search?:string}) => ({range:filters.range,unit:filters.unit==="all"?undefined:filters.unit,eventType:filters.eventType,query:filters.search,limit:100});
 
 export const formatTime = (value?: string): string => {
   if (!value) return "";
@@ -44,14 +53,11 @@ export const formatTime = (value?: string): string => {
 };
 
 export const unitStatus = (unit: UnitProgressItem): { label: string; tone: WidgetTone } => {
-  const completion = Number(unit.completionRate ?? NaN);
-  const peqi = Number(unit.peqiAverage ?? NaN);
-  const score = Number(unit.averageScore ?? NaN);
-  const signal = Number.isFinite(peqi) ? peqi : Number.isFinite(completion) ? completion : Number.isFinite(score) ? score * 10 : NaN;
-  if (!Number.isFinite(signal)) return { label: "Theo dõi", tone: "neutral" };
-  if (signal >= 80) return { label: "Tốt", tone: "good" };
-  if (signal >= 65) return { label: "Theo dõi", tone: "neutral" };
-  if (signal >= 50) return { label: "Chậm", tone: "warning" };
+  const completion = finiteMetric(unit.completionRate);
+  const denominator = finiteMetric(unit.completionDenominator);
+  if (completion === undefined || !denominator) return { label: "Chưa có dữ liệu", tone: "neutral" };
+  if (completion >= 80) return { label: "Đạt tiến độ", tone: "good" };
+  if (completion >= 50) return { label: "Cần đôn đốc", tone: "warning" };
   return { label: "Cần hỗ trợ", tone: "danger" };
 };
 
@@ -62,25 +68,29 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
   return "neutral";
 };
 
-export const deriveKpis = (summary: AnalyticsSummary, available: boolean): CommandKpi[] => {
-  const units = summary.units || [];
-  const slowUnits = available ? units.filter(unit => Number(unit.completionRate || 0) < 65).length : undefined;
-  const peqiAverage = (summary as AnalyticsSummary & { peqiAverage?: number }).peqiAverage;
+export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
+export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}): CommandKpi[] => {
+  const numerator=finiteMetric(work.participation?.numerator), denominator=finiteMetric(work.participation?.denominator);
+  const rate=denominator&&numerator!==undefined?numerator/denominator*100:undefined;
+  const overdue=finiteMetric(work.overdue), averageScore=finiteMetric(summary.averageScore);
+  const weakLearners=finiteMetric(work.remediationNeeded)??finiteMetric(summary.weakLearners);
+  const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
+  const loginEvents=finiteMetric(summary.loginEventsToday);
   return [
-    { id: "loggedInToday", label: "Đã đăng nhập hôm nay", value: summary.loggedInToday, tone: "neutral", description: "Số tài khoản có phiên đăng nhập trong phạm vi đã chọn." },
-    { id: "learningToday", label: "Đang học", value: summary.learningToday, tone: "good", description: "Học viên có hoạt động học tập gần đây." },
-    { id: "completedToday", label: "Hoàn thành hôm nay", value: summary.completedTopics, tone: "good", description: "Lượt hoàn thành bài học/chuyên đề." },
-    { id: "submissions", label: "Nộp bài ôn tập / kiểm tra", value: summary.quizSubmissions, tone: "neutral", description: "Số lượt nộp bài đã ghi nhận." },
-    { id: "averageScore", label: "Điểm trung bình", value: summary.averageScore, tone: Number(summary.averageScore || 0) >= 8 ? "good" : Number(summary.averageScore || 0) > 0 ? "warning" : "neutral", description: "Điểm trung bình từ kết quả có dữ liệu." },
-    { id: "weakLearners", label: "Học viên cần hỗ trợ", value: summary.weakLearners, tone: Number(summary.weakLearners || 0) > 0 ? "warning" : "neutral", description: "Học viên có tín hiệu cần theo dõi." },
-    { id: "slowUnits", label: "Đơn vị chậm tiến độ", value: slowUnits, tone: Number(slowUnits || 0) > 0 ? "danger" : "neutral", description: "Đơn vị có tiến độ dưới ngưỡng theo dõi." },
-    { id: "peqiAverage", label: "PEQI trung bình", value: peqiAverage, tone: Number(peqiAverage || 0) >= 80 ? "good" : Number(peqiAverage || 0) >= 50 ? "warning" : "neutral", description: "Chỉ số chất lượng giáo dục chính trị toàn phạm vi." }
+    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
+    { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
+    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:"Tính từ kết quả luyện tập đã ghi nhận trong phạm vi đã chọn; không phải kết quả kiểm tra chính thức."},
+    { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
+    { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
+    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:"Số lượt nộp bài, không phải số người."},
+    { id:"plans",label:"Kế hoạch đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt hoặc đang thực hiện trên tổng kế hoạch đã đăng ký."},
+    { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
 };
-
 export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): LearnerSignal[] => {
   const map = new Map<string, LearnerSignal>();
-  events.forEach(event => {
+  const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
+  events.forEach(event => { const known:any=directory.get(event.userId)||directory.get(event.username||""); if(known){event={...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)};}
     const id = event.userId || event.username || event.fullName;
     if (!id) return;
     const existing = map.get(id);
@@ -88,12 +98,17 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
       userId: event.userId || id,
       username: event.username,
       fullName: event.fullName || event.username || "Học viên",
-      unit: event.unit,
+      unit: canonicalUnitName(event.unit),
       activityCount: 0
     };
     next.activityCount += 1;
-    next.latestActivity = event.createdAt || next.latestActivity;
-    if (typeof event.score === "number") next.averageScore = event.score;
+    if (event.createdAt && (!next.latestActivity || Date.parse(event.createdAt) > Date.parse(next.latestActivity))) next.latestActivity = event.createdAt;
+    const score = finiteMetric(event.score);
+    if (score !== undefined) {
+      const count = ((next as any).scoreCount || 0) + 1;
+      (next as any).scoreCount = count;
+      next.averageScore = (((next.averageScore || 0) * (count - 1)) + score) / count;
+    }
     if (event.eventType === "MARK_COMPLETE") next.completedTopics = (next.completedTopics || 0) + 1;
     map.set(id, next);
   });
@@ -103,36 +118,36 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
       userId: user.id,
       username: user.email,
       fullName: user.fullName,
-      unit: user.organizationName || user.unitId,
+      unit: resolveUserUnitName(user),
       activityCount: 0
     });
   });
   return Array.from(map.values())
-    .filter(item => item.activityCount > 0 || item.averageScore !== undefined || item.completedTopics !== undefined)
-    .sort((a, b) => (b.peqi || 0) - (a.peqi || 0) || b.activityCount - a.activityCount)
+    .filter(item => item.activityCount > 0 || finiteMetric(item.averageScore) !== undefined || finiteMetric(item.completedTopics) !== undefined)
+    .sort((a,b)=>(finiteMetric(a.averageScore)??99)-(finiteMetric(b.averageScore)??99)||b.activityCount-a.activityCount)
     .slice(0, 8);
 };
 
 export const deriveAlerts = (summary: AnalyticsSummary, units: UnitProgressItem[], learners: LearnerSignal[], available: boolean): CommandAlert[] => {
   if (!available) return [];
   const alerts: CommandAlert[] = [];
-  const weakLearners = Number(summary.weakLearners || 0);
+  const weakLearners = finiteMetric(summary.weakLearners) || 0;
   if (weakLearners > 0) {
     alerts.push({
       id: "weak-learners",
       severity: weakLearners > 5 ? "danger" : "warning",
       title: "Học viên cần hỗ trợ",
-      description: `${weakLearners} học viên có tín hiệu cần theo dõi trong phạm vi đã chọn.`,
+      description: `${weakLearners} học viên có kết quả cần ôn tập, bồi dưỡng trong phạm vi đã chọn.`,
       scope: "user",
       recommendedAction: "Xem danh sách học viên và nhắc ôn tập phù hợp."
     });
   }
-  units.filter(unit => Number(unit.completionRate || 0) > 0 && Number(unit.completionRate || 0) < 50).slice(0, 3).forEach(unit => {
+  units.filter(unit => (finiteMetric(unit.completionDenominator)||0) > 0 && finiteMetric(unit.completionRate) !== undefined && finiteMetric(unit.completionRate)! < 50).slice(0, 3).forEach(unit => {
     alerts.push({
       id: `slow-${unit.unit}`,
       severity: "warning",
       title: "Đơn vị chậm tiến độ",
-      description: `${unit.unit} có tiến độ hoàn thành thấp hơn ngưỡng theo dõi.`,
+      description: `${unit.unit} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
       scope: "unit",
       recommendedAction: "Kiểm tra kế hoạch học tập và phân công đôn đốc."
     });
@@ -142,7 +157,7 @@ export const deriveAlerts = (summary: AnalyticsSummary, units: UnitProgressItem[
       id: `inactive-${item.userId}`,
       severity: "info",
       title: "Cần kiểm tra mức độ tham gia",
-      description: `${item.fullName} chưa có tín hiệu hoạt động trong dữ liệu gần đây.`,
+      description: `${item.fullName} chưa có hoạt động học tập trong dữ liệu gần đây.`,
       scope: "user",
       recommendedAction: "Xác minh tài khoản và hướng dẫn truy cập nếu cần."
     });

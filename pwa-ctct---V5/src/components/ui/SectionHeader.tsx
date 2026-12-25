@@ -12,8 +12,8 @@ export interface SectionHeaderProps {
 
 export function SectionHeader({ title, description, action, compact = false, className = "" }: SectionHeaderProps) {
   return (
-    <div className={["flex items-start justify-between gap-3", compact ? "pb-0" : "pb-1", className].filter(Boolean).join(" ")}>
-      <div className="min-w-0">
+    <div className={["flex items-start justify-between gap-3 border-b border-[var(--app-color-divider)]", compact ? "pb-2.5" : "pb-3", className].filter(Boolean).join(" ")}>
+      <div className="min-w-0 border-l-[3px] border-[var(--app-color-brand-brass)] pl-3">
         <AppHeading level="h3" variant={compact ? "title" : "headingM"} className="text-[var(--app-color-text-primary)]" truncate>{title}</AppHeading>
         {description && <AppCaption className="mt-0.5 text-[var(--app-color-text-muted)]">{description}</AppCaption>}
       </div>

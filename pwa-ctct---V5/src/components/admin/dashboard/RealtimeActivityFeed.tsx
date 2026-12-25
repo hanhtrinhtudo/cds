@@ -2,7 +2,7 @@ import React from "react";
 import { Clock3 } from "lucide-react";
 import { AnalyticsEventRecord } from "../../../services/analyticsService";
 import { AppCaption, AppHeading, AppText, EmptyState, Skeleton } from "../../ui";
-import { eventTypeLabel, formatTime, metricText } from "./dashboardUtils";
+import { eventLabel, finiteMetric, formatTime, metricText, resourceTitleLabel } from "./dashboardUtils";
 
 interface RealtimeActivityFeedProps {
   loading: boolean;
@@ -16,7 +16,7 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
     <section className="pixel-surface p-4" id="realtime-activity-feed">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <AppHeading level="h2" variant="title">Hoạt động realtime</AppHeading>
+          <AppHeading level="h2" variant="title">Nhật ký hoạt động gần đây</AppHeading>
           <AppCaption>Nhật ký hoạt động học tập mới nhất.</AppCaption>
         </div>
         <Clock3 size={18} className="text-[var(--app-color-text-muted)]" />
@@ -25,7 +25,7 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /><Skeleton variant="list" /></div>}
 
       {!loading && !available && (
-        <EmptyState className="mt-3" title="Kho phân tích chưa sẵn sàng" description="Chưa thể hiển thị dòng hoạt động realtime." />
+        <EmptyState className="mt-3" title="Kho phân tích chưa sẵn sàng" description="Chưa thể hiển thị nhật ký hoạt động gần đây." />
       )}
 
       {!loading && available && events.length === 0 && (
@@ -44,16 +44,16 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
               <div className="min-w-0">
                 <AppText weight="bold" truncate>{event.fullName || event.username || "Học viên"}</AppText>
                 <AppCaption truncate>
-                  {eventTypeLabel[event.eventType] || event.eventType}
-                  {event.resourceTitle ? ` • ${event.resourceTitle}` : ""}
+                  {eventLabel(event.eventType)}
+                  {event.resourceTitle ? ` • ${resourceTitleLabel(event.resourceTitle)}` : ""}
                 </AppCaption>
                 <AppCaption truncate>{event.unit || "Chưa xác định đơn vị"}</AppCaption>
               </div>
               <div className="shrink-0 text-right">
                 <AppCaption>{formatTime(event.createdAt)}</AppCaption>
-                {(event.score !== undefined || event.progressPercent !== undefined) && (
+                {(finiteMetric(event.score) !== undefined || finiteMetric(event.progressPercent) !== undefined) && (
                   <AppCaption color="brand" className="font-bold">
-                    {event.score !== undefined ? metricText(event.score) : metricText(event.progressPercent, "%")}
+                    {finiteMetric(event.score) !== undefined ? `Điểm ${metricText(event.score)}` : `Tiến độ ${metricText(event.progressPercent, "%")}`}
                   </AppCaption>
                 )}
               </div>

@@ -2,6 +2,7 @@ import React from "react";
 import { PEQIResult, AnalyticsSummary } from "../../services/analyticsService";
 import { User } from "../../types";
 import { AppCaption, AppHeading, AppText, Badge } from "../ui";
+import { resolveUserUnitName } from "../../utils/unitCatalog";
 
 export interface AdminLearnerProfileProps {
   learner?: User;
@@ -18,9 +19,9 @@ export default function AdminLearnerProfile({ learner, summary = {}, peqi }: Adm
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <AppText weight="bold" truncate>{learner.fullName}</AppText>
-              <AppCaption truncate>{learner.organizationName || learner.unitId || "Chưa xác định đơn vị"}</AppCaption>
+              <AppCaption truncate>{resolveUserUnitName(learner)}</AppCaption>
             </div>
-            <Badge variant={peqi && peqi.score < 65 ? "warning" : "neutral"}>PEQI {peqi?.score ?? "--"}</Badge>
+            <Badge variant={peqi && peqi.score < 65 ? "warning" : "neutral"}>Chỉ số theo dõi {peqi?.score ?? "--"}</Badge>
           </div>
           <AppCaption>Hoàn thành: {summary.completedTopics ?? "--"} · Bài ôn: {summary.quizSubmissions ?? "--"}</AppCaption>
           {peqi?.recommendation && <AppCaption className="leading-relaxed">{peqi.recommendation}</AppCaption>}

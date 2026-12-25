@@ -20,9 +20,10 @@ const requiredViewports = [
 
 assert.match(app, /id="app-root-shell"/);
 assert.match(app, /w-screen min-h-dvh/);
-assert.match(app, /md:max-w-\[720px\]/);
-assert.match(app, /lg:max-w-\[960px\]/);
-assert.match(app, /xl:max-w-\[1120px\]/);
+assert.match(app, /app-desktop-sidebar hidden lg:flex/);
+assert.match(app, /desktopNavItems/);
+assert.match(app, /max-w-\[1220px\]/);
+assert.equal(app.includes("lg:max-w-[960px]"), false);
 assert.match(app, /h-dvh min-h-dvh/);
 // Chuyển mục cuộn về đầu trang.
 assert.match(app, /mainViewportRef\.current\?\.scrollTo\(\{ top: 0/);
@@ -42,13 +43,16 @@ for (const forbidden of [
 assert.match(app, /id="app-main-viewport"/);
 assert.match(app, /overflow-x-hidden/);
 assert.match(app, /id="bottom-navigation-dock"/);
-assert.match(app, /sticky bottom-0/);
+assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
-assert.match(dashboard, /id="dashboard-banner"/);
+assert.match(dashboard, /Nhiệm vụ hôm nay/);
+assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
 assert.match(dashboard, /id="quick-actions"/);
-assert.match(dashboard, /lg:grid-cols-4/);
+assert.match(dashboard, /grid-cols-3/);
+assert.match(app, /desktopMoreItems/);
+assert.match(app, /Khám phá/);
 
 assert.match(css, /width:\s*100vw/);
 assert.match(css, /min-height:\s*100dvh/);
@@ -57,5 +61,18 @@ assert.match(css, /overflow-x:\s*hidden/);
 assert.match(css, /html\.dark-mode/);
 assert.match(css, /@media \(min-width: 1024px\)/);
 assert.match(css, /@media \(min-width: 1280px\)/);
+assert.match(css, /@media \(min-width: 1440px\)/);
+assert.match(css, /\.app-chip-scroll/);
+assert.match(css, /\.app-desktop-sidebar/);
+assert.match(css, /width:\s*256px\s*!important/);
+assert.match(css, /--app-font-family:\s*"Segoe UI", Roboto/);
+assert.match(css, /\.app-top-bar \{ min-height: 64px !important; height: 64px;/);
 
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
+
+assert.match(css, /\.auth-photo img/);
+assert.match(css, /\.dashboard-identity-banner img/);
+assert.match(dashboard, /political-education-digital\.webp/);
+assert.match(css, /\.dashboard-identity-banner \{[^}]*aspect-ratio: 16 \/ 9/);
+assert.doesNotMatch(css, /\.dashboard-identity-banner \{ height: (92|104|132|156)px/);
+assert.match(css, /\.profile-desktop-grid \{[\s\S]*grid-template-columns: 380px minmax\(0, 1fr\)/);

@@ -3,6 +3,7 @@ export enum UserRole {
   MEMBER = "member",
   INSTRUCTOR = "instructor",
   POLITICAL_OFFICER = "political_officer",
+  LEADER = "leader",
   ADMIN = "admin",
 }
 
@@ -24,9 +25,28 @@ export interface User {
   organizationName?: string;
   organizationPath?: string;
   scopeLevel?: string;
+  username?: string;
+  birthYear?: number;
+  villageId?: string;
+  village?: string;
+  militiaCategory?: string;
+  forceStatus?: string;
+  position?: string;
+  joinedForceAt?: string;
+  note?: string;
+  passwordChangedAt?: string;
+  managementScopes?: string[];
+  isPartyMember?: boolean;
+  forceHistory?: Array<{ changedAt: string; changedBy?: string; fromVillageId?: string; toVillageId?: string; fromCategory?: string; toCategory?: string; fromStatus?: string; toStatus?: string; note?: string }>;
   role: UserRole;
   accountStatus: AccountStatus;
   mustChangePassword?: boolean;
+  activationStatus?: "pending_handover" | "ready" | "activated";
+  handoverConfirmedAt?: string;
+  handoverConfirmedBy?: string;
+  activationExpiresAt?: string;
+  activationCodeHash?: string;
+  activationCodeSalt?: string;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string;
@@ -83,6 +103,16 @@ export interface LearningTopic {
   pdfUrl?: string; // placeholder text or doc id
   assignedUnitIds?: string[];
   assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
+  editorialStatus?: "draft" | "reviewing" | "approved" | "published" | "needs_update";
+  situation?: string;
+  discussionQuestions?: string[];
+  version?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewDueAt?: string;
 }
 
 export interface LearningProgress {
@@ -116,12 +146,21 @@ export interface Question {
   difficulty: "Dễ" | "Trung bình" | "Khó";
   reference: string;
   tags: string[];
+  /** Phân biệt ngân hàng câu hỏi: bài giảng/chuyên đề, nguồn, phiên bản,
+   *  loại đánh giá được phép dùng. Thiếu = chưa ghi, không tự suy diễn. */
+  lessonId?: string;
+  lessonTitle?: string;
+  topicTitle?: string;
+  source?: string;
+  versionLabel?: string;
+  assessmentTypes?: Array<"review" | "mock" | "official">;
+  bankStatus?: "draft" | "approved" | "published" | "retired";
 }
 
 export interface QuizAttempt {
   id: string;
   userId: string;
-  quizType: "topic" | "random" | "weak";
+  quizType: "topic" | "random" | "weak" | "scenario" | "remediation";
   topicId?: string;
   startedAt: string;
   submittedAt?: string;
@@ -131,6 +170,14 @@ export interface QuizAttempt {
   totalQuestions: number;
   answers: { [questionId: string]: number[] }; // Key questionId, value array of chosen option indexes
   status: "in_progress" | "submitted";
+  assessmentType?: "review" | "mock" | "official";
+  gradedByBackend?: boolean;
+  classification?: string;
+  assignmentId?: string;
+  sessionId?: string;
+  /** Bộ câu đã phục vụ cho lượt này; máy chủ chấm đúng bộ này. */
+  questionIds?: string[];
+  skipCount?: number;
 }
 
 export interface Exam {
@@ -145,7 +192,15 @@ export interface Exam {
   passingScore: number; // e.g., 5.0 or 7.0 or 8.0 (scale of 10)
   allowReview: boolean;
   status: "active" | "inactive" | "expired";
-  lifecycleStatus?: "draft" | "scheduled" | "published" | "archived";
+  lifecycleStatus?: "draft" | "approved" | "scheduled" | "published" | "archived";
+  assessmentType?: "mock" | "official";
+  assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
+  approvedBy?: string;
+  approvedAt?: string;
+  publishedAt?: string;
   createdBy: string;
 }
 
@@ -160,6 +215,10 @@ export interface ExamAttempt {
   wrongCount: number;
   passed: boolean;
   status: "in_progress" | "submitted" | "graded" | "reviewed" | "expired";
+  assessmentType?: "mock" | "official";
+  totalQuestions?: number;
+  gradedByBackend?: boolean;
+  classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
   answers: { [questionId: string]: number[] };
 }
 
@@ -214,11 +273,18 @@ export interface LearningAssignment {
   topicId: string;
   assignedToUserId?: string;
   assignedToUnitId?: string;
+  assignedVillageId?: string;
+  assignedMilitiaCategory?: string;
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
   assignedBy: string;
   required: boolean;
   deadline?: string;
   status: "pending" | "completed" | "overdue";
-  createdAt: string;
+  participantStatus?: "not_started"|"in_progress"|"completed"|"overdue"|"exempt"|"deferred"|"equivalent";
+  progressPercent?: number; completedAt?: string; completionSource?: string;
+  decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
+  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean; remediationBasis?: string; guidance?: string; retestExamId?: string; effectiveDeadline?: string; businessStatus?: string;
+  createdAt: string; updatedAt?: string;
 }
 
 export interface ExamAnswer {
@@ -248,6 +314,116 @@ export interface AuditLog {
   entityId: string;
   metadata?: any;
   createdAt: string;
+}
+
+export interface QualityReflection {
+  id: string;
+  userId: string;
+  userName: string;
+  topicId: string;
+  topicTitle: string;
+  situationResponse: string;
+  commitment: string;
+  createdAt: string;
+  topicVersion?: string;
+  assignmentId?: string;
+  sessionId?: string;
+  status?: "submitted" | "reviewed" | "returned";
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  version?: number;
+}
+
+export interface RemediationPlan {
+  id: string;
+  learnerId: string;
+  learnerName: string;
+  topicId: string;
+  topicTitle: string;
+  reason: string;
+  action: string;
+  dueDate: string;
+  status: "planned" | "in_progress" | "retest" | "completed";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  unitName?: string;
+  sourceAttemptId?: string;
+  evidenceSummary?: string;
+  evidenceRefs?: string;
+  weakTopics?: string;
+  baselineScore?: number;
+  baselineAttemptId?: string;
+  reviewAssignmentId?: string;
+  retestAttemptId?: string;
+  afterScore?: number;
+  completionEvidence?: string;
+  version?: number;
+}
+
+export interface ComprehensiveAssessment {
+  id: string;
+  learnerId: string;
+  learnerName: string;
+  period: string;
+  mission?: number;
+  result?: string;
+  evidence: string;
+  sourceRefs?: string;
+  unitName?: string;
+  version?: number;
+  assessorName: string;
+  createdAt: string;
+}
+
+export interface EffectivenessSnapshot {
+  id: string;
+  cohort: string;
+  phase: "baseline" | "follow_up";
+  measuredAt: string;
+  completionRate?: number;
+  knowledgeScore?: number;
+  missionScore?: number;
+  periodStart?: string;
+  periodEnd?: string;
+  source?: string;
+  completionNumerator?: number;
+  completionDenominator?: number;
+  knowledgeScoreSum?: number;
+  knowledgeCount?: number;
+  remediationNumerator?: number;
+  remediationDenominator?: number;
+  remediationRate?: number;
+  attendanceNumerator?: number;
+  attendanceDenominator?: number;
+  attendanceRate?: number;
+  note: string;
+  version?: number;
+  createdBy: string;
+}
+
+export interface RecognitionRecord {
+  id: string;
+  nomineeId?: string;
+  nomineeName: string;
+  period?: string;
+  basis?: string;
+  sourceRefs?: string;
+  version?: number;
+  category: string;
+  evidence: string;
+  status: "proposed" | "approved" | "announced" | "revoked";
+  proposedBy: string;
+  createdAt: string;
+}
+
+export interface EducationQualityRecords {
+  reflections: QualityReflection[];
+  remediationPlans: RemediationPlan[];
+  assessments: ComprehensiveAssessment[];
+  effectiveness: EffectivenessSnapshot[];
+  recognitions: RecognitionRecord[];
 }
 
 export type {

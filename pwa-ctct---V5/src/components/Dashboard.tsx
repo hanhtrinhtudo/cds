@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   User,
   LearningTopic,
@@ -8,22 +8,17 @@ import {
   LearningStatus,
   ExamAttempt
 } from "../types";
-import {
-  BookOpen,
-  Calendar,
-  Award,
-  AlertTriangle,
-  ChevronRight,
-  MessageSquare,
-  HelpCircle,
-  Star
-} from "lucide-react";
-import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState, SectionHeader, Skeleton } from "./ui";
+import { ChevronRight } from "lucide-react";
+import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { displayPersonName, formatPercentVi, friendlySourceName, overallLearningPercent } from "../utils/display";
-import { dedupeNews, filterRelevantNews, prioritizeNews } from "../services/newsService";
+import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName } from "../utils/display";
+import { rankTodayTasks, requiredProgress, isAssignmentDone } from "../utils/learnerHome";
+import { dedupeNews, filterRelevantNews } from "../services/newsService";
+import { sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
+import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
+import { learningService } from "../services/learningService";
 
 interface DashboardProps {
   user: User;
@@ -35,8 +30,9 @@ interface DashboardProps {
   newsLoading?: boolean;
   newsLoadError?: string | null;
   onNavigate: (tab: string, arg?: any) => void;
-  streak: number;
-  averageScore: number;
+  streak?: number;
+  averageScore: number | null;
+  previewAsLearner?: boolean;
 }
 
 export default function Dashboard({
@@ -49,145 +45,53 @@ export default function Dashboard({
   newsLoading = false,
   newsLoadError = null,
   onNavigate,
-  streak,
-  averageScore
+  averageScore,
+  previewAsLearner = false
 }: DashboardProps) {
+  const [myAssignments, setMyAssignments] = useState<any[]>([]);
+  const [assignmentsError, setAssignmentsError] = useState(false);
+  const [assignmentsLoading, setAssignmentsLoading] = useState(true);
+  useEffect(()=>{let active=true;setAssignmentsLoading(true);
+    learningService.getMyAssignments().then((x:any)=>{if(!active)return;const items=Array.isArray(x)?x:x?.items||[];
+      const seen=new Set<string>();setMyAssignments(items.filter((a:any)=>{const k=String(a.id||`${a.topicId}-${a.deadline||""}`);if(seen.has(k))return false;seen.add(k);return true;}));setAssignmentsError(false);})
+    .catch(()=>{if(active)setAssignmentsError(true);}).finally(()=>{if(active)setAssignmentsLoading(false);});
+    return ()=>{active=false;};},[user.id, topics.length]);
+  const navigate = (tab: string, arg?: any) => onNavigate(tab, arg);
+
   const getTopicProgress = (topicId: string) => {
     return progress.find(p => p.userId === user.id && p.topicId === topicId);
   };
 
-  const getPriorityTask = () => {
-    const activeExam = exams.find(e => {
-      if ((e as Exam & { bankMode?: string }).bankMode === "mock") return false;
-      if (e.status !== "active") return false;
-      const submitted = examAttempts?.some(
-        att => att.userId === user.id && att.examId === e.id
-      );
-      return !submitted;
-    });
+  const uniqueTopics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+  const audienceSortedTopics = sortByAudiencePriority(uniqueTopics, topic =>
+    classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)
+  );
 
-    if (activeExam) {
-      return {
-        type: "exam",
-        title: "Kiểm tra đang diễn ra",
-        description: activeExam.title,
-        detail: `${activeExam.durationMinutes} phút • Hạn: ${new Date(
-          activeExam.endDate
-        ).toLocaleDateString("vi-VN")}`,
-        actionText: "Bắt đầu kiểm tra",
-        target: "exams",
-        targetArg: activeExam,
-        badgeColor: "bg-red-50 text-red-700 border-red-200",
-        badgeText: "Đang diễn ra"
-      };
-    }
-
-    const notStartedRequired = topics.find(t => {
-      if (!t.required) return false;
-      const prog = getTopicProgress(t.id);
-      return !prog || prog.status === LearningStatus.NOT_STARTED;
-    });
-
-    if (notStartedRequired) {
-      return {
-        type: "topic",
-        title: "Bài học bắt buộc chưa hoàn thành",
-        description: notStartedRequired.title,
-        detail: `${notStartedRequired.estimatedMinutes} phút${
-          notStartedRequired.deadline
-            ? ` • Hạn: ${new Date(notStartedRequired.deadline).toLocaleDateString("vi-VN")}`
-            : ""
-        }`,
-        actionText: "Mở bài học",
-        target: "learning",
-        targetArg: notStartedRequired,
-        badgeColor: "bg-amber-50 text-amber-700 border-amber-200",
-        badgeText: "Cần học"
-      };
-    }
-
-    const needReviewTopic = topics.find(t => {
-      const prog = getTopicProgress(t.id);
-      return prog?.status === LearningStatus.NEED_REVIEW;
-    });
-
-    if (needReviewTopic) {
-      return {
-        type: "review",
-        title: "Nội dung cần ôn lại",
-        description: needReviewTopic.title,
-        detail: "Kết quả tự luyện cho thấy cần củng cố thêm nội dung này.",
-        actionText: "Ôn lại bài",
-        target: "learning",
-        targetArg: needReviewTopic,
-        badgeColor: "bg-orange-50 text-orange-700 border-orange-200",
-        badgeText: "Cần ôn"
-      };
-    }
-
-    const inProgressRequired = topics.find(t => {
-      if (!t.required) return false;
-      const prog = getTopicProgress(t.id);
-      return prog?.status === LearningStatus.IN_PROGRESS;
-    });
-
-    if (inProgressRequired) {
-      const prog = getTopicProgress(inProgressRequired.id);
-      return {
-        type: "topic",
-        title: "Tiếp tục bài đang học",
-        description: inProgressRequired.title,
-        detail: `Tiến độ: ${prog?.progressPercent || 0}% • ${inProgressRequired.estimatedMinutes} phút`,
-        actionText: "Mở bài học",
-        target: "learning",
-        targetArg: inProgressRequired,
-        badgeColor: "bg-blue-50 text-blue-700 border-blue-200",
-        badgeText: "Cần học"
-      };
-    }
-
-    const anyNotCompleted = topics.find(t => {
-      const prog = getTopicProgress(t.id);
-      return !prog || prog.status !== LearningStatus.COMPLETED;
-    });
-
-    if (anyNotCompleted) {
-      return {
-        type: "topic",
-        title: "Bài học đề xuất",
-        description: anyNotCompleted.title,
-        detail: `Chuyên mục: ${anyNotCompleted.category}`,
-        actionText: "Mở bài học",
-        target: "learning",
-        targetArg: anyNotCompleted,
-        badgeColor: "bg-slate-50 text-[var(--app-color-text-secondary)] border-[var(--app-color-border)]",
-        badgeText: "Đề xuất"
-      };
-    }
-
-    return {
-      type: "done",
-      title: "Đã hoàn thành nhiệm vụ học tập",
-      description: "Đồng chí đã hoàn thành các nội dung được giao.",
-      detail: "Có thể tiếp tục ôn luyện hoặc trao đổi với AI Chính trị viên để mở rộng kiến thức.",
-      actionText: "Trao đổi với AI Chính trị viên",
-      target: "aitutor",
-      targetArg: null,
-      badgeColor: "bg-green-50 text-green-700 border-green-200",
-      badgeText: "Hoàn thành"
-    };
-  };
-
-  const priorityTask = getPriorityTask();
-
-  const completionRate = overallLearningPercent(topics, progress, user.id);
-
-  const weakTopics = topics.filter(t => {
-    const prog = getTopicProgress(t.id);
-    return prog?.status === LearningStatus.NEED_REVIEW;
+  // Một danh sách nhiệm vụ hôm nay đã xếp ưu tiên và khử trùng: quá hạn bắt
+  // buộc → củng cố → bắt buộc đến hạn → kiểm tra chính thức → tiếp tục học.
+  const progressByTopic = new Map(progress.filter(p => p.userId === user.id).map(p => [p.topicId, p]));
+  const submittedExamIds = new Set(examAttempts.filter(a => a.userId === user.id).map(a => a.examId));
+  const todayTasks = rankTodayTasks({
+    assignments: myAssignments, topics: audienceSortedTopics, progressByTopic,
+    exams, submittedExamIds
   });
+  const priorityTask = todayTasks[0] || null;
+  const openTask = (task: NonNullable<typeof priorityTask>) => {
+    if (task.kind === "exam") {
+      const exam = exams.find(e => e.id === task.examId);
+      navigate("exams", exam || task.examId);
+    } else if (task.kind === "remediation") {
+      navigate("quiz", uniqueTopics.find(t => t.id === task.topicId) || task.topicId);
+    } else {
+      navigate("learning", uniqueTopics.find(t => t.id === task.topicId) || task.topicId);
+    }
+  };
+  const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic });
+  const remainingRequired = Math.max(0, required.total - required.done);
+  const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask);
+  const nextSelfStudy = todayTasks.filter(t => t.kind === "topic" || t.kind === "review").slice(0, 3);
 
-  const uniqueNews = prioritizeNews(
+  const uniqueNews = sortNewsByPublishedAtDesc(
     filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
       ...item,
       imageUrl: getNewsImageUrl(item)
@@ -204,254 +108,124 @@ export default function Dashboard({
   return (
     <AppPage variant="plain" id="dashboard-tab-content">
       <AppContainer bleed>
-        <AppStack gap="md" className="pb-3">
-      {/* Greeting */}
-      <div
-        className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-br from-red-700 via-red-800 to-red-950 p-3 text-white"
-        id="dashboard-banner"
-      >
-        <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-y-4 translate-x-3">
-          <BookOpen size={86} />
-        </div>
-
-        <div className="relative space-y-2">
-          <div>
-            <AppCaption as="span" overline className="inline-flex items-center px-2.5 py-0.5 bg-yellow-300 text-red-950 font-extrabold rounded-full tracking-wide">
-              Nhiệm vụ hôm nay
-            </AppCaption>
-
-            <AppHeading level="h2" variant="headingM" color="inverse" className="tracking-tight mt-1.5 leading-tight">
-              Chào đồng chí,
-            </AppHeading>
-
-            <AppHeading level="h3" variant="headingM" className="text-yellow-300 leading-snug break-words">
-              {displayPersonName(user.fullName)}
-            </AppHeading>
-
-            <AppCaption color="inverse" className="text-red-50 mt-1 leading-relaxed">
-              {`Hôm nay là ${new Date().toLocaleDateString("vi-VN", {
-                weekday: "long",
-                day: "numeric",
-                month: "numeric"
-              })}. Hãy hoàn thành các nội dung học tập, ôn luyện và kiểm tra theo kế hoạch.`}
-            </AppCaption>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 bg-red-950/35 rounded-2xl p-1.5">
-            <div className="text-center">
-              <AppCaption overline className="text-yellow-200 uppercase font-extrabold tracking-wide">
-                Tiến độ học tập
-              </AppCaption>
-              <p className="text-xl leading-none font-extrabold text-yellow-300 mt-1">
-                {formatPercentVi(completionRate)}
-              </p>
-            </div>
-
-            <div className="text-center border-l border-white/15">
-              <AppCaption overline className="text-yellow-200 uppercase font-extrabold tracking-wide">
-                Kết quả gần nhất
-              </AppCaption>
-              <p className="text-xl leading-none font-extrabold text-white mt-1">
-                {averageScore > 0 ? averageScore.toFixed(1) : "Chưa có"}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Priority task */}
-      <div className="pixel-surface space-y-2.5 p-3" id="priority-task-box">
-        <div className="flex items-center justify-between gap-2">
-          <AppCaption overline className="font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">
-            Hôm nay cần làm gì?
-          </AppCaption>
-
-          <Badge className={`shrink-0 ${priorityTask.badgeColor}`}>
-            {priorityTask.badgeText}
-          </Badge>
-        </div>
-
-        <div className="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-2xl">
-          <div
-            className={`p-2.5 rounded-2xl shrink-0 ${
-              priorityTask.type === "exam"
-                ? "bg-red-50 text-red-600"
-                : priorityTask.type === "review"
-                  ? "bg-orange-50 text-orange-600"
-                  : "bg-red-50 text-red-700"
-            }`}
-          >
-            {priorityTask.type === "exam" ? <Calendar size={18} /> : <BookOpen size={18} />}
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-1">
-            <AppCaption overline className="font-bold text-[var(--app-color-text-muted)] uppercase tracking-wide leading-snug">
-              {priorityTask.title}
-            </AppCaption>
-            <AppText variant="body" weight="black" className="text-[var(--app-color-text-primary)] leading-snug">
-              {priorityTask.description}
-            </AppText>
-            <AppCaption className="text-[var(--app-color-text-muted)] font-medium leading-relaxed">
-              {priorityTask.detail}
-            </AppCaption>
-          </div>
-        </div>
-
-        <Button
-          type="button"
-          onClick={() => onNavigate(priorityTask.target, priorityTask.targetArg)}
-          variant={priorityTask.type === "review" ? "warning" : "primary"}
-          fullWidth
-          rightIcon={<ChevronRight size={18} />}
-          id="btn-priority-task-action"
-        >
-          {priorityTask.actionText}
-        </Button>
-      </div>
-
-      {/* Quick actions */}
-      <div className="pixel-surface space-y-2.5 p-3" id="quick-actions">
-        <SectionHeader title="Truy cập nhanh" compact />
-
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          <button
-            onClick={() => onNavigate("learning")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
-          >
-            <div className="p-1.5 bg-red-100 text-red-700 rounded-xl shrink-0">
-              <BookOpen size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Học tập</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Mở tài liệu</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("quiz")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
-          >
-            <div className="p-1.5 bg-blue-100 text-blue-700 rounded-xl shrink-0">
-              <HelpCircle size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Ôn trắc nghiệm</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Tự luyện câu hỏi</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("exams")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
-          >
-            <div className="p-1.5 bg-amber-100 text-amber-700 rounded-xl shrink-0">
-              <Calendar size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">Kiểm tra</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Thi thử, kiểm tra</AppCaption>
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate("aitutor")}
-            className="p-2 bg-slate-50 hover:bg-red-50 active:scale-[0.98] rounded-2xl text-left transition flex items-center gap-2 min-h-[48px]"
-          >
-            <div className="p-1.5 bg-rose-100 text-rose-700 rounded-xl shrink-0">
-              <MessageSquare size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[var(--app-color-text-primary)] truncate">AI Chính trị viên</p>
-              <AppCaption truncate className="text-[var(--app-color-text-muted)]">Hỏi, tóm tắt, giải thích</AppCaption>
-            </div>
-          </button>
-        </div>
-      </div>
-
-      {/* Weak topics */}
-      <div className="pixel-surface space-y-2.5 p-3" id="weak-topics-box">
-        <SectionHeader title="Nội dung cần củng cố" compact action={<AlertTriangle className="text-orange-500" size={16} />} />
-
-        {weakTopics.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs text-[var(--app-color-text-muted)] leading-relaxed">
-              Các nội dung dưới đây cần được ôn lại để nâng cao kết quả học tập.
+        <AppStack gap="md" className="mx-auto max-w-[1220px] pb-4">
+          <header className="pt-1 lg:pt-2">
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
+              {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" })}
             </p>
+            <h2 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
+              Chào đồng chí {displayPersonName(user.fullName)}
+            </h2>
+            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Nắm vững nội dung, liên hệ thực tiễn, hoàn thành nhiệm vụ</p>
+            {previewAsLearner && <p className="mt-1 text-sm font-semibold text-amber-900" role="status">Xem trước giao diện người học: chỉ xem, không ghi dữ liệu học tập.</p>}
+          </header>
 
-            {weakTopics.map(t => (
-              <div
-                key={t.id}
-                className="p-2.5 bg-orange-50/80 rounded-2xl flex items-center justify-between gap-2 text-sm"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-2 h-2 bg-orange-500 rounded-full shrink-0" />
-                  <p className="font-bold text-[var(--app-color-text-primary)] truncate">{t.title}</p>
-                </div>
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
+          <figure className="dashboard-identity-banner order-1 lg:order-2" aria-hidden="true">
+            <img
+              src="/images/political-education-digital.webp"
+              srcSet="/images/political-education-digital-mobile.webp 900w, /images/political-education-digital.webp 1600w"
+              sizes="(max-width: 1023px) 100vw, 560px"
+              alt=""
+              loading="lazy"
+            />
+          </figure>
 
-                <button
-                  onClick={() => onNavigate("learning", t)}
-                  className="text-orange-800 text-xs font-extrabold shrink-0 flex items-center hover:underline"
-                >
-                  <span>Ôn lại</span>
-                  <ChevronRight size={12} />
-                </button>
+          <section className="pixel-surface order-2 grid gap-5 p-4 sm:p-5 lg:order-1 lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
+            <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
+            {assignmentsLoading && !priorityTask && <p className="mt-2 text-sm font-semibold" role="status">Đang tải nhiệm vụ được giao…</p>}
+            {assignmentsError && <p className="mt-2 text-sm font-semibold text-amber-900" role="alert">Chưa tải được nhiệm vụ được giao (lỗi tải, không phải chưa có nhiệm vụ). Bài bắt buộc vẫn hiển thị dưới đây.</p>}
+            <h3 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
+              {priorityTask ? priorityTask.title : "Đã hoàn thành các nhiệm vụ hiện có"}
+            </h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--app-color-text-muted)]">
+              {priorityTask ? `${priorityTask.badge} · ${priorityTask.detail}` : "Đồng chí có thể tự học thêm hoặc ôn lại nội dung đã học."}
+            </p>
+            <div className="mt-4">
+              <div className="flex items-center justify-between gap-3 text-sm font-semibold text-[var(--app-color-text-secondary)]">
+                <span>{required.basis === "assignment" ? "Nhiệm vụ bắt buộc được giao" : "Bài bắt buộc"}</span>
+                <span>{required.total ? `${required.done}/${required.total} · ${formatPercentVi(required.percent ?? 0)}` : "Chưa có nhiệm vụ bắt buộc"}</span>
               </div>
-            ))}
+              {required.percent !== null && (
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(required.percent)} aria-label={`Tiến độ nhiệm vụ bắt buộc ${formatPercentVi(required.percent)}`}>
+                <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, required.percent))}%` }} />
+              </div>)}
+            </div>
+            <Button
+              type="button"
+              onClick={() => priorityTask ? openTask(priorityTask) : navigate("learning")}
+              variant="primary"
+              rightIcon={<ChevronRight size={17} />}
+              id="btn-priority-task-action"
+              className="mt-4 min-h-11 w-full px-5 text-[15px] sm:w-auto"
+            >
+              {priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation" ? "Ôn tập củng cố ngay" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
+            </Button>
+            </div>
+            <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:p-4" aria-label="Tổng quan học tập">
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bắt buộc còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{required.done}/{required.total}</p></div>
+              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Kết quả gần nhất</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : `${averageScore.toFixed(1)}/10`}</p></div>
+            </aside>
+          </section>
           </div>
-        ) : (
-          <EmptyState
-            icon={<Star size={20} className="text-amber-400 fill-amber-400" />}
-            title="Chưa có nội dung cần củng cố"
-            description="Tiếp tục duy trì học tập và ôn luyện thường xuyên."
-            className="py-3"
-          />
-        )}
-      </div>
 
-      {/* News */}
-      <div className="pixel-surface space-y-2 p-3" id="notices-box">
-        <SectionHeader
-          title="Tin tức và thông báo"
-          compact
-          className="pb-0.5"
-          action={<button
-            onClick={() => onNavigate("news")}
-            className="inline-flex min-h-11 items-center gap-0.5 text-xs text-red-700 font-extrabold hover:underline"
-          >
-            <span>Xem tất cả</span>
-            <ChevronRight size={13} />
-          </button>}
-        />
-
-        <div className="space-y-1.5">
-          {dashboardNotices.map(notice => (
-            <NewsItem
-              key={notice.id}
-              title={notice.title}
-              summary={notice.summary}
-              category={notice.category}
-              source={friendlySourceName((notice as any).source)}
-              imageUrl={getNewsImageUrl(notice)}
-              compact
-              className="bg-slate-50 shadow-none hover:border-red-100 hover:bg-red-50/40"
-              onOpen={() => onNavigate("news_detail", notice)}
-            />
-          ))}
-
-          {dashboardNotices.length === 0 && newsLoading && (
-            <Skeleton variant="news" />
+          {(nextAssigned.length > 0 || myAssignments.some(a => isAssignmentDone(a))) && (
+            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="assigned-tasks-title">
+              <h3 id="assigned-tasks-title" className="text-sm font-extrabold">Nhiệm vụ được giao tiếp theo</h3>
+              <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
+                {nextAssigned.map(task => (
+                  <button key={task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
+                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
+                    <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+                  </button>
+                ))}
+                {nextAssigned.length === 0 && <p className="py-2 text-sm text-[var(--app-color-text-muted)]">Không còn nhiệm vụ được giao nào đang chờ ngoài nhiệm vụ hôm nay.</p>}
+              </div>
+            </section>
           )}
 
-          {dashboardNotices.length === 0 && !newsLoading && (
-            <EmptyState
-              variant="news"
-              title={newsLoadError ? "Không thể tải tin tức" : "Hiện chưa có tin tức mới"}
-              description={newsLoadError ? "Vui lòng mở chuyên mục Tin tức và thử lại." : "Tin tức mới sẽ được hiển thị tại đây."}
-              action={<Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("news")}>Xem tin tức</Button>}
-            />
+          {nextSelfStudy.length > 0 && (
+            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="self-study-title">
+              <h3 id="self-study-title" className="text-sm font-extrabold">Tự học và ôn lại</h3>
+              <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
+                {nextSelfStudy.map(task => (
+                  <button key={task.topicId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
+                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
+                    <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
-        </div>
-      </div>
+
+          <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="dashboard-news-title">
+            <div className="flex items-center justify-between gap-3">
+              <h3 id="dashboard-news-title" className="text-sm font-extrabold">Tin mới</h3>
+              <button type="button" onClick={() => navigate("news")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)] hover:underline">Tất cả tin</button>
+            </div>
+            <div className="mt-1 space-y-1">
+              {dashboardNotices.slice(0, 2).map(notice => (
+                <NewsItem
+                  key={notice.id}
+                  title={notice.title}
+                  summary={notice.summary}
+                  category={notice.category}
+                  source={friendlySourceName((notice as any).source)}
+                  publishedAt={formatViDateTime(notice.publishedAt)}
+                  imageUrl={getNewsImageUrl(notice)}
+                  compact
+                  className="shadow-none"
+                  onOpen={() => navigate("news_detail", notice)}
+                />
+              ))}
+              {dashboardNotices.length === 0 && newsLoading && <Skeleton variant="news" />}
+              {dashboardNotices.length === 0 && !newsLoading && (
+                <p className="py-2 text-sm text-[var(--app-color-text-muted)]">{newsLoadError ? "Không thể tải tin tức." : "Chưa có tin mới."}</p>
+              )}
+            </div>
+          </section>
         </AppStack>
       </AppContainer>
     </AppPage>

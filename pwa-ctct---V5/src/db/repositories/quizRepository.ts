@@ -171,7 +171,7 @@ function mapDbQuizAttempt(row: any): QuizAttempt {
     wrongCount: row.wrong_count,
     totalQuestions: row.total_questions,
     answers: row.answers || {},
-    status: row.status as any
+    status: row.status as any, assessmentType: row.assessment_type || "review", gradedByBackend: !!row.graded_by_backend, classification: row.classification || undefined, assignmentId: row.assignment_id || undefined, sessionId: row.session_id || undefined
   };
 }
 
@@ -188,6 +188,6 @@ function mapQuizAttemptToDb(attempt: QuizAttempt): any {
     wrong_count: attempt.wrongCount,
     total_questions: attempt.totalQuestions,
     answers: attempt.answers,
-    status: attempt.status
+    status: attempt.status, assessment_type: attempt.assessmentType || "review", graded_by_backend: !!attempt.gradedByBackend, classification: attempt.classification || null, assignment_id: attempt.assignmentId || null, session_id: attempt.sessionId || null
   };
 }

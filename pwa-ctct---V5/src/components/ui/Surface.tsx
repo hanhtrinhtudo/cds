@@ -16,7 +16,7 @@ const variantClass: Record<SurfaceVariant, string> = {
 };
 
 export function Surface({ variant = "neutral", className = "", ...props }: SurfaceProps) {
-  return <div {...props} className={["rounded-2xl p-2.5", variantClass[variant], className].filter(Boolean).join(" ")} />;
+  return <div {...props} className={["rounded-[12px] border border-[var(--app-color-divider)] p-3.5", variantClass[variant], className].filter(Boolean).join(" ")} />;
 }
 
 export default Surface;

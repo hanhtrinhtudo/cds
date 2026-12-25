@@ -1,4 +1,5 @@
 import { supabase } from "../supabaseClient";
+import { fetchAllPages } from "../../utils/learningParticipation";
 import { LearningTopic, LearningSection, LearningAssignment, LearningProgress, LearningStatus, TopicCategory } from "../../types";
 
 export const learningRepository = {
@@ -98,30 +99,55 @@ export const learningRepository = {
 
   // --- ASSIGNMENTS ---
   async getAssignments(): Promise<LearningAssignment[]> {
-    const { data, error } = await supabase
-      .from("learning_assignments")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in learningRepository.getAssignments:", error);
-      throw new Error(`Failed to fetch assignments: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbAssignment);
+    const rows=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch assignments: ${error.message}`);return data||[];});
+    return rows.map(mapDbAssignment);
   },
 
-  async getAssignmentsForUser(userId: string, unitId: string): Promise<LearningAssignment[]> {
-    const { data, error } = await supabase
-      .from("learning_assignments")
-      .select("*")
-      .or(`assigned_to_user_id.eq.${userId},assigned_to_unit_id.eq.${unitId}`)
-      .order("created_at", { ascending: false });
-
-    if (error) throw new Error(`Failed to fetch user assignments: ${error.message}`);
-    return (data || []).map(mapDbAssignment);
+  async getAssignmentsForUser(
+    userId: string,
+    unitId: string,
+    villageId?: string,
+    militiaCategory?: string
+  ): Promise<LearningAssignment[]> {
+    const conditions = [
+      `assigned_to_user_id.eq.${userId}`,
+      ...(unitId ? [`assigned_to_unit_id.eq.${unitId}`] : []),
+      ...(villageId ? [`assigned_village_id.eq.${villageId}`] : []),
+      ...(militiaCategory ? [`assigned_militia_category.eq.${militiaCategory}`] : [])
+    ];
+    const data=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").or(conditions.join(",")).order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch user assignments: ${error.message}`);return data||[];});
+    // Lọc lại phía máy chủ: bản ghi theo thôn+đối tượng chỉ khớp khi cả hai
+    // cùng đúng; bản ghi đã resolve theo từng người dùng luôn khớp theo userId.
+    return (data || [])
+      .map(mapDbAssignment)
+      .filter(assignment => {
+        if (assignment.assignedToUserId) return assignment.assignedToUserId === userId;
+        if (assignment.assignmentScope === "village_category") {
+          return (
+            !!villageId &&
+            !!militiaCategory &&
+            assignment.assignedVillageId === villageId &&
+            assignment.assignedMilitiaCategory === militiaCategory
+          );
+        }
+        if (assignment.assignmentScope === "village") {
+          return !!villageId && assignment.assignedVillageId === villageId;
+        }
+        if (assignment.assignmentScope === "category") {
+          return !!militiaCategory && assignment.assignedMilitiaCategory === militiaCategory;
+        }
+        return !!unitId && assignment.assignedToUnitId === unitId;
+      });
   },
 
+  async updateAssignment(id: string, updates: Partial<LearningAssignment>, expectedVersion?: number): Promise<LearningAssignment> {
+    let q=supabase.from("learning_assignments").update({...mapPartialAssignmentToDb(updates),version:(expectedVersion||1)+1}).eq("id", id);
+    if(expectedVersion!==undefined)q=q.eq("version",expectedVersion);
+    const { data, error } = await q.select().maybeSingle();
+    if (error) throw new Error(`Failed to update assignment: ${error.message}`);
+    if(!data)throw Object.assign(new Error("Assignment version conflict"),{status:409,code:"VERSION_CONFLICT"});
+    return mapDbAssignment(data);
+  },
   async addAssignment(assignment: LearningAssignment): Promise<LearningAssignment> {
     const dbAssignment = mapAssignmentToDb(assignment);
     const { data, error } = await supabase
@@ -233,7 +259,12 @@ function mapDbTopic(row: any): LearningTopic {
     videoUrl: row.video_url || undefined,
     pdfUrl: row.pdf_url || undefined,
     assignedUnitIds: Array.isArray(row.assigned_unit_ids) ? row.assigned_unit_ids : [],
-    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : []
+    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [],
+    assignedVillageIds: Array.isArray(row.assigned_village_ids) ? row.assigned_village_ids : [],
+    assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
+      ? row.assigned_militia_categories
+      : [],
+    assignmentScope: row.assignment_scope || undefined
   };
 }
 
@@ -257,8 +288,15 @@ function mapTopicToDb(topic: LearningTopic): any {
     updated_at: topic.updatedAt,
     video_url: topic.videoUrl || null,
     pdf_url: topic.pdfUrl || null,
-    assigned_unit_ids: topic.assignedUnitIds,
-    assigned_user_ids: topic.assignedUserIds
+    assigned_unit_ids: topic.assignedUnitIds || [],
+    assigned_user_ids: topic.assignedUserIds || [],
+    ...(topic.assignedVillageIds?.length
+      ? { assigned_village_ids: topic.assignedVillageIds }
+      : {}),
+    ...(topic.assignedMilitiaCategories?.length
+      ? { assigned_militia_categories: topic.assignedMilitiaCategories }
+      : {}),
+    ...(topic.assignmentScope ? { assignment_scope: topic.assignmentScope } : {})
   };
 }
 
@@ -281,6 +319,13 @@ function mapPartialTopicToDb(updates: Partial<LearningTopic>): any {
   if (updates.pdfUrl !== undefined) db.pdf_url = updates.pdfUrl || null;
   if (updates.assignedUnitIds !== undefined) db.assigned_unit_ids = updates.assignedUnitIds;
   if (updates.assignedUserIds !== undefined) db.assigned_user_ids = updates.assignedUserIds;
+  if (updates.assignedVillageIds !== undefined) {
+    db.assigned_village_ids = updates.assignedVillageIds;
+  }
+  if (updates.assignedMilitiaCategories !== undefined) {
+    db.assigned_militia_categories = updates.assignedMilitiaCategories;
+  }
+  if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
   return db;
 }
 
@@ -312,11 +357,19 @@ function mapDbAssignment(row: any): LearningAssignment {
     topicId: row.topic_id,
     assignedToUserId: row.assigned_to_user_id || undefined,
     assignedToUnitId: row.assigned_to_unit_id || undefined,
+    assignedVillageId: row.assigned_village_id || undefined,
+    assignedMilitiaCategory: row.assigned_militia_category || undefined,
+    assignmentScope: row.assignment_scope || undefined,
     assignedBy: row.assigned_by || "",
     required: row.required,
     deadline: row.deadline || undefined,
     status: row.status as any,
-    createdAt: row.created_at
+    participantStatus: row.participant_status && row.participant_status!=="not_started" ? row.participant_status : (row.status==="completed"||Number(row.progress_percent)>=100?"completed":Number(row.progress_percent)>0||row.status==="in_progress"?"in_progress":"not_started"), version:Number(row.version||1),
+    progressPercent: Number(row.progress_percent||0), completedAt: row.completed_at||undefined,
+    completionSource: row.completion_source||undefined, decisionReason: row.decision_reason||undefined,
+    decisionBy: row.decision_by||undefined, decisionAt: row.decision_at||undefined,
+    deferredUntil: row.deferred_until||undefined, history: Array.isArray(row.history)?row.history:[],
+    note: row.note||undefined, sourceAttemptId:row.source_attempt_id||undefined, remediation:!!row.remediation, createdAt: row.created_at, updatedAt: row.updated_at||undefined
   };
 }
 
@@ -326,11 +379,21 @@ function mapAssignmentToDb(assign: LearningAssignment): any {
     topic_id: assign.topicId,
     assigned_to_user_id: assign.assignedToUserId || null,
     assigned_to_unit_id: assign.assignedToUnitId || null,
+    ...(assign.assignedVillageId ? { assigned_village_id: assign.assignedVillageId } : {}),
+    ...(assign.assignedMilitiaCategory
+      ? { assigned_militia_category: assign.assignedMilitiaCategory }
+      : {}),
+    ...(assign.assignmentScope ? { assignment_scope: assign.assignmentScope } : {}),
     assigned_by: assign.assignedBy || null,
     required: assign.required,
     deadline: assign.deadline || null,
     status: assign.status,
-    created_at: assign.createdAt
+    participant_status: assign.participantStatus||"not_started", progress_percent: assign.progressPercent||0,
+    completed_at: assign.completedAt||null, completion_source: assign.completionSource||null,
+    decision_reason: assign.decisionReason||null, decision_by: assign.decisionBy||null,
+    decision_at: assign.decisionAt||null, deferred_until: assign.deferredUntil||null,
+    history: assign.history||[], note: assign.note||null, source_attempt_id:assign.sourceAttemptId||null, remediation:!!assign.remediation, version: assign.version||1,
+    created_at: assign.createdAt, updated_at: assign.updatedAt||assign.createdAt
   };
 }
 
@@ -347,4 +410,11 @@ function mapDbProgress(row: any): LearningProgress {
     needReview: row.need_review,
     scoreImpact: row.score_impact ? Number(row.score_impact) : undefined
   };
+}
+
+function mapPartialAssignmentToDb(u: Partial<LearningAssignment>): any {
+  const d:any={updated_at:new Date().toISOString()};
+  const map:any={status:"status",participantStatus:"participant_status",progressPercent:"progress_percent",completedAt:"completed_at",completionSource:"completion_source",decisionReason:"decision_reason",decisionBy:"decision_by",decisionAt:"decision_at",deferredUntil:"deferred_until",history:"history",deadline:"deadline",required:"required",note:"note",sourceAttemptId:"source_attempt_id",remediation:"remediation"};
+  for(const k of Object.keys(map)) if((u as any)[k]!==undefined)d[map[k]]=(u as any)[k]??null;
+  return d;
 }

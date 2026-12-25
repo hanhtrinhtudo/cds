@@ -1,6 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -157,11 +158,11 @@ type AIMode = (typeof AI_MODES)[number];
 
 const MODE_INSTRUCTIONS: Record<AIMode, string> = {
   FAST: "Tóm tắt ngắn gọn, nêu các ý chính cần ghi nhớ.",
-  DEEP: "Phân tích sâu, có hệ thống, liên hệ thực tiễn đơn vị cơ sở.",
+  DEEP: "Phân tích sâu, có hệ thống, liên hệ nhiệm vụ dân quân tự vệ, Ban CHQS xã và quốc phòng địa phương.",
   DRILL: "Tạo câu hỏi ôn tập kèm đáp án gợi ý ở cuối, tách rõ câu hỏi và đáp án.",
   EXPLAIN: "Giải thích dễ hiểu từng bước, nêu vì sao đáp án đúng và lỗi thường gặp nếu có.",
   POLICY: "Giải thích văn bản/chính sách ở mức tham khảo học tập; không tự bịa số hiệu, điều khoản; nhắc đối chiếu văn bản chính thức.",
-  STUDY_PLAN: "Lập kế hoạch học tập ngắn ngày, chia theo ngày, khả thi với thời gian của quân nhân/công chức cơ sở."
+  STUDY_PLAN: "Lập kế hoạch học tập ngắn ngày, chia theo ngày, khả thi với thời gian huấn luyện/làm việc của dân quân tự vệ tại địa phương."
 };
 
 const jsonResponse = (statusCode: number, body: unknown): FunctionResponse => ({
@@ -232,7 +233,9 @@ const asRecord = (value: unknown): Record<string, any> =>
 
 const buildSystemInstruction = (mode: AIMode): string =>
   [
-    'Bạn là trợ lý học tập "AI Chính trị viên số" phục vụ giáo dục chính trị, lý luận và phổ biến pháp luật tại đơn vị cơ sở Việt Nam.',
+    'Bạn là trợ lý học tập "AI Chính trị viên số" của Trung tâm Giáo dục Chính trị số, Ban CHQS xã Yên Thế, phục vụ chủ yếu lực lượng dân quân tự vệ.',
+    "Dữ liệu/nội dung gốc tham khảo từ Ban CHPTKV3; không tự nhận đó là dữ liệu do Ban CHQS xã Yên Thế ban hành.",
+    "Ưu tiên nhiệm vụ DQTV, Ban CHQS xã, quốc phòng địa phương, dân vận và sẵn sàng chiến đấu tại địa phương. Luôn phân biệt quy định/nội dung cho DQTV với nội dung chỉ dành cho lực lượng thường trực; nếu tài liệu thiên về thường trực, ghi rõ chỉ tham khảo và cần biên soạn lại trước khi áp dụng cho DQTV.",
     "Trả lời bằng tiếng Việt, lịch sự, nghiêm túc, dễ hiểu; chia ý ngắn bằng gạch đầu dòng khi phù hợp.",
     "Bạn hỗ trợ học tập, không phải cơ quan có thẩm quyền giải thích pháp luật chính thức.",
     "Không tự bịa điều luật, điều khoản, số hiệu văn bản hay trích dẫn; khi không chắc chắn hãy nói rõ và đề nghị đối chiếu tài liệu chính thức.",
@@ -314,6 +317,16 @@ const normalizeConversation = (
   return normalized;
 };
 
+
+async function fetchApprovedSources(event:NetlifyEvent,question:string,ctx:any){
+  const url=process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
+  const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
+  if(!url||!token)return[];
+  try{const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"quality_records_list",token})});
+  const data:any=await r.json();
+  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),Array.isArray(data.records)?data.records:[],4,aiScopeForContext(ctx));
+  return relevantSourcesForContext(found,ctx);}catch{return[];}
+}
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
@@ -348,17 +361,25 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
+  const aiCtx=normalizeAIContext(payload);
+  const refusal=sensitiveRequest(question)
+    ? "AI không xử lý nội dung mật hoặc thông tin đăng nhập. Đồng chí chỉ hỏi nội dung học tập đã công bố."
+    : aiBoundaryRefusal(question,aiCtx);
+  if(refusal)return jsonResponse(200,{ok:true,verified:false,data:{answer:refusal,sources:[],mode,warnings:["AI_BOUNDARY"]},answer:refusal,content:refusal});
+  const aiSources=await fetchApprovedSources(event,question,aiCtx);
+  if(!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
   try {
     const generated = await generateAIText({
       systemInstruction: buildSystemInstruction(mode),
-      messages: normalizeConversation(payload, question)
+      messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}]
     });
+    const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx);
     return jsonResponse(200, {
       ok: true,
       verified: true,
       data: {
-        answer: generated.text,
-        sources: [],
+        answer: guarded.answer,
+        sources: guarded.citations,
         mode,
         model: generated.model,
         provider: generated.provider,
@@ -366,8 +387,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
           ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
           : []
       },
-      answer: generated.text,
-      content: generated.text
+      answer: guarded.answer,
+      content: guarded.answer
     });
   } catch (error: any) {
     const failure = {

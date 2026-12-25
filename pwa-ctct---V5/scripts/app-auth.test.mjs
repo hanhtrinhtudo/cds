@@ -12,6 +12,7 @@ const frontend = [
   read("src/components/Auth.tsx")
 ].join("\n");
 const userRepository = read("src/db/repositories/userRepository.ts");
+const provisioningDoc = read("docs/real-account-provisioning.md");
 
 assert.match(schema, /CREATE TABLE IF NOT EXISTS users\s*\(/);
 assert.match(schema, /id UUID PRIMARY KEY DEFAULT gen_random_uuid\(\)/);
@@ -36,16 +37,18 @@ assert.match(server, /\/api\/users\/:id\/change-role/);
 assert.doesNotMatch(server, /dev-only-change-me-jwt-secret/);
 assert.doesNotMatch(`${server}\n${frontend}`, /supabase\.auth|auth\.admin/);
 assert.doesNotMatch(frontend, /SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET/);
-assert.match(userRepository, /const USER_COLUMNS = "id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at"/);
+assert.match(userRepository, /const LEGACY_USER_COLUMNS =\s*"id,full_name,email,phone,unit_id,role,account_status,must_change_password,created_at,updated_at,last_login_at"/);
+assert.match(userRepository, /username,birth_year,village_id,village_name,militia_category,force_status/);
+assert.match(userRepository, /password_changed_at,management_scopes,force_history/);
 assert.doesNotMatch(userRepository.match(/const USER_COLUMNS = ([^;]+)/)?.[1] || "", /password_hash/);
 
-const adminHash = seed.match(/'admin@example\.com'.*?'(\$2[aby]\$[^']+)'/s)?.[1];
-const demoHash = seed.match(/'cuong@example\.com'.*?'(\$2[aby]\$[^']+)'/s)?.[1];
-assert.ok(adminHash && await bcrypt.compare("Admin@123456", adminHash));
-assert.ok(demoHash && await bcrypt.compare("Demo@123456", demoHash));
-
-for (const account of ["admin@example.com", "cuong@example.com", "instructor@example.com", "member@example.com"]) {
-  assert.ok(seed.includes(`'${account}'`), `Missing seed account: ${account}`);
-}
-
+assert.doesNotMatch(seed, /INSERT INTO users|example\.com/);
 console.log("App-managed auth checks passed.");
+
+assert.match(server, /canManageAccountStatus/);
+assert.match(server, /actor\.user\.role === UserRole\.POLITICAL_OFFICER/);
+assert.match(server, /target\.role === UserRole\.MEMBER/);
+assert.match(frontend, /Chức năng này chưa được nối với hệ thống tài khoản Apps Script/);
+assert.match(read("src/utils/roleCatalog.ts"), /instructor[\s\S]*giang_vien/);
+assert.match(provisioningDoc, /Đăng ký công khai chỉ tạo tài khoản người học/);
+assert.match(provisioningDoc, /Chỉ quản trị viên hiện hữu/);

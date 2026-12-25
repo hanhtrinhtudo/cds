@@ -1,9 +1,25 @@
 import { supabase } from "../supabaseClient";
 import { Exam, ExamAttempt, ExamAnswer } from "../../types";
+import { fetchAllPages } from "../../utils/learningParticipation";
+
+/**
+ * Trường giao kỳ thi theo thôn/đối tượng dân quân lưu trên bảng exams
+ * (assigned_user_ids/assigned_village_ids/assigned_militia_categories/
+ * assignment_scope). Kiểu Exam dùng chung chưa khai báo các trường này nên
+ * repository nhận/trả qua kiểu mở rộng; server kiểm tra scope Ban CHQS
+ * trước khi ghi.
+ */
+export type ExamAssignmentFields = {
+  assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
+};
+export type ExamWithAssignment = Exam & ExamAssignmentFields;
 
 export const examRepository = {
   // --- EXAMS ---
-  async getExams(): Promise<Exam[]> {
+  async getExams(): Promise<ExamWithAssignment[]> {
     const { data, error } = await supabase
       .from("exams")
       .select("*")
@@ -17,7 +33,7 @@ export const examRepository = {
     return (data || []).map(mapDbExam);
   },
 
-  async getExamById(id: string): Promise<Exam | null> {
+  async getExamById(id: string): Promise<ExamWithAssignment | null> {
     const { data, error } = await supabase
       .from("exams")
       .select("*")
@@ -32,7 +48,7 @@ export const examRepository = {
     return data ? mapDbExam(data) : null;
   },
 
-  async addExam(exam: Exam): Promise<Exam> {
+  async addExam(exam: ExamWithAssignment): Promise<ExamWithAssignment> {
     const dbExam = mapExamToDb(exam);
     const { data, error } = await supabase
       .from("exams")
@@ -48,7 +64,10 @@ export const examRepository = {
     return mapDbExam(data);
   },
 
-  async updateExam(id: string, updates: Partial<Exam>): Promise<Exam> {
+  async updateExam(
+    id: string,
+    updates: Partial<ExamWithAssignment>
+  ): Promise<ExamWithAssignment> {
     const dbUpdates = mapPartialExamToDb(updates);
     const { data, error } = await supabase
       .from("exams")
@@ -66,19 +85,12 @@ export const examRepository = {
   },
 
   // --- EXAM ATTEMPTS ---
-  async getExamAttempts(): Promise<ExamAttempt[]> {
-    const { data, error } = await supabase
-      .from("exam_attempts")
-      .select("*")
-      .order("started_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in examRepository.getExamAttempts:", error);
-      throw new Error(`Failed to fetch exam attempts: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbExamAttempt);
+  async getExamAttempts(): Promise<ExamAttempt[]> { return this.getExamAttemptsScoped({}); },
+  async getExamAttemptsScoped(scope:{examId?:string;userId?:string;userIds?:string[];assessmentType?:string;statuses?:string[]}={}): Promise<ExamAttempt[]> {
+    const rows=await fetchAllPages(async(from,to)=>{let q=supabase.from("exam_attempts").select("*").order("started_at",{ascending:false});if(scope.examId)q=q.eq("exam_id",scope.examId);if(scope.userId)q=q.eq("user_id",scope.userId);if(scope.userIds?.length)q=q.in("user_id",scope.userIds);if(scope.assessmentType)q=q.eq("assessment_type",scope.assessmentType);if(scope.statuses?.length)q=q.in("status",scope.statuses);const{data,error}=await q.range(from,to);if(error)throw new Error(`Failed to fetch exam attempts: ${error.message}`);return data||[];});
+    return rows.map(mapDbExamAttempt);
   },
+  async getExamAttemptsPage(scope:any,page=1,pageSize=50){const all=await this.getExamAttemptsScoped(scope);const p=Math.max(1,page),ps=Math.min(200,Math.max(1,pageSize));return{items:all.slice((p-1)*ps,p*ps),total:all.length,pagination:{page:p,pageSize:ps,total:all.length,totalPages:Math.max(1,Math.ceil(all.length/ps))},all};},
 
   async getExamAttemptById(id: string): Promise<ExamAttempt | null> {
     const { data, error } = await supabase
@@ -95,16 +107,7 @@ export const examRepository = {
     return data ? mapDbExamAttempt(data) : null;
   },
 
-  async getExamAttemptsForUser(userId: string): Promise<ExamAttempt[]> {
-    const { data, error } = await supabase
-      .from("exam_attempts")
-      .select("*")
-      .eq("user_id", userId)
-      .order("started_at", { ascending: false });
-
-    if (error) throw new Error(`Failed to fetch user exam attempts: ${error.message}`);
-    return (data || []).map(mapDbExamAttempt);
-  },
+  async getExamAttemptsForUser(userId: string): Promise<ExamAttempt[]> { return this.getExamAttemptsScoped({userId}); },
 
   async addExamAttempt(attempt: ExamAttempt): Promise<ExamAttempt> {
     const dbAttempt = mapExamAttemptToDb(attempt);
@@ -122,6 +125,7 @@ export const examRepository = {
     return mapDbExamAttempt(data);
   },
 
+  async submitExamAttempt(attempt:ExamAttempt):Promise<ExamAttempt|null>{const{data,error}=await supabase.from("exam_attempts").update(mapExamAttemptToDb(attempt)).eq("id",attempt.id).eq("user_id",attempt.userId).eq("status","in_progress").select().maybeSingle();if(error)throw new Error(`Failed to submit exam attempt: ${error.message}`);return data?mapDbExamAttempt(data):null;},
   // --- EXAM ANSWERS ---
   async getExamAnswers(): Promise<ExamAnswer[]> {
     const { data, error } = await supabase
@@ -153,7 +157,7 @@ export const examRepository = {
 };
 
 // --- MAPPERS ---
-function mapDbExam(row: any): Exam {
+function mapDbExam(row: any): ExamWithAssignment {
   return {
     id: row.id,
     title: row.title,
@@ -167,11 +171,17 @@ function mapDbExam(row: any): Exam {
     allowReview: row.allow_review,
     status: row.status as any,
     lifecycleStatus: row.lifecycle_status as any,
-    createdBy: row.created_by || ""
+    createdBy: row.created_by || "", assessmentType: row.assessment_type || "official", approvedBy: row.approved_by || undefined, approvedAt: row.approved_at || undefined, publishedAt: row.published_at || undefined,
+    assignedUserIds: Array.isArray(row.assigned_user_ids) ? row.assigned_user_ids : [],
+    assignedVillageIds: Array.isArray(row.assigned_village_ids) ? row.assigned_village_ids : [],
+    assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
+      ? row.assigned_militia_categories
+      : [],
+    assignmentScope: row.assignment_scope || undefined
   };
 }
 
-function mapExamToDb(exam: Exam): any {
+function mapExamToDb(exam: ExamWithAssignment): any {
   return {
     id: exam.id,
     title: exam.title,
@@ -185,11 +195,19 @@ function mapExamToDb(exam: Exam): any {
     allow_review: exam.allowReview,
     status: exam.status,
     lifecycle_status: exam.lifecycleStatus || "draft",
-    created_by: exam.createdBy || null
+    created_by: exam.createdBy || null, assessment_type: exam.assessmentType || "official", approved_by: exam.approvedBy || null, approved_at: exam.approvedAt || null, published_at: exam.publishedAt || null,
+    ...(exam.assignedUserIds?.length ? { assigned_user_ids: exam.assignedUserIds } : {}),
+    ...(exam.assignedVillageIds?.length
+      ? { assigned_village_ids: exam.assignedVillageIds }
+      : {}),
+    ...(exam.assignedMilitiaCategories?.length
+      ? { assigned_militia_categories: exam.assignedMilitiaCategories }
+      : {}),
+    ...(exam.assignmentScope ? { assignment_scope: exam.assignmentScope } : {})
   };
 }
 
-function mapPartialExamToDb(updates: Partial<Exam>): any {
+function mapPartialExamToDb(updates: Partial<ExamWithAssignment>): any {
   const db: any = {};
   if (updates.title !== undefined) db.title = updates.title;
   if (updates.description !== undefined) db.description = updates.description;
@@ -202,6 +220,18 @@ function mapPartialExamToDb(updates: Partial<Exam>): any {
   if (updates.allowReview !== undefined) db.allow_review = updates.allowReview;
   if (updates.status !== undefined) db.status = updates.status;
   if (updates.lifecycleStatus !== undefined) db.lifecycle_status = updates.lifecycleStatus;
+  if (updates.assignedUserIds !== undefined) db.assigned_user_ids = updates.assignedUserIds;
+  if (updates.assignedVillageIds !== undefined) {
+    db.assigned_village_ids = updates.assignedVillageIds;
+  }
+  if (updates.assignedMilitiaCategories !== undefined) {
+    db.assigned_militia_categories = updates.assignedMilitiaCategories;
+  }
+  if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
+  if (updates.assessmentType !== undefined) db.assessment_type = updates.assessmentType;
+  if (updates.approvedBy !== undefined) db.approved_by = updates.approvedBy || null;
+  if (updates.approvedAt !== undefined) db.approved_at = updates.approvedAt || null;
+  if (updates.publishedAt !== undefined) db.published_at = updates.publishedAt || null;
   return db;
 }
 
@@ -217,7 +247,7 @@ function mapDbExamAttempt(row: any): ExamAttempt {
     wrongCount: row.wrong_count,
     passed: row.passed,
     status: row.status as any,
-    answers: row.answers || {}
+    answers: row.answers || {}, assessmentType: row.assessment_type || "official", totalQuestions: row.total_questions || 0, gradedByBackend: !!row.graded_by_backend, classification: row.classification || undefined, questionIds:Array.isArray(row.question_ids)?row.question_ids:[], remediationAssignmentId:row.remediation_assignment_id||undefined, baselineAttemptId:row.baseline_attempt_id||undefined
   };
 }
 
@@ -233,7 +263,7 @@ function mapExamAttemptToDb(attempt: ExamAttempt): any {
     wrong_count: attempt.wrongCount,
     passed: attempt.passed,
     status: attempt.status,
-    answers: attempt.answers
+    answers: attempt.answers, assessment_type: attempt.assessmentType || "official", total_questions: attempt.totalQuestions || 0, graded_by_backend: !!attempt.gradedByBackend, classification: attempt.classification || null, question_ids:attempt.questionIds||[], remediation_assignment_id:attempt.remediationAssignmentId||null, baseline_attempt_id:attempt.baselineAttemptId||null
   };
 }
 

@@ -1,101 +1,144 @@
 import { User, UserRole, AccountStatus, LearningTopic, Exam, ExamAttempt } from "../types";
+import { canManageMilitiaForce as canManageMilitiaForceByScope, canViewMilitiaPerson } from "../utils/militiaCatalog";
+import { canonicalRole } from "../utils/roleCatalog";
+
+export type AppRole = "learner" | "instructor" | "political_officer" | "leader" | "admin" | "guest";
 
 export const permissionService = {
-  // Check if a user is fully active
   isActive(user: User | null): boolean {
     return !!user && user.accountStatus === AccountStatus.ACTIVE;
   },
 
+  roleOf(user: User | null): AppRole {
+    if (!user) return "guest";
+    // Chuẩn hóa cả giá trị cũ còn trong localStorage/response chưa qua mapper.
+    // `chi-huy` cũ = chính trị viên; leader chỉ từ token tường minh.
+    switch (canonicalRole(user.role)) {
+      case UserRole.ADMIN: return "admin";
+      case UserRole.LEADER: return "leader";
+      case UserRole.POLITICAL_OFFICER: return "political_officer";
+      case UserRole.INSTRUCTOR: return "instructor";
+      case UserRole.MEMBER: return "learner";
+      default: return "guest";
+    }
+  },
+
+  /** Mục khu vực chỉ huy theo vai trò — nguồn duy nhất cho menu AdminCommandShell. */
+  adminSectionsFor(user: User | null): string[] {
+    if (!this.isManagement(user)) return [];
+    switch (this.roleOf(user)) {
+      case "admin": return ["overview","plan","education","exams","force","quality","reports","system"];
+      case "leader": return ["overview","plan","exams","force","quality","reports"];
+      default: return ["overview","plan","education","exams","force","quality","reports"];
+    }
+  },
+
+  isLearner(user: User | null): boolean {
+    return this.isActive(user) && this.roleOf(user) === "learner";
+  },
+
+  isManagement(user: User | null): boolean {
+    return this.isActive(user) && ["instructor", "political_officer", "leader", "admin"].includes(this.roleOf(user));
+  },
+
+  isLeader(user: User | null): boolean {
+    return this.isActive(user) && this.roleOf(user) === "leader";
+  },
+
   hasPermission(user: User | null, permission: string): boolean {
     if (!this.isActive(user)) return false;
-    const u = user!;
-    
+    const role = this.roleOf(user);
+    const management = this.isManagement(user);
+    const politicalOrAdmin = role === "political_officer" || role === "admin";
+    const instructorOrAdmin = role === "instructor" || role === "admin";
+
     switch (permission) {
+      case "view_own_quality":
+      case "submit_reflection":
+      case "propose_recognition":
+      case "export_personal_report":
+        return role !== "guest";
+      case "view_unit_quality":
       case "view_reports":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(u.role);
-      case "manage_users":
-        return u.role === UserRole.ADMIN;
-      case "manage_learning":
-        return [UserRole.ADMIN, UserRole.INSTRUCTOR].includes(u.role);
+      case "export_unit_report":
+        return management;
+      case "manage_remediation":
+      case "assess_learners":
+        return ["instructor", "political_officer", "admin"].includes(role);
+      case "measure_effectiveness":
+      case "approve_recognition":
+      case "approve_accounts":
       case "publish_news":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER].includes(u.role);
+        return politicalOrAdmin || role === "leader";
       case "view_audit_logs":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER].includes(u.role);
-      case "take_exams":
-        return u.role === UserRole.MEMBER;
+        return politicalOrAdmin;
+      case "manage_militia_force":
+      case "view_militia_details":
+        return canManageMilitiaForceByScope(user);
+      case "manage_users":
+      case "manage_system":
+        return role === "admin";
+      case "manage_learning":
       case "manage_exams":
-        return [UserRole.ADMIN, UserRole.INSTRUCTOR].includes(u.role);
+        return instructorOrAdmin;
+      case "review_content":
+        return ["instructor", "political_officer", "admin"].includes(role);
+      case "approve_content":
+        return politicalOrAdmin || role === "leader";
+      case "take_exams":
+        return role === "learner";
       default:
         return false;
     }
   },
 
   canAccessRoute(user: User | null, route: string): boolean {
-    // If user is null or not active, they cannot access any protected routes
-    if (!user) return false;
-    
-    // Pending user can only access auth screen or pending view (handled in Auth)
-    // They cannot access learning, quiz, exam, AI, reports
-    if (user.accountStatus !== AccountStatus.ACTIVE) {
-      return false;
-    }
-
-    // Active users
+    if (!this.isActive(user)) return false;
     switch (route) {
       case "dashboard":
-      case "ranking":
+      case "learning":
+      case "quality":
+      case "quiz":
+      case "exams":
+      case "legal":
       case "news":
       case "news_detail":
-        return true;
-      case "learning":
-      case "legal":
-      case "quiz":
       case "aitutor":
-        // Pending users are already blocked by above check
-        return true;
-      case "exams":
-        // Only members take exams, but let's allow instructor/officer/admin to view/manage
+      case "ranking":
         return true;
       case "admin":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(user.role);
       case "reports":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(user.role);
+        return this.isManagement(user);
       default:
         return false;
     }
   },
 
   canManageTopic(user: User | null, topic?: LearningTopic): boolean {
-    if (!this.isActive(user)) return false;
-    return [UserRole.ADMIN, UserRole.INSTRUCTOR].includes(user!.role);
+    void topic;
+    return this.hasPermission(user, "manage_learning") || this.hasPermission(user, "review_content");
   },
 
   canViewUserResult(user: User | null, targetUserId: string): boolean {
-    if (!user) return false;
-    if (user.id === targetUserId) return true;
-    if (user.accountStatus !== AccountStatus.ACTIVE) return false;
-    // Without target unit context, only admin can be safely granted cross-user access here.
-    return user.role === UserRole.ADMIN;
+    if (!this.isActive(user)) return false;
+    if (user!.id === targetUserId) return true;
+    // Phạm vi đơn vị vẫn phải được máy chủ kiểm tra; giao diện chỉ mở cho vai trò quản lý.
+    return this.isManagement(user);
   },
 
   canStartExam(user: User | null, exam: Exam): boolean {
-    if (!this.isActive(user)) return false;
-    if (user!.role !== UserRole.MEMBER) return false; // only members can take exams
-    // Check if exam is published/available
+    if (!this.isLearner(user)) return false;
     const isPublished = exam.lifecycleStatus === "published" || exam.status === "active";
     if (!isPublished) return false;
-    
-    // Check date range
     const now = new Date();
     const start = new Date(exam.startDate);
     const end = new Date(exam.endDate);
     if (now < start || now > end) return false;
-
     return true;
   },
 
   canSubmitExamAttempt(user: User | null, attempt: ExamAttempt): boolean {
-    if (!this.isActive(user)) return false;
+    if (!this.isLearner(user)) return false;
     if (user!.id !== attempt.userId) return false;
     if (attempt.status !== "in_progress") return false;
     return true;
@@ -103,29 +146,39 @@ export const permissionService = {
 
   canViewReport(user: User | null, reportScope: string): boolean {
     if (!this.isActive(user)) return false;
-    const u = user!;
-    
     switch (reportScope) {
       case "personal":
-        return true; // any active user can view their own personal reports
+        return true;
       case "instructor":
-        return [UserRole.ADMIN, UserRole.INSTRUCTOR].includes(u.role);
       case "unit":
-        return [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(u.role);
+        return this.isManagement(user);
       case "admin":
-        return u.role === UserRole.ADMIN;
+        return this.roleOf(user) === "admin";
       default:
         return false;
     }
   },
 
-  // Keep compatibility with existing functions
   canViewReports(user: User | null): boolean {
-    return this.canViewReport(user, "instructor") || this.canViewReport(user, "unit");
+    return this.hasPermission(user, "view_reports");
+  },
+
+  canManageMilitiaForce(user: User | null): boolean {
+    return this.isActive(user) && canManageMilitiaForceByScope(user);
+  },
+
+  canViewMilitiaDetails(user: User | null, target?: User | null): boolean {
+    if (!this.isActive(user)) return false;
+    if (!target) return this.canManageMilitiaForce(user);
+    return canViewMilitiaPerson(user, target);
   },
 
   canManageUsers(user: User | null): boolean {
     return this.hasPermission(user, "manage_users");
+  },
+
+  canApproveAccounts(user: User | null): boolean {
+    return this.hasPermission(user, "approve_accounts");
   },
 
   canManageLearning(user: User | null): boolean {
@@ -146,6 +199,26 @@ export const permissionService = {
 
   canManageExams(user: User | null): boolean {
     return this.hasPermission(user, "manage_exams");
+  },
+
+  canViewUnitQuality(user: User | null): boolean {
+    return this.hasPermission(user, "view_unit_quality");
+  },
+
+  canManageRemediation(user: User | null): boolean {
+    return this.hasPermission(user, "manage_remediation");
+  },
+
+  canAssessLearners(user: User | null): boolean {
+    return this.hasPermission(user, "assess_learners");
+  },
+
+  canMeasureEffectiveness(user: User | null): boolean {
+    return this.hasPermission(user, "measure_effectiveness");
+  },
+
+  canApproveRecognition(user: User | null): boolean {
+    return this.hasPermission(user, "approve_recognition");
   }
 };
 

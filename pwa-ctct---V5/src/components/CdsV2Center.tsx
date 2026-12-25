@@ -1,0 +1,525 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { educationQualityService } from "../services/educationQualityService";
+import { militiaService } from "../services/militiaService";
+import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind, anonymousAggregate } from "../utils/cdsV2";
+import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
+
+type Area = "admin-plan" | "admin-education" | "admin-exams" | "admin-quality" | "learner-learning" | "learner-review" | "learner-explore";
+type RecType = "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
+type FieldKind = "text" | "textarea" | "plan" | "lesson" | "learner" | "partyLearner" | "question" | "session" | "topic" | "datetime" | "date" | "month" | "phase" | "inspectionKind" | "result" | "sourceRef" | "linkedRef";
+interface Field { key: string; label: string; kind?: FieldKind; required?: boolean }
+interface Business { type: RecType; label: string; title: string; intro: string; createLabel: string; fields: Field[]; transitions: Array<[string, string, string]> }
+
+const AREAS: Record<Area, { heading: string; types: RecType[] }> = {
+  "admin-plan": { heading: "Kế hoạch giáo dục", types: ["plan", "lesson", "resolution_task"] },
+  "admin-education": { heading: "Tổ chức giáo dục", types: ["lesson", "library", "interactive", "scenario"] },
+  "admin-exams": { heading: "Sổ đăng ký và phúc tra", types: ["register", "inspection"] },
+  "admin-quality": { heading: "Chất lượng và hồ sơ", types: ["register", "inspection", "resolution_task"] },
+  "learner-learning": { heading: "Bài giảng và lớp học", types: ["lesson", "library", "interactive"] },
+  "learner-review": { heading: "Ôn tập củng cố", types: ["spaced_review", "scenario"] },
+  "learner-explore": { heading: "Thư viện và tình huống học tập", types: ["library", "scenario"] },
+};
+
+const BUSINESS: Record<RecType, Business> = {
+  plan: { type: "plan", label: "Kế hoạch", title: "Kế hoạch giáo dục đã phê duyệt", intro: "Đăng ký kế hoạch làm căn cứ truy vết bài giảng, nhiệm vụ và buổi học. Phần mềm không thay thế thẩm quyền phê duyệt.", createLabel: "Tạo kế hoạch", fields: [
+    { key: "title", label: "Tên kế hoạch", required: true }, { key: "basis", label: "Căn cứ", required: true }, { key: "approver", label: "Cấp phê duyệt", required: true },
+    { key: "audience", label: "Đối tượng" }, { key: "program", label: "Nội dung/chương trình", kind: "textarea" },
+    { key: "startsAt", label: "Bắt đầu", kind: "datetime" }, { key: "endsAt", label: "Kết thúc", kind: "datetime" }, { key: "evidenceRef", label: "Minh chứng được phép lưu" }],
+    transitions: [["draft", "registered", "Đăng ký kế hoạch"], ["registered", "approved", "Ghi nhận phê duyệt"], ["approved", "active", "Đưa vào thực hiện"], ["active", "closed", "Đóng kế hoạch"]] },
+  lesson: { type: "lesson", label: "Bài giảng", title: "Bài giảng", intro: "Soạn thảo, trình thông qua, phê duyệt rồi mới phát hành; mỗi lần chuyển trạng thái giữ nguyên bản ghi.", createLabel: "Soạn bài giảng", fields: [
+    { key: "title", label: "Tên bài giảng", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
+    { key: "source", label: "Nguồn tài liệu", required: true }, { key: "instructor", label: "Cán bộ giảng dạy" }, { key: "versionLabel", label: "Phiên bản" },
+    { key: "content", label: "Nội dung bài giảng", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn học liệu được phép" }, { key: "reviewQuestions", label: "Câu hỏi củng cố", kind: "textarea" }, { key: "lessonsLearned", label: "Rút kinh nghiệm", kind: "textarea" }],
+    transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
+  library: { type: "library", label: "Thư viện", title: "Thư viện học liệu", intro: "Chỉ phát hành học liệu đã duyệt, có nguồn và phạm vi sử dụng rõ ràng.", createLabel: "Thêm học liệu", fields: [
+    { key: "title", label: "Tên học liệu", required: true }, { key: "source", label: "Nguồn", required: true }, { key: "scope", label: "Phạm vi sử dụng", required: true },
+    { key: "versionLabel", label: "Phiên bản", required: true }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
+    transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
+  interactive: { type: "interactive", label: "Lớp tương tác", title: "Câu hỏi trong buổi học", intro: "Cán bộ phát câu hỏi đầu, giữa hoặc cuối buổi; người học nhận câu hỏi tự động và hệ thống chấm, tổng hợp ẩn danh.", createLabel: "Phát câu hỏi", fields: [
+    { key: "sessionId", label: "Buổi học tập trung đã công bố", kind: "session", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan" },
+    { key: "questionId", label: "Câu hỏi từ ngân hàng", kind: "question", required: true }, { key: "phase", label: "Thời điểm", kind: "phase", required: true },
+    { key: "opensAt", label: "Mở nhận trả lời", kind: "datetime", required: true }, { key: "closesAt", label: "Đóng nhận trả lời", kind: "datetime", required: true }],
+    transitions: [["question", "closed", "Đóng câu hỏi"]] },
+  spaced_review: { type: "spaced_review", label: "Ôn ngắt quãng", title: "Câu hỏi đến hạn ôn", intro: "Lịch ôn do hệ thống tự sinh từ câu trả lời sai và đồng bộ giữa các thiết bị.", createLabel: "", fields: [], transitions: [] },
+  scenario: { type: "scenario", label: "Tình huống", title: "Bài tập tình huống", intro: "Chỉ công bố tình huống đã duyệt, có hướng xử lý, giải thích, căn cứ và nguồn.", createLabel: "Soạn tình huống", fields: [
+    { key: "title", label: "Tên tình huống", required: true }, { key: "topic", label: "Chủ đề", required: true }, { key: "context", label: "Bối cảnh", kind: "textarea", required: true },
+    { key: "question", label: "Câu hỏi", kind: "textarea", required: true }, { key: "options", label: "Phương án xử lý (mỗi phương án một dòng)", kind: "textarea", required: true },
+    { key: "guidance", label: "Hướng xử lý đúng", kind: "textarea", required: true },
+    { key: "explanation", label: "Giải thích", kind: "textarea", required: true }, { key: "basis", label: "Căn cứ", required: true }, { key: "source", label: "Nguồn", required: true }, { key: "versionLabel", label: "Phiên bản", required: true }],
+    transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
+  register: { type: "register", label: "Sổ đăng ký", title: "Sổ đăng ký kết quả giáo dục", intro: "Số liệu tự tổng hợp từ kết quả kiểm tra đã được ghi nhận; điều chỉnh thủ công phải có căn cứ và lưu lịch sử. Khóa kỳ để bảo toàn báo cáo.", createLabel: "Tổng hợp vào sổ", fields: [
+    { key: "learnerId", label: "Người học", kind: "learner", required: true },
+    { key: "sourceRef", label: "Kết quả đã được ghi nhận", kind: "sourceRef", required: true },
+    { key: "period", label: "Kỳ báo cáo", kind: "month" }, { key: "result", label: "Kết quả (chỉ điều chỉnh khi có căn cứ)", kind: "result" },
+    { key: "adjustmentBasis", label: "Căn cứ điều chỉnh thủ công" }],
+    transitions: [["open", "locked", "Khóa kỳ"]] },
+  inspection: { type: "inspection", label: "Hồ sơ phúc tra", title: "Hồ sơ kiểm tra lại, phúc khảo, phúc tra", intro: "Ba loại hồ sơ tách riêng và liên kết kết quả/hồ sơ gốc. Lập hồ sơ không tự thay đổi kết quả gốc; điều chỉnh sổ chỉ theo quyết định có căn cứ.", createLabel: "Lập hồ sơ", fields: [
+    { key: "kind", label: "Loại hồ sơ", kind: "inspectionKind", required: true },
+    { key: "learnerId", label: "Người học (bắt buộc với kiểm tra lại/phúc khảo)", kind: "learner" },
+    { key: "linkedRef", label: "Kết quả/hồ sơ gốc đã liên kết", kind: "linkedRef" },
+    { key: "period", label: "Kỳ", kind: "month", required: true },
+    { key: "basis", label: "Căn cứ", required: true }, { key: "dossierRef", label: "Hồ sơ/minh chứng kèm theo" },
+    { key: "evidenceRef", label: "Minh chứng bổ sung" },
+    { key: "outcome", label: "Kết luận xử lý (khi có quyết định)" },
+    { key: "decisionBasis", label: "Căn cứ quyết định xử lý" }],
+    transitions: [["prepared", "submitted", "Trình hồ sơ"], ["submitted", "closed", "Đóng hồ sơ"]] },
+  resolution_task: { type: "resolution_task", label: "Nhiệm vụ nghị quyết", title: "Nghiên cứu, học tập nghị quyết", intro: "Chỉ giao cho đúng đối tượng áp dụng theo Quy định 19, kèm kế hoạch hành động cá nhân.", createLabel: "Giao nhiệm vụ", fields: [
+    { key: "learnerId", label: "Đảng viên/cán bộ thuộc diện", kind: "partyLearner", required: true }, { key: "title", label: "Nội dung nghị quyết", required: true },
+    { key: "basis", label: "Căn cứ", required: true }, { key: "dueDate", label: "Hạn hoàn thành", kind: "date" }, { key: "actionPlan", label: "Kế hoạch hành động", kind: "textarea" }],
+    transitions: [["assigned", "in_progress", "Bắt đầu thực hiện"], ["in_progress", "completed", "Xác nhận hoàn thành"]] },
+};
+
+const STATUS_VN: Record<string, string> = { cancelled: "Đã hủy", reviewed: "Đã duyệt", returned: "Trả lại bổ sung", proposed: "Đang đề xuất", announced: "Đã biểu dương", revoked: "Không phê duyệt/thu hồi", draft: "Đang soạn thảo", registered: "Đã đăng ký", approved: "Đã phê duyệt", active: "Đang thực hiện", closed: "Đã đóng", submitted: "Đã trình thông qua", published: "Đã phát hành", retired: "Đã lưu trữ", open: "Đang mở", question: "Đang nhận trả lời", answered: "Đã trả lời", scheduled: "Đã xếp lịch ôn", due: "Đến hạn ôn", completed: "Đã hoàn thành", locked: "Đã khóa kỳ", prepared: "Đã chuẩn bị", assigned: "Đã giao", in_progress: "Đang thực hiện" };
+const PHASE_VN: Record<string, string> = { pre: "Đầu buổi", mid: "Giữa buổi", post: "Cuối buổi" };
+const ATTENDANCE_VN: Record<string, string> = { present: "Có mặt", absent: "Vắng", excused: "Có phép", registered: "Đã đăng ký", not_registered: "Chưa đăng ký" };
+const COMPLETION_VN: Record<string, string> = { completed: "Đã hoàn thành", in_progress: "Đang thực hiện", not_started: "Chưa bắt đầu", pending: "Chờ xác nhận" };
+const statusVn = (v?: string) => STATUS_VN[String(v || "")] || "Chưa xác định";
+const normKey = (v?: string) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const dedupeRows = (rows: any[]) => {
+  const sorted = [...rows].sort((a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")));
+  const seen = new Set<string>(); const out: any[] = [];
+  for (const r of sorted) {
+    const keys = [`id:${r.id}`];
+    if (["lesson", "library", "scenario"].includes(r.type) && r.payload?.title) keys.push(`${r.type}:${normKey(r.payload.title)}`);
+    if (r.type === "register" && r.payload?.sourceRef) keys.push(`register:${r.learnerId}:${r.payload.sourceRef}`);
+    if (r.type === "inspection") keys.push(`inspection:${r.payload?.kind}:${r.payload?.period}:${normKey(r.payload?.basis)}`);
+    if (r.type === "resolution_task" && r.status !== "completed") keys.push(`resolution:${r.learnerId}:${normKey(r.payload?.title)}`);
+    if (r.type === "interactive" && r.payload?.kind === "prompt" && r.status !== "closed") keys.push(`interactive:${r.payload?.sessionId}:${r.payload?.phase}:${r.payload?.questionId}`);
+    if (keys.some(k => seen.has(k))) continue;
+    keys.forEach(k => seen.add(k)); out.push(r);
+  }
+  return out;
+};
+const inputCls = "mt-1 min-h-11 w-full rounded-lg border bg-white p-2 font-normal";
+const btnCls = "min-h-11 rounded-lg px-3 font-bold";
+const fmtDate = (v?: string) => qualityDateLabel(v, true) === "Chưa ghi" ? "Chưa ghi thời gian" : qualityDateLabel(v, true);
+const toLocalInput = (v?: string) => { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+export default function CdsV2Center({ currentUser, users = [], questions = [], topics = [], examAttempts = [], area, previewAsLearner = false, onNavigate }: { currentUser: any; users?: any[]; questions?: any[]; topics?: any[]; examAttempts?: any[]; area?: Area; previewAsLearner?: boolean; onNavigate?: (tab: string, arg?: any) => void }) {
+  const manager = !previewAsLearner && ["admin", "leader", "political_officer", "instructor"].includes(String(currentUser?.role || "").toLowerCase());
+  const effectiveArea: Area = area || (manager ? "admin-education" : "learner-learning");
+  // Người học: bài giảng/học liệu đã phát hành nằm trong danh sách Học tập
+  // chính (không lặp danh sách/biểu mẫu quản trị ở đây); mục này giữ buổi
+  // học tập trung, câu hỏi tương tác, tình huống và nhiệm vụ của mình.
+  const types = manager ? AREAS[effectiveArea].types
+    : AREAS[effectiveArea].types.filter(t => !["lesson", "library"].includes(t));
+  const [rows, setRows] = useState<any[]>([]);
+  const [type, setType] = useState<RecType>(types[0]);
+  const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [sessionsError, setSessionsError] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [sessionForm, setSessionForm] = useState<any>({ title: "", topicId: "", startsAt: "", endsAt: "", place: "", instructorName: "", scope: "all", villageId: "", militiaCategory: "" });
+  const [form, setForm] = useState<any>({});
+  const [editing, setEditing] = useState<any>(null);
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [opened, setOpened] = useState<any>(null);
+  const [takeaway, setTakeaway] = useState("");
+  const [scenarioChoice, setScenarioChoice] = useState("");
+  const [scenarioRevealed, setScenarioRevealed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
+  const biz = BUSINESS[type];
+
+  const loadSessions = async () => {
+    try { const r:any = await militiaService.centralizedSessions(); const items = r.items || r.sessions || [];
+      const seen = new Set<string>(); setSessions(items.filter((x:any) => !seen.has(x.id) && seen.add(x.id))); setSessionsError(""); }
+    catch { setSessionsError("Chưa tải được lịch học tập trung. Đây là lỗi tải, không phải chưa có buổi học."); }
+  };
+  const load = async () => {
+    setLoading(true);
+    try { setRows(dedupeRows(await educationQualityService.loadRemoteRecords())); setLoadError(""); }
+    catch { setLoadError("Chưa tải được dữ liệu. Đây là lỗi tải, không phải mục trống; đồng chí thử tải lại."); }
+    finally { setLoading(false); }
+    await loadSessions();
+  };
+  const notifyChanged = () => window.dispatchEvent(new Event("cds:records-changed"));
+  useEffect(() => { load(); }, []);
+  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); }, [effectiveArea]);
+  useEffect(() => {
+    if (!["interactive", "spaced_review"].includes(type)) return;
+    const t = setInterval(load, 3000); const on = () => load();
+    window.addEventListener("online", on);
+    return () => { clearInterval(t); window.removeEventListener("online", on); };
+  }, [type]);
+
+  const plans = rows.filter(r => r.type === "plan" && ["approved", "active"].includes(r.status));
+  const lessons = rows.filter(r => r.type === "lesson");
+  const visible = useMemo(() => rows.filter(r => {
+    if (r.type !== type) return false;
+    if (type === "interactive" && r.payload?.kind !== "prompt") return false;
+    if (manager) return true;
+    // Người học chỉ thấy nội dung đã phát hành/công bố và việc của chính mình.
+    if (type === "library") return publishedLibrary([r]).length > 0;
+    if (type === "scenario") return learnerVisibleScenarios([r]).length > 0;
+    if (type === "lesson") return r.status === "published";
+    if (type === "resolution_task" || type === "spaced_review") return !r.learnerId || r.learnerId === currentUser?.id;
+    return true;
+  }), [rows, type, manager, currentUser?.id]);
+  const learnerName = (id?: string) => users.find(u => u.id === id)?.fullName || (id === currentUser?.id ? currentUser.fullName : "Người học");
+  const planTitle = (id?: string) => plans.find(p => p.id === id)?.payload?.title || rows.find(r => r.id === id)?.payload?.title || "—";
+  const sessionTitle = (id?: string) => sessions.find(t => t.id === id)?.title || "Buổi học tập trung";
+
+  const startCreate = () => {
+    setEditing(null); setFormOpen(true);
+    const now = new Date();
+    setForm(type === "interactive" ? { phase: "pre", opensAt: toLocalInput(now.toISOString()), closesAt: toLocalInput(new Date(now.getTime() + 10 * 60000).toISOString()) } : type === "inspection" ? { kind: "inspection" } : {});
+  };
+  const startEdit = (r: any) => { setEditing(r); setForm({ ...r.payload }); setFormOpen(true); };
+  const payloadFromForm = () => {
+    const payload = { ...form };
+    for (const f of biz.fields) if (f.kind === "datetime" && payload[f.key]) payload[f.key] = new Date(payload[f.key]).toISOString();
+    if (type === "interactive") payload.kind = "prompt";
+    if (type === "register" && !payload.result) delete payload.result;
+    return payload;
+  };
+  const save = async (status?: string) => {
+    if (type === "register" && !editing && form.result) {
+      setMsg("Khi tổng hợp vào sổ, kết quả lấy từ máy chủ theo kết quả gốc đã chọn, không nhập tay. Điều chỉnh thực hiện sau, kèm căn cứ."); return;
+    }
+    if (type === "register" && editing && form.result && form.result !== editing.payload?.result && !String(form.adjustmentBasis || "").trim()) {
+      setMsg("Điều chỉnh kết quả thủ công bắt buộc ghi căn cứ quyết định."); return;
+    }
+    if (type === "inspection" && ["retest", "appeal"].includes(form.kind) && (!form.learnerId || (!form.linkedRef && !String(form.dossierRef || "").trim()))) {
+      setMsg("Kiểm tra lại/phúc khảo phải chọn người học và liên kết kết quả/hồ sơ gốc."); return;
+    }
+    if (type === "inspection" && form.outcome && !String(form.decisionBasis || "").trim()) {
+      setMsg("Kết luận xử lý phải ghi căn cứ quyết định; hồ sơ không tự thay đổi kết quả gốc."); return;
+    }
+    try {
+      const initialStatus = type === "interactive" ? "question" : type === "register" ? "open" : type === "inspection" ? "prepared" : type === "resolution_task" ? "assigned" : "draft";
+      const record = editing
+        ? { id: editing.id, version: editing.version, learnerId: editing.learnerId || form.learnerId, status: status || editing.status, ...payloadFromForm() }
+        : { id: educationQualityService.createId(type), learnerId: form.learnerId, status: status || initialStatus, ...payloadFromForm() };
+      await educationQualityService.saveRecord(type as any, record);
+      setMsg(editing ? "Đã cập nhật và hiển thị ngay bên dưới." : "Đã tạo và hiển thị ngay bên dưới.");
+      setEditing(null); setForm({}); setFormOpen(false); await load(); notifyChanged();
+    } catch (e: any) { setMsg(e.message || "Không lưu được dữ liệu."); }
+  };
+  const transition = async (r: any, status: string) => {
+    try {
+      await educationQualityService.saveRecord(r.type as any, { id: r.id, version: r.version, learnerId: r.learnerId, status, ...r.payload });
+      setMsg("Đã chuyển trạng thái trên cùng bản ghi."); await load(); notifyChanged();
+      setOpened((cur: any) => cur?.id === r.id ? { ...cur, status } : cur);
+    } catch (e: any) { setMsg(e.message || "Không chuyển được trạng thái."); }
+  };
+  const answer = async (r: any, choice: number) => {
+    if (busy) return;
+    if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không ghi câu trả lời bằng tài khoản quản trị."); return; }
+    setBusy(true);
+    try {
+      const res = type === "interactive" ? await educationQualityService.answerInteractive(r.id, choice) : await educationQualityService.answerSpacedReview(r.id, choice);
+      setMsg(res.correct ? "Đã ghi nhận: trả lời đúng." : "Đã ghi nhận: chưa đúng." + (res.explanation ? " " + res.explanation : ""));
+      await load();
+    } catch (e: any) {
+      if (type === "interactive" && !navigator.onLine) {
+        // Offline: keep a clearly-marked device draft only. It is NOT an
+        // official answer and is not counted until the backend accepts it.
+        const queue = [...queuedAnswers.filter(q => q.promptId !== r.id), { promptId: r.id, choice, queuedAt: new Date().toISOString() }];
+        setQueuedAnswers(queue);
+        try { localStorage.setItem(`cds_interactive_queue:${currentUser?.id || ""}`, JSON.stringify(queue)); } catch {}
+        setMsg("Đang mất mạng: câu trả lời đã lưu nháp trên thiết bị, chưa ghi nhận chính thức và chưa tính vào tổng hợp. Khi có mạng, bấm Gửi lại để hệ thống chấm.");
+      } else setMsg(e.message || "Chưa ghi nhận được câu trả lời; vui lòng thử lại.");
+    } finally { setBusy(false); }
+  };
+  const retryQueuedAnswers = async () => {
+    if (busy || !queuedAnswers.length) return;
+    setBusy(true);
+    const remaining: any[] = [];
+    for (const item of queuedAnswers) {
+      try { await educationQualityService.answerInteractive(item.promptId, item.choice); }
+      catch { remaining.push(item); }
+    }
+    setQueuedAnswers(remaining);
+    try { localStorage.setItem(`cds_interactive_queue:${currentUser?.id || ""}`, JSON.stringify(remaining)); } catch {}
+    setMsg(remaining.length ? `${remaining.length} câu trả lời nháp chưa gửi được (có thể đã đóng thời gian nhận); chưa tính vào tổng hợp.` : "Đã gửi lại và ghi nhận chính thức các câu trả lời nháp.");
+    setBusy(false);
+    await load();
+  };
+
+  const renderField = (f: Field) => {
+    const value = f.kind === "datetime" ? toLocalInput(form[f.key]) : (form[f.key] || "");
+    const set = (v: string) => setForm({ ...form, [f.key]: v });
+    let control: React.ReactNode;
+    if (f.kind === "textarea") control = <textarea className={inputCls} rows={3} value={value} required={f.required} onChange={e => set(e.target.value)} />;
+    else if (f.kind === "plan") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn kế hoạch đã phê duyệt</option>{plans.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
+    else if (f.kind === "lesson") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn bài giảng</option>{lessons.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
+    else if (f.kind === "learner" || f.kind === "partyLearner") {
+      const options = users.filter(u => f.kind !== "partyLearner" || u.isPartyMember || String(u.position || "").toLowerCase().includes("đảng viên") || ["political_officer", "leader"].includes(String(u.role || "").toLowerCase()));
+      control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn người học</option>{options.map(u => <option key={u.id} value={u.id}>{u.fullName}{u.unitName ? ` — ${u.unitName}` : ""}</option>)}</select>;
+    }
+    else if (f.kind === "question") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn câu hỏi từ ngân hàng</option>{questions.map(q => <option key={q.id} value={q.id}>{q.questionText || q.question || q.title}</option>)}</select>;
+    else if (f.kind === "session") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn buổi học tập trung đã công bố</option>{sessions.filter(t => t.status === "published").map(t => <option key={t.id} value={t.id}>{t.title} · {fmtDate(t.startsAt)} · {t.place || ""}</option>)}</select>;
+    else if (f.kind === "phase") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>{Object.entries(PHASE_VN).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
+    else if (f.kind === "inspectionKind") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="retest">Kiểm tra lại</option><option value="appeal">Phúc khảo</option><option value="inspection">Phúc tra</option></select>;
+    else if (f.kind === "sourceRef" || f.kind === "linkedRef") {
+      const attemptOpts = examAttempts.filter(a => (a.assessmentType || "official") === "official" && a.status !== "in_progress" && (!form.learnerId || a.userId === form.learnerId));
+      const recordOpts = rows.filter(r => (f.kind === "sourceRef" ? ["assessment", "recognition"] : ["assessment", "recognition", "register"]).includes(r.type) && (!form.learnerId || r.learnerId === form.learnerId));
+      control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>
+        <option value="">{f.kind === "sourceRef" ? "Chọn kết quả kiểm tra chính thức đã ghi nhận" : "Chọn kết quả/hồ sơ gốc"}</option>
+        {attemptOpts.map(a => <option key={a.id} value={a.id}>{learnerName(a.userId)} · Kiểm tra chính thức · {a.score}/10 · {a.classification || ""} · {a.submittedAt ? fmtDate(a.submittedAt) : a.examId}</option>)}
+        {recordOpts.map(r => <option key={r.id} value={r.id}>{learnerName(r.learnerId)} · {r.type === "register" ? "Sổ đăng ký" : "Hồ sơ đã ghi nhận"} · {r.payload?.period || "Kỳ chưa ghi"} · {r.payload?.result || r.payload?.evidence || statusVn(r.status)}</option>)}
+      </select>;
+      if (!attemptOpts.length && !recordOpts.length) control = <><p className="mt-1 text-sm font-semibold text-amber-800">Chưa có kết quả chính thức đã ghi nhận cho người học đã chọn trong dữ liệu đã tải; không nhập mã/kết quả thủ công.</p>{control}</>;
+    }
+    else if (f.kind === "result") control = <select className={inputCls} value={value} onChange={e => set(e.target.value)}><option value="">Theo kết quả đã ghi nhận (không điều chỉnh)</option>{["Giỏi", "Khá", "Đạt", "Không đạt"].map(v => <option key={v} value={v}>{v}</option>)}</select>;
+    else control = <input type={f.kind === "datetime" ? "datetime-local" : f.kind === "date" ? "date" : f.kind === "month" ? "month" : "text"} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)} />;
+    return <label key={f.key} className="block text-sm font-semibold">{f.label}{f.required ? " *" : ""}{control}</label>;
+  };
+
+  const recordSummary = (r: any) => {
+    const p = r.payload || {};
+    if (type === "plan") return `${p.basis || "—"} · Phê duyệt: ${p.approver || "—"} · ${fmtDate(p.startsAt)} – ${fmtDate(p.endsAt)}`;
+    if (type === "lesson") return `Kế hoạch: ${planTitle(p.planId)} · Nguồn: ${p.source || "—"} · Giảng dạy: ${p.instructor || "—"}`;
+    if (type === "library") return `Nguồn: ${p.source || "—"} · Phiên bản: ${p.versionLabel || "—"} · Phạm vi: ${p.scope || "—"}`;
+    if (type === "scenario") return `Chủ đề: ${p.topic || "—"} · ${p.context || ""}`;
+    if (type === "register") {
+      let aggregate: any = null; try { aggregate = JSON.parse(p.aggregate || "null"); } catch { /* sổ cũ chưa có tổng hợp */ }
+      let adjustments: any[] = []; try { adjustments = JSON.parse(p.adjustmentHistory || "[]"); } catch { /* lịch sử cũ */ }
+      return `Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${aggregate.averageScore}/10` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${adjustments[adjustments.length - 1].from} → ${adjustments[adjustments.length - 1].to}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
+    }
+    if (type === "inspection") {
+      let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
+      return `${inspectionKind(p.kind)}${p.learnerId || r.learnerId ? ` · ${learnerName(p.learnerId || r.learnerId)}` : ""} · Kỳ ${p.period || "—"} · Căn cứ: ${p.basis || "—"} · Liên kết gốc: ${p.linkedRef || p.dossierRef || "chưa liên kết"}${p.outcome ? ` · Kết luận: ${p.outcome} (căn cứ: ${p.decisionBasis || "—"})` : " · Chưa có kết luận xử lý"} · Lịch sử ${history.length} bước · Không tự thay đổi kết quả gốc`;
+    }
+    if (type === "resolution_task") return `${learnerName(p.learnerId || r.learnerId)} · Căn cứ: ${p.basis || "—"} · Hạn: ${p.dueDate || "—"}`;
+    return p.source || p.basis || "";
+  };
+
+  const answerCards = (type === "interactive" || type === "spaced_review") && (
+    <div className="space-y-2">
+      {visible.filter(r => type === "spaced_review" ? r.status !== "completed" && Date.parse(r.payload?.dueAt || "") <= Date.now() : true).map(r => {
+        let opts: string[] = []; try { opts = JSON.parse(r.payload?.optionsJson || "[]"); } catch { /* backend prompt without options */ }
+        const answers = rows.filter(x => x.payload?.kind === "answer" && x.payload?.promptId === r.id);
+        const agg = anonymousAggregate(answers.map(x => ({ choice: x.payload.choice, correct: x.payload.correct === "true" })));
+        const myAnswer = answers.find(x => x.learnerId === currentUser.id);
+        const mine = Boolean(myAnswer);
+        const closed = type === "interactive" && (r.status === "closed" || Date.parse(r.payload?.closesAt || "") < Date.now());
+        return <article key={r.id} className="rounded-xl border bg-white p-4">
+          <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
+          <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
+          <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button key={i} disabled={mine || closed} onClick={() => answer(r, i)} className={`${btnCls} border disabled:opacity-50`}>{o}</button>)}</div>
+          {mine && <p className="mt-2 text-sm font-semibold">Đã tham gia và ghi nhận kết quả: {myAnswer.payload?.correct === "true" || myAnswer.payload?.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}. Không trả lời lại để tránh ghi trùng.</p>}
+          {!mine && !closed && type === "interactive" && <p className="mt-2 text-sm font-semibold">Chưa tham gia trả lời câu hỏi này.</p>}
+          {closed && !mine && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng.</p>}
+          {manager && type === "interactive" && <p className="mt-2 text-sm">Tổng hợp ẩn danh: {answers.filter(x => x.payload.correct === "true").length}/{agg.total} trả lời đúng{agg.correctRate == null ? "" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.total > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>}
+        </article>;
+      })}
+    </div>
+  );
+
+
+  const showCentralized = effectiveArea === "admin-education" || effectiveArea === "learner-learning";
+  const visibleSessions = sessions.filter((x: any) => manager || ["published", "completed"].includes(x.status));
+  const sessionTopicTitle = (x: any) => x.topicTitle || topics.find((t: any) => t.id === x.topicId)?.title || rows.find(r => r.id === x.topicId)?.payload?.title || "Chuyên đề học tập";
+  const centralizedSection = showCentralized && (
+    <section className="rounded-xl border bg-white p-4" aria-label="Học tập trung">
+      <h3 className="text-lg font-extrabold">Học tập trung</h3>
+      <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Lịch buổi học, chuyên đề (gồm bài giảng đã phát hành), địa điểm, người giảng và điểm danh thống nhất tại Tổ chức giáo dục.</p>
+      {sessionsError && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold" role="alert">{sessionsError} <button type="button" onClick={() => void loadSessions()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
+      {manager && (
+        <form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={async e => { e.preventDefault();
+          try { await militiaService.createCentralizedSession({ ...sessionForm, startsAt: new Date(sessionForm.startsAt).toISOString(), endsAt: new Date(sessionForm.endsAt).toISOString() });
+            setMsg("Đã tạo buổi học ở trạng thái đang soạn thảo và hiển thị ngay bên dưới.");
+            setSessionForm({ title: "", topicId: "", startsAt: "", endsAt: "", place: "", instructorName: "", scope: "all", villageId: "", militiaCategory: "" });
+            await loadSessions(); }
+          catch { setMsg("Chưa tạo được buổi học; kiểm tra chuyên đề, thời gian và phạm vi."); } }}>
+          <label className="block text-sm font-semibold">Tên buổi học *<input required className={inputCls} value={sessionForm.title} onChange={e => setSessionForm({ ...sessionForm, title: e.target.value })} /></label>
+          <label className="block text-sm font-semibold">Chuyên đề / bài giảng đã phát hành *
+            <select required className={inputCls} value={sessionForm.topicId} onChange={e => setSessionForm({ ...sessionForm, topicId: e.target.value })}>
+              <option value="">Chọn chuyên đề</option>
+              {topics.map((t: any) => <option key={t.id} value={t.id}>{t.title}</option>)}
+              {lessons.filter((l: any) => l.status === "published").map((l: any) => <option key={l.id} value={l.payload?.topicId || l.id}>{l.payload?.title} (bài giảng đã phát hành)</option>)}
+            </select></label>
+          <label className="block text-sm font-semibold">Bắt đầu *<input required type="datetime-local" className={inputCls} value={sessionForm.startsAt} onChange={e => setSessionForm({ ...sessionForm, startsAt: e.target.value })} /></label>
+          <label className="block text-sm font-semibold">Kết thúc *<input required type="datetime-local" className={inputCls} value={sessionForm.endsAt} onChange={e => setSessionForm({ ...sessionForm, endsAt: e.target.value })} /></label>
+          <label className="block text-sm font-semibold">Địa điểm *<input required className={inputCls} value={sessionForm.place} onChange={e => setSessionForm({ ...sessionForm, place: e.target.value })} /></label>
+          <label className="block text-sm font-semibold">Người giảng *<input required className={inputCls} value={sessionForm.instructorName} onChange={e => setSessionForm({ ...sessionForm, instructorName: e.target.value })} /></label>
+          <label className="block text-sm font-semibold">Phạm vi
+            <select className={inputCls} value={sessionForm.scope} onChange={e => setSessionForm({ ...sessionForm, scope: e.target.value })}>
+              <option value="all">Toàn bộ lực lượng</option><option value="village">Theo thôn/bản</option><option value="category">Theo đối tượng</option>
+            </select></label>
+          {sessionForm.scope !== "all" && <label className="block text-sm font-semibold">{sessionForm.scope === "village" ? "Thôn/bản" : "Đối tượng"}
+            <input className={inputCls} value={sessionForm.scope === "village" ? sessionForm.villageId : sessionForm.militiaCategory}
+              onChange={e => setSessionForm(sessionForm.scope === "village" ? { ...sessionForm, villageId: e.target.value } : { ...sessionForm, militiaCategory: e.target.value })} /></label>}
+          <div className="md:col-span-2"><button type="submit" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Tạo buổi học</button></div>
+        </form>
+      )}
+      <div className="mt-4 space-y-3">
+        {visibleSessions.map((x: any) => (
+          <article key={x.id} className="rounded-lg border p-3 text-sm">
+            <strong>{x.title}</strong>
+            <p>{sessionTopicTitle(x)} · {fmtDate(x.startsAt)} · {x.place || "Địa điểm chưa ghi"} · {x.instructorName || "Người giảng chưa ghi"}</p>
+            <p>Trạng thái: {statusVn(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${ATTENDANCE_VN[x.myParticipant.attendanceStatus] || "Chưa xác định"} / ${COMPLETION_VN[x.myParticipant.completionStatus] || "Chưa xác định"}` : ""}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {manager && x.status === "draft" && <button type="button" className={`${btnCls} border bg-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); }}>Phê duyệt</button>}
+              {manager && x.status === "approved" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); }}>Công bố</button>}
+              {!manager && x.status === "published" && !x.myParticipant && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không đăng ký tham dự bằng tài khoản quản trị."); return; } await militiaService.registerCentralizedSession(x.id); await loadSessions(); }}>Đăng ký tham dự</button>}
+              {manager && x.status === "published" && <button type="button" className={`${btnCls} border bg-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); }}>Kết thúc buổi</button>}
+            </div>
+            {manager && x.participants?.map((pt: any) => (
+              <div key={pt.id || pt.userId} className="mt-2 flex flex-wrap items-center gap-2">
+                <span>{pt.learnerName || "Người học"}: {ATTENDANCE_VN[pt.attendanceStatus] || "Chưa xác định"} / {COMPLETION_VN[pt.completionStatus] || "Chưa xác định"}</span>
+                {["present", "absent", "excused"].map(a => <button key={a} type="button" disabled={busy || pt.attendanceStatus === a || !["published", "completed"].includes(x.status)} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => {
+                  if (busy || pt.attendanceStatus === a) return;
+                  setBusy(true);
+                  try { await militiaService.attendanceCentralizedSession(x.id, pt.userId, a, pt.version); setMsg(`Đã điểm danh ${pt.learnerName || "người học"}: ${ATTENDANCE_VN[a]}.`); await loadSessions(); }
+                  catch (e: any) { setMsg(e.message || "Chưa điểm danh được; tải lại danh sách rồi thử lại để tránh ghi trùng."); await loadSessions(); }
+                  finally { setBusy(false); }
+                }}>{ATTENDANCE_VN[a]}</button>)}
+              </div>
+            ))}
+          </article>
+        ))}
+        {!sessionsError && !visibleSessions.length && <p className="rounded-lg bg-slate-50 p-4 text-center font-semibold">{manager ? "Chưa có buổi học tập trung nào." : "Chưa có buổi học tập trung đã công bố."}</p>}
+      </div>
+      {manager && (() => {
+        const agg = interactivePhaseAggregate(rows);
+        const participants = visibleSessions.flatMap((x: any) => Array.isArray(x.participants) ? x.participants : []);
+        const present = participants.filter((pt: any) => pt.attendanceStatus === "present").length;
+        return (
+          <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Khai thác kết quả học tập trung">
+            <h4 className="font-extrabold">Khai thác kết quả buổi học</h4>
+            <p className="mt-1">Điểm danh: {participants.length ? `${present}/${participants.length} có mặt (${Math.round(present / participants.length * 1000) / 10}%)` : "Chưa có danh sách tham dự"}</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {agg.phases.map(phase => (
+                <div key={phase.phase} className="rounded-lg border bg-white p-2">
+                  <strong>{PHASE_VN[phase.phase]}</strong>
+                  <p>{phase.answers ? `${phase.correct}/${phase.answers} trả lời đúng (${phase.correctRate}%)` : "Chưa có trả lời"} · {phase.prompts} câu hỏi</p>
+                </div>
+              ))}
+            </div>
+            {agg.gain !== null && <p className="mt-2">Thay đổi đúng đầu buổi → cuối buổi: {agg.gain >= 0 ? "+" : ""}{agg.gain} điểm phần trăm (chỉ so sánh khi cùng cách phát câu hỏi).</p>}
+            {agg.reteach.length > 0 && (
+              <div className="mt-2">
+                <p className="font-bold">Nội dung cần giảng lại (dưới 70% trả lời đúng):</p>
+                <ul className="list-disc pl-5">
+                  {agg.reteach.map(item => <li key={item.promptId}>{item.questionText} — {item.correct}/{item.answers} đúng ({item.correctRate}%), {PHASE_VN[item.phase] || "trong buổi"}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+    </section>
+  );
+
+  if (effectiveArea === "admin-quality") return (
+    <section className="mx-auto w-full max-w-6xl space-y-3 p-4" aria-label="Chất lượng và hồ sơ">
+      <div className="rounded-xl border bg-white p-4 text-sm leading-relaxed">
+        <h2 className="text-lg font-extrabold">Hồ sơ chất lượng dùng chung một nguồn</h2>
+        <p className="mt-1">Sổ đăng ký kết quả và hồ sơ kiểm tra/phúc tra quản lý tại mục <strong>Kiểm tra</strong>; nhiệm vụ nghị quyết quản lý tại mục <strong>Kế hoạch</strong>; học tập trung và lớp tương tác tổ chức tại mục <strong>Tổ chức giáo dục</strong>. Mục Chất lượng chỉ tổng hợp, bồi dưỡng, thảo luận, đánh giá, hiệu quả và thi đua từ các nguồn đó, không tạo biểu mẫu trùng. Báo cáo theo kỳ/thôn/bản/đối tượng/kế hoạch/bài giảng/kỳ kiểm tra xem và xuất tại mục Báo cáo, dùng cùng các nguồn máy chủ này.</p>
+      </div>
+    </section>
+  );
+  const listRows = visible.filter(r => type !== "spaced_review");
+  return (
+    <section className="mx-auto w-full max-w-6xl space-y-4 p-4" aria-label={AREAS[effectiveArea].heading}>
+      <div><h2 className="text-2xl font-extrabold">{AREAS[effectiveArea].heading}</h2><p className="text-sm text-[var(--app-color-text-muted)]">{biz.intro}</p></div>
+      {effectiveArea === "learner-explore" && onNavigate && (
+        <nav className="flex flex-wrap gap-2" aria-label="Khám phá thêm">
+          <button type="button" onClick={() => onNavigate("legal")} className={`${btnCls} border bg-white`}>Pháp luật</button>
+          <button type="button" onClick={() => onNavigate("news")} className={`${btnCls} border bg-white`}>Tin tức và văn bản</button>
+          <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Hỏi AI</button>
+        </nav>
+      )}
+      <nav className="flex flex-wrap gap-2" aria-label="Nghiệp vụ">{types.map(id => <button key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); }} className={`${btnCls} ${type === id ? "bg-[var(--app-color-brand-primary)] text-white" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
+      {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
+      {loading && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
+      {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-extrabold">{biz.title}</h3>
+        {manager && biz.createLabel && <button onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
+      {manager && formOpen && biz.fields.length > 0 && (
+        <form className="grid gap-3 rounded-xl border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }}>
+          <p className="font-bold md:col-span-2">{editing ? `Chỉnh sửa: ${editing.payload?.title || biz.label}` : biz.createLabel}</p>
+          {biz.fields.map(renderField)}
+          <div className="flex flex-wrap gap-2 md:col-span-2">
+            <button type="submit" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{editing ? "Lưu thay đổi" : biz.createLabel}</button>
+            <button type="button" onClick={() => { setEditing(null); setForm({}); setFormOpen(false); }} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
+          </div>
+        </form>
+      )}
+      {centralizedSection}
+      {queuedAnswers.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold" role="status">
+          Có {queuedAnswers.length} câu trả lời nháp trên thiết bị chưa ghi nhận chính thức.
+          <button type="button" disabled={busy} onClick={() => void retryQueuedAnswers()} className={`${btnCls} border bg-white ml-2 disabled:opacity-50`}>Gửi lại khi có mạng</button>
+        </div>
+      )}
+      {answerCards}
+      {opened && ["lesson","library","scenario"].includes(type) && (
+        <article className="rounded-xl border bg-white p-4">
+          <h4 className="text-lg font-extrabold">{opened.payload?.title}</h4>
+          <p className="text-sm">Phiên bản: {opened.payload?.versionLabel || "—"} · Nguồn: {opened.payload?.source || "—"}{opened.payload?.scope ? ` · Phạm vi: ${opened.payload.scope}` : ""}{opened.payload?.topic ? ` · Chủ đề: ${opened.payload.topic}` : ""}</p>
+          {type === "scenario" && (
+            <div className="mt-3 space-y-3">
+              <p className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">Bài tập tình huống tự luyện, không phải thi thử hay kiểm tra chính thức và không ghi điểm chính thức.</p>
+              <div><strong>Bối cảnh</strong><p className="mt-1 whitespace-pre-wrap">{opened.payload?.context}</p></div>
+              <div><strong>Câu hỏi</strong><p className="mt-1 whitespace-pre-wrap">{opened.payload?.question}</p></div>
+              <div className="space-y-2" role="radiogroup" aria-label="Phương án xử lý">
+                {scenarioOptions(opened).map((option, index) => (
+                  <label key={index} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border bg-white p-3 text-sm">
+                    <input type="radio" name="scenario-option" checked={scenarioChoice === option} onChange={() => { setScenarioChoice(option); setScenarioRevealed(false); }} />
+                    <span>{option}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" disabled={!scenarioChoice} onClick={() => setScenarioRevealed(true)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>Xem hướng xử lý và giải thích</button>
+              {scenarioRevealed && (
+                <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+                  <p><strong>Phương án đồng chí chọn:</strong> {scenarioChoice}</p>
+                  <p><strong>Hướng xử lý:</strong> {opened.payload?.guidance}</p>
+                  <p><strong>Giải thích:</strong> {opened.payload?.explanation}</p>
+                  <p><strong>Căn cứ:</strong> {opened.payload?.basis} · <strong>Nguồn:</strong> {opened.payload?.source} · <strong>Phiên bản:</strong> {opened.payload?.versionLabel}</p>
+                  {onNavigate && <button type="button" onClick={() => onNavigate("aitutor", {
+                    title: opened.payload?.title, topicTitle: opened.payload?.topic,
+                    versionLabel: opened.payload?.versionLabel, source: opened.payload?.source,
+                    questionText: opened.payload?.question, chosenAnswer: scenarioChoice,
+                    correctAnswer: opened.payload?.guidance, explanation: opened.payload?.explanation
+                  })} className={`${btnCls} border bg-white`}>Hỏi AI về tình huống này</button>}
+                </div>
+              )}
+            </div>
+          )}
+          {type !== "scenario" && (opened.payload?.content ? <div className="mt-3 whitespace-pre-wrap">{opened.payload.content}</div> : <p className="mt-3">Nội dung được lưu tại học liệu liên kết dưới đây.</p>)}
+          {opened.payload?.contentRef && (/^https?:\/\//.test(opened.payload.contentRef)
+            ? <a className="mt-2 inline-block font-bold underline" href={opened.payload.contentRef} target="_blank" rel="noreferrer">Mở học liệu được phép</a>
+            : <p className="mt-2 text-sm">{opened.payload.contentRef}</p>)}
+          {opened.payload?.reviewQuestions && <div className="mt-3 rounded-lg bg-slate-50 p-3"><strong>Câu hỏi củng cố</strong><p className="whitespace-pre-wrap">{opened.payload.reviewQuestions}</p></div>}
+          {!manager && type !== "scenario" && <form className="mt-3 space-y-2" onSubmit={async e => { e.preventDefault();
+            if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không nộp bài thu hoạch bằng tài khoản quản trị."); return; }
+            try { await educationQualityService.saveRecord("reflection" as any, { id: educationQualityService.createId("reflection"), status: "submitted",
+              topicId: opened.payload?.topicId || opened.id, topicTitle: opened.payload?.title, topicVersion: opened.payload?.versionLabel || "Hiện hành", situationResponse: takeaway,
+              commitment: `Đã học ${opened.payload?.title} phiên bản ${opened.payload?.versionLabel || "hiện hành"}`, assignmentId: opened.id });
+              setMsg("Đã lưu bài thu hoạch gắn đúng phiên bản học liệu trên hệ thống."); setTakeaway(""); await load(); notifyChanged(); }
+            catch (err:any) { setMsg(err.message || "Chưa lưu được bài thu hoạch."); } }}>
+            <label className="block text-sm font-semibold">Bài thu hoạch / trả lời câu hỏi củng cố
+              <textarea className={inputCls} rows={3} required value={takeaway} onChange={e => setTakeaway(e.target.value)} /></label>
+            <button className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Nộp bài thu hoạch</button>
+          </form>}
+        </article>
+      )}
+      <div className="space-y-2">
+        {listRows.map(r => (
+          <article key={r.id} className="rounded-xl border bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div><strong>{r.payload?.title || r.payload?.questionText || biz.label}</strong>
+                <p className="text-sm">Trạng thái: {statusVn(r.status)}</p>
+                <p className="text-sm">{recordSummary(r)}</p></div>
+              <div className="flex flex-wrap gap-2">
+                {["lesson","library","scenario"].includes(type) && r.status === "published" && <button onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
+              {manager && <div className="flex flex-wrap gap-2">
+                {!((type === "register" && r.status === "locked") || (type === "inspection" && r.status === "closed")) && <button onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button key={to} onClick={() => transition(r, to)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{label}</button>)}
+              </div>}</div>
+            </div>
+          </article>
+        ))}
+        {!loading && !loadError && !listRows.length && !(type === "interactive" || type === "spaced_review") && <p className="rounded-xl border bg-white p-6 text-center font-semibold">{manager ? "Chưa có dữ liệu cho mục này." : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
+        {!loading && !loadError && (type === "interactive" || type === "spaced_review") && !visible.length && <p className="rounded-xl border bg-white p-6 text-center font-semibold">{type === "spaced_review" ? "Chưa có câu hỏi đến hạn ôn." : "Chưa có câu hỏi trong buổi học đang mở."}</p>}
+      </div>
+      {type === "register" && visible.length > 0 && <button className={`${btnCls} border bg-white`} onClick={() => { const blob = new Blob([registerCsv(visible.map(r => ({ ...r.payload, learnerName: learnerName(r.payload?.learnerId || r.learnerId), status: statusVn(r.status) })))], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "so-dang-ky-ket-qua.csv"; a.click(); }}>Xuất sổ đăng ký CSV</button>}
+    </section>
+  );
+}

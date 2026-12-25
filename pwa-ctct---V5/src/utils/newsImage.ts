@@ -25,7 +25,13 @@ const IMAGE_FIELD_NAMES = [
 
 const RAW_DRIVE_ID = /^[a-zA-Z0-9_-]{20,}$/;
 const EMPTY_IMAGE_VALUES = /^(?:-|n\/?a|null|undefined|none|no\s*image|kh[oô]ng\s*c[oó]\s*(?:ảnh|anh)|0)$/i;
-const warnedSignatures = new Set<string>();
+
+/**
+ * Ảnh dự phòng có sẵn trong ứng dụng: thẻ tin không bao giờ trống ảnh khi
+ * nguồn tin thiếu ảnh. Ảnh này chỉ là ảnh minh họa chung của Trung tâm,
+ * không khẳng định là ảnh của sự kiện trong bài.
+ */
+export const NEWS_IMAGE_FALLBACK_URL = "/images/political-education-digital-mobile.webp";
 
 const driveThumbnail = (fileId: string): string =>
   `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`;
@@ -54,8 +60,13 @@ const resolveCandidate = (fieldName: string, value: unknown): string | undefined
   const driveId = extractDriveFileId(candidate);
   if (driveId) return driveThumbnail(driveId);
 
+  if (/^\/\//.test(candidate)) return `https:${candidate}`;
   if (/^https?:\/\//i.test(candidate) || /^data:image\//i.test(candidate) || candidate.startsWith("/")) {
     return candidate;
+  }
+  // Đường dẫn tương đối tới tệp ảnh trong ứng dụng, vd "images/tin.webp".
+  if (/^[\w./-]+\.(?:webp|png|jpe?g|gif|avif|svg)(?:\?.*)?$/i.test(candidate)) {
+    return candidate.startsWith("./") ? candidate.slice(1) : `/${candidate}`;
   }
 
   if (RAW_DRIVE_ID.test(candidate) && /(?:image|thumb|cover|photo|file|drive|media|hinh|anh)/i.test(fieldName)) {
@@ -65,21 +76,24 @@ const resolveCandidate = (fieldName: string, value: unknown): string | undefined
   return undefined;
 };
 
-export function getNewsImageUrl(item: any): string {
-  const candidates = [
-    item?.imageUrl,
-    item?.thumbnailUrl,
-    item?.image,
-    item?.thumb,
-    item?.thumbnail
-  ];
-
-  const found = candidates.find(v => {
-    const s = String(v || "").trim();
-    return /^https?:\/\//i.test(s);
-  });
-
-  return found ? String(found).trim() : "";
+/**
+ * Ảnh của một bản tin từ mọi trường ảnh nguồn dữ liệu có thể dùng
+ * (imageUrl/thumbnail/cover/photo/Drive id…). Thiếu hoặc không hợp lệ thì
+ * trả ảnh dự phòng của ứng dụng để thẻ tin không trống; truyền
+ * `fallbackUrl = ""` khi nơi gọi thật sự cần phân biệt "không có ảnh".
+ */
+export function getNewsImageUrl(item: any, fallbackUrl: string = NEWS_IMAGE_FALLBACK_URL): string {
+  if (item && typeof item === "object") {
+    for (const fieldName of IMAGE_FIELD_NAMES) {
+      const resolved = resolveCandidate(fieldName, item[fieldName]);
+      if (resolved) return resolved;
+    }
+  }
+  return fallbackUrl;
 }
+
+/** Bản tin có ảnh thật từ nguồn hay đang dùng ảnh dự phòng chung. */
+export const hasOwnNewsImage = (item: any): boolean =>
+  getNewsImageUrl(item, "") !== "";
 
 export default getNewsImageUrl;

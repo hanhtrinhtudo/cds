@@ -1,4 +1,5 @@
 export { default as ForceManagement } from "./ForceManagement";
+export { default as MilitiaManagement } from "./MilitiaManagement";
 export { default as ForceOverview } from "./ForceOverview";
 export { default as PersonnelRoster } from "./PersonnelRoster";
 export { default as ApprovalQueue } from "./ApprovalQueue";

@@ -1,11 +1,19 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
+import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanLessonSummary, cleanReference, normalizeSearchText, stripFileNames } from "../utils/display";
+import { cleanLessonSummary, cleanReference, formatPercentVi, learningObjectiveItems, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
+import { scrollAppToTop } from "../utils/scroll";
+import {
+  classifyAudienceFit,
+  sortByAudiencePriority
+} from "../utils/audience";
+import { completionCheck, pickReflection, reflectionRecordId, reflectionState, REFLECTION_LABELS } from "../utils/learnerHome";
 
 
 interface LearningCenterProps {
@@ -21,6 +29,7 @@ interface LearningCenterProps {
   onNavigate: (tab: string, arg?: any) => void;
   activeTopicArg: LearningTopic | null;
   onClearTopicArg: () => void;
+  previewAsLearner?: boolean;
 }
 
 export default function LearningCenter({
@@ -35,8 +44,13 @@ export default function LearningCenter({
   onToggleBookmark,
   onNavigate,
   activeTopicArg,
-  onClearTopicArg
+  onClearTopicArg,
+  previewAsLearner = false
 }: LearningCenterProps) {
+  // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
+  topics = topics.filter((topic, index) =>
+    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
+    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -54,15 +68,55 @@ export default function LearningCenter({
   const [quizScore, setQuizScore] = useState<number | null>(null);
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [detailLoadError, setDetailLoadError] = useState("");
+  // Mã lượt mở bài: kết quả của bài cũ về muộn không được ghi đè bài đang xem
+  // (nguyên nhân banner "đang chuẩn bị" còn sót sau khi PDF đã hiện).
+  const detailRequestRef = useRef(0);
+  const [reflectionResponse, setReflectionResponse] = useState("");
+  const [reflectionCommitment, setReflectionCommitment] = useState("");
+  const [reflectionMessage, setReflectionMessage] = useState("");
+  const [myAssignments, setMyAssignments] = useState<any[]>([]);
+  const [myReflections, setMyReflections] = useState<any[]>([]);
+  const [reflectionBusy, setReflectionBusy] = useState(false);
+  const [completionMissing, setCompletionMissing] = useState<string[]>([]);
+  const loadLearnerRecords = React.useCallback(async () => {
+    const [assignments, records] = await Promise.allSettled([
+      learningService.getMyAssignments(),
+      educationQualityService.loadRemoteRecords()
+    ]);
+    if (assignments.status === "fulfilled") setMyAssignments(assignments.value as any[]);
+    if (records.status === "fulfilled") {
+      setMyReflections((records.value as any[]).filter(r => r.type === "reflection" &&
+        (r.learnerId === user.id || r.payload?.userId === user.id)));
+    }
+  }, [user.id]);
+  React.useEffect(() => { void loadLearnerRecords(); }, [loadLearnerRecords]);
+  const assignmentFor = (topicId: string) =>
+    myAssignments.find(a => a.topicId === topicId && !["completed", "equivalent", "exempt"].includes(String(a.participantStatus || ""))) ||
+    myAssignments.find(a => a.topicId === topicId);
+  const reflectionFor = (topicId: string) =>
+    pickReflection(myReflections, user.id, topicId, assignmentFor(topicId)?.id);
 
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
     if (activeTopicArg) {
-      void openTopicDetail(activeTopicArg, false);
+      const topic = typeof activeTopicArg === "string" ? topics.find(item => item.id === activeTopicArg) : activeTopicArg;
+      if (topic) void openTopicDetail(topic, false);
     }
-  }, [activeTopicArg]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTopicArg, topics.length]);
+
+  React.useEffect(() => {
+    if (!detailTopic) return;
+    const fresh = topics.find(item => item.id === detailTopic.id);
+    if (fresh && (fresh.title !== detailTopic.title || fresh.content !== detailTopic.content)) setDetailTopic(fresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topics]);
 
   const toggleBookmark = (topicId: string) => {
+    if (previewAsLearner) return; // xem trước: không ghi dữ liệu bằng quyền quản trị
     onToggleBookmark(topicId, !bookmarkedIds.includes(topicId));
   };
 
@@ -80,30 +134,96 @@ export default function LearningCenter({
   };
 
   const openTopicDetail = async (topic: LearningTopic, shouldStartProgress = true) => {
+    const requestId = detailRequestRef.current + 1;
+    detailRequestRef.current = requestId;
+    const isCurrentRequest = () => detailRequestRef.current === requestId;
     const prog = getTopicProgress(topic.id);
-    if (shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
+    if (!previewAsLearner && shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
       onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
     }
     setDetailTopic(topic);
+    setPdfLoading(Boolean(topic.pdfUrl));
+    scrollAppToTop();
     setDetailLoading(true);
+    setSummaryLoading(false);
+    setDetailLoadError("");
     setDetailSections([]);
     setDetailSummary("");
     setDetailHasQuiz(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")) || false);
     setLearningFallback(learningService.wasFallbackUsed());
     resetMaterialQuiz();
+    const existingReflection = reflectionFor(topic.id);
+    setReflectionResponse(String(existingReflection?.payload?.situationResponse || ""));
+    setReflectionCommitment(String(existingReflection?.payload?.commitment || ""));
+    setReflectionMessage("");
+    void loadLearnerRecords();
     try {
       const detail = await learningService.getTopicById(topic.id);
+      if (!isCurrentRequest()) return;
       setDetailTopic(detail);
       setDetailSections(Array.isArray(detail.sections) ? detail.sections : []);
+      if (!detail.pdfUrl) setPdfLoading(false);
+      else if (detail.pdfUrl !== topic.pdfUrl) setPdfLoading(true);
+      // Tài liệu (gồm khung PDF) đã hiện: tắt trạng thái chuẩn bị ngay,
+      // không chờ tóm tắt/câu hỏi tải xong mới tắt.
+      setDetailLoading(false);
+      setSummaryLoading(true);
       const [hasQuizResult, summaryResult] = await Promise.allSettled([
         learningService.hasMaterialQuiz(topic.id),
         learningService.getMaterialSummary(topic.id)
       ]);
+      if (!isCurrentRequest()) return;
       setDetailHasQuiz(hasQuizResult.status === "fulfilled" ? hasQuizResult.value : false);
       setDetailSummary(summaryResult.status === "fulfilled" ? summaryResult.value : "");
       setLearningFallback(learningService.wasFallbackUsed());
+    } catch {
+      if (!isCurrentRequest()) return;
+      setDetailLoadError("Chưa tải được đầy đủ nội dung bài học. Đồng chí vẫn đọc được phần đang hiển thị hoặc thử tải lại.");
     } finally {
-      setDetailLoading(false);
+      if (isCurrentRequest()) {
+        setDetailLoading(false);
+        setSummaryLoading(false);
+      }
+    }
+  };
+
+  const saveReflection = async () => {
+    if (!detailTopic || !reflectionResponse.trim() || !reflectionCommitment.trim() || reflectionBusy) return;
+    if (previewAsLearner) {
+      setReflectionMessage("Chế độ xem trước người học chỉ để xem giao diện; không nộp bài thu hoạch bằng tài khoản quản trị.");
+      return;
+    }
+    const assignment = assignmentFor(detailTopic.id);
+    const existing = reflectionFor(detailTopic.id);
+    if (existing && reflectionState(existing) === "reviewed") {
+      setReflectionMessage("Bài thu hoạch đã được duyệt; không nộp bản trùng. Cần bổ sung thêm, đồng chí trao đổi với cán bộ phụ trách.");
+      return;
+    }
+    setReflectionBusy(true);
+    try {
+      // Mã xác định theo người học + nhiệm vụ/bài: nộp lại cập nhật cùng một
+      // bản ghi (kèm phiên bản), máy chủ cũng từ chối nội dung trùng.
+      await educationQualityService.saveRecord("reflection", {
+        id: existing?.id || reflectionRecordId(user.id, detailTopic.id, assignment?.id),
+        version: existing?.version,
+        status: "submitted",
+        userId: user.id,
+        userName: displayPersonName(user.fullName), topicId: detailTopic.id, topicTitle: detailTopic.title,
+        topicVersion: detailTopic.version || "Hiện hành",
+        assignmentId: assignment?.id,
+        situationResponse: reflectionResponse.trim(), commitment: reflectionCommitment.trim(),
+        history: [...(Array.isArray(existing?.payload?.history) ? existing.payload.history : []),
+          { action: existing ? "resubmitted" : "submitted", at: new Date().toISOString(), by: user.id }],
+        createdAt: existing?.createdAt || new Date().toISOString()
+      });
+      setReflectionMessage("Đã nộp bài thu hoạch lên máy chủ — trạng thái: đã nộp, chờ cán bộ duyệt.");
+      await loadLearnerRecords();
+    } catch (error: any) {
+      setReflectionMessage(/trùng|DUPLICATE/i.test(String(error?.message || ""))
+        ? "Nội dung này đã được ghi nhận trước đó; hệ thống không tạo bản trùng."
+        : "Chưa nộp được lên máy chủ. Nội dung đang giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức; đồng chí thử nộp lại khi có mạng.");
+    } finally {
+      setReflectionBusy(false);
     }
   };
 
@@ -111,27 +231,43 @@ export default function LearningCenter({
     void openTopicDetail(topic);
   };
 
-  const handleCompleteTopic = (topic: LearningTopic) => {
-    if (detailHasQuiz) {
-      // Check if user has passed the quiz (score >= 6)
-      const passedQuiz = quizAttempts.some(qa => qa.userId === user.id && qa.topicId === topic.id && qa.score >= 6);
-      const passedMaterialQuiz = quizSubmitted && quizScore !== null && quizScore >= 6;
-      if (!passedQuiz && !passedMaterialQuiz) {
-        setShowQuizWarning(true);
-        return;
-      }
-    }
+  const bestQuizScoreFor = (topicId: string) => {
+    const scores = quizAttempts
+      .filter(qa => qa.userId === user.id && qa.topicId === topicId && Number.isFinite(qa.score))
+      .map(qa => qa.score);
+    if (detailTopic?.id === topicId && quizSubmitted && quizScore !== null) scores.push(quizScore);
+    return scores.length ? Math.max(...scores) : null;
+  };
 
-    onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100);
-    // update current local state if in detail view
-    if (detailTopic && detailTopic.id === topic.id) {
-      // just let state sync via props
+  const handleCompleteTopic = (topic: LearningTopic) => {
+    if (previewAsLearner) {
+      setCompletionMissing(["thoát chế độ xem trước và đăng nhập bằng tài khoản người học để ghi nhận hoàn thành"]);
+      setShowQuizWarning(true);
+      return;
     }
+    // Hoàn thành theo minh chứng: bài thu hoạch đã nộp + tự kiểm tra đạt
+    // (nếu bài có câu hỏi). Mở bài/đăng nhập/thời gian học không tính.
+    const check = completionCheck({
+      reflection: reflectionState(reflectionFor(topic.id)),
+      hasQuiz: detailHasQuiz,
+      bestQuizScore: bestQuizScoreFor(topic.id)
+    });
+    if (!check.complete) {
+      setCompletionMissing(check.missing);
+      setShowQuizWarning(true);
+      return;
+    }
+    onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100);
   };
 
   const handleBackToList = () => {
+    detailRequestRef.current += 1;
+    setDetailLoading(false);
+    setSummaryLoading(false);
+    setPdfLoading(false);
     setDetailTopic(null);
     onClearTopicArg();
+    scrollAppToTop();
   };
 
   const startMaterialQuiz = async () => {
@@ -155,6 +291,7 @@ export default function LearningCenter({
 
   const submitMaterialQuiz = () => {
     if (!detailTopic || !quizQuestions.length) return;
+    if (previewAsLearner) { setQuizError("Chế độ xem trước người học chỉ để xem; không ghi kết quả ôn tập bằng tài khoản quản trị."); return; }
     const correct = quizQuestions.filter(question => quizAnswers[question.id] === question.answer).length;
     const score = Number(((correct / quizQuestions.length) * 10).toFixed(1));
     const wrong = quizQuestions.length - correct;
@@ -212,8 +349,12 @@ export default function LearningCenter({
     setQuizSubmitted(true);
   };
 
+  const topicAudienceFit = (topic: LearningTopic) =>
+    classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective);
+  const audienceSortedTopics = sortByAudiencePriority(topics, topicAudienceFit);
+
   // Filters logic
-  const filteredTopics = topics.filter(t => {
+  const filteredTopics = audienceSortedTopics.filter(t => {
     const prog = getTopicProgress(t.id);
     const status = prog ? prog.status : LearningStatus.NOT_STARTED;
 
@@ -230,6 +371,24 @@ export default function LearningCenter({
 
     return matchesCategory && matchesStatus && matchesSearch;
   });
+
+  const statusCounts = {
+    All: topics.length,
+    not_started: topics.filter(topic => (getTopicProgress(topic.id)?.status || LearningStatus.NOT_STARTED) === LearningStatus.NOT_STARTED).length,
+    in_progress: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS).length,
+    completed: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.COMPLETED).length,
+    need_review: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW).length
+  };
+  const continueTopic =
+    audienceSortedTopics.find(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW) ||
+    audienceSortedTopics.find(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS) ||
+    audienceSortedTopics.find(topic => topic.required && getTopicProgress(topic.id)?.status !== LearningStatus.COMPLETED);
+  const hasActiveFilter = Boolean(searchQuery.trim()) || selectedCategory !== "All" || selectedStatus !== "All" ;
+  const clearFilters = () => {
+    setSearchQuery("");
+    setSelectedCategory("All");
+    setSelectedStatus("All");
+  };
 
   // Chỉ hiện bộ lọc có bài học thật để tránh chọn vào kết quả trống.
   const presentCategories = new Set(topics.map(topic => topic.category));
@@ -272,81 +431,120 @@ export default function LearningCenter({
         </div>
 
         {/* Visual Topic Banner */}
-        <div className="relative overflow-hidden rounded-[var(--app-radius-card)] bg-gradient-to-tr from-[var(--app-color-brand-primary-dark)] to-[var(--app-color-brand-primary)] p-5 text-white app-shadow-low">
-          <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none transform translate-y-3">
-            <BookOpen size={120} />
-          </div>
-          <span className="px-2 py-0.5 bg-yellow-400 text-[var(--app-color-text-primary)] font-extrabold rounded text-caption uppercase tracking-wide">
+        <div className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
+          <span className="text-xs font-bold text-[var(--app-color-brand-primary)]">
             {detailTopic.category}
           </span>
-          <h1 className="text-sm font-extrabold text-white mt-2 leading-snug">
+          <h1 className="mt-2 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
             {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
           {stripFileNames(detailTopic.description) && (
-          <p className="text-caption text-yellow-100 mt-1.5 leading-relaxed">
+          <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
             {stripFileNames(detailTopic.description)}
           </p>
           )}
         </div>
 
-        {detailLoading && (
-          <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-body-s font-bold text-[var(--app-color-text-muted)]">
+        {detailLoading && !(detailTopic.pdfUrl && !pdfLoading) && (
+          <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-body-s font-bold text-[var(--app-color-text-muted)]" role="status">
             Đang chuẩn bị tài liệu học tập...
           </div>
         )}
+        {detailLoadError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">
+            <span>{detailLoadError}</span>
+            <button type="button" onClick={() => void openTopicDetail(detailTopic, false)} className="min-h-11 rounded-[9px] bg-white px-3 font-extrabold text-amber-900">Tải lại</button>
+          </div>
+        )}
 
-        {/* Lesson metadata metrics */}
-        <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-4 grid grid-cols-2 gap-3.5 text-body-s app-shadow-low">
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Thời gian tự học</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] flex items-center gap-1 mt-0.5">
-              <Clock size={12} className="text-[var(--app-color-text-muted)]" />
-              <span>{detailTopic.estimatedMinutes} phút</span>
-            </p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Hình thức học</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] mt-0.5">
-              {detailTopic.required ? "Bắt buộc chính khóa" : "Tự học mở rộng"}
-            </p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Cấp độ lý luận</p>
-            <p className="font-extrabold text-[var(--app-color-text-primary)] mt-0.5">{detailTopic.difficulty}</p>
-          </div>
-          <div>
-            <p className="text-[var(--app-color-text-muted)] font-bold">Tiến trình</p>
-            <span className={`inline-block px-2 py-0.5 rounded-full font-extrabold text-caption mt-0.5 ${
-              status === LearningStatus.COMPLETED ? "bg-green-100 text-green-800" :
-              status === LearningStatus.IN_PROGRESS ? "bg-blue-100 text-blue-800" :
-              status === LearningStatus.NEED_REVIEW ? "bg-orange-100 text-orange-800" :
-              "bg-slate-100 text-[var(--app-color-text-secondary)]"
-            }`}>
-              {status === LearningStatus.COMPLETED ? "Hoàn thành" :
-               status === LearningStatus.IN_PROGRESS ? `Đang học (${progressPercent}%)` :
-               status === LearningStatus.NEED_REVIEW ? "Cần ôn tập lại" : "Chưa học"}
-            </span>
-          </div>
-        </div>
+        <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${new Date(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
+        </p>
+        {(() => {
+          const assignment = assignmentFor(detailTopic.id);
+          const reflection = reflectionFor(detailTopic.id);
+          const rState = reflectionState(reflection);
+          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreFor(detailTopic.id) });
+          const participation = status === LearningStatus.COMPLETED ? "Đã hoàn thành"
+            : assignment?.participantStatus === "overdue" ? "Tham gia: quá hạn, chưa hoàn thành"
+            : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" ? "Đang tham gia học"
+            : "Chưa bắt đầu";
+          return (
+            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-sm" aria-label="Nhiệm vụ và điều kiện hoàn thành">
+              <h3 className="font-extrabold">Nhiệm vụ của bài học</h3>
+              <p className="mt-1 text-[var(--app-color-text-secondary)]">
+                {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}
+                Đọc tài liệu, nộp bài thu hoạch/củng cố{detailHasQuiz ? " và đạt bài tự kiểm tra từ 6/10" : ""} để hoàn thành.
+                Mở bài, đăng nhập hoặc thời gian học không tự tính hoàn thành.
+              </p>
+              <ul className="mt-2 space-y-1 font-semibold">
+                <li>{participation}</li>
+                <li>{check.reflectionDone ? "✓" : "○"} Bài thu hoạch: {REFLECTION_LABELS[rState]}</li>
+                {detailHasQuiz && <li>{check.quizPassed ? "✓" : "○"} Tự kiểm tra: {bestQuizScoreFor(detailTopic.id) === null ? "chưa làm" : `điểm cao nhất ${bestQuizScoreFor(detailTopic.id)}/10`}</li>}
+              </ul>
+              {reflection?.payload?.reviewNote && (
+                <p className="mt-2 rounded-[8px] bg-amber-50 p-3"><strong>Nhận xét của cán bộ:</strong> {reflection.payload.reviewNote}</p>
+              )}
+              {Array.isArray(reflection?.payload?.history) && reflection.payload.history.length > 0 && (
+                <p className="mt-2 text-[var(--app-color-text-muted)]">Lịch sử nộp: {reflection.payload.history.map((h: any) => `${h.action === "resubmitted" ? "Nộp lại" : "Đã nộp"} ${h.at ? new Date(h.at).toLocaleString("vi-VN") : ""}`).join(" · ")}</p>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Primary reading resource doc */}
         <div className="pixel-surface space-y-4 p-4">
           <div className="flex items-center gap-1 text-[var(--app-color-brand-primary)] font-extrabold text-xs border-b pb-2">
             <FileText size={14} />
-            <span>TÀI LIỆU CHÍNH QUY (VĂN BẢN)</span>
+            <span>Tài liệu học tập</span>
           </div>
 
-          <div className="p-3 bg-slate-50 border border-[var(--app-color-divider)] rounded-xl text-body-s leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
-            <p className="font-extrabold text-[var(--app-color-brand-primary-dark)] uppercase tracking-wider mb-0.5">Mục tiêu học tập:</p>
-            <p className="italic font-bold">"{stripFileNames(detailTopic.objective)}"</p>
-          </div>
+          <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-objective-title">
+            <h4 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h4>
+            <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              {learningObjectiveItems(detailTopic.objective, {
+                title: detailTopic.title,
+                category: detailTopic.category,
+                description: detailTopic.description
+              }).map(item => <li key={item}>{item}</li>)}
+            </ul>
+          </section>
 
-          {cleanLessonSummary(detailSummary) && (
-            <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-body-s leading-relaxed text-amber-950 font-medium">
-              <p className="font-extrabold uppercase tracking-wider mb-1">Tóm tắt nội dung</p>
-              <p className="whitespace-pre-line">{cleanLessonSummary(detailSummary)}</p>
+          <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-core-title">
+            <h4 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h4>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              {cleanLessonSummary(detailSummary) || (summaryLoading
+                ? "Đang tải tóm tắt nội dung cốt lõi; đồng chí có thể đọc tài liệu học tập bên dưới trước."
+                : "Đồng chí đọc tài liệu học tập bên dưới và ghi lại những ý chính cần nắm vững.")}
+            </p>
+          </section>
+
+          <section className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-3" aria-labelledby="lesson-practice-title">
+            <h4 id="lesson-practice-title" className="text-sm font-bold">Liên hệ thực tiễn</h4>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+              <li>Nội dung này đặt ra yêu cầu gì đối với nhiệm vụ của đồng chí tại địa phương?</li>
+              <li>Trong thực tiễn công tác, đồng chí cần vận dụng nội dung đã học vào việc gì?</li>
+              <li>Điểm nào còn chưa rõ để trao đổi với cán bộ phụ trách trong buổi học tập, sinh hoạt?</li>
+            </ul>
+            {detailTopic.situation && <p className="mt-3 rounded-[8px] bg-[var(--app-color-surface-soft)] p-3 text-sm leading-relaxed"><strong>Tình huống:</strong> {detailTopic.situation}</p>}
+            {(detailTopic.discussionQuestions || []).length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-[var(--app-color-text-secondary)]">
+                {detailTopic.discussionQuestions?.map(question => <li key={question}>{question}</li>)}
+              </ul>
+            )}
+            <div className="mt-4 space-y-3">
+              <div>
+                <label htmlFor="lesson-reflection-response" className="block text-sm font-bold">Nhận thức và cách xử lý tình huống</label>
+                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <div>
+                <label htmlFor="lesson-reflection-commitment" className="block text-sm font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
+                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <button type="button" onClick={saveReflection} disabled={reflectionBusy || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
+              {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
             </div>
-          )}
+          </section>
 
           <div className="prose prose-sm max-w-none text-xs leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
             {cleanLessonSummary(detailTopic.content || "")
@@ -369,12 +567,22 @@ export default function LearningCenter({
           )}
 
           {detailTopic.pdfUrl && (
-            <div className="mt-4 rounded-2xl overflow-hidden border border-[var(--app-color-border)] bg-slate-50">
+            <div className="relative mt-4 min-h-[420px] overflow-hidden rounded-2xl border border-[var(--app-color-border)] bg-slate-50" aria-busy={pdfLoading}>
+              {pdfLoading && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[var(--app-color-surface)]/95 p-6 text-center" role="status">
+                  <span className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--app-color-border)] border-t-[var(--app-color-brand-primary)]" aria-hidden="true" />
+                  <p className="text-xs font-extrabold text-[var(--app-color-text-primary)]">Đang tải tài liệu PDF...</p>
+                  <p className="max-w-sm text-[11px] font-semibold leading-relaxed text-[var(--app-color-text-muted)]">Nếu tài liệu tải chậm, đồng chí chờ thêm hoặc mở tài liệu học tập ở phần tham khảo.</p>
+                </div>
+              )}
               <iframe
+                key={`${detailTopic.id}-${detailTopic.pdfUrl}`}
                 title={detailTopic.title}
                 src={detailTopic.pdfUrl}
                 className="w-full min-h-[420px] bg-white"
                 allow="autoplay"
+                onLoad={() => setPdfLoading(false)}
+                onError={() => setPdfLoading(false)}
               />
             </div>
           )}
@@ -417,7 +625,7 @@ export default function LearningCenter({
             <div className="flex items-center justify-between gap-3 border-b border-[var(--app-color-divider)] pb-2">
               <div className="flex items-center gap-1 text-[var(--app-color-brand-primary)] font-extrabold text-xs">
                 <Award size={14} />
-                <span>Câu hỏi ôn tập theo tài liệu</span>
+                <span>Tự kiểm tra sau bài học</span>
               </div>
               <button
                 type="button"
@@ -494,12 +702,18 @@ export default function LearningCenter({
           </div>
         )}
 
+        {!detailHasQuiz && (
+          <section className="pixel-surface space-y-2 p-4" aria-labelledby="lesson-self-check-title">
+            <h4 id="lesson-self-check-title" className="text-sm font-bold">Tự kiểm tra sau bài học</h4>
+            <p className="text-sm leading-relaxed text-[var(--app-color-text-muted)]">
+              Bài học này chưa có câu hỏi tự kiểm tra. Đồng chí đối chiếu mục tiêu học tập, ghi lại ý chính và nội dung cần trao đổi thêm.
+            </p>
+          </section>
+        )}
+
         {/* Bottom Interactive Learning Panel */}
-        <div className="bg-slate-50 rounded-2xl p-5 border border-[var(--app-color-divider)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-[var(--app-color-text-muted)] uppercase">Cập nhật tiến độ của đồng chí</p>
-            <p className="text-xs text-[var(--app-color-text-muted)]">Sau khi đã nghiên cứu kỹ tài liệu bài đọc, hãy đánh dấu hoàn thành hoặc thi thử sức.</p>
-          </div>
+        <div className="sticky bottom-2 z-20 flex flex-col gap-3 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] md:flex-row md:items-center md:justify-between">
+          <p className="text-sm font-bold text-[var(--app-color-text-primary)]">Hoàn thành bài học</p>
           
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -507,7 +721,7 @@ export default function LearningCenter({
               className="min-h-11 py-2 px-4 bg-white hover:bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-xs rounded-xl transition border border-[var(--app-color-border)] flex items-center gap-1.5 cursor-pointer"
             >
               <MessageSquare size={14} className="text-[var(--app-color-brand-primary)]" />
-              <span>Trao đổi với AI Chính trị viên</span>
+              <span>Hỏi AI</span>
             </button>
 
             {detailHasQuiz && (
@@ -516,7 +730,7 @@ export default function LearningCenter({
                 className="min-h-11 py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Award size={14} />
-                <span>Làm bài ôn tập tài liệu</span>
+                <span>Ôn tập</span>
               </button>
             )}
 
@@ -526,7 +740,7 @@ export default function LearningCenter({
                 className="min-h-11 py-2 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-xl transition shadow flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle size={14} />
-                <span>Đánh dấu hoàn thành bài</span>
+                <span>Xác nhận hoàn thành</span>
               </button>
             )}
           </div>
@@ -540,9 +754,9 @@ export default function LearningCenter({
                 <Award size={24} className="motion-status-change" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-extrabold text-[var(--app-color-text-primary)] text-xs uppercase">Yêu cầu trắc nghiệm</h3>
+                <h3 className="font-extrabold text-[var(--app-color-text-primary)] text-xs uppercase">Chưa đủ điều kiện hoàn thành</h3>
                 <p className="text-caption text-[var(--app-color-text-muted)] leading-relaxed font-semibold">
-                  Đồng chí chưa hoàn tất hoặc chưa đạt yêu cầu của bài trắc nghiệm tự luyện Chuyên đề này. Vui lòng đạt điểm tối thiểu <strong className="text-amber-600">6/10</strong> để đủ điều kiện hoàn thành bài học.
+                  Đồng chí cần: {completionMissing.join("; ") || "nộp bài thu hoạch và đạt bài tự kiểm tra"}. Hoàn thành được ghi nhận theo minh chứng trên máy chủ, không theo việc mở bài hay thời gian học.
                 </p>
               </div>
               <div className="flex flex-col gap-1.5 pt-2">
@@ -582,29 +796,48 @@ export default function LearningCenter({
         </div>
       )}
 
+      <header className="pt-1">
+        <h2 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h2>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topics.some(topic => topic.required) ? formatPercentVi(overallLearningPercent(topics, progress, user.id)) : "Chưa có bài bắt buộc"}</p>
+      </header>
+      {continueTopic && (
+        <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--app-color-brand-primary)]">Tiếp tục học</p>
+            <p className="mt-1 text-base font-extrabold leading-snug text-[var(--app-color-text-primary)]">{stripFileNames(continueTopic.title) || continueTopic.title}</p>
+            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">{continueTopic.estimatedMinutes} phút</p>
+          </div>
+          <button type="button" onClick={() => handleStartTopic(continueTopic)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+            Mở bài <ChevronRight size={15} />
+          </button>
+        </section>
+      )}
+
       {/* Search and Category Filters */}
-      <div className="pixel-surface space-y-3 p-3">
+      <div className="pixel-surface space-y-2 p-3">
         {/* Search Input */}
         <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
             <Search size={16} />
           </span>
           <input
-            type="text"
-            placeholder="Tìm kiếm chuyên đề chính trị, pháp luật..."
+            type="search"
+            aria-label="Tìm kiếm bài học"
+            placeholder="Tìm bài học"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full min-h-11 pl-9.5 pr-4 py-2.5 text-xs bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
+            className="min-h-11 w-full py-2.5 pl-9.5 pr-4 text-[15px] bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
           />
         </div>
 
         {/* Category horizontal scroll */}
         <div className="space-y-1.5">
-          <label className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] block">Bộ lọc chuyên đề</label>
-          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
+          <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
             {categoriesList.map(cat => (
               <button
                 key={cat}
+                type="button"
+                aria-pressed={selectedCategory === cat}
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-3 py-1.5 text-body-s font-bold rounded-full whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${
                   selectedCategory === cat
@@ -612,16 +845,15 @@ export default function LearningCenter({
                     : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
-                {cat === "All" ? "Tất cả chuyên đề" : cat}
+                {cat === "All" ? "Tất cả" : cat}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Status filters */}
-        <div className="flex items-center gap-1.5 pt-1 text-body-s">
-          <span className="text-[var(--app-color-text-muted)] font-bold shrink-0">Trạng thái:</span>
-          <div className="flex gap-1 overflow-x-auto scrollbar-none">
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-[var(--app-color-text-secondary)]">Lọc theo trạng thái</summary>
+          <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none">
             {[
               { id: "All", name: "Tất cả" },
               { id: "not_started", name: "Chưa học" },
@@ -631,6 +863,8 @@ export default function LearningCenter({
             ].map(st => (
               <button
                 key={st.id}
+                type="button"
+                aria-pressed={selectedStatus === st.id}
                 onClick={() => setSelectedStatus(st.id)}
                 className={`px-3 py-1 rounded-full font-bold transition cursor-pointer shrink-0 min-h-11 ${
                   selectedStatus === st.id
@@ -642,52 +876,84 @@ export default function LearningCenter({
               </button>
             ))}
           </div>
-        </div>
+        </details>
       </div>
 
-      {/* Grid List of Topics - Styled as Duolingo Lesson Paths / Cards */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" id="learning-topics-list-grid">
-        {filteredTopics.length > 0 ? (
-          filteredTopics.map(topic => {
-            const prog = getTopicProgress(topic.id);
-            const status = prog ? prog.status : LearningStatus.NOT_STARTED;
-            const progressPercent = prog ? prog.progressPercent : 0;
-            const isBookmarked = bookmarkedIds.includes(topic.id);
-
-            const actionLabel =
-              status === LearningStatus.COMPLETED ? "Xem lại bài học" :
-              status === LearningStatus.IN_PROGRESS ? "Tiếp tục học" :
-              status === LearningStatus.NEED_REVIEW ? "Ôn lại bài" :
-              "Mở bài học";
-
-            return (
-              <LearningCard
-                key={topic.id}
-                title={stripFileNames(topic.title) || topic.title}
-                description={stripFileNames(topic.description)}
-                category={topic.category}
-                required={topic.required}
-                estimatedMinutes={topic.estimatedMinutes}
-                progressPercent={progressPercent}
-                hasQuiz={topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi"))}
-                pdfAvailable={Boolean(topic.pdfUrl)}
-                actionLabel={actionLabel}
-                onOpen={() => handleStartTopic(topic)}
-                showBookmark
-                bookmarked={isBookmarked}
-                bookmarkAriaLabel={isBookmarked ? `Bỏ lưu ${topic.title}` : `Lưu ${topic.title}`}
-                onToggleBookmark={() => toggleBookmark(topic.id)}
-              />
-            );
-          })
-        ) : (
-          <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
-            <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
-            <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Không tìm thấy bài học nào</p>
-            <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Hãy đổi từ khóa hoặc bộ lọc của đồng chí.</p>
-          </div>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
+        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{filteredTopics.length} bài học</p>
+        {hasActiveFilter && <button type="button" onClick={clearFilters} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm và bộ lọc</button>}
       </div>
+
+      {(() => {
+        const renderTopicCard = (topic: LearningTopic) => {
+          const prog = getTopicProgress(topic.id);
+          const status = prog ? prog.status : LearningStatus.NOT_STARTED;
+          const progressPercent = prog ? prog.progressPercent : 0;
+          const isBookmarked = bookmarkedIds.includes(topic.id);
+          const actionLabel =
+            status === LearningStatus.COMPLETED ? "Xem lại bài học" :
+            status === LearningStatus.IN_PROGRESS ? "Tiếp tục học" :
+            status === LearningStatus.NEED_REVIEW ? "Ôn lại bài" :
+            "Mở bài học";
+          const assignment = assignmentFor(topic.id);
+          const rState = reflectionState(reflectionFor(topic.id));
+          return (
+            <div key={topic.id} className="space-y-1">
+            <LearningCard
+              title={stripFileNames(topic.title) || topic.title}
+              description={stripFileNames(topic.description)}
+              category={topic.category}
+              required={topic.required}
+              estimatedMinutes={topic.estimatedMinutes}
+              difficulty={topic.difficulty}
+              statusLabel={status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? "Đang học" : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học"}
+              progressPercent={progressPercent}
+              hasQuiz={topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi"))}
+              pdfAvailable={Boolean(topic.pdfUrl)}
+              actionLabel={actionLabel}
+              onOpen={() => handleStartTopic(topic)}
+              showBookmark
+              bookmarked={isBookmarked}
+              bookmarkAriaLabel={isBookmarked ? `Bỏ lưu ${topic.title}` : `Lưu ${topic.title}`}
+              onToggleBookmark={() => toggleBookmark(topic.id)}
+            />
+            <p className="px-1 text-[13px] font-semibold text-[var(--app-color-text-muted)]">
+              {[assignment ? (assignment.remediation ? "Ôn tập củng cố được giao" : assignment.required ? "Được giao · Bắt buộc" : "Được giao") : topic.required ? "Bắt buộc" : "Tự học",
+                (assignment?.effectiveDeadline || assignment?.deadline || topic.deadline) ? `Hạn ${new Date(assignment?.effectiveDeadline || assignment?.deadline || topic.deadline as string).toLocaleDateString("vi-VN")}` : "",
+                topic.version ? `Phiên bản ${topic.version}` : "",
+                rState !== "none" ? REFLECTION_LABELS[rState] : ""].filter(Boolean).join(" · ")}
+            </p>
+            </div>
+          );
+        };
+        const primaryTopics = filteredTopics.filter(topic => topicAudienceFit(topic) !== "regular_reference");
+        const referenceTopics = filteredTopics.filter(topic => topicAudienceFit(topic) === "regular_reference");
+        return (
+          <>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
+              {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : (
+                <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
+                  <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
+                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">{topics.length ? "Chưa có bài học phù hợp với bộ lọc" : "Chưa có bài học đã phát hành"}</p>
+                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">{topics.length ? "Đồng chí thử thay đổi từ khóa hoặc bộ lọc; các bài học khác nằm ở mục Xem thêm." : "Khi bài giảng được phát hành, nội dung sẽ hiển thị tại đây."}</p>
+                  {hasActiveFilter && <button type="button" onClick={clearFilters} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Xóa bộ lọc</button>}
+                </div>
+              )}
+            </div>
+            {referenceTopics.length > 0 && (
+              <details className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
+                  Xem thêm bài học khác ({referenceTopics.length} bài)
+                  <ChevronRight size={18} className="transition group-open:rotate-90" aria-hidden="true" />
+                </summary>
+                <div className="border-t border-[var(--app-color-divider)] p-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{referenceTopics.map(renderTopicCard)}</div>
+                </div>
+              </details>
+            )}
+          </>
+        );
+      })()}
         </AppStack>
       </AppContainer>
     </AppPage>

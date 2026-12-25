@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Badge, Card, AppCaption, AppText } from "../ui";
+import { Card, AppCaption, AppText } from "../ui";
 import { getNewsImageUrl } from "../../utils/newsImage";
-import { friendlySourceName } from "../../utils/display";
+import { cleanNewsText, friendlySourceName, normalizeSearchText } from "../../utils/display";
 
 export interface NewsItemProps {
   title: string;
@@ -27,12 +27,16 @@ export interface NewsItemProps {
 export function NewsItem({ title, summary, category, source, imageUrl, thumbnailUrl, thumbnail, image, coverUrl, cover, photoUrl, photo, featuredImage, mediaUrl, publishedAt, onOpen, compact = false, className = "" }: NewsItemProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const resolvedImage = getNewsImageUrl({ imageUrl, thumbnailUrl, thumbnail, image, coverUrl, cover, photoUrl, photo, featuredImage, mediaUrl });
-  const placeholderLabel = category || (source ? friendlySourceName(source) : "Tin tức");
+  const sourceLabel = source ? friendlySourceName(source) : "";
+  const showSource = Boolean(sourceLabel && normalizeSearchText(sourceLabel) !== normalizeSearchText(category || ""));
+  const placeholderLabel = category || sourceLabel || "Tin tức";
+  const cleanTitle = cleanNewsText(title, sourceLabel);
+  const cleanSummary = cleanNewsText(summary, sourceLabel);
 
   useEffect(() => setImageFailed(false), [resolvedImage]);
   return (
-    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2" : "p-2.5", className].filter(Boolean).join(" ")} onClick={onOpen}>
-      <div className={compact ? "flex min-h-11 gap-2" : "space-y-2.5"}>
+    <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2.5" : "flex h-full flex-col p-3.5", className].filter(Boolean).join(" ")} onClick={onOpen}>
+      <div className={compact ? "flex min-h-11 gap-2" : "flex flex-1 flex-col gap-2.5"}>
         {resolvedImage && !imageFailed ? (
           <img
             src={resolvedImage}
@@ -43,29 +47,14 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
             onError={() => setImageFailed(true)}
             width={compact ? 48 : 640}
             height={compact ? 44 : 320}
-            className={compact ? "h-11 w-12 rounded-xl object-cover shrink-0 bg-[var(--app-color-surface-soft)]" : "aspect-[2/1] h-auto max-h-40 w-full rounded-2xl object-cover bg-[var(--app-color-surface-soft)]"}
+            className={compact ? "h-11 w-12 rounded-[8px] object-cover shrink-0 bg-[var(--app-color-surface-soft)]" : "aspect-[16/9] h-auto max-h-44 w-full rounded-[8px] object-cover bg-[var(--app-color-surface-soft)]"}
           />
-        ) : (
-          <div
-            aria-hidden="true"
-            className={compact
-              ? "h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-red-800 to-red-950 px-1.5 text-white flex items-end pb-1.5"
-              : "aspect-[2/1] max-h-36 w-full overflow-hidden rounded-2xl bg-gradient-to-br from-red-700 via-red-900 to-red-950 p-3 text-white flex items-end"}
-          >
-            <span className={compact ? "line-clamp-2 text-[10px] font-bold leading-tight" : "line-clamp-2 text-sm font-bold leading-snug"}>
-              {placeholderLabel}
-            </span>
-          </div>
-        )}
+) : null}
 
         <div className="min-w-0">
-          <div className={compact ? "mb-0.5 flex flex-wrap gap-1" : "mb-1 flex flex-wrap gap-1.5"}>
-            {category && <Badge variant="neutral">{category}</Badge>}
-            {source && <Badge variant="info">{friendlySourceName(source)}</Badge>}
-          </div>
-          <AppText variant="bodyS" weight="black" className={compact ? "line-clamp-1 text-[var(--app-color-text-primary)]" : "line-clamp-2 text-[var(--app-color-text-primary)]"}>{title}</AppText>
-          {summary && <AppCaption className={compact ? "mt-0.5 line-clamp-1 text-[var(--app-color-text-secondary)]" : "mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]"}>{summary}</AppCaption>}
-          {publishedAt && !compact && <AppCaption className="mt-1 text-[var(--app-color-text-muted)]">{publishedAt}</AppCaption>}
+          <AppText variant="bodyS" weight="bold" className={compact ? "line-clamp-2 text-[var(--app-color-text-primary)]" : "line-clamp-2 text-[16px] text-[var(--app-color-text-primary)]"}>{cleanTitle}</AppText>
+          {cleanSummary && !compact && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{cleanSummary}</AppCaption>}
+          {(sourceLabel || publishedAt) && <AppCaption className="mt-1 text-[var(--app-color-text-muted)]">{[sourceLabel, publishedAt].filter(Boolean).join(" · ")}</AppCaption>}
         </div>
       </div>
     </Card>

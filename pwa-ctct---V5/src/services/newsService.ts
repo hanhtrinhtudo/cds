@@ -3,7 +3,7 @@ import { News } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { legacyNews, legacyPolicyDocs } from "../data/cdsLegacyData";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { friendlySourceName, normalizeSearchText, policyTypeLabel } from "../utils/display";
+import { cleanNewsText, friendlySourceName, normalizeSearchText, policyTypeLabel } from "../utils/display";
 import { filterRelevantNews, newsRelevanceScore } from "../utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc, PolicyDoc } from "../utils/policyDoc";
 
@@ -98,13 +98,28 @@ const normalizeKeyPart = (value: unknown): string =>
 export const dedupeNews = <T extends AppsScriptNews>(items: T[]): T[] => {
   const seenTitles = new Set<string>();
   const seenLinks = new Set<string>();
-  return items.filter(item => {
-    const titleKey = normalizeKeyPart(item.title).split(" ").slice(0, 14).join(" ");
-    const link = String(item.externalUrl || item.link || "").split("?")[0].trim().toLocaleLowerCase();
-    if (titleKey && seenTitles.has(titleKey)) return false;
+  const seenIds = new Set<string>();
+  const cleaned = items.map(item => {
+    const source = friendlySourceName(item.source || "");
+    return {
+      ...item,
+      title: cleanNewsText(item.title, source),
+      summary: cleanNewsText(item.summary, source),
+      content: cleanNewsText(item.content, source),
+      source
+    } as T;
+  });
+  return cleaned.filter(item => {
+    const titleKey = normalizeKeyPart(item.title);
+    const link = String(item.externalUrl || item.link || "").split(/[?#]/)[0].replace(/\/+$/, "").trim().toLocaleLowerCase();
+    const id = String(item.id || "").trim();
+    if (!titleKey) return false;
+    if (seenTitles.has(titleKey)) return false;
     if (link && seenLinks.has(link)) return false;
-    if (titleKey) seenTitles.add(titleKey);
+    if (id && seenIds.has(id)) return false;
+    seenTitles.add(titleKey);
     if (link) seenLinks.add(link);
+    if (id) seenIds.add(id);
     return true;
   });
 };
@@ -126,10 +141,10 @@ const mapNewsRows = (rows: any[], requestedSource = ""): AppsScriptNews[] =>
       const publishedAt = row.ts || row.dateISO || row.publishedAt || row.date || row.createdAt || new Date().toISOString();
       return {
         id: String(row.id || row.ID || row.slug || stableId(link || String(row.title), index)),
-        title: String(row.title || row.tieuDe || row.name || "Tin tức"),
+        title: cleanNewsText(row.title || row.tieuDe || row.name || "Tin tức", source),
         category: categoryForSource(String(row.source || row.nguon || requestedSource || "")),
-        summary: String(row.summary || row.description || row.moTa || row.content || ""),
-        content: String(row.content || row.noiDung || row.summary || row.description || ""),
+        summary: cleanNewsText(row.summary || row.description || row.moTa || row.content || "", source),
+        content: cleanNewsText(row.content || row.noiDung || row.summary || row.description || "", source),
         imageUrl: getNewsImageUrl(row) || undefined,
         visibility: "public",
         status: "published",

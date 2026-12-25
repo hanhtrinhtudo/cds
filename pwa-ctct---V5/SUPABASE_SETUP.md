@@ -29,26 +29,13 @@ Run `schema.sql` in Supabase SQL Editor. It creates UUID-based `units`, the app-
 
 The schema is intended for a fresh MVP database. If an older database has text unit IDs or `users_profile` foreign keys, back it up and migrate those relationships before applying the UUID schema. Authentication always reads from `users`; it never reads from `users_profile` or `auth.users`.
 
-Then run `seed.sql` to create demo accounts and sample learning data.
+Then run `seed.sql` for base organization/content data. It does not create user accounts.
 
-For an existing schema where only the demo accounts need to be created or repaired, run:
+Real accounts are created through registration and approved/assigned roles by an existing administrator.
 
-```bash
-npm run users:seed
-```
+## Tài khoản thật
 
-This backend-only script loads `.env`, hashes every demo password with bcrypt, and upserts matching `users` rows. It does not call Supabase Auth.
-
-## Demo Accounts
-
-```text
-admin@example.com / Admin@123456 / admin / active
-cuong@example.com / Demo@123456 / political_officer / active
-instructor@example.com / Demo@123456 / instructor / active
-member@example.com / Demo@123456 / member / active
-```
-
-The seed stores bcrypt hashes only. It does not store plaintext passwords.
+Không tạo tài khoản mẫu. Người dùng đăng ký tài khoản thật; quản trị viên hiện hữu phê duyệt và gán vai trò. Tài khoản quản trị đầu tiên do đầu mối quản trị hệ thống xác thực cấp ở phía máy chủ.
 
 ## First Login With Temporary Password
 

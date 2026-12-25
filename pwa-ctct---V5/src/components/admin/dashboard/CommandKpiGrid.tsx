@@ -19,7 +19,9 @@ const iconById: Record<string, React.ComponentType<{ size?: number }>> = {
   averageScore: Gauge,
   weakLearners: AlertTriangle,
   slowUnits: TrendingDown,
-  peqiAverage: Award
+  participation: ClipboardCheck,
+  overdue: AlertTriangle,
+  plans: BookOpenCheck
 };
 
 export default function CommandKpiGrid({ loading, available, kpis, onSelect }: CommandKpiGridProps) {
@@ -33,10 +35,10 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
 
   if (!available) {
     return (
-      <div id="command-kpi-grid" aria-label="Chỉ số chỉ huy">
+      <div id="command-kpi-grid" aria-label="Chỉ số tổng quan">
         <EmptyState
           title="Kho phân tích chưa sẵn sàng"
-          description="Các chỉ số chỉ huy sẽ hiển thị khi dữ liệu phân tích được kích hoạt."
+          description="Các chỉ số tổng quan sẽ hiển thị khi dữ liệu học tập được ghi nhận."
         />
       </div>
     );
@@ -57,12 +59,13 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-[var(--app-color-brand-primary)]">
                 <Icon size={18} />
               </span>
-              <Badge variant={toneBadgeVariant(kpi.tone)}>{kpi.trend || "Theo dõi"}</Badge>
+              {kpi.trend && <Badge variant={toneBadgeVariant(kpi.tone)}>{kpi.trend}</Badge>}
             </div>
             <AppText as="div" variant="headingM" weight="black" className="leading-none">
               {metricText(kpi.value)}
             </AppText>
             <AppCaption className="mt-1 font-bold leading-snug">{kpi.label}</AppCaption>
+            {kpi.description && <AppCaption className="mt-1 leading-snug">{kpi.description}</AppCaption>}
           </button>
         );
       })}

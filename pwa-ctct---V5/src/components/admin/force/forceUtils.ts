@@ -1,11 +1,8 @@
 import { AccountStatus, User, UserRole } from "../../../types";
+import { canonicalRole, roleLabelOf } from "../../../utils/roleCatalog";
 import { AnalyticsEventRecord, PEQIResult } from "../../../services/analyticsService";
 
-export const roleLabel = (role: UserRole | string) => ({
-  member: "Học viên", user: "Học viên", instructor: "Giảng viên",
-  political_officer: "Cán bộ chính trị", "chi-huy": "Chỉ huy", chi_huy: "Chỉ huy",
-  admin: "Quản trị viên", guest: "Khách"
-}[String(role)] || "Học viên");
+export const roleLabel = (role: UserRole | string) => roleLabelOf(role);
 
 export const statusLabel = (status: AccountStatus | string) => ({
   active: "Đang hoạt động", pending: "Chờ phê duyệt",
@@ -24,7 +21,7 @@ export const eventTime = (event: AnalyticsEventRecord) => {
   return value ? new Date(value).toLocaleString("vi-VN") : "--";
 };
 
-export const isLearner = (user: User) => ["member", "user"].includes(String(user.role));
+export const isLearner = (user: User) => canonicalRole(user.role) === UserRole.MEMBER;
 
 export const recommendationsFromPeqi = (peqi: PEQIResult | null, events: AnalyticsEventRecord[]) => {
   if (!peqi && !events.length) return [];

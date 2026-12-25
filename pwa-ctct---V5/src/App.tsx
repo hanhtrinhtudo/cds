@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News } from "./types";
+import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
 import LearningCenter from "./components/LearningCenter";
@@ -8,11 +8,13 @@ import PracticeQuiz from "./components/PracticeQuiz";
 import OfficialExam from "./components/OfficialExam";
 import AITutor from "./components/AITutor";
 import ResultsAndRanking from "./components/ResultsAndRanking";
+import PoliticalEducationQualityCenter from "./components/PoliticalEducationQualityCenter";
+import CdsV2Center from "./components/CdsV2Center";
 import AdminPanel from "./components/AdminPanel";
 import AdminCommandShell from "./components/admin/AdminCommandShell";
 import NewsCenter from "./components/NewsCenter";
 import { AppCaption, AppHeading, AppLabel } from "./components/ui";
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2 } from "lucide-react";
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient } from "./services/apiClient";
@@ -29,6 +31,7 @@ import { RankingEntry, reportService } from "./services/reportService";
 import { legacyUnits } from "./data/cdsLegacyData";
 import { cdsLegacyService } from "./services/cdsLegacyService";
 import { reviewService } from "./services/reviewService";
+import { educationQualityService } from "./services/educationQualityService";
 import {
   persistenceService,
   PersistenceError,
@@ -42,6 +45,8 @@ import {
 } from "./services/persistenceService";
 import { offlineSyncQueue } from "./services/offlineSyncQueue";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
+import { scrollAppToTop } from "./utils/scroll";
+import { avatarInitial, displayPersonName } from "./utils/display";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -68,6 +73,88 @@ const LEGACY_AUTH_UNITS: Unit[] = [
   }
 ];
 
+
+// --- Chuẩn hoá hiển thị phía giao diện: khử trùng cũ/mới, chỉ bài đã phát
+// hành mới tới người học, điểm 0 thật khác "chưa có điểm". ---
+const normalizeTitleKey = (value?: string) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const dedupeById = <T extends { id?: string }>(items: T[]): T[] => {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const item of items || []) { const key = String(item?.id || ""); if (key && seen.has(key)) continue; if (key) seen.add(key); out.push(item); }
+  return out;
+};
+const dedupeTopics = (items: LearningTopic[]): LearningTopic[] => {
+  const seen = new Set<string>(); const out: LearningTopic[] = [];
+  for (const item of items || []) {
+    if (!item?.title) continue;
+    const keys = [`id:${item.id}`, `title:${normalizeTitleKey(item.title)}`];
+    if (keys.some(key => seen.has(key))) continue;
+    keys.forEach(key => seen.add(key)); out.push(item);
+  }
+  return out;
+};
+const isLearnerVisibleTopic = (topic: LearningTopic) =>
+  !topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published";
+// Bài giảng/học liệu đã phát hành (bản ghi chất lượng) thành chuyên đề học
+// tập dùng chung cho Học tập, nhiệm vụ trang chủ, lớp tập trung và Ôn tập.
+const publishedRecordToTopic = (record: any): LearningTopic | null => {
+  const payload = record?.payload || {};
+  const title = String(payload.title || "").trim();
+  if (!title || record.status !== "published" || !["lesson", "library"].includes(record.type)) return null;
+  const legal = /pháp luật|luật|nghị định|thông tư/i.test(`${title} ${payload.topic || ""}`);
+  return {
+    id: record.id, title,
+    category: legal ? TopicCategory.LEGAL : TopicCategory.POLITICAL,
+    description: String(payload.source || payload.scope || "Bài giảng đã phát hành"),
+    objective: String(payload.reviewQuestions || payload.content || "").slice(0, 400),
+    content: String(payload.content || payload.reviewQuestions || ""),
+    contentType: "document", estimatedMinutes: 30, required: record.type === "lesson",
+    difficulty: "Trung bình", tags: ["Bài giảng đã phát hành"],
+    references: payload.contentRef ? [String(payload.contentRef)] : [],
+    createdBy: String(payload.instructor || ""), createdAt: record.createdAt || new Date().toISOString(),
+    updatedAt: record.updatedAt || new Date().toISOString(), editorialStatus: "published",
+    version: payload.versionLabel ? String(payload.versionLabel) : undefined,
+    discussionQuestions: payload.reviewQuestions ? [String(payload.reviewQuestions)] : undefined
+  };
+};
+
+const HASH_ROUTES: Record<string, string> = {
+  "": "dashboard",
+  "trang-chu": "dashboard",
+  "hoc-tap": "learning",
+  "luyen-tap": "quiz",
+  "kiem-tra": "exams",
+  "chinh-sach": "legal",
+  "tin-tuc": "news",
+  "hoi-ai": "aitutor",
+  "ca-nhan": "ranking",
+  "chat-luong": "quality",
+  "quan-tri": "admin"
+};
+const TAB_HASHES: Record<string, string> = {
+  dashboard: "trang-chu",
+  learning: "hoc-tap",
+  quiz: "luyen-tap",
+  exams: "kiem-tra",
+  legal: "chinh-sach",
+  news: "tin-tuc",
+  news_detail: "tin-tuc",
+  aitutor: "hoi-ai",
+  ranking: "ca-nhan",
+  quality: "chat-luong",
+  admin: "quan-tri"
+};
+const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split("/")[0]] || "dashboard";
+// Tài khoản quản lý vào thẳng khu vực chỉ huy khi không có deep-link tường
+// minh; link học tập/chất lượng/... vẫn mở đúng màn đó, menu Quản trị luôn
+// hiển thị để quay lại. Không ép shell lên mọi route như trước.
+const enterManagementHomeIfDefaultRoute = (user: User | null, setTab: (tab: string) => void) => {
+  if (!user || user.mustChangePassword || !permissionService.isManagement(user)) return;
+  const hash = window.location.hash.replace(/^#\/?/, "").split("/")[0];
+  if (hash && hash !== "trang-chu") return;
+  setTab("admin");
+  window.history.replaceState(null, "", "#/quan-tri");
+};
+
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
   // App state
@@ -89,14 +176,24 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Layout navigation states
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [activeTab, setActiveTab] = useState<string>(() => tabFromHash());
+  const [navigationSequence, setNavigationSequence] = useState(0);
   const [navArg, setNavArg] = useState<any>(null); // auxiliary argument passed across modules
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [previewAsLearner, setPreviewAsLearner] = useState(false);
+  const [accessDeniedTab, setAccessDeniedTab] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+
+  useEffect(() => {
+    setShowNotificationPanel(false);
+    setMobileMenuOpen(false);
+  }, [activeTab, navigationSequence]);
 
   // Streak & Performance variables (derived / persistent)
-  const [userStreak, setUserStreak] = useState(5);
-  const [averageScore, setAverageScore] = useState(0);
+  const [averageScore, setAverageScore] = useState<number | null>(null);
+  const [publishedLessonTopics, setPublishedLessonTopics] = useState<LearningTopic[]>([]);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
@@ -111,6 +208,7 @@ export default function App() {
           const user = await settleBootstrap(authService.me(), null);
           if (user) {
             setCurrentUser(user);
+            enterManagementHomeIfDefaultRoute(user, setActiveTab);
             if (!user.mustChangePassword) await loadAllData();
           }
           return;
@@ -120,6 +218,7 @@ export default function App() {
         const user = await settleBootstrap(authService.me(), null);
         if (user) {
           setCurrentUser(user);
+          enterManagementHomeIfDefaultRoute(user, setActiveTab);
           if (!user.mustChangePassword) await loadAllData();
         }
       } catch (err) {
@@ -131,6 +230,13 @@ export default function App() {
     initApp();
   }, []);
 
+  const loadPublishedLessonTopics = async () => {
+    try {
+      const records = await educationQualityService.loadRemoteRecords();
+      setPublishedLessonTopics(dedupeTopics((records as any[]).map(publishedRecordToTopic).filter(Boolean) as LearningTopic[]));
+    } catch { /* giữ danh sách đang hiển thị; lỗi tải không biến thành "chưa có bài" */ }
+  };
+
   const loadAllData = async () => {
   if (isLegacyAppsScriptAuthMode()) {
     const sessionUser = authService.getCurrentUser();
@@ -140,8 +246,9 @@ export default function App() {
     ]);
 
     setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-    setTopics(fetchedTopics);
-    setExams(fetchedExams);
+    setTopics(dedupeTopics(fetchedTopics));
+    setExams(dedupeById(fetchedExams));
+    void loadPublishedLessonTopics();
     setNotifications([]);
     setProgress(
       sessionUser
@@ -158,8 +265,8 @@ export default function App() {
   }
     try {
       const sessionUser = authService.getCurrentUser();
-      const canViewUsers = sessionUser && [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(sessionUser.role);
-      const canViewAuditLogs = sessionUser && [UserRole.ADMIN, UserRole.POLITICAL_OFFICER].includes(sessionUser.role);
+      const canViewUsers = permissionService.isManagement(sessionUser);
+      const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
       const [
         fetchedUsers,
         fetchedUnits,
@@ -186,18 +293,19 @@ export default function App() {
         reportService.getRankings()
       ]);
 
-      setUsers(fetchedUsers);
+      setUsers(dedupeById(fetchedUsers));
       setUnits(fetchedUnits);
-      setTopics(fetchedTopics);
-      setExams(fetchedExams);
-      setAllQuestions(fetchedQuestions);
-      setQuizAttempts(fetchedQuizHistory);
-      setExamAttempts(fetchedExamHistory);
+      setTopics(dedupeTopics(fetchedTopics));
+      setExams(dedupeById(fetchedExams));
+      setAllQuestions(dedupeById(fetchedQuestions));
+      setQuizAttempts(dedupeById(fetchedQuizHistory));
+      setExamAttempts(dedupeById(fetchedExamHistory));
       setNews(dedupeNews(fetchedNews));
       setNotifications(fetchedNotifications);
       setAuditLogs(fetchedAuditLogs);
-      setRankings(fetchedRankings);
+      setRankings(dedupeById(fetchedRankings as any) as RankingEntry[]);
 
+      void loadPublishedLessonTopics();
       const meUser = authService.getCurrentUser();
       if (meUser) {
         const progresses = fetchedTopics.map((t: any) => t.progress).filter(Boolean) as LearningProgress[];
@@ -301,16 +409,16 @@ const logAnalyticsEvent = (eventType: AnalyticsEventType, event: Partial<Analyti
     return () => window.removeEventListener("online", flushWhenOnline);
   }, [currentUser, persistenceAvailable]);
 const loadOptionalLegacyData = async (sessionUser: User | null) => {
-  const canViewUsers = Boolean(sessionUser && [UserRole.ADMIN, UserRole.POLITICAL_OFFICER, UserRole.INSTRUCTOR].includes(sessionUser.role));
-  const canViewAuditLogs = Boolean(sessionUser && [UserRole.ADMIN, UserRole.POLITICAL_OFFICER].includes(sessionUser.role));
+  const canViewUsers = permissionService.isManagement(sessionUser);
+  const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
   const [questionsResult, quizHistoryResult, examHistoryResult, rankingsResult, usersResult, auditResult] = await Promise.allSettled([
     quizService.getQuestions(), quizService.getQuizHistory(), examService.getExamHistory(), reportService.getRankings(),
     canViewUsers ? userService.getUsers() : Promise.resolve([]),
     canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([])
   ]);
-  if (questionsResult.status === "fulfilled") setAllQuestions(questionsResult.value);
-  if (quizHistoryResult.status === "fulfilled") setQuizAttempts(quizHistoryResult.value);
-  if (examHistoryResult.status === "fulfilled") setExamAttempts(examHistoryResult.value);
+  if (questionsResult.status === "fulfilled") setAllQuestions(dedupeById(questionsResult.value));
+  if (quizHistoryResult.status === "fulfilled") setQuizAttempts(previous => dedupeById([...previous, ...quizHistoryResult.value]));
+  if (examHistoryResult.status === "fulfilled") setExamAttempts(previous => dedupeById([...previous, ...examHistoryResult.value]));
   if (sessionUser) {
     const realQuizAttempts = quizHistoryResult.status === "fulfilled"
       ? quizHistoryResult.value.filter(item => item.userId === sessionUser.id && item.status === "submitted")
@@ -320,8 +428,8 @@ const loadOptionalLegacyData = async (sessionUser: User | null) => {
       : [];
     setAverageScore(calculateLatestResultScore(sessionUser.id, realQuizAttempts, realExamAttempts));
   }
-  if (rankingsResult.status === "fulfilled") setRankings(rankingsResult.value);
-  if (usersResult.status === "fulfilled") setUsers(usersResult.value);
+  if (rankingsResult.status === "fulfilled") setRankings(dedupeById(rankingsResult.value as any) as RankingEntry[]);
+  if (usersResult.status === "fulfilled") setUsers(dedupeById(usersResult.value));
   if (auditResult.status === "fulfilled") setAuditLogs(auditResult.value);
 };
 
@@ -376,7 +484,7 @@ const latestScore = (scores: Array<{ score: number; at?: string }>) => {
   const valid = scores
     .filter(item => Number.isFinite(item.score))
     .sort((a, b) => scoreTimestamp(b.at) - scoreTimestamp(a.at));
-  return valid.length ? Number(valid[0].score.toFixed(1)) : 0;
+  return valid.length ? Number(valid[0].score.toFixed(1)) : null;
 };
 
 const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exams: ExamAttempt[]) => {
@@ -387,13 +495,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     .filter(item => item.sourceType === "official" && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt }));
   const latestOfficial = latestScore([...submittedExams, ...officialReviews]);
-  if (latestOfficial > 0) return latestOfficial;
+  if (latestOfficial !== null) return latestOfficial;
 
   const mockReviews = reviewService.getReviewHistory()
     .filter(item => item.sourceType === "mock" && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt }));
   const latestMock = latestScore(mockReviews);
-  if (latestMock > 0) return latestMock;
+  if (latestMock !== null) return latestMock;
 
   const practiceScores = quizzes
     .filter(item => item.userId === userId && item.status === "submitted" && Number.isFinite(item.score))
@@ -407,6 +515,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const handleLogin = async (user: User | null) => {
     if (user) {
       setCurrentUser(user);
+      enterManagementHomeIfDefaultRoute(user, setActiveTab);
       if (user.mustChangePassword) return;
       if (isLegacyAppsScriptAuthMode()) {
         setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
@@ -434,9 +543,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     logAnalyticsEvent("LOGOUT", { resourceType: "auth" });
     await authService.logout();
     setCurrentUser(null);
+    setPreviewAsLearner(false);
+    setAccessDeniedTab(null);
     setNavArg(null);
     setActiveTab("dashboard");
     setMobileMenuOpen(false);
+    setShowLogoutConfirm(false);
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/trang-chu`);
     setPersistenceAvailable(false);
     setAnalyticsAvailable(false);
     setBookmarkedTopicIds([]);
@@ -488,8 +601,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     await loadAllData();
   };
 
+  const handleChangeUserUnit = async (userId: string, unit: string) => {
+    await userService.changeUnit(userId, unit);
+    await loadAllData();
+  };
+
   const handleAddTopic = async (newTopic: LearningTopic) => {
     try {
+      setTopics(previous => dedupeTopics([newTopic, ...previous]));
       await learningService.createTopic(newTopic);
       await loadAllData();
     } catch (err) {
@@ -682,6 +801,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleAddExam = async (newExam: Exam) => {
     try {
+      setExams(previous => dedupeById([newExam, ...previous]));
       await examService.createExam(newExam);
       await loadAllData();
     } catch (err) {
@@ -691,6 +811,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleUpdateExam = async (examId: string, updatedFields: Partial<Exam>) => {
     try {
+      setExams(previous => previous.map(exam => exam.id === examId ? { ...exam, ...updatedFields } : exam));
       await examService.updateExam(examId, updatedFields);
       await loadAllData();
     } catch (err) {
@@ -702,17 +823,87 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   React.useEffect(() => {
     mainViewportRef.current?.scrollTo({ top: 0, behavior: "auto" });
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [activeTab]);
+    scrollAppToTop();
+  }, [activeTab, navigationSequence]);
+
+  React.useEffect(() => {
+    const onRecordsChanged = () => { void loadPublishedLessonTopics(); };
+    window.addEventListener("cds:records-changed", onRecordsChanged);
+    return () => window.removeEventListener("cds:records-changed", onRecordsChanged);
+  }, [currentUser?.id]);
+
+  React.useEffect(() => {
+    const updateOnlineStatus = () => setIsOnline(navigator.onLine);
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+    return () => {
+      window.removeEventListener("online", updateOnlineStatus);
+      window.removeEventListener("offline", updateOnlineStatus);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const onHashChange = () => {
+      const tab = tabFromHash();
+      if (!currentUser) return;
+      if (!permissionService.canAccessRoute(currentUser, tab)) {
+        setAccessDeniedTab(tab);
+        setActiveTab(tab);
+        setNavArg(null);
+        setMobileMenuOpen(false);
+        setNavigationSequence(previous => previous + 1);
+        return;
+      }
+      setAccessDeniedTab(null);
+      if (tab === "admin") setPreviewAsLearner(false);
+      void loadPublishedLessonTopics();
+      setActiveTab(tab);
+      setNavArg(null);
+      setMobileMenuOpen(false);
+      setNavigationSequence(previous => previous + 1);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [currentUser]);
+
+  // Làm mới dữ liệu hiển thị mỗi lần chuyển màn hình để bài/kỳ/kết quả vừa
+  // tạo hiện ngay, không cần tải lại trang (F5).
+  const refreshVisibleData = () => {
+    if (!currentUser || currentUser.mustChangePassword) return;
+    void loadPublishedLessonTopics();
+    if (isLegacyAppsScriptAuthMode()) {
+      void Promise.allSettled([learningService.getTopics(), examService.getExams()]).then(([topicsResult, examsResult]) => {
+        if (topicsResult.status === "fulfilled") setTopics(dedupeTopics(topicsResult.value));
+        if (examsResult.status === "fulfilled") setExams(dedupeById(examsResult.value));
+      });
+      void loadOptionalLegacyData(currentUser);
+    } else {
+      void loadAllData();
+    }
+  };
 
   const handleNavigate = (tab: string, arg?: any) => {
     if (!permissionService.canAccessRoute(currentUser, tab)) {
-      console.warn("Không có quyền truy cập:", tab);
+      setAccessDeniedTab(tab);
+      setActiveTab(tab);
+      setNavArg(null);
+      setMobileMenuOpen(false);
+      setNavigationSequence(previous => previous + 1);
+      const deniedHash = `#/${TAB_HASHES[tab] || "trang-chu"}`;
+      if (window.location.hash !== deniedHash) window.history.pushState(null, "", deniedHash);
+      scrollAppToTop();
       return;
     }
+    setAccessDeniedTab(null);
+    refreshVisibleData();
+    if (tab === "admin") setPreviewAsLearner(false);
     setActiveTab(tab);
     setNavArg(arg || null);
     setMobileMenuOpen(false);
+    setNavigationSequence(previous => previous + 1);
+    const nextHash = `#/${TAB_HASHES[tab] || "trang-chu"}`;
+    if (window.location.hash !== nextHash) window.history.pushState(null, "", nextHash);
+    scrollAppToTop();
     logAnalyticsEvent("TAB_OPEN", {
       resourceType: "tab",
       resourceId: tab,
@@ -749,7 +940,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     return (
       <div className="min-h-screen bg-[var(--app-color-brand-primary-dark)] flex flex-col items-center justify-center text-white" id="app-loading-screen">
         <div className="w-12 h-12 border-4 border-[var(--app-color-brand-gold)] border-t-transparent rounded-full motion-spinner mb-4"></div>
-        <p className="text-sm font-bold font-sans tracking-wide">ĐANG ĐỒNG BỘ CƠ SỞ DỮ LIỆU BAN CHỈ HUY...</p>
+        <p className="text-sm font-bold font-sans tracking-wide">ĐANG ĐỒNG BỘ DỮ LIỆU BAN CHQS XÃ YÊN THẾ...</p>
       </div>
     );
   }
@@ -759,13 +950,42 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     return <Auth currentUser={currentUser} onLogin={handleLogin} onRegister={handleRegister} units={units} />;
   }
 
-  const isAdminRole = ["admin", "political_officer", "instructor", "chi-huy", "chi_huy"].includes(String(currentUser.role));
+  const isAdminRole = permissionService.isManagement(currentUser);
+  // Bài đã phát hành đứng trước bản cũ trùng tên/mã để khử trùng cũ-mới.
+  const mergedTopics = dedupeTopics([...publishedLessonTopics, ...topics]);
+  const learnerUser: User = previewAsLearner ? { ...currentUser, role: UserRole.MEMBER } : currentUser;
+  const showAccessDenied = Boolean(accessDeniedTab || !permissionService.canAccessRoute(currentUser, activeTab));
+  const desktopNavItems = [
+    { tab: "dashboard", label: "Trang chủ", icon: Home },
+    { tab: "learning", label: "Học tập", icon: GraduationCap },
+    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
+    { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
+    { tab: "ranking", label: "Hồ sơ", icon: Trophy },
+    { tab: "quality", label: "Khám phá", icon: Target },
+    ...(isAdminRole && !previewAsLearner ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
+  ];
+  const mobileNavItems = [
+    { tab: "dashboard", label: "Trang chủ", icon: Home },
+    { tab: "learning", label: "Học tập", icon: GraduationCap },
+    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
+    { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
+    { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
+    { tab: "quality", label: "Khám phá", icon: Target }
+  ];
+  // Pháp luật/Tin tức/Hỏi AI nằm trong Khám phá, không thêm mục điều hướng.
+  const breadcrumbLabels: Record<string, string> = {
+    dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra",
+    ranking: "Hồ sơ", quality: "Khám phá", legal: "Khám phá · Pháp luật",
+    news: "Khám phá · Tin tức", news_detail: "Khám phá · Tin tức", aitutor: "Khám phá · Hỏi AI",
+    admin: "Quản trị"
+  };
 
-  if (isAdminRole) {
+  if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
     return (
       <AdminCommandShell
+        onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
         currentUser={currentUser}
-        topics={topics}
+        topics={mergedTopics}
         progress={progress}
         questions={allQuestions}
         exams={exams}
@@ -775,11 +995,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
         onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
         onChangeUserRole={handleChangeUserRole}
+        onChangeUserUnit={handleChangeUserUnit}
         onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
         onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
         onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
         onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
         auditLogs={auditLogs}
+        quizAttempts={quizAttempts}
+        examAttempts={examAttempts}
         onLogout={handleLogout}
       />
     );
@@ -787,29 +1010,61 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   return (
     <div className="w-screen min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)] overflow-x-hidden" id="app-root-shell">
-      <div className="w-screen md:max-w-[720px] lg:max-w-[960px] xl:max-w-[1120px] h-dvh min-h-dvh bg-[var(--app-color-bg)] flex flex-col overflow-hidden relative">
+      <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
+        <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
+          <div className="app-desktop-brand">
+            <div className="app-desktop-brand-mark" aria-hidden="true"><span>★</span></div>
+            <div className="min-w-0">
+              <p className="app-desktop-brand-title">BAN CHQS XÃ YÊN THẾ</p>
+              <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số</p>
+            </div>
+          </div>
+          <nav className="app-desktop-nav">
+            {desktopNavItems.map(item => {
+              const Icon = item.icon;
+              const active = activeTab === item.tab;
+              return (
+                <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item ${active ? "is-active" : ""}`}>
+                  <Icon size={20} aria-hidden="true" /><span className="font-semibold">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
         {/* 1. TOP APP BAR */}
-        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden" : "flex"}`}>
+        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="flex items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
-            <div className="w-6 h-6 bg-red-600 rounded flex items-center justify-center shadow-inner border border-red-500 text-yellow-300 font-extrabold text-caption motion-status-change shrink-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-[#641418] text-lg font-black text-[#e3c47c] shadow-inner lg:hidden" aria-hidden="true">
               ★
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 lg:hidden">
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
-                BAN CHỈ HUY PTKV3
+                BAN CHQS XÃ YÊN THẾ
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="text-yellow-100 mt-0.5 font-bold leading-tight max-w-[210px]">
+              <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[210px] font-bold leading-tight text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
+            <div className="hidden min-w-0 lg:block">
+              <nav className="app-breadcrumb" aria-label="Đường dẫn">
+                {activeTab === "dashboard" ? <strong>Trang chủ</strong> : <>
+                  <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-medium hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
+                  <span aria-hidden="true">›</span>
+                  <strong>{breadcrumbLabels[activeTab] || "Trang chủ"}</strong>
+                </>}
+              </nav>
+            </div>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {/* Admin toggle if instructor */}
-            {isAdminRole && (
+            {isAdminRole && !previewAsLearner && (
               <button
+                type="button"
+                aria-label="Khu vực quản trị"
                 onClick={() => handleNavigate("admin")}
                 className={`w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-red-950" : "bg-red-950/35 hover:bg-red-950/50 text-yellow-100"}`}
                 title="Khu vực chỉ huy"
@@ -821,12 +1076,16 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             {/* Notification Bell with indicator */}
             <div className="relative shrink-0">
               <button
+                type="button"
+                aria-label={notifications.length ? `Thông báo, có ${notifications.length} thông báo` : "Thông báo"}
+                title="Thông báo"
+                aria-expanded={showNotificationPanel}
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
-                className="w-11 h-11 bg-red-950/35 hover:bg-red-950/50 rounded-xl transition cursor-pointer flex items-center justify-center"
+                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
               >
-                <Bell size={14} />
+                <Bell size={20} />
                 {notifications.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[var(--app-color-brand-gold)] text-overline text-red-950 font-bold flex items-center justify-center rounded-full border border-red-900">
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#641418] bg-[#e3c47c] px-1 text-[10px] font-extrabold text-[#641418]">
                     {notifications.length}
                   </span>
                 )}
@@ -836,7 +1095,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               {showNotificationPanel && (
                 <div className="absolute right-0 mt-2 w-64 app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
                   <div className="flex justify-between items-center border-b pb-1">
-                    <AppLabel as="span" color="muted" uppercase>Thông báo quân số</AppLabel>
+                    <AppLabel as="span" color="muted" uppercase>Thông báo</AppLabel>
                     <button onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
                   </div>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -862,32 +1121,62 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               )}
             </div>
 
+            <div className="app-top-user" aria-label="Tài khoản đang đăng nhập">
+              <div className="app-top-avatar" aria-hidden="true">{avatarInitial(displayPersonName(currentUser.fullName))}</div>
+              <div className="min-w-0 leading-tight">
+                <p className="max-w-[190px] truncate text-sm font-bold">{currentUser.fullName}</p>
+                <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Ban CHQS xã Yên Thế"}</p>
+              </div>
+            </div>
             {/* Logout Trigger */}
             <button
-              onClick={handleLogout}
-                className="w-11 h-11 bg-red-950/35 hover:bg-red-950/50 rounded-xl transition text-yellow-100 hover:text-white cursor-pointer flex items-center justify-center"
+              type="button"
+              aria-label="Đăng xuất"
+              onClick={() => setShowLogoutConfirm(true)}
+              className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
             >
-              <LogOut size={14} />
+              <LogOut size={18} />
+              <span className="hidden text-sm font-bold lg:inline">Đăng xuất</span>
             </button>
           </div>
         </header>
+        {previewAsLearner && isAdminRole && activeTab !== "admin" && (
+          <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
+            <span>Chế độ xem trước giao diện người học. Quyền quản trị không được áp dụng trong màn hình này.</span>
+            <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
+          </div>
+        )}
+        {!isOnline && (
+          <div role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-900">
+            Mất kết nối mạng. Nội dung đã tải vẫn hiển thị; một số thao tác sẽ đồng bộ khi có mạng trở lại.
+          </div>
+        )}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`flex-1 min-h-0 overflow-x-hidden px-2.5 select-text bg-[var(--app-color-bg)] scrollbar-none ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0" : "overflow-y-auto pb-2.5 pt-2.5"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeTab}
+              key={`${activeTab}-${navigationSequence}`}
               initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
-              className={activeTab === "aitutor" ? "h-full min-h-0" : "pb-2"}
+              className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}
             >
-              {(() => {
+              {showAccessDenied ? (
+                <section className="pixel-surface mx-auto mt-8 max-w-xl p-6 text-center" role="alert" aria-labelledby="access-denied-title">
+                  <Shield className="mx-auto text-[var(--app-color-brand-primary)]" size={36} aria-hidden="true" />
+                  <h2 id="access-denied-title" className="mt-3 text-xl font-extrabold">Đồng chí không có quyền truy cập khu vực này</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-muted)]">Tính năng quản trị chỉ hiển thị và sử dụng với tài khoản giảng viên, chính trị viên, lãnh đạo/chỉ huy hoặc quản trị viên theo thẩm quyền. Tài khoản người học sử dụng nhiệm vụ, học tập, chất lượng cá nhân, luyện tập, kiểm tra, tra cứu, tin tức và Hỏi AI.</p>
+                  <button type="button" onClick={() => handleNavigate("dashboard")} className="mt-5 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 font-extrabold text-white">Về trang chủ người học</button>
+                </section>
+              ) : null}
+              {!showAccessDenied && (() => {
                 // Filter topics assigned to current user if member
-                const assignedTopics = topics.filter(t => {
-                  if (currentUser.role !== "member") return true;
+                const assignedTopics = mergedTopics.filter(t => {
+                  if (!previewAsLearner && permissionService.isManagement(currentUser)) return true;
+                  if (!isLearnerVisibleTopic(t)) return false;
                   const hasUnitAssign = t.assignedUnitIds && t.assignedUnitIds.length > 0;
                   const hasUserAssign = t.assignedUserIds && t.assignedUserIds.length > 0;
                   if (!hasUnitAssign && !hasUserAssign) return true;
@@ -899,7 +1188,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "dashboard") {
                   return (
                     <Dashboard
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       exams={exams}
@@ -908,16 +1197,16 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       newsLoading={newsLoading}
                       newsLoadError={newsLoadError}
                       onNavigate={handleNavigate}
-                      streak={userStreak}
                       averageScore={averageScore}
+                      previewAsLearner={previewAsLearner}
                     />
                   );
                 }
 
                 if (activeTab === "learning") {
                   return (
-                    <LearningCenter
-                      user={currentUser}
+                    <><LearningCenter
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       quizAttempts={quizAttempts}
@@ -929,14 +1218,15 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onNavigate={handleNavigate}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
-                    />
+                      previewAsLearner={previewAsLearner}
+                    /><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" previewAsLearner={previewAsLearner} /></>
                   );
                 }
 
                 if (activeTab === "legal") {
                   return (
                     <LegalCenter
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       onNavigate={handleNavigate}
                     />
@@ -946,7 +1236,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "quiz") {
                   return (
                     <PracticeQuiz
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       allQuestions={allQuestions}
                       activeTopicArg={navArg}
@@ -961,7 +1251,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "exams") {
                   return (
                     <OfficialExam
-                      user={currentUser}
+                      user={learnerUser}
                       userUnitName={units.find(unit => unit.id === currentUser.unitId)?.name}
                       exams={exams}
                       allQuestions={allQuestions}
@@ -978,7 +1268,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 if (activeTab === "aitutor") {
                   return (
                     <AITutor
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
@@ -987,10 +1277,25 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   );
                 }
 
+                if (activeTab === "quality") {
+                  return (
+                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter
+                      user={learnerUser}
+                      users={previewAsLearner ? [] : users}
+                      previewAsLearner={previewAsLearner}
+                      topics={assignedTopics}
+                      progress={progress}
+                      quizAttempts={quizAttempts}
+                      examAttempts={examAttempts}
+                      onNavigate={handleNavigate}
+                    /></>
+                  );
+                }
+
                 if (activeTab === "ranking") {
                   return (
                     <ResultsAndRanking
-                      user={currentUser}
+                      user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
                       quizAttempts={quizAttempts}
@@ -1007,7 +1312,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   return (
                     <AdminPanel
                       currentUser={currentUser}
-                      topics={topics}
+                      topics={mergedTopics}
                       progress={progress}
                       questions={allQuestions}
                       exams={exams}
@@ -1017,11 +1322,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onCreateUser={isLegacyAppsScriptAuthMode() ? undefined : handleCreateUser}
                       onResetUserPassword={isLegacyAppsScriptAuthMode() ? undefined : handleResetUserPassword}
                       onChangeUserRole={handleChangeUserRole}
+                      onChangeUserUnit={handleChangeUserUnit}
                       onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
                       onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
                       onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
                       onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
                       auditLogs={auditLogs}
+                      quizAttempts={quizAttempts}
+                      examAttempts={examAttempts}
                     />
                   );
                 }
@@ -1029,7 +1337,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 return null;
               })()}
 
-              {activeTab === "news" && (
+              {!showAccessDenied && activeTab === "news" && (
                 <NewsCenter
                   news={news}
                   activeNewsArg={navArg}
@@ -1038,7 +1346,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 />
               )}
 
-              {activeTab === "news_detail" && (
+              {!showAccessDenied && activeTab === "news_detail" && (
                 <NewsCenter
                   news={news}
                   activeNewsArg={navArg}
@@ -1050,63 +1358,45 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </AnimatePresence>
         </div>
 
-        {/* 3. HIGH FIDELITY BOTTOM PERSISTENT NAVIGATION RAILS (Exactly 5 Tabs) */}
-        <nav className="app-bottom-nav sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock">
-          <div className="px-2 py-0.5 flex items-center justify-between text-center min-h-[52px]">
-            
-            {/* Tab 1: Trang chủ */}
-            <button
-              onClick={() => handleNavigate("dashboard")}
-              aria-current={activeTab === "dashboard" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "dashboard" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <Home size={18} className={activeTab === "dashboard" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Trang chủ</AppCaption>
-            </button>
+        {showLogoutConfirm && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
+            <div className="app-overlay w-full max-w-sm space-y-4 p-5 text-center">
+              <LogOut className="mx-auto text-[var(--app-color-brand-primary)]" size={30} aria-hidden="true" />
+              <div>
+                <h2 id="logout-confirm-title" className="text-base font-extrabold text-[var(--app-color-text-primary)]">Đăng xuất khỏi hệ thống?</h2>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-muted)]">Đồng chí cần đăng nhập lại để tiếp tục nhiệm vụ học tập.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setShowLogoutConfirm(false)} className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ở lại</button>
+                <button type="button" onClick={() => void handleLogout()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 text-xs font-extrabold text-white">Đăng xuất</button>
+              </div>
+            </div>
+          </div>
+        )}
 
-            {/* Tab 2: Học tập */}
-            <button
-              onClick={() => handleNavigate("learning")}
-              aria-current={activeTab === "learning" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "learning" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <GraduationCap size={18} className={activeTab === "learning" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Học tập</AppCaption>
-            </button>
-
-            {/* Tab 3: Kiểm tra */}
-            <button
-              onClick={() => handleNavigate("exams")}
-              aria-current={activeTab === "exams" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "exams" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <ClipboardCheck size={18} className={activeTab === "exams" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Kiểm tra</AppCaption>
-            </button>
-
-            {/* Tab 4: AI Assistant */}
-            <button
-              onClick={() => handleNavigate("aitutor")}
-              aria-current={activeTab === "aitutor" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "aitutor" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <MessageCircleCode size={18} className={activeTab === "aitutor" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="whitespace-nowrap font-bold tracking-tight">Hỏi AI</AppCaption>
-            </button>
-
-            {/* Tab 5: Cá nhân / Thi đua */}
-            <button
-              onClick={() => handleNavigate("ranking")}
-              aria-current={activeTab === "ranking" ? "page" : undefined}
-              className={`motion-nav-item flex-1 min-w-0 h-11 flex flex-col items-center gap-0.5 justify-center cursor-pointer ${activeTab === "ranking" ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
-            >
-              <UserSquare2 size={18} className={activeTab === "ranking" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} />
-              <AppCaption as="span" className="font-bold tracking-tight">Cá nhân</AppCaption>
-            </button>
-
+        {/* 3. Điều hướng chính trên điện thoại: 6 mục, Chất lượng luôn hiển thị. */}
+        <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock" aria-label="Điều hướng chính">
+          <div className="grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
+            {mobileNavItems.map(item => {
+              const Icon = item.icon;
+              const active = activeTab === item.tab;
+              return (
+                <button
+                  key={item.tab}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => handleNavigate(item.tab)}
+                  aria-current={active ? "page" : undefined}
+                  className={`motion-nav-item flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${active ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
+                >
+                  <Icon size={18} className={active ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} aria-hidden="true" />
+                  <AppCaption as="span" className="app-bottom-nav-label whitespace-nowrap font-bold tracking-tight">{item.label}</AppCaption>
+                </button>
+              );
+            })}
           </div>
         </nav>
-
+        </div>
       </div>
     </div>
   );

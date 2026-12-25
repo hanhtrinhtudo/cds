@@ -16,6 +16,6 @@ View your app in AI Studio: https://ai.studio/apps/1566cdb9-36e8-4135-848e-60082
 1. Install dependencies:
    `npm install`
 2. Copy `.env.example` to `.env` and configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET`.
-3. Apply `schema.sql`, then `seed.sql` in Supabase SQL Editor, or run `npm run users:seed` for demo accounts on an existing schema.
+3. Apply `schema.sql`, then `seed.sql` for base organization/content data. Create real accounts through registration and administrator approval; do not seed sample accounts.
 4. Run the app:
    `npm run dev`

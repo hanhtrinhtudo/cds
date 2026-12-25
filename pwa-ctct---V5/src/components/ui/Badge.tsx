@@ -7,7 +7,7 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 const variantClass: Record<BadgeVariant, string> = {
-  active: "bg-[var(--app-color-brand-gold)] text-red-950 border-[var(--app-color-brand-gold)]",
+  active: "bg-[#f6ead2] text-[#6b4e12] border-[#dec48f]",
   pending: "bg-[var(--app-color-warning-soft)] text-[var(--app-color-warning)] border-orange-200",
   completed: "bg-[var(--app-color-success-soft)] text-[var(--app-color-success)] border-green-200",
   review: "bg-[var(--app-color-warning-soft)] text-orange-800 border-orange-200",
@@ -22,7 +22,7 @@ const variantClass: Record<BadgeVariant, string> = {
 
 export function Badge({ variant = "neutral", className = "", children, ...props }: BadgeProps) {
   return (
-    <span {...props} className={["motion-status inline-flex min-h-6 items-center gap-1 rounded-full border px-2.5 py-0.5 text-caption font-semibold leading-none", variantClass[variant], className].filter(Boolean).join(" ")}>
+    <span {...props} className={["motion-status inline-flex min-h-6 items-center gap-1 rounded-[7px] border px-2.5 py-0.5 text-caption font-semibold leading-none", variantClass[variant], className].filter(Boolean).join(" ")}>
       {children}
     </span>
   );
