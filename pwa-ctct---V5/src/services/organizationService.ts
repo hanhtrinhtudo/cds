@@ -74,19 +74,19 @@ const DEFAULT_ORGANIZATION_PATHS: Record<string, string> = {
   ORG_QK1: "ORG_QK1",
   ORG_BCHQS_BN: "ORG_QK1/ORG_BCHQS_BN",
   ORG_PTKV3: "ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3",
-  ORG_YENTHE: "ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_YENTHE"
+  ORG_YENTHE: "ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE"
 };
 
 export const DEFAULT_ORGANIZATIONS: Organization[] = [
   org("ORG_QK1", "", 1, "QK1", "Quân khu 1", "QK1", "MILITARY_REGION", "MILITARY_REGION", 10),
-  org("ORG_BCHQS_BN", "ORG_QK1", 2, "BCHQS_BN", "Bộ CHQS tỉnh Bắc Ninh", "BCHQS Bắc Ninh", "PROVINCIAL_COMMAND", "PROVINCE", 20),
+  org("ORG_BCHQS_BN", "ORG_QK1", 2, "BCHQS_BN", "Bộ CHQS thành phố Bắc Ninh", "BCHQS Bắc Ninh", "PROVINCIAL_COMMAND", "PROVINCE", 20),
   org("ORG_PTKV3", "ORG_BCHQS_BN", 3, "PTKV3", "Ban Chỉ huy PTKV3", "PTKV3", "AREA_COMMAND", "AREA", 30),
-  org("ORG_YENTHE", "ORG_PTKV3", 4, "YENTHE", "Ban CHQS xã Yên Thế", "Yên Thế", "COMMUNE_COMMAND", "COMMUNE", 40),
+  org("ORG_YENTHE", "ORG_BCHQS_BN", 3, "YENTHE", "Ban CHQS xã Yên Thế", "Yên Thế", "COMMUNE_COMMAND", "COMMUNE", 40),
   org("ORG_CHINHTRI", "ORG_PTKV3", 4, "CHINHTRI", "Phòng Chính trị", "Chính trị", "DEPARTMENT", "DEPARTMENT", 50),
   org("ORG_THAMMUU", "ORG_PTKV3", 4, "THAMMUU", "Phòng Tham mưu", "Tham mưu", "DEPARTMENT", "DEPARTMENT", 60),
   org("ORG_HCKT", "ORG_PTKV3", 4, "HCKT", "Phòng HC-KT", "HC-KT", "DEPARTMENT", "DEPARTMENT", 70),
-  org("ORG_DQCD", "ORG_YENTHE", 5, "DQCD", "Dân quân cơ động", "DQCĐ", "TEAM", "TEAM", 90),
-  org("ORG_DQTV", "ORG_YENTHE", 5, "DQTV", "Dân quân tự vệ", "DQTV", "TEAM", "TEAM", 100),
+  org("ORG_DQCD", "ORG_YENTHE", 4, "DQCD", "Dân quân cơ động", "DQCĐ", "TEAM", "TEAM", 90),
+  org("ORG_DQTV", "ORG_YENTHE", 4, "DQTV", "Dân quân tự vệ", "DQTV", "TEAM", "TEAM", 100),
   org("ORG_TUDO", "ORG_PTKV3", 4, "UNKNOWN", UNKNOWN_UNIT_NAME, "Chưa xác định", "CUSTOM", "SELF", 999)
 ];
 
@@ -115,6 +115,8 @@ const aliasPairs: Array<[string, string, number]> = [
   ["Chính trị", "ORG_CHINHTRI", 0.95],
   ["chính trị", "ORG_CHINHTRI", 0.95],
   ["CT", "ORG_CHINHTRI", 0.85],
+  ["Bộ CHQS thành phố Bắc Ninh", "ORG_BCHQS_BN", 1],
+  ["Bộ CHQS tỉnh Bắc Ninh", "ORG_BCHQS_BN", 0.95],
   ["Ban CHQS xã Yên Thế", "ORG_YENTHE", 1],
   ["Ban CHQS xã", "ORG_YENTHE", 0.9],
   ["BCHQS xã Yên Thế", "ORG_YENTHE", 1],
@@ -142,7 +144,7 @@ export const buildOrganizationTree = (organizations: Organization[] = DEFAULT_OR
   organizations
     .filter(item => item.status === "active")
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .forEach(item => nodes.set(item.organizationId, { ...item, children: [] }));
+    .forEach(item => { if (!nodes.has(item.organizationId)) nodes.set(item.organizationId, { ...item, children: [] }); });
 
   const roots: OrganizationTreeNode[] = [];
   nodes.forEach(node => {
@@ -281,15 +283,7 @@ export const organizationService = {
       try {
         const payload = await legacyRequest<any>("organization_stats");
         return listFromPayload<OrganizationStats>(payload, ["items", "stats", "data.items"]);
-      } catch {
-        return DEFAULT_ORGANIZATIONS.map(item => ({
-          organizationId: item.organizationId,
-          memberCount: 0,
-          activeCount: 0,
-          pendingCount: 0,
-          childCount: DEFAULT_ORGANIZATIONS.filter(child => child.parentOrganizationId === item.organizationId).length
-        }));
-      }
+      } catch (error) { throw error; }
     }
     return apiClient.get<OrganizationStats[]>("/api/organizations/stats");
   },
