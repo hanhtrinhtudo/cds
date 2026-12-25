@@ -329,8 +329,13 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const total = finite(q.totalQuestions ?? q.total), correct = finite(q.correctCount ?? q.correct);
     if (title && total !== null && correct !== null) addWeak(String(q.topicId || ""), title, correct, total);
   }
-  for (const entry of [...practiceHistory, ...officialResults, ...mockResults]) {
-    for (const w of entry.wrongAnswers) if (w.topicTitle) addWeak("", w.topicTitle, 0, 1);
+  // Wrong-answer detail is already inside practice totals above; adding it
+  // again produced 0/9 for 11/20 correct. Only use detail for official/mock
+  // topics with no aggregate row yet.
+  for (const entry of [...officialResults, ...mockResults]) {
+    for (const w of entry.wrongAnswers) {
+      if (w.topicTitle && ![...weakMap.values()].some(row => row.topicTitle === w.topicTitle)) addWeak("", w.topicTitle, 0, 1);
+    }
   }
   for (const p of progressRows.filter(p => p.status === "need_review" || p.needReview)) {
     const title = topicTitleOf(String(p.topicId));
