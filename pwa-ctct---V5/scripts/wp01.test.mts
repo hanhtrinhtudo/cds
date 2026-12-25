@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";import {DEFAULT_ORGANIZATIONS} from "../src/services/organizationService";import {completionEvidence,participationRate} from "../src/utils/learningParticipation";import {completionCheck,pickReflection,reflectionRecordId} from "../src/utils/learnerHome";
+import assert from "node:assert/strict";import {DEFAULT_ORGANIZATIONS} from "../src/services/organizationService";import {completionEvidence,participationRate} from "../src/utils/learningParticipation";import {bestLessonQuizScore,completionCheck,deriveLessonCompleted,pickReflection,reflectionRecordId} from "../src/utils/learnerHome";
 const org=(id:string)=>DEFAULT_ORGANIZATIONS.find(o=>o.organizationId===id)!;
 assert.equal(org("ORG_YENTHE").parentOrganizationId,"ORG_BCHQS_BN");assert.equal(org("ORG_YENTHE").path,"ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE");assert.equal(org("ORG_BCHQS_BN").canonicalName,"Bộ CHQS thành phố Bắc Ninh");assert.ok(org("ORG_PTKV3"));
 const quiz=[{userId:"a",topicId:"t",status:"submitted",score:8,totalQuestions:10,correctCount:8,gradedByBackend:true}];
@@ -44,3 +44,14 @@ evidence=completionEvidence([
  {id:"main",type:"reflection",learnerId:"a",status:"returned",version:2,updatedAt:"2026-12-25T03:00:00Z",payload:{topicId:"t",situationResponse:"x",commitment:"y",submittedAt:"2026-12-25T01:00:00Z",history:JSON.stringify([{action:"returned",at:"2026-12-25T03:00:00Z"}])}}
 ],quiz,"a","t");
 assert.deepEqual([evidence.reflectionStatus,evidence.complete],["returned",false]);
+
+// UAT sync: material self-check 6/10 persisted as review pack (attempt was
+// rejected QUESTION_NOT_FOUND) must restore in lesson, no retake needed.
+const uatTopic="cds_material_1T3_nEx6UwVZ63cpAYviaSgfsBGQaWZg4",uatTitle="Xây dựng đội ngũ cán bộ đáp ứng yêu cầu nhiệm vụ của Quân đội trong tình hình mới";
+const uatReview=[{sourceType:"learningQuiz",title:uatTitle,score:6,total:10,correct:6,wrong:4,skip:0}];
+assert.equal(bestLessonQuizScore({attempts:[],reviews:uatReview,userId:"phase01lifecycle",topicId:uatTopic,topicTitle:uatTitle}),6);
+assert.equal(deriveLessonCompleted({progressStatus:"NOT_STARTED",reflection:"reviewed",bestQuizScore:6,hasQuiz:true}),true);
+assert.equal(deriveLessonCompleted({progressStatus:"NOT_STARTED",reflection:"reviewed",bestQuizScore:5,hasQuiz:true}),false);
+assert.equal(bestLessonQuizScore({attempts:[{userId:"other",topicId:uatTopic,status:"submitted",score:10}],reviews:[],userId:"phase01lifecycle",topicId:uatTopic,topicTitle:uatTitle}),null);
+assert.equal(bestLessonQuizScore({attempts:[],reviews:[{...uatReview[0],topicId:uatTopic,title:"khác"}],userId:"phase01lifecycle",topicId:uatTopic,topicTitle:uatTitle}),6);
+console.log("PASS WP01 lesson self-check sync restore 6/10, 5/10 blocked, isolation");
