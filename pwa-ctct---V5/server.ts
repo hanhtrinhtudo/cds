@@ -2524,7 +2524,7 @@ app.post("/api/quiz/questions", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR
     return res.status(403).json({ error: "Không có quyền tạo câu hỏi ngoài phạm vi chuyên đề được duyệt." });
   }
   const question: Question = {
-    id: req.body.id || `q_${Date.now()}`,
+    id: req.body.id || `q_${crypto.randomUUID()}`,
     topicId,
     type,
     questionText,
@@ -2575,7 +2575,7 @@ app.post("/api/quiz/start", requireActiveUser, async (req, res) => {
   if(assignmentId){const assignment=(await dbEngine.getAssignmentsForUser(user.id,"")).find(x=>x.id===assignmentId);if(!assignment||assignment.topicId!==topicId)return res.status(403).json({error:"Nhiệm vụ học tập không hợp lệ hoặc ngoài phạm vi."});}
 
   const attempt: QuizAttempt = {
-    id: `qa_${Date.now()}`,
+    id: `qa_${crypto.randomUUID()}`,
     userId: user.id,
     quizType: "topic",
     topicId,
@@ -2621,7 +2621,7 @@ app.post("/api/quiz/save-attempt", requireActiveUser, async (req, res) => {
     // topic bank: a served 10-question practice scored 5/10 must stay 5.0 in
     // assessment, remediation, profile and report — all read this record.
     let graded:any;
-    try{graded=gradePracticeAttempt(await dbEngine.getQuestions(),attempt.answers||{},(attempt as any).questionIds);}
+    try{graded=gradePracticeAttempt(attempt.topicId?await dbEngine.getQuestionsByTopic(attempt.topicId):await dbEngine.getQuestions(),attempt.answers||{},(attempt as any).questionIds);}
     catch(e:any){return res.status(e.status||422).json({error:e.message,code:e.code||"PRACTICE_GRADE_FAILED"});}
     if(attempt.topicId&&graded.questions.some((q:any)=>q.topicId!==attempt.topicId))
       return res.status(422).json({error:"Câu hỏi luyện tập không thuộc chuyên đề đã ghi.",code:"QUESTION_TOPIC_MISMATCH"});
@@ -2669,7 +2669,7 @@ app.post("/api/quiz/submit", requireActiveUser, async (req, res) => {
   }
 
   let graded:any;
-  try{graded=gradePracticeAttempt(await dbEngine.getQuestions(),answers||{},(attempt as any).questionIds?.length?(attempt as any).questionIds:req.body?.questionIds);}
+  try{graded=gradePracticeAttempt(attempt.topicId?await dbEngine.getQuestionsByTopic(attempt.topicId):await dbEngine.getQuestions(),answers||{},(attempt as any).questionIds?.length?(attempt as any).questionIds:req.body?.questionIds);}
   catch(e:any){return res.status(e.status||422).json({error:e.message,code:e.code||"PRACTICE_GRADE_FAILED"});}
   if(attempt.topicId&&graded.questions.some((q:any)=>q.topicId!==attempt.topicId))
     return res.status(422).json({error:"Câu hỏi luyện tập không thuộc chuyên đề đã ghi.",code:"QUESTION_TOPIC_MISMATCH"});
