@@ -83,4 +83,22 @@ const actor:any={id:"u1",role:"member",unit:"Ban CHQS xã Yên Thế",villageId:
 const first=normalizeQualityRecord(actor,{id:"r1",type:"reflection",status:"submitted",payload:{topicId:"t9",situationResponse:"x",commitment:"y"}});
 const dup=normalizeQualityRecord(actor,{id:"r2",type:"reflection",status:"submitted",payload:{topicId:"t9",situationResponse:"x",commitment:"y"}});
 assert.throws(()=>assertCanWriteQuality(actor,dup,undefined,{records:[first]}),/đã được ghi nhận/);
+// CI phase0203 line 58: a remedial assignment on the same topic is distinct
+// from the earlier reviewed unscoped reflection and must not 409.
+const reviewed={...first,id:"r-reviewed",status:"reviewed"};
+const remedial=normalizeQualityRecord(actor,{id:"r-remedial",type:"reflection",status:"submitted",payload:{topicId:"t9",assignmentId:"remedial-1",situationResponse:"Remedial notes",commitment:"y"}});
+assert.doesNotThrow(()=>assertCanWriteQuality(actor,remedial,undefined,{records:[reviewed]}));
+// Distinct session/topic are also legitimate; identical content is allowed
+// only when both records carry explicit distinct assignment/session scope.
+const sessionA={...first,id:"r-session-a",status:"reviewed",payload:{...first.payload,sessionId:"session-a"}};
+const sessionB=normalizeQualityRecord(actor,{id:"r-session-b",type:"reflection",status:"submitted",payload:{topicId:"t9",sessionId:"session-b",situationResponse:"x",commitment:"y"}});
+assert.doesNotThrow(()=>assertCanWriteQuality(actor,sessionB,undefined,{records:[sessionA]}));
+const otherTopic=normalizeQualityRecord(actor,{id:"r-other-topic",type:"reflection",status:"submitted",payload:{topicId:"t10",situationResponse:"x",commitment:"y"}});
+assert.doesNotThrow(()=>assertCanWriteQuality(actor,otherTopic,undefined,{records:[reviewed]}));
+// BUG-06 preserved: same assignment scope cannot create a second record
+// after review, and an exact-content retry that drops scope is blocked.
+const reviewedAssignment={...first,id:"r-reviewed-assignment",status:"reviewed",payload:{...first.payload,assignmentId:"assignment-1"}};
+const sameAssignment=normalizeQualityRecord(actor,{id:"r-same-assignment",type:"reflection",status:"submitted",payload:{topicId:"t9",assignmentId:"assignment-1",situationResponse:"different",commitment:"y"}});
+assert.throws(()=>assertCanWriteQuality(actor,sameAssignment,undefined,{records:[reviewedAssignment]}),/đã được ghi nhận/);
+assert.throws(()=>assertCanWriteQuality(actor,dup,undefined,{records:[reviewedAssignment]}),/đã được ghi nhận/);
 console.log("PASS WP01 BUG03/05/06/07 weak 11/20, unique completion, lesson filter, per-user progress, reflection dedupe");
