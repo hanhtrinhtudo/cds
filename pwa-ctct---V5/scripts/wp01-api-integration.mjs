@@ -56,6 +56,8 @@ const topic = await api("/api/learning/topics", { method: "POST", token: admin,
 const questions = [];
 for (let i = 0; i < 10; i++) questions.push(await api("/api/quiz/questions", { method: "POST", token: admin, status: 201,
   body: { topicId: topic.id, type: "single", questionText: `WP01 Q${i}`, options: ["A", "B"], correctAnswers: [0], explanation: "A" } }));
+assert.equal(new Set(questions.map(q => q.id)).size, 10, "question ids must be unique");
+assert.ok(questions.every(q => q.topicId === topic.id), "created questions must belong to WP01 topic");
 const assignBody = { targetType: "topic", topicId: topic.id, scope: "village_category", villageId: "YT12",
   militiaCategory: "standing_militia", deadline: new Date(Date.now() - 1000).toISOString(), required: true };
 const assigned = await api("/api/militia/assignments", { method: "POST", token: admin, body: assignBody });
@@ -66,6 +68,7 @@ const myA = async () => (await api("/api/learning/my-assignments", { token: A.to
 assert.ok(await myA()); assert.notEqual((await myA()).participantStatus, "completed"); // LC04/BR01
 
 const attempt = await api("/api/quiz/start", { method: "POST", token: A.token, body: { topicId: topic.id } });
+assert.equal(attempt.totalQuestions, 10);
 const quiz = await api("/api/quiz/submit", { method: "POST", token: A.token, body: { attemptId: attempt.id,
   answers: Object.fromEntries(questions.map((q, i) => [q.id, [i < 6 ? 0 : 1]])), score: 10 } });
 assert.equal(quiz.score, 6); // backend grading ignores client score
