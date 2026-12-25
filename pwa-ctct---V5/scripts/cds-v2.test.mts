@@ -199,9 +199,20 @@ for(const needle of ["QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");
 import {normalizeAnalyticsEvents} from "../src/services/analyticsService.ts";
-import {deriveKpis} from "../src/components/admin/dashboard/dashboardUtils.ts";
+import {deriveKpis,deriveLearners,eventLabel,metricText,unitStatus} from "../src/components/admin/dashboard/dashboardUtils.ts";
+import {readFileSync as readOverviewFile} from "node:fs";
 const ev=normalizeAnalyticsEvents([{EventID:"e1",UserID:"u1",Username:"phase01lifecycle",FullName:"Phase01 Lifecycle Learner",Unit:"Ban CHQS xã Yên Thế",EventType:"QUIZ_SUBMIT",Score:5,CreatedAt:"2026-12-25T01:00:00Z"}]);
 assert.equal(ev[0].fullName,"Phase01 Lifecycle Learner");assert.equal(ev[0].unit,"Ban CHQS xã Yên Thế");assert.equal(ev[0].score,5);
 const kpis=deriveKpis({loggedInToday:2,loginEventsToday:9,averageScore:5,weakLearners:1,completedTopics:1,quizSubmissions:1,units:[{unit:"Ban CHQS xã Yên Thế",users:2,activeUsers:2,completionRate:null,averageScore:5,peqiAverage:null}]},true,{participation:{numerator:1,denominator:2,rate:50},overdue:1,plansActive:1,plansTotal:1});
 assert.equal(kpis.some(k=>k.id==="peqiAverage"),false);assert.match(String(kpis.find(k=>k.id==="loggedInToday")?.description),/9 lượt/);assert.equal(kpis[0].value,"1/2 (50.0%)");
-console.log("ADMIN OVERVIEW UAT114-117 PASS");
+// UAT117-123: no old tracking description, no NaN, no duplicate panels, real unit progress, Vietnamese labels.
+const badEv=normalizeAnalyticsEvents([{EventID:"e2",UserID:"u2",FullName:"Học viên",Unit:"Ban CHQS xã Yên Thế",EventType:"UNKNOWN_CODE",Score:"NaN",ProgressPercent:"",CreatedAt:"2026-12-25T01:00:00Z"}]);
+assert.equal(badEv[0].score,undefined);assert.equal(badEv[0].progressPercent,undefined);assert.equal(metricText(NaN),"--");assert.equal(metricText("NaN","%"),"--");assert.equal(eventLabel("UNKNOWN_CODE"),"Hoạt động học tập");
+assert.equal(deriveLearners(badEv,[])[0].averageScore,undefined);
+assert.equal(unitStatus({unit:"Ban CHQS xã Yên Thế",completionRate:null}).label,"Chưa có dữ liệu");
+assert.equal(unitStatus({unit:"Ban CHQS xã Yên Thế",completionRate:50,completionNumerator:1,completionDenominator:2}).label,"Cần đôn đốc");
+const overviewSrc=["CommandDashboard","TopLearnersPanel","TopUnitsPanel","UnitProgressPanel","RealtimeActivityFeed","DrillDownPanel"].map(n=>readOverviewFile(new URL(`../src/components/admin/dashboard/${n}.tsx`,import.meta.url),"utf8")).join("\n");
+assert.ok(!overviewSrc.includes("chỉ số theo dõi"));assert.ok(!overviewSrc.includes("Top học viên"));assert.ok(!overviewSrc.includes("Top đơn vị"));assert.ok(!overviewSrc.includes("Hoạt động realtime"));assert.ok(!overviewSrc.includes("Drill Down"));
+assert.equal((overviewSrc.match(/<CommandAlertsPanel/g)||[]).length,1);assert.equal((overviewSrc.match(/<QuickActionsPanel/g)||[]).length,1);assert.ok(!overviewSrc.includes("<TopUnitsPanel"));
+assert.ok(overviewSrc.includes("completionNumerator"));assert.ok(overviewSrc.includes("nhiệm vụ bắt buộc đến hạn"));
+console.log("ADMIN OVERVIEW UAT114-123 PASS");
