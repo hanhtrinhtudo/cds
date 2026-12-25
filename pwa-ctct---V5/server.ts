@@ -2860,14 +2860,14 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
   if (exam.assignedMilitiaCategories?.length && !exam.assignedMilitiaCategories.includes(user.militiaCategory || "")) {
     return res.status(403).json({ error: "Đồng chí không thuộc nhóm lực lượng được phân công kỳ kiểm tra này." });
   }
-  if (exam.status !== "active") {
-    return res.status(409).json({ error: "Kỳ kiểm tra đã đóng hoặc chưa mở." });
-  }
-
-  const examStatus = (exam.status || "").toUpperCase();
+  // Lifecycle là guard gốc: bản nháp/chưa phê duyệt luôn inactive, nên phải
+  // chặn 400 trước guard đóng kỳ 409 dành cho kỳ đã công bố nhưng inactive.
   const lifecycle = (exam.lifecycleStatus || "").toUpperCase();
   if (lifecycle !== "PUBLISHED") {
     return res.status(400).json({ error: "Kỳ thi chưa sẵn sàng hoặc đã được lưu trữ." });
+  }
+  if (exam.status !== "active") {
+    return res.status(409).json({ error: "Kỳ kiểm tra đã đóng hoặc chưa mở." });
   }
 
   // Cửa sổ thời gian của kỳ kiểm tra trước khi mở lượt mới.
