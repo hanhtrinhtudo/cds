@@ -34,7 +34,7 @@ const PERSISTENCE_SHEETS_ = {
 const PERSISTENCE_HEADERS_ = {
   learning_progress: ['ProgressID','UserID','TopicID','Status','ProgressPercent','NeedReview','StartedAt','CompletedAt','LastAccessedAt','UpdatedAt','Version'],
   quiz_attempts: ['AttemptID','UserID','QuizType','TopicID','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','AnswersJSON','Status','Device','CreatedAt'],
-  review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt'],
+  review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt','TopicID','LessonVersion'],
   bookmarks: ['BookmarkID','UserID','ResourceType','ResourceID','Active','CreatedAt','UpdatedAt']
 };
 
@@ -656,6 +656,8 @@ function reviewSave_(user, payload){
       Wrong: wrong,
       Skip: skip,
       AnswersJSON: safeJsonStringify_(payload.answers || []),
+      TopicID: String(payload.topicId || ''),
+      LessonVersion: String(payload.lessonVersion || ''),
       UpdatedAt: t
     };
     if (existing) {

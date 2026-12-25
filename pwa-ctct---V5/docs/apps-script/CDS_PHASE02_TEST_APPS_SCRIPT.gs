@@ -37,7 +37,7 @@ const PERSISTENCE_HEADERS_ = {
   assessment_questions: ['QuestionID','TopicID','Type','QuestionText','OptionsJSON','CorrectAnswersJSON','Explanation','Difficulty','Reference','TagsJSON','Status','CreatedBy','UpdatedAt'],
   assessment_exams: ['ExamID','Title','Description','TopicIDsJSON','DurationMinutes','QuestionCount','AssessmentType','LifecycleStatus','ApprovedBy','ApprovedAt','PublishedAt','CreatedBy','CreatedAt','UpdatedAt','AllowReview'],
   assessment_results: ['ResultID','ExamID','UserID','AssessmentType','Score','Correct','Wrong','Total','Classification','AnswersJSON','SubmittedAt','GradedByBackend','QuestionIDsJSON','RemediationAssignmentID','BaselineAttemptID'],
-  review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt'],
+  review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt','TopicID','LessonVersion'],
   bookmarks: ['BookmarkID','UserID','ResourceType','ResourceID','Active','CreatedAt','UpdatedAt']
 };
 
@@ -590,7 +590,17 @@ function quizAttemptSave_(user, payload){
   const bank=assessmentQuestions_(topicId?[topicId]:null),byId={};bank.forEach(function(q){byId[q.id]=q;});
   const answers=payload.answers||{},ids=Array.isArray(payload.questionIds)&&payload.questionIds.length?payload.questionIds.map(String):Object.keys(answers);
   if(!ids.length)throw new Error('NO_QUESTIONS: Lượt luyện tập không có câu hỏi backend để chấm.');
-  if(ids.some(function(id){return !byId[id];}))throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc ngân hàng backend; không chấm điểm suy diễn.');
+  // Material self-check questions live in the learning-material backend, not
+  // assessment_questions. Previously every such attempt was rejected
+  // QUESTION_NOT_FOUND while its review pack persisted (profile 6/10, lesson
+  // "chưa làm"). Grade the exact served set from its validated snapshot and
+  // persist topicId/score as the server record; completion still also needs
+  // the approved reflection, so this alone never completes a lesson.
+  if(ids.some(function(id){return !byId[id];})){
+    if(topicId.indexOf('cds_material_')!==0||!Array.isArray(payload.materialQuestions))throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc ngân hàng backend; không chấm điểm suy diễn.');
+    payload.materialQuestions.forEach(function(q){const id=String(q&&q.id||'');if(!id||!Array.isArray(q.options)||q.options.length<2||!Number.isInteger(q.correctIndex)||q.correctIndex<0||q.correctIndex>=q.options.length)throw new Error('INVALID_MATERIAL_QUESTION');byId[id]={id:id,options:q.options,correctAnswers:[q.correctIndex]};});
+    if(ids.some(function(id){return !byId[id];}))throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc bộ câu tự kiểm tra đã phục vụ.');
+  }
   if(ids.some(function(id){const v=answers[id];return v!==undefined&&(!Array.isArray(v)||v.some(function(x){return !Number.isInteger(x)||x<0||x>=byId[id].options.length;}));}))throw new Error('INVALID_ANSWER');
   const questions=ids.map(function(id){return byId[id];});
   const graded=gradeAssessment_(questions,answers);graded.skip=ids.filter(function(id){return !Array.isArray(answers[id])||!answers[id].length;}).length;graded.wrong=graded.total-graded.correct-graded.skip;
@@ -653,6 +663,8 @@ function reviewSave_(user, payload){
       Wrong: wrong,
       Skip: skip,
       AnswersJSON: safeJsonStringify_(payload.answers || []),
+      TopicID: String(payload.topicId || ''),
+      LessonVersion: String(payload.lessonVersion || ''),
       UpdatedAt: t
     };
     if (existing) {
