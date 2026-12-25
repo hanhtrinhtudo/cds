@@ -192,7 +192,6 @@ export default function App() {
   }, [activeTab, navigationSequence]);
 
   // Streak & Performance variables (derived / persistent)
-  const [userStreak] = useState(0);
   const [averageScore, setAverageScore] = useState<number | null>(null);
   const [publishedLessonTopics, setPublishedLessonTopics] = useState<LearningTopic[]>([]);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
@@ -963,7 +962,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
     { tab: "ranking", label: "Hồ sơ", icon: Trophy },
     { tab: "quality", label: "Khám phá", icon: Target },
-    ...(isAdminRole ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
+    ...(isAdminRole && !previewAsLearner ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
   ];
   const mobileNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
@@ -973,12 +972,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
     { tab: "quality", label: "Khám phá", icon: Target }
   ];
-  const desktopMoreItems = [
-    { tab: "quiz", label: "Luyện tập", icon: FileQuestion },
-    { tab: "legal", label: "Pháp luật", icon: Scale },
-    { tab: "news", label: "Tin tức", icon: Newspaper }
-  ];
-  const allDesktopNavItems = [...desktopNavItems, ...desktopMoreItems];
+  // Pháp luật/Tin tức/Hỏi AI nằm trong Khám phá, không thêm mục điều hướng.
+  const breadcrumbLabels: Record<string, string> = {
+    dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra",
+    ranking: "Hồ sơ", quality: "Khám phá", legal: "Khám phá · Pháp luật",
+    news: "Khám phá · Tin tức", news_detail: "Khám phá · Tin tức", aitutor: "Khám phá · Hỏi AI",
+    admin: "Quản trị"
+  };
 
   if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
     return (
@@ -1029,18 +1029,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 </button>
               );
             })}
-            <details className="app-desktop-more" open={desktopMoreItems.some(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail")) || undefined}>
-              <summary>Khám phá</summary>
-              {desktopMoreItems.map(item => {
-                const Icon = item.icon;
-                const active = activeTab === item.tab || (item.tab === "news" && activeTab === "news_detail");
-                return (
-                  <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item app-desktop-nav-item-secondary ${active ? "is-active" : ""}`}>
-                    <Icon size={18} aria-hidden="true" /><span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </details>
           </nav>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1065,7 +1053,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 {activeTab === "dashboard" ? <strong>Trang chủ</strong> : <>
                   <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-medium hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
                   <span aria-hidden="true">›</span>
-                  <strong>{allDesktopNavItems.find(item => item.tab === activeTab || (item.tab === "news" && activeTab === "news_detail"))?.label || "Trang chủ"}</strong>
+                  <strong>{breadcrumbLabels[activeTab] || "Trang chủ"}</strong>
                 </>}
               </nav>
             </div>
@@ -1073,7 +1061,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           
           <div className="flex items-center gap-2.5">
             {/* Admin toggle if instructor */}
-            {isAdminRole && (
+            {isAdminRole && !previewAsLearner && (
               <button
                 type="button"
                 aria-label="Khu vực quản trị"
@@ -1209,15 +1197,15 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       newsLoading={newsLoading}
                       newsLoadError={newsLoadError}
                       onNavigate={handleNavigate}
-                      streak={userStreak}
                       averageScore={averageScore}
+                      previewAsLearner={previewAsLearner}
                     />
                   );
                 }
 
                 if (activeTab === "learning") {
                   return (
-                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" /><LearningCenter
+                    <><LearningCenter
                       user={learnerUser}
                       topics={assignedTopics}
                       progress={progress}
@@ -1230,7 +1218,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onNavigate={handleNavigate}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
-                    /></>
+                      previewAsLearner={previewAsLearner}
+                    /><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" previewAsLearner={previewAsLearner} /></>
                   );
                 }
 
@@ -1246,7 +1235,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quiz") {
                   return (
-                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-review" /><PracticeQuiz
+                    <PracticeQuiz
                       user={learnerUser}
                       topics={assignedTopics}
                       allQuestions={allQuestions}
@@ -1255,7 +1244,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onSaveQuizAttempt={handleSaveQuizAttempt}
                       onSaveReview={handleSaveReview}
                       onNavigate={handleNavigate}
-                    /></>
+                    />
                   );
                 }
 
@@ -1290,7 +1279,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" /><PoliticalEducationQualityCenter
+                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter
                       user={learnerUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}

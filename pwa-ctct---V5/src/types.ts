@@ -160,7 +160,7 @@ export interface Question {
 export interface QuizAttempt {
   id: string;
   userId: string;
-  quizType: "topic" | "random" | "weak";
+  quizType: "topic" | "random" | "weak" | "scenario" | "remediation";
   topicId?: string;
   startedAt: string;
   submittedAt?: string;
@@ -175,6 +175,9 @@ export interface QuizAttempt {
   classification?: string;
   assignmentId?: string;
   sessionId?: string;
+  /** Bộ câu đã phục vụ cho lượt này; máy chủ chấm đúng bộ này. */
+  questionIds?: string[];
+  skipCount?: number;
 }
 
 export interface Exam {
@@ -215,7 +218,7 @@ export interface ExamAttempt {
   assessmentType?: "mock" | "official";
   totalQuestions?: number;
   gradedByBackend?: boolean;
-  classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string;
+  classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
   answers: { [questionId: string]: number[] };
 }
 
@@ -280,7 +283,7 @@ export interface LearningAssignment {
   participantStatus?: "not_started"|"in_progress"|"completed"|"overdue"|"exempt"|"deferred"|"equivalent";
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
-  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean;
+  history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean; remediationBasis?: string; guidance?: string; retestExamId?: string; effectiveDeadline?: string; businessStatus?: string;
   createdAt: string; updatedAt?: string;
 }
 
