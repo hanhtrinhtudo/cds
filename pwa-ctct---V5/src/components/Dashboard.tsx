@@ -14,7 +14,10 @@ import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName } from "../utils/display";
-import { rankTodayTasks, requiredProgress, isAssignmentDone } from "../utils/learnerHome";
+import { bestLessonQuizScore, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, requiredProgress, isAssignmentDone } from "../utils/learnerHome";
+import { educationQualityService } from "../services/educationQualityService";
+import { persistenceService } from "../services/persistenceService";
+import { apiClient } from "../services/apiClient";
 import { dedupeNews, filterRelevantNews } from "../services/newsService";
 import { sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
@@ -51,6 +54,14 @@ export default function Dashboard({
   const [myAssignments, setMyAssignments] = useState<any[]>([]);
   const [assignmentsError, setAssignmentsError] = useState(false);
   const [assignmentsLoading, setAssignmentsLoading] = useState(true);
+  const [serverReflections, setServerReflections] = useState<any[]>([]);
+  const [serverReviews, setServerReviews] = useState<any[]>([]);
+  useEffect(()=>{let active=true;const token=apiClient.getAuthToken();
+    Promise.allSettled([educationQualityService.loadRemoteRecords(),token?persistenceService.listReviews(token):Promise.reject(new Error("no token"))]).then(([records,reviews])=>{
+      if(!active)return;
+      if(records.status==="fulfilled")setServerReflections((records.value as any[]).filter(r=>r.type==="reflection"&&(r.learnerId===user.id||r.payload?.userId===user.id)));
+      if(reviews.status==="fulfilled")setServerReviews(reviews.value as any[]);
+    });return ()=>{active=false;};},[user.id]);
   useEffect(()=>{let active=true;setAssignmentsLoading(true);
     learningService.getMyAssignments().then((x:any)=>{if(!active)return;const items=Array.isArray(x)?x:x?.items||[];
       const seen=new Set<string>();setMyAssignments(items.filter((a:any)=>{const k=String(a.id||`${a.topicId}-${a.deadline||""}`);if(seen.has(k))return false;seen.add(k);return true;}));setAssignmentsError(false);})
@@ -70,6 +81,16 @@ export default function Dashboard({
   // Một danh sách nhiệm vụ hôm nay đã xếp ưu tiên và khử trùng: quá hạn bắt
   // buộc → củng cố → bắt buộc đến hạn → kiểm tra chính thức → tiếp tục học.
   const progressByTopic = new Map(progress.filter(p => p.userId === user.id).map(p => [p.topicId, p]));
+  // Cùng SSOT với Học tập: thu hoạch đã duyệt + tự kiểm tra đạt trên máy chủ
+  // là đã hoàn thành kể cả khi hàng tiến độ cũ chưa đồng bộ.
+  for (const topic of uniqueTopics) {
+    const current = progressByTopic.get(topic.id);
+    if (current?.status === LearningStatus.COMPLETED) continue;
+    const hasQuiz = Boolean(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")));
+    if (deriveLessonCompleted({ progressStatus: current?.status, reflection: reflectionState(pickReflection(serverReflections, user.id, topic.id)), bestQuizScore: bestLessonQuizScore({ attempts: [], reviews: serverReviews, userId: user.id, topicId: topic.id, topicTitle: topic.title }), hasQuiz, reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) {
+      progressByTopic.set(topic.id, { ...(current || { id: `derived_${topic.id}`, userId: user.id, topicId: topic.id, startedAt: "", lastAccessedAt: "" }), status: LearningStatus.COMPLETED, progressPercent: 100 } as LearningProgress);
+    }
+  }
   const submittedExamIds = new Set(examAttempts.filter(a => a.userId === user.id).map(a => a.examId));
   const todayTasks = rankTodayTasks({
     assignments: myAssignments, topics: audienceSortedTopics, progressByTopic,
