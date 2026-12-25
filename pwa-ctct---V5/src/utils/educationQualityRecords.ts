@@ -82,7 +82,7 @@ export function canReadQualityRecord(a:QualityActor,r:StoredQualityRecord):boole
   if(r.type==="recognition")return isQualityManager(a)&&sameUnit(a,r);
   return isQualityManager(a)&&sameUnit(a,r);
 }
-function validatePayload(type:QualityRecordType,input:any):Record<string,unknown>{
+function validatePayload(type:QualityRecordType,input:any,legacyMigration=false):Record<string,unknown>{
   if(!input||typeof input!=="object"||Array.isArray(input))throw new QualityRecordError("INVALID_PAYLOAD","Dữ liệu hồ sơ không hợp lệ.");
   const out:Record<string,unknown>={};
   for(const f of FIELDS[type]) if(input[f]!==undefined) out[f]=typeof input[f]==="number"?input[f]:text(input[f]);
@@ -93,14 +93,17 @@ function validatePayload(type:QualityRecordType,input:any):Record<string,unknown
     // Real metrics only: every rate is derived server-side from an explicit
     // numerator/denominator with source and period. No arbitrary 1-5 scale.
     delete out.missionScore;
-    if(!text(out.source)||!text(out.periodStart)||!text(out.periodEnd))throw new QualityRecordError("EFFECTIVENESS_SOURCE_REQUIRED","Mốc hiệu quả phải ghi nguồn dữ liệu và kỳ đo (từ ngày–đến ngày).",422);
+    // Confirmed legacy migration preserves historical effectiveness rows
+    // created before source/period/metric provenance existed; new writes
+    // remain strict. Rollback scope still protects imported rows.
+    if(!legacyMigration&&(!text(out.source)||!text(out.periodStart)||!text(out.periodEnd)))throw new QualityRecordError("EFFECTIVENESS_SOURCE_REQUIRED","Mốc hiệu quả phải ghi nguồn dữ liệu và kỳ đo (từ ngày–đến ngày).",422);
     const ps=Date.parse(text(out.periodStart)),pe=Date.parse(text(out.periodEnd));
-    if(!Number.isFinite(ps)||!Number.isFinite(pe)||pe<ps)throw new QualityRecordError("INVALID_PERIOD","Kỳ đo hiệu quả không hợp lệ.",422);
+    if((out.periodStart||out.periodEnd)&&(!Number.isFinite(ps)||!Number.isFinite(pe)||pe<ps))throw new QualityRecordError("INVALID_PERIOD","Kỳ đo hiệu quả không hợp lệ.",422);
     const pairs:[string,string,string][]=[["completionNumerator","completionDenominator","completionRate"],["remediationNumerator","remediationDenominator","remediationRate"],["attendanceNumerator","attendanceDenominator","attendanceRate"]];
     let metrics=0;
     for(const[numF,denF,rateF]of pairs){const hasNum=input[numF]!==undefined&&input[numF]!=="",hasDen=input[denF]!==undefined&&input[denF]!=="";
       if(hasNum!==hasDen)throw new QualityRecordError("METRIC_PAIR_REQUIRED",`Chỉ số ${rateF} phải có đủ tử số và mẫu số.`,422);
-      if(!hasNum){delete out[rateF];continue;}
+      if(!hasNum){if(!(legacyMigration&&Number.isFinite(Number(out[rateF]))&&Number(out[rateF])>=0&&Number(out[rateF])<=100))delete out[rateF];else metrics++;continue;}
       const num=Number(input[numF]),den=Number(input[denF]);
       if(!Number.isInteger(num)||!Number.isInteger(den)||num<0||den<=0||num>den)throw new QualityRecordError("INVALID_METRIC",`Tử số/mẫu số của ${rateF} không hợp lệ.`,422);
       out[numF]=num;out[denF]=den;out[rateF]=Math.round(num/den*1000)/10;metrics++;}
@@ -110,7 +113,7 @@ function validatePayload(type:QualityRecordType,input:any):Record<string,unknown
       if(!Number.isFinite(sum)||!Number.isInteger(count)||count<=0||sum<0||sum>count*10)throw new QualityRecordError("INVALID_METRIC","Tổng điểm/số lượt kiểm tra chính thức không hợp lệ.",422);
       out.knowledgeScoreSum=Math.round(sum*10)/10;out.knowledgeCount=count;out.knowledgeScore=Math.round(sum/count*10)/10;metrics++;}
     else delete out.knowledgeScore;
-    if(!metrics)throw new QualityRecordError("METRIC_REQUIRED","Mốc hiệu quả phải có ít nhất một chỉ số thật kèm tử số/mẫu số.",422);
+    if(!legacyMigration&&!metrics)throw new QualityRecordError("METRIC_REQUIRED","Mốc hiệu quả phải có ít nhất một chỉ số thật kèm tử số/mẫu số.",422);
   }
   if(type==="remediation")for(const f of["baselineScore","afterScore"]){if(input[f]===undefined||input[f]==="")continue;const n=Number(input[f]);if(!Number.isFinite(n)||n<0||n>10)throw new QualityRecordError("INVALID_SCORE",`Điểm ${f} phải từ 0 đến 10.`);out[f]=n;}
   return out;
@@ -124,7 +127,7 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   const topLearner=text(input.learnerId,160),payloadLearner=text(rawPayload?.learnerId||rawPayload?.nomineeId,160);
   if(topLearner&&payloadLearner&&topLearner!==payloadLearner&&type!=="reflection")
     throw new QualityRecordError("SUBJECT_CONTRADICTION","Đối tượng bản ghi và đối tượng trong payload mâu thuẫn nhau.",409);
-  const payload=validatePayload(type,input.payload||input);
+  const payload=validatePayload(type,input.payload||input,!!backendOrigin);
   const id=text(input.id||payload.id,160); if(!id)throw new QualityRecordError("MISSING_ID","Thiếu mã bản ghi.");
   let learnerId=text(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId,160);
   if(["remediation","assessment","recognition"].includes(type)&&!learnerId)throw new QualityRecordError("MISSING_SUBJECT_ID","Hồ sơ bắt buộc có ID đối tượng hợp lệ.",422);
