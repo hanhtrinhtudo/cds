@@ -146,6 +146,15 @@ export interface Question {
   difficulty: "Dễ" | "Trung bình" | "Khó";
   reference: string;
   tags: string[];
+  /** Phân biệt ngân hàng câu hỏi: bài giảng/chuyên đề, nguồn, phiên bản,
+   *  loại đánh giá được phép dùng. Thiếu = chưa ghi, không tự suy diễn. */
+  lessonId?: string;
+  lessonTitle?: string;
+  topicTitle?: string;
+  source?: string;
+  versionLabel?: string;
+  assessmentTypes?: Array<"review" | "mock" | "official">;
+  bankStatus?: "draft" | "approved" | "published" | "retired";
 }
 
 export interface QuizAttempt {
@@ -182,6 +191,10 @@ export interface Exam {
   status: "active" | "inactive" | "expired";
   lifecycleStatus?: "draft" | "approved" | "scheduled" | "published" | "archived";
   assessmentType?: "mock" | "official";
+  assignedUserIds?: string[];
+  assignedVillageIds?: string[];
+  assignedMilitiaCategories?: string[];
+  assignmentScope?: "all" | "village" | "category" | "village_category" | "users";
   approvedBy?: string;
   approvedAt?: string;
   publishedAt?: string;
@@ -309,6 +322,14 @@ export interface QualityReflection {
   situationResponse: string;
   commitment: string;
   createdAt: string;
+  topicVersion?: string;
+  assignmentId?: string;
+  sessionId?: string;
+  status?: "submitted" | "reviewed" | "returned";
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  version?: number;
 }
 
 export interface RemediationPlan {
@@ -324,6 +345,18 @@ export interface RemediationPlan {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  unitName?: string;
+  sourceAttemptId?: string;
+  evidenceSummary?: string;
+  evidenceRefs?: string;
+  weakTopics?: string;
+  baselineScore?: number;
+  baselineAttemptId?: string;
+  reviewAssignmentId?: string;
+  retestAttemptId?: string;
+  afterScore?: number;
+  completionEvidence?: string;
+  version?: number;
 }
 
 export interface ComprehensiveAssessment {
@@ -331,8 +364,12 @@ export interface ComprehensiveAssessment {
   learnerId: string;
   learnerName: string;
   period: string;
-  mission: number;
+  mission?: number;
+  result?: string;
   evidence: string;
+  sourceRefs?: string;
+  unitName?: string;
+  version?: number;
   assessorName: string;
   createdAt: string;
 }
@@ -345,16 +382,35 @@ export interface EffectivenessSnapshot {
   completionRate?: number;
   knowledgeScore?: number;
   missionScore?: number;
+  periodStart?: string;
+  periodEnd?: string;
+  source?: string;
+  completionNumerator?: number;
+  completionDenominator?: number;
+  knowledgeScoreSum?: number;
+  knowledgeCount?: number;
+  remediationNumerator?: number;
+  remediationDenominator?: number;
+  remediationRate?: number;
+  attendanceNumerator?: number;
+  attendanceDenominator?: number;
+  attendanceRate?: number;
   note: string;
+  version?: number;
   createdBy: string;
 }
 
 export interface RecognitionRecord {
   id: string;
+  nomineeId?: string;
   nomineeName: string;
+  period?: string;
+  basis?: string;
+  sourceRefs?: string;
+  version?: number;
   category: string;
   evidence: string;
-  status: "proposed" | "approved" | "announced";
+  status: "proposed" | "approved" | "announced" | "revoked";
   proposedBy: string;
   createdAt: string;
 }
