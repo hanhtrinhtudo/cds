@@ -37,3 +37,10 @@ assert.equal(new Set(DEFAULT_ORGANIZATIONS.map(o=>o.organizationId)).size,DEFAUL
 assert.equal(DEFAULT_ORGANIZATIONS.filter(o=>o.organizationId==="ORG_YENTHE").length,1);
 assert.notEqual(org("ORG_YENTHE").parentOrganizationId,"ORG_PTKV3");
 console.log("WP01 PASS current-reflection ORG BR LC regression (API evidence in wp01-api-integration)");
+// Regression CI line 112: returned transition is current even though its
+// submittedAt is older than another submitted record; history time wins.
+evidence=completionEvidence([
+ {id:"spoof",type:"reflection",learnerId:"a",status:"submitted",version:1,updatedAt:"2026-12-25T02:00:00Z",payload:{topicId:"t",situationResponse:"x",commitment:"y",submittedAt:"2026-12-25T02:00:00Z"}},
+ {id:"main",type:"reflection",learnerId:"a",status:"returned",version:2,updatedAt:"2026-12-25T03:00:00Z",payload:{topicId:"t",situationResponse:"x",commitment:"y",submittedAt:"2026-12-25T01:00:00Z",history:JSON.stringify([{action:"returned",at:"2026-12-25T03:00:00Z"}])}}
+],quiz,"a","t");
+assert.deepEqual([evidence.reflectionStatus,evidence.complete],["returned",false]);
