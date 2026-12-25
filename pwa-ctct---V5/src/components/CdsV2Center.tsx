@@ -543,7 +543,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           {opened.payload?.reviewQuestions && <div className="mt-3 rounded-lg bg-slate-50 p-3"><strong>Câu hỏi củng cố</strong><p className="whitespace-pre-wrap">{opened.payload.reviewQuestions}</p></div>}
           {!manager && type !== "scenario" && <form className="mt-3 space-y-2" onSubmit={async e => { e.preventDefault();
             if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không nộp bài thu hoạch bằng tài khoản quản trị."); return; }
-            try { await educationQualityService.saveRecord("reflection" as any, { id: educationQualityService.createId("reflection"), status: "submitted",
+            try { await educationQualityService.saveRecord("reflection" as any, { id: `reflection_${currentUser.id}_${String((form as any).topicId || (form as any).lessonId || "topic")}`, status: "submitted",
               topicId: opened.payload?.topicId || opened.id, topicTitle: opened.payload?.title, topicVersion: opened.payload?.versionLabel || "Hiện hành", situationResponse: takeaway,
               commitment: `Đã học ${opened.payload?.title} phiên bản ${opened.payload?.versionLabel || "hiện hành"}`, assignmentId: opened.id });
               setMsg("Đã lưu bài thu hoạch gắn đúng phiên bản học liệu trên hệ thống."); setTakeaway(""); await load(); notifyChanged(); }

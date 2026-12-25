@@ -194,7 +194,8 @@ export default function PoliticalEducationQualityCenter({
       topic.deadline && new Date(topic.deadline).getTime() < Date.now() &&
       !learnerProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
     ).length;
-    return { learner, completed, weakAttempts, overdue, inactive: learnerProgress.length === 0 };
+    const hasActivity = learnerProgress.length > 0 || quizAttempts.some(item => item.userId === learner.id) || records.reflections.some(item => item.userId === learner.id);
+    return { learner, completed, weakAttempts, overdue, inactive: !hasActivity };
   }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length);
 
   const remediationTopicTitle = (plan: RemediationPlan) =>
@@ -245,7 +246,7 @@ export default function PoliticalEducationQualityCenter({
 
   const weakTopicRows = topics.map(topic => ({
     topic,
-    lowAttempts: quizAttempts.filter(item => item.topicId === topic.id && item.status === "submitted" && item.score < 6).length,
+    lowAttempts: quizAttempts.filter(item => item.topicId === topic.id && item.status === "submitted" && (item.score < 6 || Number(item.wrongCount || 0) > 0)).length,
     needReview: progress.filter(item => item.topicId === topic.id && item.status === LearningStatus.NEED_REVIEW).length
   })).filter(row => row.lowAttempts > 0 || row.needReview > 0).sort((a, b) => (b.lowAttempts + b.needReview) - (a.lowAttempts + a.needReview));
 
@@ -352,8 +353,10 @@ export default function PoliticalEducationQualityCenter({
       && item.situationResponse.trim() === reflection.situationResponse.trim() && item.commitment.trim() === reflection.commitment.trim())) {
       setMessage("Nội dung thảo luận này đã được ghi nhận; không tạo bản trùng."); return;
     }
+    const existingReflection = records.reflections.find(item => item.userId === user.id && item.topicId === topic.id);
+    if (existingReflection?.status === "reviewed") { setMessage("Bài thu hoạch đã được duyệt; không ghi đè trạng thái đã duyệt."); return; }
     const item: QualityReflection = {
-      id: educationQualityService.createId("reflection"),
+      id: existingReflection?.id || `reflection_${user.id}_${topic.id}`, version: existingReflection?.version,
       userId: user.id,
       userName: displayPersonName(user.fullName),
       topicId: topic.id,
