@@ -64,7 +64,10 @@ CREATE TABLE IF NOT EXISTS learning_topics (
     video_url TEXT,
     pdf_url TEXT,
     assigned_unit_ids JSONB DEFAULT '[]'::jsonb,
-    assigned_user_ids JSONB DEFAULT '[]'::jsonb
+    assigned_user_ids JSONB DEFAULT '[]'::jsonb,
+    reflection_required BOOLEAN NOT NULL DEFAULT true,
+    reflection_review_required BOOLEAN NOT NULL DEFAULT true,
+    quiz_required BOOLEAN NOT NULL DEFAULT true
 );
 
 -- 6. Learning Sections Table

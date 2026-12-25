@@ -2177,7 +2177,7 @@ app.get("/api/learning/topics/:id", requireActiveUser, async (req, res) => {
 });
 
 app.post("/api/learning/topics", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
-  const { title, category, description, objective, content, difficulty, estimatedMinutes, required } = req.body;
+  const { title, category, description, objective, content, difficulty, estimatedMinutes, required, reflectionRequired, reflectionReviewRequired, quizRequired } = req.body;
   if (!title || !category || !content) {
     return res.status(400).json({ error: "Tiêu đề, phân loại chính và nội dung bài học bắt buộc phải cung cấp." });
   }
@@ -2193,6 +2193,9 @@ app.post("/api/learning/topics", requireRole([UserRole.ADMIN, UserRole.INSTRUCTO
     contentType: "document",
     estimatedMinutes: Number(estimatedMinutes) || 15,
     required: !!required,
+    reflectionRequired: reflectionRequired !== false,
+    reflectionReviewRequired: reflectionReviewRequired !== false,
+    quizRequired: quizRequired !== false,
     difficulty: difficulty || "Trung bình",
     tags: [category, "Mới soạn"],
     references: ["Tài liệu học tập chính quy"],
