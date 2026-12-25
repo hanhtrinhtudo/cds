@@ -55,3 +55,32 @@ assert.equal(deriveLessonCompleted({progressStatus:"NOT_STARTED",reflection:"rev
 assert.equal(bestLessonQuizScore({attempts:[{userId:"other",topicId:uatTopic,status:"submitted",score:10}],reviews:[],userId:"phase01lifecycle",topicId:uatTopic,topicTitle:uatTitle}),null);
 assert.equal(bestLessonQuizScore({attempts:[],reviews:[{...uatReview[0],topicId:uatTopic,title:"khác"}],userId:"phase01lifecycle",topicId:uatTopic,topicTitle:uatTitle}),6);
 console.log("PASS WP01 lesson self-check sync restore 6/10, 5/10 blocked, isolation");
+
+// BUG-03/05/06/07 final: weak formula 11/20 not 0/9; report unique completion + lesson filter; progress merge per user.
+import { buildLearnerProfile } from "../src/utils/learnerProfile";
+import { buildUnifiedReport } from "../src/services/reportService";
+import { mergeProgressRecords } from "../src/services/persistenceService";
+import { assertCanWriteQuality, normalizeQualityRecord } from "../src/utils/educationQualityRecords";
+const prof=buildLearnerProfile({userId:"u1",topics:[{id:"t1",title:"Chuyên đề",required:true}],progress:[{userId:"u1",topicId:"t1",status:"completed"}],quizAttempts:[
+ {id:"a1",userId:"u1",topicId:"t1",status:"submitted",score:5,correctCount:5,wrongCount:5,totalQuestions:10,submittedAt:"2026-12-25T01:00:00Z",answers:{}},
+ {id:"a2",userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,wrongCount:4,totalQuestions:10,submittedAt:"2026-12-25T02:00:00Z",answers:{}}],
+ reviews:[{attemptId:"a1",title:"Chuyên đề",topicId:"t1",score:5,total:10,correct:5,wrong:5,skip:0,submittedAt:"2026-12-25T01:00:00Z",answers:Array.from({length:5},(_,i)=>({questionId:`q${i}`,topicTitle:"Chuyên đề",isCorrect:false}))},
+ {attemptId:"a2",title:"Chuyên đề",topicId:"t1",score:6,total:10,correct:6,wrong:4,skip:0,submittedAt:"2026-12-25T02:00:00Z",answers:Array.from({length:4},(_,i)=>({questionId:`r${i}`,topicTitle:"Chuyên đề",isCorrect:false}))}]} as any);
+assert.deepEqual([prof.weakTopics[0].correct,prof.weakTopics[0].total,prof.weakTopics[0].accuracyPercent],[11,20,55]);
+assert.deepEqual([prof.summary.practiceCount,prof.summary.practiceAverage],[2,5.5]);
+const merged=mergeProgressRecords([{id:"p1",userId:"u1",topicId:"t1",status:"COMPLETED",progressPercent:100} as any],[{id:"p2",userId:"u2",topicId:"t1",status:"IN_PROGRESS",progressPercent:10} as any]);
+assert.equal(merged.length,2);
+const report=buildUnifiedReport({users:[{id:"u1",fullName:"U1",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"}],topics:[{id:"t1",title:"Chuyên đề"}],
+ analyticsEvents:[1,2,3,4].map(i=>({eventId:`e${i}`,userId:"u1",eventType:"MARK_COMPLETE",resourceId:"t1",unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T03:00:00Z"})),
+ filters:{period:"30d",kind:"all",lessonId:"t1",villageId:"YT01"},now:new Date("2026-12-25T12:00:00")});
+assert.equal(report.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
+const reportOther=buildUnifiedReport({users:[{id:"u1",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"}],
+ analyticsEvents:[{eventId:"e1",userId:"u1",eventType:"MARK_COMPLETE",resourceId:"t1",createdAt:"2026-12-25T03:00:00Z"}],
+ filters:{period:"30d",kind:"all",lessonId:"other"},now:new Date("2026-12-25T12:00:00")});
+assert.equal(reportOther.activity.find(m=>m.label.includes("duy nhất"))?.value,0);
+// Reflection duplicate guard (different id, identical content)
+const actor:any={id:"u1",role:"member",unit:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile"};
+const first=normalizeQualityRecord(actor,{id:"r1",type:"reflection",status:"submitted",payload:{topicId:"t9",situationResponse:"x",commitment:"y"}});
+const dup=normalizeQualityRecord(actor,{id:"r2",type:"reflection",status:"submitted",payload:{topicId:"t9",situationResponse:"x",commitment:"y"}});
+assert.throws(()=>assertCanWriteQuality(actor,dup,undefined,{records:[first]}),/đã được ghi nhận/);
+console.log("PASS WP01 BUG03/05/06/07 weak 11/20, unique completion, lesson filter, per-user progress, reflection dedupe");
