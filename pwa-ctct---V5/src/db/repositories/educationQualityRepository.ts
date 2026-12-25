@@ -1,15 +1,19 @@
-import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, interactiveAggregate } from "../../utils/educationQualityRecords";
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, interactiveAggregate, qualityCounts, classifyScore } from "../../utils/educationQualityRecords";
 import { quizRepository } from "./quizRepository";
 import { centralizedRepository } from "./centralizedRepository";
 import { examRepository } from "./examRepository";
 
 const memory = new MemoryQualityStore();
 async function allRaw(){if(useMemory())return[...memory.records.values()];const supabase=await client();const rows:any[]=[];let cursor:string|undefined;for(;;){let q=supabase.from("education_quality_records").select("*").is("deleted_at",null).order("id",{ascending:true}).limit(200);if(cursor)q=q.gt("id",cursor);const{data,error}=await q;if(error)throw error;if(!data?.length)break;rows.push(...data);cursor=data[data.length-1].id;}return rows.map(fromRow);}
-async function qualityContext(){const [questions,sessions,participants,attempts]=await Promise.all([quizRepository.getQuestions(),centralizedRepository.listSessions().catch(()=>[]),centralizedRepository.listParticipants().catch(()=>[]),examRepository.getExamAttemptsScoped({assessmentType:"official"}).catch(()=>[])]);
- const confirmedResults=attempts.filter((a:any)=>["submitted","graded","reviewed"].includes(a.status)).map((a:any)=>({id:a.id,learnerId:a.userId,period:String(a.submittedAt||a.createdAt||"").slice(0,7),result:a.classification||String(a.score),source:"backend:official_exam"}));
+async function qualityContext(){
+ // No catch-to-empty here: a failed backend read must surface as an error,
+ // never as fabricated zero counts / missing confirmed results.
+ const [questions,sessions,participants,attempts]=await Promise.all([quizRepository.getQuestions(),centralizedRepository.listSessions(),centralizedRepository.listParticipants(),examRepository.getExamAttemptsScoped({assessmentType:"official"})]);
+ const confirmedResults=attempts.filter((a:any)=>["submitted","graded","reviewed"].includes(a.status)&&a.gradedByBackend!==false&&Number.isFinite(Number(a.score)))
+  .map((a:any)=>({id:a.id,learnerId:a.userId,period:String(a.submittedAt||a.createdAt||"").slice(0,7),score:Number(a.score),result:a.classification||classifyScore(Number(a.score)),source:"backend:official_exam"}));
  return{questions,sessions,participants,confirmedResults};}
 async function seededStore(){const store=new MemoryQualityStore(await qualityContext());for(const r of await allRaw())store.records.set(r.id,r);return store;}
-async function persist(record:StoredQualityRecord,created:boolean){if(useMemory()){memory.records.set(record.id,record);return;}const supabase=await client();const q=created?supabase.from("education_quality_records").insert(toRow(record)):supabase.from("education_quality_records").update(toRow(record)).eq("id",record.id).eq("version",record.version-1);const{error}=await q;if(error)throw error;}
+async function persist(record:StoredQualityRecord,created:boolean){if(useMemory()){memory.records.set(record.id,record);return;}const supabase=await client();const q=created?supabase.from("education_quality_records").insert(toRow(record)):supabase.from("education_quality_records").update(toRow(record)).eq("id",record.id).eq("version",record.version-1);const{data,error}=await q.select("id");if(error)throw error;if(!data?.length)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);}
 const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
 async function client() { return (await import("../supabaseClient")).supabase; }
 const fromRow=(r:any):StoredQualityRecord=>({id:r.id,type:r.record_type,learnerId:r.learner_id||"",unit:r.unit||"",villageId:r.village_id||undefined,militiaCategory:r.militia_category||undefined,createdBy:r.created_by,assignedTo:r.assigned_to||undefined,status:r.status,payload:r.payload||{},version:Number(r.version||1),createdAt:r.created_at,updatedAt:r.updated_at,deletedAt:r.deleted_at||undefined,migrationBatchId:r.migration_batch_id||undefined,imported:!!r.imported});
@@ -36,6 +40,7 @@ export const educationQualityRepository={
     }
     return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
   },
+  async counts(actor:QualityActor){return qualityCounts(await this.list(actor));},
   async upsert(actor:QualityActor,input:any,expectedVersion?:number){
     if(useMemory()){Object.assign(memory.context,await qualityContext());return memory.upsert(actor,input,expectedVersion);}
     const supabase=await client();const id=String(input?.id||"");
@@ -64,7 +69,7 @@ export const educationQualityRepository={
       if(readError)throw readError;
       if(existingRow){skipped++;continue;}
       const next=normalizeQualityRecord(actor,inputs[index],undefined,new Date().toISOString(),{migrationBatchId:batchId,imported:true});
-      assertCanWriteQuality(actor,next,undefined);
+      assertCanWriteQuality(actor,next,undefined,{records:await allRaw(),...(await qualityContext()),migration:true});
       const{error:insertError}=await supabase.from("education_quality_records").insert(toRow(next));
       if(insertError){if(String(insertError.code)==="23505"||/duplicate|unique/i.test(String(insertError.message))){skipped++;continue;}throw insertError;}
       created++;
