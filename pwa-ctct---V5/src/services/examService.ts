@@ -31,6 +31,7 @@ export interface ExamBank {
   targets: Array<string | ExamTarget>;
   apiSource: "official" | "mock";
   mockFileId?: string;
+  allowReview?: boolean;
   mockFileType?: string;
 }
 
@@ -324,7 +325,7 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   startDate: bank.startAt || new Date(0).toISOString(),
   endDate: bank.endAt || new Date(8640000000000000).toISOString(),
   passingScore: 5,
-  allowReview: true,
+  allowReview: bank.allowReview !== false,
   status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
   lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
   assessmentType: bank.apiSource === "mock" || bank.mode === "mock" ? "mock" : "official",
@@ -347,7 +348,7 @@ export const toUiQuestion = (question: LegacyExamQuestion, bankId: string, mode:
   questionText: question.text,
   options: Array.isArray(question.opts) ? question.opts : [],
   correctAnswers: [Number(question.correct)],
-  explanation: cleanExplanation((question as any).explanation) || (question.topic ? `Chủ đề: ${question.topic}` : ""),
+  explanation: cleanExplanation((question as any).explanation),
   difficulty: "Trung bình",
   reference: question.source || "",
   tags: [question.topic || "Kiểm tra"],
@@ -607,8 +608,19 @@ export const examService = {
     return apiClient.patch<Exam>(`/api/exams/${id}`, data);
   },
 
-  async startExam(examId: string): Promise<ExamAttempt> {
-    return apiClient.post<ExamAttempt>("/api/exam-attempts/start", { examId });
+  async startExam(examId: string, remediationAssignmentId?: string): Promise<ExamAttempt> {
+    return apiClient.post<ExamAttempt>("/api/exam-attempts/start", { examId, remediationAssignmentId });
+  },
+
+  /** Lưu tạm bài đang làm lên máy chủ (chưa nộp, chưa chấm) để đổi thiết bị
+   *  hoặc mất mạng vẫn khôi phục được đúng lượt. */
+  async saveExamDraft(attempt: ExamAttempt): Promise<ExamAttempt> {
+    return apiClient.post<ExamAttempt>("/api/exam-attempts/save-attempt", attempt);
+  },
+
+  /** Xem lại theo quy định của kỳ; máy chủ từ chối khi kỳ không cho xem đáp án. */
+  async getAttemptReview(attemptId: string): Promise<any> {
+    return apiClient.get<any>(`/api/exam-attempts/${encodeURIComponent(attemptId)}/review`);
   },
 
   async submitExam(attemptId: string, answers: { [questionId: string]: number[] }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }> {

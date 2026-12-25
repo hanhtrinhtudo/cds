@@ -11,6 +11,7 @@ export interface PoliticalAIUser {
 }
 
 export interface PoliticalAIContext {
+  exact?: Record<string, unknown>;
   currentMaterial?: Record<string, unknown>;
   recentReview?: Record<string, unknown>;
   weakTopics?: unknown[];
@@ -34,6 +35,9 @@ export interface PoliticalAISource {
   title: string;
   id?: string;
   url?: string;
+  versionLabel?: string;
+  source?: string;
+  scope?: string;
 }
 
 export interface PoliticalAIResponse {
@@ -119,11 +123,17 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
     const sourceType = ["learning", "policy", "exam", "review"].includes(String(row.type))
       ? (String(row.type) as AISourceType)
       : "learning";
+    const versionLabel = row.versionLabel ? String(row.versionLabel) : undefined;
+    const source = row.source ? String(row.source) : undefined;
+    const scope = row.scope ? String(row.scope) : undefined;
+    const baseTitle = String(row.title || row.name || "Nguồn tham khảo");
     return {
       type: sourceType,
-      title: String(row.title || row.name || "Nguồn tham khảo"),
+      title: [baseTitle, versionLabel ? `Phiên bản ${versionLabel}` : "", source ? `Nguồn: ${source}` : "", scope ? `Phạm vi: ${scope}` : ""]
+        .filter(Boolean).join(" · "),
       id: row.id ? String(row.id) : undefined,
-      url: row.url ? String(row.url) : undefined
+      url: row.url ? String(row.url) : undefined,
+      versionLabel, source, scope
     };
   });
 };
