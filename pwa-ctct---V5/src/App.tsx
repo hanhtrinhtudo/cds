@@ -114,7 +114,7 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
     id: record.id, title,
     category: legal ? TopicCategory.LEGAL : TopicCategory.POLITICAL,
     description: String(payload.source || payload.scope || "Bài giảng đã phát hành"),
-    objective: String(payload.reviewQuestions || payload.content || "").slice(0, 400),
+    objective: String(payload.objective || payload.reviewQuestions || payload.content || "").slice(0, 400),
     content: String(payload.content || payload.reviewQuestions || ""),
     contentType: "document", estimatedMinutes: 30, required: record.type === "lesson",
     difficulty: "Trung bình", tags: ["Bài giảng đã phát hành"],
@@ -122,7 +122,8 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
     createdBy: String(payload.instructor || ""), createdAt: record.createdAt || new Date().toISOString(),
     updatedAt: record.updatedAt || new Date().toISOString(), editorialStatus: "published",
     version: payload.versionLabel ? String(payload.versionLabel) : undefined,
-    discussionQuestions: payload.reviewQuestions ? [String(payload.reviewQuestions)] : undefined
+    discussionQuestions: payload.reviewQuestions ? [String(payload.reviewQuestions)] : undefined,
+    lessonFile: payload.fileId ? { fileId: String(payload.fileId), fileName: String(payload.fileName || title), fileMime: String(payload.fileMime || ""), fileSize: Number(payload.fileSize || 0), fileExt: String(payload.fileExt || "") } : undefined
   };
 };
 

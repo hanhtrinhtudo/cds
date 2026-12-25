@@ -110,6 +110,7 @@ export interface LearningTopic {
   situation?: string;
   discussionQuestions?: string[];
   version?: string;
+  lessonFile?: { fileId: string; fileName?: string; fileMime?: string; fileSize?: number; fileExt?: string };
   reviewedBy?: string;
   reviewedAt?: string;
   reviewDueAt?: string;
