@@ -134,7 +134,9 @@ function ensureSheetHeader_(sh, headers){
   return false;
 }
 
+var ENSURE_TABLES_LEGACY_CACHE_ = null;
 function ensureTablesLegacy_(){
+  if (ENSURE_TABLES_LEGACY_CACHE_) return ENSURE_TABLES_LEGACY_CACHE_;
   const ss = getOrCreateSpreadsheet_();
   let created = false;
 
@@ -150,7 +152,7 @@ function ensureTablesLegacy_(){
   if (!audit) { audit = ss.insertSheet(CONFIG.SHEET_AUDIT); created = true; }
   created = ensureSheetHeader_(audit, ['Thời điểm','UserID','Tài khoản','Sự kiện','Chi tiết JSON','IP','UA']) || created;
 
-  return {
+  ENSURE_TABLES_LEGACY_CACHE_ = {
     ss,
     createdOrFixed: created,
     counts: {
@@ -159,6 +161,7 @@ function ensureTablesLegacy_(){
       audit: Math.max(audit.getLastRow() - 1, 0)
     }
   };
+  return ENSURE_TABLES_LEGACY_CACHE_;
 }
 
 function getSheetLegacy_(name){
@@ -998,7 +1001,8 @@ function analyticsRows_() {
   var needed = ["EventID","UserID","Username","FullName","Unit","Role","EventType","ResourceType","ResourceID","ResourceTitle","Category","Score","ProgressPercent","Status","CreatedAt"];
   var idx = {}; needed.forEach(function(h){ idx[h]=headers.indexOf(h); });
   var count = Math.min(lastRow-1, 2000), start = lastRow-count+1;
-  return sheet.getRange(start,1,count,lastCol).getValues().map(function(row){
+  var width = Math.max.apply(null, needed.map(function(h){ return idx[h] + 1; }).concat([1]));
+  return sheet.getRange(start,1,count,Math.min(lastCol,width)).getValues().map(function(row){
     var o={}; needed.forEach(function(h){ o[h]=idx[h]>=0?row[idx[h]]:""; }); return o;
   }).filter(function(r){ return r.EventID || r.CreatedAt; });
 }
@@ -1073,14 +1077,21 @@ function analyticsHealth_() {
     time: analyticsNowIso_()
   });
 }
+function analyticsFindEventRow_(sheet, eventId) {
+  if (sheet.getLastRow() < 2) return 0;
+  try {
+    var found = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
+      .createTextFinder(String(eventId)).matchEntireCell(true).findNext();
+    return found ? found.getRow() : 0;
+  } catch (e) { return 0; }
+}
 function analyticsEventLog_(user, payload) {
   var eventType = String(payload.eventType || "");
   if (ANALYTICS_EVENT_TYPES_.indexOf(eventType) < 0) throw new Error("INVALID_EVENT_TYPE");
   var eventId = String(payload.eventId || analyticsEventId_());
   var sheet = analyticsSheet_();
-  var map = makeRowMap_(sheet);
-  var existing = findRowByKey_(map, { EventID: eventId });
-  if (existing) return { ok: true, created: false, item: publicRow_(existing) };
+  var existingRow = analyticsFindEventRow_(sheet, eventId);
+  if (existingRow) return { ok: true, created: false, item: { eventId: eventId } };
   var meta = analyticsSanitizeMetadata_(eventType, payload.metadata);
   var row = {
     EventID: eventId,
@@ -1123,7 +1134,7 @@ function analyticsEventsAdminList_(user, payload) {
   analyticsAssertAdmin_(user);
   return { ok: true, items: analyticsFilterRows_(analyticsRows_(), payload, true).map(analyticsPublicEvent_) };
 }
-function analyticsPublicEvent_(r){var directory=analyticsDirectory_();var known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:(r.Score===""||!isFinite(Number(r.Score)))?undefined:Number(r.Score),progressPercent:(r.ProgressPercent===""||!isFinite(Number(r.ProgressPercent)))?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
+function analyticsPublicEvent_(r){var known={};if(!(r.FullName&&r.Unit)){var directory=analyticsDirectory_();known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};}return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:(r.Score===""||!isFinite(Number(r.Score)))?undefined:Number(r.Score),progressPercent:(r.ProgressPercent===""||!isFinite(Number(r.ProgressPercent)))?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
 function analyticsSummarize_(rows) {
   var users = {};
   var units = {};
@@ -1412,8 +1423,7 @@ function ensureExtraHeaders_(sheet, headers){
   const lastColumn = Math.max(sheet.getLastColumn(), 1);
   const current = sheet.getLastRow() > 0 ? sheet.getRange(1,1,1,lastColumn).getValues()[0].map(function(x){ return String(x || '').trim(); }) : [];
   const missing = headers.filter(function(h){ return current.indexOf(h) < 0; });
-  if (missing.length) sheet.getRange(1, current.length + 1, 1, missing.length).setValues([missing]);
-  sheet.setFrozenRows(1);
+  if (missing.length) { sheet.getRange(1, current.length + 1, 1, missing.length).setValues([missing]); sheet.setFrozenRows(1); }
   return missing;
 }
 function ensureMilitiaSheets_(ss){
@@ -1438,12 +1448,15 @@ function ensureMilitiaSheets_(ss){
   ensureExtraHeaders_(assignments, ['id','targetType','targetId','scope','villageId','militiaCategory','recipientCount','recipientIds','deadline','required','note','createdBy','createdAt']);
   return {villages:villages, history:history, assignments:assignments};
 }
+var ENSURE_TABLES_CACHE_ = null;
 function ensureTables_(){
+  if (ENSURE_TABLES_CACHE_) return ENSURE_TABLES_CACHE_;
   const base = ensureTablesLegacy_();
   const users = base.ss.getSheetByName(CONFIG.SHEET_USERS);
   ensureExtraHeaders_(users, USER_EXTRA_HEADERS_);
   ensureMilitiaSheets_(base.ss);
   ensureQualitySheet_(base.ss);
+  ENSURE_TABLES_CACHE_ = base;
   return base;
 }
 function getSheet(name){ return ensureTables_().ss.getSheetByName(name); }
@@ -1524,21 +1537,48 @@ function findUserByLogin_(login){
   });
 }
 function getUserById(userId){
+  var sheet = getSheet(CONFIG.SHEET_USERS);
+  var hit = findSheetRowByColumnValue_(sheet, 'ID', userId);
+  if (hit) {
+    var map = {}; hit.headers.forEach(function(h, i){ if (h) map[h] = i; });
+    return userFromRow_(hit.row, map, hit.rowIndex);
+  }
   return findUserRecord_(function(u){ return String(u.id) === String(userId); });
 }
 function findUserByIdOrUsername_(value){
   const raw = String(value || '').trim();
   return findUserRecord_(function(u){ return String(u.id) === raw || u.username === raw.toLowerCase(); });
 }
+function findSheetRowByColumnValue_(sheet, headerName, value) {
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
+    .map(function(h){ return String(h || '').trim(); });
+  var col = headers.indexOf(headerName);
+  if (col < 0) return null;
+  try {
+    var found = sheet.getRange(2, col + 1, sheet.getLastRow() - 1, 1)
+      .createTextFinder(String(value)).matchEntireCell(true).findNext();
+    if (!found) return null;
+    var rowIndex = found.getRow();
+    return { rowIndex: rowIndex, headers: headers,
+      row: sheet.getRange(rowIndex, 1, 1, sheet.getLastColumn()).getValues()[0] };
+  } catch (e) { return null; }
+}
 function getUserByToken(token){
   if (!token) return null;
-  const sheet = getSheetLegacy_(CONFIG.SHEET_SESSIONS);
+  var sheet = getSheetLegacy_(CONFIG.SHEET_SESSIONS);
+  var hit = findSheetRowByColumnValue_(sheet, 'Token', token);
+  if (hit) {
+    var exp = hit.row[hit.headers.indexOf('Hết hạn')];
+    if (new Date(exp).getTime() < Date.now()) return null;
+    return getUserById(hit.row[hit.headers.indexOf('UserID')]);
+  }
   if (sheet.getLastRow() < 2) return null;
-  const values = sheet.getDataRange().getValues();
-  const h = values[0];
-  const ix = {tok:h.indexOf('Token'), uid:h.indexOf('UserID'), exp:h.indexOf('Hết hạn')};
-  const now = Date.now();
-  for (let i = 1; i < values.length; i++) {
+  var values = sheet.getDataRange().getValues();
+  var h = values[0];
+  var ix = {tok:h.indexOf('Token'), uid:h.indexOf('UserID'), exp:h.indexOf('Hết hạn')};
+  var now = Date.now();
+  for (var i = 1; i < values.length; i++) {
     if (String(values[i][ix.tok]) === String(token)) {
       if (new Date(values[i][ix.exp]).getTime() < now) return null;
       return getUserById(values[i][ix.uid]);
