@@ -209,7 +209,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     throw new QualityRecordError("PUBLISHED_IMMUTABLE","Học liệu đã phát hành không sửa nội dung tại chỗ; hãy lưu trữ và tạo phiên bản mới.",409);
 
   const all=(ctx.records||[]).filter(r=>!r.deletedAt&&r.id!==next.id);
-  if(next.type==="reflection"&&!existing){
+  if(next.type==="reflection"&&!existing&&!ctx.migration){
     const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)&&text(r.payload.assignmentId)===text(next.payload.assignmentId));
     if(dup&&(dup.status==="reviewed"||(text(dup.payload.situationResponse)===text(next.payload.situationResponse)&&text(dup.payload.commitment)===text(next.payload.commitment))))
       throw new QualityRecordError("REFLECTION_DUPLICATE","Bài thu hoạch của chuyên đề này đã được ghi nhận; hãy cập nhật bản hiện hành, không tạo bản trùng.",409);
