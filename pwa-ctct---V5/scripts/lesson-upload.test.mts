@@ -11,6 +11,8 @@ for(const text of ["Thêm bài giảng","Tải bài giảng có sẵn","Soạn n
 for(const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs","../docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs"]){
   const gs=readFileSync(new URL(path,import.meta.url),"utf8");
   assert.ok(gs.includes("lesson_file_upload")&&gs.includes("lesson_file_download"));
+  assert.ok(gs.includes("function authorizeLessonFileDrive(){const folder=lessonFileFolder_();"),"hàm cấp quyền Drive");
+  assert.ok(gs.includes("DriveApp.getFoldersByName(name)")&&gs.includes("DriveApp.createFolder(name)")&&gs.includes("'CDS_BAI_GIANG'"));
   assert.ok(!gs.includes(".setSharing("),"không chia sẻ công khai");
   assert.ok(gs.includes("qualityIsManager_(actor)"));
   assert.ok(gs.includes("record.status==='published'"));
