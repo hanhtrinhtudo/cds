@@ -32,7 +32,10 @@
     "test:phase04": "tsx scripts/phase04.test.mts",
     "test:phase05": "tsx scripts/phase05.test.mts",
     "test:phase06": "tsx scripts/phase06.test.mts",
-    "test:cds-v2": "tsx scripts/cds-v2.test.mts"
+    "test:cds-v2": "tsx scripts/cds-v2.test.mts",
+    "test:r09": "tsx scripts/r09-exam.test.mts",
+    "test:report": "tsx scripts/report-r11.test.mts",
+    "test:quality-r10": "tsx scripts/education-quality-r10.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
