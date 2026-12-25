@@ -209,8 +209,15 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     throw new QualityRecordError("PUBLISHED_IMMUTABLE","Học liệu đã phát hành không sửa nội dung tại chỗ; hãy lưu trữ và tạo phiên bản mới.",409);
 
   const all=(ctx.records||[]).filter(r=>!r.deletedAt&&r.id!==next.id);
+  // Reflection idempotency is scoped to learner + topic + assignment/session.
+  // A remedial assignment or a different centralized session on the same
+  // topic is a legitimate distinct reflection, while a retry in the same
+  // scope (or an unscoped exact-content retry, BUG-06) remains a duplicate.
+  const reflectionScope=(r:StoredQualityRecord)=>({assignmentId:text(r.payload.assignmentId),sessionId:text(r.payload.sessionId)});
+  const sameReflectionScope=(r:StoredQualityRecord)=>{const a=reflectionScope(r),b=reflectionScope(next);return a.assignmentId===b.assignmentId&&a.sessionId===b.sessionId;};
+  const unscopedReflection=(r:StoredQualityRecord)=>{const s=reflectionScope(r);return !s.assignmentId&&!s.sessionId;};
   if(next.type==="reflection"&&!existing&&!ctx.migration){
-    const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)&&text(r.payload.assignmentId)===text(next.payload.assignmentId));
+    const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)&&sameReflectionScope(r));
     if(dup&&(dup.status==="reviewed"||(text(dup.payload.situationResponse)===text(next.payload.situationResponse)&&text(dup.payload.commitment)===text(next.payload.commitment))))
       throw new QualityRecordError("REFLECTION_DUPLICATE","Bài thu hoạch của chuyên đề này đã được ghi nhận; hãy cập nhật bản hiện hành, không tạo bản trùng.",409);
   }
@@ -350,6 +357,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   }
   if(!existing&&!ctx.migration&&next.type==="reflection"){
     const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)
+      &&(sameReflectionScope(r)||unscopedReflection(r)||unscopedReflection(next))
       &&normText(r.payload.situationResponse)===normText(next.payload.situationResponse)&&normText(r.payload.commitment)===normText(next.payload.commitment));
     if(dup)throw new QualityRecordError("REFLECTION_DUPLICATE","Nội dung thảo luận này đã được ghi nhận; không tạo bản trùng.",409);
   }
