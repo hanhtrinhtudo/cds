@@ -1,8 +1,9 @@
 // Deploy Preview API proxy — fail-closed backend isolation.
 //
 // The preview may talk ONLY to the verified isolated TEST Apps Script
-// deployment below. Any other configured backend (including Production)
-// keeps the API locked with 503 BACKEND_ISOLATION_UNVERIFIED. The TEST
+// deployment below. A missing/empty/wrong/unverified configured backend
+// (including Production) keeps the API locked with 503
+// BACKEND_ISOLATION_UNVERIFIED; there is no default. The TEST
 // deployment is backed by the separate spreadsheet
 // PTKV3_AUTH_PHASE01_TEST_20261224 with synthetic accounts only; it does
 // not contain the 574 real Production accounts.
@@ -34,7 +35,7 @@ function locked() {
 }
 
 export function resolvePreviewBackend(configured?: string): string | null {
-  const value = String(configured ?? VERIFIED_TEST_BACKEND).trim();
+  const value = String(configured ?? "").trim();
   return value === VERIFIED_TEST_BACKEND ? value : null;
 }
 
