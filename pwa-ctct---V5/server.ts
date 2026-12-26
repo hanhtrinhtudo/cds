@@ -2135,7 +2135,7 @@ const qualityActor = async (req: express.Request) => ({
 const qualityError = (res: express.Response, error: any) =>
   res.status(Number(error?.status) || 500).json({ error: error?.message || "Không lưu được hồ sơ chất lượng.", code: error?.code || "QUALITY_RECORD_ERROR" });
 app.get("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { const records=await educationQualityRepository.list(await qualityActor(req)); res.json({ records, counts: qualityCounts(records) }); }
+  try { const actor=(await getActorContext(req))!; const [records,allSessions,allParticipants]=await Promise.all([educationQualityRepository.list(await qualityActor(req)),centralizedRepository.listSessions(),centralizedRepository.listParticipants()]); const manager=actor.canManageMilitia||actor.user.role===UserRole.ADMIN; const centralizedSessions=allSessions.filter(s=>manager||learnerCanSeeSession(s,actor.user,sessionInScope)); const visibleIds=new Set(centralizedSessions.map(s=>s.id)); const centralizedParticipants=allParticipants.filter(p=>visibleIds.has(p.sessionId)&&(manager||p.userId===actor.user.id)); res.json({ records, counts: qualityCounts(records,centralizedSessions,centralizedParticipants) }); }
   catch (error) { qualityError(res, error); }
 });
 const auditReflectionTransition = async (req: express.Request, result: any) => {
