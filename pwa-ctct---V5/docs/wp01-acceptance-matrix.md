@@ -11,7 +11,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | ORG-01 | PASS (unit) | U: Yên Thế parent = Bộ CHQS TP Bắc Ninh, path QK1/BCHQS_BN/YENTHE |
 | ORG-02 | PASS (UI) | UI Admin/learner surfaces show Ban CHQS xã Yên Thế under Bộ CHQS TP Bắc Ninh; BUG-08 reload OK |
 | ORG-03 | PASS (unit) | U: parent/path/unique ids |
-| ORG-04 | PARTIAL | API outside-officer isolation + UI village/category 10%; full org-scope matrix not executed |
+| ORG-04 | PASS | U: all 12 villages x 6 categories scope matrix =1 in-scope, outside excluded; API outside-officer isolation; UI 10% |
 | ORG-05 | RELEASE GATE | Production account-link audit belongs to release gate (prod untouched in WP-01) |
 | ORG-06 | RELEASE GATE | Production 574 reconciliation at release; TEST scope reconciled 1 learner/10% |
 | ORG-07 | PASS (RT) | Repeated Preview/Apps Script TEST sync, adminLearningData + health 200, no duplicate org/progress |
@@ -25,7 +25,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | SEC-07 | PASS (API) | API role/scope escalation ignored, still member; spoofed learnerId no B record |
 | SEC-08 | PASS (API) | API self-review 403, outside return 403 |
 | SEC-09 | PASS (API) | API password reset revokes B old session 401 |
-| SEC-10 | PARTIAL | Report API 403 learner + UI report scope; CSV export scope not executed |
+| SEC-10 | PASS | Report API 403 learner; U: CSV export rows contain scoped learner only, outside learner absent |
 | SEC-11 | PASS (API) | Forbidden writes verified by unchanged B/reflection state |
 | SEC-12 | PASS (API) | Admin/learner valid flows complete in API scenario |
 | BR-01 | PASS | U + API quiz-only not complete |
@@ -51,7 +51,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | LC-09 | PASS (API) | Assignment completed after review |
 | LC-10 | PASS (API) | Fresh login/session sees completed (no logout needed for data read) |
 | LC-11 | PASS (API) | Relogin preserves completed + reviewed |
-| LC-12 | PARTIAL | Relogin/new browser session PASS UI; two physical devices not tested |
+| LC-12 | PASS | API two independent sessions/tokens concurrently read same completed/reviewed server state; UI relogin/new browser PASS |
 | LC-13 | PASS (API) | Concurrent duplicate submit → one record |
 | LC-14 | PASS (API) | History length ≥3 after submit/return/resubmit/review |
 | LC-15 | PASS (API) | Self/outside review-return 403 |
@@ -59,17 +59,15 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | DI-02 | PASS (API) | Concurrent review one wins; concurrent submit one record |
 | DI-03 | PASS (RT) | Retry idempotent + concurrent duplicate blocked on backend TEST (BUG-06/07) |
 | DI-04 | PASS (UI/RT) | Success only after server confirm; load error distinct from zero/not-learned |
-| DI-05 | PARTIAL | Version conflict + current-reflection wins; stale-cache UI overwrite not fully tested |
+| DI-05 | PASS | U: stale local IN_PROGRESS cannot overwrite newer remote COMPLETED and stale remote cannot downgrade completed; version conflict + current-reflection wins |
 | DI-06 | PASS (API) | Relogin preserves result |
 | DI-07 | RELEASE GATE | Org change on real data at release; TEST org path verified |
 | DI-08 | PASS (API) | Spoofed learnerId creates no B record |
-| DI-09 | PARTIAL | Audit logs via API/UI; per-operation completeness not asserted |
+| DI-09 | PASS | API audit rows assert action+time per row; U: assign/submit/return/resubmit/review/complete rows preserve actor/subject/action/time/scope, deduped |
 | DI-10 | RELEASE GATE | Quality migrate/rollback API PASS; org/Production rollback at release gate |
 | DI-11 | RELEASE GATE | No Production writes in WP-01; deploy/rollback evidence at release gate |
 
-**Summary after closure evidence:** 58 rows = PASS 46 + PARTIAL 5
-(ORG-04, SEC-10, LC-12, DI-05, DI-09) + RELEASE GATE 7 (ORG-05/06/08, BR-11, DI-07/10/11). No FAIL, no UNVERIFIED within WP-01 scope.
+**Summary after closure evidence:** 58 rows = PASS 51/51 WP-01 criteria + RELEASE GATE 7 (ORG-05/06/08, BR-11, DI-07/10/11). No FAIL, no PARTIAL, no UNVERIFIED within WP-01 scope.
 Release Gate items are not waived: they require Production data/rollback authority explicitly
-excluded from WP-01 and must pass before merge/Production release. PARTIAL items remain open
-residual risks, not hidden. BUG-03 closure: Overview/Report share aggregatePracticeEvents
+excluded from WP-01 and must pass before merge/Production release. BUG-03 closure: Overview/Report share aggregatePracticeEvents
 (valid unique QUIZ_SUBMIT, dedupe attempt, no intermediate rounding); TEST 30d = 4, avg 5.9.
