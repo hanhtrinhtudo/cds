@@ -1,6 +1,8 @@
 import { attendanceStats, isActualSession } from "./centralizedSessions";
+import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning";
+export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
-export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; isPartyMember?:boolean; partyMember?:boolean; }
+export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; position?:string; forceStatus?:string; accountStatus?:string; status?:string; isPartyMember?:boolean|string; partyMember?:boolean|string; }
 export interface QualityQuestion { id:string; topicId?:string; questionText?:string; text?:string; options?:string[]; correctAnswers?:number[]; explanation?:string; }
 export interface QualitySession { id:string; status:string; startsAt?:string; endsAt?:string; topicId?:string; planId?:string; participantUserIds?:string[]; }
 export interface QualityParticipant { sessionId:string; userId:string; registrationStatus?:string; attendanceStatus?:string; status?:string; }
@@ -23,7 +25,7 @@ const FIELDS: Record<QualityRecordType,string[]> = {
   effectiveness:["cohort","phase","measuredAt","periodStart","periodEnd","source","completionNumerator","completionDenominator","completionRate","knowledgeScoreSum","knowledgeCount","knowledgeScore","remediationNumerator","remediationDenominator","remediationRate","attendanceNumerator","attendanceDenominator","attendanceRate","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 ,
-  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","launchId","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
+  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","launchId","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","planId","dueDate","actionPlan","evidence","evidenceRef","reviewNote","reviewedBy","reviewedAt","submittedAt","audienceBasis","history"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted","reviewed","returned"], remediation:["planned","in_progress","retest","completed"],
@@ -44,7 +46,7 @@ export const QUALITY_TRANSITIONS:Record<QualityRecordType,Record<string,string[]
 // Creation may register an already-approved plan/lesson (approver/source evidence
 // is in the payload) but may never create a published/locked/closed record:
 // publication and locking must be an explicit, auditable transition.
-const CREATION_STATUSES:Record<QualityRecordType,string[]>={reflection:["submitted"],remediation:["planned","in_progress"],assessment:["recorded"],effectiveness:["baseline","follow_up"],recognition:["proposed"],plan:["draft","registered","approved","active"],lesson:["draft","submitted","approved"],library:["draft","approved"],interactive:["open","pre","teaching","question","post","answered"],spaced_review:["scheduled","due"],scenario:["draft","approved"],register:["open"],inspection:["prepared"],resolution_task:["assigned","in_progress"]};
+const CREATION_STATUSES:Record<QualityRecordType,string[]>={reflection:["submitted"],remediation:["planned","in_progress"],assessment:["recorded"],effectiveness:["baseline","follow_up"],recognition:["proposed"],plan:["draft","registered","approved","active"],lesson:["draft","submitted","approved"],library:["draft","approved"],interactive:["open","pre","teaching","question","post","answered"],spaced_review:["scheduled","due"],scenario:["draft","approved"],register:["open"],inspection:["prepared"],resolution_task:["assigned"]};
 export const CENTRALIZED_TRANSITIONS:Record<string,string[]>={draft:["approved","cancelled"],approved:["published","cancelled"],published:["completed","cancelled"],completed:[],cancelled:[]};
 export const centralizedTransitionAllowed=(from:string,to:string)=>from===to||(CENTRALIZED_TRANSITIONS[from]||[]).includes(to);
 export const classifyScore=(score:number)=>score>=8?"Giỏi":score>=6.6?"Khá":score>=5?"Đạt":"Không đạt";
@@ -87,7 +89,7 @@ function validatePayload(type:QualityRecordType,input:any,legacyMigration=false)
   if(!input||typeof input!=="object"||Array.isArray(input))throw new QualityRecordError("INVALID_PAYLOAD","Dữ liệu hồ sơ không hợp lệ.");
   const out:Record<string,unknown>={};
   for(const f of FIELDS[type]) if(input[f]!==undefined) out[f]=typeof input[f]==="number"?input[f]:text(input[f]);
-  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis"]};
+  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis","planId","dueDate"]};
   for(const f of req[type]) if(!text(out[f]))throw new QualityRecordError("MISSING_FIELD",`Thiếu trường bắt buộc: ${f}.`);
   if(type==="assessment"){if(input.mission!==undefined&&input.mission!==""){const n=Number(input.mission);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE","Điểm nhiệm vụ phải từ 1 đến 5.");out.mission=n;}if(!text(out.result)&&out.mission===undefined)throw new QualityRecordError("MISSING_FIELD","Đánh giá phải có kết luận kèm minh chứng, không suy từ thang điểm.");}
   if(type==="effectiveness"){
@@ -195,7 +197,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi đơn vị mới ghi hồ sơ này.",403);
   if(next.type==="effectiveness"&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
     throw new QualityRecordError("FORBIDDEN","Chỉ chính trị viên/quản trị viên mới ghi mốc hiệu quả.",403);
-  if(["plan","lesson","library","scenario","register","inspection","resolution_task"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.",403);
+  if(["plan","lesson","library","scenario","register","inspection"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.",403);
   if(existing?.type==="register"&&existing.status==="locked"&&!(next.status==="locked"&&JSON.stringify(next.payload)===JSON.stringify(existing.payload)))throw new QualityRecordError("REGISTER_LOCKED","Sổ đăng ký đã khóa kỳ.",409);
   // Centralized lifecycle: creation starts at an initial status, updates move
   // only along QUALITY_TRANSITIONS, and a same-status retry is idempotent
@@ -226,7 +228,8 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   const planId=text(next.payload.planId,160);
   if(planId&&["lesson","interactive","resolution_task","register"].includes(next.type)){
     const plan=all.find(r=>r.id===planId&&r.type==="plan");
-    if(!plan||!["approved","active"].includes(plan.status)||plan.unit!==next.unit)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
+    const planOk=plan&&plan.unit===next.unit&&(next.type==="resolution_task"&&existing?["approved","active","closed"].includes(plan.status):["approved","active"].includes(plan.status));
+    if(!planOk)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
   }
   if(next.type==="lesson"&&next.status==="published"&&!planId)throw new QualityRecordError("PLAN_REQUIRED","Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.",422);
   // WP-03 batch 1: PLAN01-04 / LES01-04. Backend rules (Express via this
@@ -388,9 +391,78 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       next.payload.history=JSON.stringify([{action:"prepared",at:ctx.now||new Date().toISOString(),by:actor.id,kind,linkedRef:text(next.payload.linkedRef)||text(next.payload.dossierRef)}]);
     }
   }
-  if(next.type==="resolution_task"){
-    const subj=(actor.subjectDirectory||[]).find(u=>u.id===next.learnerId);
-    if(!subj||!(subj.isPartyMember||subj.partyMember||subj.role==="political_officer"))throw new QualityRecordError("RESOLUTION_SCOPE","Nhiệm vụ nghị quyết chỉ giao đúng đối tượng áp dụng Quy định 19.",403);
+  if(next.type==="resolution_task"&&!ctx.migration){
+    // RES-01..04. Giao việc: cán bộ quản lý, đúng đối tượng Quy định 19 theo
+    // dữ liệu hiện hữu (chưa xác định được => từ chối), gắn căn cứ + kế hoạch
+    // đã phê duyệt + hạn. Người học tự nộp kế hoạch hành động/minh chứng;
+    // chỉ cấp rà soát (không phải người học) xác nhận hoàn thành khi đủ.
+    const dueRaw=text(next.payload.dueDate),dueMs=Date.parse(dueRaw);
+    if(!Number.isFinite(dueMs))throw new QualityRecordError("RESOLUTION_DUE_INVALID","Hạn hoàn thành nhiệm vụ nghị quyết không hợp lệ.",422);
+    const manager=isQualityManager(actor)&&sameUnit(actor,next);
+    const own=actor.id===next.learnerId;
+    const coreFields=["title","basis","planId","dueDate"];
+    const coreChanged=!!existing&&coreFields.some(f=>text(next.payload[f])!==text(existing.payload[f]));
+    let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}
+    const stamp=(action:string,extra:any={})=>{hist.push({action,at:ctx.now||new Date().toISOString(),by:actor.id,from:existing?.status||null,...extra});next.payload.history=JSON.stringify(hist);};
+    if(!existing){
+      if(!manager)throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới giao nhiệm vụ nghị quyết.",403);
+      if(dueMs+( /^\d{4}-\d{2}-\d{2}$/.test(dueRaw)?864e5:0)<=nowMs)
+        throw new QualityRecordError("RESOLUTION_DUE_INVALID","Hạn hoàn thành phải sau thời gian giao nhiệm vụ.",422);
+      const subj=(actor.subjectDirectory||[]).find(u=>u.id===next.learnerId);
+      const audience=resolutionAudience(subj);
+      if(audience.state==="unknown")
+        throw new QualityRecordError("RESOLUTION_AUDIENCE_UNKNOWN","Chưa xác định được đối tượng áp dụng Quy định 19 từ dữ liệu hiện hữu (đảng viên/cán bộ); bổ sung dữ liệu gốc trước khi giao nhiệm vụ nghị quyết.",422);
+      if(audience.state!=="eligible")
+        throw new QualityRecordError("RESOLUTION_SCOPE","Nhiệm vụ nghị quyết chỉ giao đúng đối tượng áp dụng Quy định 19 (đảng viên/cán bộ thuộc diện).",403);
+      next.payload.audienceBasis=JSON.stringify(audience.basis);
+      delete next.payload.reviewedBy;delete next.payload.reviewedAt;delete next.payload.reviewNote;
+      stamp("assigned",{planId:text(next.payload.planId),audienceBasis:audience.basis});
+    }else if(existing.status==="completed"){
+      // Hoàn thành đã xác nhận là bất biến; gửi lại cùng nội dung là idempotent.
+      next.payload.history=existing.payload.history;next.payload.audienceBasis=existing.payload.audienceBasis;
+      next.payload.reviewedBy=existing.payload.reviewedBy;next.payload.reviewedAt=existing.payload.reviewedAt;
+      if(coreChanged||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+        ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef)
+        ||text(next.payload.reviewNote)!==text(existing.payload.reviewNote))
+        throw new QualityRecordError("RESOLUTION_COMPLETED_IMMUTABLE","Nhiệm vụ nghị quyết đã xác nhận hoàn thành không sửa tại chỗ.",409);
+    }else if(own&&!manager){
+      if(next.status!=="in_progress"||coreChanged)
+        throw new QualityRecordError("FORBIDDEN","Người học chỉ bắt đầu thực hiện và nộp kế hoạch hành động/minh chứng của nhiệm vụ được giao; xác nhận hoàn thành thuộc cấp rà soát.",403);
+      if(!text(next.payload.actionPlan))
+        throw new QualityRecordError("RESOLUTION_ACTION_PLAN_REQUIRED","Nộp nhiệm vụ nghị quyết phải có kế hoạch hành động cá nhân.",422);
+      next.payload.audienceBasis=existing.payload.audienceBasis;
+      next.payload.reviewNote=existing.payload.reviewNote;
+      delete next.payload.reviewedBy;delete next.payload.reviewedAt;
+      const changed=existing.status!==next.status||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+        ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef);
+      if(changed){next.payload.submittedAt=ctx.now||new Date().toISOString();stamp(resolutionEvidenceSufficient(next.payload)?"evidence_submitted":"in_progress");}
+      else{next.payload.history=existing.payload.history;next.payload.submittedAt=existing.payload.submittedAt;}
+    }else if(manager){
+      next.payload.audienceBasis=existing.payload.audienceBasis;
+      if(existing.status!=="assigned"&&coreChanged)
+        throw new QualityRecordError("RESOLUTION_CORE_LOCKED","Nhiệm vụ đang thực hiện không đổi nội dung/căn cứ/kế hoạch/hạn tại chỗ.",409);
+      if(next.status==="completed"){
+        if(own||!["admin","leader","political_officer"].includes(r))
+          throw new QualityRecordError("FORBIDDEN","Chỉ cấp rà soát trong phạm vi, không phải người học, mới xác nhận hoàn thành nhiệm vụ nghị quyết.",403);
+        if(!resolutionEvidenceSufficient(next.payload))
+          throw new QualityRecordError("RESOLUTION_EVIDENCE_INSUFFICIENT","Chưa đủ minh chứng để xác nhận hoàn thành: phải có kế hoạch hành động cá nhân và minh chứng thực hiện.",422);
+        if(!text(next.payload.reviewNote))
+          throw new QualityRecordError("RESOLUTION_REVIEW_REQUIRED","Xác nhận hoàn thành phải ghi kết luận rà soát minh chứng.",422);
+        next.payload.reviewedBy=actor.id;next.payload.reviewedAt=ctx.now||new Date().toISOString();
+        next.payload.submittedAt=existing.payload.submittedAt;
+        stamp("completed",{reviewNote:text(next.payload.reviewNote)});
+      }else{
+        delete next.payload.reviewedBy;delete next.payload.reviewedAt;
+        next.payload.submittedAt=existing.payload.submittedAt;
+        const changed=existing.status!==next.status||coreChanged
+          ||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+          ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef)
+          ||text(next.payload.reviewNote)!==text(existing.payload.reviewNote);
+        if(changed)stamp(text(next.payload.reviewNote)&&text(next.payload.reviewNote)!==text(existing.payload.reviewNote)?"review_returned":next.status,
+          text(next.payload.reviewNote)?{reviewNote:text(next.payload.reviewNote)}:{});
+        else next.payload.history=existing.payload.history;
+      }
+    }else throw new QualityRecordError("FORBIDDEN","Không có quyền trên nhiệm vụ nghị quyết này.",403);
   }
   if(next.type==="interactive"){
     const kind=text(next.payload.kind);
@@ -458,7 +530,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(dup)throw new QualityRecordError("INSPECTION_DUPLICATE","Đã có hồ sơ kiểm tra/phúc tra cùng loại, kỳ và căn cứ; hãy cập nhật hồ sơ hiện hữu.",409);
   }
   if(!existing&&!ctx.migration&&next.type==="resolution_task"){
-    const dup=all.find(r=>r.type==="resolution_task"&&r.learnerId===next.learnerId&&normText(r.payload.title)===normText(next.payload.title)&&r.status!=="completed");
+    const dup=all.find(r=>r.type==="resolution_task"&&r.learnerId===next.learnerId&&normText(r.payload.title)===normText(next.payload.title)&&text(r.payload.planId)===text(next.payload.planId)&&r.status!=="completed");
     if(dup)throw new QualityRecordError("RESOLUTION_TASK_DUPLICATE","Đã có nhiệm vụ nghị quyết đang mở cùng nội dung cho đối tượng này.",409);
   }
   if(!existing&&!ctx.migration&&next.type==="interactive"&&text(next.payload.kind)==="prompt"){
@@ -489,7 +561,10 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       throw new QualityRecordError("FORBIDDEN","Hồ sơ đã phê duyệt chỉ cấp có thẩm quyền mới sửa.",403);
   }
 }
-const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>JSON.stringify({...a,version:0,updatedAt:""})===JSON.stringify({...b,version:0,updatedAt:""});
+const canonicalJson=(v:any):string=>Array.isArray(v)?`[${v.map(canonicalJson).join(",")}]`
+  :v&&typeof v==="object"?`{${Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>`${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`
+  :JSON.stringify(v)??"null";
+const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>canonicalJson({...a,version:0,updatedAt:""})===canonicalJson({...b,version:0,updatedAt:""});
 export class MemoryQualityStore{
   records=new Map<string,StoredQualityRecord>();
   constructor(public context:QualityContext={}){}
@@ -504,6 +579,14 @@ export class MemoryQualityStore{
     const existing=this.records.get(text(input?.id,160));
     if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
     const next=normalizeQualityRecord(actor,input,existing,this.context.now||new Date().toISOString(),backendOrigin);
+    if(!existing&&next.type==="resolution_task"&&!backendOrigin){
+      const norm=(v:unknown)=>text(v).toLocaleLowerCase("vi").replace(/\s+/g," ");
+      const dup=[...this.records.values()].find(r=>r.type==="resolution_task"&&!r.deletedAt&&r.status!=="completed"
+        &&r.learnerId===next.learnerId&&norm(r.payload.title)===norm(next.payload.title)
+        &&norm(r.payload.basis)===norm(next.payload.basis)&&text(r.payload.planId)===text(next.payload.planId)
+        &&text(r.payload.dueDate)===text(next.payload.dueDate));
+      if(dup)return{record:dup,created:false,idempotent:true};
+    }
     assertCanWriteQuality(actor,next,existing,{...this.context,records:[...this.records.values()]});
     if(existing&&samePayload(existing,next))return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==undefined&&expectedVersion!==existing.version)
@@ -795,7 +878,7 @@ export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:
   // Actual stats exclude cancelled/not-yet-held session personnel (see
   // attendanceStats standard); total/byStatus keep them for history.
   const bySession=sessions.map(s=>({sessionId:s.id,status:s.status||"unknown",excludedFromStats:!isActualSession(s),...attendanceStats(participants.filter(p=>String(p?.sessionId||"")===String(s.id)),[s])}));
-  return{total:live.length,byType,byStatus,
+  return{total:live.length,byType,byStatus,resolution:resolutionStats(live),
     remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null},
     centralizedSessions:{total:sessions.length,actualSessions:sessions.filter(isActualSession).length,cancelledSessions:sessions.filter(s=>s.status==="cancelled").length,byStatus:sessionByStatus,...attendanceStats(participants,sessions),bySession}};
 }
