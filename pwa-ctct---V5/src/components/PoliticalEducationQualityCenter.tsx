@@ -177,7 +177,7 @@ export default function PoliticalEducationQualityCenter({
     ...ownProgress.filter(item => item.status === LearningStatus.NEED_REVIEW).map(item => item.topicId),
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
-  const officialOf = (rows: ExamAttempt[]) => rows.filter(item => (item.assessmentType || "official") === "official" && ["submitted", "graded", "reviewed"].includes(item.status) && item.gradedByBackend !== false && Number.isFinite(item.score));
+  const officialOf = (rows: ExamAttempt[]) => rows.filter(item => item.assessmentType === "official" && ["submitted", "graded", "reviewed"].includes(item.status) && item.gradedByBackend !== false && Number.isFinite(item.score));
   const ownOfficial = officialOf(examAttempts.filter(item => item.userId === user.id));
   const ownPractice = quizAttempts.filter(item => item.userId === user.id && item.status === "submitted" && Number.isFinite(item.score));
   const averageScore = ownOfficial.length ? ownOfficial.reduce((sum, item) => sum + item.score, 0) / ownOfficial.length : undefined;
@@ -186,9 +186,9 @@ export default function PoliticalEducationQualityCenter({
 
   const learnerRisks = learners.map(learner => {
     const learnerProgress = progress.filter(item => item.userId === learner.id);
-    const completed = requiredTopics.filter(topic =>
+    const completed = requiredTopics.length ? requiredTopics.filter(topic =>
       learnerProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
-    ).length;
+    ).length : new Set(learnerProgress.filter(item => item.status === LearningStatus.COMPLETED).map(item => item.topicId)).size;
     const weakAttempts = quizAttempts.filter(item => item.userId === learner.id && item.score < 6).length;
     const overdue = requiredTopics.filter(topic =>
       topic.deadline && new Date(topic.deadline).getTime() < Date.now() &&
@@ -552,7 +552,7 @@ export default function PoliticalEducationQualityCenter({
                 {canManageQuality && learnerRisks.slice(0, 6).map(item => (
                   <div key={item.learner.id} className="rounded-[10px] border border-amber-200 bg-amber-50 p-3">
                     <strong>{displayPersonName(item.learner.fullName)}</strong>
-                    <p className="mt-1 text-[var(--app-color-text-muted)]">{item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length} bài. `}{item.overdue ? `${item.overdue} bài quá hạn. ` : ""}{item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}</p>
+                    <p className="mt-1 text-[var(--app-color-text-muted)]">{item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài. `}{item.overdue ? `${item.overdue} bài quá hạn. ` : ""}{item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}</p>
                   </div>
                 ))}
                 {!canManageQuality && overdueTopics.map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-red-200 bg-red-50 p-3 text-left"><strong>Quá hạn:</strong> {topic.title}</button>)}
@@ -602,7 +602,7 @@ export default function PoliticalEducationQualityCenter({
                   <div key={item.learner.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
                     <strong>{displayPersonName(item.learner.fullName)}</strong>
                     <p className="mt-1 text-[var(--app-color-text-muted)]">
-                      {item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length} bài bắt buộc. `}
+                      {item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài bắt buộc. `}
                       {item.overdue ? `${item.overdue} bài quá hạn. ` : ""}
                       {item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}
                     </p>
