@@ -44,3 +44,12 @@ export const syncMakeupCompletion=({participant,assignment,evidence,now}:any)=>{
   const at=now||new Date().toISOString();
   return{idempotent:false,synced:true,assignment:{...assignment,participantStatus:"completed",status:"completed",completedAt:assignment.completedAt||at,completionSource:"wp01_evidence"},participant:{...participant,status:"completed",completionStatus:"completed",completionEvidence:evidence,completionSource:"makeup_wp01_evidence",makeupAssignmentId:assignment.id,completedAt:participant.completedAt||at,history:[...(participant.history||[]),{action:"makeup_completed",assignmentId:assignment.id,originalSessionId:assignment.originalSessionId,lessonVersion:assignment.lessonVersion,at}]}};
 };
+
+// Present learner who later completes WP-01 evidence syncs session completion
+// exactly once; absent only via linked makeup (syncMakeupCompletion).
+export const syncSessionCompletion=({participant,assignment,evidence,now}:any)=>{
+  if(!evidence?.complete||participant.attendanceStatus!=="present")return{participant,idempotent:false,synced:false};
+  if(participant.completionStatus==="completed")return{participant,idempotent:true,synced:false};
+  const at=now||new Date().toISOString();
+  return{idempotent:false,synced:true,participant:{...participant,status:"completed",completionStatus:"completed",completionEvidence:evidence,completionSource:"wp01_evidence",completedAt:participant.completedAt||at,history:[...(participant.history||[]),{action:"session_completed",assignmentId:assignment?.id,at}]}};
+};
