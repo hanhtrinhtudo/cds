@@ -198,28 +198,28 @@ export function buildEducationDashboardSpecs({
     {
       ...base,
       id: "exam",
-      title: "Kiểm tra",
-      subtitle: "Theo dõi lượt nộp bài, điểm số, tỷ lệ đạt và thống kê nội dung kiểm tra.",
+      title: "Luyện tập",
+      subtitle: "Theo dõi lượt luyện tập, điểm luyện tập và nội dung cần củng cố; không phải kết quả kiểm tra chính thức.",
       badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <ClipboardCheck size={22} />,
       kpis: [
-        { id: "quizEvents", label: "Hoạt động kiểm tra", value: analyticsAvailable ? quizEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
-        { id: "submissions", label: "Lượt nộp bài", value: analyticsAvailable ? quizSubmitEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
+        { id: "quizEvents", label: "Hoạt động luyện tập", value: analyticsAvailable ? quizEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
+        { id: "submissions", label: "Lượt luyện tập", value: analyticsAvailable ? quizSubmitEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         {
           id: "averageScore",
-          label: "Điểm TB",
+          label: "Điểm luyện tập TB",
           value: analyticsAvailable ? valueOrDash(averageScore(quizSubmitEvents)) : "--",
           helper: analyticsAvailable ? analyticsHelper : unavailableHelper
         },
         { id: "recentExams", label: "Kỳ kiểm tra", value: exams.length, helper: "Từ danh sách kỳ kiểm tra", tone: "info" },
-        { id: "weakLearners", label: "Học viên cần bồi dưỡng", value: analyticsAvailable ? weakQuizLearners : "--", helper: analyticsAvailable ? "Có lượt kiểm tra dưới 6 điểm" : unavailableHelper, tone: "warning" },
+        { id: "weakLearners", label: "Học viên cần bồi dưỡng", value: analyticsAvailable ? weakQuizLearners : "--", helper: analyticsAvailable ? "Có lượt luyện tập dưới 6 điểm" : unavailableHelper, tone: "warning" },
         { id: "activeLearners", label: "Người tham gia", value: analyticsAvailable ? uniqueUserCount(quizEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper }
       ],
       trends: weakContent.length
         ? weakContent.map(item => ({
             id: item.title,
             title: item.title,
-            description: "Nội dung có lượt kiểm tra dưới 6 điểm, cần tổ chức ôn tập và bồi dưỡng.",
+            description: "Nội dung có lượt luyện tập dưới 6 điểm, cần tổ chức ôn tập và bồi dưỡng.",
             value: item.count
           }))
         : [
@@ -229,10 +229,10 @@ export function buildEducationDashboardSpecs({
       rankings: analyticsAvailable ? toRanking(topResources(quizSubmitEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(quizEvents) : [],
       drillDownTitle: "Nội dung cần củng cố",
-      drillDownDescription: "Xác định học viên điểm thấp và nội dung kiểm tra còn yếu để giao ôn tập, bồi dưỡng.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu kiểm tra" : "Chưa có dữ liệu",
+      drillDownDescription: "Xác định học viên điểm luyện tập thấp và nội dung còn yếu để giao ôn tập, bồi dưỡng.",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu luyện tập" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
-        ? "Chưa ghi nhận lượt kiểm tra trong khoảng thời gian đã chọn."
+        ? "Chưa ghi nhận lượt luyện tập trong khoảng thời gian đã chọn."
         : "Không hiển thị số liệu khi chưa có dữ liệu phân tích hợp lệ."
     },
     {
