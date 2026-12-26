@@ -216,3 +216,42 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(rows.length,6); assert.ok(rows.every(r=>r.actor&&r.subject&&r.action&&r.time&&r.scope));
   console.log("PASS ORG-04 scope matrix, SEC-10 CSV scope, DI-05 stale-cache, DI-09 audit per-operation");
 }
+
+// Direct UAT regression (HEAD 4d59f68): practice must not be labelled
+// official, Đề Nắm practice average is 5.5 (not 8.5 from unknown-type
+// attempts defaulting to official), and selecting the published lesson
+// record must match material-topic evidence instead of returning 0.
+{
+  const users=[{id:"lc",fullName:"Lifecycle",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"},
+    {id:"tl",fullName:"Test",organizationName:"Ban CHQS xã Yên Thế"}];
+  const qualityRecords=[
+    {id:"lesson_pub",type:"lesson",status:"published",payload:{title:uatTitle}},
+    {id:"refl_lc",type:"reflection",learnerId:"lc",status:"reviewed",payload:{userId:"lc",topicId:fbTopic,topicTitle:uatTitle}}];
+  const analyticsEvents=[
+    ...[1,2,3,4,5].map(i=>({eventId:`mc${i}`,userId:"lc",eventType:"MARK_COMPLETE",resourceId:fbTopic,unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T03:00:00Z"})),
+    {eventId:"quiz_lc1",userId:"lc",eventType:"QUIZ_SUBMIT",resourceId:fbTopic,score:5,unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T01:00:00Z"},
+    {eventId:"quiz_lc2",userId:"lc",eventType:"QUIZ_SUBMIT",resourceId:fbTopic,score:6,unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T02:00:00Z"},
+    {eventId:"quiz_tl1",userId:"tl",eventType:"QUIZ_SUBMIT",resourceId:"qa1",score:10,unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T01:00:00Z"},
+    {eventId:"quiz_tl2",userId:"tl",eventType:"QUIZ_SUBMIT",resourceId:"qa2",score:2.5,unit:"Ban CHQS xã Yên Thế",createdAt:"2026-12-25T02:00:00Z"}];
+  // Unknown-type attempts (10 + 7) previously defaulted to official => 8.5.
+  const assessmentAttempts=[10,7].map((score,i)=>({id:`unk${i}`,userId:"lc",examId:"unknown_exam",status:"submitted",score,submittedAt:"2026-12-25T04:00:00Z"}));
+  const base={users,topics:[{id:fbTopic,title:uatTitle,required:true}],qualityRecords,analyticsEvents,assessmentAttempts,now:new Date("2026-12-25T12:00:00")} as any;
+  const deNam=buildUnifiedReport({...base,filters:{period:"30d",kind:"all",villageId:"YT01"}});
+  assert.equal(deNam.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
+  assert.match(String(deNam.activity.find(m=>m.label.includes("duy nhất"))?.detail),/5 sự kiện/);
+  const practice=deNam.sections.find(s=>s.id==="practice")!;
+  assert.deepEqual([practice.metrics[0].value,practice.metrics[2].value],[2,5.5]);
+  const official=deNam.sections.find(s=>s.id==="official")!;
+  assert.deepEqual([official.metrics[0].value,official.metrics[2].value],[0,null]);
+  const byLesson=buildUnifiedReport({...base,filters:{period:"30d",kind:"all",villageId:"YT01",lessonId:"lesson_pub"}});
+  assert.equal(byLesson.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
+  assert.deepEqual([byLesson.sections.find(s=>s.id==="practice")!.metrics[0].value,
+    byLesson.sections.find(s=>s.id==="practice")!.metrics[2].value],[2,5.5]);
+  const { resolvePreviewEnv } = await import("../src/config/previewBackend.ts");
+  const penv={VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test",
+    VITE_LEARNING_API_URL:"https://preview-learning.example/exec",VITE_EXAM_API_URL:"https://prod.example/exec"};
+  assert.equal(resolvePreviewEnv(penv,"VITE_LEARNING_API_URL"),"https://preview-learning.example/exec");
+  assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL"),"");
+  assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL"),"");
+  console.log("PASS WP01 direct UAT practice/official labels, Đề Nắm 5.5, lesson alias, preview catalog env");
+}
