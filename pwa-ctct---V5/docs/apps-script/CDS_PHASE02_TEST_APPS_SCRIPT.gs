@@ -2256,13 +2256,13 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     if(!txt(input.deadline))return '';
     var d=tm(input.deadline);
     if(!isFinite(d))fail('DEADLINE_INVALID','Hạn hoàn thành không hợp lệ.');
-    if(d<=nowMs)fail('DEADLINE_PAST','Hạn hoàn thành phải ở thời gian sau hiện tại.');
+    if(d<=nowMs&&!(tr&&tr.planStatus==='legacy'))fail('DEADLINE_PAST','Hạn hoàn thành phải ở thời gian sau hiện tại.');
     var pe=tr&&tr.planEndsAt?tm(tr.planEndsAt):NaN;
     if(isFinite(pe)&&d>pe)fail('DEADLINE_OUTSIDE_PLAN','Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.');
     return new Date(d).toISOString();
   };
   if(kind==='deadline')return{deadline:deadline(null)};
-  if(kind==='assign'){var tr1=trace();return{trace:tr1,deadline:deadline(tr1),participantUserIds:explicit(input.participantUserIds!=null?input.participantUserIds:(input.recipientUserIds!=null?input.recipientUserIds:null))};}
+  if(kind==='assign'){var tr1;try{tr1=trace();}catch(e){if(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(input.lessonId)&&!txt(input.planId)&&txt(input.topicId||input.targetId))tr1={planId:'',planVersion:'',planStatus:'legacy',lessonId:'',lessonVersion:'',lessonTitle:'',topicId:txt(input.topicId||input.targetId),planStartsAt:'',planEndsAt:''};else throw e;}return{trace:tr1,deadline:deadline(tr1),participantUserIds:explicit(input.participantUserIds!=null?input.participantUserIds:(input.recipientUserIds!=null?input.recipientUserIds:null))};}
   if(kind==='sessionCreate'){
     var scope=txt(input.scope||'all');
     if(!txt(input.title)||!txt(input.place)||!txt(input.instructorName))fail('SESSION_INCOMPLETE','Buổi học cần tên, địa điểm và người giảng.');
