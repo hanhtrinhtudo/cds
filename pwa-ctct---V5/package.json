@@ -42,8 +42,9 @@
     "test:lesson-upload": "tsx scripts/lesson-upload.test.mts",
     "test:wp01": "tsx scripts/wp01.test.mts",
     "test:wp01:api": "node scripts/wp01-api-integration.mjs",
-    "test:wp02": "tsx scripts/wp02-ac.test.mts && tsx scripts/wp02-de.test.mts && tsx scripts/wp02-fh.test.mts && tsx scripts/wp02.test.mts && tsx scripts/bug03-bug04.test.mts",
-    "test:bug03-bug04": "tsx scripts/bug03-bug04.test.mts"
+    "test:wp02": "tsx scripts/wp02-ac.test.mts && tsx scripts/wp02-de.test.mts && tsx scripts/wp02-fh.test.mts && tsx scripts/wp02.test.mts && tsx scripts/bug03-bug04.test.mts && tsx scripts/api08-session.test.mts",
+    "test:bug03-bug04": "tsx scripts/bug03-bug04.test.mts",
+    "test:api08": "tsx scripts/api08-session.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
