@@ -42,3 +42,24 @@ export function createPoller(opts: PollerOptions) {
     get stopped() { return stopped; },
   };
 }
+
+/** In-flight dedupe for answer submits: concurrent calls with the same key
+ * (double-tap, retry while the first request is still running, queued
+ * offline flush racing a manual retry) share one request and one result —
+ * the first choice wins, matching server idempotency. The key is released
+ * when the request settles, so a later legitimate call runs normally. */
+export function createInFlightDedupe() {
+  const pending = new Map<string, Promise<any>>();
+  return {
+    run<T>(key: string, task: () => Promise<T>): Promise<T> {
+      const existing = pending.get(key);
+      if (existing) return existing as Promise<T>;
+      const promise = (async () => task())();
+      pending.set(key, promise);
+      const release = () => { if (pending.get(key) === promise) pending.delete(key); };
+      promise.then(release, release);
+      return promise;
+    },
+    get size() { return pending.size; },
+  };
+}
