@@ -58,16 +58,24 @@ function getAuthToken(): string | null {
   try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 
+// Every request binds the auth session (token + generation) it started
+// under. A switch/logout/re-login — even back to the same token string —
+// bumps the generation, so in-flight results and pending retries from the
+// previous session are discarded instead of crossing accounts.
+let authSessionGeneration = 0;
+
 function setAuthToken(token: string): void {
   const previous = getAuthToken();
   try { localStorage.setItem(TOKEN_KEY, token); } catch { /* storage unavailable */ }
   // Cached reads are keyed by token fingerprint, but an identity switch must
   // also retire in-flight reads started for the previous account.
-  if (previous !== token) clearApiCache();
+  if (previous !== token) { authSessionGeneration++; clearApiCache(); }
 }
 
 function clearAuthToken(): void {
+  const previous = getAuthToken();
   try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
+  if (previous !== null) authSessionGeneration++;
   clearApiCache();
 }
 
@@ -80,8 +88,8 @@ const apiCache = new Map<string, ApiCacheEntry>();
 const apiInFlight = new Map<string, Promise<unknown>>();
 let apiCacheGeneration = 0;
 export const clearApiCache = () => { apiCacheGeneration++; apiCache.clear(); apiInFlight.clear(); };
-const tokenFingerprint = () => {
-  const token = getAuthToken() || "anonymous";
+const tokenFingerprint = (boundToken?: string | null) => {
+  const token = boundToken || "anonymous";
   let hash = 2166136261;
   for (let i = 0; i < token.length; i++) hash = Math.imul(hash ^ token.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(36);
@@ -216,14 +224,41 @@ const legacyPayloadList = (payload: any): any[] => {
   return Array.isArray(value) ? value : [];
 };
 
-const legacyRequestTransport = async (action: string, payload: Record<string, any> = {}, signal?: AbortSignal) => {
+// Response contract, shared by the Express and Apps Script paths: a 2xx
+// body must be a JSON object/array; ok/success, when present, must be
+// booleans; ok=false, success=false or a top-level error is a failure
+// even on HTTP 200 — never data. Envelope failures are not retried unless
+// the payload says retryable or carries a transient status.
+const assertResponseShape = (data: any, action?: string): void => {
+  const invalid = () => new ApiError("Máy chủ trả về dữ liệu không đúng định dạng; chưa xác nhận kết quả.", 502, { code: "INVALID_RESPONSE", retryable: true, action });
+  if (!data || typeof data !== "object") throw invalid();
+  if (("ok" in data && typeof data.ok !== "boolean") || ("success" in data && typeof data.success !== "boolean")) throw invalid();
+};
+const isEnvelopeFailure = (data: any): boolean =>
+  data?.ok === false || data?.success === false ||
+  (typeof data?.error === "string" && data.error.trim() !== "") ||
+  (data?.error !== null && typeof data?.error === "object");
+const envelopeFailure = (data: any, httpStatus: number, action?: string): ApiError => {
+  const payloadStatus = Number(data?.status ?? data?.statusCode);
+  const status = Number.isInteger(payloadStatus) && payloadStatus >= 400 && payloadStatus <= 599 ? payloadStatus : httpStatus;
+  const code = String(data?.code || data?.errorCode || data?.error?.code || "").trim() || "API_NOT_OK";
+  const detail = String(
+    (typeof data?.error === "string" && data.error) || data?.error?.message || data?.message || "Yêu cầu thất bại."
+  ).trim();
+  return new ApiError(detail, status, {
+    ...(data && typeof data === "object" ? data : {}), action, code,
+    retryable: typeof data?.retryable === "boolean" ? data.retryable : [408, 429, 502, 503, 504].includes(status),
+  });
+};
+
+const legacyRequestTransport = async (action: string, payload: Record<string, any> = {}, signal?: AbortSignal, boundToken?: string | null) => {
   if (!LEGACY_AUTH_API_URL) throw new ApiError("Thiếu VITE_LEGACY_AUTH_API_URL cho chế độ legacy_apps_script.", 500, { code: "BACKEND_NOT_CONFIGURED" });
   let response: Response;
   try {
     response = await fetch(LEGACY_AUTH_API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, token: getAuthToken(), ...payload }),
+      body: JSON.stringify({ action, ...payload, token: boundToken ?? null }),
       signal
     });
   } catch (error: any) {
@@ -238,10 +273,10 @@ const legacyRequestTransport = async (action: string, payload: Record<string, an
   } catch {
     throw new ApiError("Máy chủ trả về dữ liệu không phải JSON; chưa xác nhận kết quả.", response.status || 502, { code: "INVALID_RESPONSE", retryable: response.ok, action });
   }
-  if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
-    const code = String(json?.code || json?.errorCode || "").trim();
-    const detail = String(json?.error || json?.message || "Yêu cầu Apps Script thất bại.").trim();
-    if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
+  assertResponseShape(json, action);
+  if (!response.ok || isEnvelopeFailure(json)) {
+    const failure = envelopeFailure(json, response.status || 500, action);
+    if (failure.code === "UNSUPPORTED_ACTION" || failure.message === "unknown_action" || foldVietnamese(failure.message).includes("hanh dong khong duoc ho tro")) {
       throw new ApiError(
         `[APPS_SCRIPT_OUTDATED] Máy chủ chưa có action ${action} (bản cũ/v4 hoặc chưa triển khai bản mới). ` +
         "Chưa ghi dữ liệu nào cho thao tác này; chủ sở hữu Apps Script cần dán bản auth v5 (PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs), " +
@@ -249,12 +284,16 @@ const legacyRequestTransport = async (action: string, payload: Record<string, an
         501, { ...json, action, code: "APPS_SCRIPT_OUTDATED" }
       );
     }
-    throw new ApiError(code ? `[${code}] ${detail}` : detail, response.status || 500, { ...json, action, code: code || `HTTP_${response.status || 500}` });
+    // Keep the [CODE] prefix callers already surface for Apps Script errors.
+    throw new ApiError(
+      failure.code === "API_NOT_OK" ? failure.message : `[${failure.code}] ${failure.message}`,
+      failure.status, failure.details
+    );
   }
   return json;
 };
 
-const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}): Promise<T | undefined> => {
+const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, boundToken?: string | null): Promise<T | undefined> => {
   if (!LEGACY_AUTH_MODE || /^https?:\/\//i.test(endpoint)) return undefined;
   const method = (options.method || "GET").toUpperCase();
   const parsedEndpoint = new URL(endpoint, "http://cds.local");
@@ -266,7 +305,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   } else if (options.body) {
     throw new ApiError("Định dạng dữ liệu gửi lên chưa được hỗ trợ.", 400, { code: "UNSUPPORTED_REQUEST_BODY" });
   }
-  const legacyRequest = (action: string, payload: Record<string, any> = {}) => legacyRequestTransport(action, payload, options.signal || undefined);
+  const legacyRequest = (action: string, payload: Record<string, any> = {}) => legacyRequestTransport(action, payload, options.signal || undefined, boundToken);
   const statusMatch = pathname.match(/^\/api\/users\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const roleMatch = pathname.match(/^\/api\/users\/([^/]+)\/change-role$/);
 
@@ -331,7 +370,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
       oldPassword: body.currentPassword,
       newPassword: body.newPassword
     });
-    return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
+    return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || boundToken, user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
   }
   if (method === "GET" && pathname === "/api/militia/report") {
     return await legacyRequest("admin_militia_report") as T;
@@ -477,8 +516,18 @@ const retryAfterMs = (response: Response): number | undefined => {
 
 async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Promise<T> {
   const method = (options.method || "GET").toUpperCase();
+  // Bind this request (and every retry) to the session it started under.
+  const boundToken = getAuthToken();
+  const boundGeneration = authSessionGeneration;
+  const sessionChanged = () => boundGeneration !== authSessionGeneration || getAuthToken() !== boundToken;
+  const assertSessionCurrent = () => {
+    if (sessionChanged()) throw new ApiError(
+      "Phiên đăng nhập đã thay đổi; kết quả yêu cầu của phiên trước đã bị loại bỏ, chưa xác nhận kết quả.",
+      401, { code: "SESSION_CHANGED", retryable: false }
+    );
+  };
   const policy = method === "GET" ? cachePolicy(endpoint) : null;
-  const cacheKey = policy ? `${tokenFingerprint()}:${endpoint}` : "";
+  const cacheKey = policy ? `${boundGeneration}:${tokenFingerprint(boundToken)}:${endpoint}` : "";
   const { timeoutMs: requestedTimeout, retries: requestedRetries, signal: callerSignal, ...fetchOptions } = options;
   const timeoutMs = requestedTimeout === undefined ? (method === "GET" || method === "HEAD" ? 30_000 : 60_000) : Math.max(0, requestedTimeout);
   const maxRetries = method === "GET" || method === "HEAD" ? Math.min(2, Math.max(0, requestedRetries ?? 1)) : 0;
@@ -487,23 +536,29 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
     const url = trustedEndpointUrl(endpoint);
     const controller = new AbortController();
     let timedOut = false;
+    let clearedOwnSession = false;
     const onCallerAbort = () => controller.abort();
     if (callerSignal?.aborted) controller.abort();
     else callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
     const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : undefined;
     try {
+      assertSessionCurrent();
       if (controller.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      const legacyResult = await legacyApiRequest<T>(endpoint, { ...fetchOptions, method, signal: controller.signal });
-      if (legacyResult !== undefined) return legacyResult;
+      const legacyResult = await legacyApiRequest<T>(endpoint, { ...fetchOptions, method, signal: controller.signal }, boundToken);
+      if (legacyResult !== undefined) { assertSessionCurrent(); return legacyResult; }
+      assertSessionCurrent();
       if (controller.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      const token = getAuthToken();
       const headers = new Headers(fetchOptions.headers || {});
-      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (boundToken) headers.set("Authorization", `Bearer ${boundToken}`);
+      else headers.delete("Authorization");
       if (fetchOptions.body && !(fetchOptions.body instanceof FormData) && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
       }
       const response = await fetch(url, { ...fetchOptions, method, headers, signal: controller.signal });
       const text = await response.text().catch(() => "");
+      // Discard whatever arrived if the account/session changed meanwhile;
+      // in particular a stale 401 must not clear the new session below.
+      assertSessionCurrent();
       let data: any = undefined;
       if (text.trim()) {
         try { data = JSON.parse(text); }
@@ -513,6 +568,9 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
       }
       if (!response.ok) {
         if (response.status === 401) {
+          // Session was verified current above, so this clears only the
+          // bound session, never a successor account's token.
+          clearedOwnSession = true;
           clearAuthToken();
           try { localStorage.removeItem("current_user"); } catch { /* storage unavailable */ }
         }
@@ -527,8 +585,15 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
         if (method === "GET") throw new ApiError("Máy chủ không trả dữ liệu; chưa xác nhận kết quả.", 502, { code: "INVALID_RESPONSE", retryable: true });
         return {} as T;
       }
+      // HTTP 200 is not success by itself: enforce the envelope contract.
+      assertResponseShape(data);
+      if (isEnvelopeFailure(data)) throw envelopeFailure(data, response.status);
       return data as T;
     } catch (error: any) {
+      // Any outcome of the previous session is discarded, not retried or
+      // surfaced as the new account's result. (This request's own 401
+      // clearing above is not a switch; keep its 401.)
+      if (!clearedOwnSession) assertSessionCurrent();
       if (error instanceof ApiError) throw error;
       if (timedOut) {
         throw new ApiError(
@@ -555,9 +620,13 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
       catch (error: any) {
         const retryable = error instanceof ApiError && error.retryable && error.code !== "ABORTED";
         if (!retryable || attempt >= maxRetries) throw error;
+        // A retry belongs to the bound session only: if the account
+        // changed, discard instead of re-sending under either token.
+        assertSessionCurrent();
         attempt++;
         const delay = Math.min(2_000, Math.max(0, Number(error.details?.retryAfterMs ?? 200 * attempt) || 0));
         if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        assertSessionCurrent();
         if (callerSignal?.aborted) throw new ApiError("Yêu cầu đã bị hủy.", 0, { code: "ABORTED", retryable: false });
       }
     }

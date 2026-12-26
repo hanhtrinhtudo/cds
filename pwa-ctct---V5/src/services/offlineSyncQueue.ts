@@ -29,6 +29,18 @@ export interface OfflineSyncFlushResult {
   /** Server confirmed but local bookkeeping could not be persisted; the
    *  item stays queued and will be re-sent idempotently. */
   storageError?: boolean;
+  /** Confirmed-item callbacks (merge/analytics) that threw; the item is
+   *  already retired, so this never causes a re-send. */
+  callbackErrors?: number;
+}
+
+export interface OfflineSyncFlushOptions {
+  /** Manual retry: bypass backoff and revive dead-lettered items. */
+  force?: boolean;
+  /** Invoked exactly once per item, only after the server confirmed it
+   *  and the item was retired from the queue. Never invoked for pending
+   *  or rejected items, so analytics/confirmed-state merge hang off it. */
+  onConfirmed?: (item: OfflineSyncItem, response: unknown) => void;
 }
 
 /** Sends one item and resolves with the server response ({ item }). */
@@ -113,7 +125,7 @@ const boolValue = (value: unknown) => value === true || String(value).toLowerCas
 
 /** An item leaves the queue only when the server response confirms that
  *  exact operation for that exact account; anything else stays queued. */
-const assertServerConfirmed = (item: OfflineSyncItem, result: unknown) => {
+export const assertServerConfirmed = (item: OfflineSyncItem, result: unknown) => {
   const row: any = (result as any)?.item;
   if (!row || typeof row !== "object") throw new UnconfirmedSaveError();
   const confirmedUser = String(row.userId ?? row.UserID ?? "");
@@ -201,11 +213,22 @@ export const offlineSyncQueue = {
     return item;
   },
 
-  flushQueue(token: string, userId: string, send?: OfflineSyncSender): Promise<OfflineSyncFlushResult> {
+  pendingSummary(userId: string): { pending: number; deadLetter: number } {
+    const items = read().filter(item => item.userId === userId);
+    return { pending: items.length, deadLetter: items.filter(item => item.attempts >= MAX_SYNC_ATTEMPTS).length };
+  },
+
+  flushQueue(token: string, userId: string, send?: OfflineSyncSender, options?: OfflineSyncFlushOptions): Promise<OfflineSyncFlushResult> {
     const inFlight = flushing.get(userId);
-    if (inFlight) return inFlight; // concurrent flush joins, never double-sends
+    if (inFlight) {
+      // Concurrent flush joins, never double-sends. A forced manual retry
+      // runs once more after the in-flight pass so backoff/dead-letter
+      // items it skipped are still attempted.
+      return options?.force ? inFlight.then(() => offlineSyncQueue.flushQueue(token, userId, send, options)) : inFlight;
+    }
+    if (options?.force) offlineSyncQueue.retryDeadLetter(userId);
     const run = (async (): Promise<OfflineSyncFlushResult> => {
-      const work = () => flushOnce(token, userId, send || defaultSender(token));
+      const work = () => flushOnce(token, userId, send || defaultSender(token), options);
       // Serialize across tabs of the same account when Web Locks exist;
       // other accounts flush independently and only touch their own items.
       const locks = (globalThis as any).navigator?.locks;
@@ -216,16 +239,18 @@ export const offlineSyncQueue = {
   },
 };
 
-async function flushOnce(token: string, userId: string, send: OfflineSyncSender): Promise<OfflineSyncFlushResult> {
+async function flushOnce(token: string, userId: string, send: OfflineSyncSender, options?: OfflineSyncFlushOptions): Promise<OfflineSyncFlushResult> {
   let succeeded = 0;
   let failed = 0;
   let storageError = false;
+  let callbackErrors = 0;
   const result = (): OfflineSyncFlushResult => {
     const remaining = read().filter(item => item.userId === userId);
     return {
       succeeded, failed, pending: remaining.length,
       deadLetter: remaining.filter(item => item.attempts >= MAX_SYNC_ATTEMPTS).length,
       ...(storageError ? { storageError: true } : {}),
+      ...(callbackErrors ? { callbackErrors } : {}),
     };
   };
   // No credentials: send nothing and burn no attempts toward dead-letter.
@@ -238,7 +263,7 @@ async function flushOnce(token: string, userId: string, send: OfflineSyncSender)
     // instead of waiting for the next online/hydrate trigger.
     const due = read()
       .filter(entry => entry.userId === userId && entry.attempts < MAX_SYNC_ATTEMPTS
-        && !(entry.nextAttemptAt && Date.parse(entry.nextAttemptAt) > Date.now())
+        && (options?.force || !(entry.nextAttemptAt && Date.parse(entry.nextAttemptAt) > Date.now()))
         && !attempted.has(`${entry.id}:${revisionOf(entry)}`))
       .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     if (!due.length) break;
@@ -248,9 +273,11 @@ async function flushOnce(token: string, userId: string, send: OfflineSyncSender)
     const item = read().find(entry => entry.id === snapshot.id && entry.userId === userId);
     if (!item || item.attempts >= MAX_SYNC_ATTEMPTS) continue;
     attempted.add(`${item.id}:${revisionOf(item)}`);
+    let confirmedResponse: unknown;
     try {
       const response = await send(item);
       assertServerConfirmed(item, response);
+      confirmedResponse = response;
     } catch (error) {
       failed++;
       // Expired/wrong-account token: stop without burning attempts or
@@ -288,10 +315,15 @@ async function flushOnce(token: string, userId: string, send: OfflineSyncSender)
       if (bookkeepingError instanceof OfflineSyncQueueStorageError) { storageError = true; break; }
       throw bookkeepingError;
     }
+    // Server confirmed and the item is retired: this is the single point
+    // where confirmed state/analytics may be applied for this operation.
+    if (options?.onConfirmed) {
+      try { options.onConfirmed(item, confirmedResponse); } catch { callbackErrors++; }
+    }
   }
   return result();
 }
 
-export const flushQueue = (token: string, userId: string, send?: OfflineSyncSender) =>
-  offlineSyncQueue.flushQueue(token, userId, send);
+export const flushQueue = (token: string, userId: string, send?: OfflineSyncSender, options?: OfflineSyncFlushOptions) =>
+  offlineSyncQueue.flushQueue(token, userId, send, options);
 export default offlineSyncQueue;

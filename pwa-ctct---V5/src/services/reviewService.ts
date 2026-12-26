@@ -29,6 +29,9 @@ export interface ReviewPack {
   updatedAt?: string;
   topicId?: string;
   lessonVersion?: string;
+  /** BUG04: a locally saved pack is "pending" until the server confirms
+   *  it; only "confirmed" packs count toward score/history/report. */
+  syncStatus?: "pending" | "confirmed";
 }
 
 export const REVIEW_KEYS = {
@@ -84,19 +87,36 @@ export const reviewService = {
   hydrateRemoteReviews(userId: string, reviews: ReviewPack[]): void {
     activeUserId = userId;
     const seen = new Set<string>();
-    hydratedRemoteReviews = [...reviews]
+    // Server rows are confirmed; local pending packs the server does not
+    // have yet are preserved (input not lost) but stay pending/un-counted.
+    const confirmedKeys = new Set(reviews.map(pack => `${pack.sourceType}:${pack.attemptId}`));
+    // In-memory pending packs are adopted only for their own account (a
+    // pack saved with no active account must never leak into the next
+    // login); scoped-cache packs already belong to this account.
+    const localPending = [
+      ...(hydratedRemoteReviews || []).filter(pack => pack.userId === userId),
+      ...safeReadPackList(),
+    ].filter(pack => pack.syncStatus !== "confirmed" && !confirmedKeys.has(`${pack.sourceType}:${pack.attemptId}`));
+    hydratedRemoteReviews = [...reviews.map(pack => ({ ...pack, syncStatus: "confirmed" as const })), ...localPending]
       .filter(pack => !pack.userId || pack.userId === userId)
       .sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).filter(pack=>{const k=`${pack.sourceType}:${pack.attemptId}`;if(seen.has(k))return false;seen.add(k);return true;});
     // Official packs are server-confirmed only: never persisted to localStorage.
     const cacheable = hydratedRemoteReviews.filter(pack => pack.sourceType !== "official");
     cacheWrite(() => {
       localStorage.setItem(scopedHistoryKey(userId), JSON.stringify(cacheable.slice(0, 50)));
-      (["mock","practice","learningQuiz"] as ReviewSourceType[]).forEach(type=>{const latest=cacheable.find(pack=>pack.sourceType===type);if(latest)localStorage.setItem(scopedLatestKey(userId,type),JSON.stringify(latest));else localStorage.removeItem(scopedLatestKey(userId,type));});
+      (["mock","practice","learningQuiz"] as ReviewSourceType[]).forEach(type=>{const latest=cacheable.find(pack=>pack.sourceType===type&&pack.syncStatus==="confirmed");if(latest)localStorage.setItem(scopedLatestKey(userId,type),JSON.stringify(latest));else localStorage.removeItem(scopedLatestKey(userId,type));});
       localStorage.removeItem(scopedLatestKey(userId,"official"));
     });
   },
 
-  saveReviewPack(pack: ReviewPack): void {
+  saveReviewPack(input: ReviewPack): void {
+    // Saving locally never confirms: default to pending unless the caller
+    // already holds a server-confirmed pack.
+    const pack: ReviewPack = {
+      ...input,
+      userId: input.userId || activeUserId || undefined,
+      syncStatus: input.syncStatus === "confirmed" ? "confirmed" : "pending",
+    };
     const keyOf = (item: ReviewPack) => `${item.sourceType}:${item.attemptId}`;
     if (pack.userId && activeUserId && pack.userId !== activeUserId) return; // another account's pack
     if (pack.sourceType === "official" || !activeUserId) {
@@ -109,23 +129,54 @@ export const reviewService = {
     const previous = safeReadPackList().filter(item=>item.sourceType!=="official");
     const next = [pack, ...previous.filter(item => keyOf(item) !== keyOf(pack))].slice(0, 30);
     cacheWrite(() => {
-      localStorage.setItem(scopedLatestKey(activeUserId, pack.sourceType), JSON.stringify(pack));
+      // Latest-review slot holds the last confirmed pack only; a pending
+      // pack must not evict it before the server confirms.
+      if (pack.syncStatus === "confirmed") localStorage.setItem(scopedLatestKey(activeUserId, pack.sourceType), JSON.stringify(pack));
       localStorage.setItem(scopedHistoryKey(activeUserId), JSON.stringify(next));
     });
     if (hydratedRemoteReviews) hydratedRemoteReviews = [pack, ...hydratedRemoteReviews.filter(item => keyOf(item) !== keyOf(pack))].slice(0,50);
   },
 
+  /** Confirmed packs only: pending/rejected local packs never count
+   *  toward score, history, weak-topic or report aggregation. */
   getReviewHistory(): ReviewPack[] {
-    return hydratedRemoteReviews || safeReadPackList().filter(item=>item.sourceType!=="official");
+    const all = hydratedRemoteReviews || safeReadPackList().filter(item=>item.sourceType!=="official");
+    return all.filter(item => item.syncStatus === "confirmed");
+  },
+
+  getPendingReviews(): ReviewPack[] {
+    const all = hydratedRemoteReviews || safeReadPackList();
+    return all.filter(item => item.syncStatus !== "confirmed");
+  },
+
+  markReviewConfirmed(sourceType: ReviewSourceType, attemptId: string): void {
+    const keyOf = (item: ReviewPack) => `${item.sourceType}:${item.attemptId}`;
+    const target = `${sourceType}:${attemptId}`;
+    if (hydratedRemoteReviews) {
+      hydratedRemoteReviews = hydratedRemoteReviews.map(item =>
+        keyOf(item) === target ? { ...item, syncStatus: "confirmed" as const } : item);
+    }
+    if (!activeUserId) return;
+    const cached = safeReadPackList();
+    const confirmedPack = cached.find(item => keyOf(item) === target)
+      || hydratedRemoteReviews?.find(item => keyOf(item) === target);
+    if (cached.some(item => keyOf(item) === target)) {
+      cacheWrite(() => localStorage.setItem(scopedHistoryKey(activeUserId),
+        JSON.stringify(cached.map(item => keyOf(item) === target ? { ...item, syncStatus: "confirmed" as const } : item))));
+    }
+    if (confirmedPack && sourceType !== "official") {
+      cacheWrite(() => localStorage.setItem(scopedLatestKey(activeUserId, sourceType),
+        JSON.stringify({ ...confirmedPack, syncStatus: "confirmed" as const })));
+    }
   },
 
   getLatestReview(sourceType: ReviewSourceType): ReviewPack | null {
-    if (sourceType === "official") return hydratedRemoteReviews?.find(pack=>pack.sourceType==="official") || null;
+    if (sourceType === "official") return hydratedRemoteReviews?.find(pack=>pack.sourceType==="official" && pack.syncStatus==="confirmed") || null;
     if (!activeUserId) return null;
     try {
       const value = localStorage.getItem(scopedLatestKey(activeUserId, sourceType));
       const pack = value ? JSON.parse(value) as ReviewPack : null;
-      return pack && belongsToActiveUser(pack) ? pack : null;
+      return pack && belongsToActiveUser(pack) && pack.syncStatus === "confirmed" ? pack : null;
     } catch {
       return null;
     }
