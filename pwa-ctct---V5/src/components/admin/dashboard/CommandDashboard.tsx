@@ -8,7 +8,6 @@ import { AdminCommandSection } from "../AdminCommandNav";
 import CommandAlertsPanel from "./CommandAlertsPanel";
 import CommandKpiGrid from "./CommandKpiGrid";
 import DrillDownPanel from "./DrillDownPanel";
-import QuickActionsPanel from "./QuickActionsPanel";
 import RealtimeActivityFeed from "./RealtimeActivityFeed";
 import TopLearnersPanel from "./TopLearnersPanel";
 import UnitProgressPanel from "./UnitProgressPanel";
@@ -128,11 +127,10 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
   };
 
   return (
-    <div className="relative space-y-4" id="command-dashboard">
+    <div className="relative space-y-3" id="command-dashboard">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
           <AppHeading level="h1" variant="headingL">Tổng quan quản trị</AppHeading>
-          <AppCaption>Tình hình học tập, ôn luyện và kết quả giáo dục chính trị theo phạm vi quản lý.</AppCaption>
         </div>
         <Button type="button" variant="secondary" size="sm" onClick={() => setReloadKey(key => key + 1)} leftIcon={<RefreshCw size={16} />}>
           Làm mới
@@ -171,10 +169,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
         onSelect={kpi => setSelection({ mode: "kpi", title: kpi.label, kpiId: kpi.id })}
       />
 
-      <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-        <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
-        <QuickActionsPanel onNavigate={onNavigateSection} />
-      </div>
+      <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
       <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
         <RealtimeActivityFeed
           loading={loading}
