@@ -6,7 +6,7 @@ import {
   interactivePhaseAggregate, interactivePromptState,
   publicInteractiveAggregate, publicInteractiveAnswer, redactInteractiveRecords,
 } from "../src/utils/educationQualityRecords.ts";
-import { createInFlightDedupe, createPoller } from "../src/utils/interactivePolling.ts";
+import { createInFlightDedupe, createPoller , mapInteractiveAggregate } from "../src/utils/interactivePolling.ts";
 
 const unit = "Ban CHQS xã Yên Thế";
 const dir = ["m1", "u1", "u2", "u3"].map(id => ({ id, unit, organizationName: unit, role: id === "m1" ? "admin" : "member" }));
@@ -348,4 +348,26 @@ const promptInput = (id: string, over: any = {}) => ({
   assert.ok(repo.includes("interactiveRosterOpts(racedRecords,promptId,raced.context)"), "Express raced answer roster");
 }
 
+// INT-03 UI mapping: backend aggregate verbatim — registered 3, eligible 2
+// (1 absent), answered 2, unanswered 0, participation 100%, correct 1/2=50%.
+{
+  const view = mapInteractiveAggregate({ registeredParticipants: 3, participants: 2, answered: 2, total: 2,
+    unanswered: 0, byChoice: { "0": 1, "1": 1, "2": 0 }, correct: 1, incorrect: 1, correctRate: 0.5,
+    revealed: true, state: "closed" })!;
+  assert.deepEqual([view.registered, view.eligible, view.answered, view.unanswered,
+    view.participationRate, view.correct, view.correctRate], [3, 2, 2, 0, 1, 1, 0.5]);
+  // Pre-close learner aggregate: correctness + distribution stay withheld.
+  const pre = mapInteractiveAggregate({ registeredParticipants: 3, participants: 2, answered: 1,
+    unanswered: 1, byChoice: { "0": null, "1": null }, correct: null, correctRate: null,
+    revealed: false, state: "open" })!;
+  assert.deepEqual([pre.participationRate, pre.correct, pre.correctRate, pre.byChoice["0"]], [0.5, null, null, null]);
+  // Even a leaked correct value is never shown before reveal.
+  assert.equal(mapInteractiveAggregate({ participants: 2, answered: 2, correct: 2, correctRate: 1, revealed: false })!.correct, null);
+  assert.equal(mapInteractiveAggregate(null), null);
+  const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
+  assert.ok(ui.includes("educationQualityService.interactiveAggregate(id)"), "UI fetches backend aggregate");
+  assert.ok(ui.includes("mapInteractiveAggregate"), "UI maps backend aggregate");
+  assert.ok(!ui.includes("participantIds.length - answers.length"), "UI never self-computes unanswered");
+  assert.ok(ui.includes("Quân số đăng ký") && ui.includes("Đủ điều kiện trả lời") && ui.includes("Tỷ lệ tham gia tương tác"), "UI labels registered/eligible/participation");
+}
 console.log("WP03 INTERACTIVE PASS");
