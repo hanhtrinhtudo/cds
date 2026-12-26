@@ -31,7 +31,10 @@
 # URL from the bundle, leaving required-lesson denominator 0/0 in Admin.
 # previewBackend.ts pins auth/persistence to TEST, pins the read-only
 # learning/materials catalog to the verified preview deployment, and
-# blocks exam/mock/news/AI sources; the preview function is fail-closed.
+# blocks exam/mock/news/AI sources; the preview function pins the same
+# verified TEST backend in code (context env may not reach the function
+# runtime — HEAD 271377e health 503) and locks fail-closed if a present
+# CDS_PREVIEW_BACKEND_URL differs from the pin. No Production fallback.
 # 966d779 baked no learning/materials URL, collapsing the mandatory
 # denominator to 1 in Admin, so the catalog URL is stated here too.
 [context.deploy-preview.environment]
