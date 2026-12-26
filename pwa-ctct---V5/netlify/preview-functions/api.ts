@@ -1,10 +1,17 @@
 // Deploy Preview API proxy — fail-closed backend isolation.
 //
 // The preview may talk ONLY to the verified isolated TEST Apps Script
-// deployment below. A missing/empty/wrong/unverified configured backend
-// (including Production) keeps the API locked with 503
-// BACKEND_ISOLATION_UNVERIFIED; there is no default. The TEST
-// deployment is backed by the separate spreadsheet
+// deployment pinned in code below. Netlify UI variables override
+// netlify.toml and context environment values may not reach the function
+// runtime at all (health returned 503 BACKEND_ISOLATION_UNVERIFIED at
+// HEAD 271377e despite CDS_PREVIEW_BACKEND_URL being declared in
+// netlify.toml), so the pin — not the environment — is authoritative:
+// a missing/empty configured value resolves to the pinned TEST backend,
+// the exact pinned value is accepted, and ANY other configured value
+// (wrong/unverified, including Production) keeps the API locked with
+// 503 BACKEND_ISOLATION_UNVERIFIED. There is no Production fallback and
+// no way to redirect the preview by configuration. The TEST deployment
+// is backed by the separate spreadsheet
 // PTKV3_AUTH_PHASE01_TEST_20261224 with synthetic accounts only; it does
 // not contain the 574 real Production accounts.
 const VERIFIED_TEST_BACKEND =
@@ -36,7 +43,10 @@ function locked() {
 
 export function resolvePreviewBackend(configured?: string): string | null {
   const value = String(configured ?? "").trim();
-  return value === VERIFIED_TEST_BACKEND ? value : null;
+  // Missing/empty configuration uses the code-pinned verified TEST
+  // backend; a present value must match the pin exactly or lock.
+  if (value === "" || value === VERIFIED_TEST_BACKEND) return VERIFIED_TEST_BACKEND;
+  return null;
 }
 
 export async function handler(event: NetlifyEvent) {
