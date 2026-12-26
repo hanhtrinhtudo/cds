@@ -36,6 +36,7 @@ export function IconButton({
   return (
     <button
       {...props}
+      aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={[
         "motion-interactive inline-flex items-center justify-center focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
