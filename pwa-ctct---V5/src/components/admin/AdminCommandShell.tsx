@@ -15,6 +15,8 @@ import { roleLabelOf } from "../../utils/roleCatalog";
 export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSection" | "embedded"> {
   onLogout: () => void | Promise<void>;
   onPreviewLearner?: () => void;
+  /** Per-source load / pending-sync banners (BUG03/BUG04), shown under the topbar. */
+  topBanner?: React.ReactNode;
 }
 
 const panelSection: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, AdminPanelSection> = {
@@ -27,7 +29,7 @@ const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "plan" | "f
   system: "Hệ thống"
 };
 
-export default function AdminCommandShell({ onLogout, onPreviewLearner, ...adminProps }: AdminCommandShellProps) {
+export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanner, ...adminProps }: AdminCommandShellProps) {
   const { workflow, selectSection, openLearnerProfile, openEvent, openRiskDetail } = useCommandWorkflow();
   const section = workflow.selectedSection;
   const allowedSections = permissionService.adminSectionsFor(adminProps.currentUser) as AdminCommandSection[];
@@ -150,6 +152,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
           </div>
         </div>
       </header>
+      {topBanner}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <AdminCommandNav
