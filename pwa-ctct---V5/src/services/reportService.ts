@@ -568,9 +568,20 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(row => {
       const d = parseDate(row.rawTime);
       if (!d || d < period.from || d >= period.toExclusive) return false;
-      if (!filters.villageId && !filters.category) return true;
+      // SEC-10/ORG-04: audit/CSV obey the same unit scope as every other
+      // section. A known other-unit subject is excluded even when its
+      // village/category codes collide with Yên Thế, with or without
+      // village/category filters. Unknown subjects are only kept when the
+      // audit detail itself proves Yên Thế unit; subject-less admin rows
+      // only when the actor is in scope.
       const subject = directory.get(row.subjectKey);
-      return Boolean(subject && matchVillageCategory(userVillageId(subject), userCategory(subject)));
+      if (subject) return inUnitScope(subject) && matchVillageCategory(userVillageId(subject), userCategory(subject));
+      if (row.subjectKey) {
+        return canonicalUnitName(row.detailUnit) === REPORT_UNIT_NAME &&
+          matchVillageCategory(resolveVillage(row.detailVillageId).village?.id || "", normalizeMilitiaCategory(row.detailCategory) || "");
+      }
+      const actor = directory.get(row.actorKey);
+      return Boolean(actor && inUnitScope(actor) && matchVillageCategory(userVillageId(actor), userCategory(actor)));
     })
     .slice(0, 100)
     .map(({ actor, subject, action, time, scope }) => ({ actor, subject, action, time, scope }));
@@ -627,8 +638,12 @@ export function normalizeAuditRows(logs: any[] = [], users: any[] = []) {
       const actionKey = String(log.event || log.action || "");
       return {
         actor: nameOf(log.userId || log.username || log.userName || log.actor, log.userName || log.username || log.actor),
+        actorKey: String(log.userId || log.username || log.actor || ""),
         subject: subjectKey ? nameOf(subjectKey, safeDetail.subjectName || safeDetail.fullName || safeDetail.name) : "Chưa xác định",
         subjectKey,
+        detailUnit: safeDetail.unit || safeDetail.organizationName || log.unit || "",
+        detailVillageId: safeDetail.villageId || safeDetail.toVillageId || "",
+        detailCategory: safeDetail.militiaCategory || safeDetail.toCategory || "",
         action: AUDIT_ACTION_VN[actionKey] || (actionKey && !SECRET_KEY.test(actionKey) ? actionKey : "Hoạt động quản trị"),
         time: safeReportDateLabel(rawTime),
         rawTime,
