@@ -667,12 +667,12 @@ function qbQuestionIssues_(q,complete){
   if(q.difficulty!==undefined&&qbText_(q.difficulty)&&['Dễ','Trung bình','Khó'].indexOf(qbText_(q.difficulty))<0)issues.push('DIFFICULTY_INVALID');
   var types=qbList_(q.assessmentTypes);
   if(types.some(function(t){return ['review','mock','official'].indexOf(t)<0;}))issues.push('ASSESSMENT_TYPES_INVALID');
+  if(!qbText_(q.explanation))issues.push('EXPLANATION_REQUIRED');
   if(complete){
     if(!qbText_(q.lessonId)&&!qbText_(q.lessonTitle))issues.push('LESSON_REQUIRED');
     if(!qbText_(q.source)&&!qbText_(q.reference))issues.push('SOURCE_REQUIRED');
     if(!qbText_(q.versionLabel))issues.push('VERSION_REQUIRED');
     if(!types.length)issues.push('ASSESSMENT_TYPES_REQUIRED');
-    if(!qbText_(q.explanation))issues.push('EXPLANATION_REQUIRED');
   }
   return issues;
 }
@@ -813,7 +813,7 @@ function qbEligibleQuestions_(exam){
     if(seen[q.id])return false;
     if(q.bankStatus!=='published')return false;
     if(q.assessmentTypes.length&&q.assessmentTypes.indexOf(type)<0)return false;
-    if(qbQuestionIssues_(q,false).length)return false;
+    if(qbQuestionIssues_(q,false).some(function(i){return i!=='EXPLANATION_REQUIRED';}))return false;
     seen[q.id]=1;return true;
   }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
 }
