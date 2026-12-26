@@ -744,7 +744,7 @@ function qbWriteQuestion_(sh,rowNumber,q,actor,history){
     AssessmentTypesJSON:JSON.stringify(q.assessmentTypes),HistoryJSON:JSON.stringify(history||[])};
   writeObjectRow_(sh,rowNumber,item);return item;
 }
-function actionAssessmentQuestionUpsert_(body){
+function actionAssessmentQuestionUpsert_Inner_(body){
   var actor=requireAdminActor_(body.token,true);var input=body.question||body;
   var sh=assessmentSheet_('assessment_questions');
   var id=qbText_(input.id)||('q_'+Utilities.getUuid().replace(/-/g,'').slice(0,16));
@@ -767,7 +767,7 @@ function actionAssessmentQuestionUpsert_(body){
   qbWriteQuestion_(sh,old?old._rowNumber:null,q,actor,history);
   return j({ok:true,item:Object.assign({},q,{history:history})});
 }
-function actionAssessmentQuestionTransition_(body){
+function actionAssessmentQuestionTransition_Inner_(body){
   var actor=requireActor_(body.token);
   if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Chỉ quản trị viên/chính trị viên duyệt, công bố hoặc ngừng sử dụng câu hỏi.');
   var sh=assessmentSheet_('assessment_questions');
@@ -817,7 +817,7 @@ function qbEligibleQuestions_(exam){
     seen[q.id]=1;return true;
   }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
 }
-function actionAssessmentExamUpsert_(body){
+function actionAssessmentExamUpsert_Inner_(body){
   var actor=requireAdminActor_(body.token,true);
   if(!qbText_(body.title)||!Array.isArray(body.topicIds)||!body.topicIds.length)
     throw new Error('EXAM_INVALID: Đề cần tên và chuyên đề.');
@@ -846,7 +846,7 @@ function actionAssessmentExamUpsert_(body){
   writeObjectRow_(sh,old?old._rowNumber:null,item);
   return j({ok:true,item:assessmentExamView_(item)});
 }
-function actionAssessmentExamTransition_(body,next){
+function actionAssessmentExamTransition_Inner_(body,next){
   var actor=requireActor_(body.token);
   if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Không đủ quyền phê duyệt/công bố.');
   var sh=assessmentSheet_('assessment_exams');
@@ -1280,7 +1280,12 @@ function qbLegacyLeaderboard_(body,mode){
   }).sort(function(a,b){return b.score-a.score;}).slice(0,limit);
   return j({ok:true,scope:body.scope||'user',bank:body.bank||'',items:items,apiSource:type});
 }
+function actionAssessmentQuestionUpsert_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentQuestionUpsert_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentQuestionTransition_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentQuestionTransition_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentExamUpsert_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentExamUpsert_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentExamTransition_(body,next){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentExamTransition_Inner_(body,next);}finally{lock.releaseLock();}}
 /* ===== WP-03 QB/EXAM END ===== */
+
 
 function actionRemedialAssign_(body,ip,ua){const actor=requireMilitiaScope_(body.token);const r=assessmentResult_(body.attemptId);if(!r)throw new Error('Không tìm thấy kết quả.');const target=listAllUsers_().filter(function(u){return u.id===String(r.UserID);})[0];if(!target||!isMilitiaUser_(target))throw new Error('Ngoài phạm vi quản lý.');const a=assessmentAnalysis_(r);const topicId=String(body.topicId||(a.weakTopics[0]&&a.weakTopics[0].topicId)||'');if(!a.weakTopics.some(function(x){return x.topicId===topicId;}))throw new Error('Chuyên đề không cần củng cố từ kết quả này.');const existing=assignmentParticipants_().filter(function(x){return x.assignedToUserId===target.id&&x.topicId===topicId&&x.sourceAttemptId===String(r.ResultID);})[0];if(existing)return j({ok:true,assignment:assignmentView_(existing),deduplicated:true,recommendations:a.recommendations});const now=nowISO(),id='AP_'+Utilities.getUuid().replace(/-/g,'').slice(0,16);const sh=assignmentParticipantSheet_(),hm=headerMap_(sh),row=new Array(sh.getLastColumn()).fill('');const vals={id:id,assignmentId:id,targetType:'topic',topicId:topicId,assignedToUserId:target.id,learnerName:target.fullName||'',assignedVillageId:target.villageId||'',assignedMilitiaCategory:target.militiaCategory||'',assignmentScope:'users',assignedBy:actor.id,required:true,deadline:String(body.deadline||''),participantStatus:'not_started',progressPercent:0,history:JSON.stringify([{action:'remedial_assigned',at:now,by:actor.id,sourceAttemptId:String(r.ResultID)}]),note:'Ôn tập củng cố sau kiểm tra',createdAt:now,updatedAt:now,version:1,sourceAttemptId:String(r.ResultID),remediation:true};Object.keys(vals).forEach(function(k){if(hm.map[k]!=null)row[hm.map[k]]=vals[k];});sh.appendRow(row);auditLog({user:actor,event:'remedial_assign',detail:{assignmentId:id,sourceAttemptId:String(r.ResultID)},ip:ip,ua:ua});return j({ok:true,assignment:assignmentView_(assignmentParticipants_().filter(function(x){return x.id===id;})[0]),recommendations:a.recommendations});}
 function actionRemediationComparison_(body){const actor=requireActor_(body.token);const a=assignmentParticipants_().filter(function(x){return x.id===body.assignmentId;})[0];if(!a||!a.sourceAttemptId)throw new Error('Không tìm thấy nhiệm vụ ôn tập.');const manager=['admin','political_officer'].indexOf(actor.role)>=0;if(a.assignedToUserId!==actor.id&&!manager)throw new Error('Ngoài phạm vi truy cập.');const before=assessmentResult_(a.sourceAttemptId);const after=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){return String(r.RemediationAssignmentID)===a.id&&String(r.ResultID)!==String(a.sourceAttemptId)&&(!r.BaselineAttemptID||String(r.BaselineAttemptID)===String(a.sourceAttemptId));}).sort(function(x,y){return String(y.SubmittedAt).localeCompare(String(x.SubmittedAt));})[0];const distinct=!!(before&&after&&String(before.ResultID)!==String(after.ResultID));return j({ok:true,assignment:assignmentView_(a),comparison:{before:before?{attemptId:before.ResultID,score:Number(before.Score),classification:before.Classification,submittedAt:before.SubmittedAt}:null,after:after?{attemptId:after.ResultID,score:Number(after.Score),classification:after.Classification,submittedAt:after.SubmittedAt}:null,delta:distinct?Math.round((Number(after.Score)-Number(before.Score))*10)/10:null,historyPreserved:distinct}});}
@@ -4120,3 +4125,7 @@ function doPost(e){
     return j({ok:false,code:errorCodeForMessage_(message),action:action,build:MILITIA_BUILD_,error:message});
   }
 }
+
+
+
+

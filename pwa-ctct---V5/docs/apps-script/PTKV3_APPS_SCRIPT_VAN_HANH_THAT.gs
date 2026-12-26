@@ -2972,7 +2972,7 @@ function qbWriteQuestion_(sh,rowNumber,q,actor,history){
     AssessmentTypesJSON:JSON.stringify(q.assessmentTypes),HistoryJSON:JSON.stringify(history||[])};
   writeObjectRow_(sh,rowNumber,item);return item;
 }
-function actionAssessmentQuestionUpsert_(body){
+function actionAssessmentQuestionUpsert_Inner_(body){
   var actor=requireAdminActor_(body.token,true);var input=body.question||body;
   var sh=assessmentSheet_('assessment_questions');
   var id=qbText_(input.id)||('q_'+Utilities.getUuid().replace(/-/g,'').slice(0,16));
@@ -2995,7 +2995,7 @@ function actionAssessmentQuestionUpsert_(body){
   qbWriteQuestion_(sh,old?old._rowNumber:null,q,actor,history);
   return j({ok:true,item:Object.assign({},q,{history:history})});
 }
-function actionAssessmentQuestionTransition_(body){
+function actionAssessmentQuestionTransition_Inner_(body){
   var actor=requireActor_(body.token);
   if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Chỉ quản trị viên/chính trị viên duyệt, công bố hoặc ngừng sử dụng câu hỏi.');
   var sh=assessmentSheet_('assessment_questions');
@@ -3045,7 +3045,7 @@ function qbEligibleQuestions_(exam){
     seen[q.id]=1;return true;
   }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
 }
-function actionAssessmentExamUpsert_(body){
+function actionAssessmentExamUpsert_Inner_(body){
   var actor=requireAdminActor_(body.token,true);
   if(!qbText_(body.title)||!Array.isArray(body.topicIds)||!body.topicIds.length)
     throw new Error('EXAM_INVALID: Đề cần tên và chuyên đề.');
@@ -3074,7 +3074,7 @@ function actionAssessmentExamUpsert_(body){
   writeObjectRow_(sh,old?old._rowNumber:null,item);
   return j({ok:true,item:assessmentExamView_(item)});
 }
-function actionAssessmentExamTransition_(body,next){
+function actionAssessmentExamTransition_Inner_(body,next){
   var actor=requireActor_(body.token);
   if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Không đủ quyền phê duyệt/công bố.');
   var sh=assessmentSheet_('assessment_exams');
@@ -3508,7 +3508,12 @@ function qbLegacyLeaderboard_(body,mode){
   }).sort(function(a,b){return b.score-a.score;}).slice(0,limit);
   return j({ok:true,scope:body.scope||'user',bank:body.bank||'',items:items,apiSource:type});
 }
+function actionAssessmentQuestionUpsert_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentQuestionUpsert_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentQuestionTransition_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentQuestionTransition_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentExamUpsert_(body){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentExamUpsert_Inner_(body);}finally{lock.releaseLock();}}
+function actionAssessmentExamTransition_(body,next){var lock=LockService.getScriptLock();lock.waitLock(45000);try{return actionAssessmentExamTransition_Inner_(body,next);}finally{lock.releaseLock();}}
 /* ===== WP-03 QB/EXAM END ===== */
+
 
 function systemHealth_(){
   const base = ensureTables_();
@@ -3641,3 +3646,7 @@ function doPost(e){
     return j({ok:false,code:errorCodeForMessage_(message),action:action,build:MILITIA_BUILD_,error:message});
   }
 }
+
+
+
+
