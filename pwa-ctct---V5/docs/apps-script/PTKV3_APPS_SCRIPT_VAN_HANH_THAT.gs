@@ -2287,6 +2287,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
   fail('GUARD_KIND_INVALID','Loại kiểm tra không hợp lệ.');
 }
 
+function setVersionTextCell_(sheet,row,col,value){const range=sheet.getRange(row,col);range.setNumberFormat('@');range.setValue(String(value==null?'':value));}
 function actionAdminAssignMilitia_(body, ip, ua){
   const lock=LockService.getScriptLock();lock.waitLock(30000);try{
   const actor = requireMilitiaScope_(body.token);
@@ -2331,7 +2332,7 @@ function actionAdminAssignMilitia_(body, ip, ua){
     JSON.stringify(recipients.map(function(u){ return u.id; })),deadline,
     required,String(body.note || ''),actor.id,nowISO()]);
   const hmA=headerMap_(sheet),lastA=sheet.getLastRow();
-  [['operationId',operationId],['planId',trace?trace.planId:''],['planVersion',trace?trace.planVersion:''],['lessonId',trace?trace.lessonId:''],['lessonVersion',trace?trace.lessonVersion:''],['assignedBy',actor.id],['operationFingerprint',fingerprint]].forEach(function(kv){if(hmA.map[kv[0]]!=null)sheet.getRange(lastA,hmA.map[kv[0]]+1).setValue(kv[1]);});
+  [['operationId',operationId],['planId',trace?trace.planId:''],['planVersion',trace?trace.planVersion:''],['lessonId',trace?trace.lessonId:''],['lessonVersion',trace?trace.lessonVersion:''],['assignedBy',actor.id],['operationFingerprint',fingerprint]].forEach(function(kv){if(hmA.map[kv[0]]==null)return;if(kv[0]==='planVersion'||kv[0]==='lessonVersion')setVersionTextCell_(sheet,lastA,hmA.map[kv[0]]+1,kv[1]);else sheet.getRange(lastA,hmA.map[kv[0]]+1).setValue(kv[1]);});
   const createdParts=recipients.length; /* Production source has no LearningAssignmentParticipants yet (WP03 defect). */
   auditLog({user:actor,event:'admin_assign_militia',detail:{assignmentId:id,targetType:targetType,targetId:targetId,
     scope:scope,scopeLabel:String(village?village.id:'')+' · '+category,villageId:village ? village.id : '',militiaCategory:category,recipientCount:createdParts,subjectIds:recipients.map(function(u){return u.id;}),topicId:targetId,operationId:operationId,planId:trace?trace.planId:'',planVersion:trace?trace.planVersion:'',lessonId:trace?trace.lessonId:'',lessonVersion:trace?trace.lessonVersion:'',assignedBy:actor.id,deadline:deadline},ip:ip,ua:ua});
@@ -2372,14 +2373,18 @@ const QUALITY_FIELDS_ = {
 const QUALITY_STATUSES_ = {reflection:['submitted','reviewed','returned'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired']};
 const QUALITY_CREATION_STATUSES_={plan:['draft','registered','approved','active'],lesson:['draft','submitted','approved']};
 const QUALITY_TRANSITIONS_={plan:{draft:['registered'],registered:['approved'],approved:['active'],active:['closed'],closed:[]},lesson:{draft:['submitted'],submitted:['approved','draft'],approved:['published'],published:['retired'],retired:[]}};
+var QUALITY_SHEET_CACHE_=null,QUALITY_ROWS_CACHE_=null;
 function ensureQualitySheet_(ss){
+  if(QUALITY_SHEET_CACHE_)return QUALITY_SHEET_CACHE_;
   let sheet=ss.getSheetByName(QUALITY_SHEET_); if(!sheet)sheet=ss.insertSheet(QUALITY_SHEET_);
-  ensureExtraHeaders_(sheet,QUALITY_HEADERS_); return sheet;
+  ensureExtraHeaders_(sheet,QUALITY_HEADERS_); QUALITY_SHEET_CACHE_=sheet; return sheet;
 }
 function qualityRows_(includeDeleted){
-  const sheet=ensureQualitySheet_(ensureTables_().ss); if(sheet.getLastRow()<2)return[];
+  const cacheKey=includeDeleted?'all':'live';
+  if(QUALITY_ROWS_CACHE_&&QUALITY_ROWS_CACHE_.key===cacheKey)return QUALITY_ROWS_CACHE_.rows.slice();
+  const sheet=ensureQualitySheet_(ensureTables_().ss); if(sheet.getLastRow()<2){QUALITY_ROWS_CACHE_={key:cacheKey,rows:[]};return[];}
   const hm=headerMap_(sheet), values=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getValues();
-  return values.map(function(row,i){const g=function(n){return hm.map[n]==null?'':row[hm.map[n]];};let payload={};
+  const parsedRows=values.map(function(row,i){const g=function(n){return hm.map[n]==null?'':row[hm.map[n]];};let payload={};
     try{payload=JSON.parse(String(g('payload_json')||'{}'));}catch(e){}
     return{rowIndex:i+2,id:String(g('id')||''),type:String(g('record_type')||''),learnerId:String(g('learner_id')||''),
       unit:String(g('unit')||''),villageId:String(g('village_id')||'')||undefined,militiaCategory:String(g('militia_category')||'')||undefined,
@@ -2387,6 +2392,7 @@ function qualityRows_(includeDeleted){
       payload:payload,version:Number(g('version')||1),migrationBatchId:String(g('migration_batch_id')||'')||undefined,imported:truthy_(g('imported')),
       createdAt:String(g('created_at')||''),updatedAt:String(g('updated_at')||''),deletedAt:String(g('deleted_at')||'')||undefined};})
     .filter(function(r){return r.id&&(includeDeleted||!r.deletedAt);});
+  QUALITY_ROWS_CACHE_={key:cacheKey,rows:parsedRows}; return parsedRows.slice();
 }
 function qualityIsManager_(actor){return ['admin','political_officer','instructor','leader'].indexOf(actor.role)>=0;}
 function qualitySameUnit_(actor,record){return actor.role==='admin'||canonicalUnitName_(actor.unit)===record.unit;}
@@ -2520,6 +2526,7 @@ function qualityAssertWrite_(actor,next,existing){
   }
 }
 function qualityWriteRow_(record,rowIndex){
+  QUALITY_ROWS_CACHE_=null;
   const sheet=ensureQualitySheet_(ensureTables_().ss),hm=headerMap_(sheet);
   const values={id:record.id,record_type:record.type,learner_id:record.learnerId,unit:record.unit,village_id:record.villageId||'',
     militia_category:record.militiaCategory||'',created_by:record.createdBy,assigned_to:record.assignedTo||'',status:record.status,
