@@ -249,29 +249,39 @@ export const authService = {
   },
 
   async me(): Promise<User | null> {
+    // API-08: bind the session this check belongs to. A late result (or
+    // failure) after a switch must neither overwrite current_user nor log
+    // out the successor session.
+    const binding = apiClient.bindSession();
     try {
       if (!apiClient.getAuthToken()) return null;
       if (LEGACY_AUTH_MODE) {
-        const payload = await legacyRequest("me", { token: apiClient.getAuthToken() });
+        const payload = await legacyRequest("me", { token: binding.token });
+        if (!apiClient.isSessionCurrent(binding)) return null;
         const user = normalizeLegacyUser(payload);
         localStorage.setItem("current_user", JSON.stringify(user));
         return user;
       }
       const user = await apiClient.get<User>("/api/auth/me");
+      if (!apiClient.isSessionCurrent(binding)) return null;
       localStorage.setItem("current_user", JSON.stringify(user));
       return user;
     } catch {
-      await this.logout();
+      if (apiClient.isSessionCurrent(binding)) await this.logout();
       return null;
     }
   },
 
   async logout(): Promise<void> {
+    const binding = apiClient.bindSession();
     try {
       if (!LEGACY_AUTH_MODE && apiClient.getAuthToken()) {
         await apiClient.post("/api/auth/logout");
       }
     } finally {
+      // A successor login during the logout round-trip owns the stored
+      // session now; clearing here would log B out.
+      if (!apiClient.isSessionCurrent(binding)) return;
       apiClient.clearAuthToken();
       localStorage.removeItem("current_user");
       localStorage.removeItem("ctct_token");

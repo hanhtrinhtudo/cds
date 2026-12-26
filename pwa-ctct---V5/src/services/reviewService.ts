@@ -85,6 +85,10 @@ export const reviewService = {
   },
 
   hydrateRemoteReviews(userId: string, reviews: ReviewPack[]): void {
+    // API-08: a stale hydration for the previous account must not steal
+    // the active-user slot (or cache) from the successor session. Login
+    // sets the active user first, so a mismatch here is always stale.
+    if (activeUserId && activeUserId !== userId) return;
     activeUserId = userId;
     const seen = new Set<string>();
     // Server rows are confirmed; local pending packs the server does not
@@ -149,12 +153,17 @@ export const reviewService = {
     return all.filter(item => item.syncStatus !== "confirmed");
   },
 
-  markReviewConfirmed(sourceType: ReviewSourceType, attemptId: string): void {
+  markReviewConfirmed(sourceType: ReviewSourceType, attemptId: string, expectedUserId?: string): void {
+    // API-08: confirmation belongs to its own account only; under a
+    // successor session it is a no-op (server row re-hydrates on the
+    // owner's next login), never a mark on the new account's cache.
+    if (expectedUserId && expectedUserId !== activeUserId) return;
     const keyOf = (item: ReviewPack) => `${item.sourceType}:${item.attemptId}`;
     const target = `${sourceType}:${attemptId}`;
     if (hydratedRemoteReviews) {
       hydratedRemoteReviews = hydratedRemoteReviews.map(item =>
-        keyOf(item) === target ? { ...item, syncStatus: "confirmed" as const } : item);
+        keyOf(item) === target && (!item.userId || item.userId === activeUserId)
+          ? { ...item, syncStatus: "confirmed" as const } : item);
     }
     if (!activeUserId) return;
     const cached = safeReadPackList();

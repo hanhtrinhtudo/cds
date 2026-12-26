@@ -41,6 +41,10 @@ export interface OfflineSyncFlushOptions {
    *  and the item was retired from the queue. Never invoked for pending
    *  or rejected items, so analytics/confirmed-state merge hang off it. */
   onConfirmed?: (item: OfflineSyncItem, response: unknown) => void;
+  /** API-08 session guard: checked before every send. When it turns false
+   *  (logout/switch mid-flush) the flush stops without burning attempts;
+   *  unsent items stay queued for their own account. */
+  isCurrent?: () => boolean;
 }
 
 /** Sends one item and resolves with the server response ({ item }). */
@@ -219,6 +223,12 @@ export const offlineSyncQueue = {
   },
 
   flushQueue(token: string, userId: string, send?: OfflineSyncSender, options?: OfflineSyncFlushOptions): Promise<OfflineSyncFlushResult> {
+    // Stale-born flush (deferred task of the previous account): touch
+    // nothing -- no dead-letter revival, no send under the new token.
+    if (options?.isCurrent && !options.isCurrent()) {
+      const summary = offlineSyncQueue.pendingSummary(userId);
+      return Promise.resolve({ succeeded: 0, failed: 0, ...summary });
+    }
     const inFlight = flushing.get(userId);
     if (inFlight) {
       // Concurrent flush joins, never double-sends. A forced manual retry
@@ -272,6 +282,9 @@ async function flushOnce(token: string, userId: string, send: OfflineSyncSender,
     // changed storage since the scan. Only this account's item is sent.
     const item = read().find(entry => entry.id === snapshot.id && entry.userId === userId);
     if (!item || item.attempts >= MAX_SYNC_ATTEMPTS) continue;
+    // Session switched since this flush started: stop before sending the
+    // next item; it stays queued untouched for its own account.
+    if (options?.isCurrent && !options.isCurrent()) break;
     attempted.add(`${item.id}:${revisionOf(item)}`);
     let confirmedResponse: unknown;
     try {

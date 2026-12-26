@@ -32,6 +32,10 @@ export interface SubmitPendingFirstArgs {
   /** Applied to every item this flush confirms (including older queued
    *  ones): merge into confirmed state + emit analytics. */
   onConfirmed?: (item: OfflineSyncItem, response: unknown) => void;
+  /** API-08: false once the bound session is no longer active. The item is
+   *  still enqueued durably for its account, but nothing is sent and no
+   *  confirmed callback fires into a successor session. */
+  isCurrent?: () => boolean;
 }
 
 /**
@@ -41,14 +45,18 @@ export interface SubmitPendingFirstArgs {
  */
 export async function submitPendingFirst(args: SubmitPendingFirstArgs): Promise<SyncOutcome> {
   const item = offlineSyncQueue.enqueue(args.userId, args.type, args.payload, args.idempotencyKey);
-  if (!args.token) {
+  if (!args.token || (args.isCurrent && !args.isCurrent())) {
     const summary = offlineSyncQueue.pendingSummary(args.userId);
     return { status: "pending", itemId: item.id, ...summary };
   }
   const confirmedIds = new Set<string>();
   await offlineSyncQueue.flushQueue(args.token, args.userId, args.send, {
+    isCurrent: args.isCurrent,
     onConfirmed: (confirmedItem, response) => {
       confirmedIds.add(confirmedItem.id);
+      // Server confirmed + retired, but the session switched meanwhile:
+      // never merge/analytics into the successor session.
+      if (args.isCurrent && !args.isCurrent()) return;
       args.onConfirmed?.(confirmedItem, response);
     },
   });

@@ -79,6 +79,58 @@ function clearAuthToken(): void {
   clearApiCache();
 }
 
+/** Identity a task started under (API-08). Every async/deferred task binds
+ *  userId + token + generation up front; after a logout/switch/re-login the
+ *  binding is stale and its results must be discarded, never applied to the
+ *  successor session and never re-sent under the successor's token. */
+export interface SessionBinding {
+  userId: string | null;
+  token: string | null;
+  generation: number;
+}
+
+const storedUserId = (): string | null => {
+  try {
+    const raw = localStorage.getItem("current_user");
+    const id = raw ? JSON.parse(raw)?.id : null;
+    return id == null || id === "" ? null : String(id);
+  } catch { return null; }
+};
+
+/** Bind the current session for `userId`. A binding requested for an
+ *  account that is no longer the stored session user (deferred task of the
+ *  previous account firing after a switch) is born stale: it can never
+ *  become current, so it cannot flush/apply under the new token. */
+export const bindSession = (userId?: string | null): SessionBinding => {
+  const boundUserId = userId ?? null;
+  const mismatched = boundUserId !== null && storedUserId() !== boundUserId;
+  return {
+    userId: boundUserId,
+    token: getAuthToken(),
+    generation: mismatched ? -1 : authSessionGeneration,
+  };
+};
+
+export const isSessionCurrent = (binding?: SessionBinding | null): boolean =>
+  Boolean(binding)
+  && binding!.generation === authSessionGeneration
+  && binding!.token === getAuthToken()
+  && (binding!.userId === null || storedUserId() === binding!.userId);
+
+/** Direct-fetch services (persistence/analytics) hold a raw token instead
+ *  of going through request(): it may only be sent while it is still the
+ *  current session token. */
+export const isBoundTokenCurrent = (token?: string | null): boolean =>
+  Boolean(token) && token === getAuthToken();
+
+/** Run a UI/cache/analytics side effect only if its session is still the
+ *  active one. Returns whether it ran. */
+export const runIfSessionCurrent = (binding: SessionBinding | null | undefined, effect: () => void): boolean => {
+  if (!isSessionCurrent(binding)) return false;
+  effect();
+  return true;
+};
+
 // In-memory only (never persisted): duplicate page mounts share one Apps
 // Script request, and short-lived GET data can render immediately while a
 // background revalidation refreshes it. Any mutation invalidates everything,
@@ -672,6 +724,9 @@ export const apiClient = {
   getAuthToken,
   setAuthToken,
   clearAuthToken,
+  bindSession,
+  isSessionCurrent,
+  isBoundTokenCurrent,
   request,
 
   get<T>(endpoint: string, headers?: any, options: ApiRequestOptions = {}): Promise<T> {

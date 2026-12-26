@@ -1,4 +1,5 @@
 import { previewEnvValue } from "../config/previewBackend";
+import { isBoundTokenCurrent } from "./apiClient";
 import { LearningProgress, LearningStatus, QuizAttempt } from "../types";
 import { ReviewPack, ReviewSourceType } from "./reviewService";
 
@@ -86,6 +87,12 @@ export class PersistenceError extends Error {
 }
 
 const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}, write = false): Promise<T> => {
+  // API-08: a bound token may only be sent while it is still the current
+  // session token. A deferred/stale task must never send the previous
+  // account's work under the successor's token (or its own after logout);
+  // SESSION_CHANGED aborts the queue flush without burning attempts, so
+  // the item stays queued for its own account's next login.
+  if (token && !isBoundTokenCurrent(token)) throw new PersistenceError("SESSION_CHANGED", false);
   const base = getPersistenceApiUrl();
   if (!base) throw new PersistenceError("PERSISTENCE_URL_MISSING");
   const controller = new AbortController();
@@ -100,8 +107,13 @@ const request = async <T>(action: string, token?: string, payload: Record<string
       cache: "no-store",
       signal: controller.signal
     });
-    if (!response.ok) throw new PersistenceError(`HTTP_${response.status}`, response.status >= 500);
     const text = await response.text();
+    // Switched mid-flight: discard the result. For a write the server may
+    // already hold the row; the queue item stays queued (auth-class error,
+    // no attempt burned) and the idempotent re-send on the owner's next
+    // login confirms it exactly once instead of confirming under B.
+    if (token && !isBoundTokenCurrent(token)) throw new PersistenceError("SESSION_CHANGED", false);
+    if (!response.ok) throw new PersistenceError(`HTTP_${response.status}`, response.status >= 500);
     let json: any;
     try { json = text ? JSON.parse(text) : {}; }
     catch { throw new PersistenceError("INVALID_RESPONSE", true); }
