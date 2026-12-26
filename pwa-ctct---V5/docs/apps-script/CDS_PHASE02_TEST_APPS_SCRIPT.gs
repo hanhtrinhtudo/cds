@@ -739,7 +739,7 @@ function bookmarkToggle_(user, payload){
 
 function adminLearningData_(user, payload){
   if(['admin','political_officer','instructor','leader'].indexOf(user.role)<0)throw new Error('FORBIDDEN');
-  var users=listAllUsers_().filter(function(u){return canonicalUnitName_(u.organizationName||u.unit)==='Ban CHQS xã Yên Thế'||u.villageId||u.militiaCategory;});
+  var users=listAllUsers_().filter(function(u){return canonicalUnitName_(u.organizationName||u.unit)==='Ban CHQS xã Yên Thế'||isMilitiaUser_(u);});
   var ids={};users.forEach(function(u){ids[u.id]=true;});
   var rows=function(sheet){return makeRowMap_(getOrCreateSheet_(sheet)).rows.filter(function(r){return ids[String(r.UserID)];}).map(publicRow_);};
   return{ok:true,progress:rows(PERSISTENCE_SHEETS_.progress),quizAttempts:rows(PERSISTENCE_SHEETS_.quizAttempts),reviews:rows(PERSISTENCE_SHEETS_.reviews)};
@@ -1614,7 +1614,7 @@ function getUserByToken(token){
   }
   return null;
 }
-function isMilitiaUser_(user){ return Boolean(user && (user.villageId || user.militiaCategory)); }
+function isMilitiaUser_(user){ if(!user||!(user.villageId||user.militiaCategory))return false; var unit=canonicalUnitName_(user.organizationName||user.unit); return !unit||unit==='Ban CHQS xã Yên Thế'; }
 function canManageMilitiaForce_(actor){
   if (!actor || actor.status !== 'active' || actor.mustChangePassword) return false;
   if (['admin','political_officer','leader'].indexOf(actor.role) < 0) return false;
@@ -2218,7 +2218,7 @@ function actionAdminAssignMilitia_(body, ip, ua){
   const existingParts=assignmentParticipants_();const pSheet=assignmentParticipantSheet_();let createdParts=0;
   recipients.forEach(function(u){if(existingParts.some(function(a){return a.topicId===targetId&&a.assignedToUserId===u.id&&['exempt','completed','equivalent'].indexOf(a.participantStatus)<0;}))return;const now=nowISO();const required=body.required==null?true:truthy_(body.required);pSheet.appendRow(['AP_'+Utilities.getUuid().replace(/-/g,'').slice(0,16),id,targetType,targetId,u.id,u.fullName||u.name||'',u.villageId||'',u.militiaCategory||'',scope,actor.id,required,String(body.deadline||''),'not_started',0,'','','','','','',JSON.stringify([{action:'assigned',at:now,by:actor.id,required:required,deadline:String(body.deadline||'')}]),String(body.note||''),now,now]);createdParts++;});
   auditLog({user:actor,event:'admin_assign_militia',detail:{assignmentId:id,targetType:targetType,targetId:targetId,
-    scope:scope,villageId:village ? village.id : '',militiaCategory:category,recipientCount:recipients.length},ip:ip,ua:ua});
+    scope:scope,scopeLabel:String(village?village.id:'')+' · '+category,villageId:village ? village.id : '',militiaCategory:category,recipientCount:recipients.length,subjectIds:recipients.map(function(u){return u.id;}),topicId:targetId},ip:ip,ua:ua});
   return j({ok:true,assignmentId:id,recipientCount:createdParts,assignedCount:createdParts,message:'Đã giao cho ' + recipients.length + ' đồng chí.'});
 }
 
@@ -2580,7 +2580,7 @@ function actionLessonFileDownload_(body){
 }
 function actionQualityList_(body){const actor=requireActor_(body.token);const records=qualityRows_().filter(function(r){return qualityCanRead_(actor,r);});return j({ok:true,records:records,counts:qualityCounts_(records)});}
 function actionQualityUpsert_(body,ip,ua){const actor=requireActor_(body.token);const result=qualityUpsert_(actor,body.record||body,body.expectedVersion);
-  auditLog({user:actor,event:'quality_record_upsert',detail:{id:result.record.id,type:result.record.type,created:result.created},ip:ip,ua:ua});
+  var _hist=[];try{_hist=JSON.parse(result.record.payload.history||'[]');}catch(e){}var _last=_hist[_hist.length-1]||{};auditLog({user:actor,event:result.record.type==='reflection'?'reflection_'+String(_last.action||result.record.status):'quality_record_upsert',detail:{id:result.record.id,type:result.record.type,created:result.created,subjectId:result.record.learnerId||'',topicId:(result.record.payload&&result.record.payload.topicId)||'',status:result.record.status,villageId:result.record.villageId||'',militiaCategory:result.record.militiaCategory||'',unit:result.record.unit||'',scopeLabel:String(result.record.villageId||'')+' · '+String(result.record.militiaCategory||'')},ip:ip,ua:ua});
   return j(Object.assign({ok:true},result));}
 function actionQualityMigrate_(body,ip,ua){
   const actor=requireActor_(body.token);if(body.confirmed!==true)throw new Error('Cần xác nhận rõ ràng trước khi chuyển dữ liệu cũ.');
