@@ -190,3 +190,45 @@ to repeat for "after": synthetic admin login (uncounted), warmup 1× per
 flow, then 5 rounds round-robin over learner-home bundle, admin-overview
 pair, `admin_list_users`, report pair, and idempotent `quizAttempt.save`
 replay; report raw, median, mean, SD, range and OK count per flow.
+
+## Authenticated business flows AFTER closure-2 — HEAD 3c84bca, measured 2026-12-26 ~17:07–17:11 Asia/Saigon
+
+Identical protocol to the "before" set at the top of this document:
+synthetic admin `phase01testlearner`, direct fetch to the isolated TEST
+Apps Script endpoint, one uncounted warmup per flow, then 5 rounds ×
+5 flows sequential round-robin, 90 s timeout, population SD. Save flow
+replayed the same operation ID `wp02-log07-perf-20261226-01`
+(`created=false` on warmup and all 5 timed runs; verified exactly
+**1** record with that ID afterwards). Payloads identical to before:
+learner 1/2/2/0 items, 81 admin events, 6 users, report 23,105 B.
+Login (uncounted) 9,577 ms vs 5,459 ms before. No Production called.
+
+| Flow | Raw ms (5 runs) | Median | Mean | SD | Range | Before median | Change | OK |
+|---|---|---:|---:|---:|---|---:|---:|---|
+| 1 Learner home data (4 parallel) | 7432, 8695, 7420, 7647, 8487 | 7647 | 7936 | 545 | 7420–8695 (1275) | 7614 | +0.4% | 5/5 |
+| 2 Admin overview (2 parallel) | 7068, 8635, 6581, 7349, 8480 | 7349 | 7623 | 803 | 6581–8635 (2054) | 7456 | −1.4% | 5/5 |
+| 3 Learner list | 6301, 6250, 8301, 7053, 6916 | 6916 | 6964 | 741 | 6250–8301 (2051) | 5193 | +33.2% | 5/5 |
+| 4 Report data (2 parallel) | 8030, 8494, 8964, 9099, 9129 | 8964 | 8743 | 423 | 8030–9129 (1099) | 6353 | +41.1% | 5/5 |
+| 5 Save idempotent operation (replay) | 9347, 9459, 7161, 6772, 10028 | 9347 | 8553 | 1322 | 6772–10028 (3256) | 5423 | +72.4% | 5/5 |
+
+Warmup (uncounted) ms: learner 9116, admin 7827, list 5743,
+report 9227, save 7575 — all slower than the before warmups
+(7406/4986/5522/6458/5727).
+
+Investigation of the three >20% median increases (list/report/save):
+this protocol calls the TEST Apps Script backend directly and bypasses
+the client entirely, so closure-2 client code (session binding in
+App.tsx/persistenceService) is not in the measured path; endpoint,
+actions, payloads and response sizes are byte-identical to the before
+run. The slowdown is therefore backend latency drift between the two
+measurement windows (~16:54 vs ~17:07), corroborated by login
+(+75%), every warmup, and the two flat flows (learner/admin medians
+unchanged while their means rose). Ranges still overlap the before
+ranges for list (6250–8301 vs 4806–6907) and report (8030–9129 vs
+5428–9081); save overlaps only at the edge (6772–10028 vs 3571–7164).
+Conclusion: no evidence of a closure-2 client regression; the >20%
+moves are explained by Apps Script/Sheets latency variance, which
+dominates every flow. Absolute latency (~7–9 s median) remains a
+backend characteristic, not something this measurement can attribute
+to WP-02. No optimization or architecture change is justified by
+these numbers alone.
