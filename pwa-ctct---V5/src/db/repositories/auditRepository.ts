@@ -1,6 +1,7 @@
 import { supabase } from "../supabaseClient";
 import { AuditLog } from "../../types";
 import { fetchAllPages } from "../../utils/learningParticipation";
+import { redactLogText } from "../../utils/diagnostics";
 
 export const auditRepository = {
   async getAuditLogs(): Promise<AuditLog[]> {
@@ -25,7 +26,7 @@ export const auditRepository = {
       .single();
 
     if (error) {
-      console.error("Error in auditRepository.addAuditLog:", error);
+      console.error("Error in auditRepository.addAuditLog:", redactLogText(error?.message || "unknown error"));
       throw new Error(`Failed to insert audit log: ${error.message}`);
     }
 
