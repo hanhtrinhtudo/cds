@@ -64,34 +64,46 @@ const codeOf = (error: unknown) => error instanceof ApiError ? error.code : `not
   assert.equal(resolvePreviewEnv({ VITE_APP_VERSION: "1.2.3" }, "VITE_APP_VERSION"), "1.2.3");
   console.log("PASS BUG01 previewBackend fail-closed matrix (missing/wrong/unverified/conflicting, no Production fallback)");
 
-  // Preview function: missing/wrong/unverified backend locks with 503 and
-  // never calls upstream; only the exact verified TEST URL is proxied.
+  // Preview function: the verified TEST backend is pinned in code.
+  // Missing/empty configuration (netlify.toml context env does not reach
+  // the function runtime; HEAD 271377e health 503) resolves to the pin;
+  // any present wrong/unverified/Production value locks with 503 and
+  // never calls upstream. No configuration can redirect the preview.
   const { handler: previewHandler, resolvePreviewBackend } = await import("../netlify/preview-functions/api");
-  for (const configured of [undefined, "", "unverified", "https://prod.example/exec", `${VERIFIED_TEST_BACKEND_URL}x`]) {
-    assert.equal(resolvePreviewBackend(configured), null, `preview backend ${String(configured)} must lock`);
+  for (const configured of [undefined, "", "   "]) {
+    assert.equal(resolvePreviewBackend(configured), VERIFIED_TEST_BACKEND_URL,
+      `preview backend ${String(configured)} must use the code-pinned TEST backend`);
+  }
+  for (const configured of ["unverified", "https://prod.example/exec", `${VERIFIED_TEST_BACKEND_URL}x`,
+    "https://script.google.com/macros/s/AKfycbw2RWNVrJUZCEeby0OINm3hUNxcjjmlp8hUKROYUtYen8RqEqx2zDqymeKEUBS3ELplsA/exec"]) {
+    assert.equal(resolvePreviewBackend(configured), null, `preview backend ${configured} must lock, never Production fallback`);
   }
   assert.equal(resolvePreviewBackend(VERIFIED_TEST_BACKEND_URL), VERIFIED_TEST_BACKEND_URL);
   const savedBackend = process.env.CDS_PREVIEW_BACKEND_URL;
   try {
-    let upstreamCalls = 0;
-    globalThis.fetch = async () => { upstreamCalls++; return json({ ok: true }); };
-    for (const configured of [undefined, "", "unverified", "https://prod.example/exec"]) {
-      if (configured === undefined) delete process.env.CDS_PREVIEW_BACKEND_URL;
-      else process.env.CDS_PREVIEW_BACKEND_URL = configured;
+    const upstreamUrls: string[] = [];
+    globalThis.fetch = async (url: unknown) => { upstreamUrls.push(String(url)); return json({ ok: true }); };
+    for (const configured of ["unverified", "https://prod.example/exec"]) {
+      process.env.CDS_PREVIEW_BACKEND_URL = configured;
       const locked = await previewHandler({ httpMethod: "GET", path: "/api/system/health" });
-      assert.equal(locked.statusCode, 503, `preview handler ${String(configured)} must lock`);
+      assert.equal(locked.statusCode, 503, `preview handler ${configured} must lock`);
       assert.equal(JSON.parse(locked.body).code, "BACKEND_ISOLATION_UNVERIFIED");
     }
-    assert.equal(upstreamCalls, 0, "locked preview must not call any backend");
-    process.env.CDS_PREVIEW_BACKEND_URL = VERIFIED_TEST_BACKEND_URL;
-    const health = await previewHandler({ httpMethod: "GET", path: "/api/system/health" });
-    assert.equal(health.statusCode, 200);
-    assert.equal(upstreamCalls, 1);
+    assert.equal(upstreamUrls.length, 0, "locked preview must not call any backend");
+    for (const configured of [undefined, "", VERIFIED_TEST_BACKEND_URL]) {
+      if (configured === undefined) delete process.env.CDS_PREVIEW_BACKEND_URL;
+      else process.env.CDS_PREVIEW_BACKEND_URL = configured;
+      const health = await previewHandler({ httpMethod: "GET", path: "/api/system/health" });
+      assert.equal(health.statusCode, 200, `preview health with ${String(configured)} must reach pinned TEST backend`);
+      assert.equal(health.headers["x-cds-preview-backend"], "apps-script-test-isolated");
+    }
+    assert.deepEqual(upstreamUrls, [VERIFIED_TEST_BACKEND_URL, VERIFIED_TEST_BACKEND_URL, VERIFIED_TEST_BACKEND_URL],
+      "every preview health call must go to the pinned TEST backend only");
   } finally {
     if (savedBackend === undefined) delete process.env.CDS_PREVIEW_BACKEND_URL;
     else process.env.CDS_PREVIEW_BACKEND_URL = savedBackend;
   }
-  console.log("PASS BUG01 preview function fail-closed on missing/wrong/unverified backend");
+  console.log("PASS BUG01 preview function code-pinned TEST backend; wrong/Production config locks fail-closed");
 
   // Every VITE_* key referenced in src/ must be classified in the registry.
   const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => {
