@@ -789,14 +789,16 @@ function actionAssessmentQuestionTransition_Inner_(body){
   return j({ok:true,item:Object.assign({},q,{status:next,history:history})});
 }
 function assessmentExamRows_(){return makeRowMap_(assessmentSheet_('assessment_exams')).rows;}
+function qbTimeMs_(v){if(v instanceof Date)return v.getTime();var t=Date.parse(String(v||''));return isFinite(t)?t:NaN;}
+function qbDateISO_(v){var t=qbTimeMs_(v);return isFinite(t)?new Date(t).toISOString():(v?String(v):'');}
 function assessmentExamView_(r){
   return{id:String(r.ExamID),title:r.Title||'',description:r.Description||'',
     topicIds:qbParse_(r.TopicIDsJSON,[]),durationMinutes:Number(r.DurationMinutes)||0,
     questionCount:Number(r.QuestionCount)||0,assessmentType:r.AssessmentType==='mock'?'mock':'official',
-    lifecycleStatus:r.LifecycleStatus||'draft',status:r.LifecycleStatus==='published'?'active':'inactive',
+    lifecycleStatus:r.LifecycleStatus||'draft',status:(function(){if(r.LifecycleStatus!=='published')return'inactive';var n=Date.now(),a=qbTimeMs_(r.StartDate),b=qbTimeMs_(r.EndDate);return(isFinite(b)&&b<n)?'expired':(isFinite(a)&&a>n)?'inactive':'active';})(),
     approvedBy:r.ApprovedBy||'',approvedAt:r.ApprovedAt||'',publishedAt:r.PublishedAt||'',
     createdBy:r.CreatedBy||'',allowReview:String(r.AllowReview).toLowerCase()!=='false',
-    startDate:r.StartDate||'',endDate:r.EndDate||'',assignmentScope:r.AssignmentScope||'',
+    startDate:qbDateISO_(r.StartDate),endDate:qbDateISO_(r.EndDate),assignmentScope:r.AssignmentScope||'',
     assignedUserIds:qbParse_(r.AssignedUserIdsJSON,[]),assignedVillageIds:qbParse_(r.AssignedVillageIdsJSON,[]),
     assignedMilitiaCategories:qbParse_(r.AssignedMilitiaCategoriesJSON,[]),passingScore:5};
 }
@@ -909,8 +911,8 @@ function qbStartAttempt_(actor,exam,body){
   if(exam.LifecycleStatus!=='published')throw new Error('EXAM_NOT_PUBLISHED: Đề chưa được công bố.');
   if(!qbIsManager_(actor)&&!qbExamAudience_(exam,actor))throw new Error('FORBIDDEN: Kỳ kiểm tra không thuộc diện đối tượng của đồng chí.');
   var now=Date.now();
-  if(exam.StartDate&&Date.parse(exam.StartDate)>now)throw new Error('EXAM_NOT_OPEN: Kỳ thi chưa đến thời gian bắt đầu.');
-  if(exam.EndDate&&Date.parse(exam.EndDate)<now)throw new Error('EXAM_CLOSED: Kỳ thi đã kết thúc thời gian làm bài.');
+  if(exam.StartDate&&qbTimeMs_(exam.StartDate)>now)throw new Error('EXAM_NOT_OPEN: Kỳ thi chưa đến thời gian bắt đầu.');
+  if(exam.EndDate&&qbTimeMs_(exam.EndDate)<now)throw new Error('EXAM_CLOSED: Kỳ thi đã kết thúc thời gian làm bài.');
   var type=exam.AssessmentType==='mock'?'mock':'official';
   var remediationId=qbText_(body.remediationAssignmentId);
   var attempts=qbAttemptRows_().filter(function(r){
@@ -1208,7 +1210,7 @@ function qbLegacyBanks_(body,mode){
       (qbIsManager_(actor)||qbExamAudience_(r,actor));
   }).map(function(r){
     var view=assessmentExamView_(r);
-    var nowMs=Date.now(),startMs=Date.parse(view.startDate||''),endMs=Date.parse(view.endDate||'');
+    var nowMs=Date.now(),startMs=qbTimeMs_(view.startDate),endMs=qbTimeMs_(view.endDate);
     var bankStatus=(isFinite(endMs)&&endMs<nowMs)?'closed':(isFinite(startMs)&&startMs>nowMs)?'upcoming':'open';
     return{bankId:view.id,title:view.title,folderId:'',mode:type==='mock'?'mock':'exam',
       status:bankStatus,statusLabel:bankStatus==='open'?'ĐANG MỞ':bankStatus==='upcoming'?'SẮP MỞ':'ĐÃ ĐÓNG',startAt:view.startDate,endAt:view.endDate,
