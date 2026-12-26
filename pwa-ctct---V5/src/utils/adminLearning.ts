@@ -12,7 +12,7 @@ import { pickReflection, reflectionState } from "./learnerHome";
  * with a currently-reviewed reflection plus a valid self-check >= 6/10
  * (or an existing completed progress row, preserved by merge).
  */
-const normTitle = (v: any) => String(v || "").trim().toLocaleLowerCase("vi").replace(/\s+/g, " ");
+const normTitle = (v: any) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLocaleLowerCase("vi").replace(/[^a-z0-9]+/g, " ").trim();
 const validPack = (r: any) => {
   const total = Number(r?.total ?? r?.Total), correct = Number(r?.correct ?? r?.Correct),
     wrong = Number(r?.wrong ?? r?.Wrong), skip = Number((r?.skip ?? r?.Skip) || 0),
@@ -29,12 +29,32 @@ export function deriveAdminLearningData(input: {
   topics?: Array<{ id: string; title: string }>;
 }): { progress: LearningProgress[]; quizAttempts: QuizAttempt[] } {
   const topics = input.topics || [];
-  const topicByTitle = new Map(topics.map(t => [normTitle(t.title), t.id]));
-  // Quality lesson records also carry id+title for legacy packs w/o topicId.
+  // One lesson can exist under two ids: the materials catalog id
+  // (cds_material_<fileId>, where completion evidence was recorded) and the
+  // published-lesson record id (the only catalog entry left after title
+  // dedupe). Canonicalise every alias sharing a title to the published id,
+  // otherwise List/Quality match progress against the wrong id -> 0/1.
+  const idsByTitle = new Map<string, string[]>();
+  const addAlias = (title: any, id: any) => {
+    const key = normTitle(title), value = String(id || "");
+    if (!key || !value) return;
+    const ids = idsByTitle.get(key) || [];
+    if (!ids.includes(value)) ids.push(value);
+    idsByTitle.set(key, ids);
+  };
+  for (const t of topics) addAlias(t.title, t.id);
   for (const r of input.qualityRecords || []) {
-    if (r?.type === "lesson" && r.id && r.payload?.title) topicByTitle.set(normTitle(r.payload.title), String(r.payload.topicId || r.id));
+    if (r?.type === "lesson" && r.payload?.title) { addAlias(r.payload.title, r.id); addAlias(r.payload.title, r.payload.topicId); }
   }
-  const attempts: QuizAttempt[] = [...(input.quizAttempts || [])];
+  const topicByTitle = new Map<string, string>();
+  const canonicalTopicId = new Map<string, string>();
+  for (const [title, ids] of idsByTitle) {
+    const canonical = ids.find(id => !id.startsWith("cds_material_")) || ids[0];
+    topicByTitle.set(title, canonical);
+    for (const id of ids) canonicalTopicId.set(id, canonical);
+  }
+  const canon = (id: any) => canonicalTopicId.get(String(id || "")) || String(id || "");
+  const attempts: QuizAttempt[] = (input.quizAttempts || []).map(a => a.topicId ? { ...a, topicId: canon(a.topicId) } : a);
   const seenAttempt = new Set(attempts.map(a => a.id).filter(Boolean));
   for (const r of input.reviews || []) {
     const userId = String((r as any).userId || (r as any).UserID || "");
@@ -45,7 +65,7 @@ export function deriveAdminLearningData(input: {
     seenAttempt.add(id);
     attempts.push({
       id, userId, quizType: "topic",
-      topicId: String(r.topicId || (r as any).TopicID || "") || topicByTitle.get(normTitle(r.title)) || undefined,
+      topicId: canon(String(r.topicId || (r as any).TopicID || "")) || topicByTitle.get(normTitle(r.title)) || undefined,
       startedAt: r.submittedAt || "", submittedAt: r.submittedAt || undefined,
       score: Number(r.score), correctCount: Number(r.correct), wrongCount: Number(r.wrong),
       totalQuestions: Number(r.total), answers: {}, status: "submitted",
@@ -53,9 +73,10 @@ export function deriveAdminLearningData(input: {
     } as QuizAttempt);
   }
 
-  const progress: LearningProgress[] = [...(input.progress || [])];
+  const progress: LearningProgress[] = (input.progress || []).map(p => ({ ...p, topicId: canon(p.topicId) }));
   const byKey = new Map(progress.map(p => [`${p.userId}:${p.topicId}`, p]));
-  const reflections = (input.qualityRecords || []).filter(r => r?.type === "reflection" && !r.deletedAt);
+  const reflections = (input.qualityRecords || []).filter(r => r?.type === "reflection" && !r.deletedAt)
+    .map(r => r.payload?.topicId ? { ...r, payload: { ...r.payload, topicId: canon(r.payload.topicId) } } : r);
   const keys = new Set<string>();
   for (const r of reflections) {
     const userId = String(r.learnerId || r.payload?.userId || ""), topicId = String(r.payload?.topicId || "");
