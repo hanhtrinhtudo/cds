@@ -28,6 +28,7 @@ import {
 } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
+import { learnerVisibleScenarios } from "../utils/cdsV2";
 
 interface PracticeQuizProps {
   user: User;
@@ -108,7 +109,7 @@ export default function PracticeQuiz({
   const weakQuestions = buildWeakPracticeQuestions(reviewService.getReviewHistory(), audienceSortedQuestions, 10);
   const materialTopics = audienceSortedTopics.filter(topic => isMaterialTopicId(topic.id));
   const schedule = spacedSchedule(qualityRecords, user.id);
-  const publishedScenarios = qualityRecords.filter((record: any) => record.type === "scenario" && record.status === "published");
+  const publishedScenarios = learnerVisibleScenarios(qualityRecords as any[]);
   const remediationTasks = remediationAssignmentsForLearner(assignments, user.id);
   const scenarioQuestions = audienceSortedQuestions.filter(question => question.type === QuestionType.SCENARIO && isServable(question));
 
