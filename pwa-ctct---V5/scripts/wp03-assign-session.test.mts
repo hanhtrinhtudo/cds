@@ -99,6 +99,30 @@ ok("SES create blocks incomplete/out-of-plan/outsider/unknown instructor", () =>
   assert.equal(code(() => assertSessionCreate(sessionInput, records, ["u1"], actor, false)), "INSTRUCTOR_NOT_FOUND");
   assert.equal(code(() => assertSessionCreate(sessionInput, [plan(), lesson("draft")], ["u1"], actor, true)), "LESSON_NOT_PUBLISHED");
 });
+ok("SES legacy catalog topic compatibility; explicit lesson/plan stays strict", () => {
+  const legacyInput = { title: "Học tập trung chuyên đề cũ", topicId: "tLegacy",
+    startsAt: "2026-01-20T08:00:00.000Z", endsAt: "2026-01-20T11:00:00.000Z",
+    place: "Hội trường xã", instructorName: "Chính trị viên", scope: "category", militiaCategory: "specialist" };
+  const legacyTopic = { id: "tLegacy", title: "Chuyên đề cũ" };
+  // No lesson record + verified catalog topic + no explicit claim => legacy.
+  const g = assertSessionCreate(legacyInput, records, ["u1"], actor, true, legacyTopic);
+  assert.deepEqual([g.trace.planStatus, g.trace.topicId, g.trace.lessonId, g.trace.planId],
+    ["legacy", "tLegacy", "", ""]);
+  // Unverified / mismatched topic still 404s (no arbitrary topicId).
+  assert.equal(code(() => assertSessionCreate(legacyInput, records, ["u1"], actor, true)), "LESSON_NOT_FOUND");
+  assert.equal(code(() => assertSessionCreate(legacyInput, records, ["u1"], actor, true, { id: "other" })), "LESSON_NOT_FOUND");
+  // Explicit lessonId/planId claim stays strict published/approved.
+  assert.equal(code(() => assertSessionCreate({ ...legacyInput, lessonId: "missing" }, records, ["u1"], actor, true, legacyTopic)), "LESSON_NOT_FOUND");
+  assert.equal(code(() => assertSessionCreate({ ...legacyInput, planId: "p1" }, records, ["u1"], actor, true, legacyTopic)), "LESSON_NOT_FOUND");
+  assert.equal(code(() => assertSessionCreate({ ...legacyInput, lessonId: "l1", planId: "pX" }, records, ["u1"], actor, true, legacyTopic)), "PLAN_LESSON_MISMATCH");
+  // Existing draft lesson record for the topic blocks despite legacy topic.
+  const draftForTopic = { ...lesson("draft"), payload: { title: "Bài cũ", planId: "p1", topicId: "tLegacy" } };
+  assert.equal(code(() => assertSessionCreate(legacyInput, [plan(), draftForTopic], ["u1"], actor, true, legacyTopic)), "LESSON_NOT_PUBLISHED");
+  // Legacy session lifecycle revalidation passes with verified topic, blocks without.
+  const legacySession = { id: "sLegacy", status: "approved", ...legacyInput, lessonId: "", planId: "", participantUserIds: ["u1"] };
+  assert.deepEqual(assertSessionTransition(legacySession, "published", { records, actor, now, legacyTopic }), { idempotent: false });
+  assert.equal(code(() => assertSessionTransition(legacySession, "published", { records, actor, now })), "LESSON_NOT_FOUND");
+});
 
 // ---------- SES: lifecycle + learner scope ----------
 ok("SES lifecycle publish/complete/cancel-reason, terminal states, revalidation", () => {
@@ -151,6 +175,11 @@ for (const [label, path] of [
     assert.throws(() => guard("assign", { topicId: "t1", participantUserIds: ["u9"] }, records, ["u1"], actor, at), /RECIPIENT_OUT_OF_SCOPE/);
     const s = guard("sessionCreate", sessionInput, records, ["u1"], actor, at, true);
     assert.equal(s.trace.planId, "p1");
+    const legacy = guard("sessionCreate", { title: "Buổi cũ", topicId: "tLegacy", startsAt: sessionInput.startsAt, endsAt: sessionInput.endsAt, place: "Hội trường", instructorName: "CTV", scope: "all" }, records, ["u1"], actor, at, true);
+    assert.deepEqual([legacy.trace.planStatus, legacy.trace.topicId, legacy.trace.lessonId], ["legacy", "tLegacy", ""]);
+    assert.throws(() => guard("sessionCreate", { title: "Buổi cũ", topicId: "tLegacy", lessonId: "missing", startsAt: sessionInput.startsAt, endsAt: sessionInput.endsAt, place: "Hội trường", instructorName: "CTV", scope: "all" }, records, ["u1"], actor, at, true), /LESSON_NOT_FOUND/);
+    assert.throws(() => guard("sessionCreate", { title: "Buổi cũ", topicId: "tLegacy", planId: "p1", startsAt: sessionInput.startsAt, endsAt: sessionInput.endsAt, place: "Hội trường", instructorName: "CTV", scope: "all" }, records, ["u1"], actor, at, true), /LESSON_NOT_FOUND/);
+    assert.equal(guard("sessionTransition", { session: { id: "sL", status: "approved", topicId: "tLegacy", lessonId: "", planId: "", instructorName: "CTV", place: "Hội trường", startsAt: sessionInput.startsAt, endsAt: sessionInput.endsAt, participantUserIds: ["u1"] }, next: "published" }, records, [], actor, at).idempotent, false);
     assert.throws(() => guard("sessionCreate", { ...sessionInput, scope: "users", participantUserIds: ["u9"] }, records, ["u1"], actor, at, true), /RECIPIENT_OUT_OF_SCOPE/);
     const sess = { id: "s1", status: "published", ...sessionInput, topicId: "t1", participantUserIds: ["u1"] };
     assert.throws(() => guard("sessionTransition", { session: sess, next: "cancelled" }, records, [], actor, at), /SESSION_CANCEL_REASON_REQUIRED/);
