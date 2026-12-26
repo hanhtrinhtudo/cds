@@ -1161,6 +1161,12 @@ function analyticsSummarize_(rows) {
   var users = {};
   var units = {};
   var todayRows = rows.filter(function(r) { return analyticsEventMatchesRange_(r, "today"); });
+  var practiceSeen = {};
+  var practiceRows = rows.filter(function(r) {
+    if (r.EventType !== "QUIZ_SUBMIT" || r.Score === "" || !isFinite(Number(r.Score)) || Number(r.Score) < 0 || Number(r.Score) > 10) return false;
+    var k = String(r.EventID || "").indexOf("quiz_") === 0 ? String(r.EventID) : [r.UserID || r.Username || "", r.ResourceID || "", r.Score, String(r.CreatedAt || "").slice(0, 16)].join(":");
+    if (practiceSeen[k]) return false; practiceSeen[k] = true; return true;
+  });
   rows.forEach(function(r) {
     var uid = String(r.UserID || "");
     if (uid) users[uid] = true;
@@ -1169,12 +1175,11 @@ function analyticsSummarize_(rows) {
     if (uid) units[unit].usersMap[uid] = true;
     if (analyticsEventMatchesRange_(r, "7d") && uid) units[unit].activeUsersMap[uid] = true;
     if (r.EventType === "MARK_COMPLETE") units[unit].completed++;
-    if (r.EventType === "QUIZ_SUBMIT") units[unit].quizAttempts++;
-    if (r.Score !== "" && isFinite(Number(r.Score))) { units[unit].scoreTotal += Number(r.Score); units[unit].scoreCount++; }
+    // unit practice totals filled from practiceRows below
   });
-  var quizRows = rows.filter(function(r) { return r.EventType === "QUIZ_SUBMIT"; });
-  var scoreRows = rows.filter(function(r) { return r.Score !== "" && isFinite(Number(r.Score)); });
-  var averageScore = scoreRows.length ? Math.round(scoreRows.reduce(function(s,r){return s+Number(r.Score);},0) / scoreRows.length * 10) / 10 : null;
+  practiceRows.forEach(function(r) { var unit = String(r.Unit || "Chưa xác định"); units[unit] = units[unit] || { unit: unit, usersMap: {}, activeUsersMap: {}, completed: 0, scoreTotal: 0, scoreCount: 0, quizAttempts: 0 }; units[unit].quizAttempts++; units[unit].scoreTotal += Number(r.Score); units[unit].scoreCount++; });
+  var quizRows = practiceRows;
+  var averageScore = practiceRows.length ? practiceRows.reduce(function(s,r){return s+Number(r.Score);},0) / practiceRows.length : null;
   return {
     totalUsers: Object.keys(users).length,
     activeToday: Object.keys(todayRows.reduce(function(m,r){ if(r.UserID) m[r.UserID]=true; return m; }, {})).length,
@@ -1184,7 +1189,7 @@ function analyticsSummarize_(rows) {
     completedTopics: rows.filter(function(r){return r.EventType === "MARK_COMPLETE";}).length,
     quizSubmissions: quizRows.length,
     averageScore: averageScore,
-    weakLearners: Object.keys(rows.filter(function(r){return r.Score!==''&&isFinite(Number(r.Score))&&Number(r.Score)<6;}).reduce(function(m,r){if(r.UserID)m[r.UserID]=true;return m;},{})).length,
+    weakLearners: Object.keys(practiceRows.filter(function(r){return Number(r.Score)<6;}).reduce(function(m,r){if(r.UserID)m[r.UserID]=true;return m;},{})).length,
     units: Object.keys(units).map(function(k) {
       var u = units[k];
       return {
@@ -1192,7 +1197,7 @@ function analyticsSummarize_(rows) {
         users: Object.keys(u.usersMap).length,
         activeUsers: Object.keys(u.activeUsersMap).length,
         completionRate: null,
-        averageScore: u.scoreCount ? Math.round(u.scoreTotal / u.scoreCount * 10) / 10 : null,
+        averageScore: u.scoreCount ? u.scoreTotal / u.scoreCount : null,
         scoreCount: u.scoreCount
       };
     }),

@@ -1140,6 +1140,12 @@ function analyticsSummarize_(rows) {
   var users = {};
   var units = {};
   var todayRows = rows.filter(function(r) { return analyticsEventMatchesRange_(r, "today"); });
+  var practiceSeen = {};
+  var practiceRows = rows.filter(function(r) {
+    if (r.EventType !== "QUIZ_SUBMIT" || r.Score === "" || !isFinite(Number(r.Score)) || Number(r.Score) < 0 || Number(r.Score) > 10) return false;
+    var k = String(r.EventID || "").indexOf("quiz_") === 0 ? String(r.EventID) : [r.UserID || r.Username || "", r.ResourceID || "", r.Score, String(r.CreatedAt || "").slice(0, 16)].join(":");
+    if (practiceSeen[k]) return false; practiceSeen[k] = true; return true;
+  });
   rows.forEach(function(r) {
     var uid = String(r.UserID || "");
     if (uid) users[uid] = true;
@@ -1148,8 +1154,7 @@ function analyticsSummarize_(rows) {
     if (uid) units[unit].usersMap[uid] = true;
     if (analyticsEventMatchesRange_(r, "7d") && uid) units[unit].activeUsersMap[uid] = true;
     if (r.EventType === "MARK_COMPLETE") units[unit].completed++;
-    if (r.EventType === "QUIZ_SUBMIT") units[unit].quizAttempts++;
-    if (r.Score !== "" && isFinite(Number(r.Score))) { units[unit].scoreTotal += Number(r.Score); units[unit].scoreCount++; }
+    // unit practice totals filled from practiceRows below
   });
   var quizRows = rows.filter(function(r) { return r.EventType === "QUIZ_SUBMIT"; });
   var scoreRows = rows.filter(function(r) { return r.Score !== "" && isFinite(Number(r.Score)); });
