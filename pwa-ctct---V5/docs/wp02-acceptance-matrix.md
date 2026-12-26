@@ -16,7 +16,7 @@ Baseline 05dd87c; TEST only; 7 WP-01 Release Gate preserved.
 | API-05 | PASS | wp02-ac fault injection |
 | API-06 | PASS | wp02-ac fault injection |
 | API-07 | PASS | wp02-ac fault injection |
-| API-08 | PASS | wp02-ac fault injection |
+| API-08 | PASS | wp02-ac fault injection + scripts/api08-session.test.mts 5/5 behavioral (A loading→B, deferred hydration→B, sync-in-flight→B, retry-wait→B, A relogin exactly-once); session binding userId+token+generation across App/persistence/analytics/review/queue |
 | LOAD-01 | PASS | wp02.test loadState + App settled/banner/retry |
 | LOAD-02 | PASS | wp02.test loadState + App settled/banner/retry |
 | LOAD-03 | PASS | wp02.test loadState + App settled/banner/retry |
@@ -176,4 +176,10 @@ Sequential round-robin on Deploy Preview #4 at HEAD 271377e
   **4173 ms** vs baseline health median **4760 ms** (**−12.3%**).
   The other four flows show no unexplained >20% regression
   (JS +18.8% within limit, catalog/quiz faster, HTML explained by
-  dispersion above). LOG-07 PASS; total **59 PASS**.
+  dispersion above). LOG-07 PASS (see closure-2 addendum); total **59 PASS**.
+
+### Closure-2 addendum (API-08 + LOG-07 business flows)
+
+- API-08: `scripts/api08-session.test.mts` 5/5 PASS, wired into `test:wp02`; `test:wp01`, lint, build PASS.
+- LOG-07 authenticated business flows (before = HEAD ed598c4 Preview TEST, synthetic admin, 5 runs/flow, round-robin): learner home median 7614 ms, admin overview 7456 ms, learner list 5193 ms, report 6353 ms, save operation 5423 ms (same operation ID replayed, exactly 1 record). Raw/SD/range/method in `docs/wp02-log07-perf.md`.
+- Honest limitation: no authenticated pre-WP-02 baseline exists and the old build cannot be safely redeployed to Preview; equivalent method = rerun identical protocol after closure-2 upload (after = new HEAD) and flag unexplained >20% median regression. Parent must rerun before declaring final DONE.
