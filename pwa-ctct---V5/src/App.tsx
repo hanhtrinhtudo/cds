@@ -19,7 +19,7 @@ const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(
 import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
-import { apiClient } from "./services/apiClient";
+import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
 import { authService, isLegacyAppsScriptAuthMode } from "./services/authService";
 import { userService } from "./services/userService";
 import { learningService } from "./services/learningService";
@@ -247,13 +247,18 @@ export default function App() {
   // Run sources independently: fulfilled sources apply, failed sources keep
   // previous data (stale) or error -- never a silent []. Retry calls this
   // with only the failed keys, so on-screen input/state is untouched.
-  const runSources = async (loaders: Record<string, SourceLoader>) => {
+  // API-08: bind userId+token+generation at task start. Results arriving
+  // after a logout/switch are discarded whole -- no apply, no source-state
+  // overwrite of the successor session.
+  const runSources = async (loaders: Record<string, SourceLoader>, binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
     const keys = Object.keys(loaders);
     if (!keys.length) return { succeeded: [] as string[], failed: [] as string[] };
+    if (!isSessionCurrent(binding)) return { succeeded: [] as string[], failed: keys };
     setSourceStates(previous => beginSources(previous, keys));
     const settled = await settleSources(
       Object.fromEntries(keys.map(key => [key, loaders[key].load()])) as Record<string, Promise<any>>
     );
+    if (!isSessionCurrent(binding)) return { succeeded: [] as string[], failed: keys };
     const results: Record<string, PromiseSettledResult<unknown>> = {};
     for (const key of keys) {
       const result = settled[key];
@@ -269,7 +274,14 @@ export default function App() {
     return { succeeded: applied.succeeded, failed: applied.failed };
   };
 
-  const markSourcesError = (keys: string[], message: string) => {
+  // Anonymous (init) binding that is still current may adopt the session
+  // user it just resolved; a binding for another account stays stale.
+  const bindForUser = (userId: string, binding?: SessionBinding): SessionBinding =>
+    binding && binding.userId === null && isSessionCurrent(binding) ? bindSession(userId)
+      : binding ?? bindSession(userId);
+
+  const markSourcesError = (keys: string[], message: string, binding?: SessionBinding) => {
+    if (binding && !isSessionCurrent(binding)) return;
     setSourceStates(previous => {
       const next = { ...previous };
       for (const key of keys) next[key] = errorState(previous[key]?.data != null ? previous[key] : undefined, message);
@@ -278,16 +290,21 @@ export default function App() {
     });
   };
 
-  const refreshPendingSync = (userId: string) => {
+  const refreshPendingSync = (userId: string, binding: SessionBinding = bindSession(userId)) => {
+    if (!isSessionCurrent(binding) || binding.userId !== userId) return;
     try { setPendingSync(offlineSyncQueue.pendingSummary(userId)); }
-    catch { setSyncNotice("Không đọc được hàng đợi đồng bộ trên thiết bị; dữ liệu chờ vẫn được giữ nguyên để khôi phục."); }
+    catch { if (isSessionCurrent(binding)) setSyncNotice("Không đọc được hàng đợi đồng bộ trên thiết bị; dữ liệu chờ vẫn được giữ nguyên để khôi phục."); }
   };
 
   // Single point where a queued write becomes confirmed (BUG04): merge the
   // server row into confirmed state, then emit analytics with the
   // deterministic eventId the backend dedupes. Pending/rejected items
   // never reach here, so score/progress/report/analytics stay clean.
-  const handleConfirmedItem = (item: OfflineSyncItem, response: unknown) => {
+  const handleConfirmedItem = (item: OfflineSyncItem, response: unknown, binding: SessionBinding) => {
+    // API-08: confirmed under a session that has since switched: the server
+    // row stands for its owner, but nothing merges into the successor's
+    // UI/cache/score and no analytics/review mark fires under B.
+    if (!isSessionCurrent(binding) || binding.userId !== item.userId) return;
     const row = (response as any)?.item;
     if (row) {
       if (item.type === "progress.upsert") {
@@ -298,7 +315,7 @@ export default function App() {
         setQuizAttempts(previous => mergeAttemptsById(previous, [confirmed]));
       } else if (item.type === "review.save") {
         reviewService.markReviewConfirmed(
-          String(item.payload.sourceType || "practice") as any, String(item.payload.attemptId || ""));
+          String(item.payload.sourceType || "practice") as any, String(item.payload.attemptId || ""), item.userId);
         setReviewVersion(previous => previous + 1);
       } else if (item.type === "bookmark.toggle") {
         const confirmed = mapRemoteBookmark(row);
@@ -309,45 +326,59 @@ export default function App() {
     }
     setPersistenceAvailable(true);
     const event = analyticsEventForConfirmedItem(item);
-    const token = apiClient.getAuthToken();
-    if (event && token) {
+    const token = binding.token;
+    if (event && token && isSessionCurrent(binding)) {
       void analyticsService.logEvent(token, { ...event, sessionId: analyticsSessionId }).catch(() => undefined);
     }
   };
 
-  const flushPendingSync = async (user: User, force = false) => {
-    const token = apiClient.getAuthToken();
+  const flushPendingSync = async (user: User, force = false, passedBinding?: SessionBinding) => {
+    const binding = bindForUser(user.id, passedBinding);
+    if (!isSessionCurrent(binding) || binding.userId !== user.id) return;
+    const token = binding.token;
     if (token) {
       try {
-        await offlineSyncQueue.flushQueue(token, user.id, undefined, { force, onConfirmed: handleConfirmedItem });
+        await offlineSyncQueue.flushQueue(token, user.id, undefined, {
+          force,
+          isCurrent: () => isSessionCurrent(binding),
+          onConfirmed: (item, response) => handleConfirmedItem(item, response, binding),
+        });
       } catch {
-        setSyncNotice("Không ghi được trạng thái hàng đợi đồng bộ; các mục chờ vẫn được giữ và sẽ gửi lại, không tính trùng.");
+        runIfSessionCurrent(binding, () => setSyncNotice("Không ghi được trạng thái hàng đợi đồng bộ; các mục chờ vẫn được giữ và sẽ gửi lại, không tính trùng."));
       }
     }
-    refreshPendingSync(user.id);
+    refreshPendingSync(user.id, binding);
   };
 
   // Enqueue-first submit (BUG04): durable pending -> flush -> confirmed.
   const submitSync = async (userId: string, type: OfflineSyncItem["type"], payload: Record<string, unknown>, idempotencyKey: string) => {
+    const binding = bindSession(userId);
     try {
       const outcome = await submitPendingFirst({
         userId, type, payload, idempotencyKey,
-        token: apiClient.getAuthToken(), onConfirmed: handleConfirmedItem
+        // Born-stale submit still enqueues for its owner, sends nothing.
+        token: isSessionCurrent(binding) ? binding.token : null,
+        isCurrent: () => isSessionCurrent(binding),
+        onConfirmed: (item, response) => handleConfirmedItem(item, response, binding),
       });
-      refreshPendingSync(userId);
-      if (outcome.status === "rejected") {
-        setSyncNotice("Máy chủ chưa chấp nhận một mục dữ liệu; nội dung vẫn được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo. Đồng chí bấm Đồng bộ lại hoặc kiểm tra kết nối.");
-      } else if (outcome.status === "confirmed") setSyncNotice("");
-      return outcome;
+      refreshPendingSync(userId, binding);
+      if (isSessionCurrent(binding)) {
+        if (outcome.status === "rejected") {
+          setSyncNotice("Máy chủ chưa chấp nhận một mục dữ liệu; nội dung vẫn được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo. Đồng chí bấm Đồng bộ lại hoặc kiểm tra kết nối.");
+        } else if (outcome.status === "confirmed") setSyncNotice("");
+        return outcome;
+      }
+      // Switched mid-submit: successor UI hears "pending", never A's result.
+      return { ...outcome, status: "pending" as const };
     } catch {
-      refreshPendingSync(userId);
-      setSyncNotice("Chưa lưu được mục chờ đồng bộ trên thiết bị; nội dung đang nhập vẫn giữ trên màn hình, chưa tính vào điểm/tiến độ/báo cáo.");
+      refreshPendingSync(userId, binding);
+      runIfSessionCurrent(binding, () => setSyncNotice("Chưa lưu được mục chờ đồng bộ trên thiết bị; nội dung đang nhập vẫn giữ trên màn hình, chưa tính vào điểm/tiến độ/báo cáo."));
       return null;
     }
   };
 
-  const sourceLoaders = (sessionUser: User | null): Record<string, SourceLoader> => {
-    const token = apiClient.getAuthToken() || "";
+  const sourceLoaders = (sessionUser: User | null, binding?: SessionBinding): Record<string, SourceLoader> => {
+    const token = (binding ? binding.token : apiClient.getAuthToken()) || "";
     const legacy = isLegacyAppsScriptAuthMode();
     const canViewUsers = permissionService.isManagement(sessionUser);
     const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
@@ -360,7 +391,7 @@ export default function App() {
             reviewService.setCurrentUser(user.id);
             refreshPendingSync(user.id);
             enterManagementHomeIfDefaultRoute(user, setActiveTab);
-            if (!user.mustChangePassword) void loadAllData();
+            if (!user.mustChangePassword) void loadAllData(binding);
           }
         }
       },
@@ -458,14 +489,15 @@ export default function App() {
     };
   };
 
-  const loadPublishedLessonTopics = async () =>
-    runSources(pickLoaders(sourceLoaders(authService.getCurrentUser()), ["publishedLessons"]));
+  const loadPublishedLessonTopics = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) =>
+    runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["publishedLessons"]), binding);
 
-  const loadOptionalLegacyData = async (sessionUser: User | null) =>
-    runSources(pickLoaders(sourceLoaders(sessionUser),
-      ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]));
+  const loadOptionalLegacyData = async (sessionUser: User | null, binding: SessionBinding = bindSession(sessionUser?.id ?? null)) =>
+    runSources(pickLoaders(sourceLoaders(sessionUser, binding),
+      ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]), binding);
 
-  const loadNewsInBackground = async () => {
+  const loadNewsInBackground = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
+    if (!isSessionCurrent(binding)) return;
     const cachedNews = readCachedNews();
     if (cachedNews.length) {
       // Cached news is stale until the fetch confirms it, not fresh data.
@@ -480,75 +512,93 @@ export default function App() {
     }
     setNewsLoading(true);
     try {
-      await runSources(pickLoaders(sourceLoaders(authService.getCurrentUser()), ["news"]));
+      await runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["news"]), binding);
     } finally {
-      setNewsLoading(false);
+      runIfSessionCurrent(binding, () => setNewsLoading(false));
     }
   };
 
-  const loadAllData = async () => {
+  const loadAllData = async (binding?: SessionBinding) => {
     const sessionUser = authService.getCurrentUser();
+    const bound = sessionUser ? bindForUser(sessionUser.id, binding) : binding ?? bindSession(null);
+    if (!isSessionCurrent(bound)) return;
+    if (bound.userId !== null && sessionUser?.id !== bound.userId) return;
     if (isLegacyAppsScriptAuthMode()) {
       setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
       // First paint: topics/exams only. Optional/persistence/news sources
-      // load deferred, each with its own state (BUG03).
-      await runSources(pickLoaders(sourceLoaders(sessionUser), ["topics", "exams"]));
-      deferNonCritical(() => { void loadPublishedLessonTopics(); }, 900);
-      deferNonCritical(() => { void loadOptionalLegacyData(sessionUser); }, 500);
-      if (sessionUser) deferNonCritical(() => { void hydratePersistenceData(sessionUser); }, 1400);
-      deferNonCritical(() => { void loadNewsInBackground(); }, 2200);
+      // load deferred, each with its own state (BUG03). Deferred tasks keep
+      // this binding: after a switch they no-op instead of running as B.
+      await runSources(pickLoaders(sourceLoaders(sessionUser, bound), ["topics", "exams"]), bound);
+      if (!isSessionCurrent(bound)) return;
+      deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
+      deferNonCritical(() => { if (isSessionCurrent(bound)) void loadOptionalLegacyData(sessionUser, bound); }, 500);
+      if (sessionUser) deferNonCritical(() => { if (isSessionCurrent(bound)) void hydratePersistenceData(sessionUser, undefined, bound); }, 1400);
+      deferNonCritical(() => { if (isSessionCurrent(bound)) void loadNewsInBackground(bound); }, 2200);
       return;
     }
-    await runSources(pickLoaders(sourceLoaders(sessionUser),
-      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory", "news", "notifications", "auditLogs", "rankings"]));
-    deferNonCritical(() => { void loadPublishedLessonTopics(); }, 900);
+    await runSources(pickLoaders(sourceLoaders(sessionUser, bound),
+      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory", "news", "notifications", "auditLogs", "rankings"]), bound);
+    if (!isSessionCurrent(bound)) return;
+    deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
   };
 
-  const hydratePersistenceData = async (sessionUser: User, onlyKeys?: string[]): Promise<boolean> => {
+  const hydratePersistenceData = async (sessionUser: User, onlyKeys?: string[], passedBinding?: SessionBinding): Promise<boolean> => {
+    const binding = bindForUser(sessionUser.id, passedBinding);
+    // Deferred hydration of the previous account firing after B logged in:
+    // no setCurrentUser(A), no flush of A's queue with B's token, no UI.
+    if (!isSessionCurrent(binding) || binding.userId !== sessionUser.id) return false;
     reviewService.setCurrentUser(sessionUser.id);
-    refreshPendingSync(sessionUser.id);
+    refreshPendingSync(sessionUser.id, binding);
     const keys = onlyKeys || ["persistenceProgress", "persistenceAttempts", "persistenceReviews", "persistenceBookmarks",
       ...(permissionService.isManagement(sessionUser) ? ["adminLearning"] : [])];
-    const token = apiClient.getAuthToken();
+    const token = binding.token;
     if (!token) {
       setPersistenceAvailable(false);
-      markSourcesError(keys, "Chưa có phiên đăng nhập để tải dữ liệu học tập từ máy chủ.");
+      markSourcesError(keys, "Chưa có phiên đăng nhập để tải dữ liệu học tập từ máy chủ.", binding);
       return false;
     }
     try {
       const health = await persistenceService.health();
+      if (!isSessionCurrent(binding)) return false;
       if (!persistenceService.isSupported(health)) {
         setPersistenceAvailable(false);
-        markSourcesError(keys, "Máy chủ chưa sẵn sàng đồng bộ dữ liệu học tập.");
+        markSourcesError(keys, "Máy chủ chưa sẵn sàng đồng bộ dữ liệu học tập.", binding);
         return false;
       }
     } catch {
+      if (!isSessionCurrent(binding)) return false;
       setPersistenceAvailable(false);
-      markSourcesError(keys, "Chưa kết nối được máy chủ đồng bộ dữ liệu học tập.");
+      markSourcesError(keys, "Chưa kết nối được máy chủ đồng bộ dữ liệu học tập.", binding);
       return false;
     }
+    if (!isSessionCurrent(binding)) return false;
     setPersistenceAvailable(true);
     // Confirm pending writes first (exactly once, analytics after confirm),
     // then fetch authoritative confirmed rows per source.
-    await flushPendingSync(sessionUser);
+    await flushPendingSync(sessionUser, false, binding);
+    if (!isSessionCurrent(binding)) return false;
     if (keys.includes("adminLearning")
       && !["success", "empty"].includes(sourceStatesRef.current.publishedLessons?.status || "")) {
-      await loadPublishedLessonTopics();
+      await loadPublishedLessonTopics(binding);
+      if (!isSessionCurrent(binding)) return false;
     }
-    const result = await runSources(pickLoaders(sourceLoaders(sessionUser), keys));
-    if (!onlyKeys) void hydrateAnalyticsCapability(sessionUser, "APP_OPEN");
-    return result.failed.length === 0;
+    const result = await runSources(pickLoaders(sourceLoaders(sessionUser, binding), keys), binding);
+    if (!onlyKeys && isSessionCurrent(binding)) void hydrateAnalyticsCapability(sessionUser, "APP_OPEN", binding);
+    return isSessionCurrent(binding) && result.failed.length === 0;
   };
 
-  const hydrateAnalyticsCapability = async (sessionUser: User, initialEvent?: AnalyticsEventType): Promise<boolean> => {
-    const token = apiClient.getAuthToken();
+  const hydrateAnalyticsCapability = async (sessionUser: User, initialEvent?: AnalyticsEventType, passedBinding?: SessionBinding): Promise<boolean> => {
+    const binding = bindForUser(sessionUser.id, passedBinding);
+    if (!isSessionCurrent(binding) || binding.userId !== sessionUser.id) return false;
+    const token = binding.token;
     if (!token) {
       setAnalyticsAvailable(false);
-      markSourcesError(["analytics"], "Chưa có phiên để tải thống kê hoạt động.");
+      markSourcesError(["analytics"], "Chưa có phiên để tải thống kê hoạt động.", binding);
       return false;
     }
     try {
       const health = await analyticsService.health(token);
+      if (!isSessionCurrent(binding)) return false;
       const supported = analyticsService.isSupported(health);
       setAnalyticsAvailable(supported);
       if (supported) {
@@ -557,37 +607,50 @@ export default function App() {
           sourceStatesRef.current = next;
           return next;
         });
-        if (initialEvent) {
+        if (initialEvent && isSessionCurrent(binding)) {
           void analyticsService.logEvent(token, {
             eventType: initialEvent, resourceType: "app",
             sessionId: analyticsSessionId, metadata: { role: sessionUser.role }
           }).catch(() => undefined);
         }
       } else {
-        markSourcesError(["analytics"], "Máy chủ chưa sẵn sàng thống kê hoạt động.");
+        markSourcesError(["analytics"], "Máy chủ chưa sẵn sàng thống kê hoạt động.", binding);
       }
       return supported;
     } catch {
+      if (!isSessionCurrent(binding)) return false;
       setAnalyticsAvailable(false);
-      markSourcesError(["analytics"], "Chưa tải được thống kê hoạt động.");
+      markSourcesError(["analytics"], "Chưa tải được thống kê hoạt động.", binding);
       return false;
     }
   };
 
   const logAnalyticsEvent = (eventType: AnalyticsEventType, event: Partial<AnalyticsEventPayload> = {}) => {
-    if (!analyticsAvailable) return;
-    const token = apiClient.getAuthToken();
-    if (!token) return;
-    deferNonCritical(() => { void analyticsService.logEvent(token, {
-      eventType, sessionId: analyticsSessionId, ...event
-    }).catch(() => undefined); }, 1200);
+    if (!analyticsAvailable || !currentUser) return;
+    // Bind the rendering session's user (not whoever is stored later): a
+    // deferred event must not be sent after logout/switch, under any token.
+    const binding = bindSession(currentUser.id);
+    if (!isSessionCurrent(binding) || !binding.token) return;
+    const send = () => {
+      if (!isSessionCurrent(binding) || !binding.token) return;
+      void analyticsService.logEvent(binding.token, {
+        eventType, sessionId: analyticsSessionId, ...event
+      }).catch(() => undefined);
+    };
+    // LOGOUT is sent while its session is still current; deferring it past
+    // the logout would (correctly) drop it as a stale-session event.
+    if (eventType === "LOGOUT") send();
+    else deferNonCritical(send, 1200);
   };
 
   // Reconnect: flush pending exactly once, then re-hydrate confirmed rows.
   useEffect(() => {
     if (!currentUser) return undefined;
+    const binding = bindSession(currentUser.id);
     const flushWhenOnline = () => {
-      void flushPendingSync(currentUser).then(() => hydratePersistenceData(currentUser));
+      if (!isSessionCurrent(binding)) return;
+      void flushPendingSync(currentUser, false, binding)
+        .then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(currentUser, undefined, binding); });
     };
     window.addEventListener("online", flushWhenOnline);
     return () => window.removeEventListener("online", flushWhenOnline);
@@ -600,23 +663,29 @@ export default function App() {
     const failed = failedSourceKeys(sourceStatesRef.current).filter(key => key !== "analytics");
     if (!failed.length) return;
     const sessionUser = authService.getCurrentUser() || currentUser;
+    const binding = bindSession(sessionUser?.id ?? null);
+    if (!isSessionCurrent(binding)) return;
     const persistenceFailed = failed.filter(key => PERSISTENCE_SOURCE_KEYS.includes(key));
     const otherFailed = failed.filter(key => !PERSISTENCE_SOURCE_KEYS.includes(key) && key !== "news");
-    if (otherFailed.length) await runSources(pickLoaders(sourceLoaders(sessionUser), otherFailed));
-    if (failed.includes("news")) await loadNewsInBackground();
-    if (persistenceFailed.length && sessionUser) await hydratePersistenceData(sessionUser, persistenceFailed);
+    if (otherFailed.length) await runSources(pickLoaders(sourceLoaders(sessionUser, binding), otherFailed), binding);
+    if (!isSessionCurrent(binding)) return;
+    if (failed.includes("news")) await loadNewsInBackground(binding);
+    if (persistenceFailed.length && sessionUser && isSessionCurrent(binding)) await hydratePersistenceData(sessionUser, persistenceFailed, binding);
   };
 
   const initApp = async () => {
+    const binding = bindSession(authService.getCurrentUser()?.id ?? null);
     try {
       if (isLegacyAppsScriptAuthMode()) {
         setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-        await runSources(pickLoaders(sourceLoaders(null), ["session"]));
+        await runSources(pickLoaders(sourceLoaders(null, binding), ["session"]), binding);
       } else {
-        await runSources(pickLoaders(sourceLoaders(null), ["units", "session"]));
+        await runSources(pickLoaders(sourceLoaders(null, binding), ["units", "session"]), binding);
       }
     } finally {
-      setIsLoading(false);
+      // A successor login owns the loading state now; only clear it when
+      // this session is still current or nobody is logged in.
+      if (isSessionCurrent(binding) || !apiClient.getAuthToken()) setIsLoading(false);
     }
   };
 
@@ -692,23 +761,24 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   // Authentication triggers
   const handleLogin = async (user: User | null) => {
     if (user) {
+      const binding = bindSession(user.id);
       setCurrentUser(user);
       reviewService.setCurrentUser(user.id);
-      refreshPendingSync(user.id);
+      refreshPendingSync(user.id, binding);
       enterManagementHomeIfDefaultRoute(user, setActiveTab);
       if (user.mustChangePassword) return;
       if (isLegacyAppsScriptAuthMode()) {
         setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
         setIsLoading(true);
-        await loadAllData();
-        await hydrateAnalyticsCapability(user, "LOGIN");
-        setIsLoading(false);
+        await loadAllData(binding);
+        if (isSessionCurrent(binding)) await hydrateAnalyticsCapability(user, "LOGIN", binding);
+        runIfSessionCurrent(binding, () => setIsLoading(false));
         return;
       }
       setIsLoading(true);
-      await loadAllData();
-      await hydrateAnalyticsCapability(user, "LOGIN");
-      setIsLoading(false);
+      await loadAllData(binding);
+      if (isSessionCurrent(binding)) await hydrateAnalyticsCapability(user, "LOGIN", binding);
+      runIfSessionCurrent(binding, () => setIsLoading(false));
     } else {
       await authService.logout();
       setCurrentUser(null);
@@ -722,6 +792,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const handleLogout = async () => {
     logAnalyticsEvent("LOGOUT", { resourceType: "auth" });
     await authService.logout();
+    if (apiClient.getAuthToken()) return; // successor session owns the UI now
     setCurrentUser(null);
     setPreviewAsLearner(false);
     setAccessDeniedTab(null);
@@ -832,11 +903,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return outcome?.status === "confirmed";
     }
     try {
+      const binding = bindSession(authService.getCurrentUser()?.id ?? null);
       await learningService.updateProgress(topicId, percent, status);
-      await loadAllData();
-      return true;
+      if (isSessionCurrent(binding)) await loadAllData(binding);
+      return isSessionCurrent(binding);
     } catch {
-      setSyncNotice("Chưa ghi được tiến độ lên máy chủ; trạng thái hoàn thành chưa được tính, đồng chí thử lại khi có mạng.");
+      runIfSessionCurrent(bindSession(currentUser?.id ?? null), () => setSyncNotice("Chưa ghi được tiến độ lên máy chủ; trạng thái hoàn thành chưa được tính, đồng chí thử lại khi có mạng."));
       return false;
     }
   };
@@ -864,11 +936,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return outcome?.status === "confirmed";
     }
     try {
+      const binding = bindSession(attempt.userId);
       await apiClient.post("/api/quiz/save-attempt", attempt);
-      await loadAllData();
-      return true;
+      if (isSessionCurrent(binding)) await loadAllData(binding);
+      return isSessionCurrent(binding);
     } catch {
-      setSyncNotice("Chưa ghi được kết quả luyện tập lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo, bài làm vẫn giữ trên màn hình.");
+      runIfSessionCurrent(bindSession(attempt.userId), () => setSyncNotice("Chưa ghi được kết quả luyện tập lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo, bài làm vẫn giữ trên màn hình."));
       return false;
     }
   };
@@ -902,10 +975,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return;
     }
     try {
+      const binding = bindSession(attempt.userId);
       await apiClient.post("/api/exam-attempts/save-attempt", attempt);
-      await loadAllData();
+      if (isSessionCurrent(binding)) await loadAllData(binding);
     } catch {
-      setSyncNotice("Chưa ghi được kết quả kiểm tra lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo.");
+      runIfSessionCurrent(bindSession(attempt.userId), () => setSyncNotice("Chưa ghi được kết quả kiểm tra lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo."));
     }
   };
 
@@ -937,7 +1011,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }, [activeTab, navigationSequence]);
 
   React.useEffect(() => {
-    const onRecordsChanged = () => { void loadPublishedLessonTopics(); };
+    const onRecordsChanged = () => { void loadPublishedLessonTopics(bindSession(currentUser?.id ?? null)); };
     window.addEventListener("cds:records-changed", onRecordsChanged);
     return () => window.removeEventListener("cds:records-changed", onRecordsChanged);
   }, [currentUser?.id]);
@@ -966,7 +1040,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       }
       setAccessDeniedTab(null);
       if (tab === "admin") setPreviewAsLearner(false);
-      void loadPublishedLessonTopics();
+      void loadPublishedLessonTopics(bindSession(currentUser.id));
       setActiveTab(tab);
       setNavArg(null);
       setMobileMenuOpen(false);
@@ -980,12 +1054,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   // tạo hiện ngay, không cần tải lại trang (F5).
   const refreshVisibleData = () => {
     if (!currentUser || currentUser.mustChangePassword) return;
-    void loadPublishedLessonTopics();
+    const binding = bindSession(currentUser.id);
+    if (!isSessionCurrent(binding)) return;
+    void loadPublishedLessonTopics(binding);
     if (isLegacyAppsScriptAuthMode()) {
-      void runSources(pickLoaders(sourceLoaders(currentUser), ["topics", "exams"]));
-      void loadOptionalLegacyData(currentUser);
+      void runSources(pickLoaders(sourceLoaders(currentUser, binding), ["topics", "exams"]), binding);
+      void loadOptionalLegacyData(currentUser, binding);
     } else {
-      void loadAllData();
+      void loadAllData(binding);
     }
   };
 
@@ -1063,7 +1139,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       {pendingSync.pending > 0 && (
         <div role="status" className="flex items-center justify-between gap-3 bg-sky-50 px-4 py-2 text-sm text-sky-900">
           <span>Có {pendingSync.pending} mục chờ đồng bộ{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục cần đồng bộ lại)` : ""} — chưa tính vào điểm, tiến độ và báo cáo cho đến khi máy chủ xác nhận.</span>
-          <button type="button" className="shrink-0 font-bold underline" onClick={() => { if (currentUser) void flushPendingSync(currentUser, true).then(() => hydratePersistenceData(currentUser)); }}>Đồng bộ lại</button>
+          <button type="button" className="shrink-0 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>
         </div>
       )}
       {!isOnline && (
