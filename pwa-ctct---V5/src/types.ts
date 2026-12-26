@@ -159,6 +159,8 @@ export interface Question {
   versionLabel?: string;
   assessmentTypes?: Array<"review" | "mock" | "official">;
   bankStatus?: "draft" | "approved" | "published" | "retired";
+  createdBy?: string;
+  history?: Array<{ action: string; at: string; by: string; from?: string; reviewNote?: string }>;
 }
 
 export interface QuizAttempt {
@@ -226,6 +228,8 @@ export interface ExamAttempt {
   gradedByBackend?: boolean;
   classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
   answers: { [questionId: string]: number[] };
+  /** Frozen served set; backend grades this snapshot, never a re-drawn bank. */
+  questionSnapshot?: Question[];
 }
 
 export interface News {
