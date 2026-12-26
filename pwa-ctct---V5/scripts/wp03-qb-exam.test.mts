@@ -38,6 +38,11 @@ ok("QB01 structural + complete-record validation", () => {
     .includes("SINGLE_ANSWER_REQUIRED"));
   assert.ok(questionBankValidationIssues(completeQuestion("q4", { correctAnswers: [9] }))
     .includes("CORRECT_ANSWERS_INVALID"));
+  // phase0203 regression: empty explanation on create is invalid (400),
+  // not a storable draft.
+  assert.ok(questionBankValidationIssues(
+    { topicId: "t", type: "single", questionText: "Bad", options: ["A", "B"], correctAnswers: [0], explanation: "" })
+    .includes("EXPLANATION_REQUIRED"));
   const incomplete = questionBankValidationIssues(
     { topicId: "t", questionText: "Q", options: ["A", "B"], correctAnswers: [0], type: "single" },
     { complete: true });
@@ -226,6 +231,8 @@ for (const [label, path] of [
   ok(`Apps Script ${label} QB01/QB02 validation + lifecycle`, () => {
     throws(() => api.actionAssessmentQuestionUpsert_({ ...admin, question: { topicId: "topic1", questionText: "Q", options: ["A"], correctAnswers: [0] } }),
       /QUESTION_INVALID:.*OPTIONS_INVALID/);
+    throws(() => api.actionAssessmentQuestionUpsert_({ ...admin, question: { topicId: "topic1", type: "single", questionText: "Bad", options: ["A", "B"], correctAnswers: [0], explanation: "" } }),
+      /QUESTION_INVALID:.*EXPLANATION_REQUIRED/);
     const created = api.actionAssessmentQuestionUpsert_({ ...instructor, question: completeQuestion("qb1") }).item;
     assert.equal(created.bankStatus, "draft"); // never smuggled to published
     throws(() => api.actionAssessmentQuestionTransition_({ ...officer, id: "qb1", status: "published" }),
@@ -244,7 +251,7 @@ for (const [label, path] of [
     throws(() => api.actionAssessmentQuestionUpsert_({ ...admin, question: completeQuestion("qb1", { questionText: "Sửa sau công bố?" }) }),
       /QUESTION_LOCKED/);
     // Incomplete record cannot be approved.
-    api.actionAssessmentQuestionUpsert_({ ...admin, question: { id: "qb-bare", topicId: "topic1", type: "single", questionText: "Q?", options: ["A", "B"], correctAnswers: [0] } });
+    api.actionAssessmentQuestionUpsert_({ ...admin, question: { id: "qb-bare", topicId: "topic1", type: "single", questionText: "Q?", options: ["A", "B"], correctAnswers: [0], explanation: "Giải thích." } });
     throws(() => api.actionAssessmentQuestionTransition_({ ...officer, id: "qb-bare", status: "approved" }),
       /QUESTION_INCOMPLETE:/);
     // Self-approval by a non-admin creator is refused.
