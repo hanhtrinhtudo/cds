@@ -145,3 +145,14 @@ const kpi30=deriveKpis({averageScore:5.9,quizSubmissions:4} as any,true,{}, "30d
 assert.match(String(kpi30.find(k=>k.id==="submissions")?.description),/30 ngày/);
 assert.match(String(kpi30.find(k=>k.id==="averageScore")?.description),/Chất lượng \(toàn bộ dữ liệu\)/);
 console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope labels");
+
+// BUG-08: Netlify UI env overriding netlify.toml must not strip preview backend
+{
+  const { resolvePreviewEnv, VERIFIED_TEST_BACKEND_URL } = await import("../src/config/previewBackend.ts");
+  const env = { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test" };
+  assert.equal(resolvePreviewEnv(env, "VITE_AUTH_MODE"), "legacy_apps_script");
+  assert.equal(resolvePreviewEnv(env, "VITE_LEGACY_AUTH_API_URL"), VERIFIED_TEST_BACKEND_URL);
+  assert.equal(resolvePreviewEnv({ ...env, VITE_LEGACY_AUTH_API_URL: "https://prod.example/exec" }, "VITE_LEGACY_AUTH_API_URL"), VERIFIED_TEST_BACKEND_URL);
+  assert.equal(resolvePreviewEnv({}, "VITE_LEGACY_AUTH_API_URL"), "");
+  console.log("BUG-08 preview env pinning: PASS");
+}
