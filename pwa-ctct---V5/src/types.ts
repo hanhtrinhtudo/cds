@@ -290,6 +290,7 @@ export interface LearningAssignment {
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
   history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean; remediationBasis?: string; guidance?: string; retestExamId?: string; effectiveDeadline?: string; businessStatus?: string;
+  planId?: string; planVersion?: string; lessonId?: string; lessonVersion?: string; operationId?: string;
   createdAt: string; updatedAt?: string;
 }
 
