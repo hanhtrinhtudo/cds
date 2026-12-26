@@ -22,7 +22,7 @@ const FIELDS: Record<QualityRecordType,string[]> = {
   effectiveness:["cohort","phase","measuredAt","periodStart","periodEnd","source","completionNumerator","completionDenominator","completionRate","knowledgeScoreSum","knowledgeCount","knowledgeScore","remediationNumerator","remediationDenominator","remediationRate","attendanceNumerator","attendanceDenominator","attendanceRate","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 ,
-  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId"],lesson:["title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
+  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted","reviewed","returned"], remediation:["planned","in_progress","retest","completed"],
@@ -205,7 +205,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   if(existing&&next.status!==existing.status&&!(QUALITY_TRANSITIONS[next.type][existing.status]||[]).includes(next.status))
     throw new QualityRecordError(next.type==="lesson"&&next.status==="published"?"LESSON_NOT_APPROVED":"INVALID_TRANSITION",
       next.status==="published"?"Chỉ phát hành sau khi phê duyệt.":`Chuyển trạng thái ${next.type} từ ${existing.status} sang ${next.status} không hợp lệ.`,409);
-  if(existing&&existing.status==="published"&&["lesson","library","scenario"].includes(next.type)&&next.status==="published"&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+  if(existing&&existing.status==="published"&&["lesson","library","scenario"].includes(next.type)&&next.status==="published"&&JSON.stringify({...next.payload,history:existing.payload.history})!==JSON.stringify(existing.payload))
     throw new QualityRecordError("PUBLISHED_IMMUTABLE","Học liệu đã phát hành không sửa nội dung tại chỗ; hãy lưu trữ và tạo phiên bản mới.",409);
 
   const all=(ctx.records||[]).filter(r=>!r.deletedAt&&r.id!==next.id);
@@ -228,12 +228,81 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(!plan||!["approved","active"].includes(plan.status)||plan.unit!==next.unit)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
   }
   if(next.type==="lesson"&&next.status==="published"&&!planId)throw new QualityRecordError("PLAN_REQUIRED","Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.",422);
+  // WP-03 batch 1: PLAN01-04 / LES01-04. Backend rules (Express via this
+  // module; Apps Script mirrors qualityPlanLessonAssert_).
+  if((next.type==="plan"||next.type==="lesson")&&!ctx.migration){
+    const norm=(v:unknown)=>text(v).toLocaleLowerCase("vi").replace(/\s+/g," ");
+    const coreChanged=(fields:string[])=>!!existing&&fields.some(f=>text(next.payload[f])!==text(existing.payload[f]));
+    const stampHistory=()=>{ if(existing&&existing.status===next.status){next.payload.history=existing.payload.history;return;}
+      let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}
+      hist.push({action:next.status,at:ctx.now||new Date().toISOString(),by:actor.id,from:existing?.status||null,...(text(next.payload.reviewNote)?{reviewNote:text(next.payload.reviewNote)}:{})});
+      next.payload.history=JSON.stringify(hist); };
+    if(next.type==="plan"){
+      const starts=Date.parse(text(next.payload.startsAt)),ends=Date.parse(text(next.payload.endsAt));
+      // PLAN01: valid period; approved/active plans are complete + evidenced.
+      if((next.payload.startsAt||next.payload.endsAt)&&(!Number.isFinite(starts)||!Number.isFinite(ends)||ends<starts))
+        throw new QualityRecordError("PLAN_PERIOD_INVALID","Thời gian kế hoạch không hợp lệ: kết thúc phải sau hoặc bằng bắt đầu.",422);
+      if(["approved","active"].includes(next.status)&&(!text(next.payload.audience)||!text(next.payload.program)||!text(next.payload.startsAt)||!text(next.payload.endsAt)||!text(next.payload.evidenceRef)))
+        throw new QualityRecordError("PLAN_INCOMPLETE","Kế hoạch phê duyệt/thực hiện phải có đối tượng, nội dung/chương trình, thời gian và minh chứng phê duyệt.",422);
+      // PLAN02: no duplicate live plan (same unit/title/basis, overlapping period).
+      if(next.status!=="closed"&&all.some(x=>x.type==="plan"&&x.unit===next.unit&&x.status!=="closed"&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.basis)===norm(next.payload.basis)
+        &&(!Number.isFinite(starts)||!Number.isFinite(Date.parse(text(x.payload.startsAt)))||(starts<=Date.parse(text(x.payload.endsAt))&&Date.parse(text(x.payload.startsAt))<=ends))))
+        throw new QualityRecordError("PLAN_DUPLICATE","Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật kế hoạch hiện hữu.",409);
+      // PLAN03: approval authority + approved/closed content is immutable.
+      if((!existing&&["approved","active"].includes(next.status))||(existing&&existing.status!==next.status&&["approved","active","closed"].includes(next.status))){
+        if(!["admin","leader","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận phê duyệt, đưa vào thực hiện hoặc đóng kế hoạch.",403);}
+      if(existing?.status==="closed"&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+        throw new QualityRecordError("PLAN_CLOSED","Kế hoạch đã đóng không sửa tại chỗ; lập kế hoạch mới nếu có căn cứ mới.",409);
+      if(existing&&["approved","active"].includes(existing.status)&&coreChanged(["title","basis","approver","audience","program","startsAt","endsAt","evidenceRef"]))
+        throw new QualityRecordError("PLAN_APPROVED_IMMUTABLE","Kế hoạch đã phê duyệt không sửa nội dung cốt lõi tại chỗ.",409);
+      // PLAN04: cannot close while lessons under the plan are unfinished;
+      // cannot activate a plan whose period has already ended.
+      if(existing&&next.status==="closed"&&existing.status!=="closed"&&all.some(x=>x.type==="lesson"&&text(x.payload.planId)===next.id&&["draft","submitted","approved"].includes(x.status)))
+        throw new QualityRecordError("PLAN_HAS_UNFINISHED_LESSONS","Chưa đóng kế hoạch khi còn bài giảng đang soạn/trình duyệt/chưa phát hành thuộc kế hoạch.",409);
+      if(next.status==="active"&&Number.isFinite(ends)&&ends<nowMs)
+        throw new QualityRecordError("PLAN_PERIOD_ENDED","Kế hoạch đã hết thời gian thực hiện, không đưa vào thực hiện.",422);
+    }else{
+      // LES01: submitted/approved/published lessons are complete and the
+      // declared content method matches the stored content/file.
+      if(["submitted","approved","published"].includes(next.status)){
+        const method=text(next.payload.contentMethod);
+        const hasContent=method==="upload"?!!(text(next.payload.fileId)&&text(next.payload.fileName))
+          :method==="direct"?!!(text(next.payload.content)||text(next.payload.contentRef))
+          :!!(text(next.payload.fileId)||text(next.payload.content)||text(next.payload.contentRef));
+        if(!text(next.payload.instructor)||!text(next.payload.versionLabel)||!text(next.payload.objective)||!hasContent||(next.status==="published"&&!text(next.payload.reviewQuestions)))
+          throw new QualityRecordError("LESSON_INCOMPLETE","Bài giảng trình duyệt/phát hành phải có cán bộ giảng dạy, phiên bản, mục tiêu, nội dung/file đúng phương thức đã chọn; phát hành thêm câu hỏi củng cố.",422);
+      }
+      // LES02: review authority, return note, no self-approval (non-admin).
+      if(existing&&existing.status!==next.status&&[["submitted","approved"],["submitted","draft"],["approved","published"],["published","retired"]].some(([a,b])=>a===existing.status&&b===next.status)){
+        if(!["admin","leader","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới phê duyệt, trả lại, phát hành hoặc lưu trữ bài giảng.",403);
+        if(next.status==="draft"&&!text(next.payload.reviewNote))throw new QualityRecordError("REVIEW_NOTE_REQUIRED","Trả lại bài giảng phải ghi nhận xét để bổ sung.",422);
+        if(["approved","published"].includes(next.status)&&r!=="admin"&&actor.id===existing.createdBy)
+          throw new QualityRecordError("FORBIDDEN","Người soạn bài giảng không tự phê duyệt/phát hành bài của mình.",403);
+      }
+      if(!existing&&["submitted","approved"].includes(next.status)&&next.status==="approved"&&!["admin","leader","political_officer"].includes(r))
+        throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận bài giảng đã phê duyệt.",403);
+      // LES03: one live version label per plan+title; one published version.
+      if(next.status!=="retired"&&all.some(x=>x.type==="lesson"&&x.unit===next.unit&&x.status!=="retired"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel)&&text(next.payload.versionLabel)))
+        throw new QualityRecordError("LESSON_DUPLICATE","Đã có bài giảng cùng kế hoạch, tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.",409);
+      if(next.status==="published"&&all.some(x=>x.type==="lesson"&&x.status==="published"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)))
+        throw new QualityRecordError("LESSON_VERSION_PUBLISHED","Đã có phiên bản bài giảng này đang phát hành; lưu trữ bản cũ trước khi phát hành bản mới.",409);
+      // LES04: submitted/approved/published/retired content is locked;
+      // edit only in draft (return first), new version after publish.
+      if(existing&&["submitted","approved","published","retired"].includes(existing.status)
+        &&coreChanged(["title","planId","topicId","source","instructor","versionLabel","objective","content","contentRef","contentMethod","fileId","fileName","reviewQuestions"]))
+        throw new QualityRecordError("LESSON_LOCKED","Bài giảng đã trình duyệt/phát hành không sửa nội dung tại chỗ; trả lại dự thảo hoặc tạo phiên bản mới.",409);
+    }
+    stampHistory();
+  }
   for(const t of ["library","scenario"] as const)if(next.type===t&&next.status==="published"&&existing?.status!=="approved"&&existing?.status!=="published")throw new QualityRecordError("NOT_APPROVED","Học liệu/tình huống chỉ công bố sau khi phê duyệt.",409);
   // Chỉ phát hành nội dung đủ căn cứ để người học mở và đối chiếu được.
   if(next.type==="library"&&next.status==="published"&&(!text(next.payload.versionLabel)||!text(next.payload.scope)||(!text(next.payload.content)&&!text(next.payload.contentRef))))
     throw new QualityRecordError("LIBRARY_INCOMPLETE","Học liệu thư viện chỉ phát hành khi có nguồn, phiên bản, phạm vi sử dụng và nội dung/đường dẫn được phép.",422);
-  if(next.type==="scenario"&&next.status==="published"&&(!text(next.payload.topic)&&!text(next.payload.topicId)||!text(next.payload.options)||!text(next.payload.explanation)||!text(next.payload.versionLabel)))
-    throw new QualityRecordError("SCENARIO_INCOMPLETE","Tình huống chỉ phát hành khi có chủ đề, phương án xử lý, giải thích, căn cứ, nguồn và phiên bản.",422);
+  // Ít nhất hai phương án khác nhau: một phương án duy nhất (hoặc trùng nhau)
+  // phát hành xong sẽ bị giao diện người học lọc mất, thành bản vô hình.
+  const scenarioOptionSet=new Set(text(next.payload.options).split(/\n|;/).map(x=>x.trim()).filter(Boolean));
+  if(next.type==="scenario"&&next.status==="published"&&(!text(next.payload.topic)&&!text(next.payload.topicId)||scenarioOptionSet.size<2||!text(next.payload.explanation)||!text(next.payload.versionLabel)))
+    throw new QualityRecordError("SCENARIO_INCOMPLETE","Tình huống chỉ phát hành khi có chủ đề, ít nhất hai phương án xử lý khác nhau, giải thích, căn cứ, nguồn và phiên bản.",422);
   if(next.type==="register"){
     if(existing&&existing.status!=="locked"&&next.status==="locked"&&!["admin","political_officer","leader"].includes(r))
       throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới khóa kỳ sổ đăng ký.",403);
