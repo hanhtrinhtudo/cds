@@ -129,3 +129,19 @@ assert.equal(fb2.progress.filter(p=>String(p.status)==="completed").length,0);
 const learners=deriveLearners([], [{id:"lc",fullName:"Phase01 Lifecycle Learner",email:"lc@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any], {quizAttempts:fb.quizAttempts,progress:fb.progress,range:"30d"});
 assert.deepEqual([learners[0]?.averageScore,learners[0]?.completedTopics],[5.5,1]);
 console.log("PASS WP01 final blocker reviews->attempts/progress 1/10=10%, practice4, weak, overview learner");
+
+// Final technical: learner weak content from server review packs only
+// (no quizAttempts rows) — 5/10 + 6/10 must show 11/20, latest 4 wrong.
+const profReviewsOnly=buildLearnerProfile({userId:"lc",topics:[{id:fbTopic,title:uatTitle,required:true}],quizAttempts:[],reviews:fbReviews.filter(r=>r.userId==="lc").map((r,i)=>({...r,sourceType:"learningQuiz",submittedAt:new Date(Date.now()+i*60000).toISOString()}))} as any);
+assert.deepEqual([profReviewsOnly.weakTopics[0]?.correct,profReviewsOnly.weakTopics[0]?.total,profReviewsOnly.weakTopics[0]?.accuracyPercent],[11,20,55]);
+assert.match(profReviewsOnly.weakTopics[0].evidence,/còn 4 câu sai chưa củng cố/);
+assert.deepEqual([profReviewsOnly.summary.practiceCount,profReviewsOnly.summary.practiceAverage],[2,5.5]);
+// Latest all-correct remediates: no weak topic.
+const profFixed=buildLearnerProfile({userId:"lc",topics:[{id:fbTopic,title:uatTitle,required:true}],quizAttempts:[],reviews:[...fbReviews.filter(r=>r.userId==="lc"),{userId:"lc",sourceType:"learningQuiz",attemptId:"lc3",title:uatTitle,score:10,total:10,correct:10,wrong:0,skip:0,submittedAt:new Date(Date.now()+60000).toISOString(),answers:[]}]} as any);
+assert.equal(profFixed.weakTopics.length,0);
+// Scope labels: Overview KPI states its range, distinct from Quality all-time.
+import { deriveKpis } from "../src/components/admin/dashboard/dashboardUtils";
+const kpi30=deriveKpis({averageScore:5.9,quizSubmissions:4} as any,true,{}, "30d");
+assert.match(String(kpi30.find(k=>k.id==="submissions")?.description),/30 ngày/);
+assert.match(String(kpi30.find(k=>k.id==="averageScore")?.description),/Chất lượng \(toàn bộ dữ liệu\)/);
+console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope labels");
