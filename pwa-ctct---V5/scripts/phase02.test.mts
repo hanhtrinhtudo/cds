@@ -28,12 +28,17 @@ assert.equal(activeAssignmentExists([shared],"t1","u1"),false);assert.equal(acti
 assert.equal(canAccessAssignment({id:"u1"},shared),true);assert.equal(canAccessAssignment({id:"u2"},shared),false);assert.equal(canAccessAssignment({id:"m1"},shared,new Set(["u1"])),true);
 const all=await fetchAllPages(async(from,to)=>Array.from({length:2501},(_,i)=>i).slice(from,to+1),1000);assert.equal(all.length,2501);
 const pages=[1,2,51].map(page=>paginate(all,page,50));assert.deepEqual(pages.map(x=>x.items.length),[50,50,1]);assert.equal(pages[0].pagination.total,2501);
-const refl=[{type:"reflection",learnerId:"u1",createdAt:"2026-12-24T01:00:00Z",payload:{topicId:"t1",situationResponse:"x",commitment:"y"}}];
+const refl=[{type:"reflection",learnerId:"u1",status:"reviewed",createdAt:"2026-12-24T01:00:00Z",payload:{topicId:"t1",situationResponse:"x",commitment:"y"}}];
 assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:5,correctCount:5,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
 assert.equal(completionEvidence([],[{userId:"u1",topicId:"t1",status:"submitted",score:10,correctCount:10,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
 // client-inflated score and stale/wrong-assignment evidence rejected
 assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:10,correctCount:1,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
 assert.equal(completionEvidence([{...refl[0],createdAt:"2026-12-23T00:00:00Z"}],[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,submittedAt:"2026-12-23T01:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
 assert.equal(completionEvidence([{...refl[0],payload:{...refl[0].payload,assignmentId:"old"}}],[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);
-assert.equal(completionEvidence(refl,[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,gradedByBackend:true,submittedAt:"2026-12-24T02:00:00Z"}],"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,true);
+const passedQuiz=[{userId:"u1",topicId:"t1",status:"submitted",score:6,correctCount:6,totalQuestions:10,gradedByBackend:true,submittedAt:"2026-12-24T02:00:00Z"}];assert.equal(completionEvidence([{...refl[0],status:"submitted"}],passedQuiz,"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,false);assert.equal(completionEvidence(refl,passedQuiz,"u1","t1",{id:"a1",createdAt:"2026-12-24T00:00:00Z"}).complete,true);
+// PostgREST cap: passing attempt beyond first 17 rows must still be found; raw DB field names accepted, wrong learner/topic rejected
+const cappedAttempts=Array.from({length:40},(_,i)=>({user_id:"u1",topic_id:"t1",status:"submitted",score:i===39?6:5,correct_count:i===39?6:5,total_questions:10,graded_by_backend:true,assessment_type:"review",submitted_at:"2026-12-24T02:00:00Z"}));
+const fetchedAttempts=await fetchAllPages(async(from,to)=>cappedAttempts.slice(from,Math.min(to+1,from+17)),17);assert.equal(fetchedAttempts.length,40);assert.equal(completionEvidence(refl,fetchedAttempts,"u1","t1").hasPassedReview,true);
+assert.equal(completionEvidence(refl,[{...cappedAttempts[39],user_id:"u2"}],"u1","t1").hasPassedReview,false);
+assert.equal(completionEvidence(refl,[{...cappedAttempts[39],topic_id:"t2"}],"u1","t1").hasPassedReview,false);
 console.log("PASS Phase02 behavioral: formula/deferred/legacy/pagination/concurrency-guard/completion-evidence");

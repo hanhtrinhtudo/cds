@@ -20,17 +20,12 @@ export type ExamWithAssignment = Exam & ExamAssignmentFields;
 export const examRepository = {
   // --- EXAMS ---
   async getExams(): Promise<ExamWithAssignment[]> {
-    const { data, error } = await supabase
-      .from("exams")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in examRepository.getExams:", error);
-      throw new Error(`Failed to fetch exams: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbExam);
+    const rows = await fetchAllPages(async (from,to) => {
+      const { data, error } = await supabase.from("exams").select("*").order("created_at", { ascending: false }).order("id", { ascending: true }).range(from,to);
+      if (error) throw new Error(`Failed to fetch exams: ${error.message}`);
+      return data || [];
+    });
+    return rows.map(mapDbExam);
   },
 
   async getExamById(id: string): Promise<ExamWithAssignment | null> {
@@ -50,18 +45,11 @@ export const examRepository = {
 
   async addExam(exam: ExamWithAssignment): Promise<ExamWithAssignment> {
     const dbExam = mapExamToDb(exam);
-    const { data, error } = await supabase
-      .from("exams")
-      .insert([dbExam])
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error in examRepository.addExam:", error);
-      throw new Error(`Failed to insert exam: ${error.message}`);
-    }
-
-    return mapDbExam(data);
+    const { error } = await supabase.from("exams").upsert([dbExam], { onConflict: "id", ignoreDuplicates: true });
+    if (error) throw new Error(`Failed to insert exam: ${error.message}`);
+    const existing = await this.getExamById(exam.id);
+    if (!existing) throw new Error("Failed to insert exam: unconfirmed");
+    return existing;
   },
 
   async updateExam(
@@ -87,7 +75,7 @@ export const examRepository = {
   // --- EXAM ATTEMPTS ---
   async getExamAttempts(): Promise<ExamAttempt[]> { return this.getExamAttemptsScoped({}); },
   async getExamAttemptsScoped(scope:{examId?:string;userId?:string;userIds?:string[];assessmentType?:string;statuses?:string[]}={}): Promise<ExamAttempt[]> {
-    const rows=await fetchAllPages(async(from,to)=>{let q=supabase.from("exam_attempts").select("*").order("started_at",{ascending:false});if(scope.examId)q=q.eq("exam_id",scope.examId);if(scope.userId)q=q.eq("user_id",scope.userId);if(scope.userIds?.length)q=q.in("user_id",scope.userIds);if(scope.assessmentType)q=q.eq("assessment_type",scope.assessmentType);if(scope.statuses?.length)q=q.in("status",scope.statuses);const{data,error}=await q.range(from,to);if(error)throw new Error(`Failed to fetch exam attempts: ${error.message}`);return data||[];});
+    const rows=await fetchAllPages(async(from,to)=>{let q=supabase.from("exam_attempts").select("*").order("started_at",{ascending:false}).order("id",{ascending:true});if(scope.examId)q=q.eq("exam_id",scope.examId);if(scope.userId)q=q.eq("user_id",scope.userId);if(scope.userIds?.length)q=q.in("user_id",scope.userIds);if(scope.assessmentType)q=q.eq("assessment_type",scope.assessmentType);if(scope.statuses?.length)q=q.in("status",scope.statuses);const{data,error}=await q.range(from,to);if(error)throw new Error(`Failed to fetch exam attempts: ${error.message}`);return data||[];});
     return rows.map(mapDbExamAttempt);
   },
   async getExamAttemptsPage(scope:any,page=1,pageSize=50){const all=await this.getExamAttemptsScoped(scope);const p=Math.max(1,page),ps=Math.min(200,Math.max(1,pageSize));return{items:all.slice((p-1)*ps,p*ps),total:all.length,pagination:{page:p,pageSize:ps,total:all.length,totalPages:Math.max(1,Math.ceil(all.length/ps))},all};},
@@ -111,40 +99,30 @@ export const examRepository = {
 
   async addExamAttempt(attempt: ExamAttempt): Promise<ExamAttempt> {
     const dbAttempt = mapExamAttemptToDb(attempt);
-    const { data, error } = await supabase
-      .from("exam_attempts")
-      .upsert([dbAttempt], { onConflict: "id" })
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error in examRepository.addExamAttempt:", error);
-      throw new Error(`Failed to save exam attempt: ${error.message}`);
-    }
-
-    return mapDbExamAttempt(data);
+    const { error } = await supabase.from("exam_attempts").upsert([dbAttempt], { onConflict: "id", ignoreDuplicates: true });
+    if (error) throw new Error(`Failed to save exam attempt: ${error.message}`);
+    const existing = await this.getExamAttemptById(attempt.id);
+    if (!existing) throw new Error("Failed to save exam attempt: unconfirmed");
+    if (existing.userId !== attempt.userId || existing.examId !== attempt.examId) throw Object.assign(new Error("Attempt id conflict"), { status: 409, code: "ATTEMPT_ID_CONFLICT" });
+    return existing;
   },
 
   async submitExamAttempt(attempt:ExamAttempt):Promise<ExamAttempt|null>{const{data,error}=await supabase.from("exam_attempts").update(mapExamAttemptToDb(attempt)).eq("id",attempt.id).eq("user_id",attempt.userId).eq("status","in_progress").select().maybeSingle();if(error)throw new Error(`Failed to submit exam attempt: ${error.message}`);return data?mapDbExamAttempt(data):null;},
   // --- EXAM ANSWERS ---
   async getExamAnswers(): Promise<ExamAnswer[]> {
-    const { data, error } = await supabase
-      .from("exam_answers")
-      .select("*");
-
-    if (error) {
-      console.error("Error in examRepository.getExamAnswers:", error);
-      throw new Error(`Failed to fetch exam answers: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbExamAnswer);
+    const rows = await fetchAllPages(async (from,to) => {
+      const { data, error } = await supabase.from("exam_answers").select("*").order("id",{ascending:true}).range(from,to);
+      if (error) throw new Error(`Failed to fetch exam answers: ${error.message}`);
+      return data || [];
+    });
+    return rows.map(mapDbExamAnswer);
   },
 
   async addExamAnswers(answers: ExamAnswer[]): Promise<ExamAnswer[]> {
     const dbAnswers = answers.map(mapExamAnswerToDb);
     const { data, error } = await supabase
       .from("exam_answers")
-      .upsert(dbAnswers, { onConflict: "id" })
+      .upsert(dbAnswers, { onConflict: "id", ignoreDuplicates: true })
       .select();
 
     if (error) {
@@ -242,12 +220,12 @@ function mapDbExamAttempt(row: any): ExamAttempt {
     userId: row.user_id,
     startedAt: row.started_at,
     submittedAt: row.submitted_at || undefined,
-    score: Number(row.score),
-    correctCount: row.correct_count,
-    wrongCount: row.wrong_count,
+    score: row.score===null||row.score===undefined?NaN:Number(row.score),
+    correctCount: row.correct_count ?? 0,
+    wrongCount: row.wrong_count ?? 0,
     passed: row.passed,
     status: row.status as any,
-    answers: row.answers || {}, assessmentType: row.assessment_type || "official", totalQuestions: row.total_questions || 0, gradedByBackend: !!row.graded_by_backend, classification: row.classification || undefined, questionIds:Array.isArray(row.question_ids)?row.question_ids:[], remediationAssignmentId:row.remediation_assignment_id||undefined, baselineAttemptId:row.baseline_attempt_id||undefined
+    answers: row.answers || {}, assessmentType: row.assessment_type || "official", totalQuestions: row.total_questions || 0, gradedByBackend: !!row.graded_by_backend, classification: row.classification || undefined, questionIds:Array.isArray(row.question_ids)?row.question_ids:[], questionSnapshot:Array.isArray(row.question_snapshot)?row.question_snapshot:[], remediationAssignmentId:row.remediation_assignment_id||undefined, baselineAttemptId:row.baseline_attempt_id||undefined
   };
 }
 
@@ -263,7 +241,7 @@ function mapExamAttemptToDb(attempt: ExamAttempt): any {
     wrong_count: attempt.wrongCount,
     passed: attempt.passed,
     status: attempt.status,
-    answers: attempt.answers, assessment_type: attempt.assessmentType || "official", total_questions: attempt.totalQuestions || 0, graded_by_backend: !!attempt.gradedByBackend, classification: attempt.classification || null, question_ids:attempt.questionIds||[], remediation_assignment_id:attempt.remediationAssignmentId||null, baseline_attempt_id:attempt.baselineAttemptId||null
+    answers: attempt.answers, assessment_type: attempt.assessmentType || "official", total_questions: attempt.totalQuestions || 0, graded_by_backend: !!attempt.gradedByBackend, classification: attempt.classification || null, question_ids:attempt.questionIds||[], question_snapshot:attempt.questionSnapshot||[], remediation_assignment_id:attempt.remediationAssignmentId||null, baseline_attempt_id:attempt.baselineAttemptId||null
   };
 }
 

@@ -111,6 +111,9 @@ export interface LearningTopic {
   discussionQuestions?: string[];
   version?: string;
   lessonFile?: { fileId: string; fileName?: string; fileMime?: string; fileSize?: number; fileExt?: string };
+  reflectionRequired?: boolean;
+  reflectionReviewRequired?: boolean;
+  quizRequired?: boolean;
   reviewedBy?: string;
   reviewedAt?: string;
   reviewDueAt?: string;
@@ -156,6 +159,8 @@ export interface Question {
   versionLabel?: string;
   assessmentTypes?: Array<"review" | "mock" | "official">;
   bankStatus?: "draft" | "approved" | "published" | "retired";
+  createdBy?: string;
+  history?: Array<{ action: string; at: string; by: string; from?: string; reviewNote?: string }>;
 }
 
 export interface QuizAttempt {
@@ -179,6 +184,8 @@ export interface QuizAttempt {
   /** Bộ câu đã phục vụ cho lượt này; máy chủ chấm đúng bộ này. */
   questionIds?: string[];
   skipCount?: number;
+  lessonVersion?: string;
+  materialQuestions?: Array<{id:string;options:string[];correctIndex:number}>;
 }
 
 export interface Exam {
@@ -221,6 +228,8 @@ export interface ExamAttempt {
   gradedByBackend?: boolean;
   classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
   answers: { [questionId: string]: number[] };
+  /** Frozen served set; backend grades this snapshot, never a re-drawn bank. */
+  questionSnapshot?: Question[];
 }
 
 export interface News {
@@ -285,6 +294,7 @@ export interface LearningAssignment {
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
   history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean; remediationBasis?: string; guidance?: string; retestExamId?: string; effectiveDeadline?: string; businessStatus?: string;
+  planId?: string; planVersion?: string; lessonId?: string; lessonVersion?: string; operationId?: string;
   createdAt: string; updatedAt?: string;
 }
 

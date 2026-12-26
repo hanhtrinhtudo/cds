@@ -1,5 +1,8 @@
+import { attendanceStats, isActualSession } from "./centralizedSessions";
+import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
+export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
-export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; isPartyMember?:boolean; partyMember?:boolean; }
+export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; position?:string; forceStatus?:string; accountStatus?:string; status?:string; isPartyMember?:boolean|string; partyMember?:boolean|string; }
 export interface QualityQuestion { id:string; topicId?:string; questionText?:string; text?:string; options?:string[]; correctAnswers?:number[]; explanation?:string; }
 export interface QualitySession { id:string; status:string; startsAt?:string; endsAt?:string; topicId?:string; planId?:string; participantUserIds?:string[]; }
 export interface QualityParticipant { sessionId:string; userId:string; registrationStatus?:string; attendanceStatus?:string; status?:string; }
@@ -16,13 +19,13 @@ export class QualityRecordError extends Error { code: string; status: number;
   constructor(code: string, message: string, status = 400) { super(message); this.code = code; this.status = status; } }
 const TYPES: QualityRecordType[] = ["reflection","remediation","assessment","effectiveness","recognition","plan","lesson","library","interactive","spaced_review","scenario","register","inspection","resolution_task"];
 const FIELDS: Record<QualityRecordType,string[]> = {
-  reflection:["userId","userName","topicId","topicTitle","topicVersion","situationResponse","commitment","createdAt","assignmentId","sessionId","status","reviewNote","reviewedBy","reviewedAt","history"],
+  reflection:["userId","userName","topicId","topicTitle","topicVersion","situationResponse","commitment","createdAt","assignmentId","sessionId","status","reviewNote","reviewedBy","reviewedAt","submittedAt","history"],
   remediation:["learnerId","learnerName","unitName","topicId","topicTitle","reason","action","dueDate","status","createdBy","createdAt","updatedAt","sourceAttemptId","evidenceRefs","evidenceSummary","weakTopics","baselineScore","baselineAttemptId","reviewAssignmentId","retestAttemptId","afterScore","completionEvidence","history","version"],
   assessment:["learnerId","learnerName","unitName","period","mission","result","evidence","sourceRefs","assessorName","createdAt"],
   effectiveness:["cohort","phase","measuredAt","periodStart","periodEnd","source","completionNumerator","completionDenominator","completionRate","knowledgeScoreSum","knowledgeCount","knowledgeScore","remediationNumerator","remediationDenominator","remediationRate","attendanceNumerator","attendanceDenominator","attendanceRate","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 ,
-  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId"],lesson:["title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
+  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","launchId","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","planId","dueDate","actionPlan","evidence","evidenceRef","reviewNote","reviewedBy","reviewedAt","submittedAt","audienceBasis","history"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted","reviewed","returned"], remediation:["planned","in_progress","retest","completed"],
@@ -43,7 +46,7 @@ export const QUALITY_TRANSITIONS:Record<QualityRecordType,Record<string,string[]
 // Creation may register an already-approved plan/lesson (approver/source evidence
 // is in the payload) but may never create a published/locked/closed record:
 // publication and locking must be an explicit, auditable transition.
-const CREATION_STATUSES:Record<QualityRecordType,string[]>={reflection:["submitted"],remediation:["planned","in_progress"],assessment:["recorded"],effectiveness:["baseline","follow_up"],recognition:["proposed"],plan:["draft","registered","approved","active"],lesson:["draft","submitted","approved"],library:["draft","approved"],interactive:["open","pre","teaching","question","post","answered"],spaced_review:["scheduled","due"],scenario:["draft","approved"],register:["open"],inspection:["prepared"],resolution_task:["assigned","in_progress"]};
+const CREATION_STATUSES:Record<QualityRecordType,string[]>={reflection:["submitted"],remediation:["planned","in_progress"],assessment:["recorded"],effectiveness:["baseline","follow_up"],recognition:["proposed"],plan:["draft","registered","approved","active"],lesson:["draft","submitted","approved"],library:["draft","approved"],interactive:["open","pre","teaching","question","post","answered"],spaced_review:["scheduled","due"],scenario:["draft","approved"],register:["open"],inspection:["prepared"],resolution_task:["assigned"]};
 export const CENTRALIZED_TRANSITIONS:Record<string,string[]>={draft:["approved","cancelled"],approved:["published","cancelled"],published:["completed","cancelled"],completed:[],cancelled:[]};
 export const centralizedTransitionAllowed=(from:string,to:string)=>from===to||(CENTRALIZED_TRANSITIONS[from]||[]).includes(to);
 export const classifyScore=(score:number)=>score>=8?"Giỏi":score>=6.6?"Khá":score>=5?"Đạt":"Không đạt";
@@ -86,7 +89,7 @@ function validatePayload(type:QualityRecordType,input:any,legacyMigration=false)
   if(!input||typeof input!=="object"||Array.isArray(input))throw new QualityRecordError("INVALID_PAYLOAD","Dữ liệu hồ sơ không hợp lệ.");
   const out:Record<string,unknown>={};
   for(const f of FIELDS[type]) if(input[f]!==undefined) out[f]=typeof input[f]==="number"?input[f]:text(input[f]);
-  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis"]};
+  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis","planId","dueDate"]};
   for(const f of req[type]) if(!text(out[f]))throw new QualityRecordError("MISSING_FIELD",`Thiếu trường bắt buộc: ${f}.`);
   if(type==="assessment"){if(input.mission!==undefined&&input.mission!==""){const n=Number(input.mission);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE","Điểm nhiệm vụ phải từ 1 đến 5.");out.mission=n;}if(!text(out.result)&&out.mission===undefined)throw new QualityRecordError("MISSING_FIELD","Đánh giá phải có kết luận kèm minh chứng, không suy từ thang điểm.");}
   if(type==="effectiveness"){
@@ -125,8 +128,14 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   // Top-level status is authoritative; a stale payload.status from the
   // previous version is overwritten below, never stored as a contradiction.
   const topLearner=text(input.learnerId,160),payloadLearner=text(rawPayload?.learnerId||rawPayload?.nomineeId,160);
-  if(topLearner&&payloadLearner&&topLearner!==payloadLearner&&type!=="reflection")
+  if(topLearner&&payloadLearner&&topLearner!==payloadLearner)
     throw new QualityRecordError("SUBJECT_CONTRADICTION","Đối tượng bản ghi và đối tượng trong payload mâu thuẫn nhau.",409);
+  if(type==="reflection"){
+    const declared=[topLearner,text(rawPayload?.userId,160)].filter(Boolean);
+    const owner=existing?.learnerId||actor.id;
+    if(declared.some(id=>id!==owner))
+      throw new QualityRecordError("FORBIDDEN","Không được ghi bài thu hoạch dưới danh nghĩa người học khác.",403);
+  }
   const payload=validatePayload(type,input.payload||input,!!backendOrigin);
   const id=text(input.id||payload.id,160); if(!id)throw new QualityRecordError("MISSING_ID","Thiếu mã bản ghi.");
   let learnerId=text(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId,160);
@@ -170,6 +179,7 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
   if(type==="assessment")payload.assessorName=actor.fullName||text(payload.assessorName)||actor.id;
   if(type==="remediation"||type==="recognition"||type==="reflection")payload.status=status;
   if(type==="reflection"&&existing&&status!=="submitted"){payload.reviewedBy=actor.id;payload.reviewedAt=now;}
+  if(type==="reflection"){let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}const changed=!existing||existing.status!==status||text(existing.payload.situationResponse)!==text(payload.situationResponse)||text(existing.payload.commitment)!==text(payload.commitment);if(changed)hist.push({action:status,at:now,by:actor.id,from:existing?.status||null,reviewNote:text(payload.reviewNote)||undefined});payload.history=JSON.stringify(hist);payload.submittedAt=status==="submitted"?now:text(existing?.payload.submittedAt)||now;}
   // Invalid client dates never reach storage/display as "Invalid Date".
   for(const f of["createdAt","dueDate","measuredAt","periodStart","periodEnd"])if(payload[f]&&!Number.isFinite(Date.parse(text(payload[f]))))delete payload[f];
   if(payload.topicTitle&&payload.topicId&&text(payload.topicTitle)===text(payload.topicId))payload.topicTitle="Bài học";
@@ -187,7 +197,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi đơn vị mới ghi hồ sơ này.",403);
   if(next.type==="effectiveness"&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
     throw new QualityRecordError("FORBIDDEN","Chỉ chính trị viên/quản trị viên mới ghi mốc hiệu quả.",403);
-  if(["plan","lesson","library","scenario","register","inspection","resolution_task"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.",403);
+  if(["plan","lesson","library","scenario","register","inspection"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới ghi hồ sơ này.",403);
   if(existing?.type==="register"&&existing.status==="locked"&&!(next.status==="locked"&&JSON.stringify(next.payload)===JSON.stringify(existing.payload)))throw new QualityRecordError("REGISTER_LOCKED","Sổ đăng ký đã khóa kỳ.",409);
   // Centralized lifecycle: creation starts at an initial status, updates move
   // only along QUALITY_TRANSITIONS, and a same-status retry is idempotent
@@ -198,23 +208,105 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   if(existing&&next.status!==existing.status&&!(QUALITY_TRANSITIONS[next.type][existing.status]||[]).includes(next.status))
     throw new QualityRecordError(next.type==="lesson"&&next.status==="published"?"LESSON_NOT_APPROVED":"INVALID_TRANSITION",
       next.status==="published"?"Chỉ phát hành sau khi phê duyệt.":`Chuyển trạng thái ${next.type} từ ${existing.status} sang ${next.status} không hợp lệ.`,409);
-  if(existing&&existing.status==="published"&&["lesson","library","scenario"].includes(next.type)&&next.status==="published"&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+  if(existing&&existing.status==="published"&&["lesson","library","scenario"].includes(next.type)&&next.status==="published"&&JSON.stringify({...next.payload,history:existing.payload.history})!==JSON.stringify(existing.payload))
     throw new QualityRecordError("PUBLISHED_IMMUTABLE","Học liệu đã phát hành không sửa nội dung tại chỗ; hãy lưu trữ và tạo phiên bản mới.",409);
 
   const all=(ctx.records||[]).filter(r=>!r.deletedAt&&r.id!==next.id);
+  // Reflection idempotency is scoped to learner + topic + assignment/session.
+  // A remedial assignment or a different centralized session on the same
+  // topic is a legitimate distinct reflection, while a retry in the same
+  // scope (or an unscoped exact-content retry, BUG-06) remains a duplicate.
+  const reflectionScope=(r:StoredQualityRecord)=>({assignmentId:text(r.payload.assignmentId),sessionId:text(r.payload.sessionId)});
+  const sameReflectionScope=(r:StoredQualityRecord)=>{const a=reflectionScope(r),b=reflectionScope(next);return a.assignmentId===b.assignmentId&&a.sessionId===b.sessionId;};
+  const unscopedReflection=(r:StoredQualityRecord)=>{const s=reflectionScope(r);return !s.assignmentId&&!s.sessionId;};
+  if(next.type==="reflection"&&!existing&&!ctx.migration){
+    const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)&&sameReflectionScope(r));
+    if(dup&&(dup.status==="reviewed"||(text(dup.payload.situationResponse)===text(next.payload.situationResponse)&&text(dup.payload.commitment)===text(next.payload.commitment))))
+      throw new QualityRecordError("REFLECTION_DUPLICATE","Bài thu hoạch của chuyên đề này đã được ghi nhận; hãy cập nhật bản hiện hành, không tạo bản trùng.",409);
+  }
   const nowMs=Date.parse(ctx.now||new Date().toISOString());
   const planId=text(next.payload.planId,160);
   if(planId&&["lesson","interactive","resolution_task","register"].includes(next.type)){
     const plan=all.find(r=>r.id===planId&&r.type==="plan");
-    if(!plan||!["approved","active"].includes(plan.status)||plan.unit!==next.unit)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
+    const planOk=plan&&plan.unit===next.unit&&(next.type==="resolution_task"&&existing?["approved","active","closed"].includes(plan.status):["approved","active"].includes(plan.status));
+    if(!planOk)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
   }
   if(next.type==="lesson"&&next.status==="published"&&!planId)throw new QualityRecordError("PLAN_REQUIRED","Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.",422);
+  // WP-03 batch 1: PLAN01-04 / LES01-04. Backend rules (Express via this
+  // module; Apps Script mirrors qualityPlanLessonAssert_).
+  if((next.type==="plan"||next.type==="lesson")&&!ctx.migration){
+    const norm=(v:unknown)=>text(v).toLocaleLowerCase("vi").replace(/\s+/g," ");
+    const coreChanged=(fields:string[])=>!!existing&&fields.some(f=>text(next.payload[f])!==text(existing.payload[f]));
+    const stampHistory=()=>{ if(existing&&existing.status===next.status){next.payload.history=existing.payload.history;return;}
+      let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}
+      hist.push({action:next.status,at:ctx.now||new Date().toISOString(),by:actor.id,from:existing?.status||null,...(text(next.payload.reviewNote)?{reviewNote:text(next.payload.reviewNote)}:{})});
+      next.payload.history=JSON.stringify(hist); };
+    if(next.type==="plan"){
+      const starts=Date.parse(text(next.payload.startsAt)),ends=Date.parse(text(next.payload.endsAt));
+      // PLAN01: valid period; approved/active plans are complete + evidenced.
+      if((next.payload.startsAt||next.payload.endsAt)&&(!Number.isFinite(starts)||!Number.isFinite(ends)||ends<starts))
+        throw new QualityRecordError("PLAN_PERIOD_INVALID","Thời gian kế hoạch không hợp lệ: kết thúc phải sau hoặc bằng bắt đầu.",422);
+      if(["approved","active"].includes(next.status)&&(!text(next.payload.audience)||!text(next.payload.program)||!text(next.payload.startsAt)||!text(next.payload.endsAt)||!text(next.payload.evidenceRef)))
+        throw new QualityRecordError("PLAN_INCOMPLETE","Kế hoạch phê duyệt/thực hiện phải có đối tượng, nội dung/chương trình, thời gian và minh chứng phê duyệt.",422);
+      // PLAN02: no duplicate live plan (same unit/title/basis, overlapping period).
+      if(next.status!=="closed"&&all.some(x=>x.type==="plan"&&x.unit===next.unit&&x.status!=="closed"&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.basis)===norm(next.payload.basis)
+        &&(!Number.isFinite(starts)||!Number.isFinite(Date.parse(text(x.payload.startsAt)))||(starts<=Date.parse(text(x.payload.endsAt))&&Date.parse(text(x.payload.startsAt))<=ends))))
+        throw new QualityRecordError("PLAN_DUPLICATE","Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật kế hoạch hiện hữu.",409);
+      // PLAN03: approval authority + approved/closed content is immutable.
+      if((!existing&&["approved","active"].includes(next.status))||(existing&&existing.status!==next.status&&["approved","active","closed"].includes(next.status))){
+        if(!["admin","leader","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận phê duyệt, đưa vào thực hiện hoặc đóng kế hoạch.",403);}
+      if(existing?.status==="closed"&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+        throw new QualityRecordError("PLAN_CLOSED","Kế hoạch đã đóng không sửa tại chỗ; lập kế hoạch mới nếu có căn cứ mới.",409);
+      if(existing&&["approved","active"].includes(existing.status)&&coreChanged(["title","basis","approver","audience","program","startsAt","endsAt","evidenceRef"]))
+        throw new QualityRecordError("PLAN_APPROVED_IMMUTABLE","Kế hoạch đã phê duyệt không sửa nội dung cốt lõi tại chỗ.",409);
+      // PLAN04: cannot close while lessons under the plan are unfinished;
+      // cannot activate a plan whose period has already ended.
+      if(existing&&next.status==="closed"&&existing.status!=="closed"&&all.some(x=>x.type==="lesson"&&text(x.payload.planId)===next.id&&["draft","submitted","approved"].includes(x.status)))
+        throw new QualityRecordError("PLAN_HAS_UNFINISHED_LESSONS","Chưa đóng kế hoạch khi còn bài giảng đang soạn/trình duyệt/chưa phát hành thuộc kế hoạch.",409);
+      if(next.status==="active"&&Number.isFinite(ends)&&ends<nowMs)
+        throw new QualityRecordError("PLAN_PERIOD_ENDED","Kế hoạch đã hết thời gian thực hiện, không đưa vào thực hiện.",422);
+    }else{
+      // LES01: submitted/approved/published lessons are complete and the
+      // declared content method matches the stored content/file.
+      if(["submitted","approved","published"].includes(next.status)){
+        const method=text(next.payload.contentMethod);
+        const hasContent=method==="upload"?!!(text(next.payload.fileId)&&text(next.payload.fileName))
+          :method==="direct"?!!(text(next.payload.content)||text(next.payload.contentRef))
+          :!!(text(next.payload.fileId)||text(next.payload.content)||text(next.payload.contentRef));
+        if(!text(next.payload.instructor)||!text(next.payload.versionLabel)||!text(next.payload.objective)||!hasContent||(next.status==="published"&&!text(next.payload.reviewQuestions)))
+          throw new QualityRecordError("LESSON_INCOMPLETE","Bài giảng trình duyệt/phát hành phải có cán bộ giảng dạy, phiên bản, mục tiêu, nội dung/file đúng phương thức đã chọn; phát hành thêm câu hỏi củng cố.",422);
+      }
+      // LES02: review authority, return note, no self-approval (non-admin).
+      if(existing&&existing.status!==next.status&&[["submitted","approved"],["submitted","draft"],["approved","published"],["published","retired"]].some(([a,b])=>a===existing.status&&b===next.status)){
+        if(!["admin","leader","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới phê duyệt, trả lại, phát hành hoặc lưu trữ bài giảng.",403);
+        if(next.status==="draft"&&!text(next.payload.reviewNote))throw new QualityRecordError("REVIEW_NOTE_REQUIRED","Trả lại bài giảng phải ghi nhận xét để bổ sung.",422);
+        if(["approved","published"].includes(next.status)&&r!=="admin"&&actor.id===existing.createdBy)
+          throw new QualityRecordError("FORBIDDEN","Người soạn bài giảng không tự phê duyệt/phát hành bài của mình.",403);
+      }
+      if(!existing&&["submitted","approved"].includes(next.status)&&next.status==="approved"&&!["admin","leader","political_officer"].includes(r))
+        throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận bài giảng đã phê duyệt.",403);
+      // LES03: one live version label per plan+title; one published version.
+      if(next.status!=="retired"&&all.some(x=>x.type==="lesson"&&x.unit===next.unit&&x.status!=="retired"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel)&&text(next.payload.versionLabel)))
+        throw new QualityRecordError("LESSON_DUPLICATE","Đã có bài giảng cùng kế hoạch, tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.",409);
+      if(next.status==="published"&&all.some(x=>x.type==="lesson"&&x.status==="published"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)))
+        throw new QualityRecordError("LESSON_VERSION_PUBLISHED","Đã có phiên bản bài giảng này đang phát hành; lưu trữ bản cũ trước khi phát hành bản mới.",409);
+      // LES04: submitted/approved/published/retired content is locked;
+      // edit only in draft (return first), new version after publish.
+      if(existing&&["submitted","approved","published","retired"].includes(existing.status)
+        &&coreChanged(["title","planId","topicId","source","instructor","versionLabel","objective","content","contentRef","contentMethod","fileId","fileName","reviewQuestions"]))
+        throw new QualityRecordError("LESSON_LOCKED","Bài giảng đã trình duyệt/phát hành không sửa nội dung tại chỗ; trả lại dự thảo hoặc tạo phiên bản mới.",409);
+    }
+    stampHistory();
+  }
   for(const t of ["library","scenario"] as const)if(next.type===t&&next.status==="published"&&existing?.status!=="approved"&&existing?.status!=="published")throw new QualityRecordError("NOT_APPROVED","Học liệu/tình huống chỉ công bố sau khi phê duyệt.",409);
   // Chỉ phát hành nội dung đủ căn cứ để người học mở và đối chiếu được.
   if(next.type==="library"&&next.status==="published"&&(!text(next.payload.versionLabel)||!text(next.payload.scope)||(!text(next.payload.content)&&!text(next.payload.contentRef))))
     throw new QualityRecordError("LIBRARY_INCOMPLETE","Học liệu thư viện chỉ phát hành khi có nguồn, phiên bản, phạm vi sử dụng và nội dung/đường dẫn được phép.",422);
-  if(next.type==="scenario"&&next.status==="published"&&(!text(next.payload.topic)&&!text(next.payload.topicId)||!text(next.payload.options)||!text(next.payload.explanation)||!text(next.payload.versionLabel)))
-    throw new QualityRecordError("SCENARIO_INCOMPLETE","Tình huống chỉ phát hành khi có chủ đề, phương án xử lý, giải thích, căn cứ, nguồn và phiên bản.",422);
+  // Ít nhất hai phương án khác nhau: một phương án duy nhất (hoặc trùng nhau)
+  // phát hành xong sẽ bị giao diện người học lọc mất, thành bản vô hình.
+  const scenarioOptionSet=new Set(text(next.payload.options).split(/\n|;/).map(x=>x.trim()).filter(Boolean));
+  if(next.type==="scenario"&&next.status==="published"&&(!text(next.payload.topic)&&!text(next.payload.topicId)||scenarioOptionSet.size<2||!text(next.payload.explanation)||!text(next.payload.versionLabel)))
+    throw new QualityRecordError("SCENARIO_INCOMPLETE","Tình huống chỉ phát hành khi có chủ đề, ít nhất hai phương án xử lý khác nhau, giải thích, căn cứ, nguồn và phiên bản.",422);
   if(next.type==="register"){
     if(existing&&existing.status!=="locked"&&next.status==="locked"&&!["admin","political_officer","leader"].includes(r))
       throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới khóa kỳ sổ đăng ký.",403);
@@ -299,9 +391,78 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       next.payload.history=JSON.stringify([{action:"prepared",at:ctx.now||new Date().toISOString(),by:actor.id,kind,linkedRef:text(next.payload.linkedRef)||text(next.payload.dossierRef)}]);
     }
   }
-  if(next.type==="resolution_task"){
-    const subj=(actor.subjectDirectory||[]).find(u=>u.id===next.learnerId);
-    if(!subj||!(subj.isPartyMember||subj.partyMember||subj.role==="political_officer"))throw new QualityRecordError("RESOLUTION_SCOPE","Nhiệm vụ nghị quyết chỉ giao đúng đối tượng áp dụng Quy định 19.",403);
+  if(next.type==="resolution_task"&&!ctx.migration){
+    // RES-01..04. Giao việc: cán bộ quản lý, đúng đối tượng Quy định 19 theo
+    // dữ liệu hiện hữu (chưa xác định được => từ chối), gắn căn cứ + kế hoạch
+    // đã phê duyệt + hạn. Người học tự nộp kế hoạch hành động/minh chứng;
+    // chỉ cấp rà soát (không phải người học) xác nhận hoàn thành khi đủ.
+    const dueRaw=text(next.payload.dueDate),dueMs=Date.parse(dueRaw);
+    if(!Number.isFinite(dueMs))throw new QualityRecordError("RESOLUTION_DUE_INVALID","Hạn hoàn thành nhiệm vụ nghị quyết không hợp lệ.",422);
+    const manager=isQualityManager(actor)&&sameUnit(actor,next);
+    const own=actor.id===next.learnerId;
+    const coreFields=["title","basis","planId","dueDate"];
+    const coreChanged=!!existing&&coreFields.some(f=>text(next.payload[f])!==text(existing.payload[f]));
+    let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}
+    const stamp=(action:string,extra:any={})=>{hist.push({action,at:ctx.now||new Date().toISOString(),by:actor.id,from:existing?.status||null,...extra});next.payload.history=JSON.stringify(hist);};
+    if(!existing){
+      if(!manager)throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới giao nhiệm vụ nghị quyết.",403);
+      if(dueMs+( /^\d{4}-\d{2}-\d{2}$/.test(dueRaw)?864e5:0)<=nowMs)
+        throw new QualityRecordError("RESOLUTION_DUE_INVALID","Hạn hoàn thành phải sau thời gian giao nhiệm vụ.",422);
+      const subj=(actor.subjectDirectory||[]).find(u=>u.id===next.learnerId);
+      const audience=resolutionAudience(subj);
+      if(audience.state==="unknown")
+        throw new QualityRecordError("RESOLUTION_AUDIENCE_UNKNOWN","Chưa xác định được đối tượng áp dụng Quy định 19 từ dữ liệu hiện hữu (đảng viên/cán bộ); bổ sung dữ liệu gốc trước khi giao nhiệm vụ nghị quyết.",422);
+      if(audience.state!=="eligible")
+        throw new QualityRecordError("RESOLUTION_SCOPE","Nhiệm vụ nghị quyết chỉ giao đúng đối tượng áp dụng Quy định 19 (đảng viên/cán bộ thuộc diện).",403);
+      next.payload.audienceBasis=JSON.stringify(audience.basis);
+      delete next.payload.reviewedBy;delete next.payload.reviewedAt;delete next.payload.reviewNote;
+      stamp("assigned",{planId:text(next.payload.planId),audienceBasis:audience.basis});
+    }else if(existing.status==="completed"){
+      // Hoàn thành đã xác nhận là bất biến; gửi lại cùng nội dung là idempotent.
+      next.payload.history=existing.payload.history;next.payload.audienceBasis=existing.payload.audienceBasis;
+      next.payload.reviewedBy=existing.payload.reviewedBy;next.payload.reviewedAt=existing.payload.reviewedAt;
+      if(coreChanged||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+        ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef)
+        ||text(next.payload.reviewNote)!==text(existing.payload.reviewNote))
+        throw new QualityRecordError("RESOLUTION_COMPLETED_IMMUTABLE","Nhiệm vụ nghị quyết đã xác nhận hoàn thành không sửa tại chỗ.",409);
+    }else if(own&&!manager){
+      if(next.status!=="in_progress"||coreChanged)
+        throw new QualityRecordError("FORBIDDEN","Người học chỉ bắt đầu thực hiện và nộp kế hoạch hành động/minh chứng của nhiệm vụ được giao; xác nhận hoàn thành thuộc cấp rà soát.",403);
+      if(!text(next.payload.actionPlan))
+        throw new QualityRecordError("RESOLUTION_ACTION_PLAN_REQUIRED","Nộp nhiệm vụ nghị quyết phải có kế hoạch hành động cá nhân.",422);
+      next.payload.audienceBasis=existing.payload.audienceBasis;
+      next.payload.reviewNote=existing.payload.reviewNote;
+      delete next.payload.reviewedBy;delete next.payload.reviewedAt;
+      const changed=existing.status!==next.status||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+        ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef);
+      if(changed){next.payload.submittedAt=ctx.now||new Date().toISOString();stamp(resolutionEvidenceSufficient(next.payload)?"evidence_submitted":"in_progress");}
+      else{next.payload.history=existing.payload.history;next.payload.submittedAt=existing.payload.submittedAt;}
+    }else if(manager){
+      next.payload.audienceBasis=existing.payload.audienceBasis;
+      if(existing.status!=="assigned"&&coreChanged)
+        throw new QualityRecordError("RESOLUTION_CORE_LOCKED","Nhiệm vụ đang thực hiện không đổi nội dung/căn cứ/kế hoạch/hạn tại chỗ.",409);
+      if(next.status==="completed"){
+        if(own||!["admin","leader","political_officer"].includes(r))
+          throw new QualityRecordError("FORBIDDEN","Chỉ cấp rà soát trong phạm vi, không phải người học, mới xác nhận hoàn thành nhiệm vụ nghị quyết.",403);
+        if(!resolutionEvidenceSufficient(next.payload))
+          throw new QualityRecordError("RESOLUTION_EVIDENCE_INSUFFICIENT","Chưa đủ minh chứng để xác nhận hoàn thành: phải có kế hoạch hành động cá nhân và minh chứng thực hiện.",422);
+        if(!text(next.payload.reviewNote))
+          throw new QualityRecordError("RESOLUTION_REVIEW_REQUIRED","Xác nhận hoàn thành phải ghi kết luận rà soát minh chứng.",422);
+        next.payload.reviewedBy=actor.id;next.payload.reviewedAt=ctx.now||new Date().toISOString();
+        next.payload.submittedAt=existing.payload.submittedAt;
+        stamp("completed",{reviewNote:text(next.payload.reviewNote)});
+      }else{
+        delete next.payload.reviewedBy;delete next.payload.reviewedAt;
+        next.payload.submittedAt=existing.payload.submittedAt;
+        const changed=existing.status!==next.status||coreChanged
+          ||text(next.payload.actionPlan)!==text(existing.payload.actionPlan)
+          ||text(next.payload.evidence)!==text(existing.payload.evidence)||text(next.payload.evidenceRef)!==text(existing.payload.evidenceRef)
+          ||text(next.payload.reviewNote)!==text(existing.payload.reviewNote);
+        if(changed)stamp(text(next.payload.reviewNote)&&text(next.payload.reviewNote)!==text(existing.payload.reviewNote)?"review_returned":next.status,
+          text(next.payload.reviewNote)?{reviewNote:text(next.payload.reviewNote)}:{});
+        else next.payload.history=existing.payload.history;
+      }
+    }else throw new QualityRecordError("FORBIDDEN","Không có quyền trên nhiệm vụ nghị quyết này.",403);
   }
   if(next.type==="interactive"){
     const kind=text(next.payload.kind);
@@ -310,15 +471,31 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       if(!["pre","mid","post"].includes(text(next.payload.phase)))throw new QualityRecordError("INVALID_PHASE","Giai đoạn câu hỏi phải là pre/mid/post.",422);
       const opens=Date.parse(text(next.payload.opensAt)),closes=Date.parse(text(next.payload.closesAt));
       if(!Number.isFinite(opens)||!Number.isFinite(closes)||closes<=opens)throw new QualityRecordError("INVALID_WINDOW","Thời gian nhận trả lời không hợp lệ.",422);
+      if(!existing&&next.status!=="question")throw new QualityRecordError("INVALID_STATUS","Câu hỏi tương tác chỉ phát ở trạng thái đang nhận trả lời.",422);
+      if(existing&&(existing.status==="closed"||!["question","closed"].includes(next.status)))throw new QualityRecordError("PROMPT_CLOSED","Câu hỏi đã đóng không mở lại hoặc đổi trạng thái; hãy phát lượt mới.",409);
+      // Closing an existing launch must stay possible after the session has
+      // completed/been cancelled; otherwise the prompt is stuck "open"
+      // forever. Close-only keeps every launch field immutable (below) and
+      // skips the publish-time session/question-bank revalidation.
+      const closingOnly=!!existing&&next.status==="closed";
+      if(!closingOnly&&(!ctx.sessions||!ctx.questions))throw new QualityRecordError("BACKEND_CONTEXT_REQUIRED","Chưa xác minh được buổi học và ngân hàng câu hỏi trên máy chủ.",503);
       const sess=(ctx.sessions||[]).find(x=>x.id===text(next.payload.sessionId));
-      if(ctx.sessions&&!sess)throw new QualityRecordError("SESSION_NOT_FOUND","sessionId phải là buổi học tập trung thực tế, không dùng mã chuyên đề.",422);
-      if(sess){if(sess.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Chỉ phát câu hỏi trong buổi học đã công bố.",409);
-        const ss=Date.parse(sess.startsAt||""),se=Date.parse(sess.endsAt||"");
-        if(Number.isFinite(ss)&&opens<ss-15*60000)throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);
-        if(Number.isFinite(se)&&closes>se+15*60000)throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);}
+      if(!closingOnly&&!sess)throw new QualityRecordError("SESSION_NOT_FOUND","sessionId phải là buổi học tập trung thực tế, không dùng mã chuyên đề.",422);
+      if(!closingOnly&&sess!.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Chỉ phát câu hỏi trong buổi học đã công bố.",409);
+      const ss=Date.parse(sess?.startsAt||""),se=Date.parse(sess?.endsAt||"");
+      if(!closingOnly&&(!Number.isFinite(ss)||!Number.isFinite(se)||se<=ss))throw new QualityRecordError("SESSION_INVALID","Buổi học chưa có thời gian hợp lệ trên máy chủ.",422);
+      if(!closingOnly&&(opens<ss-15*60000||closes>se+15*60000))throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);
+      const serverNow=Date.parse(ctx.now||new Date().toISOString());
+      if(!existing&&closes<=serverNow)throw new QualityRecordError("INVALID_WINDOW","Hạn nhận trả lời phải sau thời gian máy chủ khi phát câu hỏi.",422);
       const q=(ctx.questions||[]).find(x=>x.id===text(next.payload.questionId));
-      if(ctx.questions&&!q)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng câu hỏi backend.",422);
-      if(q){next.payload.questionText=q.questionText||q.text||"";next.payload.optionsJson=JSON.stringify(q.options||[]);}
+      if(!closingOnly&&!q)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng câu hỏi backend.",422);
+      const opts=(q?.options||[]).map(x=>text(x));
+      if(!closingOnly&&(!text(q!.questionText||q!.text)||opts.length<2||opts.some(x=>!x)||new Set(opts).size!==opts.length||!Array.isArray(q!.correctAnswers)||q!.correctAnswers.length!==1||!Number.isInteger(q!.correctAnswers[0])||q!.correctAnswers[0]<0||q!.correctAnswers[0]>=opts.length))
+        throw new QualityRecordError("QUESTION_INVALID","Câu hỏi ngân hàng chưa đủ nội dung, phương án phân biệt và một đáp án đúng hợp lệ.",422);
+      if(existing){for(const f of ["sessionId","planId","phase","questionId","opensAt","closesAt"])if(text(existing.payload[f])!==text(next.payload[f]))throw new QualityRecordError("LAUNCH_IMMUTABLE","Không đổi buổi, giai đoạn, câu hỏi hoặc hạn trả lời của lượt đã phát; hãy đóng và phát lượt mới.",409);}
+      next.payload.launchId=next.id;
+      if(closingOnly){next.payload.questionText=text(existing!.payload.questionText);next.payload.optionsJson=text(existing!.payload.optionsJson);}
+      else{next.payload.questionText=q!.questionText||q!.text||"";next.payload.optionsJson=JSON.stringify(opts);}
       delete next.payload.correct;delete next.payload.aggregate;
     }else if(kind==="answer"){
       if(!ctx.internal)throw new QualityRecordError("USE_INTERACTIVE_ANSWER","Trả lời tương tác phải qua endpoint backend chấm điểm.",403);
@@ -338,6 +515,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   }
   if(!existing&&!ctx.migration&&next.type==="reflection"){
     const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)
+      &&(sameReflectionScope(r)||unscopedReflection(r)||unscopedReflection(next))
       &&normText(r.payload.situationResponse)===normText(next.payload.situationResponse)&&normText(r.payload.commitment)===normText(next.payload.commitment));
     if(dup)throw new QualityRecordError("REFLECTION_DUPLICATE","Nội dung thảo luận này đã được ghi nhận; không tạo bản trùng.",409);
   }
@@ -352,11 +530,14 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(dup)throw new QualityRecordError("INSPECTION_DUPLICATE","Đã có hồ sơ kiểm tra/phúc tra cùng loại, kỳ và căn cứ; hãy cập nhật hồ sơ hiện hữu.",409);
   }
   if(!existing&&!ctx.migration&&next.type==="resolution_task"){
-    const dup=all.find(r=>r.type==="resolution_task"&&r.learnerId===next.learnerId&&normText(r.payload.title)===normText(next.payload.title)&&r.status!=="completed");
+    const dup=all.find(r=>r.type==="resolution_task"&&r.learnerId===next.learnerId&&normText(r.payload.title)===normText(next.payload.title)&&text(r.payload.planId)===text(next.payload.planId)&&r.status!=="completed");
     if(dup)throw new QualityRecordError("RESOLUTION_TASK_DUPLICATE","Đã có nhiệm vụ nghị quyết đang mở cùng nội dung cho đối tượng này.",409);
   }
   if(!existing&&!ctx.migration&&next.type==="interactive"&&text(next.payload.kind)==="prompt"){
-    const dup=all.find(r=>r.type==="interactive"&&r.payload.kind==="prompt"&&r.status!=="closed"&&text(r.payload.sessionId)===text(next.payload.sessionId)&&text(r.payload.phase)===text(next.payload.phase)&&text(r.payload.questionId)===text(next.payload.questionId));
+    // A launch whose deadline has passed is effectively closed even if its
+    // stored status still says "question": it must not block a relaunch
+    // forever, and a still-live (scheduled/open) launch must block a twin.
+    const dup=all.find(r=>r.type==="interactive"&&r.payload.kind==="prompt"&&interactivePromptState(r,ctx.now||new Date().toISOString())!=="closed"&&text(r.payload.sessionId)===text(next.payload.sessionId)&&text(r.payload.phase)===text(next.payload.phase)&&text(r.payload.questionId)===text(next.payload.questionId));
     if(dup)throw new QualityRecordError("INTERACTIVE_DUPLICATE","Câu hỏi này đã được phát trong cùng buổi và cùng thời điểm; không phát trùng.",409);
   }
   if(!existing&&!ctx.migration&&next.type==="recognition"){
@@ -380,15 +561,32 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       throw new QualityRecordError("FORBIDDEN","Hồ sơ đã phê duyệt chỉ cấp có thẩm quyền mới sửa.",403);
   }
 }
-const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>JSON.stringify({...a,version:0,updatedAt:""})===JSON.stringify({...b,version:0,updatedAt:""});
+const canonicalJson=(v:any):string=>Array.isArray(v)?`[${v.map(canonicalJson).join(",")}]`
+  :v&&typeof v==="object"?`{${Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>`${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`
+  :JSON.stringify(v)??"null";
+const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>canonicalJson({...a,version:0,updatedAt:""})===canonicalJson({...b,version:0,updatedAt:""});
 export class MemoryQualityStore{
   records=new Map<string,StoredQualityRecord>();
   constructor(public context:QualityContext={}){}
-  list(actor:QualityActor){return [...this.records.values()].filter(r=>canReadQualityRecord(actor,r)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}
+  list(actor:QualityActor){const all=[...this.records.values()];const now=this.context.now||new Date().toISOString();
+    // Dedupe + effective state + myAnswered are resolved in data/state so
+    // every screen renders one question with one consistent state.
+    const mine=new Map(dedupeInteractiveRecords(all,now,actor.id).filter(r=>r.payload.kind==="prompt").map(r=>[r.id,r.payload]));
+    return redactInteractiveRecords(all.filter(r=>canReadQualityRecord(actor,r)),all,now)
+      .map(r=>r.payload.kind==="prompt"&&mine.has(r.id)?{...r,payload:{...r.payload,state:mine.get(r.id)!.state,canAnswer:mine.get(r.id)!.canAnswer,myAnswered:mine.get(r.id)!.myAnswered}}:r)
+      .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}
   upsert(actor:QualityActor,input:any,expectedVersion?:number,backendOrigin?:{migrationBatchId:string;imported:true}){
     const existing=this.records.get(text(input?.id,160));
     if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
     const next=normalizeQualityRecord(actor,input,existing,this.context.now||new Date().toISOString(),backendOrigin);
+    if(!existing&&next.type==="resolution_task"&&!backendOrigin){
+      const norm=(v:unknown)=>text(v).toLocaleLowerCase("vi").replace(/\s+/g," ");
+      const dup=[...this.records.values()].find(r=>r.type==="resolution_task"&&!r.deletedAt&&r.status!=="completed"
+        &&r.learnerId===next.learnerId&&norm(r.payload.title)===norm(next.payload.title)
+        &&norm(r.payload.basis)===norm(next.payload.basis)&&text(r.payload.planId)===text(next.payload.planId)
+        &&text(r.payload.dueDate)===text(next.payload.dueDate));
+      if(dup)return{record:dup,created:false,idempotent:true};
+    }
     assertCanWriteQuality(actor,next,existing,{...this.context,records:[...this.records.values()]});
     if(existing&&samePayload(existing,next))return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==undefined&&expectedVersion!==existing.version)
@@ -399,24 +597,38 @@ export class MemoryQualityStore{
   }
 
   answerInteractive(actor:QualityActor,promptId:string,choice:number){
-    const prompt=this.records.get(promptId);
+    // A stale/duplicate launch id resolves to the canonical launch of the
+    // same session+phase+question cluster, so answering either copy is one
+    // answer on one launch, never a second displayed question/answer.
+    const canonicalId=canonicalInteractivePromptId([...this.records.values()],promptId);
+    const prompt=this.records.get(canonicalId);
     if(!prompt||prompt.type!=="interactive"||prompt.payload.kind!=="prompt"||!canReadQualityRecord(actor,prompt))throw new QualityRecordError("PROMPT_NOT_FOUND","Không tìm thấy câu hỏi trong buổi học.",404);
-    const sess=(this.context.sessions||[]).find(x=>x.id===text(prompt.payload.sessionId));
-    if(this.context.sessions&&(!sess||sess.status!=="published"))throw new QualityRecordError("SESSION_NOT_PUBLISHED","Buổi học chưa công bố hoặc đã đóng.",403);
+    promptId=prompt.id;
+    if(!this.context.sessions||!this.context.questions||!this.context.participants)throw new QualityRecordError("BACKEND_CONTEXT_REQUIRED","Chưa xác minh được buổi học, người tham dự và ngân hàng câu hỏi trên máy chủ.",503);
+    const sess=this.context.sessions.find(x=>x.id===text(prompt.payload.sessionId));
+    if(!sess||sess.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Buổi học chưa công bố hoặc đã đóng.",403);
     if(this.context.participants){const part=this.context.participants.find(x=>x.sessionId===text(prompt.payload.sessionId)&&x.userId===actor.id);
       const inScope=sess?.participantUserIds?.includes(actor.id);
       if(!part&&!inScope)throw new QualityRecordError("NOT_PARTICIPANT","Người học không thuộc đối tượng buổi học này.",403);
       if(part&&["absent","excused"].includes(String(part.attendanceStatus||"")))throw new QualityRecordError("NOT_PRESENT","Người học vắng/có phép không trả lời lớp tương tác.",403);}
-    const now=this.context.now||new Date().toISOString(),nowMs=Date.parse(now);
-    if(nowMs<Date.parse(text(prompt.payload.opensAt))||nowMs>Date.parse(text(prompt.payload.closesAt)))throw new QualityRecordError("OUTSIDE_WINDOW","Ngoài thời gian nhận trả lời của buổi học.",403);
-    const q=(this.context.questions||[]).find(x=>x.id===text(prompt.payload.questionId));
-    if(!q||!Array.isArray(q.correctAnswers))throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend.",422);
+    const now=this.context.now||new Date().toISOString();
+    const id=`interactive_answer_${prompt.id}_${actor.id}`;
+    const clusterIds=interactiveClusterPromptIds([...this.records.values()],prompt.id);
+    const existingRaw=this.records.get(id)||[...this.records.values()]
+      .filter(r=>r.type==="interactive"&&r.payload.kind==="answer"&&clusterIds.has(text(r.payload.promptId))&&r.learnerId===actor.id&&!r.deletedAt)
+      .sort((a,b)=>text(a.payload.answeredAt||a.createdAt).localeCompare(text(b.payload.answeredAt||b.createdAt))||a.id.localeCompare(b.id))[0];
+    const aggOpts={participants:this.context.participants,participantIds:sess?.participantUserIds,sessionId:text(prompt.payload.sessionId)};
+    if(existingRaw){const existing:StoredQualityRecord={...existingRaw,payload:{...existingRaw.payload,promptId:prompt.id,launchId:prompt.id}};
+      return{record:existing,created:false,idempotent:true,correct:existing.payload.correct==="true",aggregate:interactiveAggregate([...this.records.values()],promptId,aggOpts)};}
+    // Effective state is the single truth: scheduled/closed/invalid-window
+    // launches accept no answer even if stored status says "question".
+    if(interactivePromptState(prompt,now)!=="open")throw new QualityRecordError("OUTSIDE_WINDOW","Ngoài thời gian nhận trả lời của buổi học.",403);
+    const q=this.context.questions.find(x=>x.id===text(prompt.payload.questionId));
+    if(!q||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend.",422);
     if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new QualityRecordError("INVALID_CHOICE","Lựa chọn không hợp lệ.",422);
-    const id=`interactive_answer_${prompt.payload.sessionId}_${prompt.payload.phase}_${prompt.payload.questionId}_${actor.id}`;
-    const existing=this.records.get(id);if(existing)return{record:existing,created:false,idempotent:true,correct:existing.payload.correct==="true",aggregate:interactiveAggregate([...this.records.values()],promptId)};
-    const correct=q.correctAnswers.length===1&&q.correctAnswers[0]===choice;
-    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
-    return{...saved,correct,aggregate:interactiveAggregate([...this.records.values()],promptId)};
+    const correct=q.correctAnswers[0]===choice;
+    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,launchId:prompt.id,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
+    return{...saved,correct,aggregate:interactiveAggregate([...this.records.values()],promptId,aggOpts)};
   }
   generateSpacedReviews(actor:QualityActor,attemptId:string,questions:QualityQuestion[],answers:Record<string,number[]>){
     const now=this.context.now||new Date().toISOString();const out:StoredQualityRecord[]=[];
@@ -481,25 +693,194 @@ export function recordsToQualityCollections(records:StoredQualityRecord[]){
   return out;
 }
 
-export function interactiveAggregate(records:StoredQualityRecord[],promptId:string){
-  const answers=records.filter(r=>r.type==="interactive"&&r.payload.kind==="answer"&&r.payload.promptId===promptId&&!r.deletedAt);
-  const byChoice:Record<string,number>={};let correct=0;
-  for(const a of answers){const c=text(a.payload.choice);byChoice[c]=(byChoice[c]||0)+1;if(a.payload.correct==="true")correct++;}
-  return{total:answers.length,byChoice,correct,correctRate:answers.length?correct/answers.length:null};
+const uniqueInteractiveAnswers=(records:StoredQualityRecord[],promptId?:string)=>{
+  const byLearner=new Map<string,StoredQualityRecord>();
+  for(const r of records.filter(x=>x.type==="interactive"&&x.payload.kind==="answer"&&!x.deletedAt&&(!promptId||text(x.payload.promptId)===promptId))
+    .sort((a,b)=>text(a.payload.answeredAt||a.createdAt).localeCompare(text(b.payload.answeredAt||b.createdAt))||a.id.localeCompare(b.id))){
+    const key=`${text(r.payload.promptId)}:${r.learnerId}`;if(r.learnerId&&!byLearner.has(key))byLearner.set(key,r);}
+  return[...byLearner.values()];};
+
+/** Single effective state of a launch. Stored status alone contradicts the
+ * clock (expired but "question", future but "question"); every reader,
+ * aggregate and answer guard derives state from status + window here. */
+export type InteractivePromptState="scheduled"|"open"|"closed";
+export function interactivePromptState(prompt:StoredQualityRecord|undefined,now=new Date().toISOString()):InteractivePromptState{
+  if(!prompt||prompt.deletedAt||prompt.status==="closed")return"closed";
+  const opens=Date.parse(text(prompt.payload.opensAt)),closes=Date.parse(text(prompt.payload.closesAt)),nowMs=Date.parse(now);
+  if(!Number.isFinite(opens)||!Number.isFinite(closes)||closes<=opens||!Number.isFinite(nowMs))return"closed";
+  if(nowMs>=closes)return"closed";
+  if(nowMs<opens)return"scheduled";
+  return"open";
 }
+export const interactiveRevealed=(prompt:StoredQualityRecord|undefined,now=new Date().toISOString())=>!!prompt&&interactivePromptState(prompt,now)==="closed"&&prompt.status!=="closed"
+  ?Date.parse(now)>=Date.parse(text(prompt.payload.closesAt)):!!prompt&&prompt.status==="closed";
+const promptKey=(r:StoredQualityRecord)=>[text(r.payload.sessionId),text(r.payload.phase),text(r.payload.questionId)].join("|");
+const promptWindow=(r:StoredQualityRecord)=>({opens:Date.parse(text(r.payload.opensAt)),closes:Date.parse(text(r.payload.closesAt))});
+/** Clusters of duplicate launches: same session+phase+question whose
+ * windows overlap (concurrent/legacy twins). A relaunch after the previous
+ * launch was closed (created after that close) or with a non-overlapping
+ * window is a distinct launch and is never collapsed into history. */
+function interactivePromptClusters(records:StoredQualityRecord[]){
+  const prompts=records.filter(r=>r.type==="interactive"&&r.payload.kind==="prompt"&&!r.deletedAt);
+  const byId=new Map<string,StoredQualityRecord>();
+  for(const r of [...prompts].sort((a,b)=>(b.version-a.version)||text(b.updatedAt).localeCompare(text(a.updatedAt))))if(!byId.has(r.id))byId.set(r.id,r);
+  const groups=new Map<string,StoredQualityRecord[]>();
+  for(const r of byId.values()){const k=text(r.payload.sessionId)&&text(r.payload.phase)&&text(r.payload.questionId)?promptKey(r):`id:${r.id}`;
+    groups.set(k,[...(groups.get(k)||[]),r]);}
+  const clusters:StoredQualityRecord[][]=[];
+  for(const group of groups.values()){
+    const sorted=[...group].sort((a,b)=>text(a.createdAt).localeCompare(text(b.createdAt))||a.id.localeCompare(b.id));
+    const local:StoredQualityRecord[][]=[];
+    for(const r of sorted){
+      const w=promptWindow(r);
+      const target=local.find(cluster=>{
+        const c=cluster[0],cw=promptWindow(c);
+        const overlap=!Number.isFinite(w.opens)||!Number.isFinite(cw.opens)||(w.opens<cw.closes&&cw.opens<w.closes);
+        if(!overlap)return false;
+        // Relaunch created at/after the canonical launch was closed is new;
+        // a twin created before that close is a duplicate of it.
+        if(c.status==="closed"&&text(r.createdAt)>=text(c.updatedAt))return false;
+        return true;});
+      if(target)target.push(r);else local.push([r]);}
+    clusters.push(...local);}
+  return clusters;
+}
+export function canonicalInteractivePromptId(records:StoredQualityRecord[],promptId:string){
+  for(const cluster of interactivePromptClusters(records))if(cluster.some(r=>r.id===promptId))return cluster[0].id;
+  return promptId;
+}
+export function interactiveClusterPromptIds(records:StoredQualityRecord[],promptId:string){
+  for(const cluster of interactivePromptClusters(records))if(cluster.some(r=>r.id===promptId))return new Set(cluster.map(r=>r.id));
+  return new Set([promptId]);
+}
+/** Data/state dedupe for display and aggregation: one canonical prompt per
+ * duplicate cluster, answers remapped to it and deduped per learner
+ * (earliest wins), prompt status normalized to its effective state.
+ * Non-interactive records pass through, deduped by id (latest version). */
+export function dedupeInteractiveRecords(records:StoredQualityRecord[],now=new Date().toISOString(),learnerId?:string){
+  const clusters=interactivePromptClusters(records);
+  const canonicalOf=new Map<string,string>();
+  for(const cluster of clusters)for(const r of cluster)canonicalOf.set(r.id,cluster[0].id);
+  const remappedAnswers=records.filter(r=>r.type==="interactive"&&r.payload.kind==="answer")
+    .map(r=>{const pid=canonicalOf.get(text(r.payload.promptId))||text(r.payload.promptId);
+      return pid===text(r.payload.promptId)?r:{...r,payload:{...r.payload,promptId:pid,launchId:pid}};});
+  const winners=uniqueInteractiveAnswers(remappedAnswers);
+  const winnerIds=new Set(winners.map(a=>a.id));
+  const answeredBy=new Set(winners.filter(a=>!learnerId||a.learnerId===learnerId).map(a=>text(a.payload.promptId)));
+  // Same-id repeats (pagination overlap / retry echo): latest version wins.
+  const keptById=new Map<string,StoredQualityRecord>();
+  for(const r of [...records].sort((a,b)=>(b.version-a.version)||text(b.updatedAt).localeCompare(text(a.updatedAt))))
+    if(!keptById.has(r.id))keptById.set(r.id,r);
+  const seenIds=new Set<string>(),out:StoredQualityRecord[]=[];
+  for(const r of records){
+    if(seenIds.has(r.id)||keptById.get(r.id)!==r)continue;
+    if(r.type==="interactive"&&r.payload.kind==="prompt"){
+      if(canonicalOf.get(r.id)!==r.id)continue;
+      seenIds.add(r.id);
+      const state=interactivePromptState(r,now);
+      out.push({...r,status:state==="closed"?"closed":"question",
+        payload:{...r.payload,launchId:r.id,state,canAnswer:state==="open"&&!answeredBy.has(r.id)?"true":"false",
+          ...(learnerId?{myAnswered:answeredBy.has(r.id)?"true":"false"}:{})}});
+    }else if(r.type==="interactive"&&r.payload.kind==="answer"){
+      if(!winnerIds.has(r.id))continue;
+      seenIds.add(r.id);
+      out.push(remappedAnswers.find(a=>a.id===r.id)||r);
+    }else{seenIds.add(r.id);out.push(r);}}
+  return out;
+}
+/** Learner-facing state with no contradictions: answered is derived from
+ * the deduped answers, canAnswer requires open + not answered, revealed
+ * requires closed. */
+export function interactiveLearnerState(records:StoredQualityRecord[],promptId:string,learnerId:string,now=new Date().toISOString()){
+  const deduped=dedupeInteractiveRecords(records,now,learnerId);
+  const prompt=deduped.find(r=>r.id===canonicalInteractivePromptId(records,promptId)&&r.payload.kind==="prompt");
+  const state=prompt?interactivePromptState(prompt,now):"closed";
+  const answered=!!prompt&&uniqueInteractiveAnswers(deduped,prompt.id).some(a=>a.learnerId===learnerId);
+  return{promptId:prompt?.id||promptId,state,answered,canAnswer:state==="open"&&!answered,revealed:state==="closed"};
+}
+export function redactInteractiveRecords(records:StoredQualityRecord[],all:StoredQualityRecord[]=records,now=new Date().toISOString()){
+  const deduped=dedupeInteractiveRecords(records,now);
+  const prompts=new Map(dedupeInteractiveRecords(all,now).filter(r=>r.type==="interactive"&&r.payload.kind==="prompt").map(r=>[r.id,r]));
+  return deduped.map(r=>r.type==="interactive"&&r.payload.kind==="answer"&&!interactiveRevealed(prompts.get(text(r.payload.promptId)),now)
+    ?{...r,payload:{...r.payload,correct:undefined,revealed:"false"}}:r);}
+export interface InteractiveAggregateOptions{participants?:QualityParticipant[];participantIds?:string[];sessionId?:string;audience?:"manager"|"learner";}
+const eligibleParticipantIds=(records:StoredQualityRecord[],prompt:StoredQualityRecord|undefined,opts:InteractiveAggregateOptions)=>{
+  const sessionId=opts.sessionId||text(prompt?.payload.sessionId);
+  if(opts.participants){
+    const rows=opts.participants.filter(p=>!sessionId||p.sessionId===sessionId);
+    const eligible=new Set(rows.filter(p=>!["absent","excused"].includes(String(p.attendanceStatus||""))).map(p=>p.userId).filter(Boolean));
+    // Roster rows are authoritative when present; session scope ids only
+    // fill in when no roster row exists for the session at all.
+    if(rows.length)return{eligible,registered:new Set(rows.map(p=>p.userId).filter(Boolean))};}
+  if(opts.participantIds?.length){const ids=new Set(opts.participantIds.filter(Boolean));return{eligible:ids,registered:ids};}
+  return null;};
+export function interactiveAggregate(records:StoredQualityRecord[],promptId:string,opts:InteractiveAggregateOptions={}){
+  const deduped=dedupeInteractiveRecords(records);
+  const canonicalId=canonicalInteractivePromptId(records,promptId);
+  const prompt=deduped.find(r=>r.id===canonicalId&&r.payload.kind==="prompt")
+    ||records.find(r=>r.id===promptId&&r.payload.kind==="prompt");
+  const answers=uniqueInteractiveAnswers(deduped,canonicalId);
+  let optionCount=0;try{const parsed=JSON.parse(text(prompt?.payload.optionsJson)||"[]");if(Array.isArray(parsed))optionCount=parsed.length;}catch{}
+  const byChoice:Record<string,number>={};
+  for(let i=0;i<optionCount;i++)byChoice[String(i)]=0;
+  let correct=0;
+  for(const a of answers){const c=text(a.payload.choice);byChoice[c]=(byChoice[c]||0)+1;if(a.payload.correct==="true")correct++;}
+  const roster=eligibleParticipantIds(records,prompt,opts);
+  const answeredIds=new Set(answers.map(a=>a.learnerId));
+  const unansweredIds=roster?[...roster.eligible].filter(id=>!answeredIds.has(id)):null;
+  return{promptId:canonicalId,total:answers.length,answered:answers.length,
+    participants:roster?roster.eligible.size:null,registeredParticipants:roster?roster.registered.size:null,
+    unanswered:unansweredIds?unansweredIds.length:null,
+    answeredOutsideRoster:roster?answers.filter(a=>!roster.eligible.has(a.learnerId)).length:null,
+    byChoice,options:Object.keys(byChoice).sort((a,b)=>Number(a)-Number(b)).map(k=>({choice:Number(k),count:byChoice[k]})),
+    correct,incorrect:answers.length-correct,correctRate:answers.length?correct/answers.length:null};
+}
+export function publicInteractiveAggregate(records:StoredQualityRecord[],promptId:string,now=new Date().toISOString(),opts:InteractiveAggregateOptions={}){
+  const canonicalId=canonicalInteractivePromptId(records,promptId);
+  const prompt=records.find(r=>r.id===canonicalId&&r.type==="interactive"&&r.payload.kind==="prompt");
+  const agg=interactiveAggregate(records,promptId,opts),revealed=interactiveRevealed(prompt,now);
+  const state=interactivePromptState(prompt,now);
+  if(revealed)return{...agg,state,revealed:true};
+  // Pre-close: correctness never leaks. Learners also never see the live
+  // per-option distribution (it reveals others' choices and herds the
+  // rest); managers see distribution + participation, still no correct.
+  const learner=opts.audience==="learner";
+  return{...agg,state,revealed:false,correct:null,incorrect:null,correctRate:null,
+    byChoice:learner?Object.fromEntries(Object.keys(agg.byChoice).map(k=>[k,null])):agg.byChoice,
+    options:agg.options.map(o=>({...o,count:learner?null:o.count}))};}
+export function publicInteractiveAnswer(result:any,prompt:StoredQualityRecord|undefined,records:StoredQualityRecord[],now=new Date().toISOString(),opts:InteractiveAggregateOptions={}){
+  const canonicalId=prompt?canonicalInteractivePromptId(records,prompt.id):undefined;
+  const canonicalPrompt=canonicalId?records.find(r=>r.id===canonicalId):prompt;
+  const revealed=interactiveRevealed(canonicalPrompt,now);
+  const record=result.record&&canonicalId?{...result.record,payload:{...result.record.payload,promptId:canonicalId,launchId:canonicalId}}:result.record;
+  return{...result,record:redactInteractiveRecords([record],records,now)[0],correct:revealed?result.correct:null,revealed,
+    state:interactivePromptState(canonicalPrompt,now),
+    aggregate:canonicalPrompt?publicInteractiveAggregate(records,canonicalPrompt.id,now,{...opts,audience:"learner"}):null};}
 export function dueSpacedReviews(records:StoredQualityRecord[],learnerId:string,now=new Date().toISOString()){
   return records.filter(r=>r.type==="spaced_review"&&r.learnerId===learnerId&&r.status!=="completed"&&Date.parse(text(r.payload.dueAt))<=Date.parse(now)&&!r.deletedAt);
 }
 
 /** Real backend counts. A rate/average with no denominator is null
  * (chưa có dữ liệu), never a fabricated 0 or 100. */
-export function qualityCounts(records:StoredQualityRecord[]){
+export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:any[]=[],centralizedParticipants:any[]=[]){
   const live=records.filter(r=>!r.deletedAt);const byType:Record<string,number>={},byStatus:Record<string,number>={};
   for(const r of live){byType[r.type]=(byType[r.type]||0)+1;byStatus[`${r.type}:${r.status}`]=(byStatus[`${r.type}:${r.status}`]||0)+1;}
   const remediation=live.filter(r=>r.type==="remediation");
   const remediationCompleted=remediation.filter(r=>r.status==="completed").length;
-  return{total:live.length,byType,byStatus,
-    remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null}};
+  // Centralized-session summary comes from the centralizedSessions source of
+  // truth (sessions + roster participants), never from interactive quality
+  // records: a prompt/answer record is not a session and must not inflate it.
+  const sessions=[...new Map((centralizedSessions||[]).filter(s=>s?.id&&!s.deletedAt).map(s=>[String(s.id),s])).values()];
+  const sessionIds=new Set(sessions.map(s=>String(s.id)));
+  const sessionByStatus:Record<string,number>={};
+  for(const s of sessions)sessionByStatus[String(s.status||"unknown")]=(sessionByStatus[String(s.status||"unknown")]||0)+1;
+  const participants=(centralizedParticipants||[]).filter(p=>sessionIds.has(String(p?.sessionId||"")));
+  // Actual stats exclude cancelled/not-yet-held session personnel (see
+  // attendanceStats standard); total/byStatus keep them for history.
+  const bySession=sessions.map(s=>({sessionId:s.id,status:s.status||"unknown",excludedFromStats:!isActualSession(s),...attendanceStats(participants.filter(p=>String(p?.sessionId||"")===String(s.id)),[s])}));
+  return{total:live.length,byType,byStatus,resolution:resolutionStats(live),
+    remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null},
+    centralizedSessions:{total:sessions.length,actualSessions:sessions.filter(isActualSession).length,cancelledSessions:sessions.filter(s=>s.status==="cancelled").length,byStatus:sessionByStatus,...attendanceStats(participants,sessions),bySession}};
 }
 
 /** Vietnamese date label that never renders "Invalid Date". */
@@ -618,23 +999,28 @@ export function remediationEvidenceFor(input: {
 
 /** Aggregate interactive answers by phase for result exploitation/reteach. */
 export function interactivePhaseAggregate(records: StoredQualityRecord[], sessionId?: string) {
-  const prompts = records.filter(r => r.type === "interactive" && r.payload.kind === "prompt" && !r.deletedAt
+  // Duplicate launches/answers are collapsed first so phase counts and the
+  // reteach list never double-count one displayed question.
+  const deduped = dedupeInteractiveRecords(records);
+  const prompts = deduped.filter(r => r.type === "interactive" && r.payload.kind === "prompt" && !r.deletedAt
     && (!sessionId || text(r.payload.sessionId) === sessionId));
-  const answers = records.filter(r => r.type === "interactive" && r.payload.kind === "answer" && !r.deletedAt);
+  const answers = uniqueInteractiveAnswers(deduped);
   const phases = ["pre", "mid", "post"].map(phase => {
     const promptIds = new Set(prompts.filter(p => text(p.payload.phase) === phase).map(p => p.id));
     const rows = answers.filter(a => promptIds.has(text(a.payload.promptId)));
-    const correct = rows.filter(a => a.payload.correct === "true").length;
-    return { phase, prompts: promptIds.size, answers: rows.length, correct,
-      correctRate: rows.length ? Math.round(correct / rows.length * 1000) / 10 : null };
+    const revealed = rows.filter(a => ["true","false"].includes(text(a.payload.correct)));
+    const correct = revealed.filter(a => a.payload.correct === "true").length;
+    return { phase, prompts: promptIds.size, answers: rows.length, revealedAnswers: revealed.length, correct,
+      correctRate: revealed.length ? Math.round(correct / revealed.length * 1000) / 10 : null };
   });
   const pre = phases[0], post = phases[2];
   const reteach = prompts.map(p => {
     const rows = answers.filter(a => text(a.payload.promptId) === p.id);
-    const correct = rows.filter(a => a.payload.correct === "true").length;
+    const revealed = rows.filter(a => ["true","false"].includes(text(a.payload.correct)));
+    const correct = revealed.filter(a => a.payload.correct === "true").length;
     return { promptId: p.id, phase: text(p.payload.phase), questionText: text(p.payload.questionText) || "Câu hỏi trong buổi học",
-      answers: rows.length, correct, correctRate: rows.length ? Math.round(correct / rows.length * 1000) / 10 : null };
-  }).filter(r => r.answers > 0 && (r.correctRate ?? 100) < 70)
+      answers: rows.length, revealedAnswers: revealed.length, correct, correctRate: revealed.length ? Math.round(correct / revealed.length * 1000) / 10 : null };
+  }).filter(r => r.revealedAnswers > 0 && (r.correctRate ?? 100) < 70)
     .sort((a, b) => (a.correctRate ?? 0) - (b.correctRate ?? 0));
   return { phases, reteach,
     gain: pre.correctRate !== null && post.correctRate !== null ? Math.round((post.correctRate - pre.correctRate) * 10) / 10 : null };

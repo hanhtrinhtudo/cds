@@ -14,16 +14,16 @@
   --app-color-brand-primary: #a41919;
   --app-color-brand-primary-dark: #8b1616;
   --app-color-brand-gold: #ffd966;
-  --app-color-bg: #f7f5f2;
-  --app-color-section: #fffdf8;
+  --app-color-bg: #f3f5f7;
+  --app-color-section: #ffffff;
   --app-color-surface: #ffffff;
-  --app-color-surface-soft: #faf7f2;
+  --app-color-surface-soft: #f7f8fa;
   --app-color-text-primary: #111827;
   --app-color-text-secondary: #3f3f46;
   --app-color-text-muted: #71717a;
-  --app-color-border: #e7ded2;
-  --app-color-border-strong: #d6c6b7;
-  --app-color-divider: #efe7dc;
+  --app-color-border: #dde2e8;
+  --app-color-border-strong: #c9d1da;
+  --app-color-divider: #e8ecf0;
   --app-color-success: #15803d;
   --app-color-success-soft: #ecfdf3;
   --app-color-warning: #b45309;
@@ -32,10 +32,10 @@
   --app-color-danger-soft: #fef2f2;
   --app-color-info: #1d4ed8;
   --app-color-info-soft: #eff6ff;
-  --app-radius-card: 20px;
-  --app-radius-compact: 16px;
-  --app-radius-sheet: 24px;
-  --app-radius-overlay: 28px;
+  --app-radius-card: 10px;
+  --app-radius-compact: 8px;
+  --app-radius-sheet: 12px;
+  --app-radius-overlay: 12px;
   --app-radius-pill: 999px;
   --app-space-1: 4px;
   --app-space-2: 8px;
@@ -47,8 +47,8 @@
   --app-border-selected: 1px solid rgba(164, 25, 25, 0.34);
   --app-focus-ring: 0 0 0 3px rgba(164, 25, 25, 0.16);
   --app-shadow-none: none;
-  --app-shadow-low: 0 1px 3px rgba(44, 31, 20, 0.06);
-  --app-shadow-medium: 0 6px 18px rgba(44, 31, 20, 0.08);
+  --app-shadow-low: none;
+  --app-shadow-medium: 0 4px 14px rgba(15,23,42,.08);
   --app-shadow-high: 0 18px 44px rgba(44, 31, 20, 0.14);
   --app-shadow-card: var(--app-shadow-low);
   --motion-duration-extra-fast: 120ms;
@@ -68,25 +68,25 @@
   --app-touch-target-min: 44px;
   --app-ai-workspace-min-height: 520px;
   --app-content-max-width: 428px;
-  --font-display-xl-size: 32px;
+  --font-display-xl-size: 28px;
   --font-display-xl-line: 38px;
-  --font-display-size: 28px;
+  --font-display-size: 24px;
   --font-display-line: 34px;
-  --font-heading-xl-size: 26px;
+  --font-heading-xl-size: 22px;
   --font-heading-xl-line: 32px;
-  --font-heading-l-size: 22px;
+  --font-heading-l-size: 20px;
   --font-heading-l-line: 28px;
-  --font-heading-size: 20px;
+  --font-heading-size: 18px;
   --font-heading-line: 28px;
-  --font-title-size: 18px;
+  --font-title-size: 16px;
   --font-title-line: 26px;
-  --font-subtitle-size: 16px;
+  --font-subtitle-size: 15px;
   --font-subtitle-line: 24px;
-  --font-body-l-size: 16px;
+  --font-body-l-size: 15px;
   --font-body-l-line: 26px;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 25px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 23px;
   --font-caption-size: 12px;
   --font-caption-line: 17px;
@@ -94,7 +94,7 @@
   --font-overline-line: 16px;
   --font-label-size: 13px;
   --font-label-line: 19px;
-  --font-button-size: 15px;
+  --font-button-size: 14px;
   --font-button-line: 20px;
 }
 
@@ -972,8 +972,8 @@ html.dark-mode textarea::placeholder { color: var(--app-color-text-muted); }
     --app-content-max-width: 1440px;
     --app-page-padding: 24px;
     --app-section-gap: 20px;
-    --font-body-size: 16px;
-    --font-body-s-size: 15px;
+    --font-body-size: 15px;
+    --font-body-s-size: 14px;
     --font-caption-size: 13px;
   }
   .app-main-viewport { scrollbar-gutter: stable; }
@@ -1563,15 +1563,15 @@ html.dark-mode .auth-intro { background: #4a1014 !important; }
   --app-color-border: #d9e0ea;
   --app-color-divider: #e6ebf1;
   --app-color-brand-navy: #17365d;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 25px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 23px;
   --font-caption-size: 13px;
   --font-caption-line: 19px;
   --font-label-size: 14px;
   --font-label-line: 20px;
-  --font-button-size: 15px;
+  --font-button-size: 14px;
   --font-button-line: 21px;
 }
 html { font-size: 16px; }
@@ -1663,9 +1663,9 @@ html.dark-mode .app-desktop-nav-item.is-active { background: var(--app-color-bra
   --app-color-divider: #e7ebf0;
   --app-radius-card: 11px;
   --app-radius-compact: 9px;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 24px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 22px;
   --font-caption-size: 13px;
   --font-caption-line: 19px;
@@ -2106,3 +2106,14 @@ html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
   .auth-identity h1 { font-size: 21px; }
   .auth-form-panel { padding: 21px 18px 23px; }
 }
+
+/* Professional minimal UI: content first, no explanatory subtitle under headings. */
+.rounded-2xl,.rounded-3xl{border-radius:10px!important}
+.rounded-xl{border-radius:8px!important}
+.shadow-sm,.shadow,.shadow-md,.shadow-lg{box-shadow:none!important}
+div:has(>h1)>p.text-caption,div:has(>h2)>p.text-caption,div:has(>h3)>p.text-caption{display:none!important}
+section>.flex:first-child p{margin-top:0}
+button{min-height:40px}
+input,select,textarea{border-radius:8px!important}
+table{font-size:14px}
+@media(max-width:767px){.app-page{padding:10px}h1{font-size:20px!important;line-height:26px!important}}

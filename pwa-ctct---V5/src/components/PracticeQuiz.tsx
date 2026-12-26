@@ -28,6 +28,7 @@ import {
 } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
+import { learnerVisibleScenarios } from "../utils/cdsV2";
 
 interface PracticeQuizProps {
   user: User;
@@ -35,8 +36,8 @@ interface PracticeQuizProps {
   allQuestions: Question[];
   activeTopicArg: LearningTopic | null;
   onClearTopicArg: () => void;
-  onSaveQuizAttempt: (attempt: QuizAttempt) => void;
-  onSaveReview: (review: ReviewPack) => void;
+  onSaveQuizAttempt: (attempt: QuizAttempt) => Promise<boolean> | void;
+  onSaveReview: (review: ReviewPack) => Promise<boolean> | void;
   onNavigate: (tab: string, arg?: any) => void;
 }
 
@@ -101,12 +102,14 @@ export default function PracticeQuiz({
   const [lastSpacedFeedback, setLastSpacedFeedback] = useState("");
   const [spacedBusy, setSpacedBusy] = useState("");
   const [endedSummary, setEndedSummary] = useState<ReturnType<typeof summarizePracticeResult> | null>(null);
+  // BUG04: result is pending until the server confirms the attempt.
+  const [attemptSync, setAttemptSync] = useState<"pending" | "confirmed">("pending");
 
   // Câu chưa đúng từ các bài đã nộp trên thiết bị: cơ sở thật cho chế độ khắc phục điểm yếu.
   const weakQuestions = buildWeakPracticeQuestions(reviewService.getReviewHistory(), audienceSortedQuestions, 10);
   const materialTopics = audienceSortedTopics.filter(topic => isMaterialTopicId(topic.id));
   const schedule = spacedSchedule(qualityRecords, user.id);
-  const publishedScenarios = qualityRecords.filter((record: any) => record.type === "scenario" && record.status === "published");
+  const publishedScenarios = learnerVisibleScenarios(qualityRecords as any[]);
   const remediationTasks = remediationAssignmentsForLearner(assignments, user.id);
   const scenarioQuestions = audienceSortedQuestions.filter(question => question.type === QuestionType.SCENARIO && isServable(question));
 
@@ -404,10 +407,13 @@ export default function PracticeQuiz({
         })
       };
       reviewService.saveReviewPack(reviewPack);
-      onSaveReview(reviewPack);
+      void onSaveReview(reviewPack);
       window.setTimeout(() => void loadLearnerReviewData(), 1200);
       setLastReviewPack(reviewPack);
-      onSaveQuizAttempt(finalAttempt);
+      setAttemptSync("pending");
+      void Promise.resolve(onSaveQuizAttempt(finalAttempt)).then(ok => {
+        if (ok === true) setAttemptSync("confirmed");
+      });
     }
   };
 
@@ -584,6 +590,7 @@ export default function PracticeQuiz({
             </div>
             <h2 className="text-xl font-extrabold text-[var(--app-color-text-primary)]">Bài luyện tập hoàn tất!</h2>
             <p className="text-xs font-semibold text-[var(--app-color-text-muted)]">Điểm luyện tập, không phải điểm kiểm tra chính thức.</p>
+            <p role="status" className={`text-xs font-bold ${attemptSync === "confirmed" ? "text-green-700" : "text-amber-700"}`}>{attemptSync === "confirmed" ? "Đã ghi nhận trên máy chủ." : "Chờ đồng bộ — điểm này chưa tính vào hồ sơ/báo cáo cho đến khi máy chủ xác nhận; bài làm đã được giữ."}</p>
           </div>
           <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-[var(--app-color-divider)] sm:grid-cols-4">
             <div><p className="text-caption text-[var(--app-color-text-muted)] font-bold uppercase">Điểm luyện</p><p className={`text-2xl font-extrabold ${passed ? "text-green-700" : "text-orange-700"}`}>{String(finalScore).replace(".", ",")}/10</p></div>

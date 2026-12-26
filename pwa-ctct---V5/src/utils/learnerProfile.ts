@@ -17,6 +17,7 @@ export interface ProfileHistoryEntry {
   kind: "practice" | "mock" | "official";
   typeLabel: string;
   title: string;
+  topicId?: string;
   topicTitle: string;
   submittedAt: string;
   score: number | null;
@@ -210,7 +211,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     return {
       id: String(q.id), kind: "practice" as const,
       typeLabel: q.topicId ? "Ôn tập bài học" : "Tự luyện trắc nghiệm",
-      title: topicTitle || "Ôn trắc nghiệm", topicTitle,
+      title: topicTitle || "Ôn trắc nghiệm", topicId: String(q.topicId || review?.topicId || ""), topicTitle,
       submittedAt: validDate(q.submittedAt || q.startedAt || review?.submittedAt),
       score: finite(q.score), correct, wrong,
       skip: finite(q.skipCount ?? q.skip) ?? (review ? finite(review.skip) : (total !== null && correct !== null && wrong !== null ? Math.max(0, total - correct - wrong) : null)),
@@ -228,7 +229,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     practiceHistory.push({
       id: String(review.attemptId), kind: "practice",
       typeLabel: review.sourceType === "learningQuiz" ? "Ôn tập bài học" : "Tự luyện trắc nghiệm",
-      title: String(review.title || "Ôn trắc nghiệm"), topicTitle: String(review.title || ""),
+      title: String(review.title || "Ôn trắc nghiệm"), topicId: String(review.topicId || topics.find(t => t.title === review.title)?.id || ""), topicTitle: String(review.title || ""),
       submittedAt: validDate(review.submittedAt), score: finite(review.score),
       correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
       total: finite(review.total), passed: Number(review.score) >= 6, classification: "",
@@ -317,31 +318,46 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   }).sort(byDateDesc);
 
   // Nội dung chưa vững: chỉ từ câu trả lời đã ghi nhận, kèm tử/mẫu số.
-  const weakMap = new Map<string, { topicId: string; topicTitle: string; correct: number; total: number }>();
-  const addWeak = (topicId: string, topicTitle: string, correct: number, total: number) => {
+  const weakMap = new Map<string, { topicId: string; topicTitle: string; correct: number; total: number; latestWrong: number; latestScore: number | null }>();
+  const addWeak = (topicId: string, topicTitle: string, correct: number, total: number, latestWrong = 0, latestScore: number | null = null) => {
     if (!topicTitle || total <= 0) return;
     const key = topicId || topicTitle.toLowerCase();
-    const cur = weakMap.get(key) || { topicId, topicTitle, correct: 0, total: 0 };
-    cur.correct += correct; cur.total += total; weakMap.set(key, cur);
+    const cur = weakMap.get(key) || { topicId, topicTitle, correct: 0, total: 0, latestWrong: 0, latestScore: null };
+    cur.correct += correct; cur.total += total;
+    if (latestScore !== null && cur.latestScore === null) { cur.latestWrong = latestWrong; cur.latestScore = latestScore; }
+    weakMap.set(key, cur);
   };
-  for (const q of practiceAttempts) {
-    const title = topicTitleOf(String(q.topicId || "")) || String(q.topicTitle || "");
-    const total = finite(q.totalQuestions ?? q.total), correct = finite(q.correctCount ?? q.correct);
-    if (title && total !== null && correct !== null) addWeak(String(q.topicId || ""), title, correct, total);
+  // practiceHistory already merges server review packs (material self-checks
+  // have no quizAttempts row); using practiceAttempts alone hid weak content
+  // from the learner while Admin (derived from reviews) showed it.
+  for (const e of practiceHistory) {
+    if (e.topicTitle && e.total !== null && e.correct !== null)
+      addWeak(String(e.topicId || ""), e.topicTitle, e.correct, e.total, e.wrong ?? Math.max(0, e.total - e.correct), e.score);
   }
-  for (const entry of [...practiceHistory, ...officialResults, ...mockResults]) {
-    for (const w of entry.wrongAnswers) if (w.topicTitle) addWeak("", w.topicTitle, 0, 1);
+  // Wrong-answer detail is already inside practice totals above; adding it
+  // again produced 0/9 for 11/20 correct. Only use detail for official/mock
+  // topics with no aggregate row yet.
+  for (const entry of [...officialResults, ...mockResults]) {
+    for (const w of entry.wrongAnswers) {
+      if (w.topicTitle && ![...weakMap.values()].some(row => row.topicTitle === w.topicTitle)) addWeak("", w.topicTitle, 0, 1);
+    }
   }
   for (const p of progressRows.filter(p => p.status === "need_review" || p.needReview)) {
     const title = topicTitleOf(String(p.topicId));
     if (title && !weakMap.has(String(p.topicId))) addWeak(String(p.topicId), title, 0, 0);
   }
   const weakTopics = [...weakMap.values()]
-    .filter(w => w.total === 0 || w.correct / w.total < 0.6)
+    // Still needs review when aggregate accuracy is low OR the latest attempt
+    // still has wrong answers (6/10 completes the lesson but does not prove
+    // the 4 wrong questions were remediated). Latest all-correct clears it.
+    .filter(w => w.total === 0 || w.latestWrong > 0 || w.correct / w.total < 0.6)
     .map(w => ({
-      ...w, wrong: Math.max(0, w.total - w.correct),
+      topicId: w.topicId, topicTitle: w.topicTitle, correct: w.correct, total: w.total,
+      wrong: Math.max(0, w.total - w.correct),
       accuracyPercent: pct(w.correct, w.total),
-      evidence: w.total > 0 ? `${w.correct}/${w.total} câu đúng trong các lượt đã ghi nhận` : "Được đánh dấu cần ôn lại sau bài học"
+      evidence: w.total > 0
+        ? `${w.correct}/${w.total} câu đúng trong các lượt đã ghi nhận${w.latestWrong > 0 ? `; lượt gần nhất còn ${w.latestWrong} câu sai chưa củng cố` : ""}`
+        : "Được đánh dấu cần ôn lại sau bài học"
     }))
     .sort((a, b) => (a.accuracyPercent ?? -1) - (b.accuracyPercent ?? -1))
     .slice(0, 5);

@@ -177,7 +177,7 @@ export default function PoliticalEducationQualityCenter({
     ...ownProgress.filter(item => item.status === LearningStatus.NEED_REVIEW).map(item => item.topicId),
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
-  const officialOf = (rows: ExamAttempt[]) => rows.filter(item => (item.assessmentType || "official") === "official" && ["submitted", "graded", "reviewed"].includes(item.status) && item.gradedByBackend !== false && Number.isFinite(item.score));
+  const officialOf = (rows: ExamAttempt[]) => rows.filter(item => item.assessmentType === "official" && ["submitted", "graded", "reviewed"].includes(item.status) && item.gradedByBackend !== false && Number.isFinite(item.score));
   const ownOfficial = officialOf(examAttempts.filter(item => item.userId === user.id));
   const ownPractice = quizAttempts.filter(item => item.userId === user.id && item.status === "submitted" && Number.isFinite(item.score));
   const averageScore = ownOfficial.length ? ownOfficial.reduce((sum, item) => sum + item.score, 0) / ownOfficial.length : undefined;
@@ -186,15 +186,16 @@ export default function PoliticalEducationQualityCenter({
 
   const learnerRisks = learners.map(learner => {
     const learnerProgress = progress.filter(item => item.userId === learner.id);
-    const completed = requiredTopics.filter(topic =>
+    const completed = requiredTopics.length ? requiredTopics.filter(topic =>
       learnerProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
-    ).length;
+    ).length : new Set(learnerProgress.filter(item => item.status === LearningStatus.COMPLETED).map(item => item.topicId)).size;
     const weakAttempts = quizAttempts.filter(item => item.userId === learner.id && item.score < 6).length;
     const overdue = requiredTopics.filter(topic =>
       topic.deadline && new Date(topic.deadline).getTime() < Date.now() &&
       !learnerProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
     ).length;
-    return { learner, completed, weakAttempts, overdue, inactive: learnerProgress.length === 0 };
+    const hasActivity = learnerProgress.length > 0 || quizAttempts.some(item => item.userId === learner.id) || records.reflections.some(item => item.userId === learner.id);
+    return { learner, completed, weakAttempts, overdue, inactive: !hasActivity };
   }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length);
 
   const remediationTopicTitle = (plan: RemediationPlan) =>
@@ -245,7 +246,7 @@ export default function PoliticalEducationQualityCenter({
 
   const weakTopicRows = topics.map(topic => ({
     topic,
-    lowAttempts: quizAttempts.filter(item => item.topicId === topic.id && item.status === "submitted" && item.score < 6).length,
+    lowAttempts: quizAttempts.filter(item => item.topicId === topic.id && item.status === "submitted" && (item.score < 6 || Number(item.wrongCount || 0) > 0)).length,
     needReview: progress.filter(item => item.topicId === topic.id && item.status === LearningStatus.NEED_REVIEW).length
   })).filter(row => row.lowAttempts > 0 || row.needReview > 0).sort((a, b) => (b.lowAttempts + b.needReview) - (a.lowAttempts + a.needReview));
 
@@ -261,8 +262,8 @@ export default function PoliticalEducationQualityCenter({
       ["Nguồn", canManageQuality ? completionSource : ownCompletion.source],
       ["Tỷ lệ hoàn thành nhiệm vụ đến hạn", canManageQuality ? (unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent)) : (ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate))],
       ["Điểm kiểm tra chính thức trung bình", (canManageQuality ? unitAverageScore : averageScore) === undefined ? "Chưa có dữ liệu" : (canManageQuality ? unitAverageScore : averageScore)!.toFixed(1)],
-      ["Số lượt kiểm tra chính thức", canManageQuality ? unitOfficial.length : ownOfficial.length],
-      ["Số lượt luyện tập (không tính vào điểm chính thức)", canManageQuality ? unitPractice.length : ownPractice.length],
+      ["Số lượt kiểm tra chính thức toàn bộ dữ liệu đã ghi nhận (không lọc 30 ngày)", canManageQuality ? unitOfficial.length : ownOfficial.length],
+      ["Số lượt luyện tập toàn bộ dữ liệu đã ghi nhận (không tính vào điểm chính thức, không lọc 30 ngày)", canManageQuality ? unitPractice.length : ownPractice.length],
       ["Bài quá hạn", overdueTopics.length],
       ["Bài sắp đến hạn", dueSoonTopics.length],
       ["Nội dung cần ôn, bồi dưỡng", weakTopicIds.size],
@@ -352,8 +353,10 @@ export default function PoliticalEducationQualityCenter({
       && item.situationResponse.trim() === reflection.situationResponse.trim() && item.commitment.trim() === reflection.commitment.trim())) {
       setMessage("Nội dung thảo luận này đã được ghi nhận; không tạo bản trùng."); return;
     }
+    const existingReflection = records.reflections.find(item => item.userId === user.id && item.topicId === topic.id);
+    if (existingReflection?.status === "reviewed") { setMessage("Bài thu hoạch đã được duyệt; không ghi đè trạng thái đã duyệt."); return; }
     const item: QualityReflection = {
-      id: educationQualityService.createId("reflection"),
+      id: existingReflection?.id || `reflection_${user.id}_${topic.id}`, version: existingReflection?.version,
       userId: user.id,
       userName: displayPersonName(user.fullName),
       topicId: topic.id,
@@ -504,7 +507,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · ${completionSource}`],
-              ["Điểm kiểm tra chính thức", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitOfficial.length} lượt chính thức do hệ thống chấm; ${unitPractice.length} lượt luyện tập tính riêng`],
+              ["Điểm kiểm tra chính thức", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitOfficial.length} lượt chính thức do hệ thống chấm; ${unitPractice.length} lượt luyện tập tính riêng — toàn bộ dữ liệu đã ghi nhận, không lọc 30 ngày như Báo cáo`],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
             ] : [
@@ -524,7 +527,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
             <section className={cardClass} aria-labelledby="weak-topics-title">
               <h3 id="weak-topics-title" className="text-lg font-extrabold">Nội dung cần củng cố, giảng lại</h3>
-              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tổng hợp từ lượt luyện tập điểm dưới 6 và bài được đánh dấu cần ôn. Đây là căn cứ tổ chức bồi dưỡng/giảng lại, không phải kết luận về tư tưởng hay kỷ luật.</p>
+              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tổng hợp toàn bộ dữ liệu đã ghi nhận từ lượt luyện tập còn câu sai (kể cả đạt 6/10) và bài được đánh dấu cần ôn. Đây là căn cứ tổ chức bồi dưỡng/giảng lại, không phải kết luận về tư tưởng hay kỷ luật.</p>
               <div className="mt-3 divide-y divide-[var(--app-color-divider)]">
                 {weakTopicRows.length ? weakTopicRows.slice(0, 8).map(row => (
                   <div key={row.topic.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -549,7 +552,7 @@ export default function PoliticalEducationQualityCenter({
                 {canManageQuality && learnerRisks.slice(0, 6).map(item => (
                   <div key={item.learner.id} className="rounded-[10px] border border-amber-200 bg-amber-50 p-3">
                     <strong>{displayPersonName(item.learner.fullName)}</strong>
-                    <p className="mt-1 text-[var(--app-color-text-muted)]">{item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length} bài. `}{item.overdue ? `${item.overdue} bài quá hạn. ` : ""}{item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}</p>
+                    <p className="mt-1 text-[var(--app-color-text-muted)]">{item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài. `}{item.overdue ? `${item.overdue} bài quá hạn. ` : ""}{item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}</p>
                   </div>
                 ))}
                 {!canManageQuality && overdueTopics.map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-red-200 bg-red-50 p-3 text-left"><strong>Quá hạn:</strong> {topic.title}</button>)}
@@ -599,7 +602,7 @@ export default function PoliticalEducationQualityCenter({
                   <div key={item.learner.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
                     <strong>{displayPersonName(item.learner.fullName)}</strong>
                     <p className="mt-1 text-[var(--app-color-text-muted)]">
-                      {item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length} bài bắt buộc. `}
+                      {item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài bắt buộc. `}
                       {item.overdue ? `${item.overdue} bài quá hạn. ` : ""}
                       {item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}
                     </p>

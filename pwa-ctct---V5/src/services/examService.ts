@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { previewEnvValue, VERIFIED_TEST_BACKEND_URL } from "../config/previewBackend";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
@@ -71,6 +72,9 @@ export interface ExamQuestionsResponse {
   total: number;
   target?: string;
   questions: LegacyExamQuestion[];
+  /** Server attempt holding the frozen snapshot (TEST/assessment bank). */
+  attemptId?: string;
+  startedAt?: string;
 }
 
 export interface ExamAnswerPayload {
@@ -114,6 +118,11 @@ export interface SubmitExamResponse {
   score?: number;
   classification?: string;
   passed?: boolean;
+  correct?: number;
+  wrong?: number;
+  skip?: number;
+  total?: number;
+  idempotent?: boolean;
   [key: string]: unknown;
 }
 
@@ -150,7 +159,7 @@ const inFlightSubmits = new Map<string, Promise<SubmitExamResponse>>();
 let mockApiError = false;
 const mockBankRegistry = new Map<string, ExamBank>();
 
-const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
+const env = (key: string) => previewEnvValue(key);
 export const getOfficialExamApiUrl = () => env("VITE_EXAM_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 export const getMockExamApiUrl = () => env("VITE_MOCK_EXAM_API_URL") || env("VITE_TRY_EXAM_API_URL") || getOfficialExamApiUrl();
 
@@ -169,7 +178,31 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
   return finalUrl;
 };
 
+/** WP-03 EXAM-01: on Deploy Preview both exam sources are pinned to the
+ * verified TEST Apps Script. That backend requires the caller's session
+ * and serves the assessment bank, so requests go as POST with the token in
+ * the body (never a Production exam/mock deployment, never a Drive bank). */
+export const isTestExamBackend = (apiSource: "official" | "mock" = "official") =>
+  (apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl()) === VERIFIED_TEST_BACKEND_URL;
+
+const postTestJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
+  const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
+  let token: string | null = null;
+  try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+  const response = await fetch(base, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action, ...params, mode: apiSource === "mock" ? "mock" : "official", token }),
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
+  const payload = await response.json() as T & { ok?: boolean; error?: string };
+  if (payload?.ok === false) throw new Error(String(payload.error || "Không thể tải nội dung kiểm tra."));
+  return payload;
+};
+
 const getJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
+  if (isTestExamBackend(apiSource)) return postTestJson<T>(action, params, apiSource);
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   const payload = await response.json() as T & { ok?: boolean; error?: string };
@@ -178,6 +211,7 @@ const getJson = async <T>(action: string, params: Record<string, unknown> = {}, 
 };
 
 const getText = async (action: string, params: Record<string, unknown>, apiSource: "official" | "mock") => {
+  if (isTestExamBackend(apiSource)) return JSON.stringify(await postTestJson(action, params, apiSource));
   const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   return response.text();
@@ -347,7 +381,7 @@ export const toUiQuestion = (question: LegacyExamQuestion, bankId: string, mode:
   type: (Object.values(QuestionType) as string[]).includes(String(question.questionType || "")) ? question.questionType as QuestionType : QuestionType.SINGLE,
   questionText: question.text,
   options: Array.isArray(question.opts) ? question.opts : [],
-  correctAnswers: [Number(question.correct)],
+  correctAnswers: Number(question.correct) >= 0 ? [Number(question.correct)] : [],
   explanation: cleanExplanation((question as any).explanation),
   difficulty: "Trung bình",
   reference: question.source || "",
@@ -377,6 +411,12 @@ export const examService = {
 
   async getMockExams(): Promise<ExamBank[]> {
     try {
+      if (isTestExamBackend("mock")) {
+        const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "mock");
+        if (!Array.isArray(payload.banks)) throw new Error("Danh sách thi thử không đúng định dạng.");
+        mockApiError = false;
+        return payload.banks.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "mock" as const, mode: "mock" }));
+      }
       const folders = mockFolders();
       if (!folders.length) throw new Error("Chưa cấu hình nội dung thi thử.");
       const payloads = await Promise.all(folders.map(async folder => ({
@@ -398,6 +438,12 @@ export const examService = {
   },
 
   async getMockExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
+    if (isTestExamBackend("mock")) {
+      const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target }, "mock");
+      if (!Array.isArray(payload.questions) || !payload.questions.length) throw new Error("Ngân hàng Thi thử không có câu hỏi");
+      mockApiError = false;
+      return payload;
+    }
     let bank = mockBankRegistry.get(bankId);
     if (!bank) {
       await this.getMockExams();
@@ -463,8 +509,11 @@ export const examService = {
       correct: answer.correctIndex >= 0 ? String.fromCharCode(65 + answer.correctIndex) : "",
       explanation: ""
     }));
+    const answersMap: Record<string, number[]> = {};
+    payload.answers.forEach(answer => { answersMap[String(answer.qid)] = answer.chosen >= 0 ? [answer.chosen] : []; });
     const requestBody = isMock ? {
       action: "submitResult",
+      answers: answersMap,
       attemptId: payload.attemptId || "",
       examCode: payload.bankId,
       name: payload.userName,
@@ -488,14 +537,23 @@ export const examService = {
       name: payload.userName,
       unit: payload.userUnit,
       score: payload.correct,
-      percent: payload.total ? Math.round((payload.correct / payload.total) * 100) : 0
+      percent: payload.total ? Math.round((payload.correct / payload.total) * 100) : 0,
+      // Backend grading (EXAM-02): the server grades this answers map
+      // against its frozen snapshot; correct/score above are legacy
+      // compatibility fields and are never trusted by the TEST backend.
+      answers: answersMap
     };
-    const response = await fetch(actionUrl(isMock ? "submitResult" : "submit", {}, isMock ? "mock" : "official"), {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(requestBody),
-      cache: "no-store"
-    });
+    const submitSource = isMock ? "mock" : "official";
+    let token: string | null = null;
+    try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+    const response = await fetch(
+      isTestExamBackend(submitSource) ? (isMock ? getMockExamApiUrl() : getOfficialExamApiUrl()) : actionUrl(isMock ? "submitResult" : "submit", {}, submitSource),
+      {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(isTestExamBackend(submitSource) ? { ...requestBody, mode: submitSource, token } : requestBody),
+        cache: "no-store"
+      });
     if (!response.ok) throw new Error(`Exam submit trả về HTTP ${response.status}`);
     if (isMock) {
       const text = await response.text();
@@ -623,8 +681,10 @@ export const examService = {
     return apiClient.get<any>(`/api/exam-attempts/${encodeURIComponent(attemptId)}/review`);
   },
 
-  async submitExam(attemptId: string, answers: { [questionId: string]: number[] }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }> {
-    return apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }>("/api/exam-attempts/submit", { attemptId, answers });
+  async submitExam(attemptId: string, answers: { [questionId: string]: number[] }, link?: { examId?: string; remediationAssignmentId?: string }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }> {
+    // Apps Script TEST grades by examId and links a retest via
+    // remediationAssignmentId; Express ignores the extra fields.
+    return apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }>("/api/exam-attempts/submit", { attemptId, answers, examId: link?.examId, remediationAssignmentId: link?.remediationAssignmentId });
   },
 
   /** Vòng đời kỳ kiểm tra qua endpoint phê duyệt/công bố của máy chủ;

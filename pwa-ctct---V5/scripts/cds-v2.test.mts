@@ -30,15 +30,15 @@ const store=new MQS({questions,now:"2026-01-01T08:00:00.000Z",
  sessions:[{id:"s1",status:"published",startsAt:"2026-01-01T07:00:00.000Z",endsAt:"2026-01-01T09:00:00.000Z",topicId:"t1",participantUserIds:["u1","u2"]}],
  participants:[{sessionId:"s1",userId:"u1",attendanceStatus:"present"},{sessionId:"s1",userId:"u2",attendanceStatus:"present"}],
  confirmedResults:[{id:"attempt-official-1",learnerId:"u1",period:"2026-01",result:"Đạt",source:"backend:official_exam"}]});
-store.upsert(mgr2,{id:"plan1",type:"plan",status:"approved",payload:{title:"Kế hoạch",basis:"1018",approver:"Cấp trên"}});
+store.upsert(mgr2,{id:"plan1",type:"plan",status:"approved",payload:{title:"Kế hoạch",basis:"1018",approver:"Cấp trên",audience:"Lực lượng tại xã",program:"Chuyên đề theo quý",startsAt:"2026-01-01T08:00:00.000Z",endsAt:"2026-12-31T08:00:00.000Z",evidenceRef:"Quyết định phê duyệt"}});
 assert.throws(()=>store.upsert(mgr2,{id:"badlesson",type:"lesson",status:"draft",payload:{title:"x",planId:"nope",source:"s"}}),/kế hoạch/);
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"draft",payload:{title:"Bài dân quân",planId:"plan1",source:"Tài liệu duyệt"}});
 assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:{title:"Bài dân quân",planId:"plan1",source:"Tài liệu duyệt"}},1),/phê duyệt/);
 store.upsert(mgr2,{id:"lib1",type:"library",status:"draft",payload:{title:"Dân quân tự vệ",source:"Nguồn",scope:unit}});
 assert.throws(()=>store.upsert(mgr2,{id:"lib1",type:"library",status:"published",payload:{title:"Dân quân tự vệ",source:"Nguồn",scope:unit}},1),/phê duyệt/);
 assert.throws(()=>store.upsert(u1,{id:"planX",type:"plan",status:"draft",payload:{title:"x",basis:"b",approver:"a"}}),/quản lý/);
-assert.throws(()=>store.upsert(mgr2,{id:"res1",type:"resolution_task",learnerId:"u1",status:"assigned",payload:{learnerId:"u1",title:"Nghị quyết",basis:"QĐ19"}}),/Quy định 19/);
-store.upsert(mgr2,{id:"res2",type:"resolution_task",learnerId:"p1",status:"assigned",payload:{learnerId:"p1",title:"Nghị quyết",basis:"QĐ19"}});
+assert.throws(()=>store.upsert(mgr2,{id:"res1",type:"resolution_task",learnerId:"u1",status:"assigned",payload:{learnerId:"u1",title:"Nghị quyết",basis:"QĐ19",planId:"plan1",dueDate:"2026-02-01"}}),/Quy định 19/);
+store.upsert(mgr2,{id:"res2",type:"resolution_task",learnerId:"p1",status:"assigned",payload:{learnerId:"p1",title:"Nghị quyết",basis:"QĐ19",planId:"plan1",dueDate:"2026-02-01"}});
 // D01: topicId cannot substitute a real centralized session
 assert.throws(()=>store.upsert(mgr2,{id:"badprompt",type:"interactive",status:"question",payload:{kind:"prompt",sessionId:"t1",phase:"pre",questionId:"q1",opensAt:"2026-01-01T07:00:00.000Z",closesAt:"2026-01-01T09:00:00.000Z"}}),/buổi học tập trung thực tế/);
 // F04 prompt + answers, client correct/aggregate stripped/ignored
@@ -47,10 +47,10 @@ assert.equal(prompt.payload.correct,undefined);assert.match(String(prompt.payloa
 const a1=store.answerInteractive(u1,"prompt1",0);assert.equal(a1.correct,false);
 const a2=store.answerInteractive(u2,"prompt1",1);assert.equal(a2.correct,true);
 const dup=store.answerInteractive(u1,"prompt1",1);assert.equal(dup.idempotent,true);assert.equal(dup.correct,false);
-assert.deepEqual(interactiveAggregate([...store.records.values()],"prompt1"),{total:2,byChoice:{"0":1,"1":1},correct:1,correctRate:.5});
+{const agg=interactiveAggregate([...store.records.values()],"prompt1");assert.equal(agg.total,2);assert.equal(agg.answered,2);assert.deepEqual(agg.byChoice,{"0":1,"1":1});assert.equal(agg.correct,1);assert.equal(agg.incorrect,1);assert.equal(agg.correctRate,.5);assert.equal(agg.participants,null);assert.equal(agg.unanswered,null);}
 assert.throws(()=>store.answerInteractive({id:"p1",role:"member",organizationName:unit,subjectDirectory:dir},"prompt1",1),/đối tượng buổi học/);
 store.context.now="2026-01-01T10:00:00.000Z";
-assert.throws(()=>store.answerInteractive(u1,"prompt1",1),/Ngoài thời gian/);
+assert.equal(store.answerInteractive(u1,"prompt1",1).idempotent,true); // retry after deadline returns the answer recorded in-window, never a second answer
 store.context.now="2026-01-01T08:00:00.000Z";
 // F06 auto spaced from wrong, dedupe same attempt, simulated schedule
 const gen=store.generateSpacedReviews(u1,"attempt1",questions,{q1:[0]});assert.equal(gen.length,1);
@@ -79,7 +79,7 @@ assert.throws(()=>store.upsert(mgr2,{id:"reg2",type:"register",learnerId:"u2",st
 // F16 AI guard
 const recs=[...store.records.values()];
 assert.equal(retrieveApprovedSources("dân quân tự vệ là gì",recs).length,0); // lesson/lib not published
-const lessonPayload={title:"Bài dân quân tự vệ",topicId:"t1",planId:"plan1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"};
+const lessonPayload={title:"Bài dân quân tự vệ",topicId:"t1",planId:"plan1",source:"Tài liệu duyệt",instructor:"Chính trị viên",objective:"Nắm nhiệm vụ dân quân tự vệ",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"};
 assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},1),/Chuyển trạng thái/); // draft cannot skip submitted
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"submitted",payload:lessonPayload},1);
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},2);
@@ -191,10 +191,10 @@ assert.equal(collections.remediationPlans[0].createdBy,"m1");
 // 7) Server / Apps Script mirrors carry the same root-cause fixes.
 const serverSrc=readFileSync(new URL("../server.ts",import.meta.url),"utf8");
 const appsSrc=readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs",import.meta.url),"utf8");
-for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records)"])
+for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records,centralizedSessions,centralizedParticipants)"])
   assert.ok(serverSrc.includes(needle),`server missing ${needle}`);
 assert.ok(!serverSrc.includes("questions.length || 5"));
-for(const needle of ["Phase02/03 QA","phase0203-static","QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records)","weakLearners: Object.keys"])
+for(const needle of ["Phase02/03 QA","phase0203-static","QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records,centralizedSessions,centralizedParticipants)","weakLearners: Object.keys"])
   assert.ok(appsSrc.includes(needle),`apps script missing ${needle}`);
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");

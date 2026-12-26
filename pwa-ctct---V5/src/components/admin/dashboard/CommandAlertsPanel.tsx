@@ -18,11 +18,10 @@ const severityVariant = {
 
 export default function CommandAlertsPanel({ loading, available, alerts, onSelect }: CommandAlertsPanelProps) {
   return (
-    <section className="pixel-surface p-4" id="command-alerts-panel">
+    <section className="pixel-surface p-3" id="command-alerts-panel">
       <div className="flex items-center justify-between gap-3">
         <div>
           <AppHeading level="h2" variant="title">Cảnh báo</AppHeading>
-          <AppCaption>Nội dung cần xử lý để hỗ trợ học viên và đơn vị.</AppCaption>
         </div>
         <AlertTriangle size={18} className="text-orange-500" />
       </div>
@@ -40,7 +39,6 @@ export default function CommandAlertsPanel({ loading, available, alerts, onSelec
                 <Badge variant={severityVariant[alert.severity]}>{alert.severity === "danger" ? "Cần hỗ trợ" : alert.severity === "warning" ? "Cần xử lý" : "Thông tin"}</Badge>
               </div>
               <AppCaption className="mt-1">{alert.description}</AppCaption>
-              <AppCaption color="brand" className="mt-2 font-bold">{alert.recommendedAction}</AppCaption>
             </button>
           ))}
         </div>

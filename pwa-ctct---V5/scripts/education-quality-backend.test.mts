@@ -80,6 +80,15 @@ check("FINAL FIX R06 rollback rồi upsert thường bị từ chối",()=>{
   assert.equal(s5.rollback(O,"bfix").rolledBack,1);
   assert.throws(()=>s5.upsert(L,{id:"gone1",type:"reflection",payload:{topicId:"t",situationResponse:"s2",commitment:"c"}}),/rollback\/xóa mềm/);
 });
+check("WP01 migration lịch sử insert-only không bị guard chống trùng nộp thường chặn",()=>{
+  const s=new MemoryQualityStore();
+  const make=(id:string,commitment="Cam kết")=>({id,type:"reflection",learnerId:"learner1",payload:{userId:"learner1",topicId:"local_topic",situationResponse:"Ghi chú",commitment}});
+  assert.equal(s.upsert(L,make("test_official")).created,true);
+  assert.throws(()=>s.upsert(L,make("test_normal_duplicate")),/không tạo bản trùng/);
+  const imported=s.migrate(L,"quality_test_batch",[make("test_official","Archived text"),make("test_imported"),make("test_updated_import")]);
+  assert.deepEqual([imported.created,imported.skipped,imported.errors.length],[2,1,0]);
+  assert.equal(s.list(L).find(r=>r.id==="test_official")?.payload.commitment,"Cam kết");
+});
 check("ROUND2 R07 synthetic >1000 scoped records no loss",()=>{
   const s6=new MemoryQualityStore();
   for(let i=0;i<1205;i++)s6.records.set(`r${i}`,{id:`r${i}`,type:"reflection",learnerId:"learner1",unit:"Ban CHQS xã Yên Thế",createdBy:"learner1",status:"submitted",payload:{topicId:"t",situationResponse:"s",commitment:"c"},version:1,createdAt:"2026-01-01",updatedAt:`2026-01-01T00:${String(i%60).padStart(2,"0")}:00Z`});

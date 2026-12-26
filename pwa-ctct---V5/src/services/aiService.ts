@@ -1,4 +1,5 @@
 import { User } from "../types";
+import { previewEnvValue } from "../config/previewBackend";
 
 export type PoliticalAIMode = "FAST" | "DEEP" | "DRILL" | "EXPLAIN" | "POLICY" | "STUDY_PLAN";
 export type AISourceType = "learning" | "policy" | "exam" | "review";
@@ -81,7 +82,7 @@ export class AIError extends Error {
   }
 }
 
-const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
+const env = (key: string) => previewEnvValue(key);
 const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
 
 /**

@@ -53,10 +53,10 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
             key={kpi.id}
             type="button"
             onClick={() => onSelect(kpi)}
-            className="motion-card min-h-[118px] rounded-[var(--app-radius-card)] bg-[var(--app-color-surface)] p-3 text-left shadow-[var(--app-shadow-subtle)] ring-1 ring-[var(--app-color-border)] transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-red-700/25"
+            className="motion-card min-h-[86px] rounded-[var(--app-radius-card)] bg-[var(--app-color-surface)] p-3 text-left shadow-[var(--app-shadow-subtle)] ring-1 ring-[var(--app-color-border)] transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-red-700/25"
           >
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-[var(--app-color-brand-primary)]">
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-red-50 text-[var(--app-color-brand-primary)]">
                 <Icon size={18} />
               </span>
               {kpi.trend && <Badge variant={toneBadgeVariant(kpi.tone)}>{kpi.trend}</Badge>}
@@ -65,7 +65,6 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
               {metricText(kpi.value)}
             </AppText>
             <AppCaption className="mt-1 font-bold leading-snug">{kpi.label}</AppCaption>
-            {kpi.description && <AppCaption className="mt-1 leading-snug">{kpi.description}</AppCaption>}
           </button>
         );
       })}

@@ -122,8 +122,8 @@ export const dbEngine = {
     needReview = false
   ): Promise<LearningProgress> {
     let percent = Math.max(0, Math.min(100, Number(progressPercent)));
-    const attempts = await quizRepository.getQuizAttemptsForUser(userId);
-    const hasPassedQuiz = attempts.some(attempt => attempt.topicId === topicId && attempt.score >= 6);
+    const attempts = await quizRepository.getQuizAttemptsForUserTopic(userId, topicId);
+    const hasPassedQuiz = attempts.some(attempt => attempt.userId === userId && attempt.topicId === topicId && attempt.status === "submitted" && attempt.gradedByBackend && attempt.score >= 6);
     let resolvedStatus = status || LearningStatus.IN_PROGRESS;
 
     if (resolvedStatus === LearningStatus.COMPLETED && !hasPassedQuiz) {
@@ -148,6 +148,7 @@ export const dbEngine = {
   updateQuestion: (id: string, updates: Partial<Question>): Promise<Question> => quizRepository.updateQuestion(id, updates),
   getQuizAttempts: (): Promise<QuizAttempt[]> => quizRepository.getQuizAttempts(),
   getQuizAttemptsForUser: (userId: string): Promise<QuizAttempt[]> => quizRepository.getQuizAttemptsForUser(userId),
+  getQuizAttemptsForUserTopic: (userId: string, topicId: string): Promise<QuizAttempt[]> => quizRepository.getQuizAttemptsForUserTopic(userId, topicId),
   getQuizAttemptById: (id: string): Promise<QuizAttempt | null> => quizRepository.getQuizAttemptById(id),
   addQuizAttempt: (attempt: QuizAttempt): Promise<QuizAttempt> => quizRepository.addQuizAttempt(attempt),
 

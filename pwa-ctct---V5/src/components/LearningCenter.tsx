@@ -13,7 +13,9 @@ import {
   classifyAudienceFit,
   sortByAudiencePriority
 } from "../utils/audience";
-import { completionCheck, pickReflection, reflectionRecordId, reflectionState, REFLECTION_LABELS } from "../utils/learnerHome";
+import { bestLessonQuizScore, completionCheck, deriveLessonCompleted, pickReflection, reflectionRecordId, reflectionState, REFLECTION_LABELS } from "../utils/learnerHome";
+import { persistenceService } from "../services/persistenceService";
+import { apiClient } from "../services/apiClient";
 import { lessonFileService } from "../services/lessonFileService";
 import { formatFileSize } from "../utils/lessonFile";
 
@@ -23,15 +25,16 @@ interface LearningCenterProps {
   topics: LearningTopic[];
   progress: LearningProgress[];
   quizAttempts: QuizAttempt[];
-  onUpdateProgress: (topicId: string, status: LearningStatus, percent: number) => void;
-  onSaveQuizAttempt: (attempt: QuizAttempt) => void;
-  onSaveReview: (review: ReviewPack) => void;
+  onUpdateProgress: (topicId: string, status: LearningStatus, percent: number) => Promise<boolean> | void;
+  onSaveQuizAttempt: (attempt: QuizAttempt) => Promise<boolean> | void;
+  onSaveReview: (review: ReviewPack) => Promise<boolean> | void;
   bookmarkedIds: string[];
   onToggleBookmark: (topicId: string, active: boolean) => void;
   onNavigate: (tab: string, arg?: any) => void;
   activeTopicArg: LearningTopic | null;
   onClearTopicArg: () => void;
   previewAsLearner?: boolean;
+  persistenceLoadError?: string;
 }
 
 export default function LearningCenter({
@@ -47,7 +50,8 @@ export default function LearningCenter({
   onNavigate,
   activeTopicArg,
   onClearTopicArg,
-  previewAsLearner = false
+  previewAsLearner = false,
+  persistenceLoadError = ""
 }: LearningCenterProps) {
   // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
   topics = topics.filter((topic, index) =>
@@ -70,6 +74,7 @@ export default function LearningCenter({
   const [quizScore, setQuizScore] = useState<number | null>(null);
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
+  const [quizSync, setQuizSync] = useState<"pending" | "confirmed">("pending");
   const [pdfLoading, setPdfLoading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [detailLoadError, setDetailLoadError] = useState("");
@@ -83,16 +88,27 @@ export default function LearningCenter({
   const [myReflections, setMyReflections] = useState<any[]>([]);
   const [reflectionBusy, setReflectionBusy] = useState(false);
   const [completionMissing, setCompletionMissing] = useState<string[]>([]);
+  const [serverReviews, setServerReviews] = useState<any[]>([]);
+  const [recordsLoadError, setRecordsLoadError] = useState("");
+  const [completionMessage, setCompletionMessage] = useState("");
+  const syncedCompletionRef = useRef<Set<string>>(new Set());
   const loadLearnerRecords = React.useCallback(async () => {
-    const [assignments, records] = await Promise.allSettled([
+    const token = apiClient.getAuthToken();
+    const [assignments, records, reviews] = await Promise.allSettled([
       learningService.getMyAssignments(),
-      educationQualityService.loadRemoteRecords()
+      educationQualityService.loadRemoteRecords(),
+      token ? persistenceService.listReviews(token) : Promise.reject(new Error("no token"))
     ]);
     if (assignments.status === "fulfilled") setMyAssignments(assignments.value as any[]);
     if (records.status === "fulfilled") {
       setMyReflections((records.value as any[]).filter(r => r.type === "reflection" &&
         (r.learnerId === user.id || r.payload?.userId === user.id)));
     }
+    if (reviews.status === "fulfilled") setServerReviews(reviews.value as any[]);
+    // Lỗi tải khác hẳn "chưa học/chưa làm": giữ dữ liệu cũ và báo rõ.
+    setRecordsLoadError([assignments, records, reviews].some(r => r.status === "rejected")
+      ? "Chưa tải được đầy đủ kết quả học tập từ máy chủ; trạng thái dưới đây có thể chưa cập nhật. Đồng chí tải lại trang hoặc thử lại khi có mạng."
+      : "");
   }, [user.id]);
   React.useEffect(() => { void loadLearnerRecords(); }, [loadLearnerRecords]);
   const assignmentFor = (topicId: string) =>
@@ -100,6 +116,30 @@ export default function LearningCenter({
     myAssignments.find(a => a.topicId === topicId);
   const reflectionFor = (topicId: string) =>
     pickReflection(myReflections, user.id, topicId, assignmentFor(topicId)?.id);
+  const topicHasQuiz = (topic: LearningTopic) => detailTopic?.id === topic.id ? detailHasQuiz : Boolean(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")));
+  const bestQuizScoreForTopic = (topic: LearningTopic) =>
+    // Server-confirmed score only (BUG04): a just-submitted local score is
+    // pending and must not complete the lesson or move progress yet.
+    bestLessonQuizScore({ attempts: quizAttempts, reviews: serverReviews, userId: user.id, topicId: topic.id, topicTitle: topic.title });
+  const effectiveStatus = (topic: LearningTopic): LearningStatus => {
+    const prog = progress.find(p => p.userId === user.id && p.topicId === topic.id);
+    if (deriveLessonCompleted({ progressStatus: prog?.status, reflection: reflectionState(reflectionFor(topic.id)), bestQuizScore: bestQuizScoreForTopic(topic), hasQuiz: topicHasQuiz(topic), reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) return LearningStatus.COMPLETED;
+    return prog?.status || LearningStatus.NOT_STARTED;
+  };
+  // Minh chứng máy chủ đã đủ nhưng hàng tiến độ chưa ghi (lỗi đồng bộ cũ):
+  // ghi lại đúng một lần để Trang chủ/Hồ sơ/Báo cáo cùng trạng thái.
+  React.useEffect(() => {
+    if (previewAsLearner) return;
+    for (const topic of topics) {
+      const prog = progress.find(p => p.userId === user.id && p.topicId === topic.id);
+      if (prog?.status === LearningStatus.COMPLETED || syncedCompletionRef.current.has(topic.id)) continue;
+      if (effectiveStatus(topic) === LearningStatus.COMPLETED) {
+        syncedCompletionRef.current.add(topic.id);
+        void Promise.resolve(onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100)).then(ok => { if (ok === false) syncedCompletionRef.current.delete(topic.id); });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topics, progress, myReflections, serverReviews, quizAttempts]);
 
   // Sync prop changes for detail view (e.g. navigation from dashboard)
   React.useEffect(() => {
@@ -140,7 +180,7 @@ export default function LearningCenter({
     detailRequestRef.current = requestId;
     const isCurrentRequest = () => detailRequestRef.current === requestId;
     const prog = getTopicProgress(topic.id);
-    if (!previewAsLearner && shouldStartProgress && (!prog || prog.status === LearningStatus.NOT_STARTED)) {
+    if (!previewAsLearner && shouldStartProgress && effectiveStatus(topic) === LearningStatus.NOT_STARTED) {
       onUpdateProgress(topic.id, LearningStatus.IN_PROGRESS, 1);
     }
     setDetailTopic(topic);
@@ -233,13 +273,6 @@ export default function LearningCenter({
     void openTopicDetail(topic);
   };
 
-  const bestQuizScoreFor = (topicId: string) => {
-    const scores = quizAttempts
-      .filter(qa => qa.userId === user.id && qa.topicId === topicId && Number.isFinite(qa.score))
-      .map(qa => qa.score);
-    if (detailTopic?.id === topicId && quizSubmitted && quizScore !== null) scores.push(quizScore);
-    return scores.length ? Math.max(...scores) : null;
-  };
 
   const handleCompleteTopic = (topic: LearningTopic) => {
     if (previewAsLearner) {
@@ -252,14 +285,18 @@ export default function LearningCenter({
     const check = completionCheck({
       reflection: reflectionState(reflectionFor(topic.id)),
       hasQuiz: detailHasQuiz,
-      bestQuizScore: bestQuizScoreFor(topic.id)
+      bestQuizScore: bestQuizScoreForTopic(topic), reflectionRequired:(topic as any).reflectionRequired, reflectionReviewRequired:(topic as any).reflectionReviewRequired
     });
     if (!check.complete) {
       setCompletionMissing(check.missing);
       setShowQuizWarning(true);
       return;
     }
-    onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100);
+    void Promise.resolve(onUpdateProgress(topic.id, LearningStatus.COMPLETED, 100)).then(ok => {
+      setCompletionMessage(ok === false
+        ? "Minh chứng đã đủ nhưng chưa đồng bộ được trạng thái hoàn thành lên máy chủ; đồng chí thử lại khi có mạng, không cần làm lại bài tự kiểm tra."
+        : "Đã ghi nhận hoàn thành trên máy chủ.");
+    });
   };
 
   const handleBackToList = () => {
@@ -300,6 +337,8 @@ export default function LearningCenter({
     const reviewPayload: ReviewPack = {
       sourceType: "learningQuiz",
       attemptId: `learning_quiz_${Date.now()}`,
+      topicId: detailTopic.id,
+      lessonVersion: detailTopic.version || "Hiện hành",
       title: detailTopic.title,
       submittedAt: new Date().toISOString(),
       score,
@@ -327,8 +366,9 @@ export default function LearningCenter({
       })
     };
     reviewService.saveReviewPack(reviewPayload);
-    onSaveReview(reviewPayload);
-    onSaveQuizAttempt({
+    void onSaveReview(reviewPayload);
+    setQuizSync("pending");
+    void Promise.resolve(onSaveQuizAttempt({
       id: reviewPayload.attemptId,
       userId: user.id,
       quizType: "topic",
@@ -344,8 +384,10 @@ export default function LearningCenter({
         const index = question.options.findIndex(option => option === selected);
         return [question.id, index >= 0 ? [index] : []];
       })),
-      status: "submitted"
-    });
+      status: "submitted",
+      lessonVersion: detailTopic.version || "Hiện hành",
+      materialQuestions: quizQuestions.map(question => ({ id: question.id, options: question.options, correctIndex: question.options.findIndex(option => option === question.answer) }))
+    })).then(ok => { if (ok === true) setQuizSync("confirmed"); });
     setLastLearningReview(reviewPayload);
     setQuizScore(score);
     setQuizSubmitted(true);
@@ -358,7 +400,7 @@ export default function LearningCenter({
   // Filters logic
   const filteredTopics = audienceSortedTopics.filter(t => {
     const prog = getTopicProgress(t.id);
-    const status = prog ? prog.status : LearningStatus.NOT_STARTED;
+    const status = effectiveStatus(t);
 
     const matchesCategory = selectedCategory === "All" || t.category === selectedCategory;
     const matchesStatus = selectedStatus === "All" || 
@@ -376,10 +418,10 @@ export default function LearningCenter({
 
   const statusCounts = {
     All: topics.length,
-    not_started: topics.filter(topic => (getTopicProgress(topic.id)?.status || LearningStatus.NOT_STARTED) === LearningStatus.NOT_STARTED).length,
-    in_progress: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.IN_PROGRESS).length,
-    completed: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.COMPLETED).length,
-    need_review: topics.filter(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW).length
+    not_started: topics.filter(topic => effectiveStatus(topic) === LearningStatus.NOT_STARTED).length,
+    in_progress: topics.filter(topic => effectiveStatus(topic) === LearningStatus.IN_PROGRESS).length,
+    completed: topics.filter(topic => effectiveStatus(topic) === LearningStatus.COMPLETED).length,
+    need_review: topics.filter(topic => effectiveStatus(topic) === LearningStatus.NEED_REVIEW).length
   };
   const continueTopic =
     audienceSortedTopics.find(topic => getTopicProgress(topic.id)?.status === LearningStatus.NEED_REVIEW) ||
@@ -402,8 +444,8 @@ export default function LearningCenter({
 
   if (detailTopic) {
     const prog = getTopicProgress(detailTopic.id);
-    const status = prog ? prog.status : LearningStatus.NOT_STARTED;
-    const progressPercent = prog ? prog.progressPercent : 0;
+    const status = effectiveStatus(detailTopic);
+    const progressPercent = status === LearningStatus.COMPLETED ? 100 : prog ? prog.progressPercent : 0;
 
     return (
       <AppPage variant="plain" id="learning-topic-detail-view">
@@ -452,6 +494,10 @@ export default function LearningCenter({
             Đang chuẩn bị tài liệu học tập...
           </div>
         )}
+        {(recordsLoadError || persistenceLoadError) && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">{recordsLoadError || persistenceLoadError}</div>
+        )}
+        {completionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{completionMessage}</p>}
         {detailLoadError && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">
             <span>{detailLoadError}</span>
@@ -466,7 +512,7 @@ export default function LearningCenter({
           const assignment = assignmentFor(detailTopic.id);
           const reflection = reflectionFor(detailTopic.id);
           const rState = reflectionState(reflection);
-          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreFor(detailTopic.id) });
+          const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreForTopic(detailTopic), reflectionRequired:(detailTopic as any).reflectionRequired, reflectionReviewRequired:(detailTopic as any).reflectionReviewRequired });
           const participation = status === LearningStatus.COMPLETED ? "Đã hoàn thành"
             : assignment?.participantStatus === "overdue" ? "Tham gia: quá hạn, chưa hoàn thành"
             : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" ? "Đang tham gia học"
@@ -482,7 +528,7 @@ export default function LearningCenter({
               <ul className="mt-2 space-y-1 font-semibold">
                 <li>{participation}</li>
                 <li>{check.reflectionDone ? "✓" : "○"} Bài thu hoạch: {REFLECTION_LABELS[rState]}</li>
-                {detailHasQuiz && <li>{check.quizPassed ? "✓" : "○"} Tự kiểm tra: {bestQuizScoreFor(detailTopic.id) === null ? "chưa làm" : `điểm cao nhất ${bestQuizScoreFor(detailTopic.id)}/10`}</li>}
+                {detailHasQuiz && <li>{check.quizPassed ? "✓" : "○"} Tự kiểm tra: {bestQuizScoreForTopic(detailTopic) === null ? (recordsLoadError || persistenceLoadError ? "chưa tải được kết quả" : "chưa làm") : `điểm cao nhất ${bestQuizScoreForTopic(detailTopic)}/10`}</li>}
               </ul>
               {reflection?.payload?.reviewNote && (
                 <p className="mt-2 rounded-[8px] bg-amber-50 p-3"><strong>Nhận xét của cán bộ:</strong> {reflection.payload.reviewNote}</p>
@@ -537,13 +583,13 @@ export default function LearningCenter({
             <div className="mt-4 space-y-3">
               <div>
                 <label htmlFor="lesson-reflection-response" className="block text-sm font-bold">Nhận thức và cách xử lý tình huống</label>
-                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
               </div>
               <div>
                 <label htmlFor="lesson-reflection-commitment" className="block text-sm font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
-                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
+                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-sm outline-none focus:border-[var(--app-color-brand-primary)]" />
               </div>
-              <button type="button" onClick={saveReflection} disabled={reflectionBusy || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
+              <button type="button" onClick={saveReflection} disabled={reflectionBusy || reflectionState(reflectionFor(detailTopic.id)) === "reviewed" || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "reviewed" ? "Bài thu hoạch đã được duyệt" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
               {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
             </div>
           </section>
@@ -704,7 +750,7 @@ export default function LearningCenter({
                   </button>
                 ) : (
                   <div className="bg-green-50 border border-green-200 rounded-2xl p-3 text-center text-green-900 text-xs font-bold">
-                    Kết quả: {quizScore}/10. Nội dung xem lại đã được lưu trên thiết bị này.
+                    Kết quả: {quizScore}/10. {quizSync === "confirmed" ? "Đã ghi nhận trên máy chủ." : "Chờ đồng bộ — điểm này chưa tính vào tiến độ/báo cáo cho đến khi máy chủ xác nhận; bài làm đã được giữ."}
                     <button type="button" onClick={() => onNavigate("ranking", lastLearningReview)} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-xl text-green-900 font-extrabold">
                       Xem lại và giải thích
                     </button>
@@ -900,8 +946,8 @@ export default function LearningCenter({
       {(() => {
         const renderTopicCard = (topic: LearningTopic) => {
           const prog = getTopicProgress(topic.id);
-          const status = prog ? prog.status : LearningStatus.NOT_STARTED;
-          const progressPercent = prog ? prog.progressPercent : 0;
+          const status = effectiveStatus(topic);
+          const progressPercent = status === LearningStatus.COMPLETED ? 100 : prog ? prog.progressPercent : 0;
           const isBookmarked = bookmarkedIds.includes(topic.id);
           const actionLabel =
             status === LearningStatus.COMPLETED ? "Xem lại bài học" :

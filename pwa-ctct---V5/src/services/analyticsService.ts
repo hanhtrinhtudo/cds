@@ -1,5 +1,7 @@
 import { getPersistenceApiUrl } from "./persistenceService";
+import { isBoundTokenCurrent } from "./apiClient";
 import { canonicalUnitName } from "../utils/unitCatalog";
+import { redactLogValue } from "../utils/diagnostics";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -111,6 +113,9 @@ const analyticsCacheKey = (action: string, token: string | undefined, payload: R
   return (hash >>> 0).toString(36);
 };
 const requestOnce = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
+  // API-08: never send a previous session's event/read under (or after) a
+  // successor session; a deferred event bound to the old token is dropped.
+  if (token && !isBoundTokenCurrent(token)) throw new AnalyticsError("SESSION_CHANGED", false);
   const base = getPersistenceApiUrl();
   if (!base) throw new AnalyticsError("ANALYTICS_URL_MISSING");
   const controller = new AbortController();
@@ -125,8 +130,9 @@ const requestOnce = async <T>(action: string, token?: string, payload: Record<st
       cache: "no-store",
       signal: controller.signal
     });
-    if (!response.ok) throw new AnalyticsError(`HTTP_${response.status}`, response.status >= 500);
     const text = await response.text();
+    if (token && !isBoundTokenCurrent(token)) throw new AnalyticsError("SESSION_CHANGED", false);
+    if (!response.ok) throw new AnalyticsError(`HTTP_${response.status}`, response.status >= 500);
     let json: any;
     try { json = text ? JSON.parse(text) : {}; }
     catch { throw new AnalyticsError("INVALID_RESPONSE", true); }
@@ -144,6 +150,8 @@ const requestOnce = async <T>(action: string, token?: string, payload: Record<st
 };
 
 const request = async <T>(action: string, token?: string, payload: Record<string, unknown> = {}): Promise<T> => {
+  // Stale token must not even be served from the previous session's cache.
+  if (token && !isBoundTokenCurrent(token)) throw new AnalyticsError("SESSION_CHANGED", false);
   const cacheable = action === "analytics.health" || action.startsWith("analytics.summary.") || action.startsWith("analytics.events.");
   if (!cacheable) {
     const result = await requestOnce<T>(action, token, payload);
@@ -158,7 +166,7 @@ const request = async <T>(action: string, token?: string, payload: Record<string
     if (pending) return pending;
     const generation = analyticsCacheGeneration;
     const next = requestOnce<T>(action, token, payload).then(value => {
-      if (generation === analyticsCacheGeneration) analyticsCache.set(key, { at: Date.now(), value: structuredClone(value) });
+      if (generation === analyticsCacheGeneration && (!token || isBoundTokenCurrent(token))) analyticsCache.set(key, { at: Date.now(), value: structuredClone(value) });
       return value;
     }).finally(() => { if (analyticsInFlight.get(key) === next) analyticsInFlight.delete(key); });
     analyticsInFlight.set(key, next);
@@ -170,7 +178,9 @@ const request = async <T>(action: string, token?: string, payload: Record<string
 };
 
 const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
-  const metadata = { ...(event.metadata || {}) };
+  // Deep-redact metadata for every event type: secret keys / embedded
+  // credentials must never reach the analytics log, not just AI prompts.
+  const metadata = redactLogValue({ ...(event.metadata || {}) }) as Record<string, unknown>;
   if (event.eventType === "AI_PROMPT" || event.eventType === "AI_RESPONSE") {
     delete metadata.prompt;
     delete metadata.question;

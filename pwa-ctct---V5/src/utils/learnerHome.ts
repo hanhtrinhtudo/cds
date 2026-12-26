@@ -58,15 +58,17 @@ export function completionCheck(input: {
   hasQuiz: boolean;
   bestQuizScore: number | null;
   passScore?: number;
+  reflectionRequired?: boolean;
+  reflectionReviewRequired?: boolean;
 }): CompletionCheck {
   const passScore = input.passScore ?? 6;
-  const reflectionDone = input.reflection === "submitted" || input.reflection === "reviewed";
+  const reflectionRequired=input.reflectionRequired!==false;const reviewRequired=reflectionRequired&&input.reflectionReviewRequired!==false;const reflectionDone=!reflectionRequired||(reviewRequired?input.reflection==="reviewed":input.reflection==="submitted"||input.reflection==="reviewed");
   const quizPassed = !input.hasQuiz ||
     (input.bestQuizScore !== null && input.bestQuizScore >= passScore);
   const missing: string[] = [];
   if (!reflectionDone) missing.push(input.reflection === "returned"
     ? "bổ sung bài thu hoạch theo nhận xét và nộp lại"
-    : "nộp bài thu hoạch/củng cố");
+    : input.reflection==="submitted"&&reviewRequired?"chờ cán bộ duyệt bài thu hoạch":"nộp bài thu hoạch/củng cố");
   if (input.hasQuiz && !quizPassed) missing.push(`đạt bài tự kiểm tra từ ${passScore}/10`);
   return {
     reflectionDone,
@@ -77,6 +79,20 @@ export function completionCheck(input: {
   };
 }
 
+const normTitle=(v:any)=>String(v||"").trim().toLocaleLowerCase("vi").replace(/\s+/g," ");
+/** Server SSOT for a lesson self-check: quiz attempts first, plus the
+ * server-stored review pack (legacy material attempts were rejected by the
+ * question-bank check while their review pack persisted, so profile showed
+ * 6/10 but the lesson said "chưa làm"). Legacy packs match by exact title. */
+export function bestLessonQuizScore(input:{attempts:any[];reviews:any[];userId:string;topicId:string;topicTitle?:string}):number|null{
+ const scores:number[]=[];
+ for(const a of input.attempts||[]) if((a.userId||a.user_id||a.UserID)===input.userId&&String(a.topicId||a.topic_id||a.TopicID||"")===input.topicId&&String(a.status||a.Status||"submitted").toLowerCase()==="submitted"&&Number.isFinite(Number(a.score??a.Score)))scores.push(Number(a.score??a.Score));
+ for(const r of input.reviews||[]){const type=String(r.sourceType||r.SourceType||"");const topic=String(r.topicId||r.TopicID||"");const title=normTitle(r.title||r.Title);if(type==="learningQuiz"&&(topic===input.topicId||(!topic&&input.topicTitle&&title===normTitle(input.topicTitle)))&&Number.isFinite(Number(r.score??r.Score))&&Number(r.total??r.Total)>0&&Number(r.correct??r.Correct)+Number(r.wrong??r.Wrong)+Number((r.skip??r.Skip)||0)===Number(r.total??r.Total))scores.push(Number(r.score??r.Score));}
+ return scores.length?Math.max(...scores):null;
+}
+export function deriveLessonCompleted(input:{progressStatus?:string;reflection:ReflectionState;bestQuizScore:number|null;hasQuiz:boolean;reflectionRequired?:boolean;reflectionReviewRequired?:boolean}):boolean{
+ return String(input.progressStatus||"").toUpperCase()==="COMPLETED"||completionCheck({reflection:input.reflection,hasQuiz:input.hasQuiz,bestQuizScore:input.bestQuizScore,reflectionRequired:input.reflectionRequired,reflectionReviewRequired:input.reflectionReviewRequired}).complete;
+}
 const DONE_STATUSES = ["completed", "equivalent", "exempt"];
 export const isAssignmentDone = (a: any) => DONE_STATUSES.includes(String(a?.participantStatus || a?.status || ""));
 
