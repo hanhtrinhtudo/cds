@@ -129,6 +129,7 @@ import { buildReportExportRows, buildUnifiedReport, normalizeAuditRows } from ".
   const users = [
     { id: "in", fullName: "In Learner", villageId: "YT01", militiaCategory: "mobile", organizationName: "Ban CHQS xã Yên Thế" },
     { id: "in2", fullName: "Second Learner", villageId: "YT02", militiaCategory: "on_site", organizationName: "Ban CHQS xã Yên Thế" },
+    { id: "in3", fullName: "Third Learner", villageId: "YT03", militiaCategory: "specialist", organizationName: "Ban CHQS xã Yên Thế" },
     { id: "out", fullName: "Outside Learner", villageId: "YT01", militiaCategory: "mobile", organizationName: "Phòng Chính trị" }
   ];
   const base: any = {
@@ -166,10 +167,10 @@ import { buildReportExportRows, buildUnifiedReport, normalizeAuditRows } from ".
       // Lesson interaction: pre 1/3, post 2/3 => raw diff 33.3 points,
       // not 33.4 from rounded 66.7 - 33.3.
       { id: "les1", type: "lesson", status: "published", createdAt: at, updatedAt: at, payload: { title: "Lesson" } },
-      { id: "pr_pre", type: "interactive", status: "open", createdAt: at, payload: { kind: "prompt", phase: "pre" } },
-      { id: "pr_post", type: "interactive", status: "open", createdAt: at, payload: { kind: "prompt", phase: "post" } },
-      ...[true, false, false].map((correct, i) => ({ id: `ans_pre${i}`, type: "interactive", learnerId: "in", createdAt: at, payload: { kind: "answer", promptId: "pr_pre", correct } })),
-      ...[true, true, false].map((correct, i) => ({ id: `ans_post${i}`, type: "interactive", learnerId: "in", createdAt: at, payload: { kind: "answer", promptId: "pr_post", correct } }))
+      { id: "pr_pre", type: "interactive", status: "closed", createdAt: at, payload: { kind: "prompt", phase: "pre" } },
+      { id: "pr_post", type: "interactive", status: "closed", createdAt: at, payload: { kind: "prompt", phase: "post" } },
+      ...[true, false, false].map((correct, i) => ({ id: `ans_pre${i}`, type: "interactive", learnerId: ["in","in2","in3"][i], createdAt: at, payload: { kind: "answer", promptId: "pr_pre", correct } })),
+      ...[true, true, false].map((correct, i) => ({ id: `ans_post${i}`, type: "interactive", learnerId: ["in","in2","in3"][i], createdAt: at, payload: { kind: "answer", promptId: "pr_post", correct } }))
     ],
     auditLogs: [
       { id: "au1", userId: "in", action: "admin_set_status", createdAt: at, metadata: { subjectId: "in", password: "pw-secret", authorization: "Bearer tok-secret", apiKey: "key-secret" } },

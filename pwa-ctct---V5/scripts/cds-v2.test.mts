@@ -50,7 +50,7 @@ const dup=store.answerInteractive(u1,"prompt1",1);assert.equal(dup.idempotent,tr
 assert.deepEqual(interactiveAggregate([...store.records.values()],"prompt1"),{total:2,byChoice:{"0":1,"1":1},correct:1,correctRate:.5});
 assert.throws(()=>store.answerInteractive({id:"p1",role:"member",organizationName:unit,subjectDirectory:dir},"prompt1",1),/đối tượng buổi học/);
 store.context.now="2026-01-01T10:00:00.000Z";
-assert.throws(()=>store.answerInteractive(u1,"prompt1",1),/Ngoài thời gian/);
+assert.equal(store.answerInteractive(u1,"prompt1",1).idempotent,true); // retry after deadline returns the answer recorded in-window, never a second answer
 store.context.now="2026-01-01T08:00:00.000Z";
 // F06 auto spaced from wrong, dedupe same attempt, simulated schedule
 const gen=store.generateSpacedReviews(u1,"attempt1",questions,{q1:[0]});assert.equal(gen.length,1);
