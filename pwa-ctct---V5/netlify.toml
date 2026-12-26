@@ -16,6 +16,14 @@
 [context.deploy-preview]
   functions = "netlify/preview-functions"
 
+# Production is explicit (previewBackend.ts fail-closed): only this
+# context, with no VITE_BACKEND_ISOLATION claim, may use the configured
+# Production values. Missing/wrong markers lock data sources instead of
+# falling back. Keep VITE_BACKEND_ISOLATION scoped to deploy-preview in
+# the Netlify UI; a leaked value locks Production rather than mixing data.
+[context.production.environment]
+  VITE_DEPLOY_CONTEXT = "production"
+
 # Deploy Preview is pinned in code to the verified isolated TEST Apps
 # Script deployment (separate spreadsheet PTKV3_AUTH_PHASE01_TEST_20261224,
 # synthetic accounts only). Do not override the whole build environment
