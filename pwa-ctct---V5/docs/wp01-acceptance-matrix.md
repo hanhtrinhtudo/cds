@@ -63,7 +63,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | DI-06 | PASS (API) | Relogin preserves result |
 | DI-07 | RELEASE GATE | Org change on real data at release; TEST org path verified |
 | DI-08 | PASS (API) | Spoofed learnerId creates no B record |
-| DI-09 | PASS (API code) | API integration asserts six real ops assign/submit/return/resubmit/review/complete with exact actor, subject, action, timestamp, YT12 scope; normalizeAuditRows has no subject/scope defaults. Apps Script TEST audit detail enriched, redeploy pending |
+| DI-09 | PASS (API+RT) | API integration asserts six real ops with exact actor, subject, action, timestamp, YT12 scope; normalizeAuditRows has no subject/scope defaults. Apps Script TEST runtime 2026-12-26 synthetic `1798267650`: assign/submit/return/resubmit/review/complete each exactly 1 audit row, exact actor/subject/timestamp and `YT12 · specialist` scope; complete retry created no duplicate audit |
 | DI-10 | RELEASE GATE | Quality migrate/rollback API PASS; org/Production rollback at release gate |
 | DI-11 | RELEASE GATE | No Production writes in WP-01; deploy/rollback evidence at release gate |
 
