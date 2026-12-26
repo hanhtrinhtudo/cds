@@ -255,3 +255,26 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL"),"");
   console.log("PASS WP01 direct UAT practice/official labels, Đề Nắm 5.5, lesson alias, preview catalog env");
 }
+
+// Lifecycle List/Quality 0/1 regression: catalog dedupes to 1 published
+// lesson (record id) while completion evidence carries the materials id
+// (cds_material_...) for the same title, and the mandatory denominator is
+// the 10 materials lessons. Alias must canonicalise to the published id.
+{
+  const materials = Array.from({length:10},(_,i)=>({id:i===0?fbTopic:`cds_material_m${i}`,title:i===0?uatTitle:`Bài bắt buộc ${i+1}`,required:true}));
+  const published = {id:"lesson_pub",title:uatTitle,required:true};
+  const catalog = [published,...materials]; // title dedupe -> 10 mandatory
+  const requiredCatalog = catalog.filter((t,i)=>catalog.findIndex(x=>x.title===t.title)===i);
+  const alias = deriveAdminLearningData({progress:[],quizAttempts:[],
+    reviews:fbReviews.filter(r=>r.userId==="lc") as any,
+    qualityRecords:[...fbQuality,{id:"lesson_pub",type:"lesson",status:"published",payload:{title:uatTitle}}],
+    topics:catalog});
+  const done = alias.progress.filter(p=>p.userId==="lc"&&String(p.status)==="completed");
+  assert.equal(requiredCatalog.length,10);
+  assert.deepEqual(done.map(p=>p.topicId),["lesson_pub"]); // not cds_material alias
+  assert.equal(Math.round(done.length/requiredCatalog.length*100),10); // 1/10=10%
+  const lcA = alias.quizAttempts.filter(a=>a.userId==="lc");
+  assert.deepEqual([lcA.length,lcA.reduce((s,a)=>s+a.score,0)/lcA.length],[2,5.5]);
+  assert.ok(lcA.every(a=>a.topicId==="lesson_pub"));
+  console.log("PASS WP01 lifecycle alias canonicalised, List/Quality 1/10=10% avg5.5");
+}
