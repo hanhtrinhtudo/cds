@@ -478,7 +478,7 @@ export const examService = {
         versionLabel: String(row.versionLabel || row.version || ""),
         questionType: String(row.questionType || row.type || "single"),
         explanation: String(row.explanation || "")
-      })).filter(q => q.text && q.opts.filter(Boolean).length >= 2 && Number.isInteger(q.correct) && q.correct >= 0 && q.correct < q.opts.length)
+      })).filter(q => q.text && q.opts.filter(Boolean).length >= 2 && Number.isInteger(q.correct) && (q.correct === -1 || (q.correct >= 0 && q.correct < q.opts.length))) // correct=-1: đáp án máy chủ giữ
         .filter(q => { const k = String(q.id); if (seenQ.has(k)) return false; seenQ.add(k); return true; });
       if (!questions.length) throw new Error("Ngân hàng đề không có câu hỏi hợp lệ");
       fallbackUsed = false;

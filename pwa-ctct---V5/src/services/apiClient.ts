@@ -1,5 +1,5 @@
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
-import { previewEnvValue } from "../config/previewBackend";
+import { isVerifiedTestPreview, previewEnvValue } from "../config/previewBackend";
 import { DEFAULT_VILLAGES, foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { roleFromPayload, toAppsScriptRole } from "../utils/roleCatalog";
 export class ApiError extends Error {
@@ -330,9 +330,11 @@ const legacyRequestTransport = async (action: string, payload: Record<string, an
     const failure = envelopeFailure(json, response.status || 500, action);
     if (failure.code === "UNSUPPORTED_ACTION" || failure.message === "unknown_action" || foldVietnamese(failure.message).includes("hanh dong khong duoc ho tro")) {
       throw new ApiError(
-        `[APPS_SCRIPT_OUTDATED] Máy chủ chưa có action ${action} (bản cũ/v4 hoặc chưa triển khai bản mới). ` +
-        "Chưa ghi dữ liệu nào cho thao tác này; chủ sở hữu Apps Script cần dán bản auth v5 (PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs), " +
-        "chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại rồi thử lại.",
+        `[APPS_SCRIPT_OUTDATED] Máy chủ chưa có action ${action} (bản cũ hoặc chưa triển khai bản mới). ` +
+        "Chưa ghi dữ liệu nào cho thao tác này; " +
+        (isVerifiedTestPreview()
+          ? "chủ sở hữu cần dán bản TEST mới vào project V6_PRO_SHEET_API_REBUILT_STAGING, triển khai New version giữ nguyên URL rồi thử lại."
+          : "chủ sở hữu Apps Script cần dán bản auth v5 (PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs), triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại rồi thử lại."),
         501, { ...json, action, code: "APPS_SCRIPT_OUTDATED" }
       );
     }
@@ -468,6 +470,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if (method === "POST" && examTransition) return (await legacyRequest("assessment_exam_"+examTransition[2],{id:decodeId(examTransition[1])}))?.item as T;
   const examDetail=pathname.match(/^\/api\/exams\/([^/]+)$/);
   if (method === "GET" && examDetail) return (await legacyRequest("assessment_exam_detail",{id:decodeId(examDetail[1])}))?.item as T;
+  if ((method === "PATCH" || method === "PUT") && examDetail) return (await legacyRequest("assessment_exam_upsert",{...body,id:decodeId(examDetail[1])}))?.item as T;
   if (method === "POST" && pathname === "/api/exam-attempts/start") { const r:any=await legacyRequest("assessment_exam_start",body); return {...r.attempt,questions:r.questions,exam:r.exam,resumed:r.resumed} as T; }
   if (method === "POST" && pathname === "/api/exam-attempts/save-attempt") return (await legacyRequest("assessment_exam_save_draft",{attemptId:body.id||body.attemptId,answers:body.answers||{}}))?.attempt as T;
   const examResults=pathname.match(/^\/api\/exams\/([^/]+)\/results$/);
