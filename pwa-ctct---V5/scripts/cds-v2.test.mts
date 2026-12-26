@@ -37,8 +37,8 @@ assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"publishe
 store.upsert(mgr2,{id:"lib1",type:"library",status:"draft",payload:{title:"Dân quân tự vệ",source:"Nguồn",scope:unit}});
 assert.throws(()=>store.upsert(mgr2,{id:"lib1",type:"library",status:"published",payload:{title:"Dân quân tự vệ",source:"Nguồn",scope:unit}},1),/phê duyệt/);
 assert.throws(()=>store.upsert(u1,{id:"planX",type:"plan",status:"draft",payload:{title:"x",basis:"b",approver:"a"}}),/quản lý/);
-assert.throws(()=>store.upsert(mgr2,{id:"res1",type:"resolution_task",learnerId:"u1",status:"assigned",payload:{learnerId:"u1",title:"Nghị quyết",basis:"QĐ19"}}),/Quy định 19/);
-store.upsert(mgr2,{id:"res2",type:"resolution_task",learnerId:"p1",status:"assigned",payload:{learnerId:"p1",title:"Nghị quyết",basis:"QĐ19"}});
+assert.throws(()=>store.upsert(mgr2,{id:"res1",type:"resolution_task",learnerId:"u1",status:"assigned",payload:{learnerId:"u1",title:"Nghị quyết",basis:"QĐ19",planId:"plan1",dueDate:"2026-02-01"}}),/Quy định 19/);
+store.upsert(mgr2,{id:"res2",type:"resolution_task",learnerId:"p1",status:"assigned",payload:{learnerId:"p1",title:"Nghị quyết",basis:"QĐ19",planId:"plan1",dueDate:"2026-02-01"}});
 // D01: topicId cannot substitute a real centralized session
 assert.throws(()=>store.upsert(mgr2,{id:"badprompt",type:"interactive",status:"question",payload:{kind:"prompt",sessionId:"t1",phase:"pre",questionId:"q1",opensAt:"2026-01-01T07:00:00.000Z",closesAt:"2026-01-01T09:00:00.000Z"}}),/buổi học tập trung thực tế/);
 // F04 prompt + answers, client correct/aggregate stripped/ignored

@@ -289,14 +289,16 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(byLesson.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
   assert.deepEqual([byLesson.sections.find(s=>s.id==="practice")!.metrics[0].value,
     byLesson.sections.find(s=>s.id==="practice")!.metrics[2].value],[2,5.5]);
-  const { resolvePreviewEnv, VERIFIED_PREVIEW_CATALOG_URL } = await import("../src/config/previewBackend.ts");
+  const { resolvePreviewEnv, VERIFIED_PREVIEW_CATALOG_URL, VERIFIED_TEST_BACKEND_URL } = await import("../src/config/previewBackend.ts");
   const penv={VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test",
     VITE_LEARNING_API_URL:"https://preview-learning.example/exec",VITE_EXAM_API_URL:"https://prod.example/exec"};
   // Catalog pinned to the verified preview deployment even when the UI
   // variable is missing (966d779 bundle) or points elsewhere/Production.
   assert.equal(resolvePreviewEnv(penv,"VITE_LEARNING_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
   assert.equal(resolvePreviewEnv({VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test"},"VITE_MATERIALS_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
-  assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL"),"");
+  // WP-03 EXAM-01: exam/mock route to the pinned TEST Apps Script, never Production.
+  assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL"),VERIFIED_TEST_BACKEND_URL);
+  assert.equal(resolvePreviewEnv(penv,"VITE_MOCK_EXAM_API_URL"),VERIFIED_TEST_BACKEND_URL);
   assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
   console.log("PASS WP01 direct UAT practice/official labels, Đề Nắm 5.5, lesson alias, preview catalog env");
 }
