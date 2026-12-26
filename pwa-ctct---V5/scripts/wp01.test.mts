@@ -214,7 +214,11 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
       {id:"off_out",userId:"out",assessmentType:"official",status:"submitted",score:10,submittedAt:at}],
     qualityRecords:[
       {id:"r_in",type:"reflection",learnerId:"in",status:"reviewed",createdAt:at,payload:{topicId:"t1"}},
-      {id:"r_out",type:"reflection",learnerId:"out",status:"reviewed",createdAt:at,payload:{topicId:"t1"}}]} as any);
+      {id:"r_out",type:"reflection",learnerId:"out",status:"reviewed",createdAt:at,payload:{topicId:"t1"}}],
+    auditLogs:[
+      {id:"au_in",userId:"admin1",userName:"Admin One",action:"reflection_reviewed",createdAt:at,metadata:{subjectId:"in",subjectName:"In Scope Learner",unit:"Ban CHQS xã Yên Thế",villageId:"YT01",militiaCategory:"mobile",scopeLabel:"YT01 · mobile"}},
+      {id:"au_out",userId:"admin1",userName:"Admin One",action:"reflection_reviewed",createdAt:at,metadata:{subjectId:"out",subjectName:"Outside Secret Learner",unit:"Phòng Chính trị",villageId:"YT01",militiaCategory:"mobile",scopeLabel:"YT01 · mobile"}},
+      {id:"au_unknown_out",userId:"admin1",userName:"Admin One",action:"reflection_reviewed",createdAt:at,metadata:{subjectId:"ghost",subjectName:"Ghost Outside",unit:"Phòng Chính trị",villageId:"YT01",militiaCategory:"mobile"}}]} as any);
   assert.equal(rep.activity.find(m=>m.label.includes("Quân số"))?.value,1);
   assert.equal(rep.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
   const practice=rep.sections.find(x=>x.id==="practice")!;
@@ -225,6 +229,18 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(official.metrics.find(m=>m.label==="Điểm chính thức trung bình")?.value,7);
   const csv=buildReportExportRows(rep,{period:"30d",kind:"all",villageId:"YT01",category:"mobile"} as any).flat().join("|");
   assert.ok(!csv.includes("Outside Secret Learner"));
+  // SEC-10 audit: in-scope log appears, same-code outsider/unknown-unit
+  // logs never appear — filtered and unfiltered, report and CSV alike.
+  assert.equal(rep.audit.rows.length,1);
+  assert.equal(rep.audit.rows[0].subject,"In Scope Learner");
+  assert.ok(csv.includes("In Scope Learner")&&!csv.includes("Ghost Outside"));
+  const repAll=buildUnifiedReport({now,users:[...users,{id:"admin1",fullName:"Admin One",organizationName:"Ban CHQS xã Yên Thế"}],topics:[],filters:{period:"30d",kind:"all"},
+    auditLogs:[
+      {id:"au_in",userId:"admin1",action:"reflection_reviewed",createdAt:at,metadata:{subjectId:"in"}},
+      {id:"au_out",userId:"admin1",action:"reflection_reviewed",createdAt:at,metadata:{subjectId:"out"}}]} as any);
+  assert.deepEqual(repAll.audit.rows.map(r=>r.subject),["In Scope Learner"]);
+  const csvAll=buildReportExportRows(repAll,{period:"30d",kind:"all"} as any).flat().join("|");
+  assert.ok(csvAll.includes("In Scope Learner")&&!csvAll.includes("Outside Secret Learner"));
   // DI-05 actual sync merge used by App hydration (mergeProgressRecords).
   const stale=mergeProgressRecords([{id:"p",userId:"u",topicId:"t",status:"IN_PROGRESS",progressPercent:10,updatedAt:"2026-01-01T00:00:00Z"} as any],
     [{id:"p",userId:"u",topicId:"t",status:"COMPLETED",progressPercent:100,updatedAt:"2026-01-02T00:00:00Z"} as any]);
