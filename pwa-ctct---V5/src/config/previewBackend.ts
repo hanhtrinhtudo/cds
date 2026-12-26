@@ -1,8 +1,13 @@
-// Deploy Preview must never silently fall back to Production or to the
-// Express /api path. Netlify UI variables override netlify.toml, so an
-// empty/missing UI value previously produced a bundle with no Apps Script
-// URL and no legacy auth mode, crashing after Ctrl+F5. When (and only
-// when) the build is the verified isolated preview, pin the TEST backend.
+// Fail-closed backend selection. Netlify UI variables override
+// netlify.toml, so a missing/wrong/unverified marker must never fall back
+// to whatever (Production) values happen to be configured:
+//   deploy-preview + verified-test -> pin TEST/catalog, block the rest
+//   production + no isolation claim -> configured values pass through
+//   anything else (missing/wrong/unverified/conflicting markers, unknown
+//   context, unclassified source key) -> data sources and auth mode are
+//   blocked (""); only non-source display hints pass. Production is
+//   therefore explicit: netlify.toml sets VITE_DEPLOY_CONTEXT=production
+//   for the production context, and no isolation marker may leak into it.
 export const VERIFIED_TEST_BACKEND_URL =
   "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
 // Read-only materials catalog configured for Deploy Previews (Học tập
@@ -55,15 +60,21 @@ export function resolvePreviewEnv(
   key: string,
 ): string {
   const value = String(env[key] || "").trim();
-  const verifiedPreview =
-    env.VITE_DEPLOY_CONTEXT === "deploy-preview" &&
-    env.VITE_BACKEND_ISOLATION === "verified-test";
-  if (!verifiedPreview) return value;
-  if (key === "VITE_AUTH_MODE") return "legacy_apps_script";
-  if (PINNED_KEYS.has(key)) return VERIFIED_TEST_BACKEND_URL;
-  if (CATALOG_KEYS.has(key)) return VERIFIED_PREVIEW_CATALOG_URL;
-  if (BLOCKED_KEYS.has(key)) return "";
-  return value;
+  const context = String(env.VITE_DEPLOY_CONTEXT || "").trim();
+  const isolation = String(env.VITE_BACKEND_ISOLATION || "").trim();
+  if (context === "deploy-preview" && isolation === "verified-test") {
+    if (key === "VITE_AUTH_MODE") return "legacy_apps_script";
+    if (PINNED_KEYS.has(key)) return VERIFIED_TEST_BACKEND_URL;
+    if (CATALOG_KEYS.has(key)) return VERIFIED_PREVIEW_CATALOG_URL;
+    if (BLOCKED_KEYS.has(key)) return "";
+    // Unclassified keys fail closed too; only known non-source hints pass.
+    return DATA_SOURCE_PREVIEW_POLICIES[key] === "non-source" ? value : "";
+  }
+  if (context === "production" && isolation === "") return value;
+  // Missing/wrong/unverified/conflicting markers: never the configured
+  // (possibly Production) value. Display hints select no backend.
+  if (key !== "VITE_AUTH_MODE" && DATA_SOURCE_PREVIEW_POLICIES[key] === "non-source") return value;
+  return "";
 }
 
 export const previewEnvValue = (key: string): string =>
