@@ -126,7 +126,8 @@ ok("EXAM01 preview exam/mock pinned to TEST, folders/news blocked", () => {
   assert.match(examService, /answers: answersMap/);
   const admin = readFileSync(new URL("../src/components/AdminPanel.tsx", import.meta.url), "utf8");
   assert.ok(!admin.includes("visibleQuestions.slice(0, 100)"), "bank must paginate, not truncate at 100");
-  assert.match(admin, /Trang \{page\}\/\{totalPages\}/);
+  const qbPanel = readFileSync(new URL("../src/components/admin/QuestionBankPanel.tsx", import.meta.url), "utf8");
+  assert.match(qbPanel, /Trang \{page\}\/\{pages\}/);
 });
 
 // ---------- Apps Script mirrors (TEST + Production source) ----------
