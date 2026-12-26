@@ -13,6 +13,9 @@
   to = "/index.html"
   status = 200
 
+[context.deploy-preview]
+  functions = "netlify/preview-functions"
+
 [context.deploy-preview.environment]
   VITE_DEPLOY_CONTEXT = "deploy-preview"
   VITE_BACKEND_ISOLATION = "unverified"

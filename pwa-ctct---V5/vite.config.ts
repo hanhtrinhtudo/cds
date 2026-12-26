@@ -4,7 +4,12 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const preview = process.env.CONTEXT === 'deploy-preview' ||
+    process.env.VITE_DEPLOY_CONTEXT === 'deploy-preview';
   return {
+    // The legacy clients call Apps Script directly, bypassing Netlify Functions.
+    // Never embed inherited backend URLs in a preview bundle.
+    ...(preview && { envPrefix: ['VITE_DEPLOY_CONTEXT', 'VITE_BACKEND_ISOLATION'] }),
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
