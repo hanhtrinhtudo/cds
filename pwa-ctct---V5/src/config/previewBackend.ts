@@ -79,3 +79,17 @@ export function resolvePreviewEnv(
 
 export const previewEnvValue = (key: string): string =>
   resolvePreviewEnv(((import.meta as any).env || {}) as Record<string, string | undefined>, key);
+
+/** Environment a lesson-file backend must report. Anything other than a
+ * verified TEST preview or explicit Production has no expected environment,
+ * so lesson-file upload/download fail closed instead of trusting whichever
+ * backend answered. */
+export function expectedLessonFileEnvironment(
+  env: Record<string, string | undefined>,
+): "test" | "production" | "" {
+  const context = String(env.VITE_DEPLOY_CONTEXT || "").trim();
+  const isolation = String(env.VITE_BACKEND_ISOLATION || "").trim();
+  if (context === "deploy-preview" && isolation === "verified-test") return "test";
+  if (context === "production" && isolation === "") return "production";
+  return "";
+}
