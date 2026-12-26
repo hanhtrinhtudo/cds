@@ -34,6 +34,10 @@ const PERSISTENCE_SHEETS_ = {
 const PERSISTENCE_HEADERS_ = {
   learning_progress: ['ProgressID','UserID','TopicID','Status','ProgressPercent','NeedReview','StartedAt','CompletedAt','LastAccessedAt','UpdatedAt','Version'],
   quiz_attempts: ['AttemptID','UserID','QuizType','TopicID','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','AnswersJSON','Status','Device','CreatedAt'],
+  assessment_questions: ['QuestionID','TopicID','Type','QuestionText','OptionsJSON','CorrectAnswersJSON','Explanation','Difficulty','Reference','TagsJSON','Status','CreatedBy','UpdatedAt','LessonID','LessonTitle','TopicTitle','Source','VersionLabel','AssessmentTypesJSON','HistoryJSON'],
+  assessment_exams: ['ExamID','Title','Description','TopicIDsJSON','DurationMinutes','QuestionCount','AssessmentType','LifecycleStatus','ApprovedBy','ApprovedAt','PublishedAt','CreatedBy','CreatedAt','UpdatedAt','AllowReview','StartDate','EndDate','AssignmentScope','AssignedUserIdsJSON','AssignedVillageIdsJSON','AssignedMilitiaCategoriesJSON'],
+  assessment_attempts: ['AttemptID','ExamID','UserID','AssessmentType','Status','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','Classification','AnswersJSON','GradedByBackend','QuestionIDsJSON','SnapshotJSON','ResultID','RemediationAssignmentID','BaselineAttemptID','UpdatedAt'],
+  assessment_results: ['ResultID','AttemptID','ExamID','UserID','AssessmentType','Score','Correct','Wrong','Skip','Total','Classification','AnswersJSON','SubmittedAt','GradedByBackend','QuestionIDsJSON','SnapshotJSON','RemediationAssignmentID','BaselineAttemptID'],
   review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt','TopicID','LessonVersion'],
   bookmarks: ['BookmarkID','UserID','ResourceType','ResourceID','Active','CreatedAt','UpdatedAt']
 };
@@ -2862,6 +2866,650 @@ function actionQualityRollback_(body,ip,ua){
   auditLog({user:actor,event:'quality_records_rollback',detail:{batchId:batchId,rolledBack:rolledBack},ip:ip,ua:ua});
   return j({ok:true,batchId:batchId,rolledBack:rolledBack});
 }
+/* ===== WP-03 QB-01..04 / EXAM-01..04 (mirror of src/utils/questionBank.ts) =====
+ * Question bank validation + lifecycle + pagination; exam snapshot frozen
+ * at start, backend grading from the snapshot only, idempotent submit.
+ * The same block lives in the TEST Apps Script and the Production source;
+ * on Deploy Preview the exam/mock sources are pinned to TEST, never to the
+ * Production exam deployments. */
+function assessmentSheet_(name){var ss=getOrCreateSpreadsheet_();var sh=ss.getSheetByName(name)||ss.insertSheet(name);ensureHeaders_(sh,PERSISTENCE_HEADERS_[name]);return sh;}
+function qbText_(v){return String(v==null?'':v).trim();}
+function qbList_(v){return Array.isArray(v)?v.map(function(x){return qbText_(x);}).filter(Boolean):[];}
+function qbParse_(v,fallback){try{var out=JSON.parse(v||'');return out==null?fallback:out;}catch(e){return fallback;}}
+function qbBankStatus_(v){var raw=qbText_(v).toLowerCase();if(raw===''||raw==='active')return 'published';return ['draft','approved','published','retired'].indexOf(raw)>=0?raw:'draft';}
+function qbQuestionIssues_(q,complete){
+  q=q||{};var issues=[];var options=Array.isArray(q.options)?q.options.map(qbText_):[];
+  var correct=Array.isArray(q.correctAnswers)?q.correctAnswers:[];
+  if(!qbText_(q.topicId))issues.push('TOPIC_REQUIRED');
+  if(!qbText_(q.questionText))issues.push('QUESTION_TEXT_REQUIRED');
+  if(['single','multiple','true_false','scenario'].indexOf(qbText_(q.type||'single'))<0)issues.push('QUESTION_TYPE_INVALID');
+  if(options.length<2||options.some(function(o){return !o;}))issues.push('OPTIONS_INVALID');
+  var seen={};options.forEach(function(o){seen[o.toLowerCase()]=1;});
+  if(Object.keys(seen).length!==options.length)issues.push('OPTIONS_DUPLICATED');
+  if(!correct.length||correct.some(function(v){return !Number.isInteger(v)||v<0||v>=options.length;}))issues.push('CORRECT_ANSWERS_INVALID');
+  var seenC={};correct.forEach(function(v){seenC[v]=1;});
+  if(Object.keys(seenC).length!==correct.length)issues.push('CORRECT_ANSWERS_DUPLICATED');
+  var type=qbText_(q.type||'single');
+  if((type==='single'||type==='true_false')&&correct.length>1)issues.push('SINGLE_ANSWER_REQUIRED');
+  if(type==='true_false'&&options.length!==2)issues.push('TRUE_FALSE_OPTIONS_INVALID');
+  if(q.difficulty!==undefined&&qbText_(q.difficulty)&&['Dễ','Trung bình','Khó'].indexOf(qbText_(q.difficulty))<0)issues.push('DIFFICULTY_INVALID');
+  var types=qbList_(q.assessmentTypes);
+  if(types.some(function(t){return ['review','mock','official'].indexOf(t)<0;}))issues.push('ASSESSMENT_TYPES_INVALID');
+  if(complete){
+    if(!qbText_(q.lessonId)&&!qbText_(q.lessonTitle))issues.push('LESSON_REQUIRED');
+    if(!qbText_(q.source)&&!qbText_(q.reference))issues.push('SOURCE_REQUIRED');
+    if(!qbText_(q.versionLabel))issues.push('VERSION_REQUIRED');
+    if(!types.length)issues.push('ASSESSMENT_TYPES_REQUIRED');
+    if(!qbText_(q.explanation))issues.push('EXPLANATION_REQUIRED');
+  }
+  return issues;
+}
+function qbNormalizeQuestion_(q){
+  q=q||{};
+  return{id:qbText_(q.id),topicId:qbText_(q.topicId),type:qbText_(q.type||'single'),
+    questionText:qbText_(q.questionText),
+    options:Array.isArray(q.options)?q.options.map(qbText_):[],
+    correctAnswers:Array.isArray(q.correctAnswers)?q.correctAnswers.map(Number).filter(function(v,i,a){return a.indexOf(v)===i;}).sort(function(a,b){return a-b;}):[],
+    explanation:qbText_(q.explanation),difficulty:qbText_(q.difficulty)||'Trung bình',
+    reference:qbText_(q.reference)||qbText_(q.source),source:qbText_(q.source)||qbText_(q.reference),
+    tags:qbList_(q.tags),lessonId:qbText_(q.lessonId),lessonTitle:qbText_(q.lessonTitle),
+    topicTitle:qbText_(q.topicTitle),versionLabel:qbText_(q.versionLabel),
+    assessmentTypes:qbList_(q.assessmentTypes),bankStatus:qbBankStatus_(q.bankStatus!=null?q.bankStatus:q.status)};
+}
+function qbQuestionView_(r){
+  return{id:String(r.QuestionID),topicId:String(r.TopicID||''),type:r.Type||'single',questionText:r.QuestionText||'',
+    options:qbParse_(r.OptionsJSON,[]),correctAnswers:qbParse_(r.CorrectAnswersJSON,[]),
+    explanation:r.Explanation||'',difficulty:r.Difficulty||'Trung bình',reference:r.Reference||'',
+    source:r.Source||r.Reference||'',tags:qbParse_(r.TagsJSON,[]),lessonId:r.LessonID||'',lessonTitle:r.LessonTitle||'',
+    topicTitle:r.TopicTitle||'',versionLabel:r.VersionLabel||'',assessmentTypes:qbParse_(r.AssessmentTypesJSON,[]),
+    bankStatus:qbBankStatus_(r.Status),status:qbBankStatus_(r.Status),createdBy:r.CreatedBy||'',updatedAt:r.UpdatedAt||'',
+    history:qbParse_(r.HistoryJSON,[])};
+}
+function qbQuestionRows_(){return makeRowMap_(assessmentSheet_('assessment_questions')).rows;}
+function assessmentQuestions_(topicIds){
+  return qbQuestionRows_().filter(function(r){return r.Status!=='archived'&&(!topicIds||topicIds.indexOf(String(r.TopicID))>=0);}).map(qbQuestionView_);
+}
+function qbPaginate_(items,page,pageSize){
+  var total=items.length;var size=Math.min(100,Math.max(1,Math.floor(Number(pageSize))||50));
+  var totalPages=Math.max(1,Math.ceil(total/size));
+  var current=Math.min(totalPages,Math.max(1,Math.floor(Number(page))||1));
+  return{items:items.slice((current-1)*size,current*size),total:total,
+    pagination:{page:current,pageSize:size,total:total,totalPages:totalPages}};
+}
+var QB_TRANSITIONS_={draft:['approved'],approved:['draft','published'],published:['retired'],retired:[]};
+function qbTransitionError_(from,to,question){
+  var current=qbBankStatus_(from);var next=qbText_(to).toLowerCase();
+  if(['draft','approved','published','retired'].indexOf(next)<0)return 'QUESTION_STATUS_INVALID';
+  if(next===current)return null;
+  if(QB_TRANSITIONS_[current].indexOf(next)<0)return 'QUESTION_TRANSITION_INVALID';
+  if((next==='approved'||next==='published')&&question){
+    var issues=qbQuestionIssues_(question,true);
+    if(issues.length)return 'QUESTION_INCOMPLETE:'+issues.join(',');
+  }
+  return null;
+}
+function qbIsManager_(actor){return ['admin','political_officer','instructor'].indexOf(actor.role)>=0;}
+function actionAssessmentQuestionsList_(body){
+  var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
+  var rows=qbQuestionRows_().map(qbQuestionView_).filter(function(q){
+    if(body.topicId&&q.topicId!==String(body.topicId))return false;
+    if(body.bankStatus&&q.bankStatus!==qbBankStatus_(body.bankStatus))return false;
+    if(body.assessmentType&&q.assessmentTypes.length&&q.assessmentTypes.indexOf(String(body.assessmentType))<0)return false;
+    // Learners only ever see published review questions, without answers.
+    if(!manager&&(q.bankStatus!=='published'||(q.assessmentTypes.length&&q.assessmentTypes.indexOf('review')<0)))return false;
+    return true;
+  }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
+  var page=qbPaginate_(rows,body.page,body.pageSize);
+  var items=manager?page.items:page.items.map(function(q){var copy=Object.assign({},q);delete copy.correctAnswers;delete copy.explanation;delete copy.history;return copy;});
+  return j({ok:true,items:items,total:page.total,pagination:page.pagination});
+}
+function qbWriteQuestion_(sh,rowNumber,q,actor,history){
+  var item={QuestionID:q.id,TopicID:q.topicId,Type:q.type,QuestionText:q.questionText,
+    OptionsJSON:JSON.stringify(q.options),CorrectAnswersJSON:JSON.stringify(q.correctAnswers),
+    Explanation:q.explanation,Difficulty:q.difficulty,Reference:q.reference,TagsJSON:JSON.stringify(q.tags),
+    Status:q.bankStatus,CreatedBy:q.createdBy||actor.id,UpdatedAt:nowISO(),LessonID:q.lessonId,
+    LessonTitle:q.lessonTitle,TopicTitle:q.topicTitle,Source:q.source,VersionLabel:q.versionLabel,
+    AssessmentTypesJSON:JSON.stringify(q.assessmentTypes),HistoryJSON:JSON.stringify(history||[])};
+  writeObjectRow_(sh,rowNumber,item);return item;
+}
+function actionAssessmentQuestionUpsert_(body){
+  var actor=requireAdminActor_(body.token,true);var input=body.question||body;
+  var sh=assessmentSheet_('assessment_questions');
+  var id=qbText_(input.id)||('q_'+Utilities.getUuid().replace(/-/g,'').slice(0,16));
+  var old=findRowByKey_(makeRowMap_(sh),{QuestionID:id});
+  var q=qbNormalizeQuestion_(Object.assign({},old?qbQuestionView_(old):{},input,{id:id}));
+  var issues=qbQuestionIssues_(q,false);
+  if(issues.length)throw new Error('QUESTION_INVALID:'+issues.join(','));
+  var history=old?qbParse_(old.HistoryJSON,[]):[];
+  if(old){
+    var current=qbBankStatus_(old.Status);
+    // Content edits only while drafting; a status change goes through the
+    // transition action so approval/publication can never be smuggled in.
+    if(current!=='draft')throw new Error('QUESTION_LOCKED: Câu hỏi đã duyệt/công bố không sửa tại chỗ; hãy ngừng sử dụng rồi soạn bản mới.');
+    q.bankStatus='draft';q.createdBy=old.CreatedBy||actor.id;
+    history.push({action:'updated',at:nowISO(),by:actor.id});
+  }else{
+    q.bankStatus='draft';q.createdBy=actor.id;
+    history.push({action:'created',at:nowISO(),by:actor.id,status:'draft'});
+  }
+  qbWriteQuestion_(sh,old?old._rowNumber:null,q,actor,history);
+  return j({ok:true,item:Object.assign({},q,{history:history})});
+}
+function actionAssessmentQuestionTransition_(body){
+  var actor=requireActor_(body.token);
+  if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Chỉ quản trị viên/chính trị viên duyệt, công bố hoặc ngừng sử dụng câu hỏi.');
+  var sh=assessmentSheet_('assessment_questions');
+  var old=findRowByKey_(makeRowMap_(sh),{QuestionID:qbText_(body.id||body.questionId)});
+  if(!old)throw new Error('QUESTION_NOT_FOUND');
+  var q=qbQuestionView_(old);var next=qbText_(body.status||body.bankStatus||body.to).toLowerCase();
+  if(next===q.bankStatus)return j({ok:true,item:q,idempotent:true});
+  var error=qbTransitionError_(q.bankStatus,next,q);
+  if(error)throw new Error(error);
+  if((next==='approved'||next==='published')&&actor.role!=='admin'&&String(old.CreatedBy||'')===actor.id)
+    throw new Error('FORBIDDEN: Người soạn không tự phê duyệt/công bố câu hỏi của mình.');
+  if(next==='draft'&&!qbText_(body.reviewNote))throw new Error('REVIEW_NOTE_REQUIRED: Trả lại bản nháp phải ghi nhận xét.');
+  var history=qbParse_(old.HistoryJSON,[]);
+  history.push({action:next,at:nowISO(),by:actor.id,from:q.bankStatus,reviewNote:qbText_(body.reviewNote)||undefined});
+  q.bankStatus=next;q.createdBy=old.CreatedBy||'';
+  qbWriteQuestion_(sh,old._rowNumber,q,actor,history);
+  return j({ok:true,item:Object.assign({},q,{status:next,history:history})});
+}
+function assessmentExamRows_(){return makeRowMap_(assessmentSheet_('assessment_exams')).rows;}
+function assessmentExamView_(r){
+  return{id:String(r.ExamID),title:r.Title||'',description:r.Description||'',
+    topicIds:qbParse_(r.TopicIDsJSON,[]),durationMinutes:Number(r.DurationMinutes)||0,
+    questionCount:Number(r.QuestionCount)||0,assessmentType:r.AssessmentType==='mock'?'mock':'official',
+    lifecycleStatus:r.LifecycleStatus||'draft',status:r.LifecycleStatus==='published'?'active':'inactive',
+    approvedBy:r.ApprovedBy||'',approvedAt:r.ApprovedAt||'',publishedAt:r.PublishedAt||'',
+    createdBy:r.CreatedBy||'',allowReview:String(r.AllowReview).toLowerCase()!=='false',
+    startDate:r.StartDate||'',endDate:r.EndDate||'',assignmentScope:r.AssignmentScope||'',
+    assignedUserIds:qbParse_(r.AssignedUserIdsJSON,[]),assignedVillageIds:qbParse_(r.AssignedVillageIdsJSON,[]),
+    assignedMilitiaCategories:qbParse_(r.AssignedMilitiaCategoriesJSON,[]),passingScore:5};
+}
+function qbExamAudience_(exam,actor){
+  var users=qbParse_(exam.AssignedUserIdsJSON,[]),villages=qbParse_(exam.AssignedVillageIdsJSON,[]),
+      categories=qbParse_(exam.AssignedMilitiaCategoriesJSON,[]);
+  if(users.length&&users.map(String).indexOf(String(actor.id))<0)return false;
+  if(villages.length&&villages.map(String).indexOf(String(actor.villageId||''))<0)return false;
+  if(categories.length&&categories.map(String).indexOf(String(actor.militiaCategory||''))<0)return false;
+  return true;
+}
+function qbEligibleQuestions_(exam){
+  var type=exam.AssessmentType==='mock'?'mock':'official';
+  var topics=qbParse_(exam.TopicIDsJSON,[]).map(String);var seen={};
+  return assessmentQuestions_(topics).filter(function(q){
+    if(seen[q.id])return false;
+    if(q.bankStatus!=='published')return false;
+    if(q.assessmentTypes.length&&q.assessmentTypes.indexOf(type)<0)return false;
+    if(qbQuestionIssues_(q,false).length)return false;
+    seen[q.id]=1;return true;
+  }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
+}
+function actionAssessmentExamUpsert_(body){
+  var actor=requireAdminActor_(body.token,true);
+  if(!qbText_(body.title)||!Array.isArray(body.topicIds)||!body.topicIds.length)
+    throw new Error('EXAM_INVALID: Đề cần tên và chuyên đề.');
+  var duration=Math.floor(Number(body.durationMinutes)||0),count=Math.floor(Number(body.questionCount)||0);
+  if(duration<1||duration>600)throw new Error('EXAM_INVALID: Thời lượng phải từ 1 đến 600 phút.');
+  if(count<1||count>500)throw new Error('EXAM_INVALID: Số câu phải từ 1 đến 500.');
+  var start=qbText_(body.startDate),end=qbText_(body.endDate);
+  if((start&&isNaN(Date.parse(start)))||(end&&isNaN(Date.parse(end)))||(start&&end&&Date.parse(end)<=Date.parse(start)))
+    throw new Error('EXAM_INVALID: Thời gian mở/đóng kỳ kiểm tra không hợp lệ.');
+  var sh=assessmentSheet_('assessment_exams');
+  var id=qbText_(body.id)||('exam_'+Utilities.getUuid().replace(/-/g,'').slice(0,16));
+  var old=findRowByKey_(makeRowMap_(sh),{ExamID:id});
+  if(old&&old.LifecycleStatus!=='draft')
+    throw new Error('EXAM_LOCKED: Kỳ đã phê duyệt/công bố không sửa tại chỗ.');
+  var item={ExamID:id,Title:qbText_(body.title),Description:qbText_(body.description),
+    TopicIDsJSON:JSON.stringify(body.topicIds.map(String)),DurationMinutes:duration,QuestionCount:count,
+    AssessmentType:body.assessmentType==='mock'?'mock':'official',
+    LifecycleStatus:old?old.LifecycleStatus:'draft',ApprovedBy:old?old.ApprovedBy||'':'',
+    ApprovedAt:old?old.ApprovedAt||'':'',PublishedAt:old?old.PublishedAt||'':'',
+    CreatedBy:old?old.CreatedBy||actor.id:actor.id,CreatedAt:old?old.CreatedAt||nowISO():nowISO(),
+    UpdatedAt:nowISO(),AllowReview:body.allowReview===false?false:true,
+    StartDate:start,EndDate:end,AssignmentScope:qbText_(body.assignmentScope),
+    AssignedUserIdsJSON:JSON.stringify(qbList_(body.assignedUserIds)),
+    AssignedVillageIdsJSON:JSON.stringify(qbList_(body.assignedVillageIds)),
+    AssignedMilitiaCategoriesJSON:JSON.stringify(qbList_(body.assignedMilitiaCategories))};
+  writeObjectRow_(sh,old?old._rowNumber:null,item);
+  return j({ok:true,item:assessmentExamView_(item)});
+}
+function actionAssessmentExamTransition_(body,next){
+  var actor=requireActor_(body.token);
+  if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Không đủ quyền phê duyệt/công bố.');
+  var sh=assessmentSheet_('assessment_exams');
+  var r=assessmentExamRows_().filter(function(x){return String(x.ExamID)===qbText_(body.id);})[0];
+  if(!r)throw new Error('EXAM_NOT_FOUND');
+  if(next==='approved'&&['approved','published'].indexOf(r.LifecycleStatus)>=0)return j({ok:true,item:assessmentExamView_(r),idempotent:true});
+  if(next==='published'&&r.LifecycleStatus==='published')return j({ok:true,item:assessmentExamView_(r),idempotent:true});
+  if(next==='archived'&&r.LifecycleStatus==='archived')return j({ok:true,item:assessmentExamView_(r),idempotent:true});
+  if(next==='approved'&&r.LifecycleStatus!=='draft')throw new Error('EXAM_TRANSITION_INVALID: Chỉ phê duyệt đề soạn thảo.');
+  if(next==='published'&&r.LifecycleStatus!=='approved')throw new Error('EXAM_TRANSITION_INVALID: Đề phải được phê duyệt trước.');
+  if(next==='archived'&&['approved','published'].indexOf(r.LifecycleStatus)<0)throw new Error('EXAM_TRANSITION_INVALID: Chỉ lưu trữ kỳ đã duyệt/công bố.');
+  if(next==='approved'||next==='published'){
+    var eligible=qbEligibleQuestions_(r);
+    if(eligible.length<Number(r.QuestionCount))
+      throw new Error('QUESTION_BANK_NOT_CONFIGURED: Ngân hàng câu hỏi đã công bố chưa đủ '+r.QuestionCount+' câu cho kỳ này (hiện '+eligible.length+').');
+  }
+  var changes={LifecycleStatus:next,UpdatedAt:nowISO()};
+  if(next==='approved'){changes.ApprovedBy=actor.id;changes.ApprovedAt=nowISO();}
+  if(next==='published')changes.PublishedAt=nowISO();
+  updateObjectRow_(sh,r._rowNumber,r,changes);
+  return j({ok:true,item:assessmentExamView_(Object.assign({},r,changes))});
+}
+function actionAssessmentExams_(body){
+  var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
+  var items=assessmentExamRows_().filter(function(r){
+    if(body.assessmentType&&(r.AssessmentType||'official')!==String(body.assessmentType))return false;
+    return manager||(r.LifecycleStatus==='published'&&qbExamAudience_(r,actor));
+  }).map(assessmentExamView_);
+  if(body.page||body.pageSize){var page=qbPaginate_(items,body.page,body.pageSize);
+    return j({ok:true,items:page.items,total:page.total,pagination:page.pagination});}
+  return j({ok:true,items:items,total:items.length});
+}
+function qbAttemptRows_(){return makeRowMap_(assessmentSheet_('assessment_attempts')).rows;}
+function qbAttemptView_(r){
+  return{id:String(r.AttemptID),examId:String(r.ExamID),userId:String(r.UserID),
+    assessmentType:r.AssessmentType||'official',status:r.Status||'in_progress',
+    startedAt:r.StartedAt||'',submittedAt:r.SubmittedAt||'',score:Number(r.Score||0),
+    correctCount:Number(r.Correct||0),wrongCount:Number(r.Wrong||0),skipCount:Number(r.Skip||0),
+    totalQuestions:Number(r.Total||0),classification:r.Classification||'',
+    passed:Number(r.Score||0)>=5,gradedByBackend:String(r.GradedByBackend).toLowerCase()==='true',
+    questionIds:qbParse_(r.QuestionIDsJSON,[]),answers:qbParse_(r.AnswersJSON,{}),
+    remediationAssignmentId:r.RemediationAssignmentID||'',baselineAttemptId:r.BaselineAttemptID||'',
+    resultId:r.ResultID||''};
+}
+function qbSnapshot_(questions){return questions.map(function(q){return qbNormalizeQuestion_(q);});}
+function qbRedactSnapshot_(snapshot){
+  return snapshot.map(function(q){var copy=Object.assign({},q);copy.correctAnswers=[];copy.explanation='';return copy;});
+}
+function qbResultRows_(){return makeRowMap_(assessmentSheet_('assessment_results')).rows;}
+function qbFindResult_(attemptId){
+  if(!attemptId)return null;
+  return qbResultRows_().filter(function(r){
+    return String(r.AttemptID||'')===String(attemptId)||String(r.ResultID||'')===String(attemptId);
+  })[0]||null;
+}
+function qbStartAttempt_(actor,exam,body){
+  body=body||{};
+  if(exam.LifecycleStatus!=='published')throw new Error('EXAM_NOT_PUBLISHED: Đề chưa được công bố.');
+  if(!qbIsManager_(actor)&&!qbExamAudience_(exam,actor))throw new Error('FORBIDDEN: Kỳ kiểm tra không thuộc diện đối tượng của đồng chí.');
+  var now=Date.now();
+  if(exam.StartDate&&Date.parse(exam.StartDate)>now)throw new Error('EXAM_NOT_OPEN: Kỳ thi chưa đến thời gian bắt đầu.');
+  if(exam.EndDate&&Date.parse(exam.EndDate)<now)throw new Error('EXAM_CLOSED: Kỳ thi đã kết thúc thời gian làm bài.');
+  var type=exam.AssessmentType==='mock'?'mock':'official';
+  var remediationId=qbText_(body.remediationAssignmentId);
+  var attempts=qbAttemptRows_().filter(function(r){
+    return String(r.ExamID)===String(exam.ExamID)&&String(r.UserID)===actor.id&&(r.AssessmentType||'official')===type;
+  });
+  var durationSec=(Number(exam.DurationMinutes)||30)*60;
+  var inProgress=attempts.filter(function(r){
+    return r.Status==='in_progress'&&(remediationId?String(r.RemediationAssignmentID||'')===remediationId:!r.RemediationAssignmentID);
+  })[0];
+  if(inProgress){
+    if(now-Date.parse(inProgress.StartedAt)>durationSec*1000+120000){
+      updateObjectRow_(assessmentSheet_('assessment_attempts'),inProgress._rowNumber,inProgress,{Status:'expired',UpdatedAt:nowISO()});
+    }else{
+      return{row:inProgress,snapshot:qbParse_(inProgress.SnapshotJSON,[]),resumed:true};
+    }
+  }
+  if(type==='official'&&!remediationId&&attempts.some(function(r){
+    return ['submitted','graded','reviewed'].indexOf(r.Status)>=0&&!r.RemediationAssignmentID;
+  }))throw new Error('ALREADY_SUBMITTED: Đồng chí đã hoàn thành bài kiểm tra chính thức này.');
+  if(remediationId&&attempts.some(function(r){
+    return String(r.RemediationAssignmentID||'')===remediationId&&['submitted','graded','reviewed'].indexOf(r.Status)>=0;
+  }))throw new Error('ALREADY_SUBMITTED: Nhiệm vụ khắc phục này đã được dùng cho một lượt kiểm tra lại.');
+  var baseline='';
+  if(remediationId){
+    if(typeof assignmentParticipants_!=='function')throw new Error('REMEDIATION_NOT_COMPLETED');
+    var assignment=assignmentParticipants_().filter(function(x){return x.id===remediationId;})[0];
+    if(!assignment||assignment.assignedToUserId!==actor.id||String(assignment.remediation).toLowerCase()!=='true'||
+       assignment.participantStatus!=='completed'||qbParse_(exam.TopicIDsJSON,[]).indexOf(assignment.topicId)<0)
+      throw new Error('REMEDIATION_NOT_COMPLETED: Nhiệm vụ ôn tập chưa hoàn thành hoặc không khớp đề đánh giá lại.');
+    baseline=assignment.sourceAttemptId||'';
+  }
+  var eligible=qbEligibleQuestions_(exam);
+  if(eligible.length<Number(exam.QuestionCount))
+    throw new Error('QUESTION_BANK_NOT_CONFIGURED: Ngân hàng câu hỏi đã công bố chưa đủ cho đề đã công bố.');
+  var snapshot=qbSnapshot_(eligible.slice(0,Number(exam.QuestionCount)));
+  var attemptId=qbText_(body.attemptId||body.idempotencyKey||body.operationId)||
+    ('ea_'+Utilities.getUuid().replace(/-/g,'').slice(0,20));
+  var clash=qbAttemptRows_().filter(function(r){return String(r.AttemptID)===attemptId;})[0];
+  if(clash){
+    if(String(clash.UserID)!==actor.id||String(clash.ExamID)!==String(exam.ExamID))
+      throw new Error('ATTEMPT_ID_CONFLICT');
+    return{row:clash,snapshot:qbParse_(clash.SnapshotJSON,[]),resumed:true};
+  }
+  var row={AttemptID:attemptId,ExamID:String(exam.ExamID),UserID:actor.id,AssessmentType:type,
+    Status:'in_progress',StartedAt:nowISO(),SubmittedAt:'',Score:0,Correct:0,Wrong:0,Skip:0,
+    Total:snapshot.length,Classification:'',AnswersJSON:'{}',GradedByBackend:false,
+    QuestionIDsJSON:JSON.stringify(snapshot.map(function(q){return q.id;})),
+    SnapshotJSON:JSON.stringify(snapshot),ResultID:'',
+    RemediationAssignmentID:remediationId,BaselineAttemptID:baseline,UpdatedAt:nowISO()};
+  writeObjectRow_(assessmentSheet_('assessment_attempts'),null,row);
+  return{row:row,snapshot:snapshot,resumed:false};
+}
+function actionAssessmentExamStart_(body){
+  var actor=requireActor_(body.token);
+  var exam=assessmentExamRows_().filter(function(r){return String(r.ExamID)===qbText_(body.examId||body.id);})[0];
+  if(!exam)throw new Error('EXAM_NOT_FOUND');
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    var started=qbStartAttempt_(actor,exam,body);
+    return j({ok:true,attempt:qbAttemptView_(started.row),exam:assessmentExamView_(exam),
+      questions:qbRedactSnapshot_(started.snapshot),resumed:started.resumed});
+  }finally{lock.releaseLock();}
+}
+function actionAssessmentExamDetail_(body){
+  var actor=requireActor_(body.token);
+  var exam=assessmentExamRows_().filter(function(r){return String(r.ExamID)===qbText_(body.id||body.examId);})[0];
+  if(!exam)throw new Error('EXAM_NOT_FOUND');
+  var manager=qbIsManager_(actor);
+  if(!manager&&(exam.LifecycleStatus!=='published'||!qbExamAudience_(exam,actor)))
+    throw new Error('FORBIDDEN: Kỳ kiểm tra chưa công bố hoặc không thuộc diện đối tượng của đồng chí.');
+  // After start, the learner always gets the frozen snapshot of their
+  // in-progress attempt, never a re-drawn set from a changed bank.
+  var attempt=qbAttemptRows_().filter(function(r){
+    return String(r.ExamID)===String(exam.ExamID)&&String(r.UserID)===actor.id&&r.Status==='in_progress';
+  })[0];
+  var questions=attempt?qbRedactSnapshot_(qbParse_(attempt.SnapshotJSON,[]))
+    :qbRedactSnapshot_(qbSnapshot_(qbEligibleQuestions_(exam).slice(0,Number(exam.QuestionCount))));
+  return j({ok:true,item:Object.assign({},assessmentExamView_(exam),{questions:questions,
+    attemptId:attempt?String(attempt.AttemptID):undefined})});
+}
+function actionAssessmentExamSaveDraft_(body){
+  var actor=requireActor_(body.token);
+  var lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    var row=qbAttemptRows_().filter(function(r){return String(r.AttemptID)===qbText_(body.attemptId||body.id);})[0];
+    if(!row||String(row.UserID)!==actor.id)throw new Error('ATTEMPT_NOT_FOUND');
+    if(row.Status!=='in_progress')throw new Error('ALREADY_SUBMITTED: Bài thi đã nộp hoặc đã hết giờ, không thể sửa đổi.');
+    var snapshot=qbParse_(row.SnapshotJSON,[]);
+    if(!qbValidAnswers_(body.answers||{},snapshot))throw new Error('INVALID_ANSWERS');
+    var changes={AnswersJSON:JSON.stringify(body.answers||{}),UpdatedAt:nowISO()};
+    updateObjectRow_(assessmentSheet_('assessment_attempts'),row._rowNumber,row,changes);
+    return j({ok:true,attempt:qbAttemptView_(Object.assign({},row,changes))});
+  }finally{lock.releaseLock();}
+}
+function qbValidAnswers_(answers,snapshot){
+  if(!answers||typeof answers!=='object'||Array.isArray(answers))return false;
+  var byId={};snapshot.forEach(function(q){byId[q.id]=q;});
+  return Object.keys(answers).every(function(id){
+    var q=byId[id];var value=answers[id];
+    if(!q||!Array.isArray(value))return false;
+    var seen={};value.forEach(function(v){seen[v]=1;});
+    return Object.keys(seen).length===value.length&&value.every(function(v){
+      return Number.isInteger(v)&&v>=0&&v<q.options.length;});
+  });
+}
+function qbGradeSnapshot_(snapshot,answers){
+  var correct=0,skip=0;
+  snapshot.forEach(function(q){
+    var selected=Array.isArray(answers&&answers[q.id])?answers[q.id]:[];
+    if(!selected.length)skip++;
+    if(selected.length===q.correctAnswers.length&&q.correctAnswers.every(function(v){return selected.indexOf(v)>=0;}))correct++;
+  });
+  var total=snapshot.length;var score=total?Math.round(correct/total*100)/10:0;
+  return{correct:correct,wrong:total-correct-skip,skip:skip,total:total,score:score,
+    pct:total?Math.round(correct/total*100):0,
+    classification:score>=8?'Giỏi':score>=6.6?'Khá':score>=5?'Đạt':'Không đạt',passed:score>=5};
+}
+function qbAnswersFromBody_(body){
+  if(body.answers&&typeof body.answers==='object'&&!Array.isArray(body.answers))return body.answers;
+  var out={};
+  if(Array.isArray(body.answers))body.answers.forEach(function(row){
+    if(row&&row.qid!=null)out[String(row.qid)]=Number(row.chosen)>=0?[Number(row.chosen)]:[];
+  });
+  if(Array.isArray(body.details))body.details.forEach(function(row,index){
+    // Legacy mock details carry letters; without question ids they cannot
+    // be graded against a snapshot, so they are ignored here and the
+    // caller must send the answers map (examService does).
+    void row;void index;
+  });
+  return out;
+}
+function qbSubmitCore_(actor,exam,body){
+  var answers=qbAnswersFromBody_(body);
+  var attemptId=qbText_(body.attemptId||body.idempotencyKey||body.operationId);
+  var existingResult=qbFindResult_(attemptId);
+  if(existingResult){
+    if(String(existingResult.UserID)!==actor.id)throw new Error('ATTEMPT_ID_CONFLICT');
+    var recorded=qbParse_(existingResult.AnswersJSON,{});
+    var norm=function(value){return JSON.stringify(Object.keys(value||{}).sort().map(function(id){
+      return[id,(value[id]||[]).slice().sort(function(a,b){return a-b;})];}));};
+    if(norm(recorded)!==norm(answers))throw new Error('ALREADY_SUBMITTED: Bài đã nộp với đáp án khác; kết quả gốc được giữ nguyên.');
+    return{result:existingResult,attempt:null,idempotent:true,
+      graded:{correct:Number(existingResult.Correct||0),wrong:Number(existingResult.Wrong||0),
+        skip:Number(existingResult.Skip||0),total:Number(existingResult.Total||0),
+        score:Number(existingResult.Score||0),pct:Number(existingResult.Total)?Math.round(Number(existingResult.Correct)/Number(existingResult.Total)*100):0,
+        classification:existingResult.Classification||'',passed:Number(existingResult.Score||0)>=5}};
+  }
+  var started=qbStartAttempt_(actor,exam,body);
+  var row=started.row;var snapshot=started.snapshot;
+  if(row.Status==='expired')throw new Error('EXAM_TIME_EXPIRED: Đã hết thời gian làm bài.');
+  if(['submitted','graded','reviewed'].indexOf(row.Status)>=0){
+    var prior=qbFindResult_(row.ResultID||row.AttemptID);
+    if(prior)return qbSubmitCore_(actor,exam,Object.assign({},body,{attemptId:String(row.AttemptID)}));
+    throw new Error('ALREADY_SUBMITTED');
+  }
+  if(!qbValidAnswers_(answers,snapshot))throw new Error('INVALID_ANSWERS');
+  var durationSec=(Number(exam.DurationMinutes)||30)*60;
+  if(Date.now()-Date.parse(row.StartedAt)>durationSec*1000+120000){
+    updateObjectRow_(assessmentSheet_('assessment_attempts'),row._rowNumber,row,{Status:'expired',UpdatedAt:nowISO()});
+    throw new Error('EXAM_TIME_EXPIRED: Đã hết thời gian làm bài; bài nộp muộn không được ghi nhận kết quả.');
+  }
+  // Backend grading only: client-sent correct/score/pct are never read.
+  var graded=qbGradeSnapshot_(snapshot,answers);
+  var resultId='result_'+String(row.AttemptID).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80);
+  var result={ResultID:resultId,AttemptID:String(row.AttemptID),ExamID:String(exam.ExamID),UserID:actor.id,
+    AssessmentType:exam.AssessmentType==='mock'?'mock':'official',Score:graded.score,
+    Correct:graded.correct,Wrong:graded.wrong,Skip:graded.skip,Total:graded.total,
+    Classification:graded.classification,AnswersJSON:JSON.stringify(answers),SubmittedAt:nowISO(),
+    GradedByBackend:true,QuestionIDsJSON:JSON.stringify(snapshot.map(function(q){return q.id;})),
+    SnapshotJSON:JSON.stringify(snapshot),
+    RemediationAssignmentID:String(row.RemediationAssignmentID||''),
+    BaselineAttemptID:String(row.BaselineAttemptID||'')};
+  writeObjectRow_(assessmentSheet_('assessment_results'),null,result);
+  var changes={Status:'graded',SubmittedAt:result.SubmittedAt,Score:graded.score,
+    Correct:graded.correct,Wrong:graded.wrong,Skip:graded.skip,Total:graded.total,
+    Classification:graded.classification,AnswersJSON:JSON.stringify(answers),
+    GradedByBackend:true,ResultID:resultId,UpdatedAt:nowISO()};
+  var attemptRow=qbAttemptRows_().filter(function(r){return String(r.AttemptID)===String(row.AttemptID);})[0]||row;
+  updateObjectRow_(assessmentSheet_('assessment_attempts'),attemptRow._rowNumber,attemptRow,changes);
+  if(typeof generateSpacedReviews_==='function'&&String(exam.AllowReview).toLowerCase()!=='false'){
+    try{generateSpacedReviews_(actor,resultId,snapshot,answers);}catch(e){/* result already recorded */}
+  }
+  return{result:result,attempt:Object.assign({},attemptRow,changes),graded:graded,idempotent:false};
+}
+function qbSubmitResponse_(outcome){
+  var r=outcome.result;var g=outcome.graded;
+  return{ok:true,idempotent:outcome.idempotent===true,attemptId:String(r.AttemptID||r.ResultID),
+    resultId:String(r.ResultID),examId:String(r.ExamID),assessmentType:r.AssessmentType||'official',
+    score:g.score,pct:g.pct,correct:g.correct,wrong:g.wrong,skip:g.skip,total:g.total,
+    classification:g.classification,passed:g.passed,gradedByBackend:true,
+    ts:r.SubmittedAt||nowISO(),submittedAt:r.SubmittedAt||nowISO(),
+    attempt:outcome.attempt?qbAttemptView_(outcome.attempt):{
+      id:String(r.AttemptID||r.ResultID),examId:String(r.ExamID),userId:String(r.UserID),
+      assessmentType:r.AssessmentType||'official',status:'graded',submittedAt:r.SubmittedAt||'',
+      score:g.score,correctCount:g.correct,wrongCount:g.wrong,skipCount:g.skip,
+      totalQuestions:g.total,classification:g.classification,passed:g.passed,
+      gradedByBackend:true,questionIds:qbParse_(r.QuestionIDsJSON,[]),answers:qbParse_(r.AnswersJSON,{})},
+    item:r};
+}
+function actionAssessmentSubmit_(body){
+  var actor=requireActor_(body.token);
+  var exam=assessmentExamRows_().filter(function(r){
+    return String(r.ExamID)===qbText_(body.examId||body.bankId||body.bank||body.examCode);
+  })[0];
+  if(!exam){
+    // Idempotent retry after the exam was archived still returns the record.
+    var prior=qbFindResult_(qbText_(body.attemptId||body.idempotencyKey||body.operationId));
+    if(prior&&String(prior.UserID)===actor.id){
+      var g={correct:Number(prior.Correct||0),wrong:Number(prior.Wrong||0),skip:Number(prior.Skip||0),
+        total:Number(prior.Total||0),score:Number(prior.Score||0),
+        pct:Number(prior.Total)?Math.round(Number(prior.Correct)/Number(prior.Total)*100):0,
+        classification:prior.Classification||'',passed:Number(prior.Score||0)>=5};
+      return j(qbSubmitResponse_({result:prior,attempt:null,graded:g,idempotent:true}));
+    }
+    throw new Error('EXAM_NOT_FOUND');
+  }
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{return j(qbSubmitResponse_(qbSubmitCore_(actor,exam,body)));}
+  finally{lock.releaseLock();}
+}
+function actionAssessmentResults_(body){
+  var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
+  var type=body.assessmentType?String(body.assessmentType):'';
+  var items=qbResultRows_().filter(function(r){
+    return(!type||(r.AssessmentType||'official')===type)&&
+      (!body.examId||String(r.ExamID)===String(body.examId))&&
+      (manager||String(r.UserID)===actor.id);
+  }).map(function(r){
+    var copy=publicRow_(r);delete copy.SnapshotJSON;
+    copy.id=String(r.AttemptID||r.ResultID);copy.examId=String(r.ExamID);copy.userId=String(r.UserID);
+    copy.assessmentType=r.AssessmentType||'official';copy.status='graded';
+    copy.score=Number(r.Score||0);copy.correctCount=Number(r.Correct||0);
+    copy.wrongCount=Number(r.Wrong||0);copy.skipCount=Number(r.Skip||0);
+    copy.totalQuestions=Number(r.Total||0);copy.classification=r.Classification||'';
+    copy.passed=copy.score>=5;copy.gradedByBackend=true;copy.submittedAt=r.SubmittedAt||'';
+    copy.questionIds=qbParse_(r.QuestionIDsJSON,[]);copy.answers=qbParse_(r.AnswersJSON,{});
+    copy.remediationAssignmentId=r.RemediationAssignmentID||'';
+    copy.baselineAttemptId=r.BaselineAttemptID||'';
+    return copy;
+  }).sort(function(a,b){return String(b.submittedAt).localeCompare(String(a.submittedAt));});
+  var scores=items.map(function(r){return r.score;});
+  var page=qbPaginate_(items,body.page,body.pageSize);
+  return j({ok:true,items:page.items,total:page.total,pagination:page.pagination,
+    summary:{count:items.length,latest:items[0]||null,
+      averageScore:scores.length?Math.round(scores.reduce(function(a,b){return a+b;},0)/scores.length*10)/10:null}});
+}
+function assessmentAnalysis_(r){
+  var exam=assessmentExamRows_().filter(function(x){return String(x.ExamID)===String(r.ExamID);})[0];
+  var snapshot=qbParse_(r.SnapshotJSON,[]);
+  if(!snapshot.length){
+    var ids=qbParse_(r.QuestionIDsJSON,[]);
+    var all=assessmentQuestions_(exam?qbParse_(exam.TopicIDsJSON,[]):null);
+    snapshot=ids.length?ids.map(function(id){return all.filter(function(q){return q.id===id;})[0];}).filter(Boolean)
+      :all.slice(0,Number(exam&&exam.QuestionCount||all.length));
+  }
+  var answers=qbParse_(r.AnswersJSON,{});
+  var detail=snapshot.map(function(q){
+    var sel=answers[q.id]||[];
+    var ok=sel.length===q.correctAnswers.length&&q.correctAnswers.every(function(v){return sel.indexOf(v)>=0;});
+    return{questionId:q.id,topicId:q.topicId,questionText:q.questionText,options:q.options,
+      selectedAnswers:sel,correctAnswers:q.correctAnswers,explanation:q.explanation,isCorrect:ok};
+  });
+  var weak={};
+  detail.forEach(function(d){weak[d.topicId]=weak[d.topicId]||{topicId:d.topicId,total:0,wrong:0,correct:0};
+    weak[d.topicId].total++;if(d.isCorrect)weak[d.topicId].correct++;else weak[d.topicId].wrong++;});
+  var weakTopics=Object.keys(weak).map(function(k){return weak[k];}).filter(function(x){return x.wrong>0;});
+  return{exam:exam,wrongAnswers:detail.filter(function(d){return !d.isCorrect;}),weakTopics:weakTopics,
+    recommendations:weakTopics.map(function(x){return{topicId:x.topicId,materialTopicId:x.topicId,
+      questionIds:detail.filter(function(d){return d.topicId===x.topicId&&!d.isCorrect;}).map(function(d){return d.questionId;}),
+      reason:'Cần củng cố '+x.wrong+'/'+x.total+' câu chưa đúng.'};})};
+}
+function assessmentResult_(id){return qbFindResult_(id);}
+function actionAssessmentReview_(body){
+  var actor=requireActor_(body.token);
+  var r=assessmentResult_(body.id||body.attemptId);
+  if(!r)throw new Error('RESULT_NOT_FOUND: Không tìm thấy kết quả.');
+  var manager=['admin','political_officer'].indexOf(actor.role)>=0;
+  if(String(r.UserID)!==actor.id&&!manager)throw new Error('FORBIDDEN: Ngoài phạm vi truy cập.');
+  var a=assessmentAnalysis_(r);
+  if(String(r.UserID)===actor.id&&a.exam&&String(a.exam.AllowReview).toLowerCase()==='false')
+    throw new Error('FORBIDDEN: Chưa được phép xem đáp án.');
+  return j({ok:true,attempt:{id:String(r.AttemptID||r.ResultID),examId:String(r.ExamID),
+    score:Number(r.Score||0),classification:r.Classification||'',assessmentType:r.AssessmentType||'official'},
+    wrongAnswers:a.wrongAnswers,weakTopics:a.weakTopics,recommendations:a.recommendations});
+}
+/* Legacy exam-bank protocol served from the assessment bank. On Deploy
+ * Preview exam/mock are pinned to the TEST Apps Script, so these actions
+ * answer from TEST data with the caller's session; correct answers are
+ * never sent to the learner and submit grades the frozen snapshot. */
+function qbLegacyBanks_(body,mode){
+  var actor=requireActor_(body.token);
+  var type=mode==='mock'?'mock':'official';
+  var banks=assessmentExamRows_().filter(function(r){
+    return(r.AssessmentType||'official')===type&&r.LifecycleStatus==='published'&&
+      (qbIsManager_(actor)||qbExamAudience_(r,actor));
+  }).map(function(r){
+    var view=assessmentExamView_(r);
+    return{bankId:view.id,title:view.title,folderId:'',mode:type==='mock'?'mock':'exam',
+      status:'open',statusLabel:'ĐANG MỞ',startAt:view.startDate,endAt:view.endDate,
+      startAtLocal:view.startDate||'Không giới hạn',endAtLocal:view.endDate||'Không giới hạn',
+      durationSec:view.durationMinutes*60,totalOverride:view.questionCount,
+      questionCount:view.questionCount,targets:[],apiSource:type,allowReview:view.allowReview};
+  });
+  return j({ok:true,banks:banks});
+}
+function qbLegacyQuestions_(body,mode){
+  var actor=requireActor_(body.token);
+  var exam=assessmentExamRows_().filter(function(r){
+    return String(r.ExamID)===qbText_(body.bank||body.bankId||body.examId);
+  })[0];
+  if(!exam)throw new Error('bank_not_found');
+  if((exam.AssessmentType||'official')!==(mode==='mock'?'mock':'official'))throw new Error('bank_not_found');
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    var started=qbStartAttempt_(actor,exam,body);
+    return j({ok:true,bankId:String(exam.ExamID),title:exam.Title||'',
+      durationSec:(Number(exam.DurationMinutes)||30)*60,total:started.snapshot.length,
+      attemptId:String(started.row.AttemptID),startedAt:started.row.StartedAt,
+      questions:started.snapshot.map(function(q){
+        return{id:q.id,text:q.questionText,opts:q.options,correct:-1,topic:q.topicTitle||q.topicId,
+          topicId:q.topicId,lessonId:q.lessonId,lessonTitle:q.lessonTitle,source:q.source,
+          versionLabel:q.versionLabel,questionType:q.type,explanation:''};
+      })});
+  }finally{lock.releaseLock();}
+}
+function qbLegacySubmit_(body,mode){
+  var actor=requireActor_(body.token);
+  var exam=assessmentExamRows_().filter(function(r){
+    return String(r.ExamID)===qbText_(body.bankId||body.bank||body.examCode||body.examId);
+  })[0];
+  if(!exam)throw new Error('bank_not_found');
+  if((exam.AssessmentType||'official')!==(mode==='mock'?'mock':'official'))throw new Error('bank_not_found');
+  var lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{return j(qbSubmitResponse_(qbSubmitCore_(actor,exam,body)));}
+  finally{lock.releaseLock();}
+}
+function qbLegacyResults_(body,mode){
+  var actor=requireActor_(body.token);
+  var type=mode==='mock'?'mock':'official';
+  var items=qbResultRows_().filter(function(r){
+    return(r.AssessmentType||'official')===type&&String(r.UserID)===actor.id&&
+      (!body.bank||String(r.ExamID)===String(body.bank));
+  }).map(function(r){
+    return{attemptId:String(r.AttemptID||r.ResultID),bankId:String(r.ExamID),examId:String(r.ExamID),
+      score:Number(r.Score||0),correct:Number(r.Correct||0),wrong:Number(r.Wrong||0),
+      skip:Number(r.Skip||0),total:Number(r.Total||0),classification:r.Classification||'',
+      submittedAt:r.SubmittedAt||'',apiSource:type};
+  });
+  return j({ok:true,items:items,rows:items,apiSource:type});
+}
+function qbLegacyLeaderboard_(body,mode){
+  var actor=requireActor_(body.token);void actor;
+  var type=mode==='mock'?'mock':'official';
+  var limit=Math.min(100,Math.max(1,Number(body.limit)||10));
+  var best={};
+  qbResultRows_().filter(function(r){
+    return(r.AssessmentType||'official')===type&&(!body.bank||String(r.ExamID)===String(body.bank));
+  }).forEach(function(r){
+    var key=String(r.UserID);
+    if(!best[key]||Number(r.Score)>Number(best[key].Score))best[key]=r;
+  });
+  var users={};
+  if(typeof listAllUsers_==='function')listAllUsers_().forEach(function(u){users[u.id]=u;});
+  var items=Object.keys(best).map(function(key){
+    var r=best[key];var user=users[key]||{};
+    return{userId:key,name:user.fullName||user.name||key,unit:user.unit||'',
+      score:Number(r.Score||0),correct:Number(r.Correct||0),total:Number(r.Total||0),
+      submittedAt:r.SubmittedAt||'',apiSource:type};
+  }).sort(function(a,b){return b.score-a.score;}).slice(0,limit);
+  return j({ok:true,scope:body.scope||'user',bank:body.bank||'',items:items,apiSource:type});
+}
+/* ===== WP-03 QB/EXAM END ===== */
+
 function systemHealth_(){
   const base = ensureTables_();
   const users = listAllUsers_();
@@ -2873,7 +3521,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
+      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','listBanks','questions','submit','submitResult','results','myResults','leaderboard','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -2922,6 +3570,8 @@ function doGet(e){
   return doGetLegacy_(e);
 }
 function errorCodeForMessage_(message){
+  const prefix = String(message || '').match(/^([A-Z][A-Z0-9_]{2,})(?::|\b)/);
+  if (prefix) return prefix[1];
   const text = foldText_(message || '');
   if (text.indexOf('phien dang nhap') >= 0 || text.indexOf('het han') >= 0) return 'SESSION_EXPIRED';
   if (text.indexOf('khong du quyen') >= 0 || text.indexOf('chi admin') >= 0 || text.indexOf('pham vi quan ly') >= 0 || text.indexOf('chua doi mat khau') >= 0 || text.indexOf('can doi mat khau') >= 0) return 'FORBIDDEN';
@@ -2958,6 +3608,28 @@ function doPost(e){
     if (action === 'admin_assign_militia') return actionAdminAssignMilitia_(body, ip, ua);
     if (action === 'lesson_file_upload') return actionLessonFileUpload_(body);
     if (action === 'lesson_file_download') return actionLessonFileDownload_(body);
+    if (action === 'assessment_questions_list') return actionAssessmentQuestionsList_(body);
+    if (action === 'assessment_question_upsert') return actionAssessmentQuestionUpsert_(body);
+    if (action === 'assessment_question_transition') return actionAssessmentQuestionTransition_(body);
+    if (action === 'assessment_exam_upsert') return actionAssessmentExamUpsert_(body);
+    if (action === 'assessment_exam_approve') return actionAssessmentExamTransition_(body,'approved');
+    if (action === 'assessment_exam_publish') return actionAssessmentExamTransition_(body,'published');
+    if (action === 'assessment_exam_archive') return actionAssessmentExamTransition_(body,'archived');
+    if (action === 'assessment_exams') return actionAssessmentExams_(body);
+    if (action === 'assessment_exam_detail') return actionAssessmentExamDetail_(body);
+    if (action === 'assessment_exam_start') return actionAssessmentExamStart_(body);
+    if (action === 'assessment_exam_save_draft') return actionAssessmentExamSaveDraft_(body);
+    if (action === 'assessment_submit') return actionAssessmentSubmit_(body);
+    if (action === 'assessment_results') return actionAssessmentResults_(body);
+    if (action === 'assessment_review') return actionAssessmentReview_(body);
+    if (action === 'listbanks') return qbLegacyBanks_(body, body.mode==='mock'||body.folderId?'mock':'official');
+    if (action === 'questions') return qbLegacyQuestions_(body, body.mode==='mock'?'mock':'official');
+    if (action === 'submit') return qbLegacySubmit_(body,'official');
+    if (action === 'submitresult') return qbLegacySubmit_(body,'mock');
+    if (action === 'results') return qbLegacyResults_(body,'official');
+    if (action === 'myresults') return qbLegacyResults_(body,'mock');
+    if (action === 'leaderboard') return qbLegacyLeaderboard_(body, body.mode==='mock'?'mock':'official');
+    if (action === 'ping') return j({ok:true,service:'assessment-bank',time:nowISO()});
     if (action === 'quality_records_list') return actionQualityList_(body);
     if (action === 'quality_record_upsert') return actionQualityUpsert_(body, ip, ua);
     if (action === 'quality_records_migrate') return actionQualityMigrate_(body, ip, ua);
