@@ -107,6 +107,9 @@ const signAppToken = (user: User): string => {
     JWT_SECRET,
     {
       subject: user.id,
+      // Mỗi lần đăng nhập là một phiên độc lập: jti ngẫu nhiên tránh hai
+      // token cấp trong cùng một giây (iat độ phân giải giây) giống hệt nhau.
+      jwtid: crypto.randomUUID(),
       expiresIn: JWT_EXPIRES_IN,
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
