@@ -2944,12 +2944,18 @@ function actionInteractiveAnswer_(body){const actor=requireActor_(body.token);
   return j({ok:true,record:interactiveRedact_([saved.record],actor.id,all.concat([saved.record]))[0],created:saved.created,idempotent:!!saved.idempotent,correct:null,revealed:false,
     state:interactivePromptState_(prompt),aggregate:interactivePublicAggregate_(prompt,Object.assign({},rosterOpts,{records:all.concat([saved.record])}))});}
 function actionInteractiveAggregate_(body){const actor=requireActor_(body.token);
-  if(!qualityIsManager_(actor))throw new Error('Chỉ cán bộ quản lý mới xem tổng hợp lớp.');
   const all=qualityRows_();
   const canonicalId=interactiveCanonicalPromptId_(all,String(body.promptId||''));
   const prompt=all.filter(function(r){return r.id===canonicalId&&r.type==='interactive'&&r.payload.kind==='prompt';})[0];
   if(!prompt)throw new Error('PROMPT_NOT_FOUND');
-  return j(Object.assign({ok:true},interactivePublicAggregate_(prompt,{records:all,audience:'manager'})));}
+  if(qualityIsManager_(actor))
+    return j(Object.assign({ok:true},interactivePublicAggregate_(prompt,{records:all,audience:'manager'})));
+  const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(prompt.payload.sessionId);})[0];
+  let rosterRows=centralizedRows_('CentralizedParticipants');
+  if(typeof uniqueParticipants_==='function')rosterRows=uniqueParticipants_(rosterRows);
+  const part=rosterRows.filter(function(x){return sess&&x.sessionId===sess.id&&x.userId===actor.id;})[0];
+  if(!part&&!(sess&&(sess.participantUserIds||[]).includes(actor.id)))throw new Error('FORBIDDEN: Không thuộc đối tượng buổi học.');
+  return j(Object.assign({ok:true},interactivePublicAggregate_(prompt,{records:all,audience:'learner',participants:rosterRows,participantIds:sess?sess.participantUserIds:undefined,sessionId:sess?sess.id:undefined})));}
 function generateSpacedReviews_(actor,attemptId,questions,answers){const now=nowISO();const out=[];
   questions.forEach(function(q){const sel=(answers&&answers[q.id])||[];const ok=sel.length===q.correctAnswers.length&&sel.every(function(v){return q.correctAnswers.indexOf(v)>=0;});if(ok)return;
     const id='spaced_'+actor.id+'_'+q.id;const existing=qualityRows_().filter(function(r){return r.id===id;})[0];
