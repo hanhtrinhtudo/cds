@@ -3,7 +3,7 @@
 // sync once, block after session completed/cancelled.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { applyAttendance, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
+import { applyAttendance, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
 import { completionEvidence } from "../src/utils/learningParticipation.ts";
 import { qualityCounts } from "../src/utils/educationQualityRecords.ts";
 
@@ -102,6 +102,16 @@ ok("ATT-07 makeup completion only WP-01, syncs participant once, attendance pres
   assert.deepEqual([r.participants, r.completed, r.present], [1, 1, 0]);
 });
 
+ok("ATT-07b present learner later WP-01 evidence syncs session once; absent does not", () => {
+  const present = applyAttendance({ session, participant: roster("u1"), attendanceStatus: "present", evidence: noEvidence, actorId: "m1", now }).participant;
+  assert.equal(present.completionStatus, "pending");
+  const synced = syncSessionCompletion({ participant: present, assignment: { id: "ap1" }, evidence: wp01, now });
+  assert.equal(synced.synced, true); assert.equal(synced.participant.completionStatus, "completed");
+  assert.equal(syncSessionCompletion({ participant: synced.participant, assignment: { id: "ap1" }, evidence: wp01, now }).idempotent, true);
+  const absent = applyAttendance({ session, participant: roster("u2"), attendanceStatus: "absent", evidence: wp01, actorId: "m1", now }).participant;
+  assert.equal(syncSessionCompletion({ participant: absent, assignment: { id: "ap2" }, evidence: wp01, now }).synced, false);
+});
+
 ok("ATT-08 Express + Apps Script + UI mirrors wired", () => {
   const server = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
   const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
@@ -109,7 +119,7 @@ ok("ATT-08 Express + Apps Script + UI mirrors wired", () => {
   for (const needle of ["/api/centralized-sessions/:id/makeup", "applyAttendance({", "buildMakeupAssignment({", "syncMakeupCompletion({", "NOT_ON_ROSTER"])
     assert.ok(server.includes(needle), `server ${needle}`);
   assert.ok(!server.includes("if(!mine)mine=await centralizedRepository.createParticipant"), "register must not expand roster");
-  for (const needle of ["actionCentralizedMakeup_", "centralized_makeup", "syncMakeupCompletion_(a,itemEvidence)", "NOT_ON_ROSTER", "SESSION_NOT_OPEN", "attendanceStats_(ps)", "uniqueParticipants_"])
+  for (const needle of ["actionCentralizedMakeup_", "centralized_makeup", "syncCentralizedCompletion_(a,itemEvidence)", "NOT_ON_ROSTER", "SESSION_NOT_OPEN", "attendanceStats_(ps)", "uniqueParticipants_"])
     assert.ok(gs.includes(needle), `gs ${needle}`);
   assert.ok(!gs.includes("if(!mine)mine=centralizedWrite_('CentralizedParticipants'"), "gs register must not expand roster");
   assert.ok(ui.includes('x.status !== "published"'), "ui blocks attendance after complete/cancel");
