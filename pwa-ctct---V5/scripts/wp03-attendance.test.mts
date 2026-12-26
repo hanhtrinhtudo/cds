@@ -3,7 +3,7 @@
 // sync once, block after session completed/cancelled.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { applyAttendance, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
+import { applyAttendance, attendanceIdempotentClaim, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
 import { completionEvidence } from "../src/utils/learningParticipation.ts";
 import { qualityCounts } from "../src/utils/educationQualityRecords.ts";
 
@@ -60,6 +60,25 @@ ok("ATT-03b repeat present with new evidence persists it (phase0203 line111)", (
   assert.deepEqual([b.participant.completionStatus, b.participant.completionEvidence.hasReflection, b.participant.completionEvidence.hasPassedReview], ["pending", true, false]);
   const c = applyAttendance({ session, participant: b.participant, attendanceStatus: "present", evidence: { ...ev1 }, actorId: "m1", now });
   assert.equal(c.idempotent, true);
+});
+
+ok("ATT-03c concurrent idempotent repeats claim version once (phase0203 line115)", () => {
+  // Both concurrent requests read version 7 and are idempotent; the first
+  // conditional touch bumps to 8, so the second claim must conflict.
+  let store = { ...roster("u1", { attendanceStatus: "present", completionStatus: "completed", version: 7 }) };
+  const claimAndTouch = (expectedVersion: number) => {
+    const claim = attendanceIdempotentClaim({ participant: store, expectedVersion, operationReplay: false });
+    if (claim.touch) store = { ...store, version: claim.expectedVersion! + 1 };
+    return claim;
+  };
+  assert.equal(claimAndTouch(7).touch, true);
+  assert.equal(store.version, 8);
+  assert.equal(code(() => claimAndTouch(7)), "VERSION_CONFLICT");
+  // Sequential repeat with the fresh version succeeds; operation replay and
+  // version-less repeats stay no-ops.
+  assert.equal(claimAndTouch(8).touch, true);
+  assert.equal(attendanceIdempotentClaim({ participant: store, expectedVersion: 7, operationReplay: true }).touch, false);
+  assert.equal(attendanceIdempotentClaim({ participant: store, expectedVersion: undefined, operationReplay: false }).touch, false);
 });
 
 ok("ATT-04 block attendance after session completed/cancelled and after participant completion", () => {
@@ -128,10 +147,10 @@ ok("ATT-08 Express + Apps Script + UI mirrors wired", () => {
   const server = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
   const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
-  for (const needle of ["/api/centralized-sessions/:id/makeup", "applyAttendance({", "buildMakeupAssignment({", "syncMakeupCompletion({", "NOT_ON_ROSTER"])
+  for (const needle of ["/api/centralized-sessions/:id/makeup", "applyAttendance({", "attendanceIdempotentClaim({", "buildMakeupAssignment({", "syncMakeupCompletion({", "NOT_ON_ROSTER"])
     assert.ok(server.includes(needle), `server ${needle}`);
   assert.ok(!server.includes("if(!mine)mine=await centralizedRepository.createParticipant"), "register must not expand roster");
-  for (const needle of ["actionCentralizedMakeup_", "centralized_makeup", "syncCentralizedCompletion_(a,itemEvidence)", "NOT_ON_ROSTER", "SESSION_NOT_OPEN", "attendanceStats_(ps)", "uniqueParticipants_"])
+  for (const needle of ["actionCentralizedMakeup_", "centralized_makeup", "syncCentralizedCompletion_(a,itemEvidence)", "NOT_ON_ROSTER", "SESSION_NOT_OPEN", "attendanceStats_(ps)", "centralizedWrite_(\'CentralizedParticipants\',fresh,body.expectedVersion)", "uniqueParticipants_"])
     assert.ok(gs.includes(needle), `gs ${needle}`);
   assert.ok(!gs.includes("if(!mine)mine=centralizedWrite_('CentralizedParticipants'"), "gs register must not expand roster");
   assert.ok(ui.includes('x.status !== "published"'), "ui blocks attendance after complete/cancel");
