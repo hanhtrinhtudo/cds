@@ -221,10 +221,15 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const userCategory = (u: any): string => normalizeMilitiaCategory(u?.militiaCategory) || "";
   // Phạm vi báo cáo là Ban CHQS xã Yên Thế: người có thôn/bản hoặc đối tượng
   // lực lượng thuộc phạm vi; cán bộ các phòng cấp trên không đưa vào báo cáo.
-  const inUnitScope = (u: any): boolean => Boolean(u) && (
-    canonicalUnitName(u.organizationName || u.unitId || u.unit) === REPORT_UNIT_NAME ||
-    Boolean(userVillageId(u)) || Boolean(userCategory(u))
-  );
+  const inUnitScope = (u: any): boolean => {
+    if (!u) return false;
+    const unit = canonicalUnitName(u.organizationName || u.unitId || u.unit);
+    // A known other unit is out of scope even when village/category codes
+    // collide with Yên Thế codes (ORG-04). Unknown legacy unit ids may
+    // still be identified by their militia village/category profile.
+    if (unit) return unit === REPORT_UNIT_NAME;
+    return Boolean(userVillageId(u)) || Boolean(userCategory(u));
+  };
   const scopeUsers = users.filter(inUnitScope);
   const matchVillageCategory = (villageId: string, category: string): boolean =>
     (!filters.villageId || villageId === filters.villageId) &&
@@ -616,20 +621,20 @@ export function normalizeAuditRows(logs: any[] = [], users: any[] = []) {
         try { detail = JSON.parse(rawDetail); } catch { detail = {}; }
       }
       const safeDetail = Object.fromEntries(Object.entries(detail).filter(([k]) => !SECRET_KEY.test(k)));
-      const subjectKey = String(safeDetail.username || safeDetail.targetUsername || log.target || log.entityId || safeDetail.userId || safeDetail.id || "");
+      const subjectKey = String(safeDetail.subjectId || safeDetail.learnerId || safeDetail.username || safeDetail.targetUsername || log.target || "");
       const subjectUser = directory.get(subjectKey);
       const rawTime = log.time || log.createdAt || log.timestamp || log.ts || "";
       const actionKey = String(log.event || log.action || "");
       return {
         actor: nameOf(log.userId || log.username || log.userName || log.actor, log.userName || log.username || log.actor),
-        subject: subjectKey ? nameOf(subjectKey, safeDetail.fullName || safeDetail.name) : "Toàn đơn vị",
+        subject: subjectKey ? nameOf(subjectKey, safeDetail.subjectName || safeDetail.fullName || safeDetail.name) : "Chưa xác định",
         subjectKey,
         action: AUDIT_ACTION_VN[actionKey] || (actionKey && !SECRET_KEY.test(actionKey) ? actionKey : "Hoạt động quản trị"),
         time: safeReportDateLabel(rawTime),
         rawTime,
         scope: subjectUser
-          ? `${resolveVillage(subjectUser.villageId || subjectUser.village).village?.name || REPORT_UNIT_NAME} · ${categoryLabelSafe(subjectUser.militiaCategory)}`
-          : REPORT_UNIT_NAME
+          ? `${resolveVillage(subjectUser.villageId || subjectUser.village).village?.name || "Chưa xác định thôn/bản"} · ${categoryLabelSafe(subjectUser.militiaCategory)}`
+          : String(safeDetail.scopeLabel || safeDetail.scope || "Chưa xác định")
       };
     })
     .sort((a, b) => (parseDate(b.rawTime)?.getTime() || 0) - (parseDate(a.rawTime)?.getTime() || 0));
