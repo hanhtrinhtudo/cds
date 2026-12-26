@@ -14,7 +14,7 @@ import { dbEngine } from "./src/db/dbEngine";
 import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
 import { centralizedRepository } from "./src/db/repositories/centralizedRepository";
 import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, buildMakeupAssignment, syncMakeupCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
-import { resolvePlanLessonTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
+import { resolvePlanLessonTrace, legacyTopicTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "./src/utils/aiGuard";
 import { buildLearnerProfile } from "./src/utils/learnerProfile";
@@ -1952,7 +1952,15 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
     let trace: any = null;
     if (targetType === "topic") {
       const records = await educationQualityRepository.list({ id: actor.user.id, role: actor.user.role, unit: actor.user.unitId, organizationName: actor.user.organizationName, managementScopes: actor.user.managementScopes } as any);
-      trace = resolvePlanLessonTrace(records, { lessonId: body.lessonId, topicId: body.topicId || body.targetId, planId: body.planId }, actor.user);
+      try {
+        trace = resolvePlanLessonTrace(records, { lessonId: body.lessonId, topicId: body.topicId || body.targetId, planId: body.planId }, actor.user);
+      } catch (err: any) {
+        // Compatibility: legacy catalog topic without a lesson record.
+        const legacyTopic = err?.code === "LESSON_NOT_FOUND" && !body.lessonId && !body.planId
+          ? await dbEngine.getTopicById(String(body.topicId || body.targetId || "")) : undefined;
+        if (!legacyTopic) throw err;
+        trace = legacyTopicTrace(legacyTopic);
+      }
     }
     deadline = assertAssignDeadline(body.deadline, trace);
     const operationId = operationIdOf(body) || `assign_${crypto.randomUUID()}`;
