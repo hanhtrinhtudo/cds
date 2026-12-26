@@ -56,11 +56,22 @@ export function resolvePlanLessonTrace(records: any[], input: any, actor: any = 
   };
 }
 
+/** Legacy catalog topic (no lesson record yet): assignable for compatibility,
+ *  only when caller did not explicitly claim a plan/lesson. Draft/retired
+ *  lesson records still block via resolvePlanLessonTrace. */
+export function legacyTopicTrace(topic: any): PlanLessonTrace {
+  return { planId: "", planVersion: "", planStatus: "legacy", lessonId: "", lessonVersion: "",
+    lessonTitle: text(topic?.title), topicId: text(topic?.id) };
+}
+export const isLegacyTrace = (trace?: PlanLessonTrace | null) => trace?.planStatus === "legacy";
+
 export function assertAssignDeadline(deadline: any, trace?: PlanLessonTrace | null, now = new Date()): string | undefined {
   if (!text(deadline)) return undefined;
   const d = time(deadline);
   if (!Number.isFinite(d)) fail("DEADLINE_INVALID", "Hạn hoàn thành không hợp lệ.", 400);
-  if (d <= now.getTime()) fail("DEADLINE_PAST", "Hạn hoàn thành phải ở thời gian sau hiện tại.");
+  // Legacy backfill may carry an already-due deadline (overdue tracking);
+  // plan/lesson assignments must be future-dated.
+  if (d <= now.getTime() && !isLegacyTrace(trace)) fail("DEADLINE_PAST", "Hạn hoàn thành phải ở thời gian sau hiện tại.");
   const planEnd = trace?.planEndsAt ? time(trace.planEndsAt) : NaN;
   if (Number.isFinite(planEnd) && d > planEnd)
     fail("DEADLINE_OUTSIDE_PLAN", "Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.");
