@@ -55,6 +55,9 @@ export const educationQualityService = {
     // request (first choice wins, as on the server); a different learner
     // session or launch is never merged.
     return answerInFlight.run(`${session}:${promptId}`,async()=>{const r=await apiClient.post("/api/interactive/answer",{promptId,choice});if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;});},
+  async interactiveAggregate(promptId:string):Promise<any>{const session=sessionKey();
+    const r=await apiClient.get(`/api/interactive/${encodeURIComponent(promptId)}/aggregate`);
+    if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;},
   async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
