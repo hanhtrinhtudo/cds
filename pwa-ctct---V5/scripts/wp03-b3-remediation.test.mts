@@ -28,4 +28,13 @@ assert.ok(src("src/components/admin/QuestionBankPanel.tsx").includes("getQuestio
 assert.ok(src("src/components/AdminPanel.tsx").includes("examReadOnly"));
 assert.ok(!src("src/services/examService.ts").includes("cdsLegacyService.getExamHistory()"));
 assert.ok(src("src/services/apiClient.ts").includes("assessment_exam_\"+examTransition[2]"));
+// Learner exam stuck-loading / QB warning regression: shared timed bank
+// list, no blanking loaded list, race-guarded QB panel, Date-object window.
+assert.ok(src("src/services/examService.ts").includes("sharedBankList"));
+assert.ok(src("src/services/examService.ts").includes("BANK_LIST_TIMEOUT_MS"));
+assert.ok(src("src/components/OfficialExam.tsx").includes("examsPropKey"));
+assert.ok(!src("src/components/OfficialExam.tsx").includes("!exam.bankId && examInLearnerAudience"));
+assert.ok(src("src/components/admin/QuestionBankPanel.tsx").includes("loadSeq"));
+assert.ok(src("docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs").includes("qbTimeMs_(exam.StartDate)"));
+assert.ok(src("docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs").includes("qbTimeMs_(view.startDate)"));
 console.log("WP03 B3 remediation PASS");
