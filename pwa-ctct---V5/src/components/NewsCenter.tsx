@@ -421,7 +421,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <>
         {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin{newsQuery.trim() ? " phù hợp với tìm kiếm" : ""} trong chuyên mục “{newsCategory}”, mới nhất xếp trước. Mỗi tin ghi nguồn và ngày đăng để đối chiếu.</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
-          {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]">Đang tải tin tức...</div>}
+          {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…</div>}
           {!loading && displayedNews.map(item => (
             <button
               key={item.id}
