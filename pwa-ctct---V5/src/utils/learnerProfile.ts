@@ -257,7 +257,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
       wrong: finite(e.wrongCount ?? e.wrong) ?? (review ? finite(review.wrong) : null),
       skip: finite(e.skipCount ?? e.skip) ?? (review ? finite(review.skip) : null),
       total: finite(e.totalQuestions ?? e.total) ?? (review ? finite(review.total) : null),
-      passed: typeof e.passed === "boolean" ? e.passed : null,
+      passed: typeof e.passed === "boolean" ? e.passed : finite(e.score)!==null ? Number(e.score)>=5 : null,
       classification: String(e.classification || ""),
       reviewAllowed,
       reviewNote: reviewAllowed ? "" : "Kỳ này chưa mở xem đáp án; kết quả vẫn được ghi nhận.",
@@ -287,12 +287,12 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const pctScore = finite(r?.pct ?? r?.PCT ?? r?.percentAvg ?? r?.percent);
     const score = finite(r?.score) ?? (pctScore !== null ? Math.round((pctScore > 10 ? pctScore / 10 : pctScore) * 10) / 10 : null);
     if (score === null) continue;
-    if (examEntries.some(e => e.kind === kind && e.title === title && e.submittedAt === submittedAt && e.score === score)) continue;
+    if (examEntries.some(e => (r?.attemptId&&e.id===String(r.attemptId)) || (e.kind === kind && e.title === title && e.submittedAt === submittedAt && e.score === score))) continue;
     examEntries.push({
       id: String(r?.attemptId || r?.id || `${kind}:${title}:${submittedAt}:${score}`), kind,
       typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức", title, topicTitle: "",
       submittedAt, score, correct: finite(r?.correct), wrong: null, skip: null,
-      total: finite(r?.total), passed: typeof r?.passed === "boolean" ? r.passed : null,
+      total: finite(r?.total), passed: typeof r?.passed === "boolean" ? r.passed : score>=5,
       classification: String(r?.classification || ""), reviewAllowed: false,
       reviewNote: "Xem đáp án tại mục Kiểm tra khi kỳ mở xem lại.", wrongAnswers: [], isRetest: false
     });
@@ -377,20 +377,19 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   });
   const remediation = dedupe([...remediationFromTasks, ...remediationFromRecords], r => r.id || r.title);
 
-  const attemptById = new Map(examAttempts.map(e => [String(e.id), e]));
+  const attemptById = new Map(examAttempts.flatMap(e => [e.id,e.ResultID,e.AttemptID,e.resultId].filter(Boolean).map(k=>[String(k),e] as const)));
   const retests = examAttempts.filter(e => e.remediationAssignmentId || e.baselineAttemptId).map(e => {
     const baseline = e.baselineAttemptId ? attemptById.get(String(e.baselineAttemptId)) : undefined;
     const entry = examEntries.find(x => x.id === String(e.id));
     const score = finite(e.score), baselineScore = baseline ? finite(baseline.score) : null;
-    const comparable = Boolean(baseline && score !== null && baselineScore !== null &&
-      String(baseline.examId || "") === String(e.examId || ""));
+const comparable = Boolean(baseline && score !== null && baselineScore !== null);
     return {
       id: String(e.id), title: entry?.title || "Kiểm tra lại",
       submittedAt: validDate(e.submittedAt || e.startedAt), score, baselineScore,
       delta: comparable ? Math.round((Number(score) - Number(baselineScore)) * 10) / 10 : null,
       comparable,
-      note: comparable ? "So sánh cùng kỳ kiểm tra với lượt gốc."
-        : baseline ? "Lượt gốc khác kỳ nên không tính chênh lệch điểm."
+      note: comparable ? "So sánh lượt kiểm tra lại với lượt gốc đã liên kết; kết quả gốc giữ nguyên."
+        : baseline ? "Chưa đủ điểm để tính chênh lệch."
         : "Chưa liên kết lượt gốc nên chưa so sánh được."
     };
   }).sort(byDateDesc);

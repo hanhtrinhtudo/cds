@@ -57,3 +57,6 @@ export function dedupeAttempts<T extends {id?:string}>(attempts:T[]=[]):T[]{
   for(const attempt of attempts||[]){const key=String(attempt?.id||"");if(key&&seen.has(key))continue;if(key)seen.add(key);out.push(attempt);}
   return out;
 }
+
+export function officialAttempts(rows:any[]=[],userIds?:Set<string>|string[]){const ids=userIds?new Set(userIds):null;return dedupeAttempts(rows||[]).filter(a=>a&&(!ids||ids.has(String(a.userId||a.learnerId)))&&(a.assessmentType||"official")==="official"&&["submitted","graded","reviewed"].includes(String(a.status||"submitted"))&&a.gradedByBackend!==false&&Number.isFinite(Number(a.score))&&Number(a.score)>=0&&Number(a.score)<=10);}
+export function officialSummary(rows:any[]=[],userIds?:Set<string>|string[]){const items=officialAttempts(rows,userIds);const scores=items.map(a=>Number(a.score));const passed=items.filter(a=>isOfficialPass(Number(a.score))).length;return{items,count:items.length,people:new Set(items.map(a=>String(a.userId||a.learnerId))).size,average:scores.length?scores.reduce((x,y)=>x+y,0)/scores.length:null,passed,passRate:items.length?passed/items.length*100:null};}
