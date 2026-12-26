@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import {
   resolvePlanLessonTrace, assertAssignDeadline, assertExplicitRecipients,
   assertSessionCreate, assertSessionTransition, learnerCanSeeSession,
-  findOperation, operationFingerprint,
+  findOperation, operationFingerprint, legacyTopicTrace,
 } from "../src/utils/assignSessionGuards.ts";
 
 const unit = "Ban CHQS xã Yên Thế";
@@ -62,6 +62,13 @@ ok("ASSIGN deadline valid/future/within plan; explicit recipients in scope", () 
   assert.equal(code(() => assertExplicitRecipients(["u9"], ["u1"])), "RECIPIENT_OUT_OF_SCOPE");
   assert.equal(code(() => assertExplicitRecipients([], ["u1"])), "RECIPIENTS_EMPTY");
   assert.equal(assertExplicitRecipients(null, ["u1"]), null);
+});
+ok("ASSIGN legacy catalog topic compatibility (no lesson record)", () => {
+  const t = legacyTopicTrace({ id: "tLegacy", title: "Chuyên đề cũ" });
+  assert.deepEqual([t.planStatus, t.topicId, t.lessonTitle], ["legacy", "tLegacy", "Chuyên đề cũ"]);
+  // Already-due deadline allowed only for legacy backfill/overdue tracking.
+  assert.equal(assertAssignDeadline("2026-01-01T08:00:00.000Z", t, now), "2026-01-01T08:00:00.000Z");
+  assert.equal(code(() => assertAssignDeadline("not-a-date", t, now)), "DEADLINE_INVALID");
 });
 ok("ASSIGN/SES idempotent operation: retry dedupes, changed payload conflicts", () => {
   const fp = operationFingerprint({ lessonId: "l1", recipientIds: ["u1"] });
