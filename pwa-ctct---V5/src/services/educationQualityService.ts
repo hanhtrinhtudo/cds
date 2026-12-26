@@ -43,8 +43,8 @@ export const educationQualityService = {
     this.saveCache(records);
     return records;
   },
-  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS"); return r.records; },
-  async answerInteractive(promptId:string,choice:number):Promise<any>{return apiClient.post("/api/interactive/answer",{promptId,choice});},
+  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const session=sessionKey(); const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(session!==sessionKey()) throw new Error("SESSION_CHANGED"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS"); return r.records; },
+  async answerInteractive(promptId:string,choice:number):Promise<any>{const session=sessionKey();const r=await apiClient.post("/api/interactive/answer",{promptId,choice});if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;},
   async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;

@@ -439,6 +439,11 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
       deadline: body.deadline,
       required: body.required,
       note: body.note,
+      planId: body.planId,
+      lessonId: body.lessonId,
+      participantUserIds: body.participantUserIds,
+      recipientUserIds: body.recipientUserIds,
+      operationId: body.operationId,
       idempotencyKey: body.idempotencyKey
     }) as T;
   }
@@ -468,7 +473,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if(method==="GET"&&pathname==="/api/centralized-sessions/report")return await legacyRequest("centralized_report",Object.fromEntries(parsedEndpoint.searchParams)) as T;
   if(method==="GET"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_sessions",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
   if(method==="POST"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_create",body) as T;
-  const sessionAction=pathname.match(/^\/api\/centralized-sessions\/([^/]+)\/(transition|register|attendance)$/);if(method==="POST"&&sessionAction)return await legacyRequest("centralized_"+sessionAction[2],{id:decodeId(sessionAction[1]),...body}) as T;
+  const sessionAction=pathname.match(/^\/api\/centralized-sessions\/([^/]+)\/(transition|register|attendance|makeup)$/);if(method==="POST"&&sessionAction)return await legacyRequest("centralized_"+sessionAction[2],{id:decodeId(sessionAction[1]),...body}) as T;
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
   if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;

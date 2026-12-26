@@ -125,6 +125,10 @@ export interface MilitiaAssignmentInput {
   deadline?: string;
   required?: boolean;
   note?: string;
+  planId?: string;
+  lessonId?: string;
+  participantUserIds?: string[];
+  recipientUserIds?: string[];
 }
 
 export interface MilitiaAssignmentResult {
@@ -278,7 +282,7 @@ const normalizeVillages = (payload: any): VillageCatalogItem[] => {
 const normalizeReport = (payload: any): MilitiaReport => {
   const raw = payload?.report || payload?.data?.report || payload?.data || payload || {};
   return {
-    total: Number(raw.total ?? raw.totalForce ?? raw.quanSo ?? raw.count) || undefined,
+    total: (()=>{const n=Number(raw.total ?? raw.totalForce ?? raw.quanSo ?? raw.count);return Number.isFinite(n)&&n>=0?n:undefined;})(),
     byStatus: raw.byStatus || raw.statusCounts || raw.forceStatus,
     byCategory: raw.byCategory || raw.categoryCounts || raw.militiaCategories,
     matrix: asArray(raw, ["matrix", "villages", "byVillage"]),
@@ -345,7 +349,7 @@ const normalizeBulkRowResult = (row: any): MilitiaBulkRowResult => ({
 });
 
 export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInput[]) => {
-  const resultRows = asArray(payload, ["results", "created", "users"]);
+  const resultRows = [...asArray(payload, ["results"]), ...asArray(payload, ["created"]), ...asArray(payload, ["users"])];
   const explicitSkipped = [
     ...asArray(payload, ["skipped", "duplicates"]),
     ...resultRows.filter((row: any) => row?.skipped === true || row?.status === "skipped")
@@ -396,18 +400,21 @@ export const parseMilitiaBulkPayload = (payload: any, batch: MilitiaBulkUserInpu
     });
   }
 
+  const dedupRows=(rows:MilitiaBulkRowResult[])=>{const seen=new Set<string>();return rows.filter(r=>{const k=`${r.username||""}:${r.rowNumber||""}:${r.code||r.error}`;if(seen.has(k))return false;seen.add(k);return true;});};
+  const skippedUnique=dedupRows(skipped), failedUnique=dedupRows(failed).filter(r=>!skippedUnique.some(s=>s.username&&s.username===r.username&&s.rowNumber===r.rowNumber));
+  const createdUnique=[...new Map(created.filter(u=>u.username||u.id).map(u=>[String(u.username||u.id).toLowerCase(),u])).values()];
   return {
-    created,
+    created: createdUnique,
     createdUsernames: Array.from(new Set(createdUsernames)),
-    skipped,
-    failed,
+    skipped: skippedUnique,
+    failed: failedUnique,
     // Ưu tiên danh sách từng dòng đã phân loại lại (trùng = bỏ qua)
     // hơn số đếm máy chủ cũ gộp chung vào failedCount.
     createdCount: createdUsernames.length || (Number.isFinite(declaredCreated) ? declaredCreated : 0),
     updatedCount: updatedUsernames.length || (Number.isFinite(declaredUpdated) ? declaredUpdated : 0),
     updatedUsernames,
-    skippedCount: skipped.length || (Number.isFinite(declaredSkipped) ? declaredSkipped : 0),
-    failedCount: failed.length || (Number.isFinite(declaredFailed) && !skipped.length ? declaredFailed : 0),
+    skippedCount: skippedUnique.length || (Number.isFinite(declaredSkipped) && declaredSkipped>0 ? declaredSkipped : 0),
+    failedCount: failedUnique.length || (Number.isFinite(declaredFailed) && declaredFailed>0 && !skippedUnique.length ? declaredFailed : 0),
     serverBuild: String(payload?.build || payload?.serverBuild || "").trim() || undefined,
     serverMessage: String(payload?.message || "").trim() || undefined
   };
@@ -441,7 +448,7 @@ export const militiaService = {
   async listUsers(villages: VillageCatalogItem[] = DEFAULT_VILLAGES): Promise<User[]> {
     const payload = await apiClient.get<any>("/api/militia/users");
     if (!hasListShape(payload, ["users", "militia", "people"])) throw incompleteBackendError("danh sách lực lượng");
-    return asArray(payload, ["users", "militia", "people"]).map(row => normalizeMilitiaUser(row, villages)).filter(user => user.id);
+    const seen=new Set<string>();return asArray(payload, ["users", "militia", "people"]).map(row => normalizeMilitiaUser(row, villages)).filter(user=>{if(!user.id)return false;const k=String(user.username||user.id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true;});
   },
 
   async bulkCreate(users: MilitiaBulkUserInput[]): Promise<MilitiaBulkResult> {
@@ -579,9 +586,10 @@ export const militiaService = {
     return report;
   },
 
-  async createAssignment(input: MilitiaAssignmentInput): Promise<MilitiaAssignmentResult> {
+  async createAssignment(input: MilitiaAssignmentInput & { idempotencyKey?: string }): Promise<MilitiaAssignmentResult> {
     const payload = await apiClient.post<any>("/api/militia/assignments", {
       ...input,
+      idempotencyKey: input.idempotencyKey || `assign_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`,
       targetType: input.targetType,
       assignmentScope: input.scope,
       assignedVillageId: input.villageId,
@@ -594,27 +602,28 @@ export const militiaService = {
       throw incompleteBackendError("xác nhận giao học tập (số người nhận); kiểm tra danh sách giao trước khi giao lại để tránh trùng");
     }
     return {
-      recipientCount: Number.isFinite(count) ? count : undefined,
+      recipientCount: Number.isFinite(count) && count >= 0 ? Math.floor(count) : undefined,
       message: payload?.message || payload?.data?.message,
       raw: payload
     };
   },
-  async getAssignmentReport(page=1,pageSize=50): Promise<any> { return apiClient.get<any>(`/api/militia/assignments/report?page=${page}&pageSize=${pageSize}`); },
+  async getAssignmentReport(page=1,pageSize=50): Promise<any> { const p=Math.max(1,Math.floor(page)||1),ps=Math.min(100,Math.max(1,Math.floor(pageSize)||50)); return apiClient.get<any>(`/api/militia/assignments/report?page=${p}&pageSize=${ps}`); },
   async achievementCandidates(page=1,pageSize=50){return apiClient.get<any>(`/api/achievements/candidates?page=${page}&pageSize=${pageSize}`);},
-  async proposeAchievement(learnerId:string,achievementType:string,period?:string){return apiClient.post<any>("/api/achievements/proposals",{learnerId,achievementType,period});},
+  async proposeAchievement(learnerId:string,achievementType:string,period?:string,idempotencyKey?:string){return apiClient.post<any>("/api/achievements/proposals",{learnerId,achievementType,period,idempotencyKey:idempotencyKey||`ach_${learnerId}_${achievementType}_${period||"current"}`});},
   async decideAchievement(id:string,decision:string,expectedVersion:number,reason=""){return apiClient.post<any>(`/api/achievements/${encodeURIComponent(id)}/decision`,{decision,expectedVersion,reason});},
   async myAchievements(){return apiClient.get<any>("/api/achievements/mine");},
   async publishedAchievements(){return apiClient.get<any>("/api/achievements/published?page=1&pageSize=50");},
   async achievementStats(){return apiClient.get<any>("/api/achievements/stats?page=1&pageSize=50");},
   async centralizedSessions(){return apiClient.get<any>("/api/centralized-sessions?page=1&pageSize=50");},
-  async createCentralizedSession(body:any){return apiClient.post<any>("/api/centralized-sessions",body);},
-  async transitionCentralizedSession(id:string,status:string,expectedVersion:number){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/transition`,{status,expectedVersion});},
+  async createCentralizedSession(body:any){return apiClient.post<any>("/api/centralized-sessions",{...body,idempotencyKey:body?.idempotencyKey||`session_${globalThis.crypto?.randomUUID?.()||Date.now()}`});},
+  async transitionCentralizedSession(id:string,status:string,expectedVersion:number,reason?:string){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/transition`,{status,expectedVersion,reason});},
   async registerCentralizedSession(id:string){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/register`,{});},
-  async attendanceCentralizedSession(id:string,userId:string,attendanceStatus:string,expectedVersion:number){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/attendance`,{userId,attendanceStatus,expectedVersion});},
+  async attendanceCentralizedSession(id:string,userId:string,attendanceStatus:string,expectedVersion:number){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/attendance`,{userId,attendanceStatus,expectedVersion,operationId:`att_${id}_${userId}_${attendanceStatus}_${expectedVersion}`});},
+  async makeupCentralizedSession(id:string,userId:string,reason:string,deadline:string,lessonVersion?:string){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/makeup`,{userId,reason,deadline,lessonVersion});},
   async centralizedReport(){return apiClient.get<any>("/api/centralized-sessions/report?page=1&pageSize=50");},
-  async assignRemedial(attemptId:string,topicId?:string,deadline?:string){return apiClient.post<any>("/api/militia/remedial-assignments",{attemptId,topicId,deadline});},
-  async getExamReview(attemptId:string){return apiClient.get<any>(`/api/exam-attempts/${attemptId}/review`);},
-  async getRemediationComparison(assignmentId:string){return apiClient.get<any>(`/api/remediation/${assignmentId}/comparison`);},
+  async assignRemedial(attemptId:string,topicId?:string,deadline?:string){return apiClient.post<any>("/api/militia/remedial-assignments",{attemptId,topicId,deadline,idempotencyKey:`remedial_${attemptId}_${topicId||"weakest"}`});},
+  async getExamReview(attemptId:string){return apiClient.get<any>(`/api/exam-attempts/${encodeURIComponent(attemptId)}/review`);},
+  async getRemediationComparison(assignmentId:string){return apiClient.get<any>(`/api/remediation/${encodeURIComponent(assignmentId)}/comparison`);},
   async decideAssignment(id:string, decision:string, reason:string, deferredUntil?:string, expectedVersion?:number): Promise<any> {
     return apiClient.post<any>(`/api/militia/assignments/${encodeURIComponent(id)}/decision`, {decision,reason,deferredUntil,expectedVersion});
   }

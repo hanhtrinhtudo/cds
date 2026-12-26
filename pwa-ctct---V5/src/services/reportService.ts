@@ -7,6 +7,7 @@ import { examService } from "./examService";
 import { extractLeaderboardRows, normalizeLeaderboardRow } from "../utils/leaderboard";
 import { aggregatePracticeEvents } from "../utils/practiceStats";
 import { isSecretKey, redactLogText } from "../utils/diagnostics";
+import { uniqueParticipants } from "../utils/centralizedSessions";
 
 export interface PersonalReport {
   completionRate: number | null;
@@ -453,7 +454,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(s => inPeriod(s.startsAt || s.createdAt) && matchLesson(s.topicId) && matchPlan(s.planId) && !filters.examId)
     .map(s => ({
       session: s,
-      participants: dedupeById(s.participants || [])
+      participants: uniqueParticipants(dedupeById(s.participants || []).map((p:any)=>({sessionId:s.id,...p})))
         .map((p: any) => ({ item: p, user: learnerInScope(p.userId, p.villageId, p.militiaCategory) }))
         .filter((x: any) => x.user)
     }))
@@ -479,14 +480,20 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
 
   // --- Chất lượng bài giảng ---
   const lessonRecords = lessons.filter(r => (inPeriod(r.createdAt) || inPeriod(r.updatedAt)) && matchPlan(r.payload?.planId) && matchLesson(r.id, r.payload?.topicId) && !filters.examId);
+  const interactiveSeen = new Set<string>();
   const interactiveAnswers = quality.filter(r => r.type === "interactive" && r.payload?.kind === "answer" && inPeriod(r.createdAt || r.payload?.answeredAt))
-    .filter(r => learnerInScope(r.learnerId, r.villageId, r.militiaCategory));
+    .filter(r => learnerInScope(r.learnerId, r.villageId, r.militiaCategory))
+    .sort((a, b) => String(a.payload?.answeredAt || a.createdAt).localeCompare(String(b.payload?.answeredAt || b.createdAt)))
+    .filter(r => { const k = `${r.payload?.promptId}:${r.learnerId}`; return !interactiveSeen.has(k) && !!interactiveSeen.add(k); });
   const promptPhase = new Map(quality.filter(r => r.type === "interactive" && r.payload?.kind === "prompt").map(r => [r.id, String(r.payload?.phase || "")]));
   const phaseRate = (phase: string): { value: number | null; raw: number | null; detail: string } => {
     const rows = interactiveAnswers.filter(r => promptPhase.get(String(r.payload?.promptId || "")) === phase);
-    const correct = rows.filter(r => r.payload?.correct === true || r.payload?.correct === "true").length;
-    const raw = rows.length ? correct / rows.length * 100 : null;
-    return { value: rate(correct, rows.length), raw, detail: rows.length ? `${correct}/${rows.length} trả lời đúng` : "Chưa có trả lời ở giai đoạn này" };
+    // Correctness is revealed only after a launch closes; unrevealed answers
+    // count as participation, never as wrong answers in the rate denominator.
+    const revealed = rows.filter(r => r.payload?.correct === true || r.payload?.correct === false || ["true", "false"].includes(String(r.payload?.correct)));
+    const correct = revealed.filter(r => r.payload?.correct === true || r.payload?.correct === "true").length;
+    const raw = revealed.length ? correct / revealed.length * 100 : null;
+    return { value: rate(correct, revealed.length), raw, detail: revealed.length ? `${correct}/${revealed.length} trả lời đúng` : rows.length ? `${rows.length} trả lời, chờ đóng để công bố kết quả` : "Chưa có trả lời ở giai đoạn này" };
   };
   const pre = phaseRate("pre"), post = phaseRate("post");
   const planTitleById = new Map(quality.filter(r => r.type === "plan").map(r => [String(r.id), String(r.payload?.title || "")]));
