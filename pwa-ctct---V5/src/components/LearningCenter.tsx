@@ -27,7 +27,7 @@ interface LearningCenterProps {
   quizAttempts: QuizAttempt[];
   onUpdateProgress: (topicId: string, status: LearningStatus, percent: number) => Promise<boolean> | void;
   onSaveQuizAttempt: (attempt: QuizAttempt) => Promise<boolean> | void;
-  onSaveReview: (review: ReviewPack) => void;
+  onSaveReview: (review: ReviewPack) => Promise<boolean> | void;
   bookmarkedIds: string[];
   onToggleBookmark: (topicId: string, active: boolean) => void;
   onNavigate: (tab: string, arg?: any) => void;
@@ -74,6 +74,7 @@ export default function LearningCenter({
   const [quizScore, setQuizScore] = useState<number | null>(null);
   const [quizError, setQuizError] = useState("");
   const [lastLearningReview, setLastLearningReview] = useState<ReviewPack | null>(null);
+  const [quizSync, setQuizSync] = useState<"pending" | "confirmed">("pending");
   const [pdfLoading, setPdfLoading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [detailLoadError, setDetailLoadError] = useState("");
@@ -116,11 +117,10 @@ export default function LearningCenter({
   const reflectionFor = (topicId: string) =>
     pickReflection(myReflections, user.id, topicId, assignmentFor(topicId)?.id);
   const topicHasQuiz = (topic: LearningTopic) => detailTopic?.id === topic.id ? detailHasQuiz : Boolean(topic.tags?.some(tag => tag.toLocaleLowerCase("vi").includes("câu hỏi")));
-  const bestQuizScoreForTopic = (topic: LearningTopic) => {
-    const server = bestLessonQuizScore({ attempts: quizAttempts, reviews: serverReviews, userId: user.id, topicId: topic.id, topicTitle: topic.title });
-    const local = detailTopic?.id === topic.id && quizSubmitted && quizScore !== null ? quizScore : null;
-    return server === null ? local : local === null ? server : Math.max(server, local);
-  };
+  const bestQuizScoreForTopic = (topic: LearningTopic) =>
+    // Server-confirmed score only (BUG04): a just-submitted local score is
+    // pending and must not complete the lesson or move progress yet.
+    bestLessonQuizScore({ attempts: quizAttempts, reviews: serverReviews, userId: user.id, topicId: topic.id, topicTitle: topic.title });
   const effectiveStatus = (topic: LearningTopic): LearningStatus => {
     const prog = progress.find(p => p.userId === user.id && p.topicId === topic.id);
     if (deriveLessonCompleted({ progressStatus: prog?.status, reflection: reflectionState(reflectionFor(topic.id)), bestQuizScore: bestQuizScoreForTopic(topic), hasQuiz: topicHasQuiz(topic), reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) return LearningStatus.COMPLETED;
@@ -366,8 +366,9 @@ export default function LearningCenter({
       })
     };
     reviewService.saveReviewPack(reviewPayload);
-    onSaveReview(reviewPayload);
-    onSaveQuizAttempt({
+    void onSaveReview(reviewPayload);
+    setQuizSync("pending");
+    void Promise.resolve(onSaveQuizAttempt({
       id: reviewPayload.attemptId,
       userId: user.id,
       quizType: "topic",
@@ -386,7 +387,7 @@ export default function LearningCenter({
       status: "submitted",
       lessonVersion: detailTopic.version || "Hiện hành",
       materialQuestions: quizQuestions.map(question => ({ id: question.id, options: question.options, correctIndex: question.options.findIndex(option => option === question.answer) }))
-    });
+    })).then(ok => { if (ok === true) setQuizSync("confirmed"); });
     setLastLearningReview(reviewPayload);
     setQuizScore(score);
     setQuizSubmitted(true);
@@ -749,7 +750,7 @@ export default function LearningCenter({
                   </button>
                 ) : (
                   <div className="bg-green-50 border border-green-200 rounded-2xl p-3 text-center text-green-900 text-xs font-bold">
-                    Kết quả: {quizScore}/10. Nội dung xem lại đã được lưu trên thiết bị này.
+                    Kết quả: {quizScore}/10. {quizSync === "confirmed" ? "Đã ghi nhận trên máy chủ." : "Chờ đồng bộ — điểm này chưa tính vào tiến độ/báo cáo cho đến khi máy chủ xác nhận; bài làm đã được giữ."}
                     <button type="button" onClick={() => onNavigate("ranking", lastLearningReview)} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-xl text-green-900 font-extrabold">
                       Xem lại và giải thích
                     </button>
