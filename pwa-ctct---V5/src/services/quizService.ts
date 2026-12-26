@@ -22,7 +22,7 @@ export const quizService = {
 
   /** QB-04: one page of the question bank with exact totals, so banks
    *  larger than 100 questions are fully reachable page by page. */
-  async getQuestionBankPage(params: { page?: number; pageSize?: number; topicId?: string; bankStatus?: string; assessmentType?: string } = {}): Promise<{
+  async getQuestionBankPage(params: { page?: number; pageSize?: number; topicId?: string; bankStatus?: string; assessmentType?: string; type?: string; search?: string } = {}): Promise<{
     items: Question[]; total: number;
     pagination: { page: number; pageSize: number; total: number; totalPages: number };
   }> {

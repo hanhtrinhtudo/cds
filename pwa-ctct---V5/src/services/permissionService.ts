@@ -200,6 +200,8 @@ export const permissionService = {
   canManageExams(user: User | null): boolean {
     return this.hasPermission(user, "manage_exams");
   },
+  canManageQuestionBank(user: User | null): boolean { return this.isActive(user) && ["admin","instructor","political_officer"].includes(this.roleOf(user)); },
+  canTransitionQuestionBank(user: User | null): boolean { return this.isActive(user) && ["admin","political_officer"].includes(this.roleOf(user)); },
 
   canViewUnitQuality(user: User | null): boolean {
     return this.hasPermission(user, "view_unit_quality");

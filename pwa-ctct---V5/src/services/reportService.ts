@@ -1,6 +1,7 @@
 import { canonicalUnitName } from "../utils/unitCatalog";
 import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, militiaCategoryLabel, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
-import { classifyOfficialScore } from "../utils/assessment";
+import { classifyOfficialScore, OFFICIAL_PASS_SCORE } from "../utils/assessment";
+import { isRemediationAssignment, selectRemediationComparison } from "../utils/remediation";
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { examService } from "./examService";
@@ -405,7 +406,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
 
   // --- Kiểm tra chính thức + phân loại ---
   const officialAttempts = attempts.filter(({ item }) => examTypeOf(item) === "official" && matchExam(item.examId) && matchLesson(item.topicId, ...(examById.get(String(item.examId))?.topicIds || [])) && matchPlan(item.planId));
-  const passingScoreOf = (a: any): number => finiteReportNumber(examById.get(String(a.examId))?.passingScore) ?? 5;
+  const passingScoreOf = (_a: any): number => OFFICIAL_PASS_SCORE;
   const officialPassed = officialAttempts.filter(({ item, score }) => (score as number) >= passingScoreOf(item)).length;
   const officialByExam = new Map<string, { title: string; turns: number; people: Set<string>; scores: number[]; passed: number }>();
   officialAttempts.forEach(({ item, score }) => {
@@ -437,18 +438,27 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(r => matchLesson(r.payload?.topicId) && matchPlan(r.payload?.planId) && !filters.examId)
     .map(r => ({ record: r, user: learnerInScope(r.learnerId || r.payload?.learnerId, r.villageId, r.militiaCategory) }))
     .filter(x => x.user);
-  const remediationSection = section("remediation", REPORT_KIND_LABELS.remediation, "quality", remediation.length > 0, [
-    { label: "Kế hoạch củng cố", value: remediation.length },
-    { label: "Đang thực hiện / kiểm tra lại", value: remediation.filter(({ record }) => ["in_progress", "retest"].includes(record.status)).length },
-    { label: "Đã hoàn thành", value: remediation.filter(({ record }) => record.status === "completed").length },
-    { label: "Quá hạn chưa hoàn thành", value: remediation.filter(({ record }) => record.status !== "completed" && parseDate(record.payload?.dueDate) && (parseDate(record.payload?.dueDate) as Date) < now).length }
-  ], ["Người học", "Thôn/bản", "Nội dung củng cố", "Trạng thái", "Hạn"],
-    remediation.slice(0, 100).map(({ record, user }) => [
-      String(user.fullName || record.payload?.learnerName || "Người học"), villageNameOf(user, record.villageId),
-      String(record.payload?.topicTitle || record.payload?.action || "Ôn tập củng cố"), statusVn(record.status),
-      safeReportDateLabel(record.payload?.dueDate)
-    ]), [filters.examId ? noLinkNote("kỳ kiểm tra") : "", remediation.length > 100 ? `Chỉ hiển thị/xuất 100/${remediation.length} bản ghi đầu tiên; chỉ số tổng hợp tính trên toàn bộ ${remediation.length} bản ghi.` : ""].filter(Boolean).join(" ") || undefined);
-
+  const allAttemptsRaw = dedupeById(input.assessmentAttempts || []);
+  const attemptByKey = new Map(allAttemptsRaw.flatMap((a:any)=>[a.id,a.ResultID,a.AttemptID,a.resultId].filter(Boolean).map(k=>[String(k),a] as const)));
+  const linkedRemediation = dedupeById(input.assignmentItems || []).filter((a:any)=>isRemediationAssignment(a)&&matchLesson(a.topicId)&&matchPlan(a.planId)&&!filters.examId)
+    .map((a:any)=>({assignment:a,user:learnerInScope(a.assignedToUserId||a.userId||a.learnerId,a.villageId,a.militiaCategory)}))
+    .filter((x:any)=>x.user && (inPeriod(x.assignment.createdAt)||inPeriod(x.assignment.deadline)||allAttemptsRaw.some((t:any)=>t.remediationAssignmentId===x.assignment.id&&inPeriod(t.submittedAt||t.startedAt))))
+    .map(({assignment,user}:any)=>{const before=attemptByKey.get(String(assignment.sourceAttemptId||""));const cmp=selectRemediationComparison(assignment,before,allAttemptsRaw);return{assignment,user,beforeScore:cmp.before?finiteReportNumber(cmp.before.score):null,afterScore:cmp.after?finiteReportNumber(cmp.after.score):null,delta:cmp.delta};});
+  const linkedIds=new Set(linkedRemediation.map((x:any)=>String(x.assignment.id)));
+  const qualityOnly=remediation.filter(({record}:any)=>!linkedIds.has(String(record.payload?.reviewAssignmentId||record.payload?.assignmentId||"")));
+  const remediationRows=[
+    ...linkedRemediation.map((x:any)=>[String(x.user.fullName||"Người học"),villageNameOf(x.user,x.assignment.villageId),String(x.assignment.topicTitle||x.assignment.title||"Ôn tập củng cố"),statusVn(x.assignment.participantStatus||x.assignment.status),safeReportDateLabel(x.assignment.deadline),x.beforeScore===null?"Chưa có":formatReportValue(x.beforeScore),x.afterScore===null?"Chưa có lượt kiểm tra lại":formatReportValue(x.afterScore),x.delta===null?"":`${x.delta>0?"+":""}${formatReportValue(x.delta)}`]),
+    ...qualityOnly.map(({record,user}:any)=>[String(user.fullName||record.payload?.learnerName||"Người học"),villageNameOf(user,record.villageId),String(record.payload?.topicTitle||record.payload?.action||"Ôn tập củng cố"),statusVn(record.status),safeReportDateLabel(record.payload?.dueDate),finiteReportNumber(record.payload?.baselineScore)===null?"Chưa có":formatReportValue(finiteReportNumber(record.payload?.baselineScore)),finiteReportNumber(record.payload?.afterScore)===null?"Chưa có lượt kiểm tra lại":formatReportValue(finiteReportNumber(record.payload?.afterScore)),finiteReportNumber(record.payload?.baselineScore)!==null&&finiteReportNumber(record.payload?.afterScore)!==null?`${Number(record.payload.afterScore)-Number(record.payload.baselineScore)>0?"+":""}${formatReportValue(Number(record.payload.afterScore)-Number(record.payload.baselineScore))}`:""])
+  ];
+  const deltas=linkedRemediation.map((x:any)=>x.delta).filter((v:any)=>v!==null);
+  const remediationTotal=linkedRemediation.length+qualityOnly.length;
+  const remediationSection = section("remediation", REPORT_KIND_LABELS.remediation, "quality", remediationTotal > 0, [
+    { label: "Kế hoạch củng cố", value: remediationTotal },
+    { label: "Đã kiểm tra lại", value: linkedRemediation.filter((x:any)=>x.afterScore!==null).length },
+    { label: "Chênh lệch trung bình", value: deltas.length?deltas.reduce((a:number,b:number)=>a+b,0)/deltas.length:null, detail: deltas.length?`Từ ${deltas.length} cặp trước/sau`:"Chưa có cặp trước/sau" },
+    { label: "Đã hoàn thành", value: linkedRemediation.filter((x:any)=>x.assignment.participantStatus==="completed").length + qualityOnly.filter(({record}:any)=>record.status==="completed").length }
+  ], ["Người học", "Thôn/bản", "Nội dung củng cố", "Trạng thái", "Hạn", "Điểm trước", "Điểm kiểm tra lại", "Chênh lệch"],
+    remediationRows.slice(0,100), remediationRows.length>100?`Chỉ hiển thị/xuất 100/${remediationRows.length} bản ghi đầu tiên.`:"Điểm trước là lượt gốc, điểm kiểm tra lại là lượt riêng đã liên kết; kết quả gốc không bị ghi đè.");
   // --- Học tập trung ---
   const sessions = dedupeById(input.centralizedSessions || [])
     .filter(s => inPeriod(s.startsAt || s.createdAt) && matchLesson(s.topicId) && matchPlan(s.planId) && !filters.examId)

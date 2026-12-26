@@ -1,5 +1,5 @@
 import { apiClient } from "./apiClient";
-import { previewEnvValue, VERIFIED_TEST_BACKEND_URL } from "../config/previewBackend";
+import { isVerifiedTestPreview, previewEnvValue, VERIFIED_TEST_BACKEND_URL } from "../config/previewBackend";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
@@ -626,13 +626,9 @@ export const examService = {
   },
 
   async getExamHistory(): Promise<ExamAttempt[]> {
-    if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getExamHistory();
-    const [official, mock] = await Promise.all([
-      apiClient.get<any>("/api/exam-attempts/history?assessmentType=official"),
-      apiClient.get<any>("/api/exam-attempts/history?assessmentType=mock").catch(() => null)
-    ]);
-    const items = [official, mock].flatMap(rows => Array.isArray(rows) ? rows : rows?.history || rows?.items || []);
-    const seen = new Set<string>(); return items.filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
+    const loadType = async (type:string) => { const all:any[]=[]; for(let page=1;page<=100;page++){ const rows:any=await apiClient.get<any>(`/api/exam-attempts/history?assessmentType=${type}&page=${page}&pageSize=100`); const items=Array.isArray(rows)?rows:rows?.history||rows?.items||[]; all.push(...items); const total=Number(rows?.total??rows?.pagination?.total??all.length); if(all.length>=total||items.length<100) break; } return all; };
+    const [official, mock] = await Promise.all([loadType("official"), loadType("mock").catch(() => [])]);
+    const seen = new Set<string>(); return [...official,...mock].filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
   },
 
   async getExams(): Promise<Exam[]> {
@@ -642,7 +638,12 @@ export const examService = {
       const official = officialResult.status === "fulfilled" ? officialResult.value : [];
       const mock = mockResult.status === "fulfilled" ? mockResult.value : [];
       const seen = new Set<string>();
-      return [...official, ...mock].filter(bank=>!seen.has(bank.bankId)&&seen.add(bank.bankId)).map(bankToExam);
+      const banks=[...official, ...mock].filter(bank=>!seen.has(bank.bankId)&&seen.add(bank.bankId)).map(bankToExam);
+      if (!isVerifiedTestPreview()) return banks;
+      const assessment:any[] = await apiClient.get<any[]>("/api/exams").catch(()=>[]);
+      const byId=new Map(banks.map(e=>[e.id,e]));
+      for(const raw of assessment){ const prev:any=byId.get(raw.id); byId.set(raw.id,{...(prev||{}),...raw,bankId:prev?.bankId||raw.id,apiSource:prev?.apiSource||raw.assessmentType||"official",targets:prev?.targets}); }
+      return [...byId.values()] as Exam[];
     }
     return apiClient.get<Exam[]>("/api/exams");
   },
@@ -691,6 +692,7 @@ export const examService = {
    *  không sửa lifecycleStatus bằng PATCH (máy chủ từ chối). */
   async approveExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/approve`, {}); },
   async publishExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/publish`, {}); },
+  async archiveExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/archive`, {}); },
   async getExamResults(id: string): Promise<any> { return apiClient.get<any>(`/api/exams/${id}/results?page=1&pageSize=200`); }
 };
 
