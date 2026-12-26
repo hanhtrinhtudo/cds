@@ -48,7 +48,11 @@
     "test:wp03:plan-lesson": "tsx scripts/wp03-plan-lesson.test.mts",
     "test:wp03-batch1": "tsx scripts/wp03-plan-lesson.test.mts && tsx scripts/lesson-upload.test.mts && tsx scripts/wp03-lib.test.mts",
     "test:wp03:assign-session": "tsx scripts/wp03-assign-session.test.mts",
-    "test:wp03-batch2": "tsx scripts/wp03-assign-session.test.mts && tsx scripts/wp03-attendance.test.mts && tsx scripts/wp03-interactive.test.mts"
+    "test:wp03-batch2": "tsx scripts/wp03-assign-session.test.mts && tsx scripts/wp03-attendance.test.mts && tsx scripts/wp03-interactive.test.mts",
+    "test:wp03:remediation": "tsx scripts/wp03-remediation.test.mts",
+    "test:wp03-batch3": "tsx scripts/wp03-qb-exam.test.mts && tsx scripts/wp03-resolution.test.mts && tsx scripts/wp03-remediation.test.mts",
+    "test:wp03:resolution": "tsx scripts/wp03-resolution.test.mts",
+    "test:wp03:qb-exam": "tsx scripts/wp03-qb-exam.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

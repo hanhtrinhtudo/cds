@@ -1519,6 +1519,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS learning_assignments_participant_active_uidx O
 
 -- Phase 03 assessment integrity (test/compatible migration; do not auto-apply Production)
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+-- WP-03 QB-01..04: question-bank record + lifecycle (status draft/approved/
+-- published/retired; legacy 'active' rows read as published).
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS lesson_id TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS lesson_title TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS topic_title TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS version_label TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS assessment_types JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS bank_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS created_by TEXT;
+-- WP-03 EXAM-03: frozen question snapshot per attempt (backend grading).
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS question_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL DEFAULT 'review';
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS graded_by_backend BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS classification TEXT;
