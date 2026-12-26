@@ -15,6 +15,7 @@ export interface ReviewAnswer {
 }
 
 export interface ReviewPack {
+  userId?: string;
   sourceType: ReviewSourceType;
   attemptId: string;
   title: string;

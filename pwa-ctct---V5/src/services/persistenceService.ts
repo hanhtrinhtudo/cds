@@ -175,6 +175,7 @@ export const mapRemoteQuizAttempt = (row: any): QuizAttempt => ({
 });
 
 export const mapRemoteReview = (row: any): ReviewPack => ({
+  userId: String(value(row, "userId", "UserID") || "") || undefined,
   sourceType: String(value(row, "sourceType", "SourceType") || "practice") as ReviewSourceType,
   attemptId: String(value(row, "attemptId", "AttemptID") || ""),
   title: String(value(row, "title", "Title") || ""),
