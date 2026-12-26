@@ -13,7 +13,8 @@ import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
 import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
 import { centralizedRepository } from "./src/db/repositories/centralizedRepository";
-import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport } from "./src/utils/centralizedSessions";
+import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, buildMakeupAssignment, syncMakeupCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
+import { resolvePlanLessonTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "./src/utils/aiGuard";
 import { buildLearnerProfile } from "./src/utils/learnerProfile";
@@ -1919,6 +1920,7 @@ const syncAssignmentProgress=async(userId:string,topicId:string,percent:number,v
  for(const a of items.filter(x=>x.topicId===topicId&&x.assignedToUserId===userId&&canLearnerProgress(x.participantStatus||"not_started",x.deferredUntil))){
   const evidence=percent>=100&&user?await verifyAssignmentCompletion(user,topicId,a):null;
   const done=percent>=100&&(evidence?evidence.complete:verified);await dbEngine.updateAssignment(a.id,{participantStatus:done?"completed":"in_progress",progressPercent:Math.max(a.progressPercent||0,Math.min(100,percent)),status:done?"completed":"pending",completedAt:done?new Date().toISOString():undefined,completionSource:done?"reflection_and_review_quiz_verified":undefined,history:[...(a.history||[]),{action:done?"completed":"progress",percent,at:new Date().toISOString(),by:userId}]},a.version||1);
+  if(done&&evidence?.complete&&(a as any).makeup&&(a as any).originalSessionId){const part=uniqueParticipants(await centralizedRepository.listParticipants()).find(p=>p.sessionId===(a as any).originalSessionId&&p.userId===userId);if(part){const synced=syncMakeupCompletion({participant:part,assignment:a,evidence,now:new Date().toISOString()});if(synced.synced)await centralizedRepository.updateParticipant(part.id,synced.participant,part.version);}}
  }
 };
 app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
@@ -1926,7 +1928,7 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
   const body = req.body || {};
   const targetType = String(body.targetType || (body.examId ? "exam" : "topic"));
   const villages = await dbEngine.getVillages();
-  const { selection, error } = await resolveMilitiaTargets(body, villages);
+  const { selection, error } = await resolveMilitiaTargets(body.scope === "users" ? { ...body, scope: "all" } : body, villages);
   if (error || !selection) {
     return res.status(400).json({ error: error || "Pham vi giao khong hop le." });
   }
@@ -1935,12 +1937,40 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       error: "Khong co dan quan dang hoat dong nao phu hop pham vi da chon. Chua giao noi dung nao."
     });
   }
-  const deadline = body.deadline ? String(body.deadline) : undefined;
+  let deadline: string | undefined = body.deadline ? String(body.deadline) : undefined;
   const required = body.required !== undefined ? !!body.required : true;
-  const targetUserIds = selection.targets.map(user => user.id);
+  let targetUserIds = selection.targets.map(user => user.id);
   const now = new Date().toISOString();
 
   try {
+    // WP03 ASSIGN guards: scope recipients, published lesson of approved/active
+    // plan, deadline, idempotent operation, trace plan/lesson version/assigner.
+    const explicit = assertExplicitRecipients(
+      body.participantUserIds ?? body.recipientUserIds ?? (body.scope === "users" ? [] : null),
+      selection.targets.map(user => user.id));
+    if (explicit) { selection.targets = selection.targets.filter(user => explicit.includes(user.id)); targetUserIds = explicit; }
+    let trace: any = null;
+    if (targetType === "topic") {
+      const records = await educationQualityRepository.list({ id: actor.user.id, role: actor.user.role, unit: actor.user.unitId, organizationName: actor.user.organizationName, managementScopes: actor.user.managementScopes } as any);
+      trace = resolvePlanLessonTrace(records, { lessonId: body.lessonId, topicId: body.topicId || body.targetId, planId: body.planId }, actor.user);
+    }
+    deadline = assertAssignDeadline(body.deadline, trace);
+    const operationId = operationIdOf(body) || `assign_${crypto.randomUUID()}`;
+    const fingerprint = operationFingerprint({ targetType, targetId: trace?.lessonId || body.examId || body.topicId, scope: selection.scope, villageIds: selection.villageIds, categories: selection.categories, deadline: deadline || "", required, recipientIds: [...targetUserIds].sort() });
+    if (targetType === "topic") {
+      const prior = findOperation(await dbEngine.getAssignments(), operationId, fingerprint);
+      if (prior) {
+        const count = (await dbEngine.getAssignments()).filter((a: any) => (a.history || []).some((h: any) => h.operationId === operationId)).length;
+        return res.json({ ok: true, idempotent: true, operationId, recipientCount: count, assignedCount: count, planId: prior.planId, lessonId: prior.lessonId, message: "Yêu cầu giao đã được ghi nhận trước đó; không tạo bản trùng." });
+      }
+    } else {
+      const priorAudit = (await dbEngine.getAuditLogs()).find((a: any) => a.metadata?.operationId === operationId);
+      if (priorAudit) {
+        if (priorAudit.metadata?.operationFingerprint && priorAudit.metadata.operationFingerprint !== fingerprint)
+          return res.status(409).json({ error: "Mã thao tác đã dùng cho nội dung khác.", code: "OPERATION_CONFLICT" });
+        return res.json({ ok: true, idempotent: true, operationId, recipientCount: priorAudit.metadata?.recipientCount, assignedCount: priorAudit.metadata?.recipientCount, message: "Yêu cầu giao đã được ghi nhận trước đó; không tạo bản trùng." });
+      }
+    }
     if (targetType === "exam") {
       const examId = String(body.examId || "");
       const exam = examId ? await dbEngine.getExamById(examId) : undefined;
@@ -1974,10 +2004,11 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
           scope: selection.scope,
           villageIds: selection.villageIds,
           categories: selection.categories,
-          recipientCount: selection.targets.length
+          recipientCount: selection.targets.length, operationId, operationFingerprint: fingerprint, deadline: deadline || "", assignedBy: actor.user.id
         }
       });
       return res.json({
+        operationId,
         message: `Đã giao kỳ thi cho ${selection.targets.length} dân quân.`,
         recipientCount: selection.targets.length,
         assignedCount: selection.targets.length,
@@ -1996,33 +2027,34 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       });
     }
 
-    const topicId = String(body.topicId || "");
+    const topicId = String(trace?.topicId || body.topicId || "");
     const topic = topicId ? await dbEngine.getTopicById(topicId) : undefined;
-    if (!topic) return res.status(404).json({ error: "Không tìm thấy chuyên đề học tập." });
-    const updatedTopic = await dbEngine.updateTopic(topic.id, {
+    if (!topic && !trace) return res.status(404).json({ error: "Không tìm thấy chuyên đề học tập." });
+    const updatedTopic = topic ? await dbEngine.updateTopic(topic.id, {
       assignedUserIds: Array.from(new Set([...(topic.assignedUserIds || []), ...targetUserIds])),
       assignedVillageIds: selection.villageIds,
       assignedMilitiaCategories: selection.categories,
       assignmentScope: selection.scope,
       deadline: deadline || topic.deadline,
       required
-    });
+    }) : undefined;
     const existingAssignments = await dbEngine.getAssignments();
-    const freshTargets = selection.targets.filter(member=>!existingAssignments.some(a=>a.topicId===topic.id&&a.assignedToUserId===member.id&&!["exempt","completed","equivalent"].includes(a.participantStatus||"")));
+    const freshTargets = selection.targets.filter(member=>!existingAssignments.some(a=>a.topicId===topicId&&a.assignedToUserId===member.id&&!["exempt","completed","equivalent"].includes(a.participantStatus||"")));
     const assignments = await Promise.all(
       freshTargets.map(member =>
         dbEngine.addAssignment({
           id: `assign_militia_${Date.now()}_${member.id}`,
-          topicId: topic.id,
+          topicId,
+          planId: trace.planId, planVersion: trace.planVersion, lessonId: trace.lessonId, lessonVersion: trace.lessonVersion, operationId,
           assignedToUserId: member.id,
           assignedVillageId: member.villageId,
           assignedMilitiaCategory: normalizeMilitiaCategory(member.militiaCategory) || undefined,
           assignmentScope: selection.scope,
           assignedBy: actor.user.id,
           required,
-          deadline: deadline || topic.deadline,
+          deadline: deadline || topic?.deadline,
           status: "pending", participantStatus: "not_started", progressPercent: 0, note: body.note,
-          history: [{action:"assigned",at:now,by:actor.user.id,required,deadline:deadline||topic.deadline}],
+          history: [{action:"assigned",at:now,by:actor.user.id,assignedBy:actor.user.id,required,deadline:deadline||topic?.deadline,operationId,operationFingerprint:fingerprint,planId:trace.planId,planVersion:trace.planVersion,lessonId:trace.lessonId,lessonVersion:trace.lessonVersion}],
           createdAt: now
         })
       )
@@ -2033,7 +2065,7 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
           id: `n_militia_assign_${Date.now()}_${member.id}`,
           userId: member.id,
           title: "Chuyên đề huấn luyện bắt buộc mới",
-          message: `Đồng chí được phân công chuyên đề học tập: "${topic.title}". Vui lòng hoàn thành học tập trước ngày hạn định.`,
+          message: `Đồng chí được phân công chuyên đề học tập: "${topic?.title || trace.lessonTitle}". Vui lòng hoàn thành học tập trước ngày hạn định.`,
           type: "info",
           read: false,
           createdAt: now
@@ -2045,21 +2077,23 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       userName: actor.user.fullName,
       action: "Giao chuyen de theo thon/doi tuong dan quan",
       entityType: "topic",
-      entityId: topic.id,
+      entityId: topicId,
       metadata: {
         scope: selection.scope,
         scopeLabel: `${selection.villageIds.join(",")} · ${selection.categories.join(",")}`,
         villageIds: selection.villageIds,
         categories: selection.categories,
-        recipientCount: selection.targets.length,
+        recipientCount: assignments.length,
         subjectIds: targetUserIds,
-        topicId: topic.id
+        topicId, operationId, operationFingerprint: fingerprint, planId: trace.planId, planVersion: trace.planVersion, lessonId: trace.lessonId, lessonVersion: trace.lessonVersion, assignedBy: actor.user.id, deadline: deadline || ""
       }
     });
     return res.json({
-      message: `Đã giao chuyên đề cho ${selection.targets.length} dân quân.`,
-      recipientCount: selection.targets.length,
-      assignedCount: selection.targets.length,
+      message: `Đã giao chuyên đề cho ${assignments.length} dân quân.`,
+      recipientCount: assignments.length,
+      assignedCount: assignments.length,
+      eligibleCount: selection.targets.length, operationId,
+      planId: trace.planId, planVersion: trace.planVersion, lessonId: trace.lessonId, lessonVersion: trace.lessonVersion, assignedBy: actor.user.id,
       scope: selection.scope,
       villageIds: selection.villageIds,
       militiaCategories: selection.categories,
@@ -2068,7 +2102,7 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       topic: updatedTopic
     });
   } catch (err: any) {
-    return res.status(400).json({ error: err.message || "Giao noi dung that bai." });
+    return res.status(Number(err.status) || 400).json({ error: err.message || "Giao noi dung that bai.", code: err.code });
   }
 });
 
@@ -2175,12 +2209,13 @@ app.get("/api/achievements/stats",requireMilitiaScope,async(req,res)=>{const rec
 
 
 // Phase06 centralized sessions: manager-organized, backend attendance/completion evidence.
-const sessionView=(s:any,participants:any[],userId?:string)=>({...s,participants:participants.filter(p=>p.sessionId===s.id),myParticipant:participants.find(p=>p.sessionId===s.id&&p.userId===userId)||null});
-app.post("/api/centralized-sessions",requireMilitiaScope,async(req,res)=>{try{if(!validSessionInput(req.body))return res.status(400).json({error:"Cần tiêu đề, chuyên đề, thời gian hợp lệ, địa điểm và người giảng."});const topic=await dbEngine.getTopicById(String(req.body.topicId));if(!topic)return res.status(400).json({error:"Chuyên đề/học liệu không tồn tại."});const targets=await achievementTargets();const scope=String(req.body.scope||"all");const selected=targets.filter(u=>sessionInScope({scope,villageId:req.body.villageId,militiaCategory:req.body.militiaCategory,participantUserIds:req.body.participantUserIds||[]},u));if(!selected.length)return res.status(422).json({error:"Không có người học thuộc phạm vi đã chọn."});const actor=(await getActorContext(req))!;const now=new Date().toISOString();const session=await centralizedRepository.createSession({id:`session_${Date.now()}`,title:String(req.body.title).trim(),topicId:topic.id,topicTitle:topic.title,materialIds:Array.isArray(req.body.materialIds)?req.body.materialIds:[topic.id],startsAt:req.body.startsAt,endsAt:req.body.endsAt,place:String(req.body.place).trim(),instructorName:String(req.body.instructorName).trim(),instructorId:req.body.instructorId||actor.user.id,scope,villageId:req.body.villageId||null,militiaCategory:req.body.militiaCategory||null,participantUserIds:selected.map(u=>u.id),status:"draft",history:[{action:"created",at:now,by:actor.user.id}],createdBy:actor.user.id,createdAt:now});const participants=[];for(const u of selected)participants.push(await centralizedRepository.createParticipant({id:`sp_${session.id}_${u.id}`,sessionId:session.id,userId:u.id,learnerName:u.fullName,unit:u.organizationName||u.unitId,villageId:u.villageId,militiaCategory:u.militiaCategory,status:"assigned",registrationStatus:"assigned",attendanceStatus:"pending",completionStatus:"pending",history:[{action:"assigned",at:now,by:actor.user.id}],createdAt:now}));res.status(201).json({item:sessionView(session,participants,actor.user.id)});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
-app.get("/api/centralized-sessions",requireActiveUser,async(req,res)=>{const actor=(await getActorContext(req))!;const[sessions,participants]=await Promise.all([centralizedRepository.listSessions(),centralizedRepository.listParticipants()]);const manager=actor.canManageMilitia||actor.user.role===UserRole.ADMIN;const all=sessions.filter(s=>manager||(s.status==="published"&&sessionInScope(s,actor.user))).map(s=>sessionView(s,manager?participants:participants.filter(p=>p.userId===actor.user.id),actor.user.id));const pg=paginate(all,Number(req.query.page||1),Number(req.query.pageSize||50));res.json({items:pg.items,total:all.length,pagination:pg.pagination});});
-app.post("/api/centralized-sessions/:id/transition",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session)return res.status(404).json({error:"Không tìm thấy buổi học."});const next=String(req.body?.status||"");if(next===session.status)return res.json({item:session,idempotent:true});if(!centralizedTransitionAllowed(session.status,next))return res.status(409).json({error:`Không thể chuyển ${session.status} → ${next}.`});const now=new Date().toISOString();const saved=await centralizedRepository.updateSession(session.id,{...session,status:next,history:[...(session.history||[]),{action:next,at:now,by:actor.user.id,reason:req.body?.reason||""}]},req.body?.expectedVersion===undefined?session.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
-app.post("/api/centralized-sessions/:id/register",requireActiveUser,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||session.status!=="published")return res.status(404).json({error:"Buổi học chưa công bố."});if(!sessionInScope(session,actor.user))return res.status(403).json({error:"Ngoài phạm vi tham dự."});const participants=await centralizedRepository.listParticipants();let mine=participants.find(p=>p.sessionId===session.id&&p.userId===actor.user.id);const now=new Date().toISOString();if(!mine)mine=await centralizedRepository.createParticipant({id:`sp_${session.id}_${actor.user.id}`,sessionId:session.id,userId:actor.user.id,learnerName:actor.user.fullName,unit:actor.user.organizationName||actor.user.unitId,villageId:actor.user.villageId,militiaCategory:actor.user.militiaCategory,status:"registered",registrationStatus:"registered",attendanceStatus:"pending",completionStatus:"pending",history:[{action:"registered",at:now,by:actor.user.id}],createdAt:now});else if(mine.registrationStatus!=="registered")mine=await centralizedRepository.updateParticipant(mine.id,{...mine,status:"registered",registrationStatus:"registered",history:[...(mine.history||[]),{action:"registered",at:now,by:actor.user.id}]},mine.version);res.json({item:mine});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
-app.post("/api/centralized-sessions/:id/attendance",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||session.status!=="published")return res.status(409).json({error:"Chỉ điểm danh buổi đã công bố và chưa kết thúc."});const participants=await centralizedRepository.listParticipants();const part=participants.find(p=>p.sessionId===session.id&&(p.id===req.body?.participantId||p.userId===req.body?.userId));if(!part)return res.status(404).json({error:"Không tìm thấy người tham dự thuộc buổi học."});const targets=await achievementTargets();if(!targets.some(u=>u.id===part.userId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const attendance=String(req.body?.attendanceStatus||"");if(!["present","absent","excused"].includes(attendance))return res.status(400).json({error:"Trạng thái điểm danh không hợp lệ."});/* Recompute linked evidence on repeat attendance; version check preserves concurrency. */const now=new Date().toISOString();let evidence:any={complete:false};if(attendance==="present"){const target=targets.find(u=>u.id===part.userId);evidence=await verifyAssignmentCompletion(target,session.topicId,{id:session.id,sessionId:session.id,requireLinkedEvidence:true,createdAt:session.createdAt||session.startsAt});}const completion=attendance==="present"&&evidence.complete?"completed":"pending";const saved=await centralizedRepository.updateParticipant(part.id,{...part,status:completion==="completed"?"completed":attendance,attendanceStatus:attendance,completionStatus:completion,completionEvidence:evidence,checkedInAt:attendance==="present"?now:part.checkedInAt||null,checkedInBy:actor.user.id,history:[...(part.history||[]),{action:"attendance",attendanceStatus:attendance,completionStatus:completion,at:now,by:actor.user.id,note:req.body?.note||""}]},req.body?.expectedVersion===undefined?part.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+const sessionView=(s:any,participants:any[],userId?:string)=>{const ps=uniqueParticipants(participants.filter(p=>p.sessionId===s.id));return{...s,participants:ps,myParticipant:ps.find(p=>p.userId===userId)||null};};
+app.post("/api/centralized-sessions",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const targets=await achievementTargets();const users=await dbEngine.getUsers();const instructor=req.body?.instructorId?users.find((u:any)=>u.id===String(req.body.instructorId)&&u.accountStatus==="active"):actor.user;const records=await educationQualityRepository.list({id:actor.user.id,role:actor.user.role,unit:actor.user.unitId,organizationName:actor.user.organizationName,managementScopes:actor.user.managementScopes} as any);const guard=assertSessionCreate(req.body,records,targets.map((u:any)=>u.id),actor.user,!!instructor);const trace=guard.trace;const scope=guard.scope;let selected=targets.filter((u:any)=>sessionInScope({scope,villageId:req.body.villageId,militiaCategory:req.body.militiaCategory,participantUserIds:req.body.participantUserIds||[]},u));if(guard.participantUserIds)selected=selected.filter((u:any)=>guard.participantUserIds!.includes(u.id));if(!selected.length)return res.status(422).json({error:"Không có người học thuộc phạm vi đã chọn.",code:"RECIPIENTS_EMPTY"});const operationId=operationIdOf(req.body)||`session_${crypto.randomUUID()}`;const fingerprint=operationFingerprint({title:req.body.title,lessonId:trace.lessonId,planId:trace.planId,startsAt:req.body.startsAt,endsAt:req.body.endsAt,place:req.body.place,instructorId:instructor.id,scope,villageId:req.body.villageId||"",militiaCategory:req.body.militiaCategory||"",recipientIds:selected.map((u:any)=>u.id).sort()});const prior=findOperation(await centralizedRepository.listSessions(),operationId,fingerprint);if(prior)return res.json({item:sessionView(prior,await centralizedRepository.listParticipants(),actor.user.id),idempotent:true,operationId});const now=new Date().toISOString();const session=await centralizedRepository.createSession({id:`session_${Date.now()}_${crypto.randomUUID().slice(0,8)}`,title:String(req.body.title).trim(),topicId:trace.topicId,topicTitle:req.body.topicTitle||trace.lessonTitle||trace.topicId,lessonId:trace.lessonId,lessonVersion:trace.lessonVersion,planId:trace.planId,planVersion:trace.planVersion,materialIds:Array.isArray(req.body.materialIds)?req.body.materialIds:[trace.lessonId],startsAt:req.body.startsAt,endsAt:req.body.endsAt,place:String(req.body.place).trim(),instructorName:String(req.body.instructorName).trim(),instructorId:instructor.id,scope,villageId:req.body.villageId||null,militiaCategory:req.body.militiaCategory||null,participantUserIds:selected.map((u:any)=>u.id),status:"draft",operationId,operationFingerprint:fingerprint,history:[{action:"created",at:now,by:actor.user.id,operationId,planId:trace.planId,planVersion:trace.planVersion,lessonId:trace.lessonId,lessonVersion:trace.lessonVersion,instructorId:instructor.id}],createdBy:actor.user.id,createdAt:now});const participants=[];for(const u of selected)participants.push(await centralizedRepository.createParticipant({id:`sp_${session.id}_${u.id}`,sessionId:session.id,userId:u.id,learnerName:u.fullName,unit:u.organizationName||u.unitId,villageId:u.villageId,militiaCategory:u.militiaCategory,status:"assigned",registrationStatus:"assigned",attendanceStatus:"pending",completionStatus:"pending",planId:trace.planId,lessonId:trace.lessonId,history:[{action:"assigned",at:now,by:actor.user.id,operationId}],createdAt:now}));res.status(201).json({item:sessionView(session,participants,actor.user.id),operationId});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+app.get("/api/centralized-sessions",requireActiveUser,async(req,res)=>{const actor=(await getActorContext(req))!;const[sessions,participants]=await Promise.all([centralizedRepository.listSessions(),centralizedRepository.listParticipants()]);const manager=actor.canManageMilitia||actor.user.role===UserRole.ADMIN;const all=sessions.filter(s=>manager||(learnerCanSeeSession(s,actor.user,sessionInScope))).map(s=>sessionView(s,manager?participants:participants.filter(p=>p.userId===actor.user.id),actor.user.id));const pg=paginate(all,Number(req.query.page||1),Number(req.query.pageSize||50));res.json({items:pg.items,total:all.length,pagination:pg.pagination});});
+app.post("/api/centralized-sessions/:id/transition",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find((s:any)=>s.id===req.params.id);if(!session)return res.status(404).json({error:"Không tìm thấy buổi học.",code:"SESSION_NOT_FOUND"});const next=String(req.body?.status||"");const records=["approved","published"].includes(next)?await educationQualityRepository.list({id:actor.user.id,role:actor.user.role,unit:actor.user.unitId,organizationName:actor.user.organizationName,managementScopes:actor.user.managementScopes} as any):undefined;const guard=assertSessionTransition(session,next,{reason:req.body?.reason,records,actor:actor.user});if(guard.idempotent)return res.json({item:session,idempotent:true});const now=new Date().toISOString();const saved=await centralizedRepository.updateSession(session.id,{...session,status:next,cancelReason:next==="cancelled"?String(req.body?.reason||"").trim():(session.cancelReason||""),history:[...(session.history||[]),{action:next,at:now,by:actor.user.id,reason:String(req.body?.reason||"").trim()}]},req.body?.expectedVersion===undefined?session.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+app.post("/api/centralized-sessions/:id/register",requireActiveUser,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session||session.status!=="published")return res.status(404).json({error:"Buổi học chưa công bố."});const eligible=await achievementTargets();if(!eligible.some((u:any)=>u.id===actor.user.id)||!sessionInScope(session,actor.user))return res.status(403).json({error:"Ngoài phạm vi tham dự.",code:"RECIPIENT_OUT_OF_SCOPE"});const participants=await centralizedRepository.listParticipants();let mine=participants.find(p=>p.sessionId===session.id&&p.userId===actor.user.id);const now=new Date().toISOString();if(!mine)return res.status(403).json({error:"Không thuộc danh sách buổi học.",code:"NOT_ON_ROSTER"});else if(mine.registrationStatus!=="registered")mine=await centralizedRepository.updateParticipant(mine.id,{...mine,status:"registered",registrationStatus:"registered",history:[...(mine.history||[]),{action:"registered",at:now,by:actor.user.id}]},mine.version);res.json({item:mine});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+app.post("/api/centralized-sessions/:id/attendance",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session)return res.status(404).json({error:"Không tìm thấy buổi học."});const participants=uniqueParticipants(await centralizedRepository.listParticipants());const part=participants.find(p=>p.sessionId===session.id&&(p.id===req.body?.participantId||p.userId===req.body?.userId));if(!part)return res.status(404).json({error:"Không thuộc danh sách buổi học.",code:"NOT_ON_ROSTER"});const targets=await achievementTargets();const target=targets.find(u=>u.id===part.userId);if(!target)return res.status(403).json({error:"Ngoài phạm vi quản lý."});const attendance=String(req.body?.attendanceStatus||"");let evidence:any={complete:false};if(attendance==="present"&&session.status==="published")evidence=await verifyAssignmentCompletion(target,session.topicId,{id:session.id,sessionId:session.id,requireLinkedEvidence:true,createdAt:session.createdAt||session.startsAt});const out=applyAttendance({session,participant:part,attendanceStatus:attendance,evidence,actorId:actor.user.id,now:new Date().toISOString(),note:req.body?.note||"",operationId:String(req.body?.operationId||req.body?.idempotencyKey||"")});if(out.idempotent)return res.json({item:part,idempotent:true});const saved=await centralizedRepository.updateParticipant(part.id,out.participant,req.body?.expectedVersion===undefined?part.version:Number(req.body.expectedVersion));res.json({item:saved});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
+app.post("/api/centralized-sessions/:id/makeup",requireMilitiaScope,async(req,res)=>{try{const actor=(await getActorContext(req))!;const session=(await centralizedRepository.listSessions()).find(s=>s.id===req.params.id);if(!session)return res.status(404).json({error:"Không tìm thấy buổi học."});const part=uniqueParticipants(await centralizedRepository.listParticipants()).find(p=>p.sessionId===session.id&&(p.id===req.body?.participantId||p.userId===req.body?.userId));if(!part)return res.status(404).json({error:"Không thuộc danh sách buổi học.",code:"NOT_ON_ROSTER"});const targets=await achievementTargets();if(!targets.some(u=>u.id===part.userId))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const draft=buildMakeupAssignment({session,participant:part,reason:req.body?.reason,deadline:req.body?.deadline,lessonVersion:req.body?.lessonVersion,actorId:actor.user.id,now:new Date().toISOString()});const existing=(await dbEngine.getAssignments()).find((a:any)=>a.id===draft.id||(a.makeup&&a.originalSessionId===session.id&&a.assignedToUserId===part.userId&&!["completed","exempt","equivalent"].includes(a.participantStatus||"")));if(existing)return res.json({item:existing,participant:part,idempotent:true});const assignment=await dbEngine.addAssignment(draft as any);const savedPart=await centralizedRepository.updateParticipant(part.id,{...part,makeupAssignmentId:assignment.id,makeupReason:draft.makeupReason,makeupDeadline:draft.deadline,lessonVersion:draft.lessonVersion,history:[...(part.history||[]),{action:"makeup_assigned",assignmentId:assignment.id,originalSessionId:session.id,lessonVersion:draft.lessonVersion,reason:draft.makeupReason,deadline:draft.deadline,at:draft.createdAt,by:actor.user.id}]},part.version);res.status(201).json({item:assignment,participant:savedPart});}catch(e:any){res.status(e.status||500).json({error:e.message,code:e.code});}});
 app.get("/api/centralized-sessions/report",requireMilitiaScope,async(req,res)=>{const[sessions,participants]=await Promise.all([centralizedRepository.listSessions(),centralizedRepository.listParticipants()]);const report=sessionReport(sessions,participants,{from:String(req.query.from||""),to:String(req.query.to||""),unit:String(req.query.unit||""),villageId:String(req.query.villageId||""),militiaCategory:String(req.query.militiaCategory||"")});const pg=paginate(report.items,Number(req.query.page||1),Number(req.query.pageSize||50));res.json({...report,items:pg.items,pagination:pg.pagination});});
 
 app.get("/api/learning/topics", requireActiveUser, async (req, res) => {
