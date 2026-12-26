@@ -2198,6 +2198,19 @@ function actionAdminMilitiaReport_(body){
   return j({ok:true,report:militiaReport_()});
 }
 /* ===== WP-03 batch2 ASSIGN+SES guards (mirror src/utils/assignSessionGuards.ts) ===== */
+// WP-03 B2 stats mirror: centralized-session subsystem is not yet ported to
+// Production source; these pure helpers are synced verbatim from TEST so the
+// port cannot reintroduce cancelled-session personnel into actual stats.
+function uniqueParticipants_(ps){const by={};(ps||[]).forEach(function(p){const k=(p.sessionId||'')+':'+(p.userId||p.id||'');const prev=by[k];const rank=function(x){return[Number(x.version||0),(['present','absent','excused'].indexOf(x.attendanceStatus)>=0?2:0)+(x.completionStatus==='completed'?1:0),Date.parse(x.updatedAt||'')||0,(x.history||[]).length];};if(!prev){by[k]=p;return;}const a=rank(p),b=rank(prev);let gt=false,eq=true;for(let i=0;i<a.length;i++){if(a[i]!==b[i]){gt=a[i]>b[i];eq=false;break;}}if(gt||eq)by[k]=p;});return Object.keys(by).map(function(k){return by[k];});}
+// Actual-attendance standard (WP-03 B2, mirror of src/utils/centralizedSessions.ts):
+// cancelled/not-yet-held (draft/approved) session personnel excluded from all
+// attendance/completion/makeup figures; denominator = unique roster of actual
+// sessions minus excused; makeup required=unique absent+excused, completed=
+// those completed via linked makeup (original absence preserved, no double count).
+function isActualSession_(s){return ['cancelled','draft','approved'].indexOf(String((s&&s.status)||''))<0;}
+function makeupStats_(ps){ps=uniqueParticipants_(ps);const req=ps.filter(function(p){return ['absent','excused'].indexOf(p.attendanceStatus)>=0;});const done=req.filter(function(p){return p.completionStatus==='completed'&&(p.completionSource==='makeup_wp01_evidence'||!!p.makeupAssignmentId);}).length;return{makeupRequired:req.length,makeupAssigned:req.filter(function(p){return !!p.makeupAssignmentId;}).length,makeupCompleted:done,makeupPending:req.length-done,makeupRate:req.length?Math.round(done/req.length*1000)/10:null};}
+function attendanceStats_(ps,sessions){let rows=ps||[];if(sessions){const actual={};sessions.forEach(function(x){if(isActualSession_(x))actual[String(x.id)]=1;});rows=rows.filter(function(p){return actual[String(p.sessionId||'')];});}else rows=rows.filter(function(p){return ['cancelled','draft','approved'].indexOf(String(p.sessionStatus||''))<0;});ps=uniqueParticipants_(rows);const n=function(st){return ps.filter(function(p){return p.attendanceStatus===st;}).length;};const present=n('present'),absent=n('absent'),excused=n('excused'),completed=ps.filter(function(p){return p.completionStatus==='completed';}).length;const checked=present+absent+excused;const den=ps.length-excused;return Object.assign({participants:ps.length,present:present,absent:absent,excused:excused,pending:ps.length-checked,checked:checked,completed:completed,attendanceNumerator:present,attendanceDenominator:den,attendanceRate:den?Math.round(present/den*1000)/10:null,completionNumerator:completed,completionDenominator:ps.length,completionRate:ps.length?Math.round(completed/ps.length*1000)/10:null},makeupStats_(ps));}
+function sessionStatsBySession_(sessions,participants){return (sessions||[]).map(function(s){return Object.assign({sessionId:s.id,status:s.status||'unknown',excludedFromStats:!isActualSession_(s)},attendanceStats_((participants||[]).filter(function(p){return String(p.sessionId||'')===String(s.id);}),[s]));});}
 function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,instructorKnown){
   input=input||{};records=records||[];eligibleIds=eligibleIds||[];actor=actor||{};
   var txt=function(v){return String(v==null?'':v).trim();};

@@ -2392,7 +2392,7 @@ const QUALITY_FIELDS_ = {
 const QUALITY_STATUSES_ = {reflection:['submitted','reviewed','returned'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired'],library:['draft','approved','published','retired'],interactive:['open','pre','teaching','question','post','closed','answered'],spaced_review:['scheduled','due','completed'],scenario:['draft','approved','published','retired'],register:['open','locked'],inspection:['prepared','submitted','closed'],resolution_task:['assigned','in_progress','completed']};
 const QUALITY_TRANSITIONS_={reflection:{submitted:['reviewed','returned'],returned:['submitted'],reviewed:[]},remediation:{planned:['in_progress','retest'],in_progress:['retest','completed'],retest:['in_progress','completed'],completed:[]},assessment:{recorded:[]},effectiveness:{baseline:[],follow_up:[]},recognition:{proposed:['approved','revoked'],approved:['announced','revoked'],announced:['revoked'],revoked:[]},plan:{draft:['registered'],registered:['approved'],approved:['active'],active:['closed'],closed:[]},lesson:{draft:['submitted'],submitted:['approved','draft'],approved:['published'],published:['retired'],retired:[]},library:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},interactive:{open:['closed'],pre:['closed'],teaching:['closed'],question:['closed'],post:['closed'],closed:[],answered:[]},spaced_review:{scheduled:['due','completed','scheduled'],due:['completed','scheduled'],completed:['scheduled']},scenario:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},register:{open:['locked'],locked:[]},inspection:{prepared:['submitted'],submitted:['closed'],closed:[]},resolution_task:{assigned:['in_progress'],in_progress:['completed'],completed:[]}};
 const QUALITY_CREATION_STATUSES_={reflection:['submitted','reviewed','returned'],remediation:['planned','in_progress'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed'],plan:['draft','registered','approved','active'],lesson:['draft','submitted','approved'],library:['draft','approved'],interactive:['open','pre','teaching','question','post','answered'],spaced_review:['scheduled','due'],scenario:['draft','approved'],register:['open'],inspection:['prepared'],resolution_task:['assigned','in_progress']};
-function qualityCounts_(records,centralizedSessions,centralizedParticipants){const byType={},byStatus={};records.forEach(function(r){byType[r.type]=(byType[r.type]||0)+1;const k=r.type+':'+r.status;byStatus[k]=(byStatus[k]||0)+1;});const rem=records.filter(function(r){return r.type==='remediation';});const done=rem.filter(function(r){return r.status==='completed';}).length;const seen={},sessions=(centralizedSessions||[]).filter(function(s){if(!s||!s.id||seen[s.id])return false;seen[s.id]=1;return true;});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const sessionByStatus={};sessions.forEach(function(s){const k=String(s.status||'unknown');sessionByStatus[k]=(sessionByStatus[k]||0)+1;});const participants=(centralizedParticipants||[]).filter(function(p){return ids[p.sessionId];});return{total:records.length,byType:byType,byStatus:byStatus,remediation:{total:rem.length,completed:done,completionRate:rem.length?Math.round(done/rem.length*1000)/10:null},centralizedSessions:Object.assign({total:sessions.length,byStatus:sessionByStatus},attendanceStats_(participants))};}
+function qualityCounts_(records,centralizedSessions,centralizedParticipants){const byType={},byStatus={};records.forEach(function(r){byType[r.type]=(byType[r.type]||0)+1;const k=r.type+':'+r.status;byStatus[k]=(byStatus[k]||0)+1;});const rem=records.filter(function(r){return r.type==='remediation';});const done=rem.filter(function(r){return r.status==='completed';}).length;const seen={},sessions=(centralizedSessions||[]).filter(function(s){if(!s||!s.id||seen[s.id])return false;seen[s.id]=1;return true;});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const sessionByStatus={};sessions.forEach(function(s){const k=String(s.status||'unknown');sessionByStatus[k]=(sessionByStatus[k]||0)+1;});const participants=(centralizedParticipants||[]).filter(function(p){return ids[p.sessionId];});return{total:records.length,byType:byType,byStatus:byStatus,remediation:{total:rem.length,completed:done,completionRate:rem.length?Math.round(done/rem.length*1000)/10:null},centralizedSessions:Object.assign({total:sessions.length,actualSessions:sessions.filter(isActualSession_).length,cancelledSessions:sessions.filter(function(s){return s.status==='cancelled';}).length,byStatus:sessionByStatus},attendanceStats_(participants,sessions),{bySession:sessionStatsBySession_(sessions,participants)})};}
 function ensureQualitySheet_(ss){
   let sheet=ss.getSheetByName(QUALITY_SHEET_); if(!sheet)sheet=ss.insertSheet(QUALITY_SHEET_);
   ensureExtraHeaders_(sheet,QUALITY_HEADERS_); return sheet;
@@ -2582,23 +2582,33 @@ function qualityAssertWrite_(actor,next,existing){
       if(!isFinite(opens)||!isFinite(closes)||closes<=opens)throw new Error('INVALID_WINDOW: Thời gian nhận trả lời không hợp lệ.');
       if(!existing&&next.status!=='question')throw new Error('INVALID_STATUS: Câu hỏi tương tác chỉ phát ở trạng thái đang nhận trả lời.');
       if(existing&&(existing.status==='closed'||['question','closed'].indexOf(next.status)<0))throw new Error('PROMPT_CLOSED: Câu hỏi đã đóng không mở lại; hãy phát lượt mới.');
-      const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(next.payload.sessionId);})[0];
-      if(!sess)throw new Error('SESSION_NOT_FOUND: sessionId phải là buổi học tập trung thực tế.');
-      if(sess.status!=='published')throw new Error('SESSION_NOT_PUBLISHED: Chỉ phát câu hỏi trong buổi đã công bố.');
-      const ss=Date.parse(sess.startsAt),se=Date.parse(sess.endsAt);
-      if(!isFinite(ss)||!isFinite(se)||se<=ss)throw new Error('SESSION_INVALID: Buổi học chưa có thời gian hợp lệ trên máy chủ.');
-      if(opens<ss-900000||closes>se+900000)throw new Error('OUTSIDE_SESSION: Thời gian câu hỏi ngoài buổi học.');
+      // Closing an existing launch stays possible after the session has
+      // completed/been cancelled; otherwise it is stuck effectively open.
+      // Close-only keeps launch fields immutable and skips publish-time
+      // session/question-bank revalidation (mirror of the TS guard).
+      const closingOnly=!!existing&&next.status==='closed';
+      const sess=closingOnly?null:centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(next.payload.sessionId);})[0];
+      if(!closingOnly&&!sess)throw new Error('SESSION_NOT_FOUND: sessionId phải là buổi học tập trung thực tế.');
+      if(!closingOnly&&sess.status!=='published')throw new Error('SESSION_NOT_PUBLISHED: Chỉ phát câu hỏi trong buổi đã công bố.');
+      const ss=sess?Date.parse(sess.startsAt):NaN,se=sess?Date.parse(sess.endsAt):NaN;
+      if(!closingOnly&&(!isFinite(ss)||!isFinite(se)||se<=ss))throw new Error('SESSION_INVALID: Buổi học chưa có thời gian hợp lệ trên máy chủ.');
+      if(!closingOnly&&(opens<ss-900000||closes>se+900000))throw new Error('OUTSIDE_SESSION: Thời gian câu hỏi ngoài buổi học.');
       if(!existing&&closes<=Date.now())throw new Error('INVALID_WINDOW: Hạn nhận trả lời phải sau thời gian máy chủ khi phát câu hỏi.');
-      const q=assessmentQuestions_().filter(function(x){return x.id===String(next.payload.questionId);})[0];
-      if(!q)throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc ngân hàng backend.');
-      const opts=(q.options||[]).map(function(x){return String(x||'').trim();});
-      if(!String(q.questionText||q.text||'').trim()||opts.length<2||opts.some(function(x){return !x;})||new Set(opts).size!==opts.length||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1||!Number.isInteger(q.correctAnswers[0])||q.correctAnswers[0]<0||q.correctAnswers[0]>=opts.length)
+      const q=closingOnly?null:assessmentQuestions_().filter(function(x){return x.id===String(next.payload.questionId);})[0];
+      if(!closingOnly&&!q)throw new Error('QUESTION_NOT_FOUND: Câu hỏi không thuộc ngân hàng backend.');
+      const opts=q?(q.options||[]).map(function(x){return String(x||'').trim();}):[];
+      if(!closingOnly&&(!String(q.questionText||q.text||'').trim()||opts.length<2||opts.some(function(x){return !x;})||new Set(opts).size!==opts.length||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1||!Number.isInteger(q.correctAnswers[0])||q.correctAnswers[0]<0||q.correctAnswers[0]>=opts.length))
         throw new Error('QUESTION_INVALID: Câu hỏi ngân hàng chưa đủ nội dung, phương án phân biệt và một đáp án đúng hợp lệ.');
       if(existing){['sessionId','planId','phase','questionId','opensAt','closesAt'].forEach(function(f){if(String(existing.payload[f]||'')!==String(next.payload[f]||''))throw new Error('LAUNCH_IMMUTABLE: Không đổi buổi, giai đoạn, câu hỏi hoặc hạn trả lời của lượt đã phát; hãy đóng và phát lượt mới.');});}
-      if(!existing){const dup=qualityRows_().filter(function(r){return r.type==='interactive'&&r.payload.kind==='prompt'&&r.status!=='closed'&&String(r.payload.sessionId)===String(next.payload.sessionId)&&String(r.payload.phase)===String(next.payload.phase)&&String(r.payload.questionId)===String(next.payload.questionId);})[0];
+      // Duplicate guard: only a still-live launch blocks a twin. A launch
+      // whose closesAt has passed is effectively closed even if its stored
+      // status still says 'question', so it must not block a relaunch.
+      if(!existing){const dup=qualityRows_().filter(function(r){return r.type==='interactive'&&r.payload.kind==='prompt'&&r.status!=='closed'&&Date.parse(r.payload.closesAt)>Date.now()&&String(r.payload.sessionId)===String(next.payload.sessionId)&&String(r.payload.phase)===String(next.payload.phase)&&String(r.payload.questionId)===String(next.payload.questionId);})[0];
         if(dup)throw new Error('INTERACTIVE_DUPLICATE: Câu hỏi này đã được phát trong cùng buổi và cùng thời điểm; không phát trùng.');}
       next.payload.launchId=next.id;
-      next.payload.questionText=q.questionText||q.text||'';next.payload.optionsJson=JSON.stringify(opts);delete next.payload.correct;delete next.payload.aggregate;
+      if(closingOnly){next.payload.questionText=String(existing.payload.questionText||'');next.payload.optionsJson=String(existing.payload.optionsJson||'[]');}
+      else{next.payload.questionText=q.questionText||q.text||'';next.payload.optionsJson=JSON.stringify(opts);}
+      delete next.payload.correct;delete next.payload.aggregate;
     }else if(next.payload.kind==='answer'){
       if(!actor.__internal)throw new Error('USE_INTERACTIVE_ANSWER: Trả lời qua endpoint backend chấm điểm.');
     }else throw new Error('INVALID_KIND: prompt hoặc answer.');
@@ -2703,7 +2713,15 @@ function sessionScope_(s,u){return s.scope==='all'||(s.scope==='village'&&s.vill
 function sessionView_(s,ps,uid){const roster=uniqueParticipants_(ps.filter(function(p){return p.sessionId===s.id;}));return Object.assign({},s,{participants:roster,myParticipant:roster.filter(function(p){return p.userId===uid;})[0]||null});}
 
 function uniqueParticipants_(ps){const by={};(ps||[]).forEach(function(p){const k=(p.sessionId||'')+':'+(p.userId||p.id||'');const prev=by[k];const rank=function(x){return[Number(x.version||0),(['present','absent','excused'].indexOf(x.attendanceStatus)>=0?2:0)+(x.completionStatus==='completed'?1:0),Date.parse(x.updatedAt||'')||0,(x.history||[]).length];};if(!prev){by[k]=p;return;}const a=rank(p),b=rank(prev);let gt=false,eq=true;for(let i=0;i<a.length;i++){if(a[i]!==b[i]){gt=a[i]>b[i];eq=false;break;}}if(gt||eq)by[k]=p;});return Object.keys(by).map(function(k){return by[k];});}
-function attendanceStats_(ps){ps=uniqueParticipants_(ps);const n=function(st){return ps.filter(function(p){return p.attendanceStatus===st;}).length;};const present=n('present'),absent=n('absent'),excused=n('excused'),completed=ps.filter(function(p){return p.completionStatus==='completed';}).length;const den=present+absent+excused;return{participants:ps.length,present:present,absent:absent,excused:excused,pending:ps.length-den,completed:completed,attendanceNumerator:present,attendanceDenominator:den,attendanceRate:den?Math.round(present/den*1000)/10:null,completionNumerator:completed,completionDenominator:ps.length,completionRate:ps.length?Math.round(completed/ps.length*1000)/10:null};}
+// Actual-attendance standard (WP-03 B2, mirror of src/utils/centralizedSessions.ts):
+// cancelled/not-yet-held (draft/approved) session personnel excluded from all
+// attendance/completion/makeup figures; denominator = unique roster of actual
+// sessions minus excused; makeup required=unique absent+excused, completed=
+// those completed via linked makeup (original absence preserved, no double count).
+function isActualSession_(s){return ['cancelled','draft','approved'].indexOf(String((s&&s.status)||''))<0;}
+function makeupStats_(ps){ps=uniqueParticipants_(ps);const req=ps.filter(function(p){return ['absent','excused'].indexOf(p.attendanceStatus)>=0;});const done=req.filter(function(p){return p.completionStatus==='completed'&&(p.completionSource==='makeup_wp01_evidence'||!!p.makeupAssignmentId);}).length;return{makeupRequired:req.length,makeupAssigned:req.filter(function(p){return !!p.makeupAssignmentId;}).length,makeupCompleted:done,makeupPending:req.length-done,makeupRate:req.length?Math.round(done/req.length*1000)/10:null};}
+function attendanceStats_(ps,sessions){let rows=ps||[];if(sessions){const actual={};sessions.forEach(function(x){if(isActualSession_(x))actual[String(x.id)]=1;});rows=rows.filter(function(p){return actual[String(p.sessionId||'')];});}else rows=rows.filter(function(p){return ['cancelled','draft','approved'].indexOf(String(p.sessionStatus||''))<0;});ps=uniqueParticipants_(rows);const n=function(st){return ps.filter(function(p){return p.attendanceStatus===st;}).length;};const present=n('present'),absent=n('absent'),excused=n('excused'),completed=ps.filter(function(p){return p.completionStatus==='completed';}).length;const checked=present+absent+excused;const den=ps.length-excused;return Object.assign({participants:ps.length,present:present,absent:absent,excused:excused,pending:ps.length-checked,checked:checked,completed:completed,attendanceNumerator:present,attendanceDenominator:den,attendanceRate:den?Math.round(present/den*1000)/10:null,completionNumerator:completed,completionDenominator:ps.length,completionRate:ps.length?Math.round(completed/ps.length*1000)/10:null},makeupStats_(ps));}
+function sessionStatsBySession_(sessions,participants){return (sessions||[]).map(function(s){return Object.assign({sessionId:s.id,status:s.status||'unknown',excludedFromStats:!isActualSession_(s)},attendanceStats_((participants||[]).filter(function(p){return String(p.sessionId||'')===String(s.id);}),[s]));});}
 function syncMakeupCompletion_(assignment,evidence){if(!evidence||!evidence.complete||!truthy_(assignment.makeup)||!assignment.originalSessionId)return false;const part=uniqueParticipants_(centralizedRows_('CentralizedParticipants')).filter(function(p){return p.sessionId===assignment.originalSessionId&&p.userId===assignment.assignedToUserId;})[0];if(!part||(part.completionStatus==='completed'&&part.makeupAssignmentId===assignment.id))return false;const now=nowISO();centralizedWrite_('CentralizedParticipants',Object.assign({},part,{status:'completed',completionStatus:'completed',completionEvidence:evidence,completionSource:'makeup_wp01_evidence',makeupAssignmentId:assignment.id,completedAt:part.completedAt||now,history:(part.history||[]).concat([{action:'makeup_completed',assignmentId:assignment.id,originalSessionId:assignment.originalSessionId,lessonVersion:assignment.lessonVersion,at:now}])}),part.version);return true;}
 function syncCentralizedCompletion_(assignment,evidence){if(!evidence||!evidence.complete)return false;let synced=false;const sessions={};centralizedRows_('CentralizedSessions').forEach(function(x){sessions[x.id]=x;});uniqueParticipants_(centralizedRows_('CentralizedParticipants')).filter(function(p){return p.userId===assignment.assignedToUserId;}).forEach(function(part){const isMakeup=truthy_(assignment.makeup)&&assignment.originalSessionId===part.sessionId;const sess=sessions[part.sessionId];if(!isMakeup&&(!sess||sess.topicId!==assignment.topicId||part.attendanceStatus!=='present'))return;if(part.completionStatus==='completed')return;const now=nowISO();centralizedWrite_('CentralizedParticipants',Object.assign({},part,{status:'completed',completionStatus:'completed',completionEvidence:evidence,completionSource:isMakeup?'makeup_wp01_evidence':'wp01_evidence',makeupAssignmentId:isMakeup?assignment.id:(part.makeupAssignmentId||''),completedAt:part.completedAt||now,history:(part.history||[]).concat([{action:isMakeup?'makeup_completed':'session_completed',assignmentId:assignment.id,originalSessionId:isMakeup?assignment.originalSessionId:part.sessionId,lessonVersion:assignment.lessonVersion||'',at:now}])}),part.version);synced=true;});return synced;}
 function actionCentralizedCreate_(body){const actor=requireMilitiaScope_(body.token);const scope=String(body.scope||'all');const eligible=listAllUsers_().filter(function(u){return isMilitiaUser_(u)&&u.status==='active'&&u.forceStatus!=='left_force'&&u.role!=='admin';});const instructor=body.instructorId?listAllUsers_().filter(function(u){return u.id===String(body.instructorId)&&u.status==='active';})[0]:actor;const guard=wp03AssignSessionAssert_('sessionCreate',body,qualityRows_(false),eligible.map(function(u){return u.id;}),actor,nowISO(),!!instructor);const trace=guard.trace;let targets=eligible.filter(function(u){return sessionScope_({scope:scope,villageId:body.villageId,militiaCategory:body.militiaCategory,participantUserIds:body.participantUserIds||[]},u);});if(guard.participantUserIds)targets=targets.filter(function(u){return guard.participantUserIds.indexOf(u.id)>=0;});if(!targets.length)throw new Error('RECIPIENTS_EMPTY: Không có người học thuộc phạm vi.');const operationId=String(body.operationId||body.idempotencyKey||('session_'+Utilities.getUuid().replace(/-/g,''))).trim();const fingerprint=JSON.stringify({title:body.title,lessonId:trace.lessonId,planId:trace.planId,startsAt:body.startsAt,endsAt:body.endsAt,place:body.place,instructorId:instructor?instructor.id:actor.id,scope:scope,villageId:body.villageId||'',militiaCategory:body.militiaCategory||'',recipientIds:targets.map(function(u){return u.id;}).sort()});const lock=LockService.getScriptLock();lock.waitLock(30000);try{const existing=centralizedRows_('CentralizedSessions').filter(function(x){return x.operationId===operationId;})[0];if(existing){if(existing.operationFingerprint&&existing.operationFingerprint!==fingerprint)throw new Error('OPERATION_CONFLICT: Mã thao tác đã dùng cho nội dung khác; hãy tải lại trước khi tạo lại.');return j({ok:true,item:sessionView_(existing,centralizedRows_('CentralizedParticipants'),actor.id),idempotent:true,operationId:operationId});}const now=nowISO(),id='session_'+Utilities.getUuid().replace(/-/g,'').slice(0,16);const session=centralizedWrite_('CentralizedSessions',{id:id,title:body.title,topicId:trace.topicId,topicTitle:body.topicTitle||trace.lessonTitle||trace.topicId,lessonId:trace.lessonId,lessonVersion:trace.lessonVersion,planId:trace.planId,planVersion:trace.planVersion,materialIds:body.materialIds||(trace.lessonId?[trace.lessonId]:[trace.topicId]),startsAt:body.startsAt,endsAt:body.endsAt,place:body.place,instructorName:body.instructorName,instructorId:instructor?instructor.id:actor.id,scope:scope,villageId:body.villageId||null,militiaCategory:body.militiaCategory||null,participantUserIds:targets.map(function(u){return u.id;}),status:'draft',operationId:operationId,operationFingerprint:fingerprint,history:[{action:'created',at:now,by:actor.id,operationId:operationId,planId:trace.planId,planVersion:trace.planVersion,lessonId:trace.lessonId,lessonVersion:trace.lessonVersion,instructorId:instructor?instructor.id:actor.id}],createdBy:actor.id,createdAt:now});const ps=targets.map(function(u){return centralizedWrite_('CentralizedParticipants',{id:'sp_'+id+'_'+u.id,sessionId:id,userId:u.id,learnerName:u.fullName,unit:canonicalUnitName_(u.unit),villageId:u.villageId,militiaCategory:u.militiaCategory,status:'assigned',registrationStatus:'assigned',attendanceStatus:'pending',completionStatus:'pending',planId:trace.planId,lessonId:trace.lessonId,history:[{action:'assigned',at:now,by:actor.id,operationId:operationId}],createdAt:now});});return j({ok:true,item:sessionView_(session,ps,actor.id),operationId:operationId});}finally{lock.releaseLock();}}
@@ -2712,35 +2730,219 @@ function actionCentralizedTransition_(body){const actor=requireMilitiaScope_(bod
 function actionCentralizedRegister_(body){const actor=requireActor_(body.token);const s=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===body.id;})[0];if(!s||s.status!=='published')throw new Error('Buổi học chưa công bố.');if(!isMilitiaUser_(actor)||actor.status!=='active'||actor.forceStatus==='left_force'||actor.role==='admin'||!sessionScope_(s,actor))throw new Error('RECIPIENT_OUT_OF_SCOPE: Ngoài phạm vi tham dự.');const lock=LockService.getScriptLock();lock.waitLock(30000);try{let mine=centralizedRows_('CentralizedParticipants').filter(function(p){return p.sessionId===s.id&&p.userId===actor.id;})[0];const now=nowISO();if(!mine)throw new Error('NOT_ON_ROSTER: Không thuộc danh sách buổi học.');else if(mine.registrationStatus!=='registered')mine=centralizedWrite_('CentralizedParticipants',Object.assign({},mine,{status:'registered',registrationStatus:'registered',history:(mine.history||[]).concat([{action:'registered',at:now,by:actor.id}])}),mine.version);return j({ok:true,item:mine});}finally{lock.releaseLock();}}
 function actionCentralizedAttendance_(body){const actor=requireMilitiaScope_(body.token);const s=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===body.id;})[0];if(!s)throw new Error('Không tìm thấy buổi học.');if(s.status!=='published')throw new Error('SESSION_NOT_OPEN: Chỉ điểm danh buổi đã công bố và chưa kết thúc/hủy.');const part=uniqueParticipants_(centralizedRows_('CentralizedParticipants')).filter(function(p){return p.sessionId===s.id&&(p.id===body.participantId||p.userId===body.userId);})[0];if(!part||(s.participantUserIds&&s.participantUserIds.length&&s.participantUserIds.indexOf(part.userId)<0))throw new Error('NOT_ON_ROSTER: Không thuộc danh sách buổi học.');const target=listAllUsers_().filter(function(u){return u.id===part.userId;})[0];if(!target||!isMilitiaUser_(target))throw new Error('Ngoài phạm vi quản lý.');if(['present','absent','excused'].indexOf(body.attendanceStatus)<0)throw new Error('INVALID_ATTENDANCE: Điểm danh không hợp lệ.');const lock=LockService.getScriptLock();lock.waitLock(30000);try{const fresh=uniqueParticipants_(centralizedRows_('CentralizedParticipants')).filter(function(p){return p.id===part.id;})[0]||part;const opId=String(body.operationId||body.idempotencyKey||'');if(opId&&(fresh.history||[]).some(function(h){return h.operationId===opId;}))return j({ok:true,item:fresh,idempotent:true});const evidence=body.attendanceStatus==='present'?assignmentCompletionEvidence_(fresh.userId,s.topicId,{id:s.id,sessionId:s.id,requireLinkedEvidence:true,createdAt:s.createdAt||s.startsAt}):{complete:false};const completion=body.attendanceStatus==='present'&&evidence.complete?'completed':'pending';if(fresh.completionStatus==='completed'&&body.attendanceStatus!==fresh.attendanceStatus)throw new Error('ALREADY_COMPLETED: Đã hoàn thành bằng minh chứng; không đổi điểm danh.');if(fresh.attendanceStatus===body.attendanceStatus&&fresh.completionStatus===completion&&JSON.stringify(fresh.completionEvidence||{complete:false})===JSON.stringify(evidence||{complete:false})){if(body.expectedVersion!=null){if(Number(body.expectedVersion)!==Number(fresh.version))throw new Error('VERSION_CONFLICT: Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.');return j({ok:true,item:centralizedWrite_('CentralizedParticipants',fresh,body.expectedVersion),idempotent:true});}return j({ok:true,item:fresh,idempotent:true});}const now=nowISO();const saved=centralizedWrite_('CentralizedParticipants',Object.assign({},fresh,{status:completion==='completed'?'completed':body.attendanceStatus,attendanceStatus:body.attendanceStatus,completionStatus:completion,completionEvidence:evidence,completionSource:completion==='completed'?'wp01_evidence':(fresh.completionSource||''),completedAt:completion==='completed'?(fresh.completedAt||now):null,checkedInAt:body.attendanceStatus==='present'?(fresh.checkedInAt||now):(fresh.checkedInAt||null),checkedInBy:actor.id,history:(fresh.history||[]).concat([{action:'attendance',attendanceStatus:body.attendanceStatus,completionStatus:completion,at:now,by:actor.id,note:body.note||'',operationId:opId||undefined}])}),body.expectedVersion==null?fresh.version:body.expectedVersion);return j({ok:true,item:saved});}finally{lock.releaseLock();}}
 function actionCentralizedMakeup_(body){const actor=requireMilitiaScope_(body.token);const s=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===body.id;})[0];if(!s)throw new Error('Không tìm thấy buổi học.');if(['published','completed'].indexOf(s.status)<0)throw new Error('SESSION_NOT_MAKEUPABLE: Chỉ giao học bù cho buổi đã công bố hoặc đã kết thúc.');const part=uniqueParticipants_(centralizedRows_('CentralizedParticipants')).filter(function(p){return p.sessionId===s.id&&(p.id===body.participantId||p.userId===body.userId);})[0];if(!part)throw new Error('NOT_ON_ROSTER: Không thuộc danh sách buổi học.');const target=listAllUsers_().filter(function(u){return u.id===part.userId;})[0];if(!target||!isMilitiaUser_(target))throw new Error('Ngoài phạm vi quản lý.');if(['absent','excused'].indexOf(part.attendanceStatus)<0)throw new Error('MAKEUP_NOT_NEEDED: Chỉ giao học bù cho người vắng/có phép.');if(part.completionStatus==='completed')throw new Error('ALREADY_COMPLETED: Đã hoàn thành; không giao học bù.');const reason=String(body.reason||'').trim();if(!reason)throw new Error('MAKEUP_REASON_REQUIRED: Cần lý do học bù.');const due=new Date(body.deadline||'');if(!isFinite(due.getTime())||due<=new Date())throw new Error('MAKEUP_DEADLINE_INVALID: Hạn học bù phải ở tương lai.');const lessonVersion=String(body.lessonVersion||s.lessonVersion||s.versionLabel||'').trim();if(!lessonVersion)throw new Error('LESSON_VERSION_REQUIRED: Cần phiên bản bài giảng của buổi gốc.');const lock=LockService.getScriptLock();lock.waitLock(30000);try{const id='makeup_'+s.id+'_'+part.userId;const existing=assignmentParticipants_().filter(function(a){return a.id===id||(truthy_(a.makeup)&&a.originalSessionId===s.id&&a.assignedToUserId===part.userId&&['completed','exempt','equivalent'].indexOf(a.participantStatus)<0);})[0];if(existing)return j({ok:true,item:assignmentView_(existing),participant:part,idempotent:true});const now=nowISO();const a={id:id,assignmentId:id,targetType:'topic',topicId:s.topicId,assignedToUserId:part.userId,learnerName:part.learnerName||target.fullName||'',assignedVillageId:part.villageId||'',assignedMilitiaCategory:part.militiaCategory||'',assignmentScope:'users',assignedBy:actor.id,required:true,deadline:due.toISOString(),participantStatus:'not_started',progressPercent:0,completedAt:'',completionSource:'',decisionReason:'',decisionBy:'',decisionAt:'',deferredUntil:'',history:[{action:'makeup_assigned',at:now,by:actor.id,originalSessionId:s.id,lessonVersion:lessonVersion,reason:reason,deadline:due.toISOString()}],note:'Học bù buổi '+(s.title||s.id)+': '+reason,createdAt:now,updatedAt:now,version:1,sourceAttemptId:'',remediation:false,makeup:true,originalSessionId:s.id,originalParticipantId:part.id,lessonVersion:lessonVersion,makeupReason:reason};const sh=assignmentParticipantSheet_();const hm=headerMap_(sh);const row=[];ASSIGNMENT_PARTICIPANT_HEADERS_.forEach(function(h){if(hm.map[h]!=null)row[hm.map[h]]=h==='history'?JSON.stringify(a.history):(a[h]==null?'':a[h]);});sh.appendRow(row);const savedPart=centralizedWrite_('CentralizedParticipants',Object.assign({},part,{makeupAssignmentId:id,makeupReason:reason,makeupDeadline:due.toISOString(),lessonVersion:lessonVersion,history:(part.history||[]).concat([{action:'makeup_assigned',assignmentId:id,originalSessionId:s.id,lessonVersion:lessonVersion,reason:reason,deadline:due.toISOString(),at:now,by:actor.id}])}),part.version);return j({ok:true,item:assignmentView_(a),participant:savedPart});}finally{lock.releaseLock();}}
-function actionCentralizedReport_(body){requireMilitiaScope_(body.token);const sessions=centralizedRows_('CentralizedSessions').filter(function(s){return(!body.from||s.startsAt>=body.from)&&(!body.to||s.startsAt<=body.to);});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const ps=uniqueParticipants_(centralizedRows_('CentralizedParticipants').filter(function(p){return ids[p.sessionId]&&(!body.unit||p.unit===body.unit)&&(!body.villageId||p.villageId===body.villageId)&&(!body.militiaCategory||p.militiaCategory===body.militiaCategory);}));const by=function(k){const o={};ps.forEach(function(p){const v=p[k]||'unknown';o[v]=(o[v]||0)+1;});return o;};return j(Object.assign({ok:true,sessions:sessions.length,byUnit:by('unit'),byVillage:by('villageId'),byCategory:by('militiaCategory')},attendanceStats_(ps),achievementPage_(ps,body)));}
+function actionCentralizedReport_(body){requireMilitiaScope_(body.token);const sessions=centralizedRows_('CentralizedSessions').filter(function(s){return(!body.from||s.startsAt>=body.from)&&(!body.to||s.startsAt<=body.to);});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const scoped=centralizedRows_('CentralizedParticipants').filter(function(p){return ids[p.sessionId]&&(!body.unit||p.unit===body.unit)&&(!body.villageId||p.villageId===body.villageId)&&(!body.militiaCategory||p.militiaCategory===body.militiaCategory);});const ps=uniqueParticipants_(scoped.filter(function(p){const sess=sessions.filter(function(x){return x.id===p.sessionId;})[0];return isActualSession_(sess);}));const by=function(k){const o={};ps.forEach(function(p){const v=p[k]||'unknown';o[v]=(o[v]||0)+1;});return o;};return j(Object.assign({ok:true,sessions:sessions.length,actualSessions:sessions.filter(isActualSession_).length,cancelledSessions:sessions.filter(function(s){return s.status==='cancelled';}).length,byUnit:by('unit'),byVillage:by('villageId'),byCategory:by('militiaCategory'),bySession:sessionStatsBySession_(sessions,scoped)},attendanceStats_(ps),achievementPage_(ps,body)));}
 
 function qualityUpsertInternal_(actor,input,expectedVersion){actor.__internal=true;try{return qualityUpsert_(actor,input,expectedVersion);}finally{delete actor.__internal;}}
-function interactiveAnswers_(promptId){const seen={},out=[];qualityRows_().filter(function(r){return r.type==='interactive'&&r.payload.kind==='answer'&&r.payload.promptId===promptId;})
-  .sort(function(a,b){return String(a.payload.answeredAt||a.createdAt).localeCompare(String(b.payload.answeredAt||b.createdAt))||String(a.id).localeCompare(String(b.id));})
-  .forEach(function(r){if(r.learnerId&&!seen[r.learnerId]){seen[r.learnerId]=true;out.push(r);}});return out;}
-function interactiveAggregate_(promptId){const answers=interactiveAnswers_(promptId);const by={};let correct=0;answers.forEach(function(a){by[a.payload.choice]=(by[a.payload.choice]||0)+1;if(String(a.payload.correct)==='true')correct++;});return{total:answers.length,byChoice:by,correct:correct,correctRate:answers.length?correct/answers.length:null};}
-function interactiveRevealed_(prompt){return !!prompt&&(prompt.status==='closed'||Date.now()>=Date.parse(prompt.payload.closesAt));}
-function interactivePublicAggregate_(prompt){const agg=interactiveAggregate_(prompt.id);return interactiveRevealed_(prompt)?Object.assign(agg,{revealed:true}):{total:agg.total,byChoice:agg.byChoice,correct:null,correctRate:null,revealed:false};}
-function interactiveRedact_(records){const all=qualityRows_(),prompts={};all.forEach(function(r){if(r.type==='interactive'&&r.payload.kind==='prompt')prompts[r.id]=r;});
-  return records.map(function(r){if(r.type!=='interactive'||r.payload.kind!=='answer'||interactiveRevealed_(prompts[r.payload.promptId]))return r;
-    const payload=Object.assign({},r.payload);delete payload.correct;payload.revealed='false';return Object.assign({},r,{payload:payload});});}
-function actionInteractiveAnswer_(body){const actor=requireActor_(body.token);const prompt=qualityRows_().filter(function(r){return r.id===String(body.promptId||'');})[0];
-  if(!prompt||prompt.type!=='interactive'||prompt.payload.kind!=='prompt'||!qualityCanRead_(actor,prompt))throw new Error('PROMPT_NOT_FOUND');
+/* WP-03 B2 interactive mirror of src/utils/educationQualityRecords.ts:
+   one canonical launch per duplicate cluster (same session+phase+question,
+   overlapping window), effective state from status+window, answers deduped
+   per learner (earliest wins), complete aggregate with roster participants/
+   unanswered and per-option zeros, correctness and (for learners) the live
+   per-option distribution hidden until the launch closes. */
+function interactivePromptState_(prompt,nowMs){
+  if(!prompt||prompt.deletedAt||prompt.status==='closed')return 'closed';
+  const opens=Date.parse(prompt.payload&&prompt.payload.opensAt),closes=Date.parse(prompt.payload&&prompt.payload.closesAt),now=nowMs==null?Date.now():nowMs;
+  if(!isFinite(opens)||!isFinite(closes)||closes<=opens||!isFinite(now))return 'closed';
+  if(now>=closes)return 'closed';
+  if(now<opens)return 'scheduled';
+  return 'open';}
+function interactiveRevealed_(prompt,nowMs){
+  if(!prompt)return false;
+  if(prompt.status==='closed')return true;
+  const closes=Date.parse(prompt.payload&&prompt.payload.closesAt),now=nowMs==null?Date.now():nowMs;
+  return interactivePromptState_(prompt,now)==='closed'&&isFinite(closes)&&now>=closes;}
+function interactivePromptClusters_(records){
+  const prompts=(records||[]).filter(function(r){return r.type==='interactive'&&r.payload&&r.payload.kind==='prompt'&&!r.deletedAt;});
+  const byId={};
+  prompts.slice().sort(function(a,b){return (Number(b.version||0)-Number(a.version||0))||String(b.updatedAt||'').localeCompare(String(a.updatedAt||''));})
+    .forEach(function(r){if(!byId[r.id])byId[r.id]=r;});
+  const groups={};
+  Object.keys(byId).forEach(function(id){const r=byId[id];
+    const k=(r.payload.sessionId&&r.payload.phase&&r.payload.questionId)?[r.payload.sessionId,r.payload.phase,r.payload.questionId].join('|'):'id:'+r.id;
+    (groups[k]=groups[k]||[]).push(r);});
+  const clusters=[];
+  Object.keys(groups).forEach(function(k){
+    const sorted=groups[k].slice().sort(function(a,b){return String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id).localeCompare(String(b.id));});
+    const local=[];
+    sorted.forEach(function(r){
+      const opens=Date.parse(r.payload.opensAt),closes=Date.parse(r.payload.closesAt);
+      let target=null;
+      for(let i=0;i<local.length;i++){const c=local[i][0],cOpens=Date.parse(c.payload.opensAt),cCloses=Date.parse(c.payload.closesAt);
+        const overlap=!isFinite(opens)||!isFinite(cOpens)||(opens<cCloses&&cOpens<closes);
+        if(!overlap)continue;
+        // Relaunch created at/after the canonical launch closed is distinct.
+        if(c.status==='closed'&&String(r.createdAt||'')>=String(c.updatedAt||''))continue;
+        target=local[i];break;}
+      if(target)target.push(r);else local.push([r]);});
+    local.forEach(function(c){clusters.push(c);});});
+  return clusters;}
+function interactiveCanonicalPromptId_(records,promptId){
+  const clusters=interactivePromptClusters_(records);
+  for(let i=0;i<clusters.length;i++)if(clusters[i].some(function(r){return r.id===promptId;}))return clusters[i][0].id;
+  return promptId;}
+function interactiveClusterPromptIds_(records,promptId){
+  const clusters=interactivePromptClusters_(records);
+  for(let i=0;i<clusters.length;i++)if(clusters[i].some(function(r){return r.id===promptId;}))return clusters[i].map(function(r){return r.id;});
+  return [promptId];}
+function interactiveUniqueAnswers_(records,promptId){
+  const seen={},out=[];
+  (records||[]).filter(function(r){return r.type==='interactive'&&r.payload&&r.payload.kind==='answer'&&!r.deletedAt&&(!promptId||String(r.payload.promptId||'')===promptId);})
+    .sort(function(a,b){return String(a.payload.answeredAt||a.createdAt||'').localeCompare(String(b.payload.answeredAt||b.createdAt||''))||String(a.id).localeCompare(String(b.id));})
+    .forEach(function(r){const k=String(r.payload.promptId||'')+':'+r.learnerId;if(r.learnerId&&!seen[k]){seen[k]=true;out.push(r);}});
+  return out;}
+function interactiveDedupeRecords_(records,learnerId,nowMs){
+  records=records||[];
+  const canonicalOf={};
+  interactivePromptClusters_(records).forEach(function(cluster){cluster.forEach(function(r){canonicalOf[r.id]=cluster[0].id;});});
+  const remapped={};
+  records.filter(function(r){return r.type==='interactive'&&r.payload&&r.payload.kind==='answer';}).forEach(function(r){
+    const pid=canonicalOf[String(r.payload.promptId||'')]||String(r.payload.promptId||'');
+    remapped[r.id]=pid===String(r.payload.promptId||'')?r:Object.assign({},r,{payload:Object.assign({},r.payload,{promptId:pid,launchId:pid})});});
+  const winners=interactiveUniqueAnswers_(Object.keys(remapped).map(function(id){return remapped[id];}));
+  const winnerIds={},answeredBy={};
+  winners.forEach(function(a){winnerIds[a.id]=true;if(!learnerId||a.learnerId===learnerId)answeredBy[String(a.payload.promptId||'')]=true;});
+  const keptById={};
+  records.slice().sort(function(a,b){return (Number(b.version||0)-Number(a.version||0))||String(b.updatedAt||'').localeCompare(String(a.updatedAt||''));})
+    .forEach(function(r){if(!keptById[r.id])keptById[r.id]=r;});
+  const seen={},out=[];
+  records.forEach(function(r){
+    if(seen[r.id]||keptById[r.id]!==r)return;
+    if(r.type==='interactive'&&r.payload&&r.payload.kind==='prompt'){
+      if(canonicalOf[r.id]!==r.id)return;
+      seen[r.id]=true;
+      const state=interactivePromptState_(r,nowMs);
+      const payload=Object.assign({},r.payload,{launchId:r.id,state:state,canAnswer:state==='open'&&!answeredBy[r.id]?'true':'false'});
+      delete payload.correct;delete payload.aggregate;
+      if(learnerId)payload.myAnswered=answeredBy[r.id]?'true':'false';
+      out.push(Object.assign({},r,{status:state==='closed'?'closed':'question',payload:payload}));
+    }else if(r.type==='interactive'&&r.payload&&r.payload.kind==='answer'){
+      if(!winnerIds[r.id])return;
+      seen[r.id]=true;out.push(remapped[r.id]||r);
+    }else{seen[r.id]=true;out.push(r);}});
+  return out;}
+function interactiveLearnerState_(records,promptId,learnerId,nowMs){
+  const canonicalId=interactiveCanonicalPromptId_(records,promptId);
+  const prompt=interactiveDedupeRecords_(records,learnerId,nowMs).filter(function(r){return r.id===canonicalId&&r.payload&&r.payload.kind==='prompt';})[0];
+  const state=prompt?interactivePromptState_(prompt,nowMs):'closed';
+  const answered=!!prompt&&interactiveUniqueAnswers_(interactiveDedupeRecords_(records,null,nowMs),prompt.id).some(function(a){return a.learnerId===learnerId;});
+  return{promptId:prompt?prompt.id:promptId,state:state,answered:answered,canAnswer:state==='open'&&!answered,revealed:state==='closed'};}
+function interactiveAnswers_(promptId,records){
+  const all=records||qualityRows_();
+  const canonicalId=interactiveCanonicalPromptId_(all,promptId);
+  return interactiveUniqueAnswers_(interactiveDedupeRecords_(all),canonicalId);}
+function interactiveRoster_(prompt,opts){
+  opts=opts||{};
+  let participants=opts.participants,participantIds=opts.participantIds;
+  const sessionId=String(opts.sessionId||(prompt&&prompt.payload&&prompt.payload.sessionId)||'');
+  if(participants==null&&participantIds==null){
+    try{
+      const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===sessionId;})[0];
+      participantIds=sess&&sess.participantUserIds;
+      participants=centralizedRows_('CentralizedParticipants');
+      if(typeof uniqueParticipants_==='function')participants=uniqueParticipants_(participants);
+    }catch(e){return null;}}
+  if(participants){
+    const rows=participants.filter(function(p){return !sessionId||String(p.sessionId||'')===sessionId;});
+    if(rows.length){
+      const eligible={},registered={};
+      rows.forEach(function(p){if(!p.userId)return;registered[p.userId]=true;
+        if(['absent','excused'].indexOf(String(p.attendanceStatus||''))<0)eligible[p.userId]=true;});
+      return{eligible:eligible,registered:registered};}}
+  if(participantIds&&participantIds.length){
+    const ids={};participantIds.forEach(function(id){if(id)ids[id]=true;});
+    return{eligible:ids,registered:ids};}
+  return null;}
+function interactiveAggregate_(promptId,opts){
+  opts=opts||{};
+  const all=opts.records||qualityRows_();
+  const canonicalId=interactiveCanonicalPromptId_(all,promptId);
+  const deduped=interactiveDedupeRecords_(all);
+  const prompt=deduped.filter(function(r){return r.id===canonicalId&&r.payload&&r.payload.kind==='prompt';})[0]
+    ||all.filter(function(r){return r.id===promptId&&r.payload&&r.payload.kind==='prompt';})[0];
+  const answers=interactiveUniqueAnswers_(deduped,canonicalId);
+  let optionCount=0;
+  try{const parsed=JSON.parse(String((prompt&&prompt.payload&&prompt.payload.optionsJson)||'[]'));if(Array.isArray(parsed))optionCount=parsed.length;}catch(e){}
+  const byChoice={};
+  for(let i=0;i<optionCount;i++)byChoice[String(i)]=0;
+  let correct=0;
+  answers.forEach(function(a){const c=String(a.payload.choice);byChoice[c]=(byChoice[c]||0)+1;
+    if(String(a.payload.correct)==='true')correct++;});
+  const roster=interactiveRoster_(prompt,opts);
+  const answeredIds={};answers.forEach(function(a){answeredIds[a.learnerId]=true;});
+  const eligibleIds=roster?Object.keys(roster.eligible):null;
+  return{promptId:canonicalId,total:answers.length,answered:answers.length,
+    participants:roster?eligibleIds.length:null,
+    registeredParticipants:roster?Object.keys(roster.registered).length:null,
+    unanswered:roster?eligibleIds.filter(function(id){return !answeredIds[id];}).length:null,
+    answeredOutsideRoster:roster?answers.filter(function(a){return !roster.eligible[a.learnerId];}).length:null,
+    byChoice:byChoice,
+    options:Object.keys(byChoice).sort(function(a,b){return Number(a)-Number(b);}).map(function(k){return{choice:Number(k),count:byChoice[k]};}),
+    correct:correct,incorrect:answers.length-correct,
+    correctRate:answers.length?correct/answers.length:null};}
+function interactivePublicAggregate_(prompt,opts){
+  opts=opts||{};
+  const all=opts.records||qualityRows_();
+  const promptId=typeof prompt==='string'?prompt:(prompt&&prompt.id);
+  const canonicalId=interactiveCanonicalPromptId_(all,promptId);
+  const canonical=all.filter(function(r){return r.id===canonicalId&&r.type==='interactive'&&r.payload&&r.payload.kind==='prompt';})[0]||prompt;
+  const agg=interactiveAggregate_(canonicalId,Object.assign({},opts,{records:all}));
+  const revealed=interactiveRevealed_(canonical,opts.nowMs);
+  const state=interactivePromptState_(canonical,opts.nowMs);
+  if(revealed)return Object.assign({},agg,{state:state,revealed:true});
+  // Pre-close correctness never leaks; learners (the safe default) also
+  // never see the live per-option distribution. Managers see distribution
+  // and roster participation, still without correctness.
+  const learner=opts.audience!=='manager';
+  const byChoice={},options=agg.options.map(function(o){
+    byChoice[String(o.choice)]=learner?null:o.count;
+    return{choice:o.choice,count:learner?null:o.count};});
+  return Object.assign({},agg,{state:state,revealed:false,correct:null,incorrect:null,correctRate:null,byChoice:byChoice,options:options});}
+function interactiveRedact_(records,learnerId){
+  let all=records;
+  try{all=qualityRows_();}catch(e){}
+  const prompts={};
+  interactiveDedupeRecords_(all).forEach(function(r){if(r.type==='interactive'&&r.payload&&r.payload.kind==='prompt')prompts[r.id]=r;});
+  return interactiveDedupeRecords_(records,learnerId).map(function(r){
+    if(r.type!=='interactive'||!r.payload||r.payload.kind!=='answer'||interactiveRevealed_(prompts[String(r.payload.promptId||'')]))return r;
+    const payload=Object.assign({},r.payload);delete payload.correct;payload.revealed='false';
+    return Object.assign({},r,{payload:payload});});}
+function actionInteractiveAnswer_(body){const actor=requireActor_(body.token);
+  const all=qualityRows_();
+  const canonicalId=interactiveCanonicalPromptId_(all,String(body.promptId||''));
+  const prompt=all.filter(function(r){return r.id===canonicalId&&r.type==='interactive'&&r.payload.kind==='prompt';})[0];
+  if(!prompt||!qualityCanRead_(actor,prompt))throw new Error('PROMPT_NOT_FOUND');
   const sess=centralizedRows_('CentralizedSessions').filter(function(x){return x.id===String(prompt.payload.sessionId);})[0];
   if(!sess||sess.status!=='published')throw new Error('SESSION_NOT_PUBLISHED: Buổi học chưa công bố hoặc đã đóng.');
-  const part=centralizedRows_('CentralizedParticipants').filter(function(x){return x.sessionId===sess.id&&x.userId===actor.id;})[0];
+  let rosterRows=centralizedRows_('CentralizedParticipants');
+  if(typeof uniqueParticipants_==='function')rosterRows=uniqueParticipants_(rosterRows);
+  const part=rosterRows.filter(function(x){return x.sessionId===sess.id&&x.userId===actor.id;})[0];
   if(!part&&!(sess.participantUserIds||[]).includes(actor.id))throw new Error('NOT_PARTICIPANT: Không thuộc đối tượng buổi học.');
   if(part&&['absent','excused'].indexOf(part.attendanceStatus)>=0)throw new Error('NOT_PRESENT: Vắng/có phép không trả lời lớp tương tác.');
-  const id='interactive_answer_'+prompt.id+'_'+actor.id;
-  const existing=qualityRows_().filter(function(r){return r.id===id||(r.type==='interactive'&&r.payload.kind==='answer'&&r.payload.promptId===prompt.id&&r.learnerId===actor.id);})[0];
-  if(existing){const revealed=interactiveRevealed_(prompt);return j({ok:true,record:interactiveRedact_([existing])[0],created:false,idempotent:true,correct:revealed?String(existing.payload.correct)==='true':null,revealed:revealed,aggregate:interactivePublicAggregate_(prompt)});}
-  const now=Date.now();if(prompt.status==='closed'||now<Date.parse(prompt.payload.opensAt)||now>=Date.parse(prompt.payload.closesAt))throw new Error('OUTSIDE_WINDOW: Ngoài thời gian nhận trả lời.');
-  const q=assessmentQuestions_().filter(function(x){return x.id===String(prompt.payload.questionId);})[0];if(!q||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1)throw new Error('QUESTION_NOT_FOUND');
-  const choice=Number(body.choice);if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new Error('INVALID_CHOICE');
+  const rosterOpts={participants:rosterRows,participantIds:sess.participantUserIds,sessionId:sess.id,audience:'learner'};
+  const clusterIds=interactiveClusterPromptIds_(all,prompt.id);
+  const existing=interactiveUniqueAnswers_(all.filter(function(r){return r.type==='interactive'&&r.payload&&r.payload.kind==='answer'&&clusterIds.indexOf(String(r.payload.promptId||''))>=0&&r.learnerId===actor.id;})
+    .map(function(r){return Object.assign({},r,{payload:Object.assign({},r.payload,{promptId:prompt.id,launchId:prompt.id})});}),prompt.id)[0];
+  if(existing){const revealed=interactiveRevealed_(prompt);
+    return j({ok:true,record:interactiveRedact_([existing],actor.id)[0],created:false,idempotent:true,
+      correct:revealed?String(existing.payload.correct)==='true':null,revealed:revealed,
+      state:interactivePromptState_(prompt),aggregate:interactivePublicAggregate_(prompt,rosterOpts)});}
+  if(interactivePromptState_(prompt)!=='open')throw new Error('OUTSIDE_WINDOW: Ngoài thời gian nhận trả lời.');
+  const q=assessmentQuestions_().filter(function(x){return x.id===String(prompt.payload.questionId);})[0];
+  if(!q||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1)throw new Error('QUESTION_NOT_FOUND');
+  const choice=Number(body.choice);
+  if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new Error('INVALID_CHOICE');
   const correct=q.correctAnswers[0]===choice;
+  const id='interactive_answer_'+prompt.id+'_'+actor.id;
   const saved=qualityUpsertInternal_(actor,{id:id,type:'interactive',status:'answered',payload:{kind:'answer',promptId:prompt.id,launchId:prompt.id,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice:choice,correct:String(correct),gradedByBackend:'true',answeredAt:nowISO()}});
-  return j({ok:true,record:interactiveRedact_([saved.record])[0],created:saved.created,idempotent:!!saved.idempotent,correct:null,revealed:false,aggregate:interactivePublicAggregate_(prompt)});}
-function actionInteractiveAggregate_(body){const actor=requireActor_(body.token);if(!qualityIsManager_(actor))throw new Error('Chỉ cán bộ quản lý mới xem tổng hợp lớp.');const prompt=qualityRows_().filter(function(r){return r.id===String(body.promptId||'')&&r.type==='interactive'&&r.payload.kind==='prompt';})[0];if(!prompt)throw new Error('PROMPT_NOT_FOUND');return j(Object.assign({ok:true},interactivePublicAggregate_(prompt)));}
+  return j({ok:true,record:interactiveRedact_([saved.record],actor.id)[0],created:saved.created,idempotent:!!saved.idempotent,correct:null,revealed:false,
+    state:interactivePromptState_(prompt),aggregate:interactivePublicAggregate_(prompt,rosterOpts)});}
+function actionInteractiveAggregate_(body){const actor=requireActor_(body.token);
+  if(!qualityIsManager_(actor))throw new Error('Chỉ cán bộ quản lý mới xem tổng hợp lớp.');
+  const all=qualityRows_();
+  const canonicalId=interactiveCanonicalPromptId_(all,String(body.promptId||''));
+  const prompt=all.filter(function(r){return r.id===canonicalId&&r.type==='interactive'&&r.payload.kind==='prompt';})[0];
+  if(!prompt)throw new Error('PROMPT_NOT_FOUND');
+  return j(Object.assign({ok:true},interactivePublicAggregate_(prompt,{records:all,audience:'manager'})));}
 function generateSpacedReviews_(actor,attemptId,questions,answers){const now=nowISO();const out=[];
   questions.forEach(function(q){const sel=(answers&&answers[q.id])||[];const ok=sel.length===q.correctAnswers.length&&sel.every(function(v){return q.correctAnswers.indexOf(v)>=0;});if(ok)return;
     const id='spaced_'+actor.id+'_'+q.id;const existing=qualityRows_().filter(function(r){return r.id===id;})[0];
@@ -2991,7 +3193,7 @@ function lessonFileAssertRecord_(actor,next,existing){
     throw new Error('LESSON_FILE_HISTORY_TOO_LARGE: Lịch sử phiên bản file quá dài; không cắt ngắn lịch sử.');
 }
 /* WP03 FILE01-04 END */
-function actionQualityList_(body){const actor=requireActor_(body.token);const records=interactiveRedact_(qualityRows_().filter(function(r){return qualityCanRead_(actor,r);}));let manager=false;try{requireMilitiaScope_(body.token);manager=true;}catch(e){}const centralizedSessions=centralizedRows_('CentralizedSessions').filter(function(s){return manager||(['published','completed'].indexOf(s.status)>=0&&sessionScope_(s,actor));});const visibleIds={};centralizedSessions.forEach(function(s){visibleIds[s.id]=1;});const centralizedParticipants=centralizedRows_('CentralizedParticipants').filter(function(p){return visibleIds[p.sessionId]&&(manager||p.userId===actor.id);});return j({ok:true,records:records,counts:qualityCounts_(records,centralizedSessions,centralizedParticipants)});}
+function actionQualityList_(body){const actor=requireActor_(body.token);const records=interactiveRedact_(qualityRows_().filter(function(r){return qualityCanRead_(actor,r);}),actor.id);let manager=false;try{requireMilitiaScope_(body.token);manager=true;}catch(e){}const centralizedSessions=centralizedRows_('CentralizedSessions').filter(function(s){return manager||(['published','completed'].indexOf(s.status)>=0&&sessionScope_(s,actor));});const visibleIds={};centralizedSessions.forEach(function(s){visibleIds[s.id]=1;});const centralizedParticipants=centralizedRows_('CentralizedParticipants').filter(function(p){return visibleIds[p.sessionId]&&(manager||p.userId===actor.id);});return j({ok:true,records:records,counts:qualityCounts_(records,centralizedSessions,centralizedParticipants)});}
 function actionQualityUpsert_(body,ip,ua){const actor=requireActor_(body.token);const result=qualityUpsert_(actor,body.record||body,body.expectedVersion);
   var _hist=[];try{_hist=JSON.parse(result.record.payload.history||'[]');}catch(e){}var _last=_hist[_hist.length-1]||{};auditLog({user:actor,event:result.record.type==='reflection'?'reflection_'+String(_last.action||result.record.status):'quality_record_upsert',detail:{id:result.record.id,type:result.record.type,created:result.created,subjectId:result.record.learnerId||'',topicId:(result.record.payload&&result.record.payload.topicId)||'',status:result.record.status,villageId:result.record.villageId||'',militiaCategory:result.record.militiaCategory||'',unit:result.record.unit||'',scopeLabel:String(result.record.villageId||'')+' · '+String(result.record.militiaCategory||'')},ip:ip,ua:ua});
   return j(Object.assign({ok:true},result));}
