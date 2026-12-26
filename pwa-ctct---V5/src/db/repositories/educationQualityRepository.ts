@@ -1,4 +1,4 @@
-import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, publicInteractiveAggregate, publicInteractiveAnswer, redactInteractiveRecords, qualityCounts, classifyScore } from "../../utils/educationQualityRecords";
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, canonicalInteractivePromptId, publicInteractiveAggregate, publicInteractiveAnswer, redactInteractiveRecords, qualityCounts, classifyScore } from "../../utils/educationQualityRecords";
 import { quizRepository } from "./quizRepository";
 import { centralizedRepository } from "./centralizedRepository";
 import { examRepository } from "./examRepository";
@@ -14,6 +14,16 @@ async function qualityContext(){
   .map((a:any)=>({id:a.id,learnerId:a.userId,period:String(a.submittedAt||a.createdAt||"").slice(0,7),score:Number(a.score),result:a.classification||classifyScore(Number(a.score)),source:"backend:official_exam"}));
  return{questions,sessions,participants,confirmedResults};}
 async function seededStore(){const store=new MemoryQualityStore(await qualityContext());for(const r of await allRaw())store.records.set(r.id,r);return store;}
+// Roster for interactive aggregates: eligible participants/unanswered come
+// from the centralized-session roster (absent/excused excluded), resolved
+// through the canonical launch so a twin prompt id reports the same session.
+function interactiveRosterOpts(records:StoredQualityRecord[],promptId:string,context:any){
+ const canonicalId=canonicalInteractivePromptId(records,promptId);
+ const prompt=records.find(r=>r.id===canonicalId&&r.type==="interactive"&&r.payload?.kind==="prompt");
+ const sessionId=String(prompt?.payload?.sessionId||"");
+ const session=(context?.sessions||[]).find((s:any)=>s.id===sessionId);
+ return{participants:context?.participants,participantIds:session?.participantUserIds,sessionId:sessionId||undefined};}
+
 async function persist(record:StoredQualityRecord,created:boolean){if(useMemory()){memory.records.set(record.id,record);return;}const supabase=await client();const q=created?supabase.from("education_quality_records").insert(toRow(record)):supabase.from("education_quality_records").update(toRow(record)).eq("id",record.id).eq("version",record.version-1);const{data,error}=await q.select("id");if(error)throw error;if(!data?.length)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);}
 const useMemory = () => process.env.CDS_ISOLATED_TEST_BACKEND === "memory";
 async function client() { return (await import("../supabaseClient")).supabase; }
@@ -66,11 +76,17 @@ export const educationQualityRepository={
     try{await persist(r.record,r.created);}
     catch(e:any){if(!r.created||!(String(e?.code)==="23505"||/duplicate|unique/i.test(String(e?.message||e))))throw e;
       const raced=await seededStore();const existing=raced.answerInteractive(actor,promptId,choice);
-      return publicInteractiveAnswer(existing,raced.records.get(promptId),[...raced.records.values()],raced.context.now);}
-    return publicInteractiveAnswer(r,store.records.get(promptId),[...store.records.values()],store.context.now);},
+      const racedRecords=[...raced.records.values()];
+      return publicInteractiveAnswer(existing,raced.records.get(promptId),racedRecords,raced.context.now,interactiveRosterOpts(racedRecords,promptId,raced.context));}
+    const records=[...store.records.values()];
+    return publicInteractiveAnswer(r,store.records.get(promptId),records,store.context.now,interactiveRosterOpts(records,promptId,store.context));},
   async generateSpacedReviews(actor:QualityActor,attemptId:string,questions:any[],answers:Record<string,number[]>){const store=await seededStore();store.context.questions=questions;const before=new Map([...store.records.values()].map(r=>[r.id,r.version]));const out=store.generateSpacedReviews(actor,attemptId,questions,answers);for(const r of out)if(before.get(r.id)!==r.version)await persist(r,!before.has(r.id));return out;},
   async answerSpacedReview(actor:QualityActor,id:string,choice:number){const store=await seededStore();const r=store.answerSpacedReview(actor,id,choice);await persist(r.record,false);return r;},
-  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);return publicInteractiveAggregate(await allRaw(),promptId);},
+  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);
+    const [records,context]=await Promise.all([allRaw(),qualityContext()]);
+    // Manager audience: live per-option distribution + roster participation
+    // pre-close, correctness still withheld until the launch closes.
+    return publicInteractiveAggregate(records,promptId,(context as any).now,{...interactiveRosterOpts(records,promptId,context),audience:"manager"});},
   async migrate(actor:QualityActor,batchId:string,inputs:any[]){
     if(useMemory())return memory.migrate(actor,batchId,inputs);
     let created=0,skipped=0;const errors:any[]=[];
