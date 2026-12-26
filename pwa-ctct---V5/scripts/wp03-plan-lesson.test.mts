@@ -164,6 +164,8 @@ for (const [label, path] of [
   ["PROD-source", "../docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs"],
 ] as const) {
   ok(`Apps Script ${label} mirror enforces PLAN01/LES01/LES02`, () => {
+    const src = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.match(src, /lesson:\['title','planId','source'\]/, `${label}: lesson creation must not require reviewNote/history`);
     const assertWrite = extractHelper(path);
     const rec = (type: string, status: string, payload: any, extra: any = {}) =>
       ({ id: extra.id || "x1", type, status, unit, learnerId: "", createdBy: extra.createdBy || "o1", payload });
