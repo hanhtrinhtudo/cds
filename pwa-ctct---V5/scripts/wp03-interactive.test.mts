@@ -333,6 +333,11 @@ const promptInput = (id: string, over: any = {}) => ({
   assert.ok(gs.includes("r.status!=='closed'&&Date.parse(r.payload.closesAt)>Date.now()"), "duplicate guard closesAt>now");
   assert.ok(gs.includes("const lock=actor.__internal?null:LockService.getScriptLock();if(lock)lock.waitLock(30000);"), "quality upsert lock");
   assert.ok(gs.includes("audience:'learner'") && gs.includes("audience:'manager'"), "answer learner / aggregate manager audience");
+  // Concurrent answers: per-execution quality-row cache (invalidated on
+  // write) + 45s lock wait, so 2 learners + retries do not lock-timeout.
+  assert.ok(gs.includes("l.waitLock(45000)"), "interactive lock wait 45s");
+  assert.ok(gs.includes("QUALITY_ROWS_CACHE_=null;"), "quality cache invalidated on write");
+  assert.ok(gs.includes("interactiveRedact_([saved.record],actor.id,all.concat([saved.record]))"), "answer redact reuses records");
   // Whole Apps Script source parses.
   new vm.Script(gs);
   // Express repository mirrors roster+audience wiring.

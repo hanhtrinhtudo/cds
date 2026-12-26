@@ -202,6 +202,10 @@ ok("Wiring: Express + Apps Script + client forward guard fields", () => {
     assert.ok(testGs.includes(needle), `TEST gs missing ${needle}`);
   const prodGs = readFileSync(new URL("../docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs", import.meta.url), "utf8");
   assert.ok(prodGs.includes("wp03AssignSessionAssert_('assign'"), "PROD gs assign guard missing");
+  // Version labels like "1.0" must stay text in Sheets, not coerce to 1.
+  for (const [label, gs] of [["TEST", testGs], ["PROD", prodGs]] as const)
+    assert.ok(gs.includes("setNumberFormat('@')") && gs.includes("setVersionTextCell_"), `${label} gs version text cell missing`);
+  assert.ok(testGs.includes("vh.lessonVersion"), "TEST gs restores version label from history");
   const client = readFileSync(new URL("../src/services/apiClient.ts", import.meta.url), "utf8");
   for (const needle of ["planId: body.planId", "lessonId: body.lessonId", "participantUserIds: body.participantUserIds"])
     assert.ok(client.includes(needle), `apiClient missing ${needle}`);
