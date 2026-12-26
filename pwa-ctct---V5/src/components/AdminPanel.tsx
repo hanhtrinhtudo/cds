@@ -21,6 +21,9 @@ import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, resolveUserUnitName } from "../util
 import { canonicalRole, roleLabelOf } from "../utils/roleCatalog";
 import { ASSESSMENT_TYPE_LABELS, QUESTION_TYPE_LABELS, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, questionBankIssues, roundScore } from "../utils/assessment";
 import { examService } from "../services/examService";
+import QuestionBankPanel from "./admin/QuestionBankPanel";
+import { isVerifiedTestPreview } from "../config/previewBackend";
+import { quizService } from "../services/quizService";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -39,7 +42,7 @@ export interface AdminPanelProps {
   onChangeUserUnit?: (userId: string, unit: string) => Promise<void>;
   onAddTopic?: (topic: LearningTopic) => void;
   onUpdateTopicAssignment?: (topicId: string, updatedFields: Partial<LearningTopic>) => void;
-  onAddExam?: (newExam: Exam) => void;
+  onAddExam?: (newExam: Exam) => Promise<void>;
   onUpdateExam?: (examId: string, updatedFields: Partial<Exam>) => void;
   auditLogs?: any[];
   quizAttempts?: QuizAttempt[];
@@ -72,11 +75,15 @@ export default function AdminPanel({
   embedded = false
 }: AdminPanelProps) {
   const isStaticLegacyMode = isLegacyAppsScriptAuthMode();
+  const examReadOnly = isStaticLegacyMode && !isVerifiedTestPreview();
   const canUseAdminPanel = permissionService.isManagement(currentUser);
   const canApproveAccounts = permissionService.canApproveAccounts(currentUser);
   const canManageSystem = permissionService.hasPermission(currentUser, "manage_system");
   const canEditContent = permissionService.hasPermission(currentUser, "manage_learning") || permissionService.hasPermission(currentUser, "review_content");
   const canEditExams = permissionService.canManageExams(currentUser);
+  const canOpenExams = canEditExams || permissionService.canTransitionQuestionBank(currentUser);
+  const canTransitionExams = permissionService.canTransitionQuestionBank(currentUser);
+  const [eligibleQuestions,setEligibleQuestions]=useState<Question[]>([]);
   const [adminTab, setAdminTab] = useState<AdminPanelSection>(activeSection || "organizations");
   const [showAddUserForm, setShowAddUserForm] = useState(false);
   const [newUserName, setNewUserName] = useState("");
@@ -444,10 +451,12 @@ export default function AdminPanel({
     setAssignUserId("all");
   };
 
-  const handleCreateExamSubmit = (e: React.FormEvent) => {
+  useEffect(()=>{if(!showAddExamForm||examReadOnly)return;let live=true;(async()=>{const all:Question[]=[];for(let pg=1;pg<=100;pg++){const r=await quizService.getQuestionBankPage({page:pg,pageSize:100,bankStatus:"published",assessmentType:newExamType});all.push(...r.items);if(all.length>=r.total||r.items.length<100)break;}if(live)setEligibleQuestions(all);})().catch(()=>{if(live)setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");});return()=>{live=false;};},[showAddExamForm,examReadOnly,newExamType]);
+  const handleCreateExamSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newExamTitle.trim() || !onAddExam) return;
-    const bankCount = questions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length;
+    const bankQuestions = examReadOnly ? questions : eligibleQuestions;
+    const bankCount = bankQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length;
     if (!newExamSelectedTopicIds.length) { setExamActionMessage("Chọn ít nhất một chuyên đề cho kỳ kiểm tra."); return; }
     if (newExamQuestionCount < 1 || newExamQuestionCount > bankCount) {
       setExamActionMessage(`Số câu phải từ 1 đến ${bankCount} (số câu hiện có của chuyên đề đã chọn).`);
@@ -479,7 +488,7 @@ export default function AdminPanel({
       assignedMilitiaCategories: newExamScope === "category" && newExamCategory ? [newExamCategory] : [],
       createdBy: currentUser.id
     };
-    onAddExam(exam);
+    try{await onAddExam(exam);}catch(err){setExamActionMessage(err instanceof Error?err.message:"Chưa tạo được kỳ kiểm tra.");return;}
     setExamActionMessage("Đã tạo bản nháp kỳ kiểm tra. Cần phê duyệt rồi mới công bố; người học chưa thấy kỳ này.");
     setNewExamTitle(""); setNewExamDesc(""); setNewExamSelectedTopicIds([]);
     setShowAddExamForm(false);
@@ -489,9 +498,8 @@ export default function AdminPanel({
     setExamActionBusyId(exam.id); setExamActionMessage("");
     try {
       if (action === "archive") {
-        if (!onUpdateExam) throw new Error("Chưa có kênh cập nhật kỳ kiểm tra.");
-        onUpdateExam(exam.id, { status: "expired" });
-        setExamOverrides(previous => ({ ...previous, [exam.id]: { ...previous[exam.id], status: "expired" } }));
+        const updated=await examService.archiveExam(exam.id);
+        setExamOverrides(previous => ({ ...previous, [exam.id]: { ...previous[exam.id], status: updated.status||"expired", lifecycleStatus: updated.lifecycleStatus||"archived" } }));
         setExamActionMessage("Đã đóng/lưu trữ kỳ kiểm tra; kết quả và lịch sử vẫn giữ nguyên.");
       } else {
         const updated = action === "approve" ? await examService.approveExam(exam.id) : await examService.publishExam(exam.id);
@@ -641,9 +649,9 @@ export default function AdminPanel({
 
           <button
             type="button"
-            disabled={!canEditExams}
-            onClick={() => canEditExams && setAdminTab("exams")}
-            title={!canEditExams ? "Tài khoản chưa có quyền quản lý kiểm tra" : undefined}
+            disabled={!canOpenExams}
+            onClick={() => canOpenExams && setAdminTab("exams")}
+            title={!canOpenExams ? "Tài khoản chưa có quyền quản lý kiểm tra" : undefined}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "exams" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
             } ${isStaticLegacyMode ? "opacity-50 cursor-not-allowed" : ""}`}
@@ -1347,7 +1355,7 @@ export default function AdminPanel({
       {/* 3. KIỂM TRA: ngân hàng câu hỏi, kỳ kiểm tra, kết quả.
           Hiện diện ở cả chế độ nguồn Apps Script (chỉ đọc) lẫn máy chủ
           ứng dụng; sổ đăng ký/phúc tra ở khối tiếp theo, không thay thế. */}
-      {adminTab === "exams" && canEditExams && (() => {
+      {adminTab === "exams" && canOpenExams && (() => {
         const lifecycleLabel: Record<string, string> = { draft: "Đang soạn thảo", approved: "Đã phê duyệt", scheduled: "Đã xếp lịch", published: "Đã công bố", archived: "Đã lưu trữ" };
         const topicTitle = (id: string) => topics.find(t => t.id === id)?.title || id;
         const learnerName = (id: string) => users.find(u => u.id === id)?.fullName || id;
@@ -1364,17 +1372,17 @@ export default function AdminPanel({
         <div className="space-y-4 motion-fade-in" id="admin-exams-subpanel">
           <div className="flex flex-wrap justify-between items-center gap-2 px-1">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Kiểm tra nhận thức</h3>
-            {onAddExam && !isStaticLegacyMode && (
+            {onAddExam && !examReadOnly && canEditExams && (
               <button onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
                 <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
           </div>
           <p className="px-1 text-caption font-semibold text-[var(--app-color-text-muted)]">Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5. Thi thử tách riêng, không vào sổ kết quả chính thức. Sổ đăng ký và hồ sơ kiểm tra lại/phúc khảo/phúc tra ở khối ngay dưới.</p>
-          {isStaticLegacyMode && <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900">Đang dùng nguồn ngân hàng kiểm tra của đơn vị: mục này hiển thị ngân hàng câu hỏi ôn tập, các kỳ và kết quả đã ghi nhận. Tạo/phê duyệt/công bố kỳ mới thực hiện trên nguồn chính thức đó; phần mềm không tạo kỳ nháp giả hay lưu kết quả chính thức trên thiết bị.</div>}
+          {examReadOnly && <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900">Đang dùng nguồn ngân hàng kiểm tra của đơn vị: mục này hiển thị ngân hàng câu hỏi ôn tập, các kỳ và kết quả đã ghi nhận. Tạo/phê duyệt/công bố kỳ mới thực hiện trên nguồn chính thức đó; phần mềm không tạo kỳ nháp giả hay lưu kết quả chính thức trên thiết bị.</div>}
           {examActionMessage && <div className="p-3 rounded-2xl bg-slate-50 border text-caption font-bold" role="status">{examActionMessage}</div>}
 
-          {showAddExamForm && onAddExam && !isStaticLegacyMode && (
+          {showAddExamForm && onAddExam && !examReadOnly && (
             <form onSubmit={handleCreateExamSubmit} className="pixel-surface space-y-3 p-4 text-xs">
               <h4 className="font-extrabold text-xs border-b pb-2">SOẠN KỲ KIỂM TRA — LƯU BẢN NHÁP, CHƯA CÔNG BỐ</h4>
               <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
@@ -1407,12 +1415,12 @@ export default function AdminPanel({
                   <input type="datetime-local" value={newExamEnd} onChange={e => setNewExamEnd(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
               </div>
               <div className="space-y-1.5">
-                <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng hiện có {questions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
+                <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng đã công bố hiện có {eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
                 <div className="space-y-1 bg-slate-50 p-3 rounded-xl max-h-36 overflow-y-auto">
-                  {topics.map(t => (
+                  {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:q.topicTitle||topics.find(t=>t.id===q.topicId)?.title||q.topicId}])).values()).map(t => (
                     <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
                       <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
-                      <span className="truncate">{t.title} · {questions.filter(q => q.topicId === t.id).length} câu</span>
+                      <span className="truncate">{t.title} · {eligibleQuestions.filter(q => q.topicId === t.id).length} câu đã công bố</span>
                     </label>
                   ))}
                 </div>
@@ -1424,38 +1432,7 @@ export default function AdminPanel({
             </form>
           )}
 
-          <section className="pixel-surface space-y-3 p-4" aria-label="Ngân hàng câu hỏi">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-extrabold text-xs">NGÂN HÀNG CÂU HỎI ({visibleQuestions.length}/{questions.length})</h4>
-              <select aria-label="Lọc ngân hàng câu hỏi" value={questionFilter} onChange={e => { setQuestionFilter(e.target.value); setQuestionPage(1); }} className="min-h-11 rounded-lg border bg-white px-2 text-xs font-bold">
-                <option value="all">Tất cả loại</option><option value="review">Ôn tập</option><option value="mock">Thi thử</option><option value="official">Kiểm tra chính thức</option>
-                <option value="single">Một đáp án</option><option value="multiple">Nhiều đáp án</option><option value="true_false">Đúng/Sai</option><option value="scenario">Tình huống</option>
-              </select>
-            </div>
-            {!visibleQuestions.length && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có câu hỏi thuộc loại đã lọc trong dữ liệu đã tải.</p>}
-            <div className="max-h-96 space-y-2 overflow-y-auto">
-              {visibleQuestions.slice((Math.min(questionPage, Math.max(1, Math.ceil(visibleQuestions.length / 50))) - 1) * 50, Math.min(questionPage, Math.max(1, Math.ceil(visibleQuestions.length / 50))) * 50).map(q => {
-                const issues = questionBankIssues(q);
-                return (
-                  <article key={q.id} className="rounded-xl bg-slate-50 p-3 text-xs">
-                    <p className="font-bold">{q.questionText}</p>
-                    <p className="mt-1 text-caption text-[var(--app-color-text-muted)]">
-                      Chuyên đề: {q.topicTitle || topicTitle(q.topicId)} · Bài giảng: {q.lessonTitle || q.lessonId || "chưa gắn"} · Loại câu: {QUESTION_TYPE_LABELS[q.type] || q.type} · Dùng cho: {(q.assessmentTypes || []).map(t => ASSESSMENT_TYPE_LABELS[t] || t).join(", ") || "chưa phân loại"} · Nguồn: {q.source || q.reference || "chưa ghi"} · Phiên bản: {q.versionLabel || "chưa ghi"}{q.bankStatus ? ` · Trạng thái: ${q.bankStatus}` : ""}
-                    </p>
-                    {issues.length > 0 && <p className="mt-1 text-caption font-bold text-amber-800">Cần bổ sung hồ sơ câu hỏi: {issues.join("; ")}.</p>}
-                  </article>
-                );
-              })}
-            </div>
-            {visibleQuestions.length > 50 && (() => { const totalPages = Math.ceil(visibleQuestions.length / 50); const page = Math.min(questionPage, totalPages); return (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-caption font-semibold">Trang {page}/{totalPages} · {visibleQuestions.length} câu (50 câu/trang)</p>
-                <div className="flex gap-2">
-                  <button type="button" disabled={page <= 1} onClick={() => setQuestionPage(page - 1)} className="min-h-11 rounded-lg border bg-white px-3 text-xs font-bold disabled:opacity-40">Trang trước</button>
-                  <button type="button" disabled={page >= totalPages} onClick={() => setQuestionPage(page + 1)} className="min-h-11 rounded-lg border bg-white px-3 text-xs font-bold disabled:opacity-40">Trang sau</button>
-                </div>
-              </div>); })()}
-          </section>
+          <QuestionBankPanel currentUser={currentUser} topics={topics} />
 
           <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
             <h4 className="px-1 font-extrabold text-xs">KỲ KIỂM TRA ({exams.length})</h4>
@@ -1478,9 +1455,9 @@ export default function AdminPanel({
                       {lifecycleLabel[lifeStatus] || lifeStatus} · {availability.status === "active" ? "Đang mở" : availability.status === "scheduled" ? "Sắp mở" : availability.status === "closed" ? "Đã đóng" : "Chưa mở"}
                     </span>
                   </div>
-                  {!isStaticLegacyMode && (
+                  {!examReadOnly && canTransitionExams && (
                     <div className="pt-2 border-t flex flex-wrap items-center gap-2">
-                      {onUpdateExam && lifeStatus !== "published" && (
+                      {onUpdateExam && !isStaticLegacyMode && lifeStatus !== "published" && (
                         <label className="mr-auto flex min-h-11 items-center gap-1.5 font-bold text-caption uppercase cursor-pointer">
                           <input type="checkbox" checked={exam.allowReview} onChange={e => onUpdateExam(exam.id, { allowReview: e.target.checked })} className="w-4 h-4" />
                           Cho xem lại bài và đáp án

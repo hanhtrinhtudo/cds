@@ -33,6 +33,7 @@ import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi } from "../utils/display";
 import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
+import { officialAttempts } from "../utils/assessment";
 import { Button, EmptyState } from "./ui";
 
 type QualityTab = "overview" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
@@ -177,7 +178,7 @@ export default function PoliticalEducationQualityCenter({
     ...ownProgress.filter(item => item.status === LearningStatus.NEED_REVIEW).map(item => item.topicId),
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
-  const officialOf = (rows: ExamAttempt[]) => rows.filter(item => item.assessmentType === "official" && ["submitted", "graded", "reviewed"].includes(item.status) && item.gradedByBackend !== false && Number.isFinite(item.score));
+  const officialOf = (rows: ExamAttempt[]) => officialAttempts(rows);
   const ownOfficial = officialOf(examAttempts.filter(item => item.userId === user.id));
   const ownPractice = quizAttempts.filter(item => item.userId === user.id && item.status === "submitted" && Number.isFinite(item.score));
   const averageScore = ownOfficial.length ? ownOfficial.reduce((sum, item) => sum + item.score, 0) / ownOfficial.length : undefined;
@@ -230,7 +231,7 @@ export default function PoliticalEducationQualityCenter({
     ? "Nguồn: nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan quản trị"
     : localUnitCompletion.source;
   const ownCompletion = dueMandatoryCompletion(topics, progress, [user.id]);
-  const unitOfficial = officialOf(examAttempts);
+  const unitOfficial = officialAttempts(examAttempts, learners.map(l=>l.id));
   const unitPractice = quizAttempts.filter(item => item.status === "submitted" && Number.isFinite(item.score));
   const unitAverageScore = unitOfficial.length ? unitOfficial.reduce((sum, item) => sum + item.score, 0) / unitOfficial.length : undefined;
   const liveMetrics = realEffectivenessMetrics({ topics, progress, learnerIds: learners.map(l => l.id), examAttempts,
@@ -611,6 +612,7 @@ export default function PoliticalEducationQualityCenter({
               </div>
             )}
             <div className="mt-4 space-y-3">
+              {examAttempts.filter(a=>(a as any).remediationAssignmentId||(a as any).baselineAttemptId).filter(a=>canManageQuality||a.userId===user.id).map(a=>{const base=examAttempts.find(x=>[x.id,(x as any).ResultID,(x as any).AttemptID].map(String).includes(String((a as any).baselineAttemptId||"")));const delta=base&&Number.isFinite(a.score)&&Number.isFinite(base.score)?Math.round((a.score-base.score)*10)/10:null;return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {base?`${Number(base.score).toFixed(1)}/10`:"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {Number(a.score).toFixed(1)}/10{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1)})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
               {visibleRemediationPlans.length ? visibleRemediationPlans.map(plan => (
                 <article key={plan.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
