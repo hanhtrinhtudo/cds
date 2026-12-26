@@ -1,0 +1,228 @@
+// WP02 A-C behavior tests: data-source governance, apiClient fault
+// injection, minimal loading states. No network, no Production.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+const entries = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+  getItem: (key: string) => entries.get(key) ?? null,
+  setItem: (key: string, value: string) => entries.set(key, value),
+  removeItem: (key: string) => entries.delete(key)
+} });
+Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "https://app.example" } });
+
+const { apiClient, ApiError, clearApiCache } = await import("../src/services/apiClient");
+const {
+  DATA_SOURCE_PREVIEW_POLICIES, resolvePreviewEnv,
+  VERIFIED_TEST_BACKEND_URL, VERIFIED_PREVIEW_CATALOG_URL
+} = await import("../src/config/previewBackend");
+
+const reset = () => { entries.clear(); clearApiCache(); apiClient.setAuthToken("token-a"); clearApiCache(); };
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const codeOf = (error: unknown) => error instanceof ApiError ? error.code : `not-ApiError:${String(error)}`;
+
+// ---------- A. Data-source governance ----------
+{
+  const preview = { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test" };
+  for (const [key, policy] of Object.entries(DATA_SOURCE_PREVIEW_POLICIES)) {
+    const resolved = resolvePreviewEnv({ ...preview, [key]: "https://prod.example/exec" }, key);
+    if (policy === "blocked") assert.equal(resolved, "", `${key} must be blocked on verified preview`);
+    if (policy === "pinned-test") assert.equal(resolved, VERIFIED_TEST_BACKEND_URL, `${key} must pin to TEST`);
+    if (policy === "pinned-catalog") assert.equal(resolved, VERIFIED_PREVIEW_CATALOG_URL, `${key} must pin to preview catalog`);
+  }
+  assert.equal(resolvePreviewEnv(preview, "VITE_AUTH_MODE"), "legacy_apps_script");
+  // Outside verified preview, configured values pass through untouched.
+  assert.equal(resolvePreviewEnv({ VITE_NEWS_API_URL: "https://news.example" }, "VITE_NEWS_API_URL"), "https://news.example");
+  assert.equal(resolvePreviewEnv({ VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_NEWS_API_URL: "https://news.example" }, "VITE_NEWS_API_URL"),
+    "https://news.example", "preview without verified isolation must not silently pin/block");
+
+  // Every VITE_* key referenced in src/ must be classified in the registry.
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : [path];
+  });
+  const referenced = new Set<string>();
+  for (const file of walk("src").filter(f => /\.(ts|tsx)$/.test(f))) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/VITE_[A-Z0-9_]+/g)) referenced.add(match[0]);
+    // No service may read env directly and bypass the preview gate.
+    if (!file.endsWith("src/config/previewBackend.ts")) {
+      assert.doesNotMatch(source, /import\.meta[^;\n]*\.env\?\.\[/, `${file} reads import.meta.env directly`);
+    }
+  }
+  for (const key of referenced) assert.ok(key in DATA_SOURCE_PREVIEW_POLICIES, `${key} is not classified in DATA_SOURCE_PREVIEW_POLICIES`);
+
+  const news = readFileSync("src/services/newsService.ts", "utf8");
+  assert.match(news, /const env = \(key: string\): string => previewEnvValue\(key\);/);
+  const cdsLegacy = readFileSync("src/services/cdsLegacyService.ts", "utf8");
+  assert.match(cdsLegacy, /const defaultLegacyApi = \(\) => apiUrl\("VITE_LEGACY_CDS_API_URL"\) \|\| "";/,
+    "cross-domain legacy fallback must not fall back to auth/news deployments");
+  assert.doesNotMatch(cdsLegacy, /VITE_LEGACY_AUTH_API_URL"\) \|\| defaultLegacyApi/);
+  console.log("PASS WP02-A source registry, preview pin/block, no direct env reads, no cross-domain fallback");
+}
+
+// ---------- B. apiClient fault injection ----------
+reset();
+{
+  // GET retries once on 503 (Retry-After honored), then succeeds.
+  let calls = 0;
+  globalThis.fetch = async () => (++calls === 1 ? json({ error: "busy" }, 503, { "retry-after": "0" }) : json({ ok: true }));
+  assert.deepEqual(await apiClient.get("/api/news"), { ok: true });
+  assert.equal(calls, 2);
+
+  // GET retries on network failure.
+  calls = 0;
+  globalThis.fetch = async () => { if (++calls === 1) throw new TypeError("offline"); return json({ ok: true }); };
+  assert.deepEqual(await apiClient.get("/api/news"), { ok: true });
+  assert.equal(calls, 2);
+
+  // Writes never auto-retry, even on retryable statuses.
+  calls = 0;
+  globalThis.fetch = async () => { calls++; return json({ error: "busy" }, 503); };
+  await assert.rejects(apiClient.post("/api/quiz/save-attempt", { id: 1 }), (e: unknown) => codeOf(e) === "HTTP_503");
+  assert.equal(calls, 1);
+
+  // 4xx is not retried and server code/message surface.
+  calls = 0;
+  globalThis.fetch = async () => { calls++; return json({ code: "VALIDATION", message: "Thiếu trường bắt buộc." }, 400); };
+  await assert.rejects(apiClient.get("/api/news"), (e: unknown) => codeOf(e) === "VALIDATION" && /Thiếu trường/.test((e as Error).message));
+  assert.equal(calls, 1);
+  console.log("PASS WP02-B retry only idempotent reads on transient faults");
+}
+
+reset();
+{
+  // Timeout is classified, bounded, and distinct from caller abort.
+  const hang = (_url: unknown, options?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    options?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+  });
+  globalThis.fetch = hang as typeof fetch;
+  const started = Date.now();
+  await assert.rejects(apiClient.get("/api/news", undefined, { timeoutMs: 15, retries: 0 }),
+    (e: unknown) => codeOf(e) === "TIMEOUT" && (e as InstanceType<typeof ApiError>).retryable);
+  assert.ok(Date.now() - started < 1_000, "timeout must bound the wait");
+
+  let calls = 0;
+  globalThis.fetch = ((url: unknown, options?: RequestInit) => { calls++; return hang(url, options); }) as typeof fetch;
+  const controller = new AbortController();
+  const pending = apiClient.get("/api/news", undefined, { signal: controller.signal, timeoutMs: 5_000 });
+  controller.abort();
+  await assert.rejects(pending, (e: unknown) => codeOf(e) === "ABORTED" && !(e as InstanceType<typeof ApiError>).retryable);
+  assert.ok(calls <= 1, "caller abort must not retry");
+
+  // Write timeout warns the outcome is unconfirmed.
+  globalThis.fetch = hang as typeof fetch;
+  await assert.rejects(apiClient.post("/api/quiz/save-attempt", { id: 1 }, undefined, { timeoutMs: 15 }),
+    (e: unknown) => codeOf(e) === "TIMEOUT" && /chưa xác nhận/.test((e as Error).message));
+  console.log("PASS WP02-B timeout vs abort classification");
+}
+
+reset();
+{
+  // Malformed / empty success bodies are errors, not fake empty data.
+  globalThis.fetch = async () => new Response("<html>login</html>", { status: 200, headers: { "content-type": "text/html" } });
+  await assert.rejects(apiClient.get("/api/news", undefined, { retries: 0 }), (e: unknown) => codeOf(e) === "INVALID_RESPONSE");
+  globalThis.fetch = async () => new Response("", { status: 200 });
+  await assert.rejects(apiClient.get("/api/news", undefined, { retries: 0 }), (e: unknown) => codeOf(e) === "INVALID_RESPONSE");
+  // Empty write success (204-style) stays a success.
+  globalThis.fetch = async () => new Response(null, { status: 204 });
+  assert.deepEqual(await apiClient.post("/api/auth/logout"), {});
+
+  // 401 clears token + session profile.
+  entries.set("current_user", JSON.stringify({ id: "u1" }));
+  globalThis.fetch = async () => json({ error: "expired" }, 401);
+  await assert.rejects(apiClient.get("/api/news"), (e: unknown) => (e as InstanceType<typeof ApiError>).status === 401);
+  assert.equal(apiClient.getAuthToken(), null);
+  assert.equal(entries.has("current_user"), false);
+  console.log("PASS WP02-B malformed/empty responses and 401 session clearing");
+}
+
+reset();
+{
+  // Token never follows an untrusted absolute or protocol-relative URL.
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return json({ ok: true }); };
+  await assert.rejects(apiClient.get("https://evil.example/api/users"), (e: unknown) => codeOf(e) === "UNTRUSTED_ENDPOINT");
+  await assert.rejects(apiClient.get("//evil.example/api/users"), (e: unknown) => codeOf(e) === "UNTRUSTED_ENDPOINT");
+  assert.equal(calls, 0, "untrusted endpoint must be rejected before fetch");
+
+  // Same-origin absolute URL is allowed and carries the token.
+  let seenAuth = "";
+  globalThis.fetch = async (_url, options) => { seenAuth = new Headers(options?.headers).get("authorization") || ""; return json({ ok: true }); };
+  assert.deepEqual(await apiClient.get("https://app.example/api/news"), { ok: true });
+  assert.equal(seenAuth, "Bearer token-a");
+  console.log("PASS WP02-B token confined to trusted origins");
+}
+
+reset();
+{
+  // Cacheable GET dedupes concurrent mounts and serves fresh cache;
+  // a write (even a failed one) invalidates it.
+  let gets = 0;
+  globalThis.fetch = async (_url, options) => {
+    if ((options?.method || "GET") === "GET") { gets++; await new Promise(r => setTimeout(r, 10)); return json([{ id: gets }]); }
+    return json({ ok: true });
+  };
+  const [a, b] = await Promise.all([apiClient.get("/api/users"), apiClient.get("/api/users")]);
+  assert.deepEqual(a, b);
+  assert.equal(gets, 1, "concurrent identical GETs share one request");
+  await apiClient.get("/api/users");
+  assert.equal(gets, 1, "fresh cache serves without a request");
+  await apiClient.post("/api/users", { id: "u2" });
+  await apiClient.get("/api/users");
+  assert.equal(gets, 2, "write invalidates cached read");
+
+  globalThis.fetch = async (_url, options) => {
+    if ((options?.method || "GET") === "GET") { gets++; return json([{ id: gets }]); }
+    return json({ error: "boom" }, 500);
+  };
+  await assert.rejects(apiClient.post("/api/users", { id: "u3" }));
+  await apiClient.get("/api/users");
+  assert.equal(gets, 3, "failed write still invalidates (it may have landed)");
+
+  // Identity switch retires the previous account's cached reads.
+  apiClient.setAuthToken("token-b");
+  await apiClient.get("/api/users");
+  assert.equal(gets, 4);
+  console.log("PASS WP02-B dedupe, fresh cache, write/token invalidation");
+}
+
+reset();
+{
+  // A read that started before a write must not return pre-write data.
+  let releaseFirst!: (value: Response) => void;
+  let gets = 0;
+  globalThis.fetch = async (_url, options) => {
+    if ((options?.method || "GET") !== "GET") return json({ ok: true });
+    gets++;
+    if (gets === 1) return new Promise<Response>(resolve => { releaseFirst = resolve; });
+    return json({ version: 2 });
+  };
+  const pending = apiClient.get("/api/learning/topics");
+  await new Promise(r => setTimeout(r, 5));
+  await apiClient.post("/api/learning/progress/t1/complete", {});
+  releaseFirst(json({ version: 1 }));
+  assert.deepEqual(await pending, { version: 2 }, "stale in-flight read must re-read after a write");
+  assert.equal(gets, 2);
+  console.log("PASS WP02-B in-flight read re-reads after concurrent write");
+}
+
+// ---------- C. Minimal loading states ----------
+{
+  const app = readFileSync("src/App.tsx", "utf8");
+  assert.match(app, /role="status" aria-live="polite" aria-busy="true">Đang tải…/);
+  assert.match(app, /id="app-loading-screen" role="status" aria-live="polite" aria-busy="true"/);
+  assert.match(app, /Đang tải dữ liệu…/);
+  assert.doesNotMatch(app, /ĐANG ĐỒNG BỘ DỮ LIỆU/);
+  for (const file of ["src/components/ui/Button.tsx", "src/components/ui/IconButton.tsx"]) {
+    assert.match(readFileSync(file, "utf8"), /aria-busy=\{loading \|\| undefined\}/, `${file} must expose aria-busy while loading`);
+  }
+  const skeleton = readFileSync("src/components/ui/Skeleton.tsx", "utf8");
+  assert.equal((skeleton.match(/aria-hidden="true"/g) || []).length, 5, "every skeleton variant is decorative");
+  assert.match(readFileSync("src/components/NewsCenter.tsx", "utf8"), /role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…/);
+  console.log("PASS WP02-C minimal accessible loading states");
+}
+
+console.log("WP02 A-C PASS");
