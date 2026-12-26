@@ -11,7 +11,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | ORG-01 | PASS (unit) | U: Yên Thế parent = Bộ CHQS TP Bắc Ninh, path QK1/BCHQS_BN/YENTHE |
 | ORG-02 | PASS (UI) | UI Admin/learner surfaces show Ban CHQS xã Yên Thế under Bộ CHQS TP Bắc Ninh; BUG-08 reload OK |
 | ORG-03 | PASS (unit) | U: parent/path/unique ids |
-| ORG-04 | PASS (code+U/API) | U: 12 villages x 6 categories with same-code other-unit outsider excluded; API assignment report in-scope only + outside officer 403; Apps Script isMilitiaUser_ requires Yên Thế/unknown unit. Runtime TEST redeploy pending for new Apps Script scope guard |
+| ORG-04 | PASS (U/API/RT) | U: 12 villages x 6 categories same-code outsider excluded; API outside officer 403. Runtime TEST 2026-12-26 (Preview health 200 apps-script-test-isolated, Apps Script build 2026-12-23-phase01-remediation03-v5-role-leader, 56 actions, spreadsheet PTKV3_AUTH_PHASE01_TEST_20261224): synthetic in/out both YT01/mobile, outsider unit Phòng Chính trị excluded from admin_list_militia, village_category assignment recipients and admin_assignment_report; in-scope included. Cleanup left_force/pending |
 | ORG-05 | RELEASE GATE | Production account-link audit belongs to release gate (prod untouched in WP-01) |
 | ORG-06 | RELEASE GATE | Production 574 reconciliation at release; TEST scope reconciled 1 learner/10% |
 | ORG-07 | PASS (RT) | Repeated Preview/Apps Script TEST sync, adminLearningData + health 200, no duplicate org/progress |
@@ -25,7 +25,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | SEC-07 | PASS (API) | API role/scope escalation ignored, still member; spoofed learnerId no B record |
 | SEC-08 | PASS (API) | API self-review 403, outside return 403 |
 | SEC-09 | PASS (API) | API password reset revokes B old session 401 |
-| SEC-10 | PASS (U/API/RT-read) | U: in/out same YT01/mobile data, report practice 2 avg7, official 1 avg7, unique completion 1, CSV excludes outsider; API assignment report exact in-scope, learner/outside 403; RT admin report/adminLearningData read OK |
+| SEC-10 | PASS (U/API/RT) | U: in/out same YT01/mobile, practice 2 avg7, official 1 avg7, unique completion 1; auditRows unit-scope filter: in-scope audit row present, same-code outsider + unknown-unit ghost absent in report and CSV, filtered and unfiltered; API learner/outside report 403; RT assignment report/audit contain in-scope only |
 | SEC-11 | PASS (API) | Forbidden writes verified by unchanged B/reflection state |
 | SEC-12 | PASS (API) | Admin/learner valid flows complete in API scenario |
 | BR-01 | PASS | U + API quiz-only not complete |
