@@ -48,10 +48,11 @@ const stringList = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(item => text(item)).filter(Boolean) : [];
 
 /** QB-01 validation. Drafts may be incomplete while being composed, but the
- *  structural rules (options/answers/type) always hold; approving or
- *  publishing additionally requires the full bank record: topic, lesson,
- *  source, version, assessment classification and explanation. Returns
- *  stable issue codes, empty when valid. */
+ *  structural rules (options/answers/type) and a confirmed explanation
+ *  always hold (phase0203: creating a question with an empty explanation
+ *  is a 400, never a stored draft); approving or publishing additionally
+ *  requires the full bank record: lesson, source, version and assessment
+ *  classification. Returns stable issue codes, empty when valid. */
 export function questionBankValidationIssues(
   input: QuestionBankInput,
   opts: { complete?: boolean } = {},
@@ -79,12 +80,12 @@ export function questionBankValidationIssues(
   const assessmentTypes = stringList(q.assessmentTypes);
   if (assessmentTypes.some(t => !["review", "mock", "official"].includes(t)))
     issues.push("ASSESSMENT_TYPES_INVALID");
+  if (!text(q.explanation)) issues.push("EXPLANATION_REQUIRED");
   if (opts.complete) {
     if (!text(q.lessonId) && !text(q.lessonTitle)) issues.push("LESSON_REQUIRED");
     if (!text(q.source) && !text(q.reference)) issues.push("SOURCE_REQUIRED");
     if (!text(q.versionLabel)) issues.push("VERSION_REQUIRED");
     if (!assessmentTypes.length) issues.push("ASSESSMENT_TYPES_REQUIRED");
-    if (!text(q.explanation)) issues.push("EXPLANATION_REQUIRED");
   }
   return issues;
 }
@@ -178,7 +179,8 @@ export function eligibleExamQuestions<T extends Record<string, any>>(
     if (normalizeBankStatus(q.bankStatus ?? q.status) !== "published") return false;
     const types = stringList(q.assessmentTypes);
     if (types.length && !types.includes(type)) return false;
-    if (questionBankValidationIssues(q, { complete: false }).length) return false;
+    if (questionBankValidationIssues(q, { complete: false })
+      .some(issue => issue !== "EXPLANATION_REQUIRED")) return false;
     seen.add(id);
     return true;
   });
