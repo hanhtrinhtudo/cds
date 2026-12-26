@@ -51,17 +51,24 @@ let hydratedRemoteReviews: ReviewPack[] | null = null;
 const scopedHistoryKey = (userId: string) => `${REVIEW_KEYS.history}_${userId}`;
 const scopedLatestKey = (userId: string, sourceType: ReviewSourceType) => `${latestKeyByType[sourceType]}_${userId}`;
 
+// Cache is account-scoped only: with no active account nothing is read
+// from (or written to) the legacy unscoped keys, so one learner's cached
+// reviews can never surface in another learner's session. The server is
+// the source of truth; a failed cache write must never break hydration.
+const belongsToActiveUser = (pack: ReviewPack) =>
+  Boolean(activeUserId) && (!pack.userId || pack.userId === activeUserId);
+
 const safeReadPackList = (): ReviewPack[] => {
+  if (!activeUserId) return [];
   try {
-    const raw = activeUserId
-      ? localStorage.getItem(scopedHistoryKey(activeUserId))
-      : localStorage.getItem(REVIEW_KEYS.history);
-    const value = JSON.parse(raw || "[]");
-    return Array.isArray(value) ? value : [];
+    const value = JSON.parse(localStorage.getItem(scopedHistoryKey(activeUserId)) || "[]");
+    return Array.isArray(value) ? value.filter(belongsToActiveUser) : [];
   } catch {
     return [];
   }
 };
+
+const cacheWrite = (write: () => void) => { try { write(); } catch { /* disposable cache */ } };
 
 export const reviewService = {
   setCurrentUser(userId: string): void {
@@ -77,28 +84,34 @@ export const reviewService = {
   hydrateRemoteReviews(userId: string, reviews: ReviewPack[]): void {
     activeUserId = userId;
     const seen = new Set<string>();
-    hydratedRemoteReviews = [...reviews].sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).filter(pack=>{const k=`${pack.sourceType}:${pack.attemptId}`;if(seen.has(k))return false;seen.add(k);return true;});
+    hydratedRemoteReviews = [...reviews]
+      .filter(pack => !pack.userId || pack.userId === userId)
+      .sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).filter(pack=>{const k=`${pack.sourceType}:${pack.attemptId}`;if(seen.has(k))return false;seen.add(k);return true;});
     // Official packs are server-confirmed only: never persisted to localStorage.
     const cacheable = hydratedRemoteReviews.filter(pack => pack.sourceType !== "official");
-    localStorage.setItem(scopedHistoryKey(userId), JSON.stringify(cacheable.slice(0, 50)));
-    (["mock","practice","learningQuiz"] as ReviewSourceType[]).forEach(type=>{const latest=cacheable.find(pack=>pack.sourceType===type);if(latest)localStorage.setItem(scopedLatestKey(userId,type),JSON.stringify(latest));else localStorage.removeItem(scopedLatestKey(userId,type));});
-    localStorage.removeItem(scopedLatestKey(userId,"official"));
+    cacheWrite(() => {
+      localStorage.setItem(scopedHistoryKey(userId), JSON.stringify(cacheable.slice(0, 50)));
+      (["mock","practice","learningQuiz"] as ReviewSourceType[]).forEach(type=>{const latest=cacheable.find(pack=>pack.sourceType===type);if(latest)localStorage.setItem(scopedLatestKey(userId,type),JSON.stringify(latest));else localStorage.removeItem(scopedLatestKey(userId,type));});
+      localStorage.removeItem(scopedLatestKey(userId,"official"));
+    });
   },
 
   saveReviewPack(pack: ReviewPack): void {
     const keyOf = (item: ReviewPack) => `${item.sourceType}:${item.attemptId}`;
-    if (pack.sourceType === "official") {
-      // In-memory only until server hydration confirms it; not official local data.
+    if (pack.userId && activeUserId && pack.userId !== activeUserId) return; // another account's pack
+    if (pack.sourceType === "official" || !activeUserId) {
+      // In-memory only: official packs until server hydration confirms
+      // them, and any pack while no account is active (never unscoped).
       const base = hydratedRemoteReviews || safeReadPackList().filter(item=>item.sourceType!=="official");
       hydratedRemoteReviews = [pack, ...base.filter(item => keyOf(item) !== keyOf(pack))].slice(0, 50);
       return;
     }
-    const latestKey = activeUserId ? scopedLatestKey(activeUserId, pack.sourceType) : latestKeyByType[pack.sourceType];
-    const historyKey = activeUserId ? scopedHistoryKey(activeUserId) : REVIEW_KEYS.history;
-    localStorage.setItem(latestKey, JSON.stringify(pack));
     const previous = safeReadPackList().filter(item=>item.sourceType!=="official");
     const next = [pack, ...previous.filter(item => keyOf(item) !== keyOf(pack))].slice(0, 30);
-    localStorage.setItem(historyKey, JSON.stringify(next));
+    cacheWrite(() => {
+      localStorage.setItem(scopedLatestKey(activeUserId, pack.sourceType), JSON.stringify(pack));
+      localStorage.setItem(scopedHistoryKey(activeUserId), JSON.stringify(next));
+    });
     if (hydratedRemoteReviews) hydratedRemoteReviews = [pack, ...hydratedRemoteReviews.filter(item => keyOf(item) !== keyOf(pack))].slice(0,50);
   },
 
@@ -108,11 +121,11 @@ export const reviewService = {
 
   getLatestReview(sourceType: ReviewSourceType): ReviewPack | null {
     if (sourceType === "official") return hydratedRemoteReviews?.find(pack=>pack.sourceType==="official") || null;
+    if (!activeUserId) return null;
     try {
-      const value = activeUserId
-        ? localStorage.getItem(scopedLatestKey(activeUserId, sourceType))
-        : localStorage.getItem(latestKeyByType[sourceType]);
-      return value ? JSON.parse(value) as ReviewPack : null;
+      const value = localStorage.getItem(scopedLatestKey(activeUserId, sourceType));
+      const pack = value ? JSON.parse(value) as ReviewPack : null;
+      return pack && belongsToActiveUser(pack) ? pack : null;
     } catch {
       return null;
     }

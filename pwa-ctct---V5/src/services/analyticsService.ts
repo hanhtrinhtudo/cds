@@ -1,5 +1,6 @@
 import { getPersistenceApiUrl } from "./persistenceService";
 import { canonicalUnitName } from "../utils/unitCatalog";
+import { redactLogValue } from "../utils/diagnostics";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -170,7 +171,9 @@ const request = async <T>(action: string, token?: string, payload: Record<string
 };
 
 const sanitizeEvent = (event: AnalyticsEventPayload): AnalyticsEventPayload => {
-  const metadata = { ...(event.metadata || {}) };
+  // Deep-redact metadata for every event type: secret keys / embedded
+  // credentials must never reach the analytics log, not just AI prompts.
+  const metadata = redactLogValue({ ...(event.metadata || {}) }) as Record<string, unknown>;
   if (event.eventType === "AI_PROMPT" || event.eventType === "AI_RESPONSE") {
     delete metadata.prompt;
     delete metadata.question;

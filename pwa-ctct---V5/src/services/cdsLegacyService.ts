@@ -14,11 +14,11 @@ import { RankingEntry } from "./reportService";
 import { friendlySourceName } from "../utils/display";
 
 const apiUrl = previewEnvValue;
-const defaultLegacyApi = () =>
-  apiUrl("VITE_LEGACY_CDS_API_URL") ||
-  apiUrl("VITE_LEGACY_AUTH_API_URL") ||
-  apiUrl("VITE_LEGACY_NEWS_API_URL") ||
-  "";
+// Only the explicitly general CDS endpoint may serve cross-domain legacy
+// actions. Falling back to the auth/news deployment would silently send
+// news, policy, materials or admin actions to the wrong data source (and,
+// on verified preview, to the pinned TEST auth backend).
+const defaultLegacyApi = () => apiUrl("VITE_LEGACY_CDS_API_URL") || "";
 
 const safeFetchJson = async <T>(url: string, init?: RequestInit): Promise<T | null> => {
   if (!url) return null;
@@ -138,12 +138,12 @@ export const cdsLegacyService = {
   async getReviewData() { return []; },
 
   async getAdminUsers(): Promise<User[]> {
-    const rows = await callLegacyAction<User[]>("admin_list_users", {}, apiUrl("VITE_LEGACY_AUTH_API_URL") || defaultLegacyApi());
+    const rows = await callLegacyAction<User[]>("admin_list_users", {}, apiUrl("VITE_LEGACY_AUTH_API_URL"));
     return Array.isArray(rows) ? rows : [];
   },
 
   async getAdminAudit(): Promise<AuditLog[]> {
-    const rows = await callLegacyAction<AuditLog[]>("admin_list_audit", {}, apiUrl("VITE_LEGACY_AUTH_API_URL") || defaultLegacyApi());
+    const rows = await callLegacyAction<AuditLog[]>("admin_list_audit", {}, apiUrl("VITE_LEGACY_AUTH_API_URL"));
     return Array.isArray(rows) ? rows : [];
   },
 

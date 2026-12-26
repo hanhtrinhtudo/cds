@@ -5,13 +5,24 @@ import { roleFromPayload, toAppsScriptRole } from "../utils/roleCatalog";
 export class ApiError extends Error {
   status: number;
   details?: any;
+  code: string;
+  retryable: boolean;
 
   constructor(message: string, status: number, details?: any) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.details = details;
+    this.code = String(details?.code || details?.errorCode || (status ? `HTTP_${status}` : "NETWORK_ERROR"));
+    this.retryable = typeof details?.retryable === "boolean" ? details.retryable : [0, 408, 429, 502, 503, 504].includes(status);
   }
+}
+
+export interface ApiRequestOptions extends RequestInit {
+  /** Per-attempt timeout. 0 disables it; defaults: 30s read, 60s write. */
+  timeoutMs?: number;
+  /** Extra attempts for idempotent GET/HEAD only (clamped to 0..2). */
+  retries?: number;
 }
 
 const TOKEN_KEY = "app_auth_token";
@@ -32,21 +43,31 @@ const getErrorMessage = (status: number, message?: string): string => {
     case 401: return "Đồng chí chưa đăng nhập hoặc phiên làm việc đã hết hạn.";
     case 403: return "Tài khoản của đồng chí không có quyền thực hiện chức năng này.";
     case 404: return "Không tìm thấy dữ liệu yêu cầu trên hệ thống.";
+    case 408: return "Máy chủ phản hồi quá lâu. Vui lòng thử lại.";
+    case 409: return "Dữ liệu đã thay đổi. Vui lòng tải lại rồi thử lại.";
+    case 429: return "Hệ thống đang bận. Vui lòng chờ một lát rồi thử lại.";
     case 500: return "Lỗi máy chủ hệ thống. Vui lòng liên hệ quản trị viên.";
+    case 502:
+    case 503:
+    case 504: return "Máy chủ tạm thời chưa phản hồi. Vui lòng thử lại sau.";
     default: return "Đã xảy ra lỗi không xác định kết nối cơ sở dữ liệu.";
   }
 };
 
 function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 
 function setAuthToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+  const previous = getAuthToken();
+  try { localStorage.setItem(TOKEN_KEY, token); } catch { /* storage unavailable */ }
+  // Cached reads are keyed by token fingerprint, but an identity switch must
+  // also retire in-flight reads started for the previous account.
+  if (previous !== token) clearApiCache();
 }
 
 function clearAuthToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
+  try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
   clearApiCache();
 }
 
@@ -195,19 +216,27 @@ const legacyPayloadList = (payload: any): any[] => {
   return Array.isArray(value) ? value : [];
 };
 
-const legacyRequest = async (action: string, payload: Record<string, any> = {}) => {
-  if (!LEGACY_AUTH_API_URL) throw new ApiError("Thiếu VITE_LEGACY_AUTH_API_URL cho chế độ legacy_apps_script.", 500);
-  const response = await fetch(LEGACY_AUTH_API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, token: getAuthToken(), ...payload })
-  });
-  const text = await response.text();
+const legacyRequestTransport = async (action: string, payload: Record<string, any> = {}, signal?: AbortSignal) => {
+  if (!LEGACY_AUTH_API_URL) throw new ApiError("Thiếu VITE_LEGACY_AUTH_API_URL cho chế độ legacy_apps_script.", 500, { code: "BACKEND_NOT_CONFIGURED" });
+  let response: Response;
+  try {
+    response = await fetch(LEGACY_AUTH_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, token: getAuthToken(), ...payload }),
+      signal
+    });
+  } catch (error: any) {
+    if (error?.name === "AbortError") throw error;
+    throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0, { code: "NETWORK_ERROR", retryable: true, action });
+  }
+  const text = await response.text().catch(() => "");
   let json: any = {};
   try {
-    json = text ? JSON.parse(text) : {};
+    if (!text.trim()) throw new Error("empty");
+    json = JSON.parse(text);
   } catch {
-    throw new ApiError("Apps Script trả về dữ liệu không phải JSON.", response.status || 500);
+    throw new ApiError("Máy chủ trả về dữ liệu không phải JSON; chưa xác nhận kết quả.", response.status || 502, { code: "INVALID_RESPONSE", retryable: response.ok, action });
   }
   if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
     const code = String(json?.code || json?.errorCode || "").trim();
@@ -220,7 +249,7 @@ const legacyRequest = async (action: string, payload: Record<string, any> = {}) 
         501, { ...json, action, code: "APPS_SCRIPT_OUTDATED" }
       );
     }
-    throw new ApiError(code ? `[${code}] ${detail}` : detail, response.status || 500, { ...json, action });
+    throw new ApiError(code ? `[${code}] ${detail}` : detail, response.status || 500, { ...json, action, code: code || `HTTP_${response.status || 500}` });
   }
   return json;
 };
@@ -230,23 +259,30 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const method = (options.method || "GET").toUpperCase();
   const parsedEndpoint = new URL(endpoint, "http://cds.local");
   const pathname = parsedEndpoint.pathname;
-  const body = options.body ? JSON.parse(String(options.body)) : {};
-  const statusMatch = endpoint.match(/^\/api\/users\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
-  const roleMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-role$/);
+  let body: any = {};
+  if (typeof options.body === "string" && options.body) {
+    try { body = JSON.parse(options.body); }
+    catch { throw new ApiError("Dữ liệu gửi lên không phải JSON hợp lệ.", 400, { code: "INVALID_REQUEST_BODY" }); }
+  } else if (options.body) {
+    throw new ApiError("Định dạng dữ liệu gửi lên chưa được hỗ trợ.", 400, { code: "UNSUPPORTED_REQUEST_BODY" });
+  }
+  const legacyRequest = (action: string, payload: Record<string, any> = {}) => legacyRequestTransport(action, payload, options.signal || undefined);
+  const statusMatch = pathname.match(/^\/api\/users\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
+  const roleMatch = pathname.match(/^\/api\/users\/([^/]+)\/change-role$/);
 
-  const villageMatch = endpoint.match(/^\/api\/militia\/villages\/([^/]+)$/);
-  const militiaUserMatch = endpoint.match(/^\/api\/militia\/users\/([^/]+)$/);
-  const confirmHandoverMatch = endpoint.match(/^\/api\/users\/([^/]+)\/confirm-handover$/);
+  const villageMatch = pathname.match(/^\/api\/militia\/villages\/([^/]+)$/);
+  const militiaUserMatch = pathname.match(/^\/api\/militia\/users\/([^/]+)$/);
+  const confirmHandoverMatch = pathname.match(/^\/api\/users\/([^/]+)\/confirm-handover$/);
   if (method === "POST" && confirmHandoverMatch) {
     return await legacyRequest("admin_confirm_handover", { id: decodeURIComponent(confirmHandoverMatch[1]), identityVerified: body?.identityVerified === true }) as T;
   }
-  const resetPasswordMatch = endpoint.match(/^\/api\/users\/([^/]+)\/reset-password$/);
+  const resetPasswordMatch = pathname.match(/^\/api\/users\/([^/]+)\/reset-password$/);
   const decodeId = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
 
-  if (method === "GET" && endpoint === "/api/militia/health") {
+  if (method === "GET" && pathname === "/api/militia/health") {
     return await legacyRequest("system.health") as T;
   }
-  if (method === "GET" && endpoint === "/api/militia/villages") {
+  if (method === "GET" && pathname === "/api/militia/villages") {
     const payload = await legacyRequest("admin_list_villages");
     const rawRows = legacyPayloadList(payload);
     if (!rawRows.length) throw new ApiError("[APPS_SCRIPT_OUTDATED] Máy chủ chưa trả danh mục thôn/bản.", 501, { code: "APPS_SCRIPT_OUTDATED" });
@@ -259,11 +295,11 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     const payload = await legacyRequest("admin_rename_village", { id, villageId: id, code: id, name: body.name });
     return normalizeLegacyVillage(payload?.village || payload?.data?.village || payload?.data || payload, id) as T;
   }
-  if (method === "GET" && endpoint === "/api/militia/users") {
+  if (method === "GET" && pathname === "/api/militia/users") {
     const payload = await legacyRequest("admin_list_militia");
     return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
   }
-  if (method === "POST" && endpoint === "/api/militia/users/bulk") {
+  if (method === "POST" && pathname === "/api/militia/users/bulk") {
     const payload = await legacyRequest("admin_bulk_create_militia", { users: body.users || [] });
     const createdRows = Array.isArray(payload?.created)
       ? payload.created
@@ -289,7 +325,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     });
     return { message: payload?.message || "Đã đặt lại mật khẩu tạm.", user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
   }
-  if (method === "POST" && endpoint === "/api/auth/change-password") {
+  if (method === "POST" && pathname === "/api/auth/change-password") {
     const payload = await legacyRequest("change_password", {
       currentPassword: body.currentPassword,
       oldPassword: body.currentPassword,
@@ -297,10 +333,10 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     });
     return { message: payload?.message || "Đã đổi mật khẩu.", token: payload?.token || getAuthToken(), user: (payload?.user||payload?.data?.user) ? normalizeLegacyUser(payload) : undefined } as T;
   }
-  if (method === "GET" && endpoint === "/api/militia/report") {
+  if (method === "GET" && pathname === "/api/militia/report") {
     return await legacyRequest("admin_militia_report") as T;
   }
-  if (method === "POST" && endpoint === "/api/militia/assignments") {
+  if (method === "POST" && pathname === "/api/militia/assignments") {
     return await legacyRequest("admin_assign_militia", {
       targetType: body.targetType,
       targetId: body.targetId || body.topicId || body.examId,
@@ -317,9 +353,9 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   }
 
 
-  if (method === "GET" && endpoint === "/api/learning/my-assignments") { const r:any=await legacyRequest("my_assignments"); return (Array.isArray(r)?r:r?.items||r?.assignments||[]) as T; }
+  if (method === "GET" && pathname === "/api/learning/my-assignments") { const r:any=await legacyRequest("my_assignments"); return (Array.isArray(r)?r:r?.items||r?.assignments||[]) as T; }
   if (method === "GET" && pathname === "/api/militia/assignments/report") { const q=parsedEndpoint.searchParams; return await legacyRequest("admin_assignment_report",{page:Number(q.get("page")||1),pageSize:Number(q.get("pageSize")||50)}) as T; }
-  const decisionMatch = endpoint.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
+  const decisionMatch = pathname.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) return await legacyRequest("admin_assignment_decision", { id: decodeId(decisionMatch[1]), ...body }) as T;
   if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
     return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
@@ -346,28 +382,28 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
   if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;
   if (method === "GET" && pathname === "/api/exam-attempts/history") { const r:any=await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official"}); return (Array.isArray(r)?r:r?.items||[]) as T; }
-  if (method === "GET" && endpoint === "/api/education-quality/records") {
+  if (method === "GET" && pathname === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;
   }
-  if (method === "POST" && endpoint === "/api/lesson-files/upload") return await legacyRequest("lesson_file_upload", body) as T;
-  if (method === "POST" && endpoint === "/api/lesson-files/download") return await legacyRequest("lesson_file_download", body) as T;
-  if (method === "POST" && endpoint === "/api/education-quality/records") {
+  if (method === "POST" && pathname === "/api/lesson-files/upload") return await legacyRequest("lesson_file_upload", body) as T;
+  if (method === "POST" && pathname === "/api/lesson-files/download") return await legacyRequest("lesson_file_download", body) as T;
+  if (method === "POST" && pathname === "/api/education-quality/records") {
     return await legacyRequest("quality_record_upsert", { record: body.record || body, expectedVersion: body.expectedVersion }) as T;
   }
-  if (method === "POST" && endpoint === "/api/education-quality/migrate") {
+  if (method === "POST" && pathname === "/api/education-quality/migrate") {
     return await legacyRequest("quality_records_migrate", { batchId: body.batchId, records: body.records || [], confirmed: body.confirmed === true }) as T;
   }
   if(method==="POST"&&pathname==="/api/interactive/answer")return await legacyRequest("interactive_answer",body) as T;
   if(method==="POST"&&pathname==="/api/spaced-review/answer")return await legacyRequest("spaced_review_answer",body) as T;
   const agg=pathname.match(/^\/api\/interactive\/([^/]+)\/aggregate$/);if(method==="GET"&&agg)return await legacyRequest("interactive_aggregate",{promptId:decodeId(agg[1])}) as T;
-  if (method === "POST" && endpoint === "/api/education-quality/rollback") {
+  if (method === "POST" && pathname === "/api/education-quality/rollback") {
     return await legacyRequest("quality_records_rollback", { batchId: body.batchId }) as T;
   }
-  if (method === "GET" && endpoint === "/api/users") {
+  if (method === "GET" && pathname === "/api/users") {
     const payload = await legacyRequest("admin_list_users");
     return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
   }
-  if (method === "GET" && endpoint === "/api/audit-logs") {
+  if (method === "GET" && pathname === "/api/audit-logs") {
     const payload = await legacyRequest("admin_list_audit");
     return legacyPayloadList(payload) as T;
   }
@@ -381,7 +417,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     const payload = requireLegacyUserPayload(await legacyRequest("admin_set_status", { id: decodeId(statusMatch[1]), userId: decodeId(statusMatch[1]), status: statusByAction[statusMatch[2]] }), "admin_set_status");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
-  const unitMatch = endpoint.match(/^\/api\/users\/([^/]+)\/change-unit$/);
+  const unitMatch = pathname.match(/^\/api\/users\/([^/]+)\/change-unit$/);
   if (method === "POST" && unitMatch) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
@@ -392,10 +428,10 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     const payload = requireLegacyUserPayload(await legacyRequest("admin_set_role", { id: decodeId(roleMatch[1]), userId: decodeId(roleMatch[1]), role: toAppsScriptRole(body.role) }), "admin_set_role");
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
-  if (endpoint === "/api/auth/logout") {
+  if (pathname === "/api/auth/logout") {
     return {} as T;
   }
-  const patchUserMatch = endpoint.match(/^\/api\/users\/([^/]+)$/);
+  const patchUserMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
   if (method === "PATCH" && patchUserMatch && (body.unitId !== undefined || body.unit !== undefined)) {
     const unit = canonicalUnitName(body.unit || body.unitId);
     if (!isCanonicalUnitName(unit)) throw new ApiError("Vui lòng chọn đơn vị trong danh sách chuẩn.", 400);
@@ -403,8 +439,8 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
     return normalizeLegacyUser(payload?.user || payload?.data || payload) as T;
   }
   if (
-    (method === "POST" && endpoint === "/api/users") ||
-    (method === "PATCH" && /^\/api\/users\/[^/]+$/.test(endpoint))
+    (method === "POST" && pathname === "/api/users") ||
+    (method === "PATCH" && /^\/api\/users\/[^/]+$/.test(pathname))
   ) {
     throw new ApiError(
       "Chức năng này chưa được nối với hệ thống tài khoản Apps Script. Hãy đăng ký tài khoản thật, chờ phê duyệt; quản trị viên hiện hữu gán vai trò trong mục Quản lý tài khoản.",
@@ -414,78 +450,153 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}):
   return undefined;
 };
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+const trustedEndpointUrl = (endpoint: string): string => {
+  if (/^https?:\/\//i.test(endpoint)) {
+    let target: URL;
+    try { target = new URL(endpoint); } catch { throw new ApiError("Địa chỉ máy chủ không hợp lệ.", 400, { code: "UNTRUSTED_ENDPOINT" }); }
+    const trustedOrigins = new Set<string>();
+    if (typeof location !== "undefined" && location.origin) trustedOrigins.add(location.origin);
+    if (API_BASE_URL) { try { trustedOrigins.add(new URL(API_BASE_URL).origin); } catch { /* validated below for relative calls */ } }
+    // The bearer token must never follow an arbitrary absolute URL.
+    if (!trustedOrigins.has(target.origin)) throw new ApiError("Địa chỉ máy chủ không thuộc nguồn dữ liệu đã cấu hình.", 400, { code: "UNTRUSTED_ENDPOINT" });
+    return endpoint;
+  }
+  if (!endpoint.startsWith("/") || endpoint.startsWith("//")) {
+    throw new ApiError("Địa chỉ máy chủ không thuộc nguồn dữ liệu đã cấu hình.", 400, { code: "UNTRUSTED_ENDPOINT" });
+  }
+  return `${API_BASE_URL}${endpoint}`;
+};
+
+const retryAfterMs = (response: Response): number | undefined => {
+  const raw = response.headers.get("retry-after");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - Date.now();
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 2_000) : undefined;
+};
+
+async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Promise<T> {
   const method = (options.method || "GET").toUpperCase();
   const policy = method === "GET" ? cachePolicy(endpoint) : null;
   const cacheKey = policy ? `${tokenFingerprint()}:${endpoint}` : "";
+  const { timeoutMs: requestedTimeout, retries: requestedRetries, signal: callerSignal, ...fetchOptions } = options;
+  const timeoutMs = requestedTimeout === undefined ? (method === "GET" || method === "HEAD" ? 30_000 : 60_000) : Math.max(0, requestedTimeout);
+  const maxRetries = method === "GET" || method === "HEAD" ? Math.min(2, Math.max(0, requestedRetries ?? 1)) : 0;
+
+  const executeOnce = async (): Promise<T> => {
+    const url = trustedEndpointUrl(endpoint);
+    const controller = new AbortController();
+    let timedOut = false;
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal?.aborted) controller.abort();
+    else callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+    const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : undefined;
+    try {
+      if (controller.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      const legacyResult = await legacyApiRequest<T>(endpoint, { ...fetchOptions, method, signal: controller.signal });
+      if (legacyResult !== undefined) return legacyResult;
+      if (controller.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      const token = getAuthToken();
+      const headers = new Headers(fetchOptions.headers || {});
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (fetchOptions.body && !(fetchOptions.body instanceof FormData) && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+      const response = await fetch(url, { ...fetchOptions, method, headers, signal: controller.signal });
+      const text = await response.text().catch(() => "");
+      let data: any = undefined;
+      if (text.trim()) {
+        try { data = JSON.parse(text); }
+        catch {
+          if (response.ok) throw new ApiError("Máy chủ trả về dữ liệu không phải JSON; chưa xác nhận kết quả.", 502, { code: "INVALID_RESPONSE", retryable: true });
+        }
+      }
+      if (!response.ok) {
+        if (response.status === 401) {
+          clearAuthToken();
+          try { localStorage.removeItem("current_user"); } catch { /* storage unavailable */ }
+        }
+        const message = typeof data?.error === "string" ? data.error : typeof data?.message === "string" ? data.message : undefined;
+        throw new ApiError(getErrorMessage(response.status, message), response.status, {
+          ...(data && typeof data === "object" ? data : {}),
+          code: String(data?.code || data?.errorCode || `HTTP_${response.status}`),
+          retryAfterMs: retryAfterMs(response)
+        });
+      }
+      if (data === undefined) {
+        if (method === "GET") throw new ApiError("Máy chủ không trả dữ liệu; chưa xác nhận kết quả.", 502, { code: "INVALID_RESPONSE", retryable: true });
+        return {} as T;
+      }
+      return data as T;
+    } catch (error: any) {
+      if (error instanceof ApiError) throw error;
+      if (timedOut) {
+        throw new ApiError(
+          method === "GET" || method === "HEAD"
+            ? "Máy chủ phản hồi quá lâu. Vui lòng thử lại."
+            : "Máy chủ phản hồi quá lâu; chưa xác nhận thao tác đã được ghi. Vui lòng kiểm tra lại trước khi thử lại.",
+          408, { code: "TIMEOUT", retryable: method === "GET" || method === "HEAD" }
+        );
+      }
+      if (callerSignal?.aborted || error?.name === "AbortError") {
+        throw new ApiError("Yêu cầu đã bị hủy.", 0, { code: "ABORTED", retryable: false });
+      }
+      throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0, { code: "NETWORK_ERROR", retryable: true });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    }
+  };
+
   const execute = async (): Promise<T> => {
-  const legacyResult = await legacyApiRequest<T>(endpoint, options);
-  if (legacyResult !== undefined) return legacyResult;
-  const token = getAuthToken();
-  const headers = new Headers(options.headers || {});
-  
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-  
-  if (options.body && !(options.body instanceof FormData)) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  try {
-    const url = /^https?:\/\//i.test(endpoint) ? endpoint : `${API_BASE_URL}${endpoint}`;
-    const response = await fetch(url, { ...options, headers });
-    
-    if (!response.ok) {
-      let errorData: any = {};
-      try {
-        errorData = await response.json();
-      } catch (e) {
-        // Response was not JSON
+    let attempt = 0;
+    for (;;) {
+      try { return await executeOnce(); }
+      catch (error: any) {
+        const retryable = error instanceof ApiError && error.retryable && error.code !== "ABORTED";
+        if (!retryable || attempt >= maxRetries) throw error;
+        attempt++;
+        const delay = Math.min(2_000, Math.max(0, Number(error.details?.retryAfterMs ?? 200 * attempt) || 0));
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        if (callerSignal?.aborted) throw new ApiError("Yêu cầu đã bị hủy.", 0, { code: "ABORTED", retryable: false });
       }
-      if (response.status === 401) {
-        clearAuthToken();
-        localStorage.removeItem("current_user");
-      }
-      throw new ApiError(getErrorMessage(response.status, errorData.error), response.status, errorData);
     }
-
-    const contentType = response.headers.get("content-type");
-    if (contentType && contentType.includes("application/json")) {
-      return await response.json() as T;
-    }
-    const text = await response.text().catch(() => "");
-    if (!text.trim() && (options.method || "GET").toUpperCase() === "GET") return {} as T;
-    try { return JSON.parse(text) as T; } catch { throw new ApiError("Máy chủ trả về dữ liệu không phải JSON; chưa xác nhận kết quả.", response.status || 502); }
-  } catch (error: any) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0, error);
-  }
   };
+
   if (!policy) {
-    const result = await execute();
-    if (method !== "GET") clearApiCache();
-    return result;
+    try { return await execute(); }
+    finally {
+      // Even a failed/timed-out write may have landed server-side; never let
+      // a pre-write cached read survive it.
+      if (method !== "GET" && method !== "HEAD") clearApiCache();
+    }
   }
-  const cached = apiCache.get(cacheKey);
-  const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
-  const revalidate = () => {
-    const pending = apiInFlight.get(cacheKey) as Promise<T> | undefined;
-    if (pending) return pending;
+  for (let round = 0; round < 3; round++) {
+    const cached = apiCache.get(cacheKey);
+    const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
+    const revalidate = () => {
+      const pending = apiInFlight.get(cacheKey) as Promise<T> | undefined;
+      if (pending) return pending;
+      const generation = apiCacheGeneration;
+      const next = execute().then(value => {
+        if (generation === apiCacheGeneration) apiCache.set(cacheKey, { at: Date.now(), value: cloneCached(value) });
+        return value;
+      }).finally(() => { if (apiInFlight.get(cacheKey) === next) apiInFlight.delete(cacheKey); });
+      apiInFlight.set(cacheKey, next);
+      return next;
+    };
+    if (cached && age <= policy.freshMs) return cloneCached(cached.value) as T;
+    if (cached && age <= policy.staleMs) {
+      void revalidate().catch(() => undefined);
+      return cloneCached(cached.value) as T;
+    }
     const generation = apiCacheGeneration;
-    const next = execute().then(value => {
-      if (generation === apiCacheGeneration) apiCache.set(cacheKey, { at: Date.now(), value: cloneCached(value) });
-      return value;
-    }).finally(() => { if (apiInFlight.get(cacheKey) === next) apiInFlight.delete(cacheKey); });
-    apiInFlight.set(cacheKey, next);
-    return next;
-  };
-  if (cached && age <= policy.freshMs) return cloneCached(cached.value) as T;
-  if (cached && age <= policy.staleMs) {
-    void revalidate().catch(() => undefined);
-    return cloneCached(cached.value) as T;
+    const value = await revalidate();
+    // A mutation/token switch landed while this read was in flight: the
+    // value may predate it, so read again instead of returning stale data.
+    if (generation === apiCacheGeneration) return cloneCached(value);
   }
-  return cloneCached(await revalidate());
+  return cloneCached(await execute());
 }
 
 export const apiClient = {
@@ -494,19 +605,19 @@ export const apiClient = {
   clearAuthToken,
   request,
 
-  get<T>(endpoint: string, headers?: any): Promise<T> {
-    return request<T>(endpoint, { method: "GET", headers });
+  get<T>(endpoint: string, headers?: any, options: ApiRequestOptions = {}): Promise<T> {
+    return request<T>(endpoint, { ...options, method: "GET", headers });
   },
 
-  post<T>(endpoint: string, data?: any, headers?: any): Promise<T> {
-    return request<T>(endpoint, { method: "POST", body: data ? JSON.stringify(data) : undefined, headers });
+  post<T>(endpoint: string, data?: any, headers?: any, options: ApiRequestOptions = {}): Promise<T> {
+    return request<T>(endpoint, { ...options, method: "POST", body: data !== undefined ? JSON.stringify(data) : undefined, headers });
   },
 
-  patch<T>(endpoint: string, data?: any, headers?: any): Promise<T> {
-    return request<T>(endpoint, { method: "PATCH", body: data ? JSON.stringify(data) : undefined, headers });
+  patch<T>(endpoint: string, data?: any, headers?: any, options: ApiRequestOptions = {}): Promise<T> {
+    return request<T>(endpoint, { ...options, method: "PATCH", body: data !== undefined ? JSON.stringify(data) : undefined, headers });
   },
 
-  delete<T>(endpoint: string, headers?: any): Promise<T> {
-    return request<T>(endpoint, { method: "DELETE", headers });
+  delete<T>(endpoint: string, headers?: any, options: ApiRequestOptions = {}): Promise<T> {
+    return request<T>(endpoint, { ...options, method: "DELETE", headers });
   }
 };

@@ -295,8 +295,15 @@ export const persistenceService = {
     return [...byResource.values()];
   },
 
-  toggleBookmark(token: string, payload: BookmarkWritePayload) {
-    return request<{ ok: true; created: boolean; item: any }>("bookmark.toggle", token, payload as unknown as Record<string, unknown>, true);
+  async toggleBookmark(token: string, payload: BookmarkWritePayload) {
+    const result = await request<{ ok: true; created: boolean; item: any }>("bookmark.toggle", token, payload as unknown as Record<string, unknown>, true);
+    // Server-confirmed only, like progress/quiz/review writes: the returned
+    // row must be this resource in the requested state.
+    const confirmed = result.item ? mapRemoteBookmark(result.item) : null;
+    if (!confirmed || confirmed.resourceId !== payload.resourceId || confirmed.active !== payload.active) {
+      throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    }
+    return result;
   },
 
   /** Admin-only scoped learning rows (server enforces role + unit scope). */

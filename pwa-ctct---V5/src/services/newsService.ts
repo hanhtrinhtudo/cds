@@ -32,7 +32,9 @@ export interface PolicySearchParams {
 
 let fallbackUsed = false;
 
-const env = (key: string): string => String((import.meta as any).env?.[key] || "").trim();
+// Governance: never read import.meta.env directly here; previewBackend is
+// the single gate that pins/blocks sources on verified Deploy Preview.
+const env = (key: string): string => previewEnvValue(key);
 const newsApiUrl = () => env("VITE_NEWS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 const NEWS_REQUEST_TIMEOUT_MS = 6500;
 
