@@ -50,6 +50,7 @@ import {
 } from "../../../services/militiaService";
 import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "../../ui";
 import { canonicalRole } from "../../../utils/roleCatalog";
+import { educationQualityService } from "../../../services/educationQualityService";
 
 export type MilitiaSubtab = "overview" | "list" | "import" | "assignment" | "villages";
 
@@ -148,15 +149,24 @@ export default function MilitiaManagement({
 
   const [assignmentType, setAssignmentType] = useState<"topic" | "exam">("topic");
   const [assignmentTargetId, setAssignmentTargetId] = useState("");
-  const [assignmentScope, setAssignmentScope] = useState<"all" | "village" | "category" | "village_category">("all");
+  const [assignmentScope, setAssignmentScope] = useState<"all" | "village" | "category" | "village_category" | "users">("all");
+  const [assignmentPlanId, setAssignmentPlanId] = useState("");
+  const [assignmentLessonId, setAssignmentLessonId] = useState("");
+  const [assignmentRecords, setAssignmentRecords] = useState<any[]>([]);
+  const [assignmentRecordsError, setAssignmentRecordsError] = useState("");
+  const [assignmentLearnerIds, setAssignmentLearnerIds] = useState<string[]>([]);
+  const [assignmentLearnerQuery, setAssignmentLearnerQuery] = useState("");
+  const [assignmentReportError, setAssignmentReportError] = useState("");
+  const [assignmentOpKey, setAssignmentOpKey] = useState(() => `assign_${Date.now()}_${Math.random().toString(36).slice(2)}`);
   const [assignmentVillageId, setAssignmentVillageId] = useState(DEFAULT_VILLAGES[0].id);
   const [assignmentCategory, setAssignmentCategory] = useState<string>(MILITIA_CATEGORIES[0].code);
   const [assignmentDeadline, setAssignmentDeadline] = useState("");
   const [assignmentNote, setAssignmentNote] = useState("");
   const [assignmentRequired, setAssignmentRequired] = useState(true);
   const [assignmentReport, setAssignmentReport] = useState<any>(null);
-  const loadAssignmentReport=async(page=1)=>{try{setAssignmentReport(await militiaService.getAssignmentReport(page,50));}catch{setAssignmentReport(null);}};
-  useEffect(()=>{if(subtab==="assignment")void loadAssignmentReport();},[subtab]);
+  const loadAssignmentReport=async(page=1)=>{try{setAssignmentReport(await militiaService.getAssignmentReport(page,50));setAssignmentReportError("");}catch{setAssignmentReport(null);setAssignmentReportError("Chưa tải được danh sách theo dõi giao học tập. Đây là lỗi tải, không phải chưa có nhiệm vụ.");}};
+  const loadAssignmentRecords=async()=>{try{setAssignmentRecords(await educationQualityService.loadRemoteRecords());setAssignmentRecordsError("");}catch{setAssignmentRecords([]);setAssignmentRecordsError("Chưa tải được kế hoạch/bài giảng từ máy chủ. Đây là lỗi tải, không phải chưa có kế hoạch đã phê duyệt.");}};
+  useEffect(()=>{if(subtab==="assignment"){void loadAssignmentReport();void loadAssignmentRecords();}},[subtab]);
 
   const [villageDrafts, setVillageDrafts] = useState<Record<string, string>>({});
 
@@ -524,8 +534,14 @@ export default function MilitiaManagement({
     setNotice("Đã xuất file bàn giao và xóa mật khẩu tạm khỏi màn hình. Lưu file ở nơi bảo mật, bàn giao xong phải xóa.");
   };
 
+  const assignmentPlans = assignmentRecords.filter(r => r.type === "plan" && ["approved", "active"].includes(r.status));
+  const assignmentLessons = assignmentRecords.filter(r => r.type === "lesson" && r.status === "published" && (!assignmentPlanId || r.payload?.planId === assignmentPlanId));
+  const assignmentLesson = assignmentLessons.find(r => r.id === assignmentLessonId);
+  const assignmentPlan = assignmentPlans.find(r => r.id === (assignmentPlanId || assignmentLesson?.payload?.planId));
+  const eligibleLearners = people.filter(person => forceStatusCode(person.forceStatus) !== "left_force" && person.accountStatus === AccountStatus.ACTIVE && !["admin", "guest"].includes(canonicalRole(person.role) || ""));
   const assignmentRecipients = people.filter(person => {
     if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || ["admin", "guest"].includes(canonicalRole(person.role) || "")) return false;
+    if (assignmentScope === "users") return assignmentLearnerIds.includes(person.id);
     const villageMatches = assignmentScope === "all" || assignmentScope === "category"
       || resolveVillage(person.villageId || person.village, villages).village?.id === assignmentVillageId;
     const categoryMatches = assignmentScope === "all" || assignmentScope === "village"
@@ -535,8 +551,25 @@ export default function MilitiaManagement({
 
   const createAssignment = () => {
     const targetId = assignmentTargetId;
+    if (assignmentType === "topic" && (!assignmentPlanId || !assignmentLesson)) {
+      setActionError("Chọn kế hoạch đã phê duyệt và bài giảng đã phát hành thuộc kế hoạch đó (danh sách lấy từ máy chủ).");
+      return;
+    }
     if (!targetId) {
-      setActionError(assignmentType === "topic" ? "Chưa có bài học để giao." : "Chưa có bài kiểm tra để giao.");
+      setActionError(assignmentType === "topic" ? "Chưa chọn bài giảng đã phát hành để giao." : "Chưa chọn bài kiểm tra để giao.");
+      return;
+    }
+    if (!assignmentRecipients.length) {
+      setActionError(assignmentScope === "users" ? "Chọn ít nhất một người học cụ thể." : "Phạm vi đã chọn chưa có người nhận đủ điều kiện.");
+      return;
+    }
+    if (assignmentType === "topic" && !assignmentDeadline) {
+      setActionError("Nhập hạn hoàn thành cho nhiệm vụ bài giảng.");
+      return;
+    }
+    const planEndsAt = assignmentPlan?.payload?.endsAt ? new Date(assignmentPlan.payload.endsAt).getTime() : NaN;
+    if (assignmentDeadline && Number.isFinite(planEndsAt) && new Date(assignmentDeadline).getTime() > planEndsAt) {
+      setActionError("Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.");
       return;
     }
     if (assignmentDeadline && new Date(assignmentDeadline).getTime() <= Date.now()) {
@@ -549,13 +582,20 @@ export default function MilitiaManagement({
         targetType: assignmentType,
         topicId: assignmentType === "topic" ? targetId : undefined,
         examId: assignmentType === "exam" ? targetId : undefined,
+        planId: assignmentType === "topic" ? assignmentPlanId : undefined,
+        lessonId: assignmentType === "topic" ? assignmentLessonId : undefined,
         scope: assignmentScope,
         villageId: assignmentScope === "village" || assignmentScope === "village_category" ? assignmentVillageId : undefined,
         militiaCategory: assignmentScope === "category" || assignmentScope === "village_category" ? assignmentCategory : undefined,
+        participantUserIds: assignmentScope === "users" ? assignmentRecipients.map(person => person.id) : undefined,
+        recipientUserIds: assignmentScope === "users" ? assignmentRecipients.map(person => person.id) : undefined,
         deadline: assignmentDeadline ? new Date(assignmentDeadline).toISOString() : undefined,
         required: assignmentRequired,
-        note: assignmentNote.trim() || undefined
-      });
+        note: assignmentNote.trim() || undefined,
+        idempotencyKey: assignmentOpKey
+      } as any);
+      setAssignmentOpKey(`assign_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+      await loadAssignmentReport(1);
       setNotice(result.recipientCount !== undefined
         ? `Đã giao học tập cho ${result.recipientCount} đồng chí.`
         : "Máy chủ đã nhận yêu cầu giao học tập nhưng không trả số người nhận; kiểm tra lại danh sách giao trước khi giao tiếp.");
@@ -1145,28 +1185,43 @@ export default function MilitiaManagement({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <label><span className={labelClass}>Loại nội dung</span>
-              <select value={assignmentType} onChange={event => { setAssignmentType(event.target.value as "topic" | "exam"); setAssignmentTargetId(""); }} className={inputClass}>
-                <option value="topic">Bài học</option>
+              <select value={assignmentType} onChange={event => { setAssignmentType(event.target.value as "topic" | "exam"); setAssignmentTargetId(""); setAssignmentPlanId(""); setAssignmentLessonId(""); }} className={inputClass}>
+                <option value="topic">Bài giảng theo kế hoạch</option>
                 <option value="exam">Bài kiểm tra</option>
               </select>
             </label>
-            <label><span className={labelClass}>{assignmentType === "topic" ? "Bài học" : "Bài kiểm tra"}</span>
-              <select value={assignmentTargetId} onChange={event => setAssignmentTargetId(event.target.value)} className={inputClass}>
-                <option value="">Chọn nội dung</option>
-                {assignmentType === "topic"
-                  ? topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)
-                  : exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
+            {assignmentType === "topic" ? (<>
+            <label><span className={labelClass}>Kế hoạch đã phê duyệt (máy chủ) *</span>
+              <select required value={assignmentPlanId} onChange={event => { setAssignmentPlanId(event.target.value); setAssignmentLessonId(""); setAssignmentTargetId(""); }} className={inputClass}>
+                <option value="">Chọn kế hoạch đã phê duyệt/đang thực hiện</option>
+                {assignmentPlans.map(plan => <option key={plan.id} value={plan.id}>{plan.payload?.title}{plan.payload?.endsAt ? ` · đến ${formatDate(plan.payload.endsAt)}` : ""}</option>)}
               </select>
             </label>
+            <label><span className={labelClass}>Bài giảng đã phát hành thuộc kế hoạch *</span>
+              <select required disabled={!assignmentPlanId} value={assignmentLessonId} onChange={event => { const lesson = assignmentLessons.find(r => r.id === event.target.value); setAssignmentLessonId(event.target.value); setAssignmentTargetId(lesson?.payload?.topicId || lesson?.id || ""); }} className={inputClass}>
+                <option value="">{assignmentPlanId ? "Chọn bài giảng đã phát hành" : "Chọn kế hoạch trước"}</option>
+                {assignmentLessons.map(lesson => <option key={lesson.id} value={lesson.id}>{lesson.payload?.title} · {lesson.payload?.versionLabel || "phiên bản hiện hành"}</option>)}
+              </select>
+            </label>
+            {assignmentRecordsError && <div className="md:col-span-2"><Alert variant="warning" description={assignmentRecordsError} /></div>}
+            {!assignmentRecordsError && assignmentPlanId && !assignmentLessons.length && <div className="md:col-span-2"><Alert variant="warning" description="Kế hoạch đã chọn chưa có bài giảng đã phát hành trên máy chủ; không giao bài giảng đang soạn/chưa duyệt." /></div>}
+            </>) : (
+            <label><span className={labelClass}>Bài kiểm tra</span>
+              <select value={assignmentTargetId} onChange={event => setAssignmentTargetId(event.target.value)} className={inputClass}>
+                <option value="">Chọn bài kiểm tra</option>
+                {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
+              </select>
+            </label>)}
             <label><span className={labelClass}>Phạm vi giao</span>
               <select value={assignmentScope} onChange={event => setAssignmentScope(event.target.value as typeof assignmentScope)} className={inputClass}>
                 <option value="all">Toàn xã</option>
                 <option value="village">Theo thôn/bản</option>
                 <option value="category">Theo đối tượng</option>
                 <option value="village_category">Thôn/bản + đối tượng</option>
+                <option value="users">Từng người học cụ thể</option>
               </select>
             </label>
-            <label><span className={labelClass}>Hạn hoàn thành</span>
+            <label><span className={labelClass}>Hạn hoàn thành{assignmentType === "topic" ? " *" : ""}</span>
               <input type="datetime-local" value={assignmentDeadline} onChange={event => setAssignmentDeadline(event.target.value)} className={inputClass} />
             </label>
             {(assignmentScope === "village" || assignmentScope === "village_category") && (
@@ -1183,13 +1238,78 @@ export default function MilitiaManagement({
                 </select>
               </label>
             )}
+            {assignmentScope === "users" && (
+              <fieldset className="md:col-span-2 rounded-lg border p-3">
+                <legend className="px-1 text-sm font-extrabold">Người học cụ thể * (đã chọn {assignmentRecipients.length}/{eligibleLearners.length} đủ điều kiện)</legend>
+                <input aria-label="Tìm người học" placeholder="Tìm theo họ tên, thôn/bản, nhóm lực lượng" value={assignmentLearnerQuery} onChange={e => setAssignmentLearnerQuery(e.target.value)} className={inputClass} />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button type="button" variant="secondary" onClick={() => setAssignmentLearnerIds(eligibleLearners.map(person => person.id))}>Chọn tất cả đủ điều kiện</Button>
+                  <Button type="button" variant="secondary" onClick={() => setAssignmentLearnerIds([])}>Bỏ chọn tất cả</Button>
+                </div>
+                <div className="mt-2 grid max-h-64 gap-1 overflow-y-auto md:grid-cols-2">
+                  {eligibleLearners.filter(person => !assignmentLearnerQuery.trim() || foldVietnamese(`${person.fullName} ${person.village || ""} ${militiaCategoryDisplayLabel(person.militiaCategory)}`).includes(foldVietnamese(assignmentLearnerQuery))).map(person => (
+                    <label key={person.id} className="flex min-h-11 items-center gap-2 rounded border px-2 text-sm">
+                      <input type="checkbox" checked={assignmentLearnerIds.includes(person.id)} onChange={e => setAssignmentLearnerIds(e.target.checked ? Array.from(new Set([...assignmentLearnerIds, person.id])) : assignmentLearnerIds.filter(id => id !== person.id))} />
+                      <span>{person.fullName} · {person.village || "Chưa ghi thôn/bản"} · {militiaCategoryDisplayLabel(person.militiaCategory)}</span>
+                    </label>
+                  ))}
+                  {!eligibleLearners.length && <p className="text-sm font-semibold">Chưa có người học đủ điều kiện trong danh sách đã tải.</p>}
+                </div>
+              </fieldset>
+            )}
             <label className="md:col-span-2"><span className={labelClass}>Ghi chú giao nhiệm vụ</span>
               <input value={assignmentNote} onChange={event => setAssignmentNote(event.target.value)} className={inputClass} placeholder="Ví dụ: Hoàn thành trước buổi sinh hoạt đơn vị" />
             </label>
           </div>
-          <Alert variant="info" description={`Dự kiến ${assignmentRecipients.length} đồng chí nhận nội dung theo danh sách hiện có.`} />
+          <Alert variant="info" description={`Xem trước phạm vi: dự kiến ${assignmentRecipients.length} đồng chí nhận nội dung (${{all:"toàn xã",village:"theo thôn/bản đã chọn",category:"theo nhóm lực lượng đã chọn",village_category:"thôn/bản + nhóm lực lượng đã chọn",users:"từng người học đã chọn"}[assignmentScope]}), chỉ gồm tài khoản đang hoạt động, chưa ra khỏi lực lượng. Số người nhận cuối cùng do máy chủ xác nhận.`} />
           <label className="flex min-h-11 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={assignmentRequired} onChange={e=>setAssignmentRequired(e.target.checked)} /> Nhiệm vụ bắt buộc (bỏ chọn: tự học)</label>
-          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReport&&(<div className="mt-4 space-y-2 text-sm"><p><strong>Báo cáo nhiệm vụ:</strong> tổng {assignmentReport.total??"--"}, đến hạn {assignmentReport.due??"--"}, hoàn thành {assignmentReport.completed??"--"}, chưa hoàn thành {assignmentReport.incomplete??"--"}, quá hạn {assignmentReport.overdue??"--"}, miễn {assignmentReport.exempt??"--"}, hoãn {assignmentReport.deferred??"--"}; tỷ lệ {assignmentReport.participation?.rate==null?"chưa có dữ liệu":`${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`}</p>{(assignmentReport.items||[]).map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2"><span className="min-w-48 flex-1">{a.learnerName||a.assignedToUserId} · {a.topicTitle||a.topicId} · {a.required?"Bắt buộc":"Tự học"} · {({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus]||"Đang cập nhật"} · {a.progressPercent??"--"}%</span><input id={`basis-${a.id}`} aria-label="Căn cứ quyết định" placeholder="Căn cứ quyết định" className="min-h-11 rounded-lg border px-2" /><input id={`defer-${a.id}`} aria-label="Hoãn đến ngày" type="date" className="min-h-11 rounded-lg border px-2" />{["completed","exempt","deferred","equivalent"].map(d=>(<Button key={d} type="button" variant="secondary" onClick={async()=>{const reason=(document.getElementById(`basis-${a.id}`) as HTMLInputElement)?.value.trim();if(!reason){window.alert("Vui lòng nhập căn cứ quyết định.");return;}const deferredUntil=(document.getElementById(`defer-${a.id}`) as HTMLInputElement)?.value||undefined;if(d==="deferred"&&!deferredUntil){window.alert("Vui lòng chọn ngày hoãn đến.");return;}await militiaService.decideAssignment(a.id,d,reason,deferredUntil?new Date(deferredUntil).toISOString():undefined,Number(a.version||1));await loadAssignmentReport(assignmentReport.pagination?.page||1);}}>{({completed:"Xác nhận hoàn thành",exempt:"Miễn",deferred:"Hoãn",equivalent:"Tương đương"} as any)[d]}</Button>))}</div>))}{assignmentReport.pagination&&<div className="flex gap-2"><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasPrevious} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page-1)}>Trang trước</Button><span>Trang {assignmentReport.pagination.page}/{assignmentReport.pagination.totalPages}</span><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasNext} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page+1)}>Trang sau</Button></div>}</div>)}
+          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReportError && <Alert variant="warning" description={assignmentReportError} />}
+          {assignmentReport && (
+            <div className="mt-4 space-y-2 text-sm" aria-label="Theo dõi giao học tập">
+              <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`} · đang hiển thị {(assignmentReport.items || []).length}/{assignmentReport.total ?? "--"} lượt</p>
+              {(assignmentReport.items || []).map((a: any) => {
+                const person = people.find(x => x.id === a.assignedToUserId);
+                const plan = assignmentRecords.find(r => r.id === a.planId);
+                const lesson = assignmentRecords.find(r => r.id === a.lessonId);
+                const statusLabel = ({ not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành", overdue: "Quá hạn", exempt: "Được miễn", deferred: "Được hoãn", equivalent: "Hoàn thành tương đương" } as any)[a.participantStatus] || "Đang cập nhật";
+                return (
+                  <div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2">
+                    <span className="min-w-48 flex-1">
+                      <strong>{a.learnerName || person?.fullName || a.assignedToUserId}</strong>
+                      {` · ${person?.village || a.assignedVillageId || "Chưa ghi thôn/bản"} · ${militiaCategoryDisplayLabel(a.assignedMilitiaCategory || person?.militiaCategory)}`}
+                      {` · ${a.topicTitle || lesson?.payload?.title || a.topicId || "Nội dung học tập"}`}
+                      {plan ? ` · Kế hoạch: ${plan.payload?.title}` : ""}{a.lessonVersion ? ` · Bài giảng ${a.lessonVersion}` : ""}
+                      {` · ${a.required ? "Bắt buộc" : "Tự học"} · Trạng thái: ${statusLabel} · Tiến độ: ${a.progressPercent ?? "--"}%`}
+                      {a.deadline ? ` · Hạn: ${formatDate(a.effectiveDeadline || a.deadline)}` : " · Chưa ghi hạn"}
+                      {a.deferredUntil ? ` · Hoãn đến: ${formatDate(a.deferredUntil)}` : ""}
+                      {a.createdAt ? ` · Giao ngày: ${formatDate(a.createdAt)}` : ""}
+                      {a.note ? ` · Ghi chú: ${a.note}` : ""}
+                    </span>
+                    <input id={`basis-${a.id}`} aria-label="Căn cứ quyết định" placeholder="Căn cứ quyết định" className="min-h-11 rounded-lg border px-2" />
+                    <input id={`defer-${a.id}`} aria-label="Hoãn đến ngày" type="date" className="min-h-11 rounded-lg border px-2" />
+                    {["completed", "exempt", "deferred", "equivalent"].map(d => (
+                      <Button key={d} type="button" variant="secondary" onClick={async () => {
+                        const reason = (document.getElementById(`basis-${a.id}`) as HTMLInputElement)?.value.trim();
+                        if (!reason) { window.alert("Vui lòng nhập căn cứ quyết định."); return; }
+                        const deferredUntil = (document.getElementById(`defer-${a.id}`) as HTMLInputElement)?.value || undefined;
+                        if (d === "deferred" && !deferredUntil) { window.alert("Vui lòng chọn ngày hoãn đến."); return; }
+                        await militiaService.decideAssignment(a.id, d, reason, deferredUntil ? new Date(deferredUntil).toISOString() : undefined, Number(a.version || 1));
+                        await loadAssignmentReport(assignmentReport.pagination?.page || 1);
+                      }}>{({ completed: "Xác nhận hoàn thành", exempt: "Miễn", deferred: "Hoãn", equivalent: "Tương đương" } as any)[d]}</Button>
+                    ))}
+                  </div>
+                );
+              })}
+              {!(assignmentReport.items || []).length && <p className="rounded border p-3 text-center font-semibold">Chưa có nhiệm vụ đã giao trong danh sách theo dõi.</p>}
+              {assignmentReport.pagination && (
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasPrevious} onClick={() => loadAssignmentReport(assignmentReport.pagination.page - 1)}>Trang trước</Button>
+                  <span>Trang {assignmentReport.pagination.page}/{assignmentReport.pagination.totalPages}</span>
+                  <Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasNext} onClick={() => loadAssignmentReport(assignmentReport.pagination.page + 1)}>Trang sau</Button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
