@@ -1,6 +1,6 @@
 import { attendanceStats, isActualSession } from "./centralizedSessions";
-import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning";
-export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning";
+import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
+export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; position?:string; forceStatus?:string; accountStatus?:string; status?:string; isPartyMember?:boolean|string; partyMember?:boolean|string; }
 export interface QualityQuestion { id:string; topicId?:string; questionText?:string; text?:string; options?:string[]; correctAnswers?:number[]; explanation?:string; }

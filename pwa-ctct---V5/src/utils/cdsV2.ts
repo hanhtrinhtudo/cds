@@ -19,9 +19,9 @@ export const registerCsv=(rows:any[])=>["Kỳ báo cáo,Mã người học,Kết
 export const canEditRegister=(s:string)=>s==="open";
 export const inspectionKind=(k:string)=>({retest:"Kiểm tra lại",appeal:"Phúc khảo",inspection:"Phúc tra cấp có thẩm quyền",phuc_tra:"Phúc tra cấp có thẩm quyền",phuc_khao:"Phúc khảo",kiem_tra_lai:"Kiểm tra lại"} as any)[k]||"Không xác định";
 export const aiAnswerAllowed=(a:any)=>Boolean(a?.citations?.length&&a.citations.every((c:any)=>c.source&&c.approved));
-import { resolutionApplicable as resolutionApplicableImpl } from "./resolutionLearning";
+import { resolutionApplicable as resolutionApplicableImpl } from "./resolutionLearning.ts";
 export const resolutionApplicable=(u:any)=>resolutionApplicableImpl(u);
-export { resolutionAudience, resolutionStats } from "./resolutionLearning";
+export { resolutionAudience, resolutionStats } from "./resolutionLearning.ts";
 export const learnerNav=["Trang chủ","Học tập","Ôn tập","Kiểm tra","Hồ sơ","Khám phá"];
 export const adminNav=["Tổng quan","Kế hoạch","Tổ chức giáo dục","Kiểm tra","Người học","Chất lượng","Báo cáo","Quản trị"];
 
