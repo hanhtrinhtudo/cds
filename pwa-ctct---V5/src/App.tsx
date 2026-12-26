@@ -15,7 +15,7 @@ const CdsV2Center = lazy(() => import("./components/CdsV2Center"));
 const AdminPanel = lazy(() => import("./components/AdminPanel"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
-const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải chuyên mục…</div>;
+const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
 import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
@@ -208,6 +208,7 @@ export default function App() {
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
   const [persistenceLoadError, setPersistenceLoadError] = useState("");
+  const [dataLoadError, setDataLoadError] = useState("");
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
@@ -252,10 +253,13 @@ export default function App() {
   const loadAllData = async () => {
   if (isLegacyAppsScriptAuthMode()) {
     const sessionUser = authService.getCurrentUser();
-    const [fetchedTopics, fetchedExams] = await Promise.all([
-      settleBootstrap(learningService.getTopics().catch(() => []), [] as LearningTopic[]),
-      settleBootstrap(examService.getExams().catch(() => []), [] as Exam[])
+    const [topicsResult, examsResult] = await Promise.allSettled([
+      settleBootstrap(learningService.getTopics(), [] as LearningTopic[]),
+      settleBootstrap(examService.getExams(), [] as Exam[])
     ]);
+    const fetchedTopics = topicsResult.status === "fulfilled" ? topicsResult.value : topics;
+    const fetchedExams = examsResult.status === "fulfilled" ? examsResult.value : exams;
+    setDataLoadError(topicsResult.status === "rejected" || examsResult.status === "rejected" ? "Một phần dữ liệu chưa tải được; số liệu hiển thị có thể chưa cập nhật, không đồng nghĩa bằng 0." : "");
 
     setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
     setTopics(dedupeTopics(fetchedTopics));
@@ -294,7 +298,7 @@ export default function App() {
         fetchedNotifications,
         fetchedAuditLogs,
         fetchedRankings
-      ] = await Promise.all([
+      ] = (await Promise.allSettled([
         canViewUsers ? userService.getUsers() : Promise.resolve([]),
         userService.getUnits(),
         learningService.getTopics(),
@@ -306,7 +310,7 @@ export default function App() {
         notificationService.getNotifications(),
         canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([]),
         reportService.getRankings()
-      ]);
+      ])).map((r:any)=>r.status==="fulfilled"?r.value:[]) as any;
 
       setUsers(dedupeById(fetchedUsers));
       setUnits(fetchedUnits);
@@ -329,6 +333,7 @@ export default function App() {
         setAverageScore(calculateLatestResultScore(meUser.id, fetchedQuizHistory, fetchedExamHistory));
       }
     } catch (err) {
+      setDataLoadError("Chưa tải được dữ liệu hệ thống; dữ liệu đang hiển thị có thể chưa cập nhật.");
       console.error("Lỗi đồng bộ dữ liệu hệ thống:", err);
     }
   };
@@ -986,9 +991,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   // Loading Indicator for backend hydration
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[var(--app-color-brand-primary-dark)] flex flex-col items-center justify-center text-white" id="app-loading-screen">
-        <div className="w-12 h-12 border-4 border-[var(--app-color-brand-gold)] border-t-transparent rounded-full motion-spinner mb-4"></div>
-        <p className="text-sm font-bold font-sans tracking-wide">ĐANG ĐỒNG BỘ DỮ LIỆU BAN CHQS XÃ YÊN THẾ...</p>
+      <div className="min-h-screen bg-[var(--app-color-brand-primary-dark)] flex flex-col items-center justify-center text-white" id="app-loading-screen" role="status" aria-live="polite" aria-busy="true">
+        <div className="w-12 h-12 border-4 border-[var(--app-color-brand-gold)] border-t-transparent rounded-full motion-spinner mb-4" aria-hidden="true"></div>
+        <p className="text-sm font-bold font-sans tracking-wide">Đang tải dữ liệu…</p>
       </div>
     );
   }
@@ -1083,6 +1088,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
+        {(dataLoadError||persistenceLoadError)&&<div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900"><span>{dataLoadError||persistenceLoadError}</span><button type="button" className="font-bold underline" onClick={()=>{setDataLoadError("");void loadAllData();if(currentUser)void hydratePersistenceData(currentUser);}}>Thử lại</button></div>}
         {/* 1. TOP APP BAR */}
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="flex items-center gap-2">
