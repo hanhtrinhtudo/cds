@@ -54,6 +54,7 @@ import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./s
 import { scrollAppToTop } from "./utils/scroll";
 import { avatarInitial, displayPersonName } from "./utils/display";
 import { deriveAdminLearningData } from "./utils/adminLearning";
+import { publishedLibrary } from "./utils/cdsV2";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -123,6 +124,9 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
   const payload = record?.payload || {};
   const title = String(payload.title || "").trim();
   if (!title || record.status !== "published" || !["lesson", "library"].includes(record.type)) return null;
+  // Học liệu thư viện thiếu nguồn/phiên bản/phạm vi/nội dung không thành
+  // chuyên đề học tập với mô tả dự phòng; chỉ bản đủ căn cứ mới tới người học.
+  if (record.type === "library" && publishedLibrary([record]).length === 0) return null;
   const legal = /pháp luật|luật|nghị định|thông tư/i.test(`${title} ${payload.topic || ""}`);
   return {
     id: record.id, title,
