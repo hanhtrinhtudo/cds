@@ -456,11 +456,20 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
     return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
   }
-  if (method === "POST" && pathname === "/api/quiz/questions") return await legacyRequest("assessment_question_upsert",{question:body}) as T;
+  if (method === "POST" && pathname === "/api/quiz/questions") return (await legacyRequest("assessment_question_upsert",{question:body}))?.item as T;
+  if (method === "GET" && pathname === "/api/quiz/questions") return await legacyRequest("assessment_questions_list",Object.fromEntries(parsedEndpoint.searchParams)) as T;
+  const questionTransition=pathname.match(/^\/api\/quiz\/questions\/([^/]+)\/transition$/);
+  if (method === "POST" && questionTransition) return (await legacyRequest("assessment_question_transition",{id:decodeId(questionTransition[1]),...body}))?.item as T;
+  const questionPatch=pathname.match(/^\/api\/quiz\/questions\/([^/]+)$/);
+  if (method === "PATCH" && questionPatch) return (await legacyRequest("assessment_question_upsert",{question:{id:decodeId(questionPatch[1]),...body}}))?.item as T;
   if (method === "GET" && pathname === "/api/exams") { const r:any=await legacyRequest("assessment_exams"); const items=Array.isArray(r)?r:r?.items; if(!Array.isArray(items)) throw new ApiError("[APPS_SCRIPT_OUTDATED] Máy chủ chưa trả danh sách kỳ kiểm tra.",501,{code:"APPS_SCRIPT_OUTDATED"}); return items as T; }
   if (method === "POST" && pathname === "/api/exams") return (await legacyRequest("assessment_exam_upsert",body))?.item as T;
   const examTransition=pathname.match(/^\/api\/exams\/([^/]+)\/(approve|publish)$/);
   if (method === "POST" && examTransition) return (await legacyRequest(examTransition[2]==="approve"?"assessment_exam_approve":"assessment_exam_publish",{id:decodeId(examTransition[1])}))?.item as T;
+  const examDetail=pathname.match(/^\/api\/exams\/([^/]+)$/);
+  if (method === "GET" && examDetail) return (await legacyRequest("assessment_exam_detail",{id:decodeId(examDetail[1])}))?.item as T;
+  if (method === "POST" && pathname === "/api/exam-attempts/start") { const r:any=await legacyRequest("assessment_exam_start",body); return {...r.attempt,questions:r.questions,exam:r.exam,resumed:r.resumed} as T; }
+  if (method === "POST" && pathname === "/api/exam-attempts/save-attempt") return (await legacyRequest("assessment_exam_save_draft",{attemptId:body.id||body.attemptId,answers:body.answers||{}}))?.attempt as T;
   const examResults=pathname.match(/^\/api\/exams\/([^/]+)\/results$/);
   if (method === "GET" && examResults) return await legacyRequest("assessment_results",{examId:decodeId(examResults[1]),page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
   const examReview=pathname.match(/^\/api\/exam-attempts\/([^/]+)\/review$/);if(method==="GET"&&examReview)return await legacyRequest("assessment_review",{id:decodeId(examReview[1])}) as T;
@@ -476,7 +485,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   const sessionAction=pathname.match(/^\/api\/centralized-sessions\/([^/]+)\/(transition|register|attendance|makeup)$/);if(method==="POST"&&sessionAction)return await legacyRequest("centralized_"+sessionAction[2],{id:decodeId(sessionAction[1]),...body}) as T;
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
   const remedialComparison=pathname.match(/^\/api\/remediation\/([^/]+)\/comparison$/);if(method==="GET"&&remedialComparison)return await legacyRequest("remediation_comparison",{assignmentId:decodeId(remedialComparison[1])}) as T;
-  if (method === "POST" && pathname === "/api/exam-attempts/submit") return await legacyRequest("assessment_submit",body) as T;
+  if (method === "POST" && pathname === "/api/exam-attempts/submit") { const r:any=await legacyRequest("assessment_submit",body); return {attempt:r.attempt,passed:r.passed,score:r.score,classification:r.classification,assessmentType:r.assessmentType,idempotent:r.idempotent===true} as T; }
   if (method === "GET" && pathname === "/api/exam-attempts/history") { const r:any=await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official"}); return (Array.isArray(r)?r:r?.items||[]) as T; }
   if (method === "GET" && pathname === "/api/education-quality/records") {
     return await legacyRequest("quality_records_list") as T;

@@ -12,7 +12,32 @@ export const quizService = {
   },
 
   async updateQuestion(id: string, updates: Partial<Question>): Promise<Question> {
-    return apiClient.patch<Question>(`/api/quiz/questions/${id}`, updates);
+    return apiClient.patch<Question>(`/api/quiz/questions/${encodeURIComponent(id)}`, updates);
+  },
+
+  /** QB-02 lifecycle transition (draft→approved→published→retired). */
+  async transitionQuestion(id: string, status: string, reviewNote?: string): Promise<Question> {
+    return apiClient.post<Question>(`/api/quiz/questions/${encodeURIComponent(id)}/transition`, { status, reviewNote });
+  },
+
+  /** QB-04: one page of the question bank with exact totals, so banks
+   *  larger than 100 questions are fully reachable page by page. */
+  async getQuestionBankPage(params: { page?: number; pageSize?: number; topicId?: string; bankStatus?: string; assessmentType?: string } = {}): Promise<{
+    items: Question[]; total: number;
+    pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  }> {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== "") query.set(key, String(value));
+    });
+    const payload = await apiClient.get<any>(`/api/quiz/questions?${query.toString()}`);
+    const items = Array.isArray(payload) ? payload : payload?.items || [];
+    const total = Number(payload?.total ?? items.length);
+    return {
+      items,
+      total,
+      pagination: payload?.pagination || { page: 1, pageSize: items.length || 50, total, totalPages: 1 },
+    };
   },
   async getQuestions(): Promise<Question[]> {
     // Ôn tập dùng bộ câu hỏi luyện tập biên dịch sẵn; không tải file câu hỏi công khai.
