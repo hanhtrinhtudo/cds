@@ -101,7 +101,7 @@ const formatDate = (value?: string): string => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("vi-VN");
 };
 
-const percent = (value: number): string => `${Math.round(value)}%`;
+const percent = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : `${Math.round(value)}%`;
 const scoreText = (value: number | null): string => value === null ? "--" : value.toFixed(1).replace(".", ",");
 
 export default function MilitiaManagement({
@@ -214,10 +214,11 @@ export default function MilitiaManagement({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canManage]);
 
-  const aggregatePeople = useMemo(
-    () => (canManage ? people : users.filter(isMilitiaLike).map(withMilitiaUnit)),
-    [canManage, people, users]
-  );
+  const aggregatePeople = useMemo(() => {
+    const rows = canManage ? people : users.filter(isMilitiaLike).map(withMilitiaUnit);
+    const seen = new Set<string>();
+    return rows.filter(person => { const k = String(person.username || person.id).toLowerCase(); if (!person.id || seen.has(k)) return false; seen.add(k); return true; });
+  }, [canManage, people, users]);
 
   const summary: Summary = useMemo(() => {
     const local = buildMilitiaMatrix(
@@ -232,11 +233,11 @@ export default function MilitiaManagement({
     const byCategory = Object.fromEntries(MILITIA_CATEGORIES.map(category => [category.code, 0])) as Summary["byCategory"];
     Object.entries(report.byCategory || {}).forEach(([key, value]) => {
       const code = militiaCategoryCode(key);
-      if (code) byCategory[code] = Number(value) || 0;
+      if (code) byCategory[code] += Number(value) || 0;
     });
     const byStatus = Object.fromEntries(FORCE_STATUSES.map(status => [status.code, 0])) as Summary["byStatus"];
     Object.entries(report.byStatus || {}).forEach(([key, value]) => {
-      byStatus[forceStatusCode(key)] = Number(value) || 0;
+      byStatus[forceStatusCode(key)] += Number(value) || 0;
     });
     const matrix = villages.map(village => {
       const row = report.matrix?.find(item =>
@@ -245,46 +246,47 @@ export default function MilitiaManagement({
       const rowByCategory = Object.fromEntries(MILITIA_CATEGORIES.map(category => [category.code, 0])) as Summary["matrix"][number]["byCategory"];
       Object.entries(row?.byCategory || {}).forEach(([key, value]) => {
         const code = militiaCategoryCode(key);
-        if (code) rowByCategory[code] = Number(value) || 0;
+        if (code) rowByCategory[code] += Number(value) || 0;
       });
-      return { village, total: Number(row?.total) || Object.values(rowByCategory).reduce((sum, value) => sum + value, 0), byCategory: rowByCategory };
+      const categoryTotal = Object.values(rowByCategory).reduce((sum, value) => sum + value, 0); return { village, total: categoryTotal > 0 ? categoryTotal : (Number(row?.total) || 0), byCategory: rowByCategory };
     });
     return { total: report.total, villageTotal: matrix.reduce((sum, row) => sum + row.total, 0), noVillageTotal: Math.max(0, report.total - matrix.reduce((sum, row) => sum + row.total, 0)), byCategory, byStatus, matrix };
   }, [aggregatePeople, canManage, report, villages]);
 
-  const requiredTopics = useMemo(() => {
-    const required = topics.filter(topic => topic.required);
-    return required.length ? required : topics;
-  }, [topics]);
+  const requiredTopics = useMemo(() => topics.filter(topic => topic.required), [topics]);
 
   const learningByPerson = useMemo(() => {
-    const map = new Map<string, { completion: number; averageScore: number | null; needsSupport: boolean }>();
+    const map = new Map<string, { completion: number | null; completedRequired: number; requiredTotal: number; averageScore: number | null; needsSupport: boolean }>();
     aggregatePeople.forEach(person => {
       const personProgress = progress.filter(item => item.userId === person.id);
-      const completed = requiredTopics.filter(topic =>
+      const completed = requiredTopics.length ? requiredTopics.filter(topic =>
         personProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
-      ).length;
-      const completion = requiredTopics.length ? completed / requiredTopics.length * 100 : 0;
+      ).length : new Set(personProgress.filter(item => item.status === LearningStatus.COMPLETED).map(item => item.topicId)).size;
+      const completion = requiredTopics.length ? completed / requiredTopics.length * 100 : null;
+      const seenAttempts = new Set<string>();
       const scores = [
-        ...quizAttempts.filter(item => item.userId === person.id && item.status === "submitted").map(item => item.score),
-        ...examAttempts.filter(item => item.userId === person.id && ["submitted", "graded", "reviewed"].includes(item.status)).map(item => item.score)
-      ].filter(score => Number.isFinite(score));
+        ...quizAttempts.filter(item => item.userId === person.id && item.status === "submitted"),
+        ...examAttempts.filter(item => item.userId === person.id && ["submitted", "graded", "reviewed"].includes(item.status))
+      ].filter(item => { const k = String(item.id || ""); if (k && seenAttempts.has(k)) return false; if (k) seenAttempts.add(k); return Number.isFinite(item.score) && item.score >= 0 && item.score <= 10; }).map(item => item.score);
       const averageScore = scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
       const needsSupport = personProgress.some(item => item.needReview || item.status === LearningStatus.NEED_REVIEW)
         || (averageScore !== null && averageScore < 6)
-        || (requiredTopics.length > 0 && completion < 50);
-      map.set(person.id, { completion, averageScore, needsSupport });
+        || (completion !== null && completion < 50);
+      map.set(person.id, { completion, completedRequired: completed, requiredTotal: requiredTopics.length, averageScore, needsSupport });
     });
     return map;
   }, [aggregatePeople, examAttempts, progress, quizAttempts, requiredTopics]);
 
   const learningGroup = (groupPeople: User[]) => {
-    if (!groupPeople.length) return { total: 0, completion: 0, averageScore: null as number | null, needsSupport: 0 };
-    const values = groupPeople.map(person => learningByPerson.get(person.id)).filter(Boolean) as Array<{ completion: number; averageScore: number | null; needsSupport: boolean }>;
+    if (!groupPeople.length) return { total: 0, completion: null as number | null, completionNumerator: 0, completionDenominator: 0, averageScore: null as number | null, needsSupport: 0 };
+    const values = groupPeople.map(person => learningByPerson.get(person.id)).filter(Boolean) as Array<{ completion: number | null; completedRequired: number; requiredTotal: number; averageScore: number | null; needsSupport: boolean }>;
     const scores = values.map(item => item.averageScore).filter((score): score is number => score !== null);
+    const numerator = values.reduce((sum, item) => sum + item.completedRequired, 0);
+    const denominator = values.reduce((sum, item) => sum + item.requiredTotal, 0);
     return {
       total: groupPeople.length,
-      completion: values.reduce((sum, item) => sum + item.completion, 0) / groupPeople.length,
+      completion: denominator ? numerator / denominator * 100 : null,
+      completionNumerator: numerator, completionDenominator: denominator,
       averageScore: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
       needsSupport: values.filter(item => item.needsSupport).length
     };
@@ -1187,7 +1189,7 @@ export default function MilitiaManagement({
           </div>
           <Alert variant="info" description={`Dự kiến ${assignmentRecipients.length} đồng chí nhận nội dung theo danh sách hiện có.`} />
           <label className="flex min-h-11 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={assignmentRequired} onChange={e=>setAssignmentRequired(e.target.checked)} /> Nhiệm vụ bắt buộc (bỏ chọn: tự học)</label>
-          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReport&&(<div className="mt-4 space-y-2 text-sm"><p><strong>Báo cáo nhiệm vụ:</strong> tổng {assignmentReport.total||0}, đến hạn {assignmentReport.due||0}, hoàn thành {assignmentReport.completed||0}, chưa hoàn thành {assignmentReport.incomplete||0}, quá hạn {assignmentReport.overdue||0}, miễn {assignmentReport.exempt||0}, hoãn {assignmentReport.deferred||0}; tỷ lệ {assignmentReport.participation?.rate==null?"chưa có dữ liệu":`${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`}</p>{(assignmentReport.items||[]).map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2"><span className="min-w-48 flex-1">{a.learnerName||a.assignedToUserId} · {a.topicTitle||a.topicId} · {a.required?"Bắt buộc":"Tự học"} · {({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus]||"Đang cập nhật"} · {a.progressPercent||0}%</span><input id={`basis-${a.id}`} aria-label="Căn cứ quyết định" placeholder="Căn cứ quyết định" className="min-h-11 rounded-lg border px-2" /><input id={`defer-${a.id}`} aria-label="Hoãn đến ngày" type="date" className="min-h-11 rounded-lg border px-2" />{["completed","exempt","deferred","equivalent"].map(d=>(<Button key={d} type="button" variant="secondary" onClick={async()=>{const reason=(document.getElementById(`basis-${a.id}`) as HTMLInputElement)?.value.trim();if(!reason){window.alert("Vui lòng nhập căn cứ quyết định.");return;}const deferredUntil=(document.getElementById(`defer-${a.id}`) as HTMLInputElement)?.value||undefined;if(d==="deferred"&&!deferredUntil){window.alert("Vui lòng chọn ngày hoãn đến.");return;}await militiaService.decideAssignment(a.id,d,reason,deferredUntil?new Date(deferredUntil).toISOString():undefined,Number(a.version||1));await loadAssignmentReport(assignmentReport.pagination?.page||1);}}>{({completed:"Xác nhận hoàn thành",exempt:"Miễn",deferred:"Hoãn",equivalent:"Tương đương"} as any)[d]}</Button>))}</div>))}{assignmentReport.pagination&&<div className="flex gap-2"><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasPrevious} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page-1)}>Trang trước</Button><span>Trang {assignmentReport.pagination.page}/{assignmentReport.pagination.totalPages}</span><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasNext} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page+1)}>Trang sau</Button></div>}</div>)}
+          <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReport&&(<div className="mt-4 space-y-2 text-sm"><p><strong>Báo cáo nhiệm vụ:</strong> tổng {assignmentReport.total??"--"}, đến hạn {assignmentReport.due??"--"}, hoàn thành {assignmentReport.completed??"--"}, chưa hoàn thành {assignmentReport.incomplete??"--"}, quá hạn {assignmentReport.overdue??"--"}, miễn {assignmentReport.exempt??"--"}, hoãn {assignmentReport.deferred??"--"}; tỷ lệ {assignmentReport.participation?.rate==null?"chưa có dữ liệu":`${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`}</p>{(assignmentReport.items||[]).map((a:any)=>(<div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2"><span className="min-w-48 flex-1">{a.learnerName||a.assignedToUserId} · {a.topicTitle||a.topicId} · {a.required?"Bắt buộc":"Tự học"} · {({not_started:"Chưa bắt đầu",in_progress:"Đang thực hiện",completed:"Đã hoàn thành",overdue:"Quá hạn",exempt:"Được miễn",deferred:"Được hoãn",equivalent:"Hoàn thành tương đương"} as any)[a.participantStatus]||"Đang cập nhật"} · {a.progressPercent??"--"}%</span><input id={`basis-${a.id}`} aria-label="Căn cứ quyết định" placeholder="Căn cứ quyết định" className="min-h-11 rounded-lg border px-2" /><input id={`defer-${a.id}`} aria-label="Hoãn đến ngày" type="date" className="min-h-11 rounded-lg border px-2" />{["completed","exempt","deferred","equivalent"].map(d=>(<Button key={d} type="button" variant="secondary" onClick={async()=>{const reason=(document.getElementById(`basis-${a.id}`) as HTMLInputElement)?.value.trim();if(!reason){window.alert("Vui lòng nhập căn cứ quyết định.");return;}const deferredUntil=(document.getElementById(`defer-${a.id}`) as HTMLInputElement)?.value||undefined;if(d==="deferred"&&!deferredUntil){window.alert("Vui lòng chọn ngày hoãn đến.");return;}await militiaService.decideAssignment(a.id,d,reason,deferredUntil?new Date(deferredUntil).toISOString():undefined,Number(a.version||1));await loadAssignmentReport(assignmentReport.pagination?.page||1);}}>{({completed:"Xác nhận hoàn thành",exempt:"Miễn",deferred:"Hoãn",equivalent:"Tương đương"} as any)[d]}</Button>))}</div>))}{assignmentReport.pagination&&<div className="flex gap-2"><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasPrevious} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page-1)}>Trang trước</Button><span>Trang {assignmentReport.pagination.page}/{assignmentReport.pagination.totalPages}</span><Button type="button" variant="secondary" disabled={!assignmentReport.pagination.hasNext} onClick={()=>loadAssignmentReport(assignmentReport.pagination.page+1)}>Trang sau</Button></div>}</div>)}
         </section>
       )}
 
