@@ -22,7 +22,7 @@ const FIELDS: Record<QualityRecordType,string[]> = {
   effectiveness:["cohort","phase","measuredAt","periodStart","periodEnd","source","completionNumerator","completionDenominator","completionRate","knowledgeScoreSum","knowledgeCount","knowledgeScore","remediationNumerator","remediationDenominator","remediationRate","attendanceNumerator","attendanceDenominator","attendanceRate","note","createdBy"],
   recognition:["nomineeId","nomineeName","category","evidence","status","proposedBy","createdAt","phase05","achievementType","period","basis","sourceRefs","sourceSummary","evaluatedAt","history","confirmedBy","confirmedAt","publishedAt","revokedBy","revokedAt","decisionReason","uniqueKey"]
 ,
-  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
+  plan:["title","basis","startsAt","endsAt","audience","program","approver","evidenceRef","planId","history"],lesson:["reviewNote","history","title","planId","topicId","source","instructor","versionLabel","reviewQuestions","lessonsLearned","contentRef","content","assignmentId","objective","contentMethod","fileId","fileName","fileMime","fileSize","fileExt","fileUploadedAt","fileUploadedBy","fileSha256","previousFiles"],library:["title","topicId","source","versionLabel","scope","contentRef","content","assignmentId"],interactive:["kind","launchId","sessionId","planId","phase","questionId","choice","correct","aggregate","opensAt","closesAt","questionText","optionsJson","gradedByBackend","answeredAt","promptId"],spaced_review:["learnerId","topicId","questionId","stage","dueAt","correct","sourceAttemptId","questionText","optionsJson","gradedByBackend","lastResult","history"],scenario:["title","topic","topicId","context","question","options","guidance","explanation","basis","source","versionLabel"],register:["period","learnerId","result","source","history","sourceRef","sourceRefs","aggregate","computedFrom","adjustmentBasis","adjustmentHistory","manualAdjustment"],inspection:["kind","period","basis","history","dossierRef","learnerId","linkedRef","evidenceRef","outcome","decisionBasis"],resolution_task:["learnerId","title","basis","dueDate","actionPlan"]
 };
 const STATUSES: Record<QualityRecordType,string[]> = {
   reflection:["submitted","reviewed","returned"], remediation:["planned","in_progress","retest","completed"],
@@ -398,15 +398,25 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       if(!["pre","mid","post"].includes(text(next.payload.phase)))throw new QualityRecordError("INVALID_PHASE","Giai đoạn câu hỏi phải là pre/mid/post.",422);
       const opens=Date.parse(text(next.payload.opensAt)),closes=Date.parse(text(next.payload.closesAt));
       if(!Number.isFinite(opens)||!Number.isFinite(closes)||closes<=opens)throw new QualityRecordError("INVALID_WINDOW","Thời gian nhận trả lời không hợp lệ.",422);
-      const sess=(ctx.sessions||[]).find(x=>x.id===text(next.payload.sessionId));
-      if(ctx.sessions&&!sess)throw new QualityRecordError("SESSION_NOT_FOUND","sessionId phải là buổi học tập trung thực tế, không dùng mã chuyên đề.",422);
-      if(sess){if(sess.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Chỉ phát câu hỏi trong buổi học đã công bố.",409);
-        const ss=Date.parse(sess.startsAt||""),se=Date.parse(sess.endsAt||"");
-        if(Number.isFinite(ss)&&opens<ss-15*60000)throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);
-        if(Number.isFinite(se)&&closes>se+15*60000)throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);}
-      const q=(ctx.questions||[]).find(x=>x.id===text(next.payload.questionId));
-      if(ctx.questions&&!q)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng câu hỏi backend.",422);
-      if(q){next.payload.questionText=q.questionText||q.text||"";next.payload.optionsJson=JSON.stringify(q.options||[]);}
+      if(!existing&&next.status!=="question")throw new QualityRecordError("INVALID_STATUS","Câu hỏi tương tác chỉ phát ở trạng thái đang nhận trả lời.",422);
+      if(existing&&(existing.status==="closed"||!["question","closed"].includes(next.status)))throw new QualityRecordError("PROMPT_CLOSED","Câu hỏi đã đóng không mở lại hoặc đổi trạng thái; hãy phát lượt mới.",409);
+      if(!ctx.sessions||!ctx.questions)throw new QualityRecordError("BACKEND_CONTEXT_REQUIRED","Chưa xác minh được buổi học và ngân hàng câu hỏi trên máy chủ.",503);
+      const sess=ctx.sessions.find(x=>x.id===text(next.payload.sessionId));
+      if(!sess)throw new QualityRecordError("SESSION_NOT_FOUND","sessionId phải là buổi học tập trung thực tế, không dùng mã chuyên đề.",422);
+      if(sess.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Chỉ phát câu hỏi trong buổi học đã công bố.",409);
+      const ss=Date.parse(sess.startsAt||""),se=Date.parse(sess.endsAt||"");
+      if(!Number.isFinite(ss)||!Number.isFinite(se)||se<=ss)throw new QualityRecordError("SESSION_INVALID","Buổi học chưa có thời gian hợp lệ trên máy chủ.",422);
+      if(opens<ss-15*60000||closes>se+15*60000)throw new QualityRecordError("OUTSIDE_SESSION","Thời gian câu hỏi ngoài buổi học.",422);
+      const serverNow=Date.parse(ctx.now||new Date().toISOString());
+      if(!existing&&closes<=serverNow)throw new QualityRecordError("INVALID_WINDOW","Hạn nhận trả lời phải sau thời gian máy chủ khi phát câu hỏi.",422);
+      const q=ctx.questions.find(x=>x.id===text(next.payload.questionId));
+      if(!q)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng câu hỏi backend.",422);
+      const opts=(q.options||[]).map(x=>text(x));
+      if(!text(q.questionText||q.text)||opts.length<2||opts.some(x=>!x)||new Set(opts).size!==opts.length||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1||!Number.isInteger(q.correctAnswers[0])||q.correctAnswers[0]<0||q.correctAnswers[0]>=opts.length)
+        throw new QualityRecordError("QUESTION_INVALID","Câu hỏi ngân hàng chưa đủ nội dung, phương án phân biệt và một đáp án đúng hợp lệ.",422);
+      if(existing){for(const f of ["sessionId","planId","phase","questionId","opensAt","closesAt"])if(text(existing.payload[f])!==text(next.payload[f]))throw new QualityRecordError("LAUNCH_IMMUTABLE","Không đổi buổi, giai đoạn, câu hỏi hoặc hạn trả lời của lượt đã phát; hãy đóng và phát lượt mới.",409);}
+      next.payload.launchId=next.id;
+      next.payload.questionText=q.questionText||q.text||"";next.payload.optionsJson=JSON.stringify(opts);
       delete next.payload.correct;delete next.payload.aggregate;
     }else if(kind==="answer"){
       if(!ctx.internal)throw new QualityRecordError("USE_INTERACTIVE_ANSWER","Trả lời tương tác phải qua endpoint backend chấm điểm.",403);
@@ -473,7 +483,7 @@ const samePayload=(a:StoredQualityRecord,b:StoredQualityRecord)=>JSON.stringify(
 export class MemoryQualityStore{
   records=new Map<string,StoredQualityRecord>();
   constructor(public context:QualityContext={}){}
-  list(actor:QualityActor){return [...this.records.values()].filter(r=>canReadQualityRecord(actor,r)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}
+  list(actor:QualityActor){const all=[...this.records.values()];return redactInteractiveRecords(all.filter(r=>canReadQualityRecord(actor,r)),all,this.context.now).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));}
   upsert(actor:QualityActor,input:any,expectedVersion?:number,backendOrigin?:{migrationBatchId:string;imported:true}){
     const existing=this.records.get(text(input?.id,160));
     if(existing?.deletedAt)throw new QualityRecordError("RECORD_DELETED","Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.",409);
@@ -490,21 +500,23 @@ export class MemoryQualityStore{
   answerInteractive(actor:QualityActor,promptId:string,choice:number){
     const prompt=this.records.get(promptId);
     if(!prompt||prompt.type!=="interactive"||prompt.payload.kind!=="prompt"||!canReadQualityRecord(actor,prompt))throw new QualityRecordError("PROMPT_NOT_FOUND","Không tìm thấy câu hỏi trong buổi học.",404);
-    const sess=(this.context.sessions||[]).find(x=>x.id===text(prompt.payload.sessionId));
-    if(this.context.sessions&&(!sess||sess.status!=="published"))throw new QualityRecordError("SESSION_NOT_PUBLISHED","Buổi học chưa công bố hoặc đã đóng.",403);
+    if(!this.context.sessions||!this.context.questions||!this.context.participants)throw new QualityRecordError("BACKEND_CONTEXT_REQUIRED","Chưa xác minh được buổi học, người tham dự và ngân hàng câu hỏi trên máy chủ.",503);
+    const sess=this.context.sessions.find(x=>x.id===text(prompt.payload.sessionId));
+    if(!sess||sess.status!=="published")throw new QualityRecordError("SESSION_NOT_PUBLISHED","Buổi học chưa công bố hoặc đã đóng.",403);
     if(this.context.participants){const part=this.context.participants.find(x=>x.sessionId===text(prompt.payload.sessionId)&&x.userId===actor.id);
       const inScope=sess?.participantUserIds?.includes(actor.id);
       if(!part&&!inScope)throw new QualityRecordError("NOT_PARTICIPANT","Người học không thuộc đối tượng buổi học này.",403);
       if(part&&["absent","excused"].includes(String(part.attendanceStatus||"")))throw new QualityRecordError("NOT_PRESENT","Người học vắng/có phép không trả lời lớp tương tác.",403);}
     const now=this.context.now||new Date().toISOString(),nowMs=Date.parse(now);
-    if(nowMs<Date.parse(text(prompt.payload.opensAt))||nowMs>Date.parse(text(prompt.payload.closesAt)))throw new QualityRecordError("OUTSIDE_WINDOW","Ngoài thời gian nhận trả lời của buổi học.",403);
-    const q=(this.context.questions||[]).find(x=>x.id===text(prompt.payload.questionId));
-    if(!q||!Array.isArray(q.correctAnswers))throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend.",422);
+    const id=`interactive_answer_${prompt.id}_${actor.id}`;
+    const existing=this.records.get(id)||[...this.records.values()].find(r=>r.type==="interactive"&&r.payload.kind==="answer"&&text(r.payload.promptId)===prompt.id&&r.learnerId===actor.id&&!r.deletedAt);
+    if(existing)return{record:existing,created:false,idempotent:true,correct:existing.payload.correct==="true",aggregate:interactiveAggregate([...this.records.values()],promptId)};
+    if(prompt.status==="closed"||nowMs<Date.parse(text(prompt.payload.opensAt))||nowMs>=Date.parse(text(prompt.payload.closesAt)))throw new QualityRecordError("OUTSIDE_WINDOW","Ngoài thời gian nhận trả lời của buổi học.",403);
+    const q=this.context.questions.find(x=>x.id===text(prompt.payload.questionId));
+    if(!q||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend.",422);
     if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new QualityRecordError("INVALID_CHOICE","Lựa chọn không hợp lệ.",422);
-    const id=`interactive_answer_${prompt.payload.sessionId}_${prompt.payload.phase}_${prompt.payload.questionId}_${actor.id}`;
-    const existing=this.records.get(id);if(existing)return{record:existing,created:false,idempotent:true,correct:existing.payload.correct==="true",aggregate:interactiveAggregate([...this.records.values()],promptId)};
-    const correct=q.correctAnswers.length===1&&q.correctAnswers[0]===choice;
-    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
+    const correct=q.correctAnswers[0]===choice;
+    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,launchId:prompt.id,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
     return{...saved,correct,aggregate:interactiveAggregate([...this.records.values()],promptId)};
   }
   generateSpacedReviews(actor:QualityActor,attemptId:string,questions:QualityQuestion[],answers:Record<string,number[]>){
@@ -570,8 +582,27 @@ export function recordsToQualityCollections(records:StoredQualityRecord[]){
   return out;
 }
 
+const uniqueInteractiveAnswers=(records:StoredQualityRecord[],promptId?:string)=>{
+  const byLearner=new Map<string,StoredQualityRecord>();
+  for(const r of records.filter(x=>x.type==="interactive"&&x.payload.kind==="answer"&&!x.deletedAt&&(!promptId||text(x.payload.promptId)===promptId))
+    .sort((a,b)=>text(a.payload.answeredAt||a.createdAt).localeCompare(text(b.payload.answeredAt||b.createdAt))||a.id.localeCompare(b.id))){
+    const key=`${text(r.payload.promptId)}:${r.learnerId}`;if(r.learnerId&&!byLearner.has(key))byLearner.set(key,r);}
+  return[...byLearner.values()];};
+export const interactiveRevealed=(prompt:StoredQualityRecord|undefined,now=new Date().toISOString())=>!!prompt&&(prompt.status==="closed"||Date.parse(now)>=Date.parse(text(prompt.payload.closesAt)));
+export function redactInteractiveRecords(records:StoredQualityRecord[],all:StoredQualityRecord[]=records,now=new Date().toISOString()){
+  const prompts=new Map(all.filter(r=>r.type==="interactive"&&r.payload.kind==="prompt").map(r=>[r.id,r]));
+  return records.map(r=>r.type==="interactive"&&r.payload.kind==="answer"&&!interactiveRevealed(prompts.get(text(r.payload.promptId)),now)
+    ?{...r,payload:{...r.payload,correct:undefined,revealed:"false"}}:r);}
+export function publicInteractiveAggregate(records:StoredQualityRecord[],promptId:string,now=new Date().toISOString()){
+  const prompt=records.find(r=>r.id===promptId&&r.type==="interactive"&&r.payload.kind==="prompt");
+  const agg=interactiveAggregate(records,promptId),revealed=interactiveRevealed(prompt,now);
+  return revealed?{...agg,revealed:true}:{total:agg.total,byChoice:agg.byChoice,correct:null,correctRate:null,revealed:false};}
+export function publicInteractiveAnswer(result:any,prompt:StoredQualityRecord|undefined,records:StoredQualityRecord[],now=new Date().toISOString()){
+  const revealed=interactiveRevealed(prompt,now);
+  return{...result,record:redactInteractiveRecords([result.record],records,now)[0],correct:revealed?result.correct:null,revealed,
+    aggregate:prompt?publicInteractiveAggregate(records,prompt.id,now):null};}
 export function interactiveAggregate(records:StoredQualityRecord[],promptId:string){
-  const answers=records.filter(r=>r.type==="interactive"&&r.payload.kind==="answer"&&r.payload.promptId===promptId&&!r.deletedAt);
+  const answers=uniqueInteractiveAnswers(records,promptId);
   const byChoice:Record<string,number>={};let correct=0;
   for(const a of answers){const c=text(a.payload.choice);byChoice[c]=(byChoice[c]||0)+1;if(a.payload.correct==="true")correct++;}
   return{total:answers.length,byChoice,correct,correctRate:answers.length?correct/answers.length:null};
@@ -709,21 +740,23 @@ export function remediationEvidenceFor(input: {
 export function interactivePhaseAggregate(records: StoredQualityRecord[], sessionId?: string) {
   const prompts = records.filter(r => r.type === "interactive" && r.payload.kind === "prompt" && !r.deletedAt
     && (!sessionId || text(r.payload.sessionId) === sessionId));
-  const answers = records.filter(r => r.type === "interactive" && r.payload.kind === "answer" && !r.deletedAt);
+  const answers = uniqueInteractiveAnswers(records);
   const phases = ["pre", "mid", "post"].map(phase => {
     const promptIds = new Set(prompts.filter(p => text(p.payload.phase) === phase).map(p => p.id));
     const rows = answers.filter(a => promptIds.has(text(a.payload.promptId)));
-    const correct = rows.filter(a => a.payload.correct === "true").length;
-    return { phase, prompts: promptIds.size, answers: rows.length, correct,
-      correctRate: rows.length ? Math.round(correct / rows.length * 1000) / 10 : null };
+    const revealed = rows.filter(a => ["true","false"].includes(text(a.payload.correct)));
+    const correct = revealed.filter(a => a.payload.correct === "true").length;
+    return { phase, prompts: promptIds.size, answers: rows.length, revealedAnswers: revealed.length, correct,
+      correctRate: revealed.length ? Math.round(correct / revealed.length * 1000) / 10 : null };
   });
   const pre = phases[0], post = phases[2];
   const reteach = prompts.map(p => {
     const rows = answers.filter(a => text(a.payload.promptId) === p.id);
-    const correct = rows.filter(a => a.payload.correct === "true").length;
+    const revealed = rows.filter(a => ["true","false"].includes(text(a.payload.correct)));
+    const correct = revealed.filter(a => a.payload.correct === "true").length;
     return { promptId: p.id, phase: text(p.payload.phase), questionText: text(p.payload.questionText) || "Câu hỏi trong buổi học",
-      answers: rows.length, correct, correctRate: rows.length ? Math.round(correct / rows.length * 1000) / 10 : null };
-  }).filter(r => r.answers > 0 && (r.correctRate ?? 100) < 70)
+      answers: rows.length, revealedAnswers: revealed.length, correct, correctRate: revealed.length ? Math.round(correct / revealed.length * 1000) / 10 : null };
+  }).filter(r => r.revealedAnswers > 0 && (r.correctRate ?? 100) < 70)
     .sort((a, b) => (a.correctRate ?? 0) - (b.correctRate ?? 0));
   return { phases, reteach,
     gain: pre.correctRate !== null && post.correctRate !== null ? Math.round((post.correctRate - pre.correctRate) * 10) / 10 : null };
