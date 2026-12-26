@@ -4,6 +4,7 @@ import { educationQualityService } from "../services/educationQualityService";
 import { militiaService } from "../services/militiaService";
 import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind, anonymousAggregate } from "../utils/cdsV2";
 import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
+import { sessionReport } from "../utils/centralizedSessions";
 import { lessonFileService } from "../services/lessonFileService";
 import { LESSON_FILE_ACCEPT, formatFileSize, validateLessonFile } from "../utils/lessonFile";
 
@@ -341,21 +342,57 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
 
   const answerCards = (type === "interactive" || type === "spaced_review") && (
     <div className="space-y-2">
-      {visible.filter(r => type === "spaced_review" ? r.status !== "completed" && Date.parse(r.payload?.dueAt || "") <= Date.now() : true).map(r => {
+      {visible.filter(r => type === "spaced_review" ? r.status !== "completed" && Date.parse(r.payload?.dueAt || "") <= Date.now() : true)
+        // One card per launch: retries/legacy rows sharing a launchId must
+        // not render the same question twice.
+        .filter((r, i, arr) => arr.findIndex(x => (x.payload?.launchId || x.id) === (r.payload?.launchId || r.id)) === i)
+        .map(r => {
         let opts: string[] = []; try { opts = JSON.parse(r.payload?.optionsJson || "[]"); } catch { /* backend prompt without options */ }
-        const answers = rows.filter(x => x.payload?.kind === "answer" && x.payload?.promptId === r.id);
-        const agg = anonymousAggregate(answers.map(x => ({ choice: x.payload.choice, correct: x.payload.correct === "true" })));
+        // Unique answers only: earliest answer per learner counts, legacy
+        // duplicate rows for the same learner/launch never inflate totals.
+        const seenLearner = new Set<string>();
+        const answers = rows.filter(x => x.payload?.kind === "answer" && x.payload?.promptId === r.id)
+          .sort((a, b) => String(a.payload?.answeredAt || a.createdAt || "").localeCompare(String(b.payload?.answeredAt || b.createdAt || "")))
+          .filter(x => { const k = String(x.learnerId || x.id); return !seenLearner.has(k) && seenLearner.add(k); });
+        const agg = anonymousAggregate(answers.map(x => ({ choice: x.payload.choice, correct: x.payload.correct === "true" || x.payload.correct === true })));
+        const correctCount = answers.filter(x => x.payload.correct === "true" || x.payload.correct === true).length;
         const myAnswer = answers.find(x => x.learnerId === currentUser.id);
         const mine = Boolean(myAnswer);
-        const closed = type === "interactive" && (r.status === "closed" || Date.parse(r.payload?.closesAt || "") <= Date.now());
+        const nowMs = Date.now();
+        const notYetOpen = type === "interactive" && Number.isFinite(Date.parse(r.payload?.opensAt || "")) && Date.parse(r.payload.opensAt) > nowMs;
+        const closed = type === "interactive" && (r.status === "closed" || (Number.isFinite(Date.parse(r.payload?.closesAt || "")) && Date.parse(r.payload.closesAt) <= nowMs));
+        const open = type !== "interactive" || (!closed && !notYetOpen);
+        // Single derived state label: never "đang nhận" once closed/not yet open.
+        const stateLabel = type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
+        const session = sessions.find(t => t.id === r.payload?.sessionId);
+        const participantIds: string[] = Array.isArray(session?.participants) ? Array.from(new Set(session.participants.map((pt: any) => String(pt.userId || pt.id)).filter(Boolean)))
+          : Array.isArray(session?.participantUserIds) ? Array.from(new Set(session.participantUserIds.map(String))) : [];
+        const participantsKnown = type === "interactive" && participantIds.length > 0;
+        const unanswered = participantsKnown ? Math.max(participantIds.length - answers.length, 0) : null;
+        const myCorrectKnown = myAnswer && ["true", "false", true, false].includes(myAnswer.payload?.correct);
+        const showAggregate = type === "interactive" && (manager || closed);
         return <article key={r.id} className="rounded-xl border bg-white p-4">
           <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
-          <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button key={i} disabled={mine || closed} onClick={() => answer(r, i)} className={`${btnCls} border disabled:opacity-50`}>{o}</button>)}</div>
-          {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi." : `Đã tham gia và ghi nhận kết quả: ${myAnswer.payload?.correct === "true" || myAnswer.payload?.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`} Không trả lời lại để tránh ghi trùng.</p>}
-          {!mine && !closed && type === "interactive" && <p className="mt-2 text-sm font-semibold">Chưa tham gia trả lời câu hỏi này.</p>}
-          {closed && !mine && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng.</p>}
-          {manager && type === "interactive" && <p className="mt-2 text-sm">{closed ? <>Tổng hợp ẩn danh: {answers.filter(x => x.payload.correct === "true").length}/{agg.total} trả lời đúng{agg.correctRate == null ? "" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.total > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</> : `Đã có ${agg.total} trả lời; kết quả đúng/sai công bố sau khi đóng câu hỏi.`}</p>}
+          <p className="mt-1 text-sm font-semibold">Trạng thái: {stateLabel}{mine ? " · Đồng chí đã trả lời" : type === "interactive" && open ? " · Đồng chí chưa trả lời" : ""}</p>
+          <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{o}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
+          {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi."
+            : myCorrectKnown ? `Đã ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
+            : "Đã ghi nhận câu trả lời."} Không trả lời lại để tránh ghi trùng.</p>}
+          {!mine && closed && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng; đồng chí chưa trả lời câu này.</p>}
+          {manager && type === "interactive" && open && <button type="button" disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
+          {showAggregate && (
+            <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Tổng hợp ẩn danh">
+              <p className="font-bold">Tổng hợp ẩn danh{closed ? "" : " (đang nhận trả lời; đúng/sai công bố sau khi đóng)"}</p>
+              <p>Tham dự buổi học: {participantsKnown ? participantIds.length : "chưa xác định từ danh sách buổi học"} · Đã trả lời: {answers.length} · Chưa trả lời: {unanswered == null ? "chưa xác định" : unanswered}</p>
+              {closed
+                ? <p>Trả lời đúng: {correctCount}/{agg.total}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.total > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
+                : <p>Chưa công bố số trả lời đúng khi câu hỏi còn mở.</p>}
+              <ul className="mt-1 list-disc pl-5">
+                {opts.map((o, i) => { const n = agg.byChoice[String(i)] || 0; return <li key={i}>{o}: {n} lượt{agg.total ? ` (${Math.round(n / agg.total * 1000) / 10}% số đã trả lời)` : ""}</li>; })}
+              </ul>
+            </div>
+          )}
         </article>;
       })}
     </div>
@@ -436,13 +473,23 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       </div>
       {manager && (() => {
         const agg = interactivePhaseAggregate(rows);
-        const seenPt = new Set<string>(); const participants = visibleSessions.flatMap((x: any) => (Array.isArray(x.participants) ? x.participants : []).map((pt: any) => ({ ...pt, sessionId: x.id }))).filter((pt: any) => { const k = `${pt.sessionId}:${pt.userId}`; return !seenPt.has(k) && seenPt.add(k); });
-        const present = participants.filter((pt: any) => pt.attendanceStatus === "present").length;
-        const checked = participants.filter((pt: any) => ["present", "absent", "excused"].includes(pt.attendanceStatus)).length;
+        // Same standard as report/backend: actual sessions only (draft/
+        // approved/cancelled personnel excluded), denominator is the unique
+        // roster minus excused — never present/checked, which would hide
+        // pending roster members and inflate the rate.
+        const participants = visibleSessions.flatMap((x: any) => (Array.isArray(x.participants) ? x.participants : []).map((pt: any) => ({ ...pt, sessionId: x.id })));
+        const report = sessionReport(visibleSessions, participants);
+        const actualBySession = report.bySession.filter((x: any) => !x.excludedFromStats);
         return (
           <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Khai thác kết quả học tập trung">
             <h4 className="font-extrabold">Khai thác kết quả buổi học</h4>
-            <p className="mt-1">Điểm danh: {checked ? `${present}/${checked} lượt đã điểm danh có mặt (${Math.round(present / checked * 1000) / 10}%) · danh sách ${participants.length}` : "Chưa điểm danh"}</p>
+            <p className="mt-1">Điểm danh buổi thực tế: {report.attendanceDenominator ? `${report.present}/${report.attendanceDenominator} có mặt (${report.attendanceRate}%)` : "Chưa có mẫu số điểm danh"} · danh sách {report.participants} · vắng {report.absent} · có phép {report.excused} · chưa điểm danh {report.pending}</p>
+            <p className="mt-1">Học bù: {report.makeupCompleted}/{report.makeupRequired} đã hoàn thành{report.makeupRate == null ? " (chưa có trường hợp phải học bù)" : ` (${report.makeupRate}%)`} · đã giao {report.makeupAssigned} · còn chờ {report.makeupPending}</p>
+            {actualBySession.length > 0 && (
+              <ul className="mt-1 list-disc pl-5" aria-label="Học bù theo buổi">
+                {actualBySession.map((x: any) => <li key={x.sessionId}>{visibleSessions.find((s: any) => s.id === x.sessionId)?.title || "Buổi học"}: điểm danh {x.present}/{x.attendanceDenominator}{x.attendanceRate == null ? "" : ` (${x.attendanceRate}%)`} · học bù {x.makeupCompleted}/{x.makeupRequired}{x.makeupRate == null ? "" : ` (${x.makeupRate}%)`} · đã giao {x.makeupAssigned} · còn chờ {x.makeupPending}</li>)}
+              </ul>
+            )}
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               {agg.phases.map(phase => (
                 <div key={phase.phase} className="rounded-lg border bg-white p-2">
@@ -474,7 +521,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       </div>
     </section>
   );
-  const listRows = visible.filter(r => type !== "spaced_review");
+  const listRows = visible.filter(r => !["spaced_review", "interactive"].includes(type));
   return (
     <section className="mx-auto w-full max-w-6xl space-y-4 p-4" aria-label={AREAS[effectiveArea].heading}>
       <div><h2 className="text-2xl font-extrabold">{AREAS[effectiveArea].heading}</h2><p className="text-sm text-[var(--app-color-text-muted)]">{biz.intro}</p></div>
