@@ -49,6 +49,7 @@ import { offlineSyncQueue } from "./services/offlineSyncQueue";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
 import { scrollAppToTop } from "./utils/scroll";
 import { avatarInitial, displayPersonName } from "./utils/display";
+import { deriveAdminLearningData } from "./utils/adminLearning";
 
 const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -367,8 +368,16 @@ const hydratePersistenceData = async (sessionUser: User): Promise<boolean> => {
     // learners, never the admin's own session rows (WP01-BUG-03).
     let scopedProgress: LearningProgress[] = [], scopedAttempts: QuizAttempt[] = [];
     if (permissionService.isManagement(sessionUser)) {
-      const scoped = await persistenceService.adminLearningData(token);
-      scopedProgress = scoped.progress; scopedAttempts = scoped.quizAttempts;
+      const [scoped, qualityRecords, fetchedTopics] = await Promise.all([
+        persistenceService.adminLearningData(token),
+        educationQualityService.loadRemoteRecords().catch(() => [] as any[]),
+        learningService.getTopics().catch(() => [] as LearningTopic[])
+      ]);
+      // Reviews are server SSOT when progress/attempt rows are absent
+      // (material self-checks): derive attempts + evidence-based completion
+      // so Force/Learner/Quality/Overview match Report (WP01 final blocker).
+      const derived = deriveAdminLearningData({ progress: scoped.progress, quizAttempts: scoped.quizAttempts, reviews: scoped.reviews, qualityRecords, topics: [...fetchedTopics, ...publishedLessonTopics] });
+      scopedProgress = derived.progress; scopedAttempts = derived.quizAttempts;
     }
     setPersistenceLoadError("");
     setProgress(previous => mergeProgressRecords(previous, [...ownedProgress, ...scopedProgress]));
