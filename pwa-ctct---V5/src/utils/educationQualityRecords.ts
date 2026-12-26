@@ -1,3 +1,4 @@
+import { attendanceStats } from "./centralizedSessions";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; isPartyMember?:boolean; partyMember?:boolean; }
 export interface QualityQuestion { id:string; topicId?:string; questionText?:string; text?:string; options?:string[]; correctAnswers?:number[]; explanation?:string; }
@@ -613,13 +614,22 @@ export function dueSpacedReviews(records:StoredQualityRecord[],learnerId:string,
 
 /** Real backend counts. A rate/average with no denominator is null
  * (chưa có dữ liệu), never a fabricated 0 or 100. */
-export function qualityCounts(records:StoredQualityRecord[]){
+export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:any[]=[],centralizedParticipants:any[]=[]){
   const live=records.filter(r=>!r.deletedAt);const byType:Record<string,number>={},byStatus:Record<string,number>={};
   for(const r of live){byType[r.type]=(byType[r.type]||0)+1;byStatus[`${r.type}:${r.status}`]=(byStatus[`${r.type}:${r.status}`]||0)+1;}
   const remediation=live.filter(r=>r.type==="remediation");
   const remediationCompleted=remediation.filter(r=>r.status==="completed").length;
+  // Centralized-session summary comes from the centralizedSessions source of
+  // truth (sessions + roster participants), never from interactive quality
+  // records: a prompt/answer record is not a session and must not inflate it.
+  const sessions=[...new Map((centralizedSessions||[]).filter(s=>s?.id&&!s.deletedAt).map(s=>[String(s.id),s])).values()];
+  const sessionIds=new Set(sessions.map(s=>String(s.id)));
+  const sessionByStatus:Record<string,number>={};
+  for(const s of sessions)sessionByStatus[String(s.status||"unknown")]=(sessionByStatus[String(s.status||"unknown")]||0)+1;
+  const participants=(centralizedParticipants||[]).filter(p=>sessionIds.has(String(p?.sessionId||"")));
   return{total:live.length,byType,byStatus,
-    remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null}};
+    remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null},
+    centralizedSessions:{total:sessions.length,byStatus:sessionByStatus,...attendanceStats(participants)}};
 }
 
 /** Vietnamese date label that never renders "Invalid Date". */
