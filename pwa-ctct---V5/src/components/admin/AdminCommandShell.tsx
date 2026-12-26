@@ -38,6 +38,8 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, ...admin
       return (
         <AdminCommandDashboard
           users={adminProps.users}
+          progress={adminProps.progress}
+          quizAttempts={adminProps.quizAttempts || []}
           onNavigateSection={next => selectSection(next, "dashboard")}
           onOpenLearner={userId => openLearnerProfile(userId, "dashboard")}
           onOpenEvent={(eventId, userId) => openEvent(eventId, userId, "dashboard")}
