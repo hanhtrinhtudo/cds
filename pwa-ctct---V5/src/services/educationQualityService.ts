@@ -1,7 +1,8 @@
 // Backend records are official; localStorage below is cache/draft only.
 import type { EducationQualityRecords } from "../types";
 import { apiClient, apiStorageScope } from "./apiClient";
-import { recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
+import { dedupeInteractiveRecords, recordsToQualityCollections, type QualityRecordType, type StoredQualityRecord } from "../utils/educationQualityRecords";
+import { createInFlightDedupe } from "../utils/interactivePolling";
 
 const LEGACY_KEY = "cdspct_education_quality_v1";
 const environmentKey = () => apiStorageScope();
@@ -17,6 +18,7 @@ const parse = (raw: string | null): EducationQualityRecords => {
   return { reflections: asArray(p.reflections), remediationPlans: asArray(p.remediationPlans), assessments: asArray(p.assessments), effectiveness: asArray(p.effectiveness), recognitions: asArray(p.recognitions) };
 };
 
+const answerInFlight = createInFlightDedupe();
 export const draftStorageKey = (userId: string) => `cdspct_quality_drafts_v2:${environmentKey()}:${userId}`;
 export class QualitySaveError extends Error { draftSaved = true; }
 export const educationQualityService = {
@@ -43,8 +45,16 @@ export const educationQualityService = {
     this.saveCache(records);
     return records;
   },
-  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const session=sessionKey(); const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(session!==sessionKey()) throw new Error("SESSION_CHANGED"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS"); return r.records; },
-  async answerInteractive(promptId:string,choice:number):Promise<any>{const session=sessionKey();const r=await apiClient.post("/api/interactive/answer",{promptId,choice});if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;},
+  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const session=sessionKey(); const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(session!==sessionKey()) throw new Error("SESSION_CHANGED"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS");
+    // One canonical launch per duplicate cluster + effective state +
+    // myAnswered, resolved here so no screen can render the same question
+    // twice or with contradictory open/closed/answered states.
+    return dedupeInteractiveRecords(r.records,new Date().toISOString(),currentUserId()); },
+  async answerInteractive(promptId:string,choice:number):Promise<any>{const session=sessionKey();
+    // Concurrent submits for the same launch in this session share one
+    // request (first choice wins, as on the server); a different learner
+    // session or launch is never merged.
+    return answerInFlight.run(`${session}:${promptId}`,async()=>{const r=await apiClient.post("/api/interactive/answer",{promptId,choice});if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;});},
   async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;

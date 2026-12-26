@@ -7,7 +7,7 @@ import { examService } from "./examService";
 import { extractLeaderboardRows, normalizeLeaderboardRow } from "../utils/leaderboard";
 import { aggregatePracticeEvents } from "../utils/practiceStats";
 import { isSecretKey, redactLogText } from "../utils/diagnostics";
-import { uniqueParticipants } from "../utils/centralizedSessions";
+import { attendanceStats, isActualSession, uniqueParticipants } from "../utils/centralizedSessions";
 
 export interface PersonalReport {
   completionRate: number | null;
@@ -459,24 +459,31 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
         .filter((x: any) => x.user)
     }))
     .filter(({ session, participants }) => participants.length > 0 || (!filters.villageId && !filters.category && canonicalUnitName(session.unit || REPORT_UNIT_NAME) === REPORT_UNIT_NAME));
-  const allParticipants = sessions.flatMap(s => s.participants);
-  const present = allParticipants.filter(({ item }) => item.attendanceStatus === "present").length;
-  const absent = allParticipants.filter(({ item }) => item.attendanceStatus === "absent").length;
-  const excused = allParticipants.filter(({ item }) => item.attendanceStatus === "excused").length;
+  // Actual-attendance standard: cancelled/not-yet-held sessions and their
+  // personnel are excluded from every figure below (kept only as a count);
+  // denominator = unique roster minus excused. See attendanceStats.
+  const actualSessions = sessions.filter(({ session }) => isActualSession(session));
+  const cancelledSessions = sessions.filter(({ session }) => session.status === "cancelled").length;
+  const allParticipants = actualSessions.flatMap(s => s.participants);
+  const att = attendanceStats(allParticipants.map(({ item }) => item));
   const centralizedSection = section("centralized", REPORT_KIND_LABELS.centralized, "centralized", sessions.length > 0, [
-    { label: "Buổi học tập trung", value: sessions.length },
-    { label: "Lượt người tham dự", value: allParticipants.length },
-    { label: "Có mặt", value: present },
-    { label: "Vắng / có phép", value: absent + excused, detail: `Vắng ${absent}, có phép ${excused}` },
-    { label: "Tỷ lệ có mặt", value: rate(present, present + absent + excused), suffix: "%", detail: `${present}/${present + absent + excused} lượt đã điểm danh` },
-    { label: "Hoàn thành buổi học", value: allParticipants.filter(({ item }) => item.completionStatus === "completed").length }
-  ], ["Buổi học", "Thời gian", "Tham dự", "Có mặt", "Vắng/có phép"],
-    sessions.map(({ session, participants }) => [
-      String(session.title || session.topicTitle || "Buổi học tập trung"), safeReportDateLabel(session.startsAt),
-      String(participants.length),
-      String(participants.filter(({ item }) => item.attendanceStatus === "present").length),
-      String(participants.filter(({ item }) => ["absent", "excused"].includes(item.attendanceStatus)).length)
-    ]), filters.examId ? noLinkNote("kỳ kiểm tra") : undefined);
+    { label: "Buổi học tập trung", value: actualSessions.length },
+    ...(cancelledSessions ? [{ label: "Buổi đã hủy (không tính điểm danh)", value: cancelledSessions }] : []),
+    { label: "Lượt người tham dự", value: att.participants },
+    { label: "Có mặt", value: att.present },
+    { label: "Vắng / có phép", value: att.absent + att.excused, detail: `Vắng ${att.absent}, có phép ${att.excused}` },
+    { label: "Tỷ lệ có mặt", value: att.attendanceRate, suffix: "%", detail: `${att.attendanceNumerator}/${att.attendanceDenominator} quân số phải có mặt (trừ có phép)` },
+    { label: "Hoàn thành buổi học", value: att.completed },
+    { label: "Học bù hoàn thành", value: att.makeupCompleted, detail: `${att.makeupCompleted}/${att.makeupRequired} phải học bù${att.makeupRate === null ? "" : ` (${att.makeupRate}%)`}` }
+  ], ["Buổi học", "Thời gian", "Tham dự", "Có mặt", "Vắng/có phép", "Học bù (xong/phải bù)"],
+    actualSessions.map(({ session, participants }) => {
+      const sAtt = attendanceStats(participants.map(({ item }) => item));
+      return [
+        String(session.title || session.topicTitle || "Buổi học tập trung"), safeReportDateLabel(session.startsAt),
+        String(sAtt.participants), String(sAtt.present), String(sAtt.absent + sAtt.excused),
+        `${sAtt.makeupCompleted}/${sAtt.makeupRequired}`
+      ];
+    }), filters.examId ? noLinkNote("kỳ kiểm tra") : undefined);
 
   // --- Chất lượng bài giảng ---
   const lessonRecords = lessons.filter(r => (inPeriod(r.createdAt) || inPeriod(r.updatedAt)) && matchPlan(r.payload?.planId) && matchLesson(r.id, r.payload?.topicId) && !filters.examId);
