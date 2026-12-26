@@ -143,7 +143,7 @@ assert.equal(profFixed.weakTopics.length,0);
 import { deriveKpis } from "../src/components/admin/dashboard/dashboardUtils";
 const kpi30=deriveKpis({averageScore:5.9,quizSubmissions:4} as any,true,{}, "30d");
 assert.match(String(kpi30.find(k=>k.id==="submissions")?.description),/30 ngày/);
-assert.match(String(kpi30.find(k=>k.id==="averageScore")?.description),/Chất lượng \(toàn bộ dữ liệu\)/);
+assert.match(String(kpi30.find(k=>k.id==="averageScore")?.description),/cùng định nghĩa với Báo cáo/);
 console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope labels");
 
 // BUG-08: Netlify UI env overriding netlify.toml must not strip preview backend
@@ -155,4 +155,33 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(resolvePreviewEnv({ ...env, VITE_LEGACY_AUTH_API_URL: "https://prod.example/exec" }, "VITE_LEGACY_AUTH_API_URL"), VERIFIED_TEST_BACKEND_URL);
   assert.equal(resolvePreviewEnv({}, "VITE_LEGACY_AUTH_API_URL"), "");
   console.log("BUG-08 preview env pinning: PASS");
+}
+
+// Final closure BUG-03: Overview and Report share one practice definition.
+{
+  const { aggregatePracticeEvents } = await import("../src/utils/practiceStats.ts");
+  const ev=(userId:string,score:number,id:string,eventType="QUIZ_SUBMIT",createdAt="2026-12-25T01:00:00Z")=>({eventId:id,userId,eventType,resourceId:"t1",score,createdAt,unit:"Ban CHQS xã Yên Thế"});
+  const events=[ev("lc",5,"quiz_a1"),ev("lc",6,"quiz_a2"),ev("tl",10,"quiz_b1"),ev("tl",2.5,"quiz_b2"),
+    ev("lc",6,"quiz_a2"), // duplicate attempt
+    ev("lc",6,"rev1","REVIEW_COMPLETE"), ev("tl",9,"mock1","MOCK_SUBMIT"), ev("tl",7.5,"off1","OFFICIAL_SUBMIT"),
+    ev("lc",99,"bad1"), ev("lc",5,"login1","LOGIN")];
+  const agg=aggregatePracticeEvents(events as any);
+  assert.deepEqual([agg.count,Math.round((agg.average||0)*10)/10],[4,5.9]);
+  assert.deepEqual([agg.byUser.get("lc")?.count,agg.byUser.get("lc")?.average],[2,5.5]);
+  assert.deepEqual([agg.byUser.get("tl")?.count,agg.byUser.get("tl")?.average],[2,6.25]); // displays 6.3, no intermediate rounding
+  const kpis=deriveKpis({averageScore:6.1,quizSubmissions:99} as any,true,{},"30d",events as any);
+  assert.equal(Math.round(Number(kpis.find(k=>k.id==="averageScore")?.value)*10)/10,5.9);
+  assert.equal(kpis.find(k=>k.id==="submissions")?.value,4);
+  assert.match(String(kpis.find(k=>k.id==="averageScore")?.description),/cùng định nghĩa với Báo cáo/);
+  // No data -> null/undefined, not fake zero average.
+  assert.equal(aggregatePracticeEvents([]).average,null);
+  const emptyKpi=deriveKpis({} as any,true,{},"today",[]);
+  assert.equal(emptyKpi.find(k=>k.id==="averageScore")?.value,undefined);
+  assert.equal(emptyKpi.find(k=>k.id==="submissions")?.value,0);
+  // Range filters are applied by caller/backend; aggregation respects given set.
+  for (const range of ["today","7d","30d"] as const) {
+    const k=deriveKpis({} as any,true,{},range,events as any);
+    assert.equal(k.find(x=>x.id==="submissions")?.value,4);
+  }
+  console.log("PASS WP01 closure BUG-03 unified practice 4 avg5.9 lc5.5 tl6.25->6.3");
 }
