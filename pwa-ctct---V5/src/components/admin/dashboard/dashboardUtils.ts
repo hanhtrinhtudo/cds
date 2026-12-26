@@ -87,7 +87,7 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
     { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
 };
-export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): LearnerSignal[] => {
+export const deriveLearners = (events: AnalyticsEventRecord[], users: User[], evidence: { quizAttempts?: any[]; progress?: any[]; range?: string } = {}): LearnerSignal[] => {
   const map = new Map<string, LearnerSignal>();
   const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
   events.forEach(event => { const known:any=directory.get(event.userId)||directory.get(event.username||""); if(known){event={...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)};}
@@ -109,8 +109,36 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): L
       (next as any).scoreCount = count;
       next.averageScore = (((next.averageScore || 0) * (count - 1)) + score) / count;
     }
-    if (event.eventType === "MARK_COMPLETE") next.completedTopics = (next.completedTopics || 0) + 1;
+    if (event.eventType === "MARK_COMPLETE") { const done = ((next as any).completedTopicIds ||= new Set<string>()); if (event.resourceId) done.add(event.resourceId); next.completedTopics = done.size || 1; }
     map.set(id, next);
+  });
+  // Summary average can exist while recentEvents carry no scored rows;
+  // merge server attempts/progress (same evidence as Report) so the
+  // learner score list is not empty. Dedupe by attempt id vs QUIZ_SUBMIT.
+  const days = evidence.range === "today" ? 1 : evidence.range === "7d" ? 7 : 30;
+  const since = Date.now() - days * 86400000;
+  const scoredEventIds = new Set(events.filter(e => finiteMetric(e.score) !== undefined).map(e => String(e.eventId || "").replace(/^quiz_/, "")));
+  const ensure = (userId: string) => {
+    let item = map.get(userId);
+    if (!item) { const u: any = directory.get(userId); if (!u) return undefined;
+      item = { userId, username: u.username || u.email, fullName: u.fullName, unit: resolveUserUnitName(u), activityCount: 0 }; map.set(userId, item); }
+    return item;
+  };
+  (evidence.quizAttempts || []).forEach(a => {
+    const at = Date.parse(a.submittedAt || a.startedAt || "");
+    if (!a.userId || a.status !== "submitted" || !Number.isFinite(Number(a.score)) || scoredEventIds.has(String(a.id)) || (Number.isFinite(at) && at < since)) return;
+    const item = ensure(a.userId); if (!item) return;
+    const count = ((item as any).scoreCount || 0) + 1; (item as any).scoreCount = count;
+    item.averageScore = (((item.averageScore || 0) * (count - 1)) + Number(a.score)) / count;
+    item.activityCount += 1;
+  });
+  const completedKeys = new Set<string>();
+  (evidence.progress || []).forEach(pr => {
+    if (String(pr.status).toUpperCase() !== "COMPLETED" || !pr.userId || !pr.topicId) return;
+    const k = `${pr.userId}:${pr.topicId}`; if (completedKeys.has(k)) return; completedKeys.add(k);
+    const item = ensure(pr.userId); if (!item) return;
+    item.completedTopics = Math.max(item.completedTopics || 0, [...completedKeys].filter(x => x.startsWith(`${pr.userId}:`)).length);
+    if (!item.activityCount) item.activityCount = 1;
   });
   users.forEach(user => {
     if (map.has(user.id)) return;

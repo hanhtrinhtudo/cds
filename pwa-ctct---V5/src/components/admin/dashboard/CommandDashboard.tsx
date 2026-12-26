@@ -20,6 +20,8 @@ import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatal
 
 export interface CommandDashboardProps {
   users: User[];
+  progress?: any[];
+  quizAttempts?: any[];
   onNavigateSection: (section: AdminCommandSection) => void;
   onOpenLearner?: (userId: string) => void;
   onOpenEvent?: (eventId: string, userId?: string) => void;
@@ -34,7 +36,7 @@ const rangeOptions: Array<{ value: CommandDashboardFilters["range"]; label: stri
 
 const emptySummary: AnalyticsSummary = {};
 
-export default function CommandDashboard({ users, onNavigateSection, onOpenLearner, onOpenEvent, onOpenRisk }: CommandDashboardProps) {
+export default function CommandDashboard({ users, progress = [], quizAttempts = [], onNavigateSection, onOpenLearner, onOpenEvent, onOpenRisk }: CommandDashboardProps) {
   const [filters, setFilters] = useState<CommandDashboardFilters>({ range: "today", unit: "all" });
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(false);
@@ -108,7 +110,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
     });
     return Array.from(merged.values());
   }, [summary.units, unitProgress]);
-  const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER)), [events, users]);
+  const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER), { quizAttempts, progress, range: filters.range }), [events, users, quizAttempts, progress, filters.range]);
   const kpis = useMemo(() => deriveKpis(summary, available, work), [summary, available, work]);
   const alerts = useMemo(() => deriveAlerts(summary, units, learners, available), [summary, units, learners, available]);
 
