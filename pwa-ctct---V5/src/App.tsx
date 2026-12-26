@@ -21,6 +21,7 @@ import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
 import { authService, isLegacyAppsScriptAuthMode } from "./services/authService";
+import { isVerifiedTestPreview } from "./config/previewBackend";
 import { userService } from "./services/userService";
 import { learningService } from "./services/learningService";
 import { quizService } from "./services/quizService";
@@ -988,13 +989,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleAddExam = async (newExam: Exam) => {
-    try {
-      setExams(previous => dedupeById([newExam, ...previous]));
-      await examService.createExam(newExam);
+      const created = await examService.createExam(newExam);
+      setExams(previous => dedupeById([created, ...previous]));
       await loadAllData();
-    } catch (err) {
-      console.error(err);
-    }
   };
 
   const handleUpdateExam = async (examId: string, updatedFields: Partial<Exam>) => {
@@ -1218,7 +1215,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         onChangeUserUnit={handleChangeUserUnit}
         onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
         onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
-        onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
+        onAddExam={!isLegacyAppsScriptAuthMode() || isVerifiedTestPreview() ? handleAddExam : undefined}
         onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
         auditLogs={auditLogs}
         quizAttempts={quizAttempts}
@@ -1548,7 +1545,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onChangeUserUnit={handleChangeUserUnit}
                       onAddTopic={isLegacyAppsScriptAuthMode() ? undefined : handleAddTopic}
                       onUpdateTopicAssignment={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateTopicAssignment}
-                      onAddExam={isLegacyAppsScriptAuthMode() ? undefined : handleAddExam}
+                      onAddExam={!isLegacyAppsScriptAuthMode() || isVerifiedTestPreview() ? handleAddExam : undefined}
                       onUpdateExam={isLegacyAppsScriptAuthMode() ? undefined : handleUpdateExam}
                       auditLogs={auditLogs}
                       quizAttempts={quizAttempts}
