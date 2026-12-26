@@ -21,6 +21,7 @@ Baseline ad5e96a, CI HEAD 4b6208d, TEST only. Runtime prefix `TEST-WP03-B3-my4nh
 |REM-03|Retest separate|Retest 10 separate, retry idempotent, original preserved|PASS|
 |REM-04|Before/after|Before 0, after null initially, then after 10 delta +10|PASS|
 
-Total 16: PASS 16, PARTIAL 0, FAIL 0.
+Final remediation BUG-B3-01..04 (baseline 09314ed): QB Admin panel now server-paginated/searchable with create/edit/approve/publish/retire; verified TEST Preview unlocks exam create/approve/publish/archive while Production legacy stays read-only; official history loads from backend (no empty legacy stub) with shared selector; report remediation shows linked before/after. Behavioral evidence: official 3 attempts/2 people/avg 5.0/pass 66.7%; remediation B 0 -> 10 (+10), original preserved (`scripts/wp03-b3-remediation.test.mts`).
+Total 16: PASS 16 backend/behavioral, PARTIAL pending live Admin/Learner Preview UI verification after upload + owner redeploy TEST Apps Script for QB search/type filter. Do not claim final DONE until parent verifies UI on Preview.
 Regression local: test:wp03-batch3 PASS (17/17, 11/11, 6/6), lint PASS. CI HEAD 4b6208d Actions #410 SUCCESS, Preview ready per parent.
 Lock fix deployed by owner to TEST V6_PRO_SHEET_API_REBUILT_STAGING and retested above. Residual limitation: very high simultaneous question-create load can return explicit retryable `Lock timeout` (and 101-at-once hit a connection reset); it no longer silently loses a question, and same-ID retry completed the exact 101 set. Parent must upload this matrix update to PR #4 and verify final CI/HEAD/Preview.
