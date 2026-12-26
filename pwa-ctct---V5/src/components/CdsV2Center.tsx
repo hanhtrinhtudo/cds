@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPoller, mapInteractiveAggregate } from "../utils/interactivePolling";
 import { educationQualityService } from "../services/educationQualityService";
 import { militiaService } from "../services/militiaService";
-import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind } from "../utils/cdsV2";
+import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind, resolutionApplicable, resolutionStats } from "../utils/cdsV2";
 import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
 import { sessionReport } from "../utils/centralizedSessions";
 import { lessonFileService } from "../services/lessonFileService";
@@ -19,7 +19,7 @@ const AREAS: Record<Area, { heading: string; types: RecType[] }> = {
   "admin-education": { heading: "Tổ chức giáo dục", types: ["lesson", "library", "interactive", "scenario"] },
   "admin-exams": { heading: "Sổ đăng ký và phúc tra", types: ["register", "inspection"] },
   "admin-quality": { heading: "Chất lượng và hồ sơ", types: ["register", "inspection", "resolution_task"] },
-  "learner-learning": { heading: "Bài giảng và lớp học", types: ["lesson", "library", "interactive"] },
+  "learner-learning": { heading: "Bài giảng và lớp học", types: ["lesson", "library", "interactive", "resolution_task"] },
   "learner-review": { heading: "Ôn tập củng cố", types: ["spaced_review", "scenario"] },
   "learner-explore": { heading: "Thư viện và tình huống học tập", types: ["library", "scenario"] },
 };
@@ -69,8 +69,11 @@ const BUSINESS: Record<RecType, Business> = {
     transitions: [["prepared", "submitted", "Trình hồ sơ"], ["submitted", "closed", "Đóng hồ sơ"]] },
   resolution_task: { type: "resolution_task", label: "Nhiệm vụ nghị quyết", title: "Nghiên cứu, học tập nghị quyết", intro: "Chỉ giao cho đúng đối tượng áp dụng theo Quy định 19, kèm kế hoạch hành động cá nhân.", createLabel: "Giao nhiệm vụ", fields: [
     { key: "learnerId", label: "Đảng viên/cán bộ thuộc diện", kind: "partyLearner", required: true }, { key: "title", label: "Nội dung nghị quyết", required: true },
-    { key: "basis", label: "Căn cứ", required: true }, { key: "dueDate", label: "Hạn hoàn thành", kind: "date" }, { key: "actionPlan", label: "Kế hoạch hành động", kind: "textarea" }],
-    transitions: [["assigned", "in_progress", "Bắt đầu thực hiện"], ["in_progress", "completed", "Xác nhận hoàn thành"]] },
+    { key: "basis", label: "Căn cứ (nghị quyết/Quy định 19)", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
+    { key: "dueDate", label: "Hạn hoàn thành", kind: "date", required: true }, { key: "actionPlan", label: "Kế hoạch hành động cá nhân", kind: "textarea" },
+    { key: "evidence", label: "Minh chứng thực hiện", kind: "textarea" }, { key: "evidenceRef", label: "Tham chiếu hồ sơ minh chứng" },
+    { key: "reviewNote", label: "Kết luận rà soát (khi xác nhận/trả lại bổ sung)", kind: "textarea" }],
+    transitions: [["in_progress", "completed", "Rà soát, xác nhận hoàn thành"]] },
 };
 
 const STATUS_VN: Record<string, string> = { cancelled: "Đã hủy", reviewed: "Đã duyệt", returned: "Trả lại bổ sung", proposed: "Đang đề xuất", announced: "Đã biểu dương", revoked: "Không phê duyệt/thu hồi", draft: "Đang soạn thảo", registered: "Đã đăng ký", approved: "Đã phê duyệt", active: "Đang thực hiện", closed: "Đã đóng", submitted: "Đã trình thông qua", published: "Đã phát hành", retired: "Đã lưu trữ", open: "Đang mở", question: "Đang nhận trả lời", answered: "Đã trả lời", scheduled: "Đã xếp lịch ôn", due: "Đến hạn ôn", completed: "Đã hoàn thành", locked: "Đã khóa kỳ", prepared: "Đã chuẩn bị", assigned: "Đã giao", in_progress: "Đang thực hiện" };
@@ -87,7 +90,7 @@ const dedupeRows = (rows: any[]) => {
     if (["lesson", "library", "scenario"].includes(r.type) && r.payload?.title) keys.push(`${r.type}:${normKey(r.payload.title)}`);
     if (r.type === "register" && r.payload?.sourceRef) keys.push(`register:${r.learnerId}:${r.payload.sourceRef}`);
     if (r.type === "inspection") keys.push(`inspection:${r.payload?.kind}:${r.payload?.period}:${normKey(r.payload?.basis)}`);
-    if (r.type === "resolution_task" && r.status !== "completed") keys.push(`resolution:${r.learnerId}:${normKey(r.payload?.title)}`);
+    if (r.type === "resolution_task" && r.status !== "completed") keys.push(`resolution:${r.learnerId}:${normKey(r.payload?.title)}:${r.payload?.planId || ""}`);
     if (keys.some(k => seen.has(k))) continue;
     keys.forEach(k => seen.add(k)); out.push(r);
   }
@@ -251,6 +254,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   };
   const transition = async (r: any, status: string) => {
     let payload = { ...r.payload };
+    if (r.type === "resolution_task" && status === "completed") {
+      if (!String(payload.actionPlan || "").trim() || (!String(payload.evidence || "").trim() && !String(payload.evidenceRef || "").trim())) {
+        setMsg("Chưa đủ minh chứng: cần kế hoạch hành động cá nhân và minh chứng thực hiện trước khi xác nhận."); return;
+      }
+      const note = window.prompt("Kết luận rà soát minh chứng (bắt buộc):", String(payload.reviewNote || ""));
+      if (!note?.trim()) { setMsg("Xác nhận hoàn thành phải ghi kết luận rà soát."); return; }
+      payload = { ...payload, reviewNote: note.trim() };
+    }
     if (r.type === "lesson" && r.status === "submitted" && status === "draft") {
       const note = window.prompt("Nhận xét trả lại bài giảng để bổ sung (bắt buộc):", "");
       if (!note?.trim()) { setMsg("Trả lại bài giảng phải ghi nhận xét để bổ sung."); return; }
@@ -305,7 +316,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     else if (f.kind === "plan") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn kế hoạch đã phê duyệt</option>{plans.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
     else if (f.kind === "lesson") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn bài giảng</option>{lessons.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
     else if (f.kind === "learner" || f.kind === "partyLearner") {
-      const options = users.filter(u => f.kind !== "partyLearner" || u.isPartyMember || String(u.position || "").toLowerCase().includes("đảng viên") || ["political_officer", "leader"].includes(String(u.role || "").toLowerCase()));
+      const options = users.filter(u => f.kind !== "partyLearner" || resolutionApplicable(u));
       control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn người học</option>{options.map(u => <option key={u.id} value={u.id}>{u.fullName}{u.unitName ? ` — ${u.unitName}` : ""}</option>)}</select>;
     }
     else if (f.kind === "question") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn câu hỏi từ ngân hàng</option>{questions.map(q => <option key={q.id} value={q.id}>{q.questionText || q.question || q.title}</option>)}</select>;
@@ -342,7 +353,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
       return `${inspectionKind(p.kind)}${p.learnerId || r.learnerId ? ` · ${learnerName(p.learnerId || r.learnerId)}` : ""} · Kỳ ${p.period || "—"} · Căn cứ: ${p.basis || "—"} · Liên kết gốc: ${p.linkedRef || p.dossierRef || "chưa liên kết"}${p.outcome ? ` · Kết luận: ${p.outcome} (căn cứ: ${p.decisionBasis || "—"})` : " · Chưa có kết luận xử lý"} · Lịch sử ${history.length} bước · Không tự thay đổi kết quả gốc`;
     }
-    if (type === "resolution_task") return `${learnerName(p.learnerId || r.learnerId)} · Căn cứ: ${p.basis || "—"} · Hạn: ${p.dueDate || "—"}`;
+    if (type === "resolution_task") return `${learnerName(p.learnerId || r.learnerId)} · Căn cứ: ${p.basis || "—"} · Kế hoạch: ${planTitle(p.planId)} · Hạn: ${p.dueDate || "—"} · Kế hoạch hành động: ${p.actionPlan ? "đã có" : "chưa có"} · Minh chứng: ${p.evidence || p.evidenceRef ? "đã nộp" : "chưa nộp"}${p.reviewNote ? ` · Rà soát: ${p.reviewNote}` : ""}`;
     return p.source || p.basis || "";
   };
 
@@ -636,6 +647,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           </form>}
         </article>
       )}
+      {type === "resolution_task" && (() => { const st = resolutionStats(rows); return (
+        <p className="rounded-xl border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${st.completionRate}%)`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
       <div className="space-y-2">
         {listRows.map(r => (
           <article key={r.id} className="rounded-xl border bg-white p-4">
@@ -646,10 +659,24 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               <div className="flex flex-wrap gap-2">
                 {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
               {manager && <div className="flex flex-wrap gap-2">
-                {!((type === "register" && r.status === "locked") || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                {!((type === "resolution_task" && r.status === "completed") || (type === "register" && r.status === "locked") || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                 {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button key={to} onClick={() => transition(r, to)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{label}</button>)}
               </div>}</div>
             </div>
+            {type === "resolution_task" && !manager && r.learnerId === currentUser?.id && r.status !== "completed" && (
+              <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={async e => { e.preventDefault();
+                if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không nộp minh chứng bằng tài khoản quản trị."); return; }
+                const fd = new FormData(e.currentTarget);
+                try { await educationQualityService.saveRecord("resolution_task" as any, { id: r.id, version: r.version, learnerId: r.learnerId, status: "in_progress",
+                  ...r.payload, actionPlan: String(fd.get("actionPlan") || ""), evidence: String(fd.get("evidence") || ""), evidenceRef: String(fd.get("evidenceRef") || "") });
+                  setMsg("Đã nộp kế hoạch hành động/minh chứng; chờ cấp rà soát xác nhận."); await load(); notifyChanged(); }
+                catch (err: any) { setMsg(err.message || "Chưa nộp được minh chứng."); } }}>
+                <label className="block text-sm font-semibold">Kế hoạch hành động cá nhân *<textarea name="actionPlan" required rows={3} className={inputCls} defaultValue={r.payload?.actionPlan || ""} /></label>
+                <label className="block text-sm font-semibold">Minh chứng thực hiện<textarea name="evidence" rows={3} className={inputCls} defaultValue={r.payload?.evidence || ""} /></label>
+                <label className="block text-sm font-semibold">Tham chiếu hồ sơ minh chứng<input name="evidenceRef" className={inputCls} defaultValue={r.payload?.evidenceRef || ""} /></label>
+                <div className="flex items-end"><button className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Nộp kế hoạch hành động / minh chứng</button></div>
+              </form>
+            )}
           </article>
         ))}
         {!loading && !loadError && !listRows.length && !(type === "interactive" || type === "spaced_review") && <p className="rounded-xl border bg-white p-6 text-center font-semibold">{manager ? "Chưa có dữ liệu cho mục này." : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}

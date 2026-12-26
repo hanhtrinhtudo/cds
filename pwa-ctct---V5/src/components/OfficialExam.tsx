@@ -314,10 +314,12 @@ export default function OfficialExam({
       setExamMode("runner");
       scrollAppToTop();
       setActiveAttempt({
-        id: draft?.attemptId || `ea_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        // Server attempt (frozen snapshot) wins over any device draft id so
+        // submit is graded and deduplicated against that exact attempt.
+        id: response.attemptId || draft?.attemptId || `ea_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         examId: exam.bankId,
         userId: user.id,
-        startedAt: new Date().toISOString(),
+        startedAt: response.startedAt || new Date().toISOString(),
         score: 0, correctCount: 0, wrongCount: 0, passed: false,
         status: "in_progress", answers: {}, assessmentType: mode,
         totalQuestions: questions.length, questionIds: questions.map(q => q.id)
@@ -396,7 +398,7 @@ export default function OfficialExam({
       let finishedAttempt: ExamAttempt;
       if (selectedExam.backendExam) {
         // Máy chủ chấm và ghi lịch sử; điểm/xếp loại lấy từ máy chủ.
-        const result = await examService.submitExam(activeAttempt.id, runnerAnswers);
+        const result = await examService.submitExam(activeAttempt.id, runnerAnswers, { examId: selectedExam.bankId || selectedExam.id, remediationAssignmentId: activeAttempt.remediationAssignmentId });
         const score = roundScore(Number(result.score ?? result.attempt.score));
         finishedAttempt = {
           ...result.attempt, examId: selectedExam.id, score,
@@ -423,19 +425,23 @@ export default function OfficialExam({
           }
         };
         const response = await examService.submitExamResult(payload);
-        // Điểm máy chủ xác nhận là căn cứ; chỉ khi máy chủ không trả điểm
-        // mới hiển thị điểm tính từ đáp án đã nộp kèm kỳ này.
+        // Điểm/số câu máy chủ chấm là căn cứ (đáp án đúng không xuống thiết
+        // bị ở nguồn ngân hàng máy chủ); chỉ khi máy chủ không trả số câu
+        // mới hiển thị số tính từ đáp án đã nộp kèm kỳ này.
         const score = roundScore(Number(response.score ?? (detail.length ? correct / detail.length * 10 : 0)));
-        preserveReview(payload, response.attemptId || activeAttempt.id, score);
+        const serverCorrect = Number.isFinite(Number(response.correct)) ? Number(response.correct) : correct;
+        const serverWrong = Number.isFinite(Number(response.wrong)) ? Number(response.wrong) : wrong;
+        const serverSkip = Number.isFinite(Number(response.skip)) ? Number(response.skip) : skip;
+        preserveReview({ ...payload, correct: serverCorrect, wrong: serverWrong, skip: serverSkip }, response.attemptId || activeAttempt.id, score);
         finishedAttempt = {
           ...activeAttempt, id: response.attemptId || activeAttempt.id,
           submittedAt: response.ts || new Date().toISOString(), score,
-          correctCount: correct, wrongCount: wrong,
+          correctCount: serverCorrect, wrongCount: serverWrong, skipCount: serverSkip,
           classification: response.classification || classifyOfficialScore(score),
           passed: isOfficialPass(score), status: "submitted", answers: runnerAnswers,
           assessmentType: mode, gradedByBackend: true, totalQuestions: detail.length
         };
-        setLastResult({ correct, wrong, skip, total: detail.length });
+        setLastResult({ correct: serverCorrect, wrong: serverWrong, skip: serverSkip, total: detail.length });
       }
       try {
         const examKey = `${selectedExam.backendExam ? "backend" : selectedExam.apiSource}:${selectedExam.bankId || selectedExam.id}`;

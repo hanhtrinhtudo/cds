@@ -145,6 +145,7 @@ export default function AdminPanel({
   const [newExamCategory, setNewExamCategory] = useState("");
   const [newExamSelectedTopicIds, setNewExamSelectedTopicIds] = useState<string[]>([]);
   const [questionFilter, setQuestionFilter] = useState("all");
+  const [questionPage, setQuestionPage] = useState(1);
   const [examOverrides, setExamOverrides] = useState<Record<string, Partial<Exam>>>({});
   const [examActionMessage, setExamActionMessage] = useState("");
   const [examActionBusyId, setExamActionBusyId] = useState("");
@@ -1426,14 +1427,14 @@ export default function AdminPanel({
           <section className="pixel-surface space-y-3 p-4" aria-label="Ngân hàng câu hỏi">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-extrabold text-xs">NGÂN HÀNG CÂU HỎI ({visibleQuestions.length}/{questions.length})</h4>
-              <select aria-label="Lọc ngân hàng câu hỏi" value={questionFilter} onChange={e => setQuestionFilter(e.target.value)} className="min-h-11 rounded-lg border bg-white px-2 text-xs font-bold">
+              <select aria-label="Lọc ngân hàng câu hỏi" value={questionFilter} onChange={e => { setQuestionFilter(e.target.value); setQuestionPage(1); }} className="min-h-11 rounded-lg border bg-white px-2 text-xs font-bold">
                 <option value="all">Tất cả loại</option><option value="review">Ôn tập</option><option value="mock">Thi thử</option><option value="official">Kiểm tra chính thức</option>
                 <option value="single">Một đáp án</option><option value="multiple">Nhiều đáp án</option><option value="true_false">Đúng/Sai</option><option value="scenario">Tình huống</option>
               </select>
             </div>
             {!visibleQuestions.length && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có câu hỏi thuộc loại đã lọc trong dữ liệu đã tải.</p>}
             <div className="max-h-96 space-y-2 overflow-y-auto">
-              {visibleQuestions.slice(0, 100).map(q => {
+              {visibleQuestions.slice((Math.min(questionPage, Math.max(1, Math.ceil(visibleQuestions.length / 50))) - 1) * 50, Math.min(questionPage, Math.max(1, Math.ceil(visibleQuestions.length / 50))) * 50).map(q => {
                 const issues = questionBankIssues(q);
                 return (
                   <article key={q.id} className="rounded-xl bg-slate-50 p-3 text-xs">
@@ -1446,7 +1447,14 @@ export default function AdminPanel({
                 );
               })}
             </div>
-            {visibleQuestions.length > 100 && <p className="text-caption font-semibold">Đang hiển thị 100 câu đầu; dùng bộ lọc để thu hẹp ngân hàng.</p>}
+            {visibleQuestions.length > 50 && (() => { const totalPages = Math.ceil(visibleQuestions.length / 50); const page = Math.min(questionPage, totalPages); return (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-caption font-semibold">Trang {page}/{totalPages} · {visibleQuestions.length} câu (50 câu/trang)</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={page <= 1} onClick={() => setQuestionPage(page - 1)} className="min-h-11 rounded-lg border bg-white px-3 text-xs font-bold disabled:opacity-40">Trang trước</button>
+                  <button type="button" disabled={page >= totalPages} onClick={() => setQuestionPage(page + 1)} className="min-h-11 rounded-lg border bg-white px-3 text-xs font-bold disabled:opacity-40">Trang sau</button>
+                </div>
+              </div>); })()}
           </section>
 
           <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
