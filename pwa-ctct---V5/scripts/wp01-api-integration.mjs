@@ -157,6 +157,16 @@ assert.equal((await api("/api/education-quality/migrate", { method: "POST", toke
 await api(`/api/users/${B.id}/reset-password`, { method: "POST", token: admin, body: { temporaryPassword: shared } });
 await api("/api/learning/my-assignments", { token: B.token, status: 401 });
 // DI09 audit trail exists for admin-visible operations.
+// LC-12: two independent sessions (separate tokens/devices) see same server state concurrently.
+const session2 = await login(A.email, personal);
+assert.notEqual(session2.token, relogin.token);
+for (const t of [relogin.token, session2.token]) {
+  assert.equal((await api("/api/learning/my-assignments", { token: t })).find(a => a.topicId === topic.id).participantStatus, "completed");
+  assert.equal((await records(t)).find(r => r.id === reflId).status, "reviewed");
+}
+// DI-09: audit trail records operations with actor/action/time, not just existence.
 const audit = await api("/api/audit-logs", { token: admin });
-assert.ok((audit.logs || audit.items || audit).length > 0);
+const auditRows = audit.logs || audit.items || audit;
+assert.ok(auditRows.length > 0);
+assert.ok(auditRows.every(r => (r.action || r.eventType || r.type) && (r.createdAt || r.time || r.timestamp)));
 console.log("WP01 API PASS RBAC isolation, reflection lifecycle returned/resubmit/reviewed, dedupe/concurrent/retry/rollback, session revocation");

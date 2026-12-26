@@ -185,3 +185,34 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   }
   console.log("PASS WP01 closure BUG-03 unified practice 4 avg5.9 lc5.5 tl6.25->6.3");
 }
+
+// Close remaining 5 PARTIAL criteria with executed behaviour evidence.
+{
+  const { buildUnifiedReport, buildReportExportRows, REPORT_VILLAGE_OPTIONS, REPORT_CATEGORY_OPTIONS } = await import("../src/services/reportService.ts");
+  const { normalizeAuditRows } = await import("../src/services/reportService.ts");
+  // ORG-04: every village x category scope includes only its learner; outside unit excluded.
+  for (const v of REPORT_VILLAGE_OPTIONS) for (const c of REPORT_CATEGORY_OPTIONS) {
+    const users=[{id:"in",fullName:"In Scope",villageId:v.value,militiaCategory:c.value,organizationName:"Ban CHQS xã Yên Thế"},
+      {id:"out",fullName:"Outside",organizationName:"Đơn vị khác"}];
+    const r=buildUnifiedReport({users,topics:[],filters:{period:"30d",villageId:v.value,category:c.value}} as any);
+    assert.equal(r.activity.find(m=>m.label.includes("Quân số"))?.value,1,`${v.value}/${c.value}`);
+  }
+  // SEC-10: CSV export rows contain scoped learner only, never outside learner.
+  const users=[{id:"in",fullName:"In Scope",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"},
+    {id:"out",fullName:"Outside Secret",organizationName:"Đơn vị khác"}];
+  const rep=buildUnifiedReport({users,topics:[],filters:{period:"30d",kind:"all",villageId:"YT01",category:"mobile"}} as any);
+  const csv=buildReportExportRows(rep,{period:"30d",kind:"all",villageId:"YT01",category:"mobile"} as any).flat().join("|");
+  assert.ok(!csv.includes("Outside Secret"));
+  // DI-05: stale local IN_PROGRESS cannot overwrite newer remote COMPLETED; stale remote cannot downgrade local completed.
+  const stale=mergeProgressRecords([{id:"p",userId:"u",topicId:"t",status:"IN_PROGRESS",progressPercent:10,updatedAt:"2026-01-01T00:00:00Z"} as any],
+    [{id:"p",userId:"u",topicId:"t",status:"COMPLETED",progressPercent:100,updatedAt:"2026-01-02T00:00:00Z"} as any]);
+  assert.equal(stale[0].status,"COMPLETED");
+  const staleRemote=mergeProgressRecords([{id:"p",userId:"u",topicId:"t",status:"COMPLETED",progressPercent:100,updatedAt:"2026-01-02T00:00:00Z"} as any],
+    [{id:"p",userId:"u",topicId:"t",status:"IN_PROGRESS",progressPercent:10,updatedAt:"2026-01-01T00:00:00Z"} as any]);
+  assert.equal(staleRemote[0].status,"COMPLETED");
+  // DI-09: audit rows preserve actor/subject/action/time/scope per operation, deduped by id.
+  const ops=["assign","submit","return","resubmit","review","complete"].map((a,i)=>({id:`a${i}`,actorName:"Admin",subjectName:"Learner",action:a,createdAt:`2026-01-0${i+1}T00:00:00Z`,unit:"Ban CHQS xã Yên Thế"}));
+  const rows=normalizeAuditRows([...ops,ops[0]],users);
+  assert.equal(rows.length,6); assert.ok(rows.every(r=>r.actor&&r.subject&&r.action&&r.time&&r.scope));
+  console.log("PASS ORG-04 scope matrix, SEC-10 CSV scope, DI-05 stale-cache, DI-09 audit per-operation");
+}
