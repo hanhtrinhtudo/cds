@@ -83,7 +83,7 @@ const mapMaterialToTopic = (row: LegacyMaterialRow, index: number, hasQuiz = fal
     content: description,
     contentType: "pdf",
     estimatedMinutes: Number(row.estimatedMinutes || row.minutes || 20),
-    required: row.required === true || row.required === "true",
+    required: row.required !== false && row.required !== "false",
     difficulty: "Trung bình",
     tags: [topicLabel, "Tài liệu học tập", hasQuiz ? "Có câu hỏi ôn tập" : "Chưa xác nhận câu hỏi"].filter(Boolean),
     references: [open].filter(Boolean),

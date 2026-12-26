@@ -99,7 +99,7 @@ export const cdsLegacyService = {
     if (!Array.isArray(rows) || rows.length === 0) return [];
 
     return rows.map((row, index) => ({
-      ...legacyTopics[0], required: row.required === true || row.required === "true",
+      ...legacyTopics[0], required: row.required !== false && row.required !== "false",
       id: String(row.id || row.ID || `cds_material_${index}`),
       title: String(row.title || row.name || row.ten || "Tài liệu học tập"),
       description: String(row.description || row.summary || row.moTa || ""),
