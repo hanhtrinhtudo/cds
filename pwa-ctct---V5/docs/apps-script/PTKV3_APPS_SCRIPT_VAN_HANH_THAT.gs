@@ -302,9 +302,34 @@ function getUserByTokenLegacy_(token){
 }
 
 /* ---------- Audit ---------- */
-function auditLog({user, event, detail, ip, ua}){
+function auditLog({user, event, detail, ip, ua, timestamp}){
   const sh = getSheetLegacy_(CONFIG.SHEET_AUDIT);
-  sh.appendRow([nowISO(), user?.id || '', user?.username || '', event || '', JSON.stringify(detail || {}), ip || '', ua || '']);
+  sh.appendRow([timestamp || nowISO(), user?.id || '', user?.username || '', event || '', JSON.stringify(detail || {}), ip || '', ua || '']);
+}
+
+
+function auditLessonCompleted_(actor, topicId, timestamp, assignmentIds, scope){
+  const entityId=String(topicId||'');
+  if(!actor||!actor.id||!entityId)return false;
+  const sh=getSheetLegacy_(CONFIG.SHEET_AUDIT);
+  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,Math.max(sh.getLastColumn(),5)).getValues():[];
+  const exists=rows.some(function(row){
+    if(String(row[1]||'')!==String(actor.id)||String(row[3]||'')!=='lesson_completed')return false;
+    try{const detail=JSON.parse(String(row[4]||'{}'));return String(detail.entityId||detail.topicId||'')===entityId;}catch(e){return false;}
+  });
+  if(exists)return false;
+  const villageId=String((scope&&scope.villageId)||actor.villageId||'');
+  const militiaCategory=String((scope&&scope.militiaCategory)||actor.militiaCategory||'');
+  const unit=String((scope&&scope.unit)||actor.organizationName||actor.unit||'');
+  auditLog({user:actor,event:'lesson_completed',timestamp:timestamp,detail:{
+    id:entityId,entityType:'topic',entityId:entityId,topicId:entityId,
+    assignmentId:(assignmentIds&&assignmentIds[0])||'',assignmentIds:assignmentIds||[],
+    actorId:String(actor.id),actorName:String(actor.fullName||actor.name||actor.username||''),
+    subjectId:String(actor.id),subjectName:String(actor.fullName||actor.name||actor.username||''),
+    timestamp:timestamp,villageId:villageId,militiaCategory:militiaCategory,unit:unit,
+    scopeLabel:[villageId,militiaCategory].filter(Boolean).join(' · ')||unit
+  }});
+  return true;
 }
 
 /* ---------- Body parser ---------- */
@@ -553,6 +578,7 @@ function progressUpsert_(user, payload){
         Version: Number(existing.Version || 0) + 1
       };
       updateObjectRow_(sheet, existing._rowNumber, existing, changes);
+      if (!wasCompleted && finalStatus === 'COMPLETED') auditLessonCompleted_(user, topicId, changes.CompletedAt || t, [], null);
       return { ok: true, created: false, item: publicRow_(Object.assign({}, existing, changes)) };
     }
 
@@ -570,6 +596,7 @@ function progressUpsert_(user, payload){
       Version: 1
     };
     writeObjectRow_(sheet, null, item);
+    if (status === 'COMPLETED') auditLessonCompleted_(user, topicId, item.CompletedAt || t, [], null);
     return { ok: true, created: true, item };
   } finally {
     lock.releaseLock();

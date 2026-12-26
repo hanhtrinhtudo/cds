@@ -305,9 +305,34 @@ function getUserByTokenLegacy_(token){
 }
 
 /* ---------- Audit ---------- */
-function auditLog({user, event, detail, ip, ua}){
+function auditLog({user, event, detail, ip, ua, timestamp}){
   const sh = getSheetLegacy_(CONFIG.SHEET_AUDIT);
-  sh.appendRow([nowISO(), user?.id || '', user?.username || '', event || '', JSON.stringify(detail || {}), ip || '', ua || '']);
+  sh.appendRow([timestamp || nowISO(), user?.id || '', user?.username || '', event || '', JSON.stringify(detail || {}), ip || '', ua || '']);
+}
+
+
+function auditLessonCompleted_(actor, topicId, timestamp, assignmentIds, scope){
+  const entityId=String(topicId||'');
+  if(!actor||!actor.id||!entityId)return false;
+  const sh=getSheetLegacy_(CONFIG.SHEET_AUDIT);
+  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,Math.max(sh.getLastColumn(),5)).getValues():[];
+  const exists=rows.some(function(row){
+    if(String(row[1]||'')!==String(actor.id)||String(row[3]||'')!=='lesson_completed')return false;
+    try{const detail=JSON.parse(String(row[4]||'{}'));return String(detail.entityId||detail.topicId||'')===entityId;}catch(e){return false;}
+  });
+  if(exists)return false;
+  const villageId=String((scope&&scope.villageId)||actor.villageId||'');
+  const militiaCategory=String((scope&&scope.militiaCategory)||actor.militiaCategory||'');
+  const unit=String((scope&&scope.unit)||actor.organizationName||actor.unit||'');
+  auditLog({user:actor,event:'lesson_completed',timestamp:timestamp,detail:{
+    id:entityId,entityType:'topic',entityId:entityId,topicId:entityId,
+    assignmentId:(assignmentIds&&assignmentIds[0])||'',assignmentIds:assignmentIds||[],
+    actorId:String(actor.id),actorName:String(actor.fullName||actor.name||actor.username||''),
+    subjectId:String(actor.id),subjectName:String(actor.fullName||actor.name||actor.username||''),
+    timestamp:timestamp,villageId:villageId,militiaCategory:militiaCategory,unit:unit,
+    scopeLabel:[villageId,militiaCategory].filter(Boolean).join(' · ')||unit
+  }});
+  return true;
 }
 
 /* ---------- Body parser ---------- */
@@ -556,6 +581,7 @@ function progressUpsert_(user, payload){
         Version: Number(existing.Version || 0) + 1
       };
       updateObjectRow_(sheet, existing._rowNumber, existing, changes);
+      if (!wasCompleted && finalStatus === 'COMPLETED') auditLessonCompleted_(user, topicId, changes.CompletedAt || t, [], null);
       return { ok: true, created: false, item: publicRow_(Object.assign({}, existing, changes)) };
     }
 
@@ -573,6 +599,7 @@ function progressUpsert_(user, payload){
       Version: 1
     };
     writeObjectRow_(sheet, null, item);
+    if (status === 'COMPLETED') auditLessonCompleted_(user, topicId, item.CompletedAt || t, [], null);
     return { ok: true, created: true, item };
   } finally {
     lock.releaseLock();
@@ -2236,7 +2263,7 @@ function actionMyAssignments_(body){const actor=requireActor_(body.token);return
 function actionAdminAssignmentReport_(body){requireMilitiaScope_(body.token);const ids={},unitByUser={};listAllUsers_().filter(function(u){return isMilitiaUser_(u)&&u.status==='active'&&u.forceStatus!=='left_force'&&u.role!=='admin';}).forEach(function(u){ids[u.id]=true;unitByUser[u.id]=u.organizationName||u.unit;});return j(Object.assign({ok:true},assignmentReport_(assignmentParticipants_().filter(function(a){return ids[a.assignedToUserId];}),body.page,body.pageSize,unitByUser)));}
 function actionAdminAssignmentDecision_(body,ip,ua){const lock=LockService.getScriptLock();lock.waitLock(30000);try{const actor=requireMilitiaScope_(body.token);const a=assignmentParticipants_().filter(function(x){return x.id===body.id;})[0];if(!a)throw new Error('Không tìm thấy nhiệm vụ.');const target=listAllUsers_().filter(function(u){return u.id===a.assignedToUserId;})[0];if(!target||!isMilitiaUser_(target))throw new Error('Ngoài phạm vi quản lý.');const decision=String(body.decision||''),reason=String(body.reason||'').trim();if(['exempt','deferred','equivalent','completed'].indexOf(decision)<0||!reason)throw new Error('Cần quyết định và căn cứ hợp lệ.');const dd=body.deferredUntil?new Date(body.deferredUntil):null;if(decision==='deferred'&&(!dd||!isFinite(dd.getTime())||dd<=new Date()))throw new Error('Thời hạn hoãn không hợp lệ hoặc phải ở tương lai.');if(body.expectedVersion!=null&&Number(body.expectedVersion)!==Number(a.version||1))throw new Error('VERSION_CONFLICT');const now=nowISO();a.participantStatus=decision;a.decisionReason=reason;a.decisionBy=actor.id;a.decisionAt=now;a.deferredUntil=decision==='deferred'?body.deferredUntil:(a.deferredUntil||'');a.completedAt=decision==='completed'||decision==='equivalent'?now:'';a.completionSource=decision==='completed'?'manager_confirm':decision==='equivalent'?'equivalent_confirm':'';a.updatedAt=now;a.version=Number(a.version||1)+1;a.history=(a.history||[]).concat([{action:decision,reason:reason,deferredUntil:a.deferredUntil,at:now,by:actor.id}]);writeAssignmentParticipant_(a);auditLog({user:actor,event:'admin_assignment_decision',detail:{id:a.id,decision:decision,reason:reason},ip:ip,ua:ua});return j({ok:true,item:assignmentView_(a)});}finally{lock.releaseLock();}}
 function assignmentCompletionEvidence_(userId,topicId,assignment){const since=assignment&&assignment.createdAt?new Date(assignment.createdAt):null;const inPeriod=function(v){if(!since||!isFinite(since.getTime()))return true;const t=v?new Date(v):null;return !!t&&isFinite(t.getTime())&&t>=since;};const match=function(id,sessionId){const ids=[id,sessionId].filter(Boolean);const target=assignment&&(assignment.sessionId||assignment.id);if(assignment&&assignment.requireLinkedEvidence)return !!target&&ids.indexOf(target)>=0;return !ids.length||!target||ids.indexOf(target)>=0;};const lesson=qualityRows_(false).filter(function(r){return r.type==='lesson'&&r.payload&&(r.payload.topicId===topicId||r.id===topicId)&&r.status==='published';})[0];const reflRequired=!(assignment&&assignment.reflectionRequired===false)&&!(lesson&&String(lesson.payload.reflectionRequired)==='false');const reviewRequired=reflRequired&&!(assignment&&assignment.reflectionReviewRequired===false)&&!(lesson&&String(lesson.payload.reflectionReviewRequired)==='false');const reflRows=qualityRows_(false).filter(function(r){return r.type==='reflection'&&r.learnerId===userId&&r.payload&&r.payload.topicId===topicId&&String(r.payload.situationResponse||'').trim()&&String(r.payload.commitment||'').trim()&&inPeriod(r.createdAt||r.updatedAt)&&match(r.payload.assignmentId,r.payload.sessionId);});const refl=!reflRequired||reflRows.length>0;const reflTarget=assignment&&(assignment.sessionId||assignment.id);const exactRefl=reflTarget?reflRows.filter(function(r){return r.payload.assignmentId===reflTarget||r.payload.sessionId===reflTarget;}):[];const reflPool=exactRefl.length?exactRefl:reflRows;const reflTime=function(r){let hist=[];try{hist=typeof r.payload.history==='string'?JSON.parse(r.payload.history):(r.payload.history||[]);}catch(e){}const vals=[r.updatedAt,r.payload.reviewedAt,hist.length?hist[hist.length-1].at:'',r.payload.submittedAt,r.createdAt].map(function(v){const t=new Date(v);return isFinite(t.getTime())?t.getTime():0;});return Math.max.apply(null,vals);};const reflRank=function(r){return r.status==='returned'?3:r.status==='submitted'?2:r.status==='reviewed'?1:0;};const currentRefl=reflPool.slice().sort(function(a,b){return reflTime(b)-reflTime(a)||Number(b.version||0)-Number(a.version||0)||reflRank(b)-reflRank(a);})[0];const reflStatus=currentRefl?(currentRefl.status==='reviewed'||currentRefl.status==='returned'?currentRefl.status:'submitted'):'none';const reflApproved=!reviewRequired||reflStatus==='reviewed';let quiz=false;const sh=getOrCreateSpreadsheet_().getSheetByName(PERSISTENCE_SHEETS_.quizAttempts);if(sh&&sh.getLastRow()>1){quiz=makeRowMap_(sh).rows.some(function(r){const total=Number(r.Total),correct=Number(r.Correct),score=Number(r.Score);const graded=String(r.GradedByBackend).toLowerCase()==='true'&&total>0&&correct>=0&&correct<=total&&Math.abs(score-Math.round(correct/total*100)/10)<=0.05;return r.UserID===userId&&r.TopicID===topicId&&String(r.Status).toLowerCase()==='submitted'&&score>=6&&graded&&inPeriod(r.SubmittedAt||r.CreatedAt)&&match(r.AssignmentID,r.SessionID);});}return{hasReflection:refl,reflectionStatus:reflStatus,reflectionApproved:reflApproved,reflectionRequired:reflRequired,reflectionReviewRequired:reviewRequired,hasPassedReview:quiz,complete:refl&&reflApproved&&quiz,passScore:6,linkedEvidenceRequired:!!(assignment&&assignment.requireLinkedEvidence),sessionId:assignment&&assignment.sessionId||null};}
-function actionAssignmentProgress_(body){const lock=LockService.getScriptLock();lock.waitLock(30000);try{const actor=requireActor_(body.token);let evidence={hasReflection:false,hasPassedReview:false,complete:false,passScore:6};const pct=Math.max(0,Math.min(100,Number(body.progressPercent||0)));const now=nowISO();let updated=0;assignmentParticipants_().filter(function(a){return a.assignedToUserId===actor.id&&a.topicId===body.topicId&&['exempt','equivalent','completed'].indexOf(a.participantStatus)<0&&(a.participantStatus!=='deferred'||(a.deferredUntil&&isFinite(new Date(a.deferredUntil).getTime())&&new Date(a.deferredUntil)<=new Date()));}).forEach(function(a){a.progressPercent=Math.max(Number(a.progressPercent||0),pct);const itemEvidence=assignmentCompletionEvidence_(actor.id,body.topicId,a);if(itemEvidence.complete)evidence=itemEvidence;const done=pct>=100&&itemEvidence.complete;a.participantStatus=done?'completed':'in_progress';a.completedAt=done?now:'';a.completionSource=done?'reflection_and_review_quiz_verified':'';a.updatedAt=now;a.version=Number(a.version||1)+1;a.history=(a.history||[]).concat([{action:done?'completed':'progress',percent:pct,at:now,by:actor.id}]);writeAssignmentParticipant_(a);updated++;});return j({ok:true,updated:updated,progressPercent:pct,completionEvidence:evidence});}finally{lock.releaseLock();}}
+function actionAssignmentProgress_(body){const lock=LockService.getScriptLock();lock.waitLock(30000);try{const actor=requireActor_(body.token);let evidence={hasReflection:false,hasPassedReview:false,complete:false,passScore:6};const pct=Math.max(0,Math.min(100,Number(body.progressPercent||0)));const now=nowISO();let updated=0;const completedAssignments=[];assignmentParticipants_().filter(function(a){return a.assignedToUserId===actor.id&&a.topicId===body.topicId&&['exempt','equivalent','completed'].indexOf(a.participantStatus)<0&&(a.participantStatus!=='deferred'||(a.deferredUntil&&isFinite(new Date(a.deferredUntil).getTime())&&new Date(a.deferredUntil)<=new Date()));}).forEach(function(a){a.progressPercent=Math.max(Number(a.progressPercent||0),pct);const itemEvidence=assignmentCompletionEvidence_(actor.id,body.topicId,a);if(itemEvidence.complete)evidence=itemEvidence;const done=pct>=100&&itemEvidence.complete;a.participantStatus=done?'completed':'in_progress';a.completedAt=done?now:'';a.completionSource=done?'reflection_and_review_quiz_verified':'';a.updatedAt=now;a.version=Number(a.version||1)+1;a.history=(a.history||[]).concat([{action:done?'completed':'progress',percent:pct,at:now,by:actor.id}]);writeAssignmentParticipant_(a);updated++;if(done)completedAssignments.push(a);});if(completedAssignments.length){const first=completedAssignments[0];auditLessonCompleted_(actor,body.topicId,now,completedAssignments.map(function(a){return a.id;}),{villageId:first.assignedVillageId||actor.villageId||'',militiaCategory:first.assignedMilitiaCategory||actor.militiaCategory||'',unit:actor.organizationName||actor.unit||''});}return j({ok:true,updated:updated,progressPercent:pct,completionEvidence:evidence});}finally{lock.releaseLock();}}
 
 function actionAdminConfirmHandover_(body, ip, ua){
   const actor = requireAdminActor_(body.token, true);
