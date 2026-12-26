@@ -49,7 +49,7 @@ interface OfficialExamProps {
 }
 
 const sortedExamTargets = (exam: ExamWithBank) =>
-  [...(exam.targets || [])].sort((a, b) => {
+  [...(Array.isArray(exam?.targets) ? exam.targets : [])].filter(Boolean).sort((a, b) => {
     const rank = (item: { key: string; label?: string }) =>
       isDqtvTarget(`${item.key} ${item.label || ""}`) ? 0 : isRegularForceTarget(`${item.key} ${item.label || ""}`) ? 2 : 1;
     return rank(a) - rank(b);
@@ -80,14 +80,16 @@ const examAudienceFit = (exam: ExamWithBank) =>
 export default function OfficialExam({
   user,
   userUnitName,
-  exams,
-  attempts,
+  exams: examsProp,
+  attempts: attemptsProp,
   onSaveExamAttempt,
   onSaveReview,
   activeExamArg,
   onClearExamArg,
   onNavigate
 }: OfficialExamProps) {
+  const exams = Array.isArray(examsProp) ? examsProp.filter(Boolean) : [];
+  const attempts = Array.isArray(attemptsProp) ? attemptsProp.filter(Boolean) : [];
   const [examMode, setExamMode] = useState<"list" | "runner" | "result">("list");
   const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg as UiExam | null);
   const [activeAttempt, setActiveAttempt] = useState<ExamAttempt | null>(null);
@@ -507,7 +509,7 @@ export default function OfficialExam({
         <div className="pixel-surface space-y-3 p-3">
           <div><span className="inline-block px-1.5 py-0.5 bg-slate-100 text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="text-sm font-extrabold text-[var(--app-color-text-primary)] leading-snug mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
           <div className="space-y-2">
-            {currentQuestion.options.map((option, index) => {
+            {(Array.isArray(currentQuestion.options) ? currentQuestion.options : []).map((option, index) => {
               const selected = runnerAnswers[currentQuestion.id]?.includes(index) || false;
               return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-2xl text-left text-xs transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-red-50 text-red-950 font-bold ring-1 ring-red-400" : "bg-slate-50 text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-red-700 text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
             })}
@@ -562,8 +564,8 @@ export default function OfficialExam({
           ) : examQuestions.length ? (
           <div className="text-left space-y-2">
             {examQuestions.map((question, index) => {
-              const chosen = attempt?.answers[question.id]?.[0] ?? -1;
-              const correct = question.correctAnswers[0] ?? -1;
+              const chosen = attempt?.answers?.[question.id]?.[0] ?? -1;
+              const correct = question.correctAnswers?.[0] ?? -1;
               const ok = chosen === correct;
               return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
             })}
@@ -681,7 +683,7 @@ export default function OfficialExam({
                 </Button>
               )}
               {cardStatus === "active" && !scopeBlocked && group.mode !== "mock" && attempt && exam.backendExam &&
-                completedRemediation.filter(task => exam.topicIds.includes(task.topicId)).map(task => (
+                completedRemediation.filter(task => (exam.topicIds || []).includes(task.topicId)).map(task => (
                   <Button key={task.id} type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                     onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, task.id); }}>
                     Kiểm tra lại sau khắc phục
