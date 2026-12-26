@@ -69,7 +69,8 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
 };
 
 export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
-export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}): CommandKpi[] => {
+export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}, range: "today"|"7d"|"30d" = "today"): CommandKpi[] => {
+  const rangeLabel = range === "today" ? "hôm nay" : range === "7d" ? "7 ngày qua" : "30 ngày qua";
   const numerator=finiteMetric(work.participation?.numerator), denominator=finiteMetric(work.participation?.denominator);
   const rate=denominator&&numerator!==undefined?numerator/denominator*100:undefined;
   const overdue=finiteMetric(work.overdue), averageScore=finiteMetric(summary.averageScore);
@@ -79,10 +80,10 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
   return [
     { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
-    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:"Tính từ kết quả luyện tập đã ghi nhận trong phạm vi đã chọn; không phải kết quả kiểm tra chính thức."},
+    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`Sự kiện nộp bài ${rangeLabel} trong phạm vi đơn vị đã chọn; không phải kết quả kiểm tra chính thức và không so trực tiếp với Chất lượng (toàn bộ dữ liệu) hay Báo cáo kỳ khác.`},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
     { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
-    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:"Số lượt nộp bài, không phải số người."},
+    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Sự kiện nộp bài ${rangeLabel}; số lượt, không phải số người.`},
     { id:"plans",label:"Kế hoạch đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt hoặc đang thực hiện trên tổng kế hoạch đã đăng ký."},
     { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];

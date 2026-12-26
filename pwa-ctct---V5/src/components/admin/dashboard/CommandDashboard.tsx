@@ -111,7 +111,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
     return Array.from(merged.values());
   }, [summary.units, unitProgress]);
   const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER), { quizAttempts, progress, range: filters.range }), [events, users, quizAttempts, progress, filters.range]);
-  const kpis = useMemo(() => deriveKpis(summary, available, work), [summary, available, work]);
+  const kpis = useMemo(() => deriveKpis(summary, available, work, filters.range), [summary, available, work, filters.range]);
   const alerts = useMemo(() => deriveAlerts(summary, units, learners, available), [summary, units, learners, available]);
 
   const unitOptions = useMemo(() => {
