@@ -1,19 +1,16 @@
 import { supabase } from "../supabaseClient";
 import { AuditLog } from "../../types";
+import { fetchAllPages } from "../../utils/learningParticipation";
 
 export const auditRepository = {
   async getAuditLogs(): Promise<AuditLog[]> {
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in auditRepository.getAuditLogs:", error);
-      throw new Error(`Failed to fetch audit logs: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbAuditLog);
+    const rows = await fetchAllPages(async (from, to) => {
+      const { data, error } = await supabase.from("audit_logs").select("*")
+        .order("created_at", { ascending: false }).order("id", { ascending: true }).range(from, to);
+      if (error) throw new Error(`Failed to fetch audit logs: ${error.message}`);
+      return data || [];
+    }, 17);
+    return rows.map(mapDbAuditLog);
   },
 
   async addAuditLog(log: Omit<AuditLog, "id" | "createdAt"> & { id?: string; createdAt?: string }): Promise<AuditLog> {
