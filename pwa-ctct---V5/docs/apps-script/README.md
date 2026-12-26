@@ -9,6 +9,7 @@ trường frontend tương ứng.
 
 | File trong repo | Project đích | Biến frontend | Trạng thái source |
 | --- | --- | --- | --- |
+| `CDS_PHASE02_TEST_APPS_SCRIPT.gs` | TEST cách ly `V6_PRO_SHEET_API_REBUILT_STAGING` (Deploy Preview) | `VITE_LEGACY_AUTH_API_URL` (ghim TEST) | Bản đầy đủ trong repo; file bài giảng ghim thư mục `CDS_BAI_GIANG_TEST` theo ID — xem `docs/wp03-lesson-files.md` |
 | `PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs` | Auth/quản lý lực lượng (bản thay thế hoàn chỉnh auth v5) | `VITE_LEGACY_AUTH_API_URL` | Bản đầy đủ trong repo; vẫn phải sao lưu source + sheet đang chạy trước khi thay |
 | `KIEM_TRA_OFFICIAL_SUBMIT_PATCH.gs` | Kiểm tra chính thức (patch, không thay toàn bộ) | `VITE_EXAM_API_URL` | **Thiếu source gốc** — cần export từ project đang chạy để gắn route + kiểm tra bank còn mở |
 | `THI_THU_LEADERBOARD_LLTT_PATCH.gs` | Thi thử DQTV/LLTT (patch submitResult/myResults/leaderboard) | `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL`, folder `VITE_BANK_DQTV` / `VITE_BANK_LLTT` | **Thiếu source gốc** — cần export để đối chiếu tên sheet/cột kết quả thật |
