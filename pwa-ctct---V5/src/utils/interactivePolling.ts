@@ -63,3 +63,37 @@ export function createInFlightDedupe() {
     get size() { return pending.size; },
   };
 }
+
+export interface InteractiveAggregateView {
+  registered: number | null; eligible: number | null; answered: number | null;
+  unanswered: number | null; participationRate: number | null;
+  correct: number | null; incorrect: number | null; correctRate: number | null;
+  byChoice: Record<string, number | null>; revealed: boolean; state: string | null;
+}
+const finiteOrNull = (v: any) => v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
+/** INT-03: map the official backend aggregate verbatim. Registered roster
+ * and eligible-to-answer are distinct (absent/excused are registered but
+ * not eligible); participation uses eligible as denominator. Nothing is
+ * recomputed from the session participant list, and pre-close correctness
+ * / learner distribution stay null exactly as backend withheld them. */
+export function mapInteractiveAggregate(raw: any): InteractiveAggregateView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const eligible = finiteOrNull(raw.participants);
+  const answered = finiteOrNull(raw.answered ?? raw.total);
+  const revealed = raw.revealed === true;
+  const byChoice: Record<string, number | null> = {};
+  if (raw.byChoice && typeof raw.byChoice === "object")
+    for (const [k, v] of Object.entries(raw.byChoice)) byChoice[k] = finiteOrNull(v);
+  else if (Array.isArray(raw.options))
+    for (const o of raw.options) byChoice[String(o.choice)] = finiteOrNull(o.count);
+  return {
+    registered: finiteOrNull(raw.registeredParticipants),
+    eligible, answered,
+    unanswered: finiteOrNull(raw.unanswered),
+    participationRate: eligible != null && eligible > 0 && answered != null ? answered / eligible : null,
+    correct: revealed ? finiteOrNull(raw.correct) : null,
+    incorrect: revealed ? finiteOrNull(raw.incorrect) : null,
+    correctRate: revealed ? finiteOrNull(raw.correctRate) : null,
+    byChoice, revealed, state: raw.state ? String(raw.state) : null,
+  };
+}
