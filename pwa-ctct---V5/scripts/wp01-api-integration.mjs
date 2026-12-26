@@ -190,4 +190,6 @@ expectAudit(findAudit("reflection_returned", reflId), adminUser.id, A.id, "YT12"
 expectAudit(findAudit("reflection_resubmitted", reflId), A.id, A.id, "YT12");
 expectAudit(findAudit("reflection_reviewed", reflId), adminUser.id, A.id, "YT12");
 expectAudit(findAudit("lesson_completed", topic.id), A.id, A.id, "YT12");
+for (const action of ["reflection_submitted", "reflection_returned", "reflection_resubmitted", "reflection_reviewed"])
+  assert.equal(auditRows.filter(r => r.action === action && r.entityId === reflId).length, 1, `${action} audit must not duplicate on retry/concurrent submit`);
 console.log("WP01 API PASS RBAC/scope report, reflection lifecycle, dedupe/concurrent/retry/rollback, two sessions, six-operation audit exact fields");
