@@ -30,7 +30,7 @@ Baseline 05dd87c; TEST only; 7 WP-01 Release Gate preserved.
 | SYNC-04 | PASS | wp02-de queue |
 | SYNC-05 | PASS | wp02-de queue |
 | SYNC-06 | PASS | wp02-de queue |
-| SYNC-07 | PASS | wp02-de queue |
+| SYNC-07 | PASS | wp02-de queue + authenticated TEST runtime 2026-12-26 (below) |
 | SYNC-08 | PASS | wp02-de queue |
 | SYNC-09 | PASS | wp02-de queue |
 | SYNC-10 | PASS | wp02-de queue |
@@ -62,9 +62,9 @@ Baseline 05dd87c; TEST only; 7 WP-01 Release Gate preserved.
 | LOG-04 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
 | LOG-05 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
 | LOG-06 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
-| LOG-07 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
+| LOG-07 | BLOCKED — pending rerun | wp02-fh + 5×5 Preview perf below; health flow returned 503 BACKEND_ISOLATION_UNVERIFIED at HEAD 271377e. Fix applied locally: preview function now pins the verified TEST backend in code (missing/empty config → pin; wrong/Production config → 503 lock, no fallback), covered by wp02-ac tests. LOG-07 stays BLOCKED until the fix is uploaded/deployed to Preview and the health flow is rerun 5× against the verified TEST backend |
 
-Total: 59 PASS. Runtime Preview health baseline 5 runs: 7.514, 6.392, 4.828, 4.054, 5.457s; median 5.457s. Post-upload comparison by parent. Exam/mock/news/AI without isolated TEST remain blocked on Preview (DS-05), not runtime-claimed.
+Total at HEAD 271377e verification: 58 PASS + LOG-07 BLOCKED pending rerun (see below). Runtime Preview health baseline 5 runs: 7.514, 6.392, 4.828, 4.054, 5.457s; median 5.457s. Post-upload comparison by parent. Exam/mock/news/AI without isolated TEST remain blocked on Preview (DS-05), not runtime-claimed.
 
 ## BUG-05 / BUG-06 runtime evidence (2026-12-26, ~15:19–15:23 Asia/Saigon)
 
@@ -128,3 +128,55 @@ Baseline = Deploy Preview #4 as deployed before the WP-02 upload
   346–802ms, health range 1.8s); page/asset are CDN-fast. Concurrent
   authenticated-write latency is a separate risk: the two concurrent
   invalid-session writes above took 22.7s/24.4s.
+
+## Post-upload verification at HEAD 271377e (2026-12-26)
+
+### SYNC-07 — authenticated synthetic, two sessions, same operation ID
+
+- Two independent logins for synthetic TEST Admin `phase01testlearner`
+  returned two distinct session tokens (both `ok=true`).
+- Both sessions concurrently submitted `quizAttempt.save` with the same
+  operation/attempt ID `wp02sync07_1798274890156` to the isolated TEST
+  Apps Script backend.
+- Responses: both `ok=true`, same returned ID, `created=[false,true]`
+  (exactly one creation; the other was the idempotent existing record).
+- `quizAttempt.listMine` from each session then contained exactly
+  **1** record with that ID. SYNC-07 runtime PASS; no Production touched.
+
+### LOG-07 — fixed build 5 flows × 5 vs baseline medians
+
+Sequential round-robin on Deploy Preview #4 at HEAD 271377e
+(main JS `assets/index-DSz9RaxH.js`, 641,978 bytes). Raw ms:
+
+| Flow | Raw ms (5 runs) | Median | Mean | SD | Range | Baseline median | Change | OK |
+|---|---|---:|---:|---:|---|---:|---:|---|
+| Page HTML `GET /` | 536, 444, 116, 648, 166 | 444 | 382 | 208 | 116–648 | 168 | +164.3% | 5/5 |
+| Main JS asset | 746, 399, 224, 437, 418 | 418 | 445 | 169 | 224–746 | 352 | +18.8% | 5/5 |
+| Catalog `tailieu.danh-sach` (9) | 1673, 1727, 1719, 1722, 1483 | 1719 | 1665 | 93 | 1483–1727 | 2534 | −32.2% | 5/5 |
+| Material quiz `quiz.getByFile` (10) | 1610, 1414, 2225, 1634, 1542 | 1610 | 1685 | 281 | 1414–2225 | 1942 | −17.1% | 5/5 |
+| Preview health `/api/system/health` | 673, 142, 267, 152, 191 | 191 | 285 | 199 | 142–673 | 4760 | n/a | **0/5** |
+
+- HTML >20% median increase was investigated: HTML is 838 bytes and an
+  immediate 5-run rerun gave 506, 351, 125, 124, 117 ms (median 125 ms),
+  i.e. CDN/network dispersion dominates; no code-size cause found.
+- **Health is not a valid performance result:** every run returned
+  HTTP 503 `BACKEND_ISOLATION_UNVERIFIED` (fail-closed preview proxy;
+  `CDS_PREVIEW_BACKEND_URL` declared in `netlify.toml` deploy-preview
+  context is evidently not reaching the function runtime, consistent
+  with Netlify UI env overriding). The fast 191 ms median is the locked
+  response, not TEST backend health.
+- **Fix (pending deploy + rerun):** `netlify/preview-functions/api.ts`
+  now pins the verified TEST backend in code — missing/empty
+  `CDS_PREVIEW_BACKEND_URL` resolves to the pin, the exact pin is
+  accepted, and any other present value (wrong/unverified/Production)
+  still locks with 503 and never calls upstream; no Production
+  fallback. Covered by `scripts/wp02-ac.test.mts` (resolve matrix +
+  handler health for missing/empty/exact config asserting upstream URL
+  is the pin, wrong/Production config asserting 503 with zero upstream
+  calls). LOG-07 remains **BLOCKED — pending rerun** until this fix is
+  uploaded/deployed to Deploy Preview and the health flow is rerun 5×
+  against the verified TEST backend (expect HTTP 200 +
+  `x-cds-preview-backend: apps-script-test-isolated`), then compared
+  with the baseline health median 4760 ms; the other four flows show
+  no unexplained >20% regression (JS +18.8% within limit, catalog/quiz
+  faster, HTML explained by dispersion above).
