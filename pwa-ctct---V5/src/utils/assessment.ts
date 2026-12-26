@@ -25,12 +25,14 @@ export function examAvailability(exam:any,now=Date.now()):{status:ExamAvailabili
   const lifecycle=String(exam?.lifecycleStatus||"").toLowerCase();
   const bankStatus=String(exam?.bankStatus||"").toLowerCase();
   const status=String(exam?.status||"").toLowerCase();
-  const start=Date.parse(exam?.startDate||""),end=Date.parse(exam?.endDate||"");
+  const parseWhen=(v:any)=>{const s=String(v||"").trim();if(!s||/khong gioi han|không giới hạn/i.test(s))return NaN;const iso=Date.parse(s);if(Number.isFinite(iso))return iso;const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);return m?new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]||0),Number(m[5]||0)).getTime():NaN;};
+  const start=parseWhen(exam?.startDate||exam?.startAt||exam?.startAtLocal),end=parseWhen(exam?.endDate||exam?.endAt||exam?.endAtLocal);
+  const label=String(exam?.statusLabel||"").toLowerCase();
   if(lifecycle==="draft")return{status:"unavailable",reason:"Kỳ kiểm tra đang soạn thảo, chưa phê duyệt/công bố."};
   if(lifecycle==="approved")return{status:"unavailable",reason:"Kỳ kiểm tra đã phê duyệt nhưng chưa công bố."};
   if(lifecycle==="archived"||bankStatus==="closed"||bankStatus==="expired"||status==="expired")return{status:"closed",reason:"Kỳ kiểm tra đã kết thúc/lưu trữ."};
   if(Number.isFinite(end)&&end<now)return{status:"closed",reason:"Kỳ kiểm tra đã hết thời gian mở."};
-  if(bankStatus==="upcoming"||bankStatus==="scheduled"||lifecycle==="scheduled"||(Number.isFinite(start)&&start>now))return{status:"scheduled",reason:"Kỳ kiểm tra chưa đến thời gian mở."};
+  if(bankStatus==="upcoming"||bankStatus==="scheduled"||lifecycle==="scheduled"||label.includes("sắp")||label.includes("chưa đến")||label.includes("upcoming")||(Number.isFinite(start)&&start>now))return{status:"scheduled",reason:"Kỳ kiểm tra chưa đến thời gian mở."};
   if(bankStatus==="open"||lifecycle==="published"||status==="active")return{status:"active",reason:"Kỳ kiểm tra đang mở."};
   return{status:"unavailable",reason:"Kỳ kiểm tra hiện chưa mở."};
 }
