@@ -45,6 +45,11 @@ export function deriveAdminLearningData(input: {
   for (const t of topics) addAlias(t.title, t.id);
   for (const r of input.qualityRecords || []) {
     if (r?.type === "lesson" && r.payload?.title) { addAlias(r.payload.title, r.id); addAlias(r.payload.title, r.payload.topicId); }
+    // Legacy review packs carry title but no topicId; the reviewed
+    // reflection for the same lesson carries topicId + topicTitle. Alias
+    // them so evidence still joins even if the catalog fetch is empty or
+    // published topics have not hydrated yet (966d779: attempts orphaned).
+    if (r?.type === "reflection" && r.payload?.topicId) addAlias(r.payload.topicTitle || r.payload.title, r.payload.topicId);
   }
   const topicByTitle = new Map<string, string>();
   const canonicalTopicId = new Map<string, string>();
