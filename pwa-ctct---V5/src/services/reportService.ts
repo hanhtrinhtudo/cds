@@ -5,6 +5,7 @@ import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { examService } from "./examService";
 import { extractLeaderboardRows, normalizeLeaderboardRow } from "../utils/leaderboard";
+import { aggregatePracticeEvents } from "../utils/practiceStats";
 
 export interface PersonalReport {
   completionRate: number | null;
@@ -346,10 +347,9 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     filters.examId ? noLinkNote("kỳ kiểm tra") : undefined);
 
   // --- Ôn tập / thi thử (tách khỏi kiểm tra chính thức) ---
-  const practiceSeen = new Set<string>();
-  const practiceEvents = events.filter(e => e.eventType === "QUIZ_SUBMIT" && matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId)
-    .filter(e => { const k = String(e.eventId || "").startsWith("quiz_") ? String(e.eventId) : `${e.userId||e.username}:${e.resourceId}:${e.score}:${String(e.createdAt||"").slice(0,16)}`; if (practiceSeen.has(k)) return false; practiceSeen.add(k); return true; });
-  const practiceScores = practiceEvents.map(e => finiteReportNumber(e.score)).filter((n): n is number => n !== null && n >= 0 && n <= 10);
+  const practiceAgg = aggregatePracticeEvents(events.filter(e => matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId));
+  const practiceEvents = practiceAgg.events;
+  const practiceScores = practiceEvents.map(e => Number(e.score));
   const attempts = dedupeById(input.assessmentAttempts || [])
     .filter(a => inPeriod(a.submittedAt || a.startedAt || a.createdAt))
     .filter(a => ["submitted", "graded", "reviewed"].includes(String(a.status || "submitted")))
@@ -370,7 +370,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     practiceEvents.length > 0 || mockAttempts.length > 0, [
       { label: "Lượt nộp ôn tập", value: practiceEvents.length },
       { label: "Người tham gia ôn tập", value: distinctPeople(practiceEvents) },
-      { label: "Điểm ôn tập trung bình", value: avg(practiceScores), detail: practiceScores.length ? `Từ ${practiceScores.length} lượt có điểm` : "Chưa có lượt ôn tập có điểm" },
+      { label: "Điểm ôn tập trung bình", value: practiceAgg.average, detail: practiceScores.length ? `Từ ${practiceScores.length} lượt có điểm` : "Chưa có lượt ôn tập có điểm" },
       { label: "Lượt thi thử", value: mockAttempts.length },
       { label: "Điểm thi thử trung bình", value: avg(mockAttempts.map(x => x.score as number)) }
     ], ["Thôn/bản", "Lượt ôn tập", "Số người", "Điểm ôn tập TB"],
