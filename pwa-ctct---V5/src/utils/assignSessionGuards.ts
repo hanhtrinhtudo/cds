@@ -65,6 +65,24 @@ export function legacyTopicTrace(topic: any): PlanLessonTrace {
 }
 export const isLegacyTrace = (trace?: PlanLessonTrace | null) => trace?.planStatus === "legacy";
 
+/** Session trace with legacy-topic compatibility: a catalog topic with no
+ *  lesson record may host a session only when the caller did not explicitly
+ *  claim a lesson/plan and the caller verified the topic exists
+ *  (legacyTopic.id === topicId). Explicit lessonId/planId, or any existing
+ *  lesson record for the topic (draft/retired/unapproved plan), stays
+ *  strict published-lesson-of-approved-plan via resolvePlanLessonTrace. */
+export function resolveSessionTrace(records: any[], input: any, actor: any = {}, legacyTopic?: any): PlanLessonTrace {
+  try {
+    return resolvePlanLessonTrace(records, input, actor);
+  } catch (err: any) {
+    const topicId = text(input?.topicId || input?.targetId);
+    if (err?.code === "LESSON_NOT_FOUND" && !text(input?.lessonId) && !text(input?.planId)
+        && topicId && legacyTopic && text(legacyTopic.id) === topicId)
+      return legacyTopicTrace(legacyTopic);
+    throw err;
+  }
+}
+
 export function assertAssignDeadline(deadline: any, trace?: PlanLessonTrace | null, now = new Date()): string | undefined {
   if (!text(deadline)) return undefined;
   const d = time(deadline);
@@ -106,7 +124,7 @@ export function findOperation<T extends Record<string, any>>(existing: T[], oper
   return hit;
 }
 
-export function assertSessionCreate(input: any, records: any[], eligibleIds: string[], actor: any = {}, instructorKnown = true) {
+export function assertSessionCreate(input: any, records: any[], eligibleIds: string[], actor: any = {}, instructorKnown = true, legacyTopic?: any) {
   const scope = text(input?.scope || "all");
   if (!text(input?.title) || !text(input?.place) || !text(input?.instructorName))
     fail("SESSION_INCOMPLETE", "Buổi học cần tên, địa điểm và người giảng.", 400);
@@ -121,7 +139,7 @@ export function assertSessionCreate(input: any, records: any[], eligibleIds: str
     fail("SESSION_TIME_INVALID", "Thời gian buổi học không hợp lệ (kết thúc phải sau bắt đầu).", 400);
   if (text(input?.instructorId) && !instructorKnown)
     fail("INSTRUCTOR_NOT_FOUND", "Người giảng không thuộc danh sách tài khoản quản lý.", 404);
-  const trace = resolvePlanLessonTrace(records, input, actor);
+  const trace = resolveSessionTrace(records, input, actor, legacyTopic);
   const planStart = trace.planStartsAt ? time(trace.planStartsAt) : NaN;
   const planEnd = trace.planEndsAt ? time(trace.planEndsAt) : NaN;
   if ((Number.isFinite(planStart) && starts < planStart) || (Number.isFinite(planEnd) && ends > planEnd))
@@ -153,8 +171,9 @@ export function assertSessionTransition(session: any, next: string, opts: any = 
         !(time(session.endsAt) > time(session.startsAt)))
       fail("SESSION_INCOMPLETE", "Buổi học thiếu người giảng/địa điểm/thời gian hợp lệ.");
     if (Array.isArray(opts.records))
-      resolvePlanLessonTrace(opts.records,
-        { lessonId: session.lessonId, topicId: session.topicId, planId: session.planId }, opts.actor || {});
+      resolveSessionTrace(opts.records,
+        { lessonId: session.lessonId, topicId: session.topicId, planId: session.planId },
+        opts.actor || {}, opts.legacyTopic);
     if (Array.isArray(session.participantUserIds) && !session.participantUserIds.length)
       fail("RECIPIENTS_EMPTY", "Buổi học chưa có người học thuộc phạm vi.");
   }
