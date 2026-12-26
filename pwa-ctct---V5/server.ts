@@ -2112,17 +2112,26 @@ const auditReflectionTransition = async (req: express.Request, result: any) => {
   const last = history[history.length - 1] || {};
   // History stores status transitions: returned -> submitted is a resubmission.
   // Unchanged retries do not append history, so their last entry predates
-  // updatedAt and must not create a duplicate audit row.
-  if (last.at && record.updatedAt && last.at !== record.updatedAt) return;
+  // updatedAt and must not create a duplicate audit row. Compare instants,
+  // not strings: Postgres returns updated_at with a +00:00 offset while the
+  // history timestamp is ISO-Z, so string equality silently dropped the
+  // initial reflection_submitted audit row in CI.
+  if (result?.idempotent) return;
+  const lastAt = Date.parse(last.at || ""), updatedAt = Date.parse(record.updatedAt || "");
+  if (Number.isFinite(lastAt) && Number.isFinite(updatedAt) && lastAt !== updatedAt) return;
   const action = last.action === "submitted" && last.from === "returned" ? "resubmitted" : String(last.action || record.status || "");
   if (!["submitted", "returned", "resubmitted", "reviewed"].includes(action)) return;
-  const subject = (await dbEngine.getUsers()).find(u => u.id === record.learnerId);
+  const users = await dbEngine.getUsers();
+  const subject = users.find(u => u.id === record.learnerId);
+  const actorId = last.by || req.user!.id;
+  const actor = users.find(u => u.id === actorId);
   await dbEngine.addAuditLog({
-    userId: req.user!.id, userName: req.user!.fullName,
+    userId: actorId, userName: actor?.fullName || req.user!.fullName,
     action: `reflection_${action}`, entityType: "reflection", entityId: record.id,
     metadata: {
       subjectId: record.learnerId, subjectName: subject?.fullName || record.payload?.userName || "",
       topicId: record.payload?.topicId || "", status: record.status,
+      transitionAt: last.at || record.updatedAt || "", recordVersion: record.version,
       villageId: record.villageId || subject?.villageId || "",
       militiaCategory: record.militiaCategory || subject?.militiaCategory || "",
       unit: record.unit || subject?.organizationName || "",
