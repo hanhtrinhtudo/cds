@@ -102,3 +102,30 @@ const sameAssignment=normalizeQualityRecord(actor,{id:"r-same-assignment",type:"
 assert.throws(()=>assertCanWriteQuality(actor,sameAssignment,undefined,{records:[reviewedAssignment]}),/đã được ghi nhận/);
 assert.throws(()=>assertCanWriteQuality(actor,dup,undefined,{records:[reviewedAssignment]}),/đã được ghi nhận/);
 console.log("PASS WP01 BUG03/05/06/07 weak 11/20, unique completion, lesson filter, per-user progress, reflection dedupe");
+
+// Final blocker: adminLearningData reviews=4 progress=0 attempts=0 must
+// derive attempts/progress so Force/Learner/Quality/Overview match Report.
+import { deriveAdminLearningData } from "../src/utils/adminLearning";
+import { deriveLearners } from "../src/components/admin/dashboard/dashboardUtils";
+const fbTopic="cds_material_1T3_nEx6UwVZ63cpAYviaSgfsBGQaWZg4";
+const fbReviews=[
+ {userId:"lc",sourceType:"learningQuiz",attemptId:"lc1",title:uatTitle,score:5,total:10,correct:5,wrong:5,skip:0,submittedAt:new Date().toISOString(),answers:[]},
+ {userId:"lc",sourceType:"learningQuiz",attemptId:"lc2",title:uatTitle,score:6,total:10,correct:6,wrong:4,skip:0,submittedAt:new Date().toISOString(),answers:[]},
+ {userId:"o1",sourceType:"practice",attemptId:"o1a",title:"Khác",topicId:"t-other",score:7,total:10,correct:7,wrong:3,skip:0,submittedAt:new Date().toISOString(),answers:[]},
+ {userId:"o2",sourceType:"practice",attemptId:"o2a",title:"Khác",topicId:"t-other",score:8,total:10,correct:8,wrong:2,skip:0,submittedAt:new Date().toISOString(),answers:[]}];
+const fbQuality=[{id:"refl-lc",type:"reflection",learnerId:"lc",status:"reviewed",updatedAt:new Date().toISOString(),payload:{userId:"lc",topicId:fbTopic,situationResponse:"x",commitment:"y"}}];
+const fb=deriveAdminLearningData({progress:[],quizAttempts:[],reviews:fbReviews as any,qualityRecords:fbQuality,topics:[{id:fbTopic,title:uatTitle}]});
+assert.equal(fb.quizAttempts.length,4); // Quality practice = Report 4
+const lcAttempts=fb.quizAttempts.filter(a=>a.userId==="lc");
+assert.deepEqual([lcAttempts.length,lcAttempts.reduce((s,a)=>s+a.score,0)/lcAttempts.length],[2,5.5]);
+assert.equal(lcAttempts[0].topicId,fbTopic); // legacy title match -> weak rows
+assert.ok(lcAttempts.some(a=>a.wrongCount>0));
+const lcProgress=fb.progress.filter(p=>p.userId==="lc"&&String(p.status)==="completed");
+assert.equal(lcProgress.length,1); assert.equal(Math.round(lcProgress.length/10*100),10); // 1/10 village/category/person
+// No reviewed reflection -> no invented completion; returned current blocks.
+const fb2=deriveAdminLearningData({reviews:fbReviews as any,qualityRecords:[{...fbQuality[0],status:"returned"}],topics:[{id:fbTopic,title:uatTitle}]});
+assert.equal(fb2.progress.filter(p=>String(p.status)==="completed").length,0);
+// Overview learner list from attempts when recentEvents have no scores.
+const learners=deriveLearners([], [{id:"lc",fullName:"Phase01 Lifecycle Learner",email:"lc@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any], {quizAttempts:fb.quizAttempts,progress:fb.progress,range:"30d"});
+assert.deepEqual([learners[0]?.averageScore,learners[0]?.completedTopics],[5.5,1]);
+console.log("PASS WP01 final blocker reviews->attempts/progress 1/10=10%, practice4, weak, overview learner");
