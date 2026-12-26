@@ -30,6 +30,16 @@ export const applyAttendance=({session,participant,attendanceStatus,evidence,act
   const at=now||new Date().toISOString();
   return{idempotent:false,participant:{...participant,status:completion==="completed"?"completed":attendanceStatus,attendanceStatus,completionStatus:completion,completionEvidence:evidence||{complete:false},completionSource:completion==="completed"?"wp01_evidence":participant.completionSource||"",completedAt:completion==="completed"?(participant.completedAt||at):null,checkedInAt:attendanceStatus==="present"?(participant.checkedInAt||at):participant.checkedInAt||null,checkedInBy:actorId,history:[...history,{action:"attendance",attendanceStatus,completionStatus:completion,at,by:actorId,note,operationId:operationId||undefined}]}};
 };
+// An idempotent repeat that carries expectedVersion must still claim that
+// version atomically (conditional touch in the repository): two concurrent
+// repeats with the same expectedVersion then yield one success and one
+// VERSION_CONFLICT, instead of both succeeding because neither wrote.
+// Operation-ID replay is exempt: retrying the same operation stays a no-op.
+export const attendanceIdempotentClaim=({participant,expectedVersion,operationReplay}:any)=>{
+  if(operationReplay||expectedVersion===undefined||expectedVersion===null)return{touch:false};
+  if(Number(expectedVersion)!==Number(participant?.version))throw attErr("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.");
+  return{touch:true,expectedVersion:Number(expectedVersion)};
+};
 export const buildMakeupAssignment=({session,participant,reason,deadline,lessonVersion,actorId,now}:any)=>{
   if(!session||!["published","completed"].includes(session.status))throw attErr("SESSION_NOT_MAKEUPABLE","Chỉ giao học bù cho buổi đã công bố hoặc đã kết thúc.");
   if(!participant||participant.sessionId!==session.id)throw attErr("NOT_ON_ROSTER","Người học không thuộc danh sách buổi học.",404);
