@@ -82,11 +82,17 @@ export const educationQualityRepository={
     return publicInteractiveAnswer(r,store.records.get(promptId),records,store.context.now,interactiveRosterOpts(records,promptId,store.context));},
   async generateSpacedReviews(actor:QualityActor,attemptId:string,questions:any[],answers:Record<string,number[]>){const store=await seededStore();store.context.questions=questions;const before=new Map([...store.records.values()].map(r=>[r.id,r.version]));const out=store.generateSpacedReviews(actor,attemptId,questions,answers);for(const r of out)if(before.get(r.id)!==r.version)await persist(r,!before.has(r.id));return out;},
   async answerSpacedReview(actor:QualityActor,id:string,choice:number){const store=await seededStore();const r=store.answerSpacedReview(actor,id,choice);await persist(r.record,false);return r;},
-  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);
+  async interactiveAggregate(actor:QualityActor,promptId:string){
     const [records,context]=await Promise.all([allRaw(),qualityContext()]);
-    // Manager audience: live per-option distribution + roster participation
-    // pre-close, correctness still withheld until the launch closes.
-    return publicInteractiveAggregate(records,promptId,(context as any).now,{...interactiveRosterOpts(records,promptId,context),audience:"manager"});},
+    const opts=interactiveRosterOpts(records,promptId,context);
+    if(isQualityManager(actor))
+      return publicInteractiveAggregate(records,promptId,(context as any).now,{...opts,audience:"manager"});
+    // Learner: only roster participants of the prompt's session; backend
+    // withholds correctness + per-option distribution until close.
+    const roster=(context?.participants||[]).some((pt:any)=>pt.sessionId===opts.sessionId&&pt.userId===actor.id)
+      ||(opts.participantIds||[]).includes(actor.id);
+    if(!roster)throw new QualityRecordError("FORBIDDEN","Không thuộc đối tượng buổi học.",403);
+    return publicInteractiveAggregate(records,promptId,(context as any).now,{...opts,audience:"learner"});},
   async migrate(actor:QualityActor,batchId:string,inputs:any[]){
     if(useMemory())return memory.migrate(actor,batchId,inputs);
     let created=0,skipped=0;const errors:any[]=[];
