@@ -2048,9 +2048,12 @@ app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
       entityId: topic.id,
       metadata: {
         scope: selection.scope,
+        scopeLabel: `${selection.villageIds.join(",")} · ${selection.categories.join(",")}`,
         villageIds: selection.villageIds,
         categories: selection.categories,
-        recipientCount: selection.targets.length
+        recipientCount: selection.targets.length,
+        subjectIds: targetUserIds,
+        topicId: topic.id
       }
     });
     return res.json({
@@ -2101,12 +2104,34 @@ app.get("/api/education-quality/records", requireActiveUser, async (req, res) =>
   try { const records=await educationQualityRepository.list(await qualityActor(req)); res.json({ records, counts: qualityCounts(records) }); }
   catch (error) { qualityError(res, error); }
 });
+const auditReflectionTransition = async (req: express.Request, result: any) => {
+  const record = result?.record;
+  if (!record || record.type !== "reflection") return;
+  let history: any[] = [];
+  try { history = JSON.parse(record.payload?.history || "[]"); } catch { history = []; }
+  const last = history[history.length - 1] || {};
+  const action = String(last.action || record.status || "");
+  if (!["submitted", "returned", "resubmitted", "reviewed"].includes(action)) return;
+  const subject = (await dbEngine.getUsers()).find(u => u.id === record.learnerId);
+  await dbEngine.addAuditLog({
+    userId: req.user!.id, userName: req.user!.fullName,
+    action: `reflection_${action}`, entityType: "reflection", entityId: record.id,
+    metadata: {
+      subjectId: record.learnerId, subjectName: subject?.fullName || record.payload?.userName || "",
+      topicId: record.payload?.topicId || "", status: record.status,
+      villageId: record.villageId || subject?.villageId || "",
+      militiaCategory: record.militiaCategory || subject?.militiaCategory || "",
+      unit: record.unit || subject?.organizationName || "",
+      scopeLabel: `${record.villageId || subject?.villageId || ""} · ${record.militiaCategory || subject?.militiaCategory || ""}`
+    }
+  });
+};
 app.post("/api/education-quality/records", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion)); }
+  try { const result = await educationQualityRepository.upsert(await qualityActor(req), req.body?.record || req.body, req.body?.expectedVersion); await auditReflectionTransition(req, result); res.json(result); }
   catch (error) { qualityError(res, error); }
 });
 app.patch("/api/education-quality/records/:id", requireActiveUser, async (req, res) => {
-  try { res.json(await educationQualityRepository.upsert(await qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion)); }
+  try { const result = await educationQualityRepository.upsert(await qualityActor(req), { ...(req.body?.record || req.body), id: req.params.id }, req.body?.expectedVersion); await auditReflectionTransition(req, result); res.json(result); }
   catch (error) { qualityError(res, error); }
 });
 app.post("/api/education-quality/migrate", requireActiveUser, async (req, res) => {
@@ -2474,10 +2499,12 @@ app.post("/api/learning/progress/complete", requireActiveUser, async (req, res) 
   await dbEngine.addAuditLog({
     userId: user.id,
     userName: user.fullName,
-    action: "Hoàn thành bài học",
+    action: "lesson_completed",
     entityType: "topic",
     entityId: topicId,
-    metadata: { title: topic?.title }
+    metadata: { title: topic?.title, subjectId: user.id, subjectName: user.fullName, topicId,
+      villageId: user.villageId || "", militiaCategory: user.militiaCategory || "",
+      unit: user.organizationName || "", scopeLabel: `${user.villageId || ""} · ${user.militiaCategory || ""}` }
   });
 
   res.json(prog);
