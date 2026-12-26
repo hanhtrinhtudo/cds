@@ -31,7 +31,6 @@ import { auditService } from "./services/auditService";
 import { permissionService } from "./services/permissionService";
 import { RankingEntry, reportService } from "./services/reportService";
 import { legacyUnits } from "./data/cdsLegacyData";
-import { cdsLegacyService } from "./services/cdsLegacyService";
 import { reviewService } from "./services/reviewService";
 import { educationQualityService } from "./services/educationQualityService";
 import {
@@ -45,7 +44,12 @@ import {
   mergeAttemptsById,
   mergeProgressRecords
 } from "./services/persistenceService";
-import { offlineSyncQueue } from "./services/offlineSyncQueue";
+import { offlineSyncQueue, OfflineSyncItem } from "./services/offlineSyncQueue";
+import { submitPendingFirst, analyticsEventForConfirmedItem } from "./services/pendingSync";
+import {
+  SourceLoadStates, beginSources, applySettledSources, failedSourceKeys,
+  sourceLoadMessage, settleSources, withLoadTimeout, errorState
+} from "./utils/loadState";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
 import { scrollAppToTop } from "./utils/scroll";
 import { avatarInitial, displayPersonName } from "./utils/display";
@@ -55,17 +59,26 @@ const NEWS_CACHE_KEY = "ptkv_dashboard_news_cache_v1";
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
 const LEGACY_BOOTSTRAP_TIMEOUT_MS = 8_000;
 
-const settleBootstrap = async <T,>(request: Promise<T>, fallback: T): Promise<T> => {
-  let timer: number | undefined;
-  try {
-    return await Promise.race([
-      request,
-      new Promise<T>(resolve => { timer = window.setTimeout(() => resolve(fallback), LEGACY_BOOTSTRAP_TIMEOUT_MS); })
-    ]);
-  } finally {
-    if (timer !== undefined) window.clearTimeout(timer);
-  }
+// BUG03: bootstrap timeout is a load failure (error/stale + retry), never
+// a silent fallback [] / logged-out session.
+const settleBootstrap = <T,>(request: Promise<T>, label: string): Promise<T> =>
+  withLoadTimeout(request, LEGACY_BOOTSTRAP_TIMEOUT_MS, label);
+
+// Per-source hydrate (BUG03): every source has its own load state; a
+// failure keeps previous data as stale (or error) and only that source
+// is retried. Labels are what the banner names.
+const SOURCE_LABELS: Record<string, string> = {
+  session: "phiên đăng nhập", users: "danh sách tài khoản", units: "đơn vị",
+  topics: "chuyên đề", exams: "kỳ kiểm tra", questions: "câu hỏi",
+  quizHistory: "lịch sử luyện tập", examHistory: "lịch sử kiểm tra",
+  news: "tin tức", notifications: "thông báo", auditLogs: "nhật ký",
+  rankings: "xếp hạng", publishedLessons: "bài giảng đã phát hành",
+  persistenceProgress: "tiến độ học tập", persistenceAttempts: "kết quả luyện tập",
+  persistenceReviews: "bài xem lại", persistenceBookmarks: "bài đã lưu",
+  adminLearning: "dữ liệu học tập toàn đơn vị", analytics: "thống kê hoạt động"
 };
+const DATA_SOURCE_KEYS = ["session", "users", "units", "topics", "exams", "questions", "quizHistory", "examHistory", "news", "notifications", "auditLogs", "rankings", "publishedLessons"];
+const PERSISTENCE_SOURCE_KEYS = ["persistenceProgress", "persistenceAttempts", "persistenceReviews", "persistenceBookmarks", "adminLearning"];
 
 const deferNonCritical = (task: () => void, delayMs = 700) => {
   const run = () => { try { task(); } catch { /* background only */ } };
@@ -180,7 +193,6 @@ export default function App() {
   const [examAttempts, setExamAttempts] = useState<ExamAttempt[]>([]);
   const [news, setNews] = useState<News[]>([]);
   const [newsLoading, setNewsLoading] = useState(false);
-  const [newsLoadError, setNewsLoadError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
@@ -207,290 +219,409 @@ export default function App() {
   const [publishedLessonTopics, setPublishedLessonTopics] = useState<LearningTopic[]>([]);
   const [bookmarkedTopicIds, setBookmarkedTopicIds] = useState<string[]>([]);
   const [persistenceAvailable, setPersistenceAvailable] = useState(false);
-  const [persistenceLoadError, setPersistenceLoadError] = useState("");
-  const [dataLoadError, setDataLoadError] = useState("");
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
+  // BUG03 per-source load states + BUG04 pending-sync visibility. Confirmed
+  // arrays above (progress/quizAttempts/examAttempts/averageScore) only
+  // ever receive server-confirmed rows; pending items live in the queue.
+  const [sourceStates, setSourceStates] = useState<SourceLoadStates>({});
+  const [pendingSync, setPendingSync] = useState({ pending: 0, deadLetter: 0 });
+  const [syncNotice, setSyncNotice] = useState("");
+  const [reviewVersion, setReviewVersion] = useState(0);
+  const sourceStatesRef = React.useRef<SourceLoadStates>({});
+  const qualityRecordsRef = React.useRef<any[]>([]);
+  const topicsRef = React.useRef<LearningTopic[]>([]);
+  const publishedTopicsRef = React.useRef<LearningTopic[]>([]);
+  React.useEffect(() => { sourceStatesRef.current = sourceStates; }, [sourceStates]);
+  React.useEffect(() => { topicsRef.current = topics; }, [topics]);
+  React.useEffect(() => { publishedTopicsRef.current = publishedLessonTopics; }, [publishedLessonTopics]);
+  const dataLoadError = sourceLoadMessage(sourceStates, SOURCE_LABELS, DATA_SOURCE_KEYS);
+  const persistenceLoadError = sourceLoadMessage(sourceStates, SOURCE_LABELS, PERSISTENCE_SOURCE_KEYS);
+  const newsLoadError = failedSourceKeys(sourceStates, ["news"]).length
+    ? "Không tải được tin tức; phần đang hiển thị có thể chưa cập nhật." : null;
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
-  // Initialize and check current user session
-  useEffect(() => {
-    const initApp = async () => {
+  type SourceLoader = { load: () => Promise<any>; apply: (value: any) => void };
+  const pickLoaders = (loaders: Record<string, SourceLoader>, keys: string[]) =>
+    Object.fromEntries(keys.filter(key => loaders[key]).map(key => [key, loaders[key]]));
+
+  // Run sources independently: fulfilled sources apply, failed sources keep
+  // previous data (stale) or error -- never a silent []. Retry calls this
+  // with only the failed keys, so on-screen input/state is untouched.
+  const runSources = async (loaders: Record<string, SourceLoader>) => {
+    const keys = Object.keys(loaders);
+    if (!keys.length) return { succeeded: [] as string[], failed: [] as string[] };
+    setSourceStates(previous => beginSources(previous, keys));
+    const settled = await settleSources(
+      Object.fromEntries(keys.map(key => [key, loaders[key].load()])) as Record<string, Promise<any>>
+    );
+    const results: Record<string, PromiseSettledResult<unknown>> = {};
+    for (const key of keys) {
+      const result = settled[key];
+      if (result.status === "fulfilled") {
+        try { loaders[key].apply(result.value); results[key] = result; }
+        catch (error) { results[key] = { status: "rejected", reason: error }; }
+      } else results[key] = result;
+    }
+    const applied = applySettledSources(sourceStatesRef.current, results,
+      key => `Chưa tải được ${SOURCE_LABELS[key] || key}.`);
+    sourceStatesRef.current = applied.states;
+    setSourceStates(applied.states);
+    return { succeeded: applied.succeeded, failed: applied.failed };
+  };
+
+  const markSourcesError = (keys: string[], message: string) => {
+    setSourceStates(previous => {
+      const next = { ...previous };
+      for (const key of keys) next[key] = errorState(previous[key]?.data != null ? previous[key] : undefined, message);
+      sourceStatesRef.current = next;
+      return next;
+    });
+  };
+
+  const refreshPendingSync = (userId: string) => {
+    try { setPendingSync(offlineSyncQueue.pendingSummary(userId)); }
+    catch { setSyncNotice("Không đọc được hàng đợi đồng bộ trên thiết bị; dữ liệu chờ vẫn được giữ nguyên để khôi phục."); }
+  };
+
+  // Single point where a queued write becomes confirmed (BUG04): merge the
+  // server row into confirmed state, then emit analytics with the
+  // deterministic eventId the backend dedupes. Pending/rejected items
+  // never reach here, so score/progress/report/analytics stay clean.
+  const handleConfirmedItem = (item: OfflineSyncItem, response: unknown) => {
+    const row = (response as any)?.item;
+    if (row) {
+      if (item.type === "progress.upsert") {
+        const confirmed = { ...mapRemoteProgress(row), userId: item.userId };
+        setProgress(previous => mergeProgressRecords(previous, [confirmed]));
+      } else if (item.type === "quizAttempt.save") {
+        const confirmed = { ...mapRemoteQuizAttempt(row), userId: item.userId };
+        setQuizAttempts(previous => mergeAttemptsById(previous, [confirmed]));
+      } else if (item.type === "review.save") {
+        reviewService.markReviewConfirmed(
+          String(item.payload.sourceType || "practice") as any, String(item.payload.attemptId || ""));
+        setReviewVersion(previous => previous + 1);
+      } else if (item.type === "bookmark.toggle") {
+        const confirmed = mapRemoteBookmark(row);
+        setBookmarkedTopicIds(previous => confirmed.active
+          ? Array.from(new Set([...previous, confirmed.resourceId]))
+          : previous.filter(id => id !== confirmed.resourceId));
+      }
+    }
+    setPersistenceAvailable(true);
+    const event = analyticsEventForConfirmedItem(item);
+    const token = apiClient.getAuthToken();
+    if (event && token) {
+      void analyticsService.logEvent(token, { ...event, sessionId: analyticsSessionId }).catch(() => undefined);
+    }
+  };
+
+  const flushPendingSync = async (user: User, force = false) => {
+    const token = apiClient.getAuthToken();
+    if (token) {
       try {
-        if (isLegacyAppsScriptAuthMode()) {
-          setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-          const user = await settleBootstrap(authService.me(), null);
+        await offlineSyncQueue.flushQueue(token, user.id, undefined, { force, onConfirmed: handleConfirmedItem });
+      } catch {
+        setSyncNotice("Không ghi được trạng thái hàng đợi đồng bộ; các mục chờ vẫn được giữ và sẽ gửi lại, không tính trùng.");
+      }
+    }
+    refreshPendingSync(user.id);
+  };
+
+  // Enqueue-first submit (BUG04): durable pending -> flush -> confirmed.
+  const submitSync = async (userId: string, type: OfflineSyncItem["type"], payload: Record<string, unknown>, idempotencyKey: string) => {
+    try {
+      const outcome = await submitPendingFirst({
+        userId, type, payload, idempotencyKey,
+        token: apiClient.getAuthToken(), onConfirmed: handleConfirmedItem
+      });
+      refreshPendingSync(userId);
+      if (outcome.status === "rejected") {
+        setSyncNotice("Máy chủ chưa chấp nhận một mục dữ liệu; nội dung vẫn được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo. Đồng chí bấm Đồng bộ lại hoặc kiểm tra kết nối.");
+      } else if (outcome.status === "confirmed") setSyncNotice("");
+      return outcome;
+    } catch {
+      refreshPendingSync(userId);
+      setSyncNotice("Chưa lưu được mục chờ đồng bộ trên thiết bị; nội dung đang nhập vẫn giữ trên màn hình, chưa tính vào điểm/tiến độ/báo cáo.");
+      return null;
+    }
+  };
+
+  const sourceLoaders = (sessionUser: User | null): Record<string, SourceLoader> => {
+    const token = apiClient.getAuthToken() || "";
+    const legacy = isLegacyAppsScriptAuthMode();
+    const canViewUsers = permissionService.isManagement(sessionUser);
+    const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
+    return {
+      session: {
+        load: () => settleBootstrap(authService.me(), SOURCE_LABELS.session),
+        apply: (user: User | null) => {
+          setCurrentUser(user);
           if (user) {
-            setCurrentUser(user);
+            reviewService.setCurrentUser(user.id);
+            refreshPendingSync(user.id);
             enterManagementHomeIfDefaultRoute(user, setActiveTab);
             if (!user.mustChangePassword) void loadAllData();
           }
-          return;
         }
-        const availableUnits = await userService.getUnits();
-        setUnits(availableUnits);
-        const user = await settleBootstrap(authService.me(), null);
-        if (user) {
-          setCurrentUser(user);
-          enterManagementHomeIfDefaultRoute(user, setActiveTab);
-          if (!user.mustChangePassword) void loadAllData();
+      },
+      users: {
+        load: () => canViewUsers ? userService.getUsers() : Promise.resolve([]),
+        apply: value => setUsers(dedupeById(value))
+      },
+      units: { load: () => userService.getUnits(), apply: value => setUnits(value) },
+      topics: {
+        load: () => legacy ? settleBootstrap(learningService.getTopics(), SOURCE_LABELS.topics) : learningService.getTopics(),
+        apply: (value: LearningTopic[]) => {
+          const deduped = dedupeTopics(value);
+          topicsRef.current = deduped;
+          setTopics(deduped);
+          const embedded = value.map((topic: any) => topic.progress).filter(Boolean) as LearningProgress[];
+          if (embedded.length) setProgress(previous => mergeProgressRecords(previous, embedded));
         }
-      } catch (err) {
-        console.error("Lỗi khởi tạo phiên đăng nhập:", err);
-      } finally {
-        setIsLoading(false);
+      },
+      exams: {
+        load: () => legacy ? settleBootstrap(examService.getExams(), SOURCE_LABELS.exams) : examService.getExams(),
+        apply: value => setExams(dedupeById(value))
+      },
+      questions: { load: () => quizService.getQuestions(), apply: value => setAllQuestions(dedupeById(value)) },
+      quizHistory: {
+        load: () => quizService.getQuizHistory(),
+        // Server rows are confirmed; merge so persistence-confirmed rows survive.
+        apply: value => setQuizAttempts(previous => mergeAttemptsById(previous, dedupeById(value)))
+      },
+      examHistory: {
+        load: () => examService.getExamHistory(),
+        apply: value => setExamAttempts(previous => dedupeById<ExamAttempt>([...dedupeById<ExamAttempt>(value), ...previous]))
+      },
+      news: {
+        load: () => newsService.getNews(),
+        apply: value => { const unique = dedupeNews(value); setNews(unique); writeCachedNews(unique); }
+      },
+      notifications: { load: () => notificationService.getNotifications(), apply: value => setNotifications(value) },
+      auditLogs: {
+        load: () => canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([]),
+        apply: value => setAuditLogs(value)
+      },
+      rankings: { load: () => reportService.getRankings(), apply: value => setRankings(dedupeById(value as any) as RankingEntry[]) },
+      publishedLessons: {
+        load: () => educationQualityService.loadRemoteRecords(),
+        apply: (records: any[]) => {
+          qualityRecordsRef.current = records;
+          const topicsFromRecords = dedupeTopics(records.map(publishedRecordToTopic).filter(Boolean) as LearningTopic[]);
+          publishedTopicsRef.current = topicsFromRecords;
+          setPublishedLessonTopics(topicsFromRecords);
+        }
+      },
+      persistenceProgress: {
+        load: () => persistenceService.getProgress(token),
+        apply: value => {
+          if (!sessionUser) return;
+          const owned = value.map((item: any) => ({ ...item, userId: sessionUser.id }));
+          setProgress(previous => mergeProgressRecords(previous, owned));
+        }
+      },
+      persistenceAttempts: {
+        load: () => persistenceService.listQuizAttempts(token),
+        apply: value => {
+          if (!sessionUser) return;
+          const owned = value.map((item: any) => ({ ...item, userId: sessionUser.id }));
+          setQuizAttempts(previous => mergeAttemptsById(previous, owned));
+        }
+      },
+      persistenceReviews: {
+        load: () => persistenceService.listReviews(token),
+        apply: value => {
+          if (!sessionUser) return;
+          reviewService.hydrateRemoteReviews(sessionUser.id, value);
+          setReviewVersion(previous => previous + 1);
+        }
+      },
+      persistenceBookmarks: {
+        load: () => persistenceService.listBookmarks(token),
+        apply: value => setBookmarkedTopicIds(value.filter((item: any) => item.active).map((item: any) => item.resourceId))
+      },
+      adminLearning: {
+        load: () => persistenceService.adminLearningData(token),
+        apply: scoped => {
+          // Admin/quality/force aggregate scoped server rows for all
+          // learners, never the admin's own session rows (WP01-BUG-03).
+          // Reviews are server SSOT when progress/attempt rows are absent.
+          const derived = deriveAdminLearningData({
+            progress: scoped.progress, quizAttempts: scoped.quizAttempts, reviews: scoped.reviews,
+            qualityRecords: qualityRecordsRef.current,
+            topics: [...topicsRef.current, ...publishedTopicsRef.current]
+          });
+          setProgress(previous => mergeProgressRecords(previous, derived.progress));
+          setQuizAttempts(previous => mergeAttemptsById(previous, derived.quizAttempts));
+        }
       }
     };
-    initApp();
-  }, []);
+  };
 
-  const loadPublishedLessonTopics = async () => {
+  const loadPublishedLessonTopics = async () =>
+    runSources(pickLoaders(sourceLoaders(authService.getCurrentUser()), ["publishedLessons"]));
+
+  const loadOptionalLegacyData = async (sessionUser: User | null) =>
+    runSources(pickLoaders(sourceLoaders(sessionUser),
+      ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]));
+
+  const loadNewsInBackground = async () => {
+    const cachedNews = readCachedNews();
+    if (cachedNews.length) {
+      // Cached news is stale until the fetch confirms it, not fresh data.
+      setNews(current => current.length ? dedupeNews(current) : cachedNews);
+      if (!sourceStatesRef.current.news?.data) {
+        setSourceStates(previous => {
+          const next = { ...previous, news: { status: "stale" as const, data: cachedNews, error: "", updatedAt: null } };
+          sourceStatesRef.current = next;
+          return next;
+        });
+      }
+    }
+    setNewsLoading(true);
     try {
-      const records = await educationQualityService.loadRemoteRecords();
-      setPublishedLessonTopics(dedupeTopics((records as any[]).map(publishedRecordToTopic).filter(Boolean) as LearningTopic[]));
-    } catch { /* giữ danh sách đang hiển thị; lỗi tải không biến thành "chưa có bài" */ }
+      await runSources(pickLoaders(sourceLoaders(authService.getCurrentUser()), ["news"]));
+    } finally {
+      setNewsLoading(false);
+    }
   };
 
   const loadAllData = async () => {
-  if (isLegacyAppsScriptAuthMode()) {
     const sessionUser = authService.getCurrentUser();
-    const [topicsResult, examsResult] = await Promise.allSettled([
-      settleBootstrap(learningService.getTopics(), [] as LearningTopic[]),
-      settleBootstrap(examService.getExams(), [] as Exam[])
-    ]);
-    const fetchedTopics = topicsResult.status === "fulfilled" ? topicsResult.value : topics;
-    const fetchedExams = examsResult.status === "fulfilled" ? examsResult.value : exams;
-    setDataLoadError(topicsResult.status === "rejected" || examsResult.status === "rejected" ? "Một phần dữ liệu chưa tải được; số liệu hiển thị có thể chưa cập nhật, không đồng nghĩa bằng 0." : "");
-
-    setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-    setTopics(dedupeTopics(fetchedTopics));
-    setExams(dedupeById(fetchedExams));
-    void loadPublishedLessonTopics();
-    setNotifications([]);
-    setProgress(
-      sessionUser
-        ? cdsLegacyService
-            .getProgress()
-            .map(item => ({ ...item, userId: sessionUser.id }))
-        : []
-    );
-
-    // First paint uses topics/exams already loaded. Questions/users/history,
-    // persistence and news are useful but must not compete with the first
-    // Apps Script calls or block the home/admin screen.
-    deferNonCritical(() => { void loadOptionalLegacyData(sessionUser); }, 500);
-    if (sessionUser) deferNonCritical(() => { void hydratePersistenceData(sessionUser); }, 1400);
-    deferNonCritical(() => { void loadNewsInBackground(); }, 2200);
-    return;
-  }
-    try {
-      const sessionUser = authService.getCurrentUser();
-      const canViewUsers = permissionService.isManagement(sessionUser);
-      const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
-      const [
-        fetchedUsers,
-        fetchedUnits,
-        fetchedTopics,
-        fetchedExams,
-        fetchedQuestions,
-        fetchedQuizHistory,
-        fetchedExamHistory,
-        fetchedNews,
-        fetchedNotifications,
-        fetchedAuditLogs,
-        fetchedRankings
-      ] = (await Promise.allSettled([
-        canViewUsers ? userService.getUsers() : Promise.resolve([]),
-        userService.getUnits(),
-        learningService.getTopics(),
-        examService.getExams(),
-        quizService.getQuestions(),
-        quizService.getQuizHistory(),
-        examService.getExamHistory(),
-        newsService.getNews(),
-        notificationService.getNotifications(),
-        canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([]),
-        reportService.getRankings()
-      ])).map((r:any)=>r.status==="fulfilled"?r.value:[]) as any;
-
-      setUsers(dedupeById(fetchedUsers));
-      setUnits(fetchedUnits);
-      setTopics(dedupeTopics(fetchedTopics));
-      setExams(dedupeById(fetchedExams));
-      setAllQuestions(dedupeById(fetchedQuestions));
-      setQuizAttempts(dedupeById(fetchedQuizHistory));
-      setExamAttempts(dedupeById(fetchedExamHistory));
-      setNews(dedupeNews(fetchedNews));
-      setNotifications(fetchedNotifications);
-      setAuditLogs(fetchedAuditLogs);
-      setRankings(dedupeById(fetchedRankings as any) as RankingEntry[]);
-
-      void loadPublishedLessonTopics();
-      const meUser = authService.getCurrentUser();
-      if (meUser) {
-        const progresses = fetchedTopics.map((t: any) => t.progress).filter(Boolean) as LearningProgress[];
-        setProgress(progresses);
-
-        setAverageScore(calculateLatestResultScore(meUser.id, fetchedQuizHistory, fetchedExamHistory));
-      }
-    } catch (err) {
-      setDataLoadError("Chưa tải được dữ liệu hệ thống; dữ liệu đang hiển thị có thể chưa cập nhật.");
-      console.error("Lỗi đồng bộ dữ liệu hệ thống:", err);
+    if (isLegacyAppsScriptAuthMode()) {
+      setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
+      // First paint: topics/exams only. Optional/persistence/news sources
+      // load deferred, each with its own state (BUG03).
+      await runSources(pickLoaders(sourceLoaders(sessionUser), ["topics", "exams"]));
+      deferNonCritical(() => { void loadPublishedLessonTopics(); }, 900);
+      deferNonCritical(() => { void loadOptionalLegacyData(sessionUser); }, 500);
+      if (sessionUser) deferNonCritical(() => { void hydratePersistenceData(sessionUser); }, 1400);
+      deferNonCritical(() => { void loadNewsInBackground(); }, 2200);
+      return;
     }
+    await runSources(pickLoaders(sourceLoaders(sessionUser),
+      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory", "news", "notifications", "auditLogs", "rankings"]));
+    deferNonCritical(() => { void loadPublishedLessonTopics(); }, 900);
   };
 
-const hydratePersistenceData = async (sessionUser: User): Promise<boolean> => {
-  reviewService.setCurrentUser(sessionUser.id);
-  const token = apiClient.getAuthToken();
-  if (!token) {
-    setPersistenceAvailable(false);
-    return false;
-  }
-  try {
-    const health = await persistenceService.health();
-    if (!persistenceService.isSupported(health)) {
+  const hydratePersistenceData = async (sessionUser: User, onlyKeys?: string[]): Promise<boolean> => {
+    reviewService.setCurrentUser(sessionUser.id);
+    refreshPendingSync(sessionUser.id);
+    const keys = onlyKeys || ["persistenceProgress", "persistenceAttempts", "persistenceReviews", "persistenceBookmarks",
+      ...(permissionService.isManagement(sessionUser) ? ["adminLearning"] : [])];
+    const token = apiClient.getAuthToken();
+    if (!token) {
       setPersistenceAvailable(false);
+      markSourcesError(keys, "Chưa có phiên đăng nhập để tải dữ liệu học tập từ máy chủ.");
+      return false;
+    }
+    try {
+      const health = await persistenceService.health();
+      if (!persistenceService.isSupported(health)) {
+        setPersistenceAvailable(false);
+        markSourcesError(keys, "Máy chủ chưa sẵn sàng đồng bộ dữ liệu học tập.");
+        return false;
+      }
+    } catch {
+      setPersistenceAvailable(false);
+      markSourcesError(keys, "Chưa kết nối được máy chủ đồng bộ dữ liệu học tập.");
       return false;
     }
     setPersistenceAvailable(true);
-    let [remoteProgress, remoteAttempts, remoteReviews, remoteBookmarks] = await Promise.all([
-      persistenceService.getProgress(token),
-      persistenceService.listQuizAttempts(token),
-      persistenceService.listReviews(token),
-      persistenceService.listBookmarks(token)
-    ]);
-    const syncResult = await offlineSyncQueue.flushQueue(token, sessionUser.id);
-    if (syncResult.succeeded > 0) {
-      [remoteProgress, remoteAttempts, remoteReviews, remoteBookmarks] = await Promise.all([
-        persistenceService.getProgress(token),
-        persistenceService.listQuizAttempts(token),
-        persistenceService.listReviews(token),
-        persistenceService.listBookmarks(token)
-      ]);
+    // Confirm pending writes first (exactly once, analytics after confirm),
+    // then fetch authoritative confirmed rows per source.
+    await flushPendingSync(sessionUser);
+    if (keys.includes("adminLearning")
+      && !["success", "empty"].includes(sourceStatesRef.current.publishedLessons?.status || "")) {
+      await loadPublishedLessonTopics();
     }
-    const ownedProgress = remoteProgress.map(item => ({ ...item, userId: sessionUser.id }));
-    const ownedAttempts = remoteAttempts.map(item => ({ ...item, userId: sessionUser.id }));
-    // Admin/quality/force screens must aggregate scoped server rows for all
-    // learners, never the admin's own session rows (WP01-BUG-03).
-    let scopedProgress: LearningProgress[] = [], scopedAttempts: QuizAttempt[] = [];
-    if (permissionService.isManagement(sessionUser)) {
-      const [scoped, qualityRecords, fetchedTopics] = await Promise.all([
-        persistenceService.adminLearningData(token),
-        educationQualityService.loadRemoteRecords().catch(() => [] as any[]),
-        learningService.getTopics().catch(() => [] as LearningTopic[])
-      ]);
-      // Reviews are server SSOT when progress/attempt rows are absent
-      // (material self-checks): derive attempts + evidence-based completion
-      // so Force/Learner/Quality/Overview match Report (WP01 final blocker).
-      const derived = deriveAdminLearningData({ progress: scoped.progress, quizAttempts: scoped.quizAttempts, reviews: scoped.reviews, qualityRecords, topics: [...fetchedTopics, ...publishedLessonTopics] });
-      scopedProgress = derived.progress; scopedAttempts = derived.quizAttempts;
+    const result = await runSources(pickLoaders(sourceLoaders(sessionUser), keys));
+    if (!onlyKeys) void hydrateAnalyticsCapability(sessionUser, "APP_OPEN");
+    return result.failed.length === 0;
+  };
+
+  const hydrateAnalyticsCapability = async (sessionUser: User, initialEvent?: AnalyticsEventType): Promise<boolean> => {
+    const token = apiClient.getAuthToken();
+    if (!token) {
+      setAnalyticsAvailable(false);
+      markSourcesError(["analytics"], "Chưa có phiên để tải thống kê hoạt động.");
+      return false;
     }
-    setPersistenceLoadError("");
-    setProgress(previous => mergeProgressRecords(previous, [...ownedProgress, ...scopedProgress]));
-    setQuizAttempts(previous => mergeAttemptsById(previous, [...ownedAttempts, ...scopedAttempts]));
-    reviewService.hydrateRemoteReviews(sessionUser.id, remoteReviews);
-    setBookmarkedTopicIds(remoteBookmarks.filter(item => item.active).map(item => item.resourceId));
-    setAverageScore(calculateLatestResultScore(sessionUser.id, ownedAttempts, examAttempts));
-    await hydrateAnalyticsCapability(sessionUser, "APP_OPEN");
-    return true;
-  } catch (error) {
-    setPersistenceAvailable(false);
-    setPersistenceLoadError("Chưa tải được tiến độ và kết quả tự kiểm tra từ máy chủ; trạng thái hiển thị có thể chưa cập nhật, không đồng nghĩa chưa học.");
-    if ((import.meta as any).env?.DEV) console.warn("[persistence] Hydration unavailable", error);
-    return false;
-  }
-};
-
-const hydrateAnalyticsCapability = async (sessionUser: User, initialEvent?: AnalyticsEventType): Promise<boolean> => {
-  const token = apiClient.getAuthToken();
-  if (!token) {
-    setAnalyticsAvailable(false);
-    return false;
-  }
-  try {
-    const health = await analyticsService.health(token);
-    const supported = analyticsService.isSupported(health);
-    setAnalyticsAvailable(supported);
-    if (supported && initialEvent) {
-      void analyticsService.logEvent(token, {
-        eventType: initialEvent,
-        resourceType: "app",
-        sessionId: analyticsSessionId,
-        metadata: { role: sessionUser.role }
-      }).catch(() => undefined);
+    try {
+      const health = await analyticsService.health(token);
+      const supported = analyticsService.isSupported(health);
+      setAnalyticsAvailable(supported);
+      if (supported) {
+        setSourceStates(previous => {
+          const next = { ...previous, analytics: { status: "success" as const, data: health, error: "", updatedAt: new Date().toISOString() } };
+          sourceStatesRef.current = next;
+          return next;
+        });
+        if (initialEvent) {
+          void analyticsService.logEvent(token, {
+            eventType: initialEvent, resourceType: "app",
+            sessionId: analyticsSessionId, metadata: { role: sessionUser.role }
+          }).catch(() => undefined);
+        }
+      } else {
+        markSourcesError(["analytics"], "Máy chủ chưa sẵn sàng thống kê hoạt động.");
+      }
+      return supported;
+    } catch {
+      setAnalyticsAvailable(false);
+      markSourcesError(["analytics"], "Chưa tải được thống kê hoạt động.");
+      return false;
     }
-    return supported;
-  } catch {
-    setAnalyticsAvailable(false);
-    return false;
-  }
-};
+  };
 
-const logAnalyticsEvent = (eventType: AnalyticsEventType, event: Partial<AnalyticsEventPayload> = {}) => {
-  if (!analyticsAvailable) return;
-  const token = apiClient.getAuthToken();
-  if (!token) return;
-  // Analytics writes are non-critical and Apps Script is slow: never compete
-  // with the data request for the screen the user just opened.
-  deferNonCritical(() => { void analyticsService.logEvent(token, {
-    eventType,
-    sessionId: analyticsSessionId,
-    ...event
-  }).catch(() => undefined); }, 1200);
-};
+  const logAnalyticsEvent = (eventType: AnalyticsEventType, event: Partial<AnalyticsEventPayload> = {}) => {
+    if (!analyticsAvailable) return;
+    const token = apiClient.getAuthToken();
+    if (!token) return;
+    deferNonCritical(() => { void analyticsService.logEvent(token, {
+      eventType, sessionId: analyticsSessionId, ...event
+    }).catch(() => undefined); }, 1200);
+  };
 
+  // Reconnect: flush pending exactly once, then re-hydrate confirmed rows.
   useEffect(() => {
-    if (!currentUser || !persistenceAvailable) return undefined;
+    if (!currentUser) return undefined;
     const flushWhenOnline = () => {
-      const token = apiClient.getAuthToken();
-      if (token) void offlineSyncQueue.flushQueue(token, currentUser.id);
+      void flushPendingSync(currentUser).then(() => hydratePersistenceData(currentUser));
     };
     window.addEventListener("online", flushWhenOnline);
     return () => window.removeEventListener("online", flushWhenOnline);
-  }, [currentUser, persistenceAvailable]);
-const loadOptionalLegacyData = async (sessionUser: User | null) => {
-  const canViewUsers = permissionService.isManagement(sessionUser);
-  const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
-  const [questionsResult, quizHistoryResult, examHistoryResult, rankingsResult, usersResult, auditResult] = await Promise.allSettled([
-    quizService.getQuestions(), quizService.getQuizHistory(), examService.getExamHistory(), reportService.getRankings(),
-    canViewUsers ? userService.getUsers() : Promise.resolve([]),
-    canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([])
-  ]);
-  if (questionsResult.status === "fulfilled") setAllQuestions(dedupeById(questionsResult.value));
-  if (quizHistoryResult.status === "fulfilled") setQuizAttempts(previous => dedupeById([...previous, ...quizHistoryResult.value]));
-  if (examHistoryResult.status === "fulfilled") setExamAttempts(previous => dedupeById([...previous, ...examHistoryResult.value]));
-  if (sessionUser) {
-    const realQuizAttempts = quizHistoryResult.status === "fulfilled"
-      ? quizHistoryResult.value.filter(item => item.userId === sessionUser.id && item.status === "submitted")
-      : [];
-    const realExamAttempts = examHistoryResult.status === "fulfilled"
-      ? examHistoryResult.value.filter(item => item.userId === sessionUser.id && item.status !== "in_progress")
-      : [];
-    setAverageScore(calculateLatestResultScore(sessionUser.id, realQuizAttempts, realExamAttempts));
-  }
-  if (rankingsResult.status === "fulfilled") setRankings(dedupeById(rankingsResult.value as any) as RankingEntry[]);
-  if (usersResult.status === "fulfilled") setUsers(dedupeById(usersResult.value));
-  if (auditResult.status === "fulfilled") setAuditLogs(auditResult.value);
-};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
 
-const loadNewsInBackground = async () => {
-  const cachedNews = readCachedNews();
-  if (cachedNews.length) {
-    setNews(current => current.length ? dedupeNews(current) : cachedNews);
-  }
-  setNewsLoading(true);
-  setNewsLoadError(null);
-  try {
-    const fetchedNews = await newsService.getNews();
-    const uniqueNews = dedupeNews(fetchedNews);
-    setNews(uniqueNews);
-    writeCachedNews(uniqueNews);
-  } catch (err) {
-    console.warn("Không tải được tin tức nền:", err);
-    setNewsLoadError("Không tải được tin tức.");
-  } finally {
-    setNewsLoading(false);
-  }
-};
+  // Retry only the failed sources; everything on screen (including input
+  // being typed) stays exactly as it is (BUG03 preserve-input).
+  const retryFailedSources = async () => {
+    const failed = failedSourceKeys(sourceStatesRef.current).filter(key => key !== "analytics");
+    if (!failed.length) return;
+    const sessionUser = authService.getCurrentUser() || currentUser;
+    const persistenceFailed = failed.filter(key => PERSISTENCE_SOURCE_KEYS.includes(key));
+    const otherFailed = failed.filter(key => !PERSISTENCE_SOURCE_KEYS.includes(key) && key !== "news");
+    if (otherFailed.length) await runSources(pickLoaders(sourceLoaders(sessionUser), otherFailed));
+    if (failed.includes("news")) await loadNewsInBackground();
+    if (persistenceFailed.length && sessionUser) await hydratePersistenceData(sessionUser, persistenceFailed);
+  };
+
+  const initApp = async () => {
+    try {
+      if (isLegacyAppsScriptAuthMode()) {
+        setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
+        await runSources(pickLoaders(sourceLoaders(null), ["session"]));
+      } else {
+        await runSources(pickLoaders(sourceLoaders(null), ["units", "session"]));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Initialize and check current user session
+  useEffect(() => { void initApp(); }, []);
 
 const readCachedNews = (): News[] => {
   try {
@@ -545,15 +676,25 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const practiceScores = quizzes
     .filter(item => item.userId === userId && item.status === "submitted" && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt || item.startedAt }));
-  const localReviewScores = reviewService.getReviewHistory()
+  const confirmedReviewScores = reviewService.getReviewHistory()
     .filter(item => ["practice", "learningQuiz"].includes(item.sourceType) && Number.isFinite(item.score))
     .map(item => ({ score: Number(item.score), at: item.submittedAt }));
-  return latestScore([...practiceScores, ...localReviewScores]);
+  return latestScore([...practiceScores, ...confirmedReviewScores]);
 };
+
+  // Headline score derives only from confirmed attempts/reviews (BUG04):
+  // pending queue items and pending review packs cannot move it.
+  useEffect(() => {
+    if (!currentUser) { setAverageScore(null); return; }
+    setAverageScore(calculateLatestResultScore(currentUser.id, quizAttempts, examAttempts));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, quizAttempts, examAttempts, reviewVersion]);
   // Authentication triggers
   const handleLogin = async (user: User | null) => {
     if (user) {
       setCurrentUser(user);
+      reviewService.setCurrentUser(user.id);
+      refreshPendingSync(user.id);
       enterManagementHomeIfDefaultRoute(user, setActiveTab);
       if (user.mustChangePassword) return;
       if (isLegacyAppsScriptAuthMode()) {
@@ -592,6 +733,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setPersistenceAvailable(false);
     setAnalyticsAvailable(false);
     setBookmarkedTopicIds([]);
+    setSourceStates({});
+    sourceStatesRef.current = {};
+    setPendingSync({ pending: 0, deadLetter: 0 });
+    setSyncNotice("");
+    setProgress([]);
+    setQuizAttempts([]);
+    setExamAttempts([]);
     reviewService.clearCurrentUser();
   };
 
@@ -670,185 +818,94 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   const handleUpdateTopicProgress = async (topicId: string, status: LearningStatus, percent: number) => {
+    if (isLegacyAppsScriptAuthMode()) {
+      const user = authService.getCurrentUser();
+      if (!user) return false;
+      // Pending until the server confirms: progress state, completion
+      // counts and analytics do not move yet (BUG04).
+      const outcome = await submitSync(user.id, "progress.upsert", {
+        topicId,
+        status: String(status) as "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "NEED_REVIEW",
+        progressPercent: percent,
+        needReview: status === LearningStatus.NEED_REVIEW
+      }, topicId);
+      return outcome?.status === "confirmed";
+    }
     try {
-      if (isLegacyAppsScriptAuthMode()) {
-        const user = authService.getCurrentUser();
-        if (!user) return;
-        setProgress(prev => {
-          const existing = prev.find(p => p.topicId === topicId && p.userId === user.id);
-          const updated: LearningProgress = {
-            id: existing?.id || `legacy_progress_${topicId}_${user.id}`,
-            userId: user.id,
-            topicId,
-            status,
-            progressPercent: percent,
-            startedAt: existing?.startedAt || new Date().toISOString(),
-            completedAt: status === LearningStatus.COMPLETED ? new Date().toISOString() : existing?.completedAt,
-            lastAccessedAt: new Date().toISOString(),
-            needReview: status === LearningStatus.NEED_REVIEW
-          };
-          return existing
-            ? prev.map(p => (p.id === existing.id ? updated : p))
-            : [...prev, updated];
-        });
-        const token = apiClient.getAuthToken();
-        let confirmedOnServer = false;
-        if (token) {
-          const payload = {
-            topicId,
-            status: String(status) as "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "NEED_REVIEW",
-            progressPercent: percent,
-            needReview: status === LearningStatus.NEED_REVIEW
-          };
-          try {
-            const result = await persistenceService.upsertProgress(token, payload);
-            const confirmed = { ...mapRemoteProgress(result.item), userId: user.id };
-            setProgress(previous => mergeProgressRecords(previous, [confirmed]));
-            setPersistenceAvailable(true); setPersistenceLoadError("");
-            confirmedOnServer = true;
-          } catch (error) {
-            if (!(error instanceof PersistenceError) || error.retryable) {
-              offlineSyncQueue.enqueue(user.id, "progress.upsert", payload, topicId);
-            }
-          }
-        }
-        logAnalyticsEvent(status === LearningStatus.COMPLETED ? "MARK_COMPLETE" : "READ_PROGRESS", {
-          eventId: status === LearningStatus.COMPLETED ? `complete_${user.id}_${topicId}` : undefined,
-          resourceType: "learning_topic",
-          resourceId: topicId,
-          progressPercent: percent,
-          status: String(status)
-        });
-        return confirmedOnServer;
-      }
       await learningService.updateProgress(topicId, percent, status);
       await loadAllData();
       return true;
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setSyncNotice("Chưa ghi được tiến độ lên máy chủ; trạng thái hoàn thành chưa được tính, đồng chí thử lại khi có mạng.");
       return false;
     }
   };
 
   const handleSaveQuizAttempt = async (attempt: QuizAttempt) => {
+    if (isLegacyAppsScriptAuthMode()) {
+      const payload: QuizAttemptWritePayload = {
+        attemptId: attempt.id,
+        quizType: attempt.topicId ? "learningQuiz" : "practice",
+        topicId: attempt.topicId,
+        startedAt: attempt.startedAt,
+        submittedAt: attempt.submittedAt || new Date().toISOString(),
+        score: attempt.score,
+        correct: attempt.correctCount,
+        wrong: attempt.wrongCount,
+        skip: Math.max(0, attempt.totalQuestions - attempt.correctCount - attempt.wrongCount),
+        total: attempt.totalQuestions,
+        answers: attempt.answers,
+        device: "web",
+        lessonVersion: attempt.lessonVersion,
+        materialQuestions: attempt.materialQuestions
+      };
+      const outcome = await submitSync(attempt.userId, "quizAttempt.save",
+        payload as unknown as Record<string, unknown>, attempt.id);
+      return outcome?.status === "confirmed";
+    }
     try {
-      if (isLegacyAppsScriptAuthMode()) {
-        setQuizAttempts(prev => {
-          const next = [attempt, ...prev.filter(item => item.id !== attempt.id)];
-          setAverageScore(calculateLatestResultScore(attempt.userId, next, examAttempts));
-          return next;
-        });
-        const token = apiClient.getAuthToken();
-        let confirmedOnServer = false;
-        if (token) {
-          const payload: QuizAttemptWritePayload = {
-            attemptId: attempt.id,
-            quizType: attempt.topicId ? "learningQuiz" : "practice",
-            topicId: attempt.topicId,
-            startedAt: attempt.startedAt,
-            submittedAt: attempt.submittedAt || new Date().toISOString(),
-            score: attempt.score,
-            correct: attempt.correctCount,
-            wrong: attempt.wrongCount,
-            skip: Math.max(0, attempt.totalQuestions - attempt.correctCount - attempt.wrongCount),
-            total: attempt.totalQuestions,
-            answers: attempt.answers,
-            device: "web",
-            lessonVersion: attempt.lessonVersion,
-            materialQuestions: attempt.materialQuestions
-          };
-          try {
-            const result = await persistenceService.saveQuizAttempt(token, payload);
-            const confirmed = { ...mapRemoteQuizAttempt(result.item), userId: attempt.userId };
-            setQuizAttempts(previous => mergeAttemptsById(previous, [confirmed]));
-            setPersistenceAvailable(true); setPersistenceLoadError("");
-            confirmedOnServer = true;
-          } catch (error) {
-            if (!(error instanceof PersistenceError) || error.retryable) {
-              offlineSyncQueue.enqueue(attempt.userId, "quizAttempt.save", payload as unknown as Record<string, unknown>, attempt.id);
-            }
-          }
-        }
-        logAnalyticsEvent("QUIZ_SUBMIT", {
-          eventId: `quiz_${attempt.id}`,
-          resourceType: attempt.topicId ? "learning_topic" : "practice_quiz",
-          resourceId: attempt.topicId || attempt.id,
-          score: attempt.score,
-          status: attempt.status,
-          metadata: { correct: attempt.correctCount, wrong: attempt.wrongCount, total: attempt.totalQuestions }
-        });
-        return confirmedOnServer;
-      }
       await apiClient.post("/api/quiz/save-attempt", attempt);
       await loadAllData();
       return true;
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setSyncNotice("Chưa ghi được kết quả luyện tập lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo, bài làm vẫn giữ trên màn hình.");
       return false;
     }
   };
 
   const handleSaveReview = async (review: ReviewWritePayload) => {
     const user = authService.getCurrentUser();
-    const token = apiClient.getAuthToken();
-    if (!user || !persistenceAvailable || !token) return;
-    try {
-      await persistenceService.saveReview(token, review);
-      logAnalyticsEvent("REVIEW_COMPLETE", {
-        resourceType: review.sourceType,
-        resourceId: review.attemptId,
-        resourceTitle: review.title,
-        score: review.score,
-        metadata: { total: review.total, correct: review.correct, wrong: review.wrong, skip: review.skip }
-      });
-    } catch (error) {
-      if (!(error instanceof PersistenceError) || error.retryable) {
-        offlineSyncQueue.enqueue(user.id, "review.save", review as unknown as Record<string, unknown>, review.attemptId);
-      }
-    }
+    if (!user) return false;
+    // Even when persistence looks unavailable the pack is queued pending
+    // (never silently dropped, never counted) and syncs on reconnect.
+    const outcome = await submitSync(user.id, "review.save",
+      review as unknown as Record<string, unknown>, review.attemptId);
+    return outcome?.status === "confirmed";
   };
 
   const handleToggleBookmark = async (topicId: string, active: boolean) => {
     const user = authService.getCurrentUser();
     if (!user) return;
-    setBookmarkedTopicIds(previous => active
-      ? Array.from(new Set([...previous, topicId]))
-      : previous.filter(id => id !== topicId));
-    const token = apiClient.getAuthToken();
-    if (!persistenceAvailable || !token) return;
-    const payload = { resourceType: "learning_topic" as const, resourceId: topicId, active };
-    logAnalyticsEvent(active ? "BOOKMARK_ADD" : "BOOKMARK_REMOVE", {
-      resourceType: "learning_topic",
-      resourceId: topicId,
-      status: active ? "active" : "inactive"
-    });
-    try {
-      const result = await persistenceService.toggleBookmark(token, payload);
-      const confirmed = mapRemoteBookmark(result.item);
-      setBookmarkedTopicIds(previous => confirmed.active
-        ? Array.from(new Set([...previous, confirmed.resourceId]))
-        : previous.filter(id => id !== confirmed.resourceId));
-    } catch (error) {
-      if (!(error instanceof PersistenceError) || error.retryable) {
-        offlineSyncQueue.enqueue(user.id, "bookmark.toggle", payload, `learning_topic:${topicId}`);
-      }
-    }
+    await submitSync(user.id, "bookmark.toggle",
+      { resourceType: "learning_topic", resourceId: topicId, active }, `learning_topic:${topicId}`);
   };
 
   const handleSaveExamAttempt = async (attempt: ExamAttempt) => {
-    try {
-      if (isLegacyAppsScriptAuthMode()) {
-        setExamAttempts(prev => {
-          const next = [attempt, ...prev.filter(item => item.id !== attempt.id)];
-          setAverageScore(calculateLatestResultScore(attempt.userId, quizAttempts, next));
-          return next;
-        });
-        return;
+    // OfficialExam submits to the backend first; only a backend-graded
+    // attempt may enter confirmed score/history (BUG04).
+    if (isLegacyAppsScriptAuthMode()) {
+      if ((attempt as any).gradedByBackend) {
+        setExamAttempts(prev => dedupeById([attempt, ...prev]));
+      } else {
+        setSyncNotice("Kết quả kiểm tra chưa được máy chủ xác nhận nên chưa tính vào hồ sơ/báo cáo.");
       }
+      return;
+    }
+    try {
       await apiClient.post("/api/exam-attempts/save-attempt", attempt);
       await loadAllData();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setSyncNotice("Chưa ghi được kết quả kiểm tra lên máy chủ; điểm này chưa tính vào hồ sơ/báo cáo.");
     }
   };
 
@@ -925,10 +982,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     if (!currentUser || currentUser.mustChangePassword) return;
     void loadPublishedLessonTopics();
     if (isLegacyAppsScriptAuthMode()) {
-      void Promise.allSettled([learningService.getTopics(), examService.getExams()]).then(([topicsResult, examsResult]) => {
-        if (topicsResult.status === "fulfilled") setTopics(dedupeTopics(topicsResult.value));
-        if (examsResult.status === "fulfilled") setExams(dedupeById(examsResult.value));
-      });
+      void runSources(pickLoaders(sourceLoaders(currentUser), ["topics", "exams"]));
       void loadOptionalLegacyData(currentUser);
     } else {
       void loadAllData();
@@ -998,9 +1052,40 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     );
   }
 
+  const renderSyncBanners = () => (
+    <>
+      {(dataLoadError || persistenceLoadError) && (
+        <div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <span>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</span>
+          <button type="button" className="shrink-0 font-bold underline" onClick={() => void retryFailedSources()}>Thử lại phần chưa tải</button>
+        </div>
+      )}
+      {pendingSync.pending > 0 && (
+        <div role="status" className="flex items-center justify-between gap-3 bg-sky-50 px-4 py-2 text-sm text-sky-900">
+          <span>Có {pendingSync.pending} mục chờ đồng bộ{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục cần đồng bộ lại)` : ""} — chưa tính vào điểm, tiến độ và báo cáo cho đến khi máy chủ xác nhận.</span>
+          <button type="button" className="shrink-0 font-bold underline" onClick={() => { if (currentUser) void flushPendingSync(currentUser, true).then(() => hydratePersistenceData(currentUser)); }}>Đồng bộ lại</button>
+        </div>
+      )}
+      {!isOnline && (
+        <div role="status" className="bg-slate-100 px-4 py-2 text-sm text-slate-800">Đang ngoại tuyến — bài làm mới sẽ được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo.</div>
+      )}
+      {syncNotice && (
+        <div role="alert" className="flex items-center justify-between gap-3 bg-red-50 px-4 py-2 text-sm text-red-900">
+          <span>{syncNotice}</span>
+          <button type="button" className="shrink-0 font-bold underline" onClick={() => setSyncNotice("")}>Đóng</button>
+        </div>
+      )}
+    </>
+  );
+
   // Conditionally render Authentication screen if not authenticated
   if (!currentUser || currentUser.mustChangePassword) {
-    return <Auth currentUser={currentUser} onLogin={handleLogin} onRegister={handleRegister} units={units} />;
+    return (
+      <>
+        {renderSyncBanners()}
+        <Auth currentUser={currentUser} onLogin={handleLogin} onRegister={handleRegister} units={units} />
+      </>
+    );
   }
 
   const isAdminRole = permissionService.isManagement(currentUser);
@@ -1037,6 +1122,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     return (
       <Suspense fallback={<RouteFallback />}>
       <AdminCommandShell
+        topBanner={renderSyncBanners()}
         onPreviewLearner={() => { setPreviewAsLearner(true); setAccessDeniedTab(null); setActiveTab("dashboard"); window.history.pushState(null, "", "#/trang-chu"); }}
         currentUser={currentUser}
         topics={mergedTopics}
@@ -1088,7 +1174,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
-        {(dataLoadError||persistenceLoadError)&&<div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900"><span>{dataLoadError||persistenceLoadError}</span><button type="button" className="font-bold underline" onClick={()=>{setDataLoadError("");void loadAllData();if(currentUser)void hydratePersistenceData(currentUser);}}>Thử lại</button></div>}
+        {renderSyncBanners()}
         {/* 1. TOP APP BAR */}
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="flex items-center gap-2">
