@@ -30,7 +30,7 @@ const store=new MQS({questions,now:"2026-01-01T08:00:00.000Z",
  sessions:[{id:"s1",status:"published",startsAt:"2026-01-01T07:00:00.000Z",endsAt:"2026-01-01T09:00:00.000Z",topicId:"t1",participantUserIds:["u1","u2"]}],
  participants:[{sessionId:"s1",userId:"u1",attendanceStatus:"present"},{sessionId:"s1",userId:"u2",attendanceStatus:"present"}],
  confirmedResults:[{id:"attempt-official-1",learnerId:"u1",period:"2026-01",result:"Đạt",source:"backend:official_exam"}]});
-store.upsert(mgr2,{id:"plan1",type:"plan",status:"approved",payload:{title:"Kế hoạch",basis:"1018",approver:"Cấp trên"}});
+store.upsert(mgr2,{id:"plan1",type:"plan",status:"approved",payload:{title:"Kế hoạch",basis:"1018",approver:"Cấp trên",audience:"Lực lượng tại xã",program:"Chuyên đề theo quý",startsAt:"2026-01-01T08:00:00.000Z",endsAt:"2026-12-31T08:00:00.000Z",evidenceRef:"Quyết định phê duyệt"}});
 assert.throws(()=>store.upsert(mgr2,{id:"badlesson",type:"lesson",status:"draft",payload:{title:"x",planId:"nope",source:"s"}}),/kế hoạch/);
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"draft",payload:{title:"Bài dân quân",planId:"plan1",source:"Tài liệu duyệt"}});
 assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"published",payload:{title:"Bài dân quân",planId:"plan1",source:"Tài liệu duyệt"}},1),/phê duyệt/);
@@ -79,7 +79,7 @@ assert.throws(()=>store.upsert(mgr2,{id:"reg2",type:"register",learnerId:"u2",st
 // F16 AI guard
 const recs=[...store.records.values()];
 assert.equal(retrieveApprovedSources("dân quân tự vệ là gì",recs).length,0); // lesson/lib not published
-const lessonPayload={title:"Bài dân quân tự vệ",topicId:"t1",planId:"plan1",source:"Tài liệu duyệt",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"};
+const lessonPayload={title:"Bài dân quân tự vệ",topicId:"t1",planId:"plan1",source:"Tài liệu duyệt",instructor:"Chính trị viên",objective:"Nắm nhiệm vụ dân quân tự vệ",versionLabel:"v2",content:"Dân quân tự vệ có nhiệm vụ bảo vệ địa phương. Lực lượng này gồm 12 thôn bản trong năm 2026.",reviewQuestions:"Nhiệm vụ chính là gì?"};
 assert.throws(()=>store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},1),/Chuyển trạng thái/); // draft cannot skip submitted
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"submitted",payload:lessonPayload},1);
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"approved",payload:lessonPayload},2);
