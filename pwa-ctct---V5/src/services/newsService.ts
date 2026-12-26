@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { previewEnvValue } from "../config/previewBackend";
 import { News } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { legacyNews, legacyPolicyDocs } from "../data/cdsLegacyData";
@@ -183,7 +184,6 @@ const getRemoteNews = async (source?: string): Promise<AppsScriptNews[]> => {
   try {
     const rows = await requestAction("listNews", source ? { source } : {});
     const mapped = mapNewsRows(rows, source);
-    if (!mapped.length) throw new Error("Chưa có bản tin.");
     fallbackUsed = false;
     return prioritizeNews(filterRelevantNews(dedupeNews(mapped)));
   } catch (error) {
@@ -218,7 +218,6 @@ export const newsService = {
         limit: params.limit ?? 20
       });
       const mapped = mapPolicyRows(rows);
-      if (!mapped.length) throw new Error("Chưa có văn bản phù hợp.");
       fallbackUsed = false;
       return dedupePolicyDocs(filterPolicyDocs(mapped, params)).slice(0, params.limit ?? 20);
     } catch (error) {
@@ -240,7 +239,7 @@ export const newsService = {
       if (!item) throw new Error("Không tìm thấy bản tin.");
       return item;
     }
-    return apiClient.get<News>(`/api/news/${id}`);
+    return apiClient.get<News>(`/api/news/${encodeURIComponent(id)}`);
   },
 
   async createNews(data: Partial<News>): Promise<News> {
@@ -248,11 +247,11 @@ export const newsService = {
   },
 
   async updateNews(id: string, data: Partial<News>): Promise<News> {
-    return apiClient.patch<News>(`/api/news/${id}`, data);
+    return apiClient.patch<News>(`/api/news/${encodeURIComponent(id)}`, data);
   },
 
   async deleteNews(id: string): Promise<{ message: string }> {
-    return apiClient.delete<{ message: string }>(`/api/news/${id}`);
+    return apiClient.delete<{ message: string }>(`/api/news/${encodeURIComponent(id)}`);
   }
 };
 

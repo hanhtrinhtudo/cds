@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { previewEnvValue } from "../config/previewBackend";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
@@ -150,7 +151,7 @@ const inFlightSubmits = new Map<string, Promise<SubmitExamResponse>>();
 let mockApiError = false;
 const mockBankRegistry = new Map<string, ExamBank>();
 
-const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
+const env = (key: string) => previewEnvValue(key);
 export const getOfficialExamApiUrl = () => env("VITE_EXAM_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 export const getMockExamApiUrl = () => env("VITE_MOCK_EXAM_API_URL") || env("VITE_TRY_EXAM_API_URL") || getOfficialExamApiUrl();
 

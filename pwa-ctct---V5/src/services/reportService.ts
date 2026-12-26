@@ -252,9 +252,21 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const quality = dedupeById((input.qualityRecords || []).filter(r => !r.deletedAt));
   const lessons = quality.filter(r => r.type === "lesson");
   const selectedLesson = lessons.find(r => r.id === filters.lessonId);
-  const lessonTopicId = selectedLesson?.payload?.topicId || filters.lessonId || "";
+  const selectedTopic = (input.topics || []).find((t: any) => t.id === filters.lessonId);
+  const normTitle = (v: unknown) => String(v || "").trim().toLocaleLowerCase("vi").replace(/\s+/g, " ");
+  const selectedTitle = normTitle(selectedLesson?.payload?.title || selectedTopic?.title);
+  // A published lesson record and its material topic are different IDs for
+  // the same lesson; analytics/reflection evidence carries the material ID.
+  // Alias by exact title (topics + reflection topicTitle) so the lesson
+  // filter does not silently return 0 for evidence that exists.
+  const lessonIds = new Set<string>([String(filters.lessonId || ""), String(selectedLesson?.payload?.topicId || "")].filter(Boolean));
+  if (selectedTitle) {
+    (input.topics || []).forEach((t: any) => { if (normTitle(t.title) === selectedTitle) lessonIds.add(String(t.id)); });
+    quality.forEach(r => { if (normTitle(r.payload?.topicTitle) === selectedTitle && r.payload?.topicId) lessonIds.add(String(r.payload.topicId)); });
+    lessons.forEach(r => { if (normTitle(r.payload?.title) === selectedTitle) { lessonIds.add(String(r.id)); if (r.payload?.topicId) lessonIds.add(String(r.payload.topicId)); } });
+  }
   const matchPlan = (planId: unknown): boolean => !filters.planId || String(planId || "") === filters.planId;
-  const matchLesson = (...ids: unknown[]): boolean => !filters.lessonId || ids.some(id => String(id || "") === filters.lessonId || String(id || "") === String(lessonTopicId));
+  const matchLesson = (...ids: unknown[]): boolean => !filters.lessonId || ids.some(id => lessonIds.has(String(id || "")));
   const matchExam = (examId: unknown): boolean => !filters.examId || String(examId || "") === filters.examId;
   const noLinkNote = (what: string) => `Bộ lọc ${what} không có liên kết với mục này nên không hiển thị số liệu không liên quan.`;
 
@@ -355,8 +367,11 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(a => ["submitted", "graded", "reviewed"].includes(String(a.status || "submitted")))
     .map(a => ({ item: a, user: learnerInScope(a.userId || a.learnerId, a.villageId, a.militiaCategory), score: finiteReportNumber(a.score) }))
     .filter(x => x.user && x.score !== null && x.score >= 0 && x.score <= 10);
-  const examTypeOf = (a: any): string => String(a.assessmentType || (input.exams || []).find(e => e.id === a.examId)?.assessmentType || "official");
-  const mockAttempts = attempts.filter(({ item }) => examTypeOf(item) === "mock" && matchExam(item.examId) && matchLesson(item.topicId) && matchPlan(item.planId));
+  // Unknown type must never default to official: practice/review attempts
+  // without an explicit exam type were labelled official and inflated the
+  // official average. Only explicit official/mock counts in those sections.
+  const examTypeOf = (a: any): string => String(a.assessmentType || (input.exams || []).find(e => e.id === a.examId)?.assessmentType || "unknown");
+  const mockAttempts = attempts.filter(({ item }) => examTypeOf(item) === "mock" && matchExam(item.examId) && matchLesson(item.topicId, ...(((input.exams || []).find(e => e.id === item.examId)?.topicIds) || [])) && matchPlan(item.planId));
   const practiceGroups = new Map<string, { village: string; turns: number; people: Set<string>; scores: number[] }>();
   practiceEvents.forEach(e => {
     const user = learnerInScope(e.userId || e.username);
@@ -379,7 +394,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     "Ôn tập và thi thử chỉ để luyện tập, không cộng vào kết quả kiểm tra chính thức.");
 
   // --- Kiểm tra chính thức + phân loại ---
-  const officialAttempts = attempts.filter(({ item }) => examTypeOf(item) === "official" && matchExam(item.examId) && matchLesson(item.topicId) && matchPlan(item.planId));
+  const officialAttempts = attempts.filter(({ item }) => examTypeOf(item) === "official" && matchExam(item.examId) && matchLesson(item.topicId, ...(((input.exams || []).find(e => e.id === item.examId)?.topicIds) || [])) && matchPlan(item.planId));
   const passingScoreOf = (a: any): number => finiteReportNumber((input.exams || []).find(e => e.id === a.examId)?.passingScore) ?? 5;
   const officialPassed = officialAttempts.filter(({ item, score }) => (score as number) >= passingScoreOf(item)).length;
   const officialByExam = new Map<string, { title: string; turns: number; people: Set<string>; scores: number[]; passed: number }>();

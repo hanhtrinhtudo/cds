@@ -3,6 +3,7 @@ import { LearningTopic, LearningProgress, LearningAssignment, LearningStatus, To
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { cleanLessonSummary, stripFileNames } from "../utils/display";
+import { previewEnvValue } from "../config/previewBackend";
 
 type LegacyMaterialRow = Record<string, any>;
 type LegacyMaterialQuizRow = Record<string, any>;
@@ -18,7 +19,7 @@ export interface MaterialQuizQuestion {
 
 let fallbackUsed = false;
 
-const env = (key: string): string => String((import.meta as any).env?.[key] || "").trim();
+const env = (key: string): string => previewEnvValue(key);
 const learningApiUrl = () => env("VITE_LEARNING_API_URL") || env("VITE_MATERIALS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 
 const legacyLearningAction = async <T>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
@@ -82,7 +83,7 @@ const mapMaterialToTopic = (row: LegacyMaterialRow, index: number, hasQuiz = fal
     content: description,
     contentType: "pdf",
     estimatedMinutes: Number(row.estimatedMinutes || row.minutes || 20),
-    required: true,
+    required: row.required === true || row.required === "true",
     difficulty: "Trung bình",
     tags: [topicLabel, "Tài liệu học tập", hasQuiz ? "Có câu hỏi ôn tập" : "Chưa xác nhận câu hỏi"].filter(Boolean),
     references: [open].filter(Boolean),
@@ -145,15 +146,14 @@ const getLegacyLearningTopics = async (): Promise<LearningTopic[]> => {
   try {
     const payload = await legacyLearningAction<{ items?: LegacyMaterialRow[] }>("tailieu.danh-sach", { "tu-khoa": "" });
     const rows = Array.isArray(payload?.items) ? payload.items : [];
-    if (!rows.length) throw new Error("Chưa có tài liệu học tập.");
     fallbackUsed = false;
     // Resolve quiz availability lazily when a material is opened. Probing every
     // row here delayed first render with one extra Apps Script call per item.
-    return rows.map((row, index) => mapMaterialToTopic(row, index));
+    const seen=new Set<string>();return rows.map((row, index) => mapMaterialToTopic(row, index)).filter(topic=>!seen.has(topic.id)&&seen.add(topic.id));
   } catch (error) {
-    console.warn("[learningService] Dùng dữ liệu học tập dự phòng:", error instanceof Error ? error.message : error);
+    // No static/demo topics as real learning content or required denominator.
     fallbackUsed = true;
-    return cdsLegacyService.getMaterials();
+    throw error;
   }
 };
 
@@ -169,7 +169,7 @@ const getLegacySections = async (topic: LearningTopic): Promise<any[]> => {
       title: stripFileNames(row.title || row.heading || row.name || "") || `Mục ${index + 1}`,
       content: cleanLessonSummary(row.content || row.text || row.summary || row.html || ""),
       order: Number(row.order || index + 1),
-      required: true
+      required: row.required !== false
     }));
   } catch {
     return [];
@@ -197,8 +197,8 @@ export const learningService = {
     if (!fileId || fileId === topicId) return [];
     const payload = await legacyLearningAction<{ items?: LegacyMaterialQuizRow[] }>("quiz.getByFile", { fileId, limit });
     const rows = Array.isArray(payload?.items) ? payload.items : [];
-    return rows
-      .map((row, index) => mapQuizRow(row, index, fileId))
+    const seenQ=new Set<string>();return rows
+      .map((row, index) => mapQuizRow(row, index, fileId)).filter(item=>!seenQ.has(item.id)&&seenQ.add(item.id))
       // Chỉ giữ câu dùng được: đủ phương án và đáp án khớp một phương án thật.
       .filter(item => item.question && item.options.length >= 2 && item.options.includes(item.answer));
   },
@@ -214,7 +214,7 @@ export const learningService = {
   async getTopicById(id: string): Promise<LearningTopic & { sections: any[]; progress: LearningProgress | null }> {
     if (isLegacyAppsScriptAuthMode()) {
       const topics = await getLegacyLearningTopics();
-      const topic = topics.find(t => t.id === id) || topics[0];
+      const topic = topics.find(t => t.id === id); if (!topic) throw new Error("Không tìm thấy chuyên đề đã chọn.");
       const sections = topic ? await getLegacySections(topic) : [];
       const sectionText = sections
         .filter(section => section.content)
@@ -239,40 +239,20 @@ export const learningService = {
   },
 
   async getMyAssignments(): Promise<LearningAssignment[]> {
-    if (isLegacyAppsScriptAuthMode()) return [];
-    return apiClient.get<LearningAssignment[]>("/api/learning/my-assignments");
+    const payload = await apiClient.get<any>("/api/learning/my-assignments");
+    const items = Array.isArray(payload) ? payload : payload?.items || payload?.assignments || [];
+    const seen = new Set<string>();
+    return items.filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
   },
 
   async startProgress(topicId: string): Promise<LearningProgress> {
-    if (isLegacyAppsScriptAuthMode()) {
-      return {
-        id: `legacy_progress_${topicId}`,
-        userId: "legacy_user",
-        topicId,
-        status: LearningStatus.IN_PROGRESS,
-        progressPercent: 1,
-        startedAt: new Date().toISOString(),
-        lastAccessedAt: new Date().toISOString(),
-        needReview: false
-      };
-    }
+    if (isLegacyAppsScriptAuthMode()) throw new Error("Tiến độ legacy phải ghi qua persistenceService để máy chủ xác nhận.");
     return apiClient.post<LearningProgress>("/api/learning/progress/start", { topicId });
   },
 
   async updateProgress(topicId: string, progressPercent: number, status: LearningStatus, needReview = false): Promise<LearningProgress> {
-    if (isLegacyAppsScriptAuthMode()) {
-      return {
-        id: `legacy_progress_${topicId}`,
-        userId: "legacy_user",
-        topicId,
-        status,
-        progressPercent,
-        startedAt: new Date().toISOString(),
-        completedAt: status === LearningStatus.COMPLETED ? new Date().toISOString() : undefined,
-        lastAccessedAt: new Date().toISOString(),
-        needReview
-      };
-    }
+    if (isLegacyAppsScriptAuthMode()) throw new Error("Tiến độ legacy phải ghi qua persistenceService để máy chủ xác nhận.");
+    progressPercent = Math.min(100, Math.max(0, progressPercent));
     return apiClient.post<LearningProgress>("/api/learning/progress/update", { topicId, progressPercent, status, needReview });
   },
 
