@@ -247,12 +247,15 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(byLesson.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
   assert.deepEqual([byLesson.sections.find(s=>s.id==="practice")!.metrics[0].value,
     byLesson.sections.find(s=>s.id==="practice")!.metrics[2].value],[2,5.5]);
-  const { resolvePreviewEnv } = await import("../src/config/previewBackend.ts");
+  const { resolvePreviewEnv, VERIFIED_PREVIEW_CATALOG_URL } = await import("../src/config/previewBackend.ts");
   const penv={VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test",
     VITE_LEARNING_API_URL:"https://preview-learning.example/exec",VITE_EXAM_API_URL:"https://prod.example/exec"};
-  assert.equal(resolvePreviewEnv(penv,"VITE_LEARNING_API_URL"),"https://preview-learning.example/exec");
+  // Catalog pinned to the verified preview deployment even when the UI
+  // variable is missing (966d779 bundle) or points elsewhere/Production.
+  assert.equal(resolvePreviewEnv(penv,"VITE_LEARNING_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
+  assert.equal(resolvePreviewEnv({VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test"},"VITE_MATERIALS_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
   assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL"),"");
-  assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL"),"");
+  assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL"),VERIFIED_PREVIEW_CATALOG_URL);
   console.log("PASS WP01 direct UAT practice/official labels, Đề Nắm 5.5, lesson alias, preview catalog env");
 }
 
@@ -277,4 +280,21 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.deepEqual([lcA.length,lcA.reduce((s,a)=>s+a.score,0)/lcA.length],[2,5.5]);
   assert.ok(lcA.every(a=>a.topicId==="lesson_pub"));
   console.log("PASS WP01 lifecycle alias canonicalised, List/Quality 1/10=10% avg5.5");
+}
+
+// 966d779 regression: catalog fetch empty (no learning env baked) and
+// published topics not yet hydrated. Legacy packs (title, no topicId) must
+// still join the reviewed reflection (topicId+topicTitle): attempts get
+// the materials topicId, completion derives, average is 5.5 not "--".
+{
+  const orphan = deriveAdminLearningData({progress:[],quizAttempts:[],
+    reviews:fbReviews.filter(r=>r.userId==="lc") as any,
+    qualityRecords:[{id:"refl-lc",type:"reflection",learnerId:"lc",status:"reviewed",updatedAt:new Date().toISOString(),
+      payload:{userId:"lc",topicId:fbTopic,topicTitle:uatTitle,situationResponse:"x",commitment:"y"}}],
+    topics:[]});
+  const oa = orphan.quizAttempts.filter(a=>a.userId==="lc");
+  assert.deepEqual([oa.length,oa.reduce((s,a)=>s+a.score,0)/oa.length],[2,5.5]);
+  assert.ok(oa.every(a=>a.topicId===fbTopic));
+  assert.deepEqual(orphan.progress.filter(p=>String(p.status)==="completed").map(p=>p.topicId),[fbTopic]);
+  console.log("PASS WP01 966d779 catalog-missing evidence joins via reflection alias avg5.5");
 }
