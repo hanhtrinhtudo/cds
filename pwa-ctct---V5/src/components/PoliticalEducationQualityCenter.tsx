@@ -262,8 +262,8 @@ export default function PoliticalEducationQualityCenter({
       ["Nguồn", canManageQuality ? completionSource : ownCompletion.source],
       ["Tỷ lệ hoàn thành nhiệm vụ đến hạn", canManageQuality ? (unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent)) : (ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate))],
       ["Điểm kiểm tra chính thức trung bình", (canManageQuality ? unitAverageScore : averageScore) === undefined ? "Chưa có dữ liệu" : (canManageQuality ? unitAverageScore : averageScore)!.toFixed(1)],
-      ["Số lượt kiểm tra chính thức", canManageQuality ? unitOfficial.length : ownOfficial.length],
-      ["Số lượt luyện tập (không tính vào điểm chính thức)", canManageQuality ? unitPractice.length : ownPractice.length],
+      ["Số lượt kiểm tra chính thức toàn bộ dữ liệu đã ghi nhận (không lọc 30 ngày)", canManageQuality ? unitOfficial.length : ownOfficial.length],
+      ["Số lượt luyện tập toàn bộ dữ liệu đã ghi nhận (không tính vào điểm chính thức, không lọc 30 ngày)", canManageQuality ? unitPractice.length : ownPractice.length],
       ["Bài quá hạn", overdueTopics.length],
       ["Bài sắp đến hạn", dueSoonTopics.length],
       ["Nội dung cần ôn, bồi dưỡng", weakTopicIds.size],
@@ -507,7 +507,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · ${completionSource}`],
-              ["Điểm kiểm tra chính thức", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitOfficial.length} lượt chính thức do hệ thống chấm; ${unitPractice.length} lượt luyện tập tính riêng`],
+              ["Điểm kiểm tra chính thức", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitOfficial.length} lượt chính thức do hệ thống chấm; ${unitPractice.length} lượt luyện tập tính riêng — toàn bộ dữ liệu đã ghi nhận, không lọc 30 ngày như Báo cáo`],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
             ] : [
@@ -527,7 +527,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
             <section className={cardClass} aria-labelledby="weak-topics-title">
               <h3 id="weak-topics-title" className="text-lg font-extrabold">Nội dung cần củng cố, giảng lại</h3>
-              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tổng hợp từ lượt luyện tập điểm dưới 6 và bài được đánh dấu cần ôn. Đây là căn cứ tổ chức bồi dưỡng/giảng lại, không phải kết luận về tư tưởng hay kỷ luật.</p>
+              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tổng hợp toàn bộ dữ liệu đã ghi nhận từ lượt luyện tập còn câu sai (kể cả đạt 6/10) và bài được đánh dấu cần ôn. Đây là căn cứ tổ chức bồi dưỡng/giảng lại, không phải kết luận về tư tưởng hay kỷ luật.</p>
               <div className="mt-3 divide-y divide-[var(--app-color-divider)]">
                 {weakTopicRows.length ? weakTopicRows.slice(0, 8).map(row => (
                   <div key={row.topic.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
