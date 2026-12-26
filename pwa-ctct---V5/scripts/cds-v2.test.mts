@@ -47,7 +47,7 @@ assert.equal(prompt.payload.correct,undefined);assert.match(String(prompt.payloa
 const a1=store.answerInteractive(u1,"prompt1",0);assert.equal(a1.correct,false);
 const a2=store.answerInteractive(u2,"prompt1",1);assert.equal(a2.correct,true);
 const dup=store.answerInteractive(u1,"prompt1",1);assert.equal(dup.idempotent,true);assert.equal(dup.correct,false);
-assert.deepEqual(interactiveAggregate([...store.records.values()],"prompt1"),{total:2,byChoice:{"0":1,"1":1},correct:1,correctRate:.5});
+{const agg=interactiveAggregate([...store.records.values()],"prompt1");assert.equal(agg.total,2);assert.equal(agg.answered,2);assert.deepEqual(agg.byChoice,{"0":1,"1":1});assert.equal(agg.correct,1);assert.equal(agg.incorrect,1);assert.equal(agg.correctRate,.5);assert.equal(agg.participants,null);assert.equal(agg.unanswered,null);}
 assert.throws(()=>store.answerInteractive({id:"p1",role:"member",organizationName:unit,subjectDirectory:dir},"prompt1",1),/đối tượng buổi học/);
 store.context.now="2026-01-01T10:00:00.000Z";
 assert.equal(store.answerInteractive(u1,"prompt1",1).idempotent,true); // retry after deadline returns the answer recorded in-window, never a second answer

@@ -3,7 +3,7 @@
 // sync once, block after session completed/cancelled.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { applyAttendance, attendanceIdempotentClaim, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
+import { applyAttendance, attendanceIdempotentClaim, attendanceStats, buildMakeupAssignment, makeupStats, sessionReport, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
 import { completionEvidence } from "../src/utils/learningParticipation.ts";
 import { qualityCounts } from "../src/utils/educationQualityRecords.ts";
 
@@ -97,9 +97,9 @@ ok("ATT-05 unique denominator: duplicates/events never inflate stats or report",
   ];
   assert.equal(uniqueParticipants(dup).length, 3);
   const st = attendanceStats(dup);
-  assert.deepEqual([st.participants, st.present, st.absent, st.pending, st.attendanceDenominator, st.attendanceRate, st.completionDenominator, st.completed], [3, 1, 1, 1, 2, 50, 3, 1]);
+  assert.deepEqual([st.participants, st.present, st.absent, st.pending, st.attendanceDenominator, st.attendanceRate, st.completionDenominator, st.completed], [3, 1, 1, 1, 3, 33.3, 3, 1]); // denominator = unique roster - excused; pending stays in
   const r = sessionReport([session], dup);
-  assert.deepEqual([r.participants, r.attendanceDenominator, r.attendanceRate, r.completionRate], [3, 2, 50, 33.3]);
+  assert.deepEqual([r.participants, r.attendanceDenominator, r.attendanceRate, r.completionRate], [3, 3, 33.3, 33.3]);
 });
 
 ok("ATT-06 makeup linked original session/lesson version/reason/deadline; guards", () => {
@@ -155,6 +155,12 @@ ok("ATT-08 Express + Apps Script + UI mirrors wired", () => {
   assert.ok(!gs.includes("if(!mine)mine=centralizedWrite_('CentralizedParticipants'"), "gs register must not expand roster");
   assert.ok(ui.includes('x.status !== "published"'), "ui blocks attendance after complete/cancel");
   assert.ok(ui.includes("makeupCentralizedSession"), "ui makeup");
+  // UI stats use the same actual-session standard: present/(roster-excused)
+  // via sessionReport, with makeup shown overall and per session (bySession).
+  assert.ok(ui.includes("sessionReport(visibleSessions, participants)"), "ui attendance stats via sessionReport");
+  assert.ok(ui.includes("report.attendanceDenominator") && ui.includes("report.bySession"), "ui denominator + bySession");
+  assert.ok(ui.includes("x.makeupCompleted") && ui.includes("x.makeupRequired"), "ui makeup bySession display");
+  assert.ok(!ui.includes("present / checked"), "ui must not use present/checked denominator");
 });
 
 ok("ATT-09 education-quality summary uses centralizedSessions, not interactive records", () => {
@@ -174,6 +180,88 @@ ok("ATT-09 education-quality summary uses centralizedSessions, not interactive r
   const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
   assert.ok(server.includes("qualityCounts(records,centralizedSessions,centralizedParticipants)"), "Express quality summary must use centralizedSessions");
   assert.ok(gs.includes("qualityCounts_(records,centralizedSessions,centralizedParticipants)"), "Apps Script quality summary must use centralizedSessions");
+});
+
+ok("ATT-10 cancelled/draft session personnel excluded; denominator = unique roster - excused; makeup per session", () => {
+  const held = { ...session, id: "sHeld", status: "completed" };
+  const cancelled = { ...session, id: "sCancel", status: "cancelled" };
+  const draft = { ...session, id: "sDraft", status: "draft" };
+  const mk = (sessionId: string, userId: string, extra: any = {}) => ({ id: `sp_${sessionId}_${userId}`, sessionId, userId, villageId: "YT01", militiaCategory: "mobile", attendanceStatus: "pending", completionStatus: "pending", version: 1, history: [], ...extra });
+  const parts = [
+    mk("sHeld", "u1", { attendanceStatus: "present", completionStatus: "completed", version: 2 }),
+    mk("sHeld", "u2", { attendanceStatus: "absent", completionStatus: "completed", completionSource: "makeup_wp01_evidence", makeupAssignmentId: "makeup_sHeld_u2", version: 3 }),
+    mk("sHeld", "u2", { id: "staleDup", attendanceStatus: "absent", version: 1 }), // duplicate: no double count
+    mk("sHeld", "u3", { attendanceStatus: "excused", makeupAssignmentId: "makeup_sHeld_u3" }),
+    mk("sHeld", "u4", { attendanceStatus: "absent" }),
+    mk("sHeld", "u5"), // pending: stays in denominator
+    mk("sCancel", "u1", { attendanceStatus: "present", completionStatus: "completed" }),
+    mk("sCancel", "u6", { attendanceStatus: "absent", completionStatus: "completed", completionSource: "makeup_wp01_evidence", makeupAssignmentId: "makeup_sCancel_u6" }),
+    mk("sDraft", "u7", { attendanceStatus: "present" }),
+  ];
+  const r = sessionReport([held, cancelled, draft], parts);
+  assert.deepEqual([r.sessions, r.actualSessions, r.cancelledSessions], [3, 1, 1]); // history kept
+  assert.deepEqual([r.participants, r.present, r.absent, r.excused, r.pending, r.completed], [5, 1, 2, 1, 1, 2]);
+  assert.deepEqual([r.attendanceNumerator, r.attendanceDenominator, r.attendanceRate], [1, 4, 25]); // 5 roster - 1 excused
+  assert.deepEqual([r.makeupRequired, r.makeupAssigned, r.makeupCompleted, r.makeupPending, r.makeupRate], [3, 2, 1, 2, 33.3]);
+  assert.equal(r.items.length, 5); // cancelled/draft personnel not in actual items
+  const byId = Object.fromEntries(r.bySession.map((x: any) => [x.sessionId, x]));
+  assert.deepEqual([byId.sHeld.makeupRequired, byId.sHeld.makeupCompleted, byId.sHeld.makeupRate, byId.sHeld.excludedFromStats], [3, 1, 33.3, false]);
+  assert.deepEqual([byId.sCancel.participants, byId.sCancel.present, byId.sCancel.makeupRequired, byId.sCancel.excludedFromStats], [0, 0, 0, true]);
+  assert.equal(byId.sDraft.excludedFromStats, true);
+  // qualityCounts aggregate + per-session use the same standard
+  const counts = qualityCounts([], [held, cancelled], parts);
+  assert.deepEqual([counts.centralizedSessions.total, counts.centralizedSessions.cancelledSessions, counts.centralizedSessions.participants,
+    counts.centralizedSessions.attendanceRate, counts.centralizedSessions.makeupRequired, counts.centralizedSessions.makeupCompleted, counts.centralizedSessions.makeupRate],
+    [2, 1, 5, 25, 3, 1, 33.3]);
+  assert.equal(counts.centralizedSessions.bySession.find((x: any) => x.sessionId === "sCancel").participants, 0);
+  // makeup completion preserves original absence and counts once even repeated
+  const absent = applyAttendance({ session, participant: roster("u2"), attendanceStatus: "absent", evidence: noEvidence, actorId: "m1", now }).participant;
+  const a = buildMakeupAssignment({ session, participant: absent, reason: "Vắng", deadline: new Date(Date.now() + 864e5).toISOString(), actorId: "m1", now });
+  const synced = syncMakeupCompletion({ participant: absent, assignment: a, evidence: wp01, now }).participant;
+  assert.equal(synced.attendanceStatus, "absent");
+  assert.deepEqual(makeupStats([synced, synced, absent]), { makeupRequired: 1, makeupAssigned: 1, makeupCompleted: 1, makeupPending: 0, makeupRate: 100 });
+  assert.equal(attendanceStats([synced]).attendanceRate, 0); // makeup never rewrites attendance
+  assert.equal(makeupStats([]).makeupRate, null);
+});
+
+ok("ATT-11 Apps Script TEST + PROD-source stats mirror behaves identically", () => {
+  const extract = (path: string) => {
+    const src = readFileSync(new URL(path, import.meta.url), "utf8");
+    const names = ["uniqueParticipants_", "isActualSession_", "makeupStats_", "attendanceStats_", "sessionStatsBySession_"];
+    let code = "";
+    for (const name of names) {
+      const start = src.indexOf(`function ${name}`);
+      assert.ok(start >= 0, `${path}: ${name} missing`);
+      let depth = 0, end = -1;
+      for (let j = src.indexOf("{", start); j < src.length; j++) {
+        if (src[j] === "{") depth++;
+        if (src[j] === "}" && --depth === 0) { end = j; break; }
+      }
+      code += src.slice(start, end + 1) + "\n";
+    }
+    return new Function(`${code}; return { attendanceStats_, sessionStatsBySession_ };`)();
+  };
+  const sessions = [{ id: "sHeld", status: "completed" }, { id: "sCancel", status: "cancelled" }];
+  const parts = [
+    { sessionId: "sHeld", userId: "u1", attendanceStatus: "present", completionStatus: "completed", version: 1 },
+    { sessionId: "sHeld", userId: "u2", attendanceStatus: "absent", completionStatus: "completed", completionSource: "makeup_wp01_evidence", makeupAssignmentId: "m2", version: 2 },
+    { sessionId: "sHeld", userId: "u3", attendanceStatus: "excused", version: 1 },
+    { sessionId: "sHeld", userId: "u4", attendanceStatus: "pending", version: 1 },
+    { sessionId: "sCancel", userId: "u5", attendanceStatus: "present", completionStatus: "completed", version: 1 },
+  ];
+  for (const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", "../docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs"]) {
+    const gs = extract(path);
+    const st = gs.attendanceStats_(parts, sessions);
+    assert.deepEqual([st.participants, st.present, st.excused, st.attendanceDenominator, st.attendanceRate, st.makeupRequired, st.makeupCompleted, st.makeupRate],
+      [4, 1, 1, 3, 33.3, 2, 1, 50], path);
+    const by = gs.sessionStatsBySession_(sessions, parts);
+    assert.deepEqual([by[0].makeupRequired, by[0].makeupRate, by[1].participants, by[1].excludedFromStats], [2, 50, 0, true], path);
+  }
+  const testGs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
+  assert.ok(testGs.includes("attendanceStats_(participants,sessions)"), "TEST qualityCounts must pass sessions");
+  assert.ok(testGs.includes("bySession:sessionStatsBySession_(sessions,scoped)"), "TEST report per-session stats");
+  const report = readFileSync(new URL("../src/services/reportService.ts", import.meta.url), "utf8");
+  assert.ok(report.includes("isActualSession(session)") && report.includes("attendanceStats("), "reportService actual-session standard");
 });
 
 console.log(`wp03-attendance: ${passed}/${passed} PASS`);
