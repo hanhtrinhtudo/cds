@@ -122,14 +122,17 @@ export default function OfficialExam({
   const [reviewDetail, setReviewDetail] = useState<any>(null);
   const [reviewError, setReviewError] = useState("");
 
+  const examsPropKey = exams.map(exam => `${exam.id}:${(exam as ExamWithBank).bankStatus || exam.status}:${exam.lifecycleStatus || ""}:${exam.startDate}:${exam.endDate}`).join("|");
   useEffect(() => {
     let active = true;
-    setExamsLoading(true);
+    // Refreshing must not blank an already-loaded list back to loading:
+    // App reloads exams with a new array identity while this screen is open.
+    setExamsLoading(previous => previous && availableExams.length === 0);
     // Kỳ từ máy chủ ứng dụng (không có bankId Apps Script) giữ nguyên;
     // kỳ ngân hàng Apps Script chỉ lấy từ lần tải tươi này — nguồn lỗi
     // thì báo lỗi + tải lại, không lặng lẽ dùng danh sách cũ/thay thế.
     const backendExams: UiExam[] = (exams as ExamWithBank[])
-      .filter(exam => !exam.bankId && examInLearnerAudience(exam, user))
+      .filter(exam => examInLearnerAudience(exam, user))
       .map(exam => ({
         ...exam, bankId: exam.id, backendExam: true,
         bankMode: examAssessmentType(exam) === "mock" ? "mock" : "exam",
@@ -163,8 +166,8 @@ export default function OfficialExam({
           folderId: bank.folderId, apiSource: bank.apiSource
         } as UiExam));
         const seen = new Set<string>();
-        const merged = [...backendExams, ...resolved].filter(exam => {
-          const key = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId || exam.id}`;
+        const merged = [...resolved, ...backendExams].filter(exam => {
+          const key = String(exam.bankId || exam.id);
           if (seen.has(key)) return false; seen.add(key); return true;
         });
         setAvailableExams(merged);
@@ -173,7 +176,7 @@ export default function OfficialExam({
       })
       .finally(() => active && setExamsLoading(false));
     return () => { active = false; };
-  }, [exams, reloadKey]);
+  }, [examsPropKey, reloadKey]);
 
   useEffect(() => {
     let active = true;
@@ -646,7 +649,7 @@ export default function OfficialExam({
         />
       )}
       {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" /><h4 className="text-sm font-extrabold">Bắt đầu thi thử?</h4><p className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {pendingStartExam.questionCount} câu · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
-      {!examsLoading && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
+      {!(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: UiExam) => examAvailability(exam).status;
         const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
         const groupExams = availableExams
