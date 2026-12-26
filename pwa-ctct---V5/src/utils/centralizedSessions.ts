@@ -18,10 +18,15 @@ export const applyAttendance=({session,participant,attendanceStatus,evidence,act
   if(Array.isArray(session.participantUserIds)&&session.participantUserIds.length&&!session.participantUserIds.includes(participant.userId))throw attErr("NOT_ON_ROSTER","Người học không thuộc danh sách buổi học.",404);
   if(!ATTENDANCE_STATUSES.includes(attendanceStatus))throw attErr("INVALID_ATTENDANCE","Trạng thái điểm danh không hợp lệ.",400);
   const history=participant.history||[];
-  if(operationId&&history.some((h:any)=>h.operationId===operationId))return{participant,idempotent:true};
+  if(operationId&&history.some((h:any)=>h.operationId===operationId))return{participant,idempotent:true,operationReplay:true};
   const completion=attendanceStatus==="present"&&evidence?.complete?"completed":"pending";
   if(participant.completionStatus==="completed"&&attendanceStatus!==participant.attendanceStatus)throw attErr("ALREADY_COMPLETED","Đã hoàn thành bằng minh chứng; không đổi điểm danh.");
-  if(participant.attendanceStatus===attendanceStatus&&participant.completionStatus===completion)return{participant,idempotent:true};
+  // Same attendance/completion is only idempotent when the verified
+  // evidence is unchanged too: a repeat "present" after the learner
+  // submits a reflection / passes the review quiz must persist the new
+  // completionEvidence (pending -> hasReflection), not replay stale state.
+  const stable=(v:any):string=>v&&typeof v==="object"?Array.isArray(v)?`[${v.map(stable).join(",")}]`:`{${Object.keys(v).sort().map(k=>`${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`:JSON.stringify(v??null);
+  if(participant.attendanceStatus===attendanceStatus&&participant.completionStatus===completion&&stable(participant.completionEvidence||{complete:false})===stable(evidence||{complete:false}))return{participant,idempotent:true};
   const at=now||new Date().toISOString();
   return{idempotent:false,participant:{...participant,status:completion==="completed"?"completed":attendanceStatus,attendanceStatus,completionStatus:completion,completionEvidence:evidence||{complete:false},completionSource:completion==="completed"?"wp01_evidence":participant.completionSource||"",completedAt:completion==="completed"?(participant.completedAt||at):null,checkedInAt:attendanceStatus==="present"?(participant.checkedInAt||at):participant.checkedInAt||null,checkedInBy:actorId,history:[...history,{action:"attendance",attendanceStatus,completionStatus:completion,at,by:actorId,note,operationId:operationId||undefined}]}};
 };
