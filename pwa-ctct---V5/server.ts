@@ -13,7 +13,7 @@ import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
 import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
 import { centralizedRepository } from "./src/db/repositories/centralizedRepository";
-import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, buildMakeupAssignment, syncMakeupCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
+import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, buildMakeupAssignment, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
 import { resolvePlanLessonTrace, legacyTopicTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "./src/utils/aiGuard";
@@ -1920,7 +1920,7 @@ const syncAssignmentProgress=async(userId:string,topicId:string,percent:number,v
  for(const a of items.filter(x=>x.topicId===topicId&&x.assignedToUserId===userId&&canLearnerProgress(x.participantStatus||"not_started",x.deferredUntil))){
   const evidence=percent>=100&&user?await verifyAssignmentCompletion(user,topicId,a):null;
   const done=percent>=100&&(evidence?evidence.complete:verified);await dbEngine.updateAssignment(a.id,{participantStatus:done?"completed":"in_progress",progressPercent:Math.max(a.progressPercent||0,Math.min(100,percent)),status:done?"completed":"pending",completedAt:done?new Date().toISOString():undefined,completionSource:done?"reflection_and_review_quiz_verified":undefined,history:[...(a.history||[]),{action:done?"completed":"progress",percent,at:new Date().toISOString(),by:userId}]},a.version||1);
-  if(done&&evidence?.complete&&(a as any).makeup&&(a as any).originalSessionId){const part=uniqueParticipants(await centralizedRepository.listParticipants()).find(p=>p.sessionId===(a as any).originalSessionId&&p.userId===userId);if(part){const synced=syncMakeupCompletion({participant:part,assignment:a,evidence,now:new Date().toISOString()});if(synced.synced)await centralizedRepository.updateParticipant(part.id,synced.participant,part.version);}}
+  if(done&&evidence?.complete){const parts=uniqueParticipants(await centralizedRepository.listParticipants()).filter(p=>p.userId===userId);const sessions=await centralizedRepository.listSessions();for(const part of parts){const sess=sessions.find((x:any)=>x.id===part.sessionId);const isMakeup=(a as any).makeup&&(a as any).originalSessionId===part.sessionId;if(!isMakeup&&sess?.topicId!==topicId)continue;const synced=isMakeup?syncMakeupCompletion({participant:part,assignment:a,evidence,now:new Date().toISOString()}):syncSessionCompletion({participant:part,assignment:a,evidence,now:new Date().toISOString()});if(synced.synced)await centralizedRepository.updateParticipant(part.id,synced.participant,part.version);}}
  }
 };
 app.post("/api/militia/assignments", requireMilitiaScope, async (req, res) => {
