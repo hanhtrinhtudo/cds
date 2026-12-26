@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPoller } from "../utils/interactivePolling";
+import { createPoller, mapInteractiveAggregate } from "../utils/interactivePolling";
 import { educationQualityService } from "../services/educationQualityService";
 import { militiaService } from "../services/militiaService";
-import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind, anonymousAggregate } from "../utils/cdsV2";
+import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind } from "../utils/cdsV2";
 import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
 import { sessionReport } from "../utils/centralizedSessions";
 import { lessonFileService } from "../services/lessonFileService";
@@ -117,6 +117,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [form, setForm] = useState<any>({});
   const [editing, setEditing] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
+  const [interactiveAggregates, setInteractiveAggregates] = useState<Record<string, any>>({});
   const [opened, setOpened] = useState<any>(null);
   const [takeaway, setTakeaway] = useState("");
   const [scenarioChoice, setScenarioChoice] = useState("");
@@ -139,7 +140,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     const guard = sessionGuard();
     if (!silent) setLoading(true);
     let ok = true;
-    try { const records = await educationQualityService.loadRemoteRecords(); if (guard !== sessionGuard()) return false; setRows(dedupeRows(records)); setLoadError(""); }
+    try { const records = await educationQualityService.loadRemoteRecords(); if (guard !== sessionGuard()) return false; setRows(dedupeRows(records)); setLoadError("");
+      // INT-03: official aggregate from backend per launch; never derive
+      // eligible/unanswered from the full session participant list.
+      const promptIds = Array.from(new Set(records.filter((r:any) => r.type === "interactive" && r.payload?.kind === "prompt").map((r:any) => r.id)));
+      const entries = await Promise.all(promptIds.map(async (id:string) => { try { return [id, mapInteractiveAggregate(await educationQualityService.interactiveAggregate(id))] as const; } catch { return [id, null] as const; } }));
+      if (guard === sessionGuard()) setInteractiveAggregates(Object.fromEntries(entries)); }
     catch { ok = false; if (guard === sessionGuard() && !silent) setLoadError("Chưa tải được dữ liệu. Đây là lỗi tải, không phải mục trống; đồng chí thử tải lại."); }
     finally { if (!silent && guard === sessionGuard()) setLoading(false); }
     return (await loadSessions(guard)) && ok;
@@ -354,8 +360,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const answers = rows.filter(x => x.payload?.kind === "answer" && x.payload?.promptId === r.id)
           .sort((a, b) => String(a.payload?.answeredAt || a.createdAt || "").localeCompare(String(b.payload?.answeredAt || b.createdAt || "")))
           .filter(x => { const k = String(x.learnerId || x.id); return !seenLearner.has(k) && seenLearner.add(k); });
-        const agg = anonymousAggregate(answers.map(x => ({ choice: x.payload.choice, correct: x.payload.correct === "true" || x.payload.correct === true })));
-        const correctCount = answers.filter(x => x.payload.correct === "true" || x.payload.correct === true).length;
+        const agg = type === "interactive" ? interactiveAggregates[r.id] : null;
         const myAnswer = answers.find(x => x.learnerId === currentUser.id);
         const mine = Boolean(myAnswer);
         const nowMs = Date.now();
@@ -364,13 +369,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const open = type !== "interactive" || (!closed && !notYetOpen);
         // Single derived state label: never "đang nhận" once closed/not yet open.
         const stateLabel = type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
-        const session = sessions.find(t => t.id === r.payload?.sessionId);
-        const participantIds: string[] = Array.isArray(session?.participants) ? Array.from(new Set(session.participants.map((pt: any) => String(pt.userId || pt.id)).filter(Boolean)))
-          : Array.isArray(session?.participantUserIds) ? Array.from(new Set(session.participantUserIds.map(String))) : [];
-        const participantsKnown = type === "interactive" && participantIds.length > 0;
-        const unanswered = participantsKnown ? Math.max(participantIds.length - answers.length, 0) : null;
         const myCorrectKnown = myAnswer && ["true", "false", true, false].includes(myAnswer.payload?.correct);
-        const showAggregate = type === "interactive" && (manager || closed);
+        const showAggregate = type === "interactive";
         return <article key={r.id} className="rounded-xl border bg-white p-4">
           <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
@@ -384,13 +384,15 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           {showAggregate && (
             <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Tổng hợp ẩn danh">
               <p className="font-bold">Tổng hợp ẩn danh{closed ? "" : " (đang nhận trả lời; đúng/sai công bố sau khi đóng)"}</p>
-              <p>Tham dự buổi học: {participantsKnown ? participantIds.length : "chưa xác định từ danh sách buổi học"} · Đã trả lời: {answers.length} · Chưa trả lời: {unanswered == null ? "chưa xác định" : unanswered}</p>
-              {closed
-                ? <p>Trả lời đúng: {correctCount}/{agg.total}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.total > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
+              {agg ? <>
+              <p>Quân số đăng ký: {agg.registered ?? "chưa xác định"} · Đủ điều kiện trả lời: {agg.eligible ?? "chưa xác định"} · Đã trả lời: {agg.answered ?? "chưa xác định"} · Chưa trả lời: {agg.unanswered ?? "chưa xác định"}</p>
+              <p>Tỷ lệ tham gia tương tác: {agg.participationRate == null ? "chưa xác định" : `${Math.round(agg.participationRate * 1000) / 10}%`}</p>
+              {agg.revealed
+                ? <p>Trả lời đúng: {agg.correct ?? "—"}/{agg.answered ?? "—"}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.answered > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
                 : <p>Chưa công bố số trả lời đúng khi câu hỏi còn mở.</p>}
               <ul className="mt-1 list-disc pl-5">
-                {opts.map((o, i) => { const n = agg.byChoice[String(i)] || 0; return <li key={i}>{o}: {n} lượt{agg.total ? ` (${Math.round(n / agg.total * 1000) / 10}% số đã trả lời)` : ""}</li>; })}
-              </ul>
+                {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{o}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${Math.round(n / agg.answered * 1000) / 10}% số đã trả lời)` : ""}`}</li>; })}
+              </ul></> : <p>Chưa tải được tổng hợp chính thức từ máy chủ; không tự tính từ danh sách tham dự.</p>}
             </div>
           )}
         </article>;
