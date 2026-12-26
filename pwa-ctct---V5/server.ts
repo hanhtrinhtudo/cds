@@ -2110,7 +2110,11 @@ const auditReflectionTransition = async (req: express.Request, result: any) => {
   let history: any[] = [];
   try { history = JSON.parse(record.payload?.history || "[]"); } catch { history = []; }
   const last = history[history.length - 1] || {};
-  const action = String(last.action || record.status || "");
+  // History stores status transitions: returned -> submitted is a resubmission.
+  // Unchanged retries do not append history, so their last entry predates
+  // updatedAt and must not create a duplicate audit row.
+  if (last.at && record.updatedAt && last.at !== record.updatedAt) return;
+  const action = last.action === "submitted" && last.from === "returned" ? "resubmitted" : String(last.action || record.status || "");
   if (!["submitted", "returned", "resubmitted", "reviewed"].includes(action)) return;
   const subject = (await dbEngine.getUsers()).find(u => u.id === record.learnerId);
   await dbEngine.addAuditLog({
