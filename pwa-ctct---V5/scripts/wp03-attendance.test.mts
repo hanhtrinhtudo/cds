@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { applyAttendance, attendanceStats, buildMakeupAssignment, sessionReport, syncMakeupCompletion, uniqueParticipants } from "../src/utils/centralizedSessions.ts";
 import { completionEvidence } from "../src/utils/learningParticipation.ts";
+import { qualityCounts } from "../src/utils/educationQualityRecords.ts";
 
 let passed = 0;
 const ok = (name: string, fn: () => void) => { fn(); passed++; console.log(`PASS ${name}`); };
@@ -113,6 +114,25 @@ ok("ATT-08 Express + Apps Script + UI mirrors wired", () => {
   assert.ok(!gs.includes("if(!mine)mine=centralizedWrite_('CentralizedParticipants'"), "gs register must not expand roster");
   assert.ok(ui.includes('x.status !== "published"'), "ui blocks attendance after complete/cancel");
   assert.ok(ui.includes("makeupCentralizedSession"), "ui makeup");
+});
+
+ok("ATT-09 education-quality summary uses centralizedSessions, not interactive records", () => {
+  const interactiveOnly = qualityCounts([{ id: "prompt1", type: "interactive", status: "closed", payload: { kind: "prompt", sessionId: "ghost" } } as any]);
+  assert.deepEqual([interactiveOnly.centralizedSessions.total, interactiveOnly.centralizedSessions.participants, interactiveOnly.centralizedSessions.attendanceRate], [0, 0, null]);
+  const counts = qualityCounts([], [session, session, { ...session, id: "s2", status: "completed" }], [
+    roster("u1", { attendanceStatus: "present", completionStatus: "completed", version: 2 }),
+    roster("u1", { id: "stale", attendanceStatus: "absent", version: 1 }),
+    roster("u2", { attendanceStatus: "absent" }),
+    { ...roster("u9"), sessionId: "ghost", attendanceStatus: "present" },
+  ]);
+  assert.deepEqual([counts.centralizedSessions.total, counts.centralizedSessions.byStatus.published, counts.centralizedSessions.byStatus.completed,
+    counts.centralizedSessions.participants, counts.centralizedSessions.present, counts.centralizedSessions.absent,
+    counts.centralizedSessions.attendanceRate, counts.centralizedSessions.completed, counts.centralizedSessions.completionRate],
+    [2, 1, 1, 2, 1, 1, 50, 1, 50]);
+  const server = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+  const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
+  assert.ok(server.includes("qualityCounts(records,centralizedSessions,centralizedParticipants)"), "Express quality summary must use centralizedSessions");
+  assert.ok(gs.includes("qualityCounts_(records,centralizedSessions,centralizedParticipants)"), "Apps Script quality summary must use centralizedSessions");
 });
 
 console.log(`wp03-attendance: ${passed}/${passed} PASS`);

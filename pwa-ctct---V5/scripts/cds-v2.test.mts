@@ -191,10 +191,10 @@ assert.equal(collections.remediationPlans[0].createdBy,"m1");
 // 7) Server / Apps Script mirrors carry the same root-cause fixes.
 const serverSrc=readFileSync(new URL("../server.ts",import.meta.url),"utf8");
 const appsSrc=readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs",import.meta.url),"utf8");
-for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records)"])
+for(const needle of ["gradePracticeAttempt","centralizedTransitionAllowed","learnerName:user?.fullName||a.learnerName","avgScore = gradedQuiz.length","qualityCounts(records,centralizedSessions,centralizedParticipants)"])
   assert.ok(serverSrc.includes(needle),`server missing ${needle}`);
 assert.ok(!serverSrc.includes("questions.length || 5"));
-for(const needle of ["Phase02/03 QA","phase0203-static","QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records)","weakLearners: Object.keys"])
+for(const needle of ["Phase02/03 QA","phase0203-static","QUALITY_TRANSITIONS_","gradeAssessment_(questions,answers)","REGISTER_PERIOD_MISMATCH","qualityCounts_(records,centralizedSessions,centralizedParticipants)","weakLearners: Object.keys"])
   assert.ok(appsSrc.includes(needle),`apps script missing ${needle}`);
 assert.ok(!appsSrc.includes("weakLearners: 0"));
 console.log("CDS V2 BACKEND ROOT-CAUSE PASS");
