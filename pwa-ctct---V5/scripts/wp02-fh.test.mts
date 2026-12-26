@@ -87,8 +87,12 @@ import { buildReportExportRows, buildUnifiedReport, normalizeAuditRows } from ".
 
 // --- H: CSV escaping + log redaction / perf helper -----------------------
 {
-  assert.equal(escapeCsvCell(" =SUM(A1:A2)"), '"\' =SUM(A1:A2)"');
-  assert.equal(escapeCsvCell("\t@SUM(A1)"), '"\'\t@SUM(A1)"');
+  for (const prefix of ["", " ", "\t", " \t ", "\t\t"]) {
+    for (const formula of ["=SUM(A1:A2)", "+SUM(A1:A2)", "-SUM(A1:A2)", "@SUM(A1:A2)"]) {
+      const cell = `${prefix}${formula}`;
+      assert.equal(escapeCsvCell(cell), `"'${cell}"`, JSON.stringify(cell));
+    }
+  }
   assert.equal(escapeCsvCell("|calc"), '"\'|calc"');
   assert.equal(escapeCsvCell(-5), '"-5"'); // real negative number stays numeric
   assert.equal(escapeCsvCell("-5"), '"\'-5"'); // string is formula-guarded
