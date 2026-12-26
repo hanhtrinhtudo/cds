@@ -69,15 +69,16 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
         // One summary call carries recentEvents; assignment/plan data load in parallel and
         // degrade independently instead of blanking the whole overview.
         const requestFilters = buildOverviewRequestFilters(filters);
-        const [summaryResult,assignmentResult,recordsResult]=await Promise.allSettled([
+        const [summaryResult,assignmentResult,recordsResult,eventsResult]=await Promise.allSettled([
           analyticsService.getAdminSummary(token,requestFilters),
           militiaService.getAssignmentReport(1,100),
-          educationQualityService.loadRemoteRecords()
+          educationQualityService.loadRemoteRecords(),
+          analyticsService.adminListEvents(token,{...requestFilters,limit:500})
         ]);
         if(summaryResult.status==="rejected") throw summaryResult.reason;
         const nextSummary=summaryResult.value||emptySummary;
         const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
-        const nextEvents=(nextSummary.recentEvents||[]).map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
+        const nextEvents=(eventsResult.status==="fulfilled"&&eventsResult.value.length?eventsResult.value:(nextSummary.recentEvents||[])).map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
         const report:any=assignmentResult.status==="fulfilled"?assignmentResult.value:null;
         const records:any[]=recordsResult.status==="fulfilled"?recordsResult.value:[];
         const plans=records.filter(r=>r.type==="plan");
@@ -111,7 +112,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
     return Array.from(merged.values());
   }, [summary.units, unitProgress]);
   const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER), { quizAttempts, progress, range: filters.range }), [events, users, quizAttempts, progress, filters.range]);
-  const kpis = useMemo(() => deriveKpis(summary, available, work, filters.range), [summary, available, work, filters.range]);
+  const kpis = useMemo(() => deriveKpis(summary, available, work, filters.range, events), [summary, available, work, filters.range, events]);
   const alerts = useMemo(() => deriveAlerts(summary, units, learners, available), [summary, units, learners, available]);
 
   const unitOptions = useMemo(() => {

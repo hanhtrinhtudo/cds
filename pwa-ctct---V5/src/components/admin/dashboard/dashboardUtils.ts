@@ -2,6 +2,7 @@ import { AnalyticsEventRecord, AnalyticsSummary } from "../../../services/analyt
 import { User } from "../../../types";
 import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone } from "./dashboardTypes";
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
+import { aggregatePracticeEvents } from "../../../utils/practiceStats";
 
 export const eventTypeLabel: Record<string, string> = {
   LOGIN: "Đăng nhập",
@@ -69,21 +70,22 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
 };
 
 export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
-export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}, range: "today"|"7d"|"30d" = "today"): CommandKpi[] => {
+export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}, range: "today"|"7d"|"30d" = "today", events?: AnalyticsEventRecord[]): CommandKpi[] => {
+  const practice = events ? aggregatePracticeEvents(events) : null;
   const rangeLabel = range === "today" ? "hôm nay" : range === "7d" ? "7 ngày qua" : "30 ngày qua";
   const numerator=finiteMetric(work.participation?.numerator), denominator=finiteMetric(work.participation?.denominator);
   const rate=denominator&&numerator!==undefined?numerator/denominator*100:undefined;
-  const overdue=finiteMetric(work.overdue), averageScore=finiteMetric(summary.averageScore);
+  const overdue=finiteMetric(work.overdue), averageScore=practice ? (practice.average ?? undefined) : finiteMetric(summary.averageScore);
   const weakLearners=finiteMetric(work.remediationNeeded)??finiteMetric(summary.weakLearners);
   const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
   const loginEvents=finiteMetric(summary.loginEventsToday);
   return [
     { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
-    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`Sự kiện nộp bài ${rangeLabel} trong phạm vi đơn vị đã chọn; không phải kết quả kiểm tra chính thức và không so trực tiếp với Chất lượng (toàn bộ dữ liệu) hay Báo cáo kỳ khác.`},
+    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`${practice ? `${practice.count} lượt luyện tập hợp lệ duy nhất` : "Lượt luyện tập hợp lệ duy nhất"} ${rangeLabel} trong phạm vi đơn vị đã chọn, cùng định nghĩa với Báo cáo; không phải kết quả kiểm tra chính thức, tách riêng thi thử.`},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
     { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
-    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Sự kiện nộp bài ${rangeLabel}; số lượt, không phải số người.`},
+    { id:"submissions",label:"Lượt luyện tập hợp lệ",value:practice ? practice.count : finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Lượt ôn tập duy nhất có điểm ${rangeLabel}, cùng định nghĩa với Báo cáo; số lượt, không phải số người.`},
     { id:"plans",label:"Kế hoạch đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt hoặc đang thực hiện trên tổng kế hoạch đã đăng ký."},
     { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
@@ -104,12 +106,7 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[], ev
     };
     next.activityCount += 1;
     if (event.createdAt && (!next.latestActivity || Date.parse(event.createdAt) > Date.parse(next.latestActivity))) next.latestActivity = event.createdAt;
-    const score = finiteMetric(event.score);
-    if (score !== undefined) {
-      const count = ((next as any).scoreCount || 0) + 1;
-      (next as any).scoreCount = count;
-      next.averageScore = (((next.averageScore || 0) * (count - 1)) + score) / count;
-    }
+    // Practice score comes from aggregatePracticeEvents below, not any scored event.
     if (event.eventType === "MARK_COMPLETE") { const done = ((next as any).completedTopicIds ||= new Set<string>()); if (event.resourceId) done.add(event.resourceId); next.completedTopics = done.size || 1; }
     map.set(id, next);
   });
@@ -118,7 +115,9 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[], ev
   // learner score list is not empty. Dedupe by attempt id vs QUIZ_SUBMIT.
   const days = evidence.range === "today" ? 1 : evidence.range === "7d" ? 7 : 30;
   const since = Date.now() - days * 86400000;
-  const scoredEventIds = new Set(events.filter(e => finiteMetric(e.score) !== undefined).map(e => String(e.eventId || "").replace(/^quiz_/, "")));
+  const practice = aggregatePracticeEvents(events);
+  const scoredEventIds = new Set(practice.events.map(e => String(e.eventId || "").replace(/^quiz_/, "")));
+  practice.byUser.forEach((g, id) => { const known:any=directory.get(id); const key=known?.id||id; let item=map.get(key); if(!item && known){item={userId:key,username:known.username||known.email,fullName:known.fullName,unit:resolveUserUnitName(known),activityCount:0};map.set(key,item);} if(item){(item as any).scoreCount=g.count;(item as any).scoreTotal=g.total;item.averageScore=g.average ?? undefined;} });
   const ensure = (userId: string) => {
     let item = map.get(userId);
     if (!item) { const u: any = directory.get(userId); if (!u) return undefined;
@@ -130,7 +129,8 @@ export const deriveLearners = (events: AnalyticsEventRecord[], users: User[], ev
     if (!a.userId || a.status !== "submitted" || !Number.isFinite(Number(a.score)) || scoredEventIds.has(String(a.id)) || (Number.isFinite(at) && at < since)) return;
     const item = ensure(a.userId); if (!item) return;
     const count = ((item as any).scoreCount || 0) + 1; (item as any).scoreCount = count;
-    item.averageScore = (((item.averageScore || 0) * (count - 1)) + Number(a.score)) / count;
+    (item as any).scoreTotal = ((item as any).scoreTotal || 0) + Number(a.score);
+    item.averageScore = (item as any).scoreTotal / count;
     item.activityCount += 1;
   });
   const completedKeys = new Set<string>();
