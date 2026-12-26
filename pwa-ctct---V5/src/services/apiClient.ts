@@ -1,4 +1,5 @@
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
+import { previewEnvValue } from "../config/previewBackend";
 import { DEFAULT_VILLAGES, foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { roleFromPayload, toAppsScriptRole } from "../utils/roleCatalog";
 export class ApiError extends Error {
@@ -14,7 +15,7 @@ export class ApiError extends Error {
 }
 
 const TOKEN_KEY = "app_auth_token";
-const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const viteEnv = new Proxy(((import.meta as any).env || {}) as Record<string, string | undefined>, { get: (_t, k) => previewEnvValue(String(k)) });
 const API_BASE_URL = (viteEnv.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();

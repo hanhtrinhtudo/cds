@@ -1,4 +1,5 @@
 import { AccountStatus, User, UserRole } from "../types";
+import { previewEnvValue } from "../config/previewBackend";
 import { apiClient } from "./apiClient";
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 import { foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
@@ -27,7 +28,7 @@ type RegisterInput = {
   unit?: string;
 };
 
-const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const viteEnv = new Proxy(((import.meta as any).env || {}) as Record<string, string | undefined>, { get: (_t, k) => previewEnvValue(String(k)) });
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
 
@@ -111,7 +112,7 @@ const normalizeLegacyUser = (payload: any): User => {
   const hasMilitiaProfile = Boolean(villageRaw || category);
   const unit = canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || (hasMilitiaProfile ? "Ban CHQS xã Yên Thế" : ""));
   return {
-    id: String(raw?.id || raw?.ID || raw?.userId || login || `legacy_${Date.now()}`),
+    id: String(raw?.id || raw?.ID || raw?.userId || login || ""),
     fullName: String(raw?.fullName || raw?.name || raw?.["Họ và tên"] || raw?.hoTen || raw?.displayName || login || "Người dùng"),
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
     phone: String(raw?.phone || raw?.["Số điện thoại"] || raw?.soDienThoai || raw?.sdt || ""),
@@ -138,7 +139,7 @@ const normalizeLegacyUser = (payload: any): User => {
     mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
-    lastLoginAt: String(raw?.lastLoginAt || now),
+    lastLoginAt: String(raw?.lastLoginAt || ""),
   };
 };
 

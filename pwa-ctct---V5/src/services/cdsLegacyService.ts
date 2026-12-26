@@ -1,3 +1,4 @@
+import { previewEnvValue } from "../config/previewBackend";
 import {
   Exam,
   ExamAttempt,
@@ -8,25 +9,11 @@ import {
   User,
   AuditLog
 } from "../types";
-import {
-  legacyAuditLogs,
-  legacyExamAttempts,
-  legacyExams,
-  legacyNews,
-  legacyPolicyDocs,
-  legacyProgress,
-  legacyQuestions,
-  legacyQuizAttempts,
-  legacyRankingEntries,
-  legacyReviewData,
-  legacySections,
-  legacyTopics,
-  legacyUsers
-} from "../data/cdsLegacyData";
+import { legacyQuestions, legacyTopics } from "../data/cdsLegacyData";
 import { RankingEntry } from "./reportService";
 import { friendlySourceName } from "../utils/display";
 
-const apiUrl = (key: string) => (import.meta as any).env?.[key] || "";
+const apiUrl = previewEnvValue;
 const defaultLegacyApi = () =>
   apiUrl("VITE_LEGACY_CDS_API_URL") ||
   apiUrl("VITE_LEGACY_AUTH_API_URL") ||
@@ -88,7 +75,7 @@ export const cdsLegacyService = {
   async getNews(): Promise<News[]> {
     const rows = await callLegacyAction<any[]>("listNews", {}, apiUrl("VITE_LEGACY_NEWS_API_URL") || defaultLegacyApi());
     const mapped = Array.isArray(rows) ? mapNewsRows(rows) : [];
-    return mapped.length ? mapped : legacyNews;
+    return mapped;
   },
 
   async getLegalNews(): Promise<News[]> {
@@ -100,7 +87,7 @@ export const cdsLegacyService = {
 
   async searchPolicyDocs(query = "") {
     const rows = await callLegacyAction<any[]>("searchPolicyDocs", { q: query }, apiUrl("VITE_LEGACY_POLICY_API_URL") || defaultLegacyApi());
-    const source = Array.isArray(rows) && rows.length ? rows : legacyPolicyDocs;
+    const source = Array.isArray(rows) ? rows : [];
     const needle = query.trim().toLowerCase();
     return needle
       ? source.filter(item => `${item.title} ${item.summary} ${item.category}`.toLowerCase().includes(needle))
@@ -109,17 +96,17 @@ export const cdsLegacyService = {
 
   async getMaterials(): Promise<LearningTopic[]> {
     const rows = await callLegacyAction<any[]>("materials", {}, apiUrl("VITE_LEGACY_MATERIALS_API_URL") || defaultLegacyApi());
-    if (!Array.isArray(rows) || rows.length === 0) return legacyTopics;
+    if (!Array.isArray(rows) || rows.length === 0) return [];
 
     return rows.map((row, index) => ({
-      ...legacyTopics[0],
+      ...legacyTopics[0], required: row.required === true || row.required === "true",
       id: String(row.id || row.ID || `cds_material_${index}`),
-      title: String(row.title || row.name || row.ten || legacyTopics[0].title),
-      description: String(row.description || row.summary || row.moTa || legacyTopics[0].description),
-      content: String(row.content || row.noiDung || row.description || legacyTopics[0].content),
+      title: String(row.title || row.name || row.ten || "Tài liệu học tập"),
+      description: String(row.description || row.summary || row.moTa || ""),
+      content: String(row.content || row.noiDung || row.description || ""),
       references: [row.url || row.link || ""].filter(Boolean),
-      createdAt: row.createdAt || legacyTopics[0].createdAt,
-      updatedAt: row.updatedAt || legacyTopics[0].updatedAt
+      createdAt: row.createdAt || "",
+      updatedAt: row.updatedAt || row.createdAt || ""
     }));
   },
 
@@ -135,59 +122,38 @@ export const cdsLegacyService = {
     return [
       { id: "cds_practice", title: "Ôn trắc nghiệm", questionCount: questions.length, target: "quiz" },
       { id: "cds_try_exam", title: "Thi thử", questionCount: questions.length, target: "quiz" },
-      { id: "cds_official", title: "Kiểm tra nhận thức", questionCount: questions.length, target: "exams" }
     ];
   },
 
-  async getTryExam(): Promise<Exam> {
-    return { ...legacyExams[0], id: "cds_try_exam", title: "Thi thử nhận thức chính trị - pháp luật" };
-  },
+  async getTryExam(): Promise<Exam> { throw new Error("Chưa có kỳ thi thử từ máy chủ."); },
 
-  async getOfficialExam(): Promise<Exam> {
-    return legacyExams[0];
-  },
+  async getOfficialExam(): Promise<Exam> { throw new Error("Chưa có kỳ kiểm tra chính thức từ máy chủ."); },
 
-  async getMyResults(): Promise<ExamAttempt[]> {
-    return legacyExamAttempts;
-  },
+  async getMyResults(): Promise<ExamAttempt[]> { return []; },
 
-  async getTryResults() {
-    return legacyQuizAttempts;
-  },
+  async getTryResults() { return []; },
 
-  async getLeaderboard(): Promise<RankingEntry[]> {
-    return legacyRankingEntries;
-  },
+  async getLeaderboard(): Promise<RankingEntry[]> { return []; },
 
-  async getReviewData() {
-    return legacyReviewData;
-  },
+  async getReviewData() { return []; },
 
   async getAdminUsers(): Promise<User[]> {
     const rows = await callLegacyAction<User[]>("admin_list_users", {}, apiUrl("VITE_LEGACY_AUTH_API_URL") || defaultLegacyApi());
-    return Array.isArray(rows) && rows.length ? rows : legacyUsers;
+    return Array.isArray(rows) ? rows : [];
   },
 
   async getAdminAudit(): Promise<AuditLog[]> {
     const rows = await callLegacyAction<AuditLog[]>("admin_list_audit", {}, apiUrl("VITE_LEGACY_AUTH_API_URL") || defaultLegacyApi());
-    return Array.isArray(rows) && rows.length ? rows : legacyAuditLogs;
+    return Array.isArray(rows) ? rows : [];
   },
 
-  getSections() {
-    return legacySections;
-  },
+  getSections() { return []; },
 
-  getProgress(): LearningProgress[] {
-    return legacyProgress;
-  },
+  getProgress(): LearningProgress[] { return []; },
 
-  getQuizHistory() {
-    return legacyQuizAttempts;
-  },
+  getQuizHistory() { return []; },
 
-  getExamHistory() {
-    return legacyExamAttempts;
-  }
+  getExamHistory() { return []; }
 };
 
 export default cdsLegacyService;

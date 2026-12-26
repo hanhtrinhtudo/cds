@@ -1,3 +1,4 @@
+import { previewEnvValue } from "../config/previewBackend";
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import {
@@ -21,7 +22,7 @@ type LegacyOrganizationAction =
   | "organization_stats"
   | "admin_migrate_user_organizations";
 
-const env = (key: string): string => String((import.meta as any).env?.[key] || "").trim();
+const env = previewEnvValue;
 const authApiUrl = () => env("VITE_LEGACY_AUTH_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 const now = "2026-07-07T00:00:00.000Z";
 

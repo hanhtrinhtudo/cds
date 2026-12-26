@@ -1,7 +1,8 @@
+import { previewEnvValue } from "../config/previewBackend";
 import { LearningProgress, LearningStatus, QuizAttempt } from "../types";
 import { ReviewPack, ReviewSourceType } from "./reviewService";
 
-const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
+const env = previewEnvValue;
 export const getPersistenceApiUrl = () =>
   env("VITE_PERSISTENCE_API_URL") ||
   env("VITE_APPS_SCRIPT_API_URL") ||
