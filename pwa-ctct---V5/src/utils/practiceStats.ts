@@ -3,14 +3,19 @@
 // events carrying a score (REVIEW_COMPLETE, mock/official, activity) never
 // count. No intermediate rounding; callers round only for display.
 export interface PracticeAggregate { count: number; total: number; average: number | null; events: any[]; byUser: Map<string, { count: number; total: number; average: number | null }> }
-export const practiceAttemptKey = (e: any): string => String(e?.eventId || "").startsWith("quiz_")
-  ? String(e.eventId)
-  : `${e?.userId || e?.username || ""}:${e?.resourceId || ""}:${e?.score}:${String(e?.createdAt || "").slice(0, 16)}`;
+// Any stable event/attempt id identifies one attempt (quiz_*, evt_*, …):
+// a retry reuses it, distinct attempts never share it. Only id-less rows
+// fall back to a composite, at full timestamp precision so two real
+// attempts in the same minute are not merged.
+export const practiceAttemptKey = (e: any): string => {
+  const id = String(e?.eventId || e?.id || "").trim();
+  return id || `${e?.userId || e?.username || ""}:${e?.resourceId || ""}:${e?.score}:${String(e?.createdAt || "")}`;
+};
 export function aggregatePracticeEvents(events: any[] = []): PracticeAggregate {
   const seen = new Set<string>(); const valid: any[] = [];
   for (const e of events || []) {
     if (!e || e.eventType !== "QUIZ_SUBMIT") continue;
-    const score = e.score === null || e.score === undefined || e.score === "" ? NaN : Number(e.score);
+    const score = e.score === null || e.score === undefined || e.score === "" || typeof e.score === "boolean" ? NaN : Number(e.score);
     if (!Number.isFinite(score) || score < 0 || score > 10) continue;
     const key = practiceAttemptKey(e);
     if (seen.has(key)) continue;
