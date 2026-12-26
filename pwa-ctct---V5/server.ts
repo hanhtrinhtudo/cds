@@ -2577,6 +2577,8 @@ app.get("/api/quiz/questions", requireActiveUser, async (req, res) => {
     .filter(q => !req.query.topicId || q.topicId === String(req.query.topicId))
     .filter(q => !req.query.bankStatus || normalizeBankStatus(q.bankStatus) === normalizeBankStatus(String(req.query.bankStatus)))
     .filter(q => !req.query.assessmentType || !(q.assessmentTypes?.length) || q.assessmentTypes.includes(String(req.query.assessmentType) as any))
+    .filter(q => !req.query.type || q.type === String(req.query.type))
+    .filter(q => { const needle=String(req.query.search||"").trim().toLowerCase(); return !needle || [q.questionText,q.topicTitle,q.lessonTitle,q.source,q.reference,...(q.tags||[])].join(" ").toLowerCase().includes(needle); })
     // Learners only see published review questions, answers redacted.
     .filter(q => manager || (normalizeBankStatus(q.bankStatus) === "published" &&
       (!(q.assessmentTypes?.length) || q.assessmentTypes.includes("review"))))
