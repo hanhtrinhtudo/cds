@@ -133,7 +133,7 @@ assert.ok(history.length >= 3, `history preserved: ${history.length}`);         
 prog = await api("/api/learning/progress/update", { method: "POST", token: A.token, body: { topicId: topic.id, progressPercent: 100 } });
 assert.deepEqual([prog.completionEvidence.reflectionStatus, prog.completionEvidence.complete], ["reviewed", true]); // BR06
 assert.equal((await myA()).participantStatus, "completed");                          // LC09/BR10
-const again = await api("/api/learning/progress/complete", { method: "POST", token: A.token, body: { topicId: topic.id } }).catch(e => e);
+const again = await api("/api/learning/progress/complete", { method: "POST", token: A.token, body: { topicId: topic.id } });
 assert.equal((await api("/api/learning/my-assignments", { token: A.token })).filter(a => a.topicId === topic.id && a.participantStatus === "completed").length, 1); // BR09
 const relogin = await login(A.email, personal);
 assert.equal((await api("/api/learning/my-assignments", { token: relogin.token })).find(a => a.topicId === topic.id).participantStatus, "completed"); // LC10/11/DI06
@@ -164,9 +164,30 @@ for (const t of [relogin.token, session2.token]) {
   assert.equal((await api("/api/learning/my-assignments", { token: t })).find(a => a.topicId === topic.id).participantStatus, "completed");
   assert.equal((await records(t)).find(r => r.id === reflId).status, "reviewed");
 }
-// DI-09: audit trail records operations with actor/action/time, not just existence.
+// ORG-04/SEC-10: assignment report contains in-scope A/B only; outside
+// officer (other unit) is not a recipient and cannot read the report.
+const assignmentReport = await api("/api/militia/assignments/report?page=1&pageSize=100", { token: admin });
+const reportItems = assignmentReport.items || [];
+assert.ok(reportItems.some(x => x.assignedToUserId === A.id && x.topicId === topic.id));
+assert.ok(!reportItems.some(x => x.assignedToUserId === outsideUser.id));
+await api("/api/militia/assignments/report", { token: outside, status: 403 });
+// DI-09: six real business operations produce exact audit rows.
 const audit = await api("/api/audit-logs", { token: admin });
 const auditRows = audit.logs || audit.items || audit;
-assert.ok(auditRows.length > 0);
-assert.ok(auditRows.every(r => (r.action || r.eventType || r.type) && (r.createdAt || r.time || r.timestamp)));
-console.log("WP01 API PASS RBAC isolation, reflection lifecycle returned/resubmit/reviewed, dedupe/concurrent/retry/rollback, session revocation");
+const adminUser = (await api("/api/users", { token: admin })).find(u => u.role === "admin");
+const findAudit = (action, entityId) => auditRows.find(r => r.action === action && (!entityId || r.entityId === entityId));
+const expectAudit = (row, actorId, subjectId, scopePart) => {
+  assert.ok(row, "missing audit row");
+  assert.equal(row.userId, actorId); assert.ok(row.userName);
+  assert.ok(row.createdAt && !Number.isNaN(Date.parse(row.createdAt)));
+  const meta = row.metadata || {};
+  if (subjectId) assert.ok(meta.subjectId === subjectId || (meta.subjectIds || []).includes(subjectId), JSON.stringify(meta));
+  assert.ok(String(meta.scopeLabel || meta.scope || "").includes(scopePart), JSON.stringify(meta));
+};
+expectAudit(findAudit("Giao chuyen de theo thon/doi tuong dan quan", topic.id), adminUser.id, A.id, "YT12");
+expectAudit(findAudit("reflection_submitted", reflId), A.id, A.id, "YT12");
+expectAudit(findAudit("reflection_returned", reflId), adminUser.id, A.id, "YT12");
+expectAudit(findAudit("reflection_resubmitted", reflId), A.id, A.id, "YT12");
+expectAudit(findAudit("reflection_reviewed", reflId), adminUser.id, A.id, "YT12");
+expectAudit(findAudit("lesson_completed", topic.id), A.id, A.id, "YT12");
+console.log("WP01 API PASS RBAC/scope report, reflection lifecycle, dedupe/concurrent/retry/rollback, two sessions, six-operation audit exact fields");

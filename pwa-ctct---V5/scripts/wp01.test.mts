@@ -186,35 +186,61 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   console.log("PASS WP01 closure BUG-03 unified practice 4 avg5.9 lc5.5 tl6.25->6.3");
 }
 
-// Close remaining 5 PARTIAL criteria with executed behaviour evidence.
+// Independent acceptance closure: same village/category outsider must not
+// leak into report/CSV; aggregates assert exact in-scope values only.
 {
-  const { buildUnifiedReport, buildReportExportRows, REPORT_VILLAGE_OPTIONS, REPORT_CATEGORY_OPTIONS } = await import("../src/services/reportService.ts");
-  const { normalizeAuditRows } = await import("../src/services/reportService.ts");
-  // ORG-04: every village x category scope includes only its learner; outside unit excluded.
+  const { buildUnifiedReport, buildReportExportRows, REPORT_VILLAGE_OPTIONS, REPORT_CATEGORY_OPTIONS, normalizeAuditRows } = await import("../src/services/reportService.ts");
   for (const v of REPORT_VILLAGE_OPTIONS) for (const c of REPORT_CATEGORY_OPTIONS) {
     const users=[{id:"in",fullName:"In Scope",villageId:v.value,militiaCategory:c.value,organizationName:"Ban CHQS xã Yên Thế"},
-      {id:"out",fullName:"Outside",organizationName:"Đơn vị khác"}];
+      {id:"out",fullName:"Outside Same Codes",villageId:v.value,militiaCategory:c.value,organizationName:"Phòng Chính trị"}];
     const r=buildUnifiedReport({users,topics:[],filters:{period:"30d",villageId:v.value,category:c.value}} as any);
     assert.equal(r.activity.find(m=>m.label.includes("Quân số"))?.value,1,`${v.value}/${c.value}`);
   }
-  // SEC-10: CSV export rows contain scoped learner only, never outside learner.
-  const users=[{id:"in",fullName:"In Scope",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"},
-    {id:"out",fullName:"Outside Secret",organizationName:"Đơn vị khác"}];
-  const rep=buildUnifiedReport({users,topics:[],filters:{period:"30d",kind:"all",villageId:"YT01",category:"mobile"}} as any);
+  const now=new Date(); const at=new Date(now.getTime()-3600e3).toISOString();
+  const users=[{id:"in",fullName:"In Scope Learner",villageId:"YT01",militiaCategory:"mobile",organizationName:"Ban CHQS xã Yên Thế"},
+    {id:"out",fullName:"Outside Secret Learner",villageId:"YT01",militiaCategory:"mobile",organizationName:"Phòng Chính trị"}];
+  const rep=buildUnifiedReport({now,users,topics:[{id:"t1",title:"Topic"}],filters:{period:"30d",kind:"all",villageId:"YT01",category:"mobile"},
+    analyticsEvents:[
+      {id:"e1",eventId:"quiz_a1",userId:"in",eventType:"QUIZ_SUBMIT",resourceId:"t1",score:6,createdAt:at},
+      {id:"e2",eventId:"quiz_a2",userId:"in",eventType:"QUIZ_SUBMIT",resourceId:"t1",score:8,createdAt:at},
+      {id:"e3",eventId:"quiz_out",userId:"out",eventType:"QUIZ_SUBMIT",resourceId:"t1",score:10,createdAt:at},
+      {id:"e4",eventId:"complete_in",userId:"in",eventType:"MARK_COMPLETE",resourceId:"t1",createdAt:at},
+      {id:"e5",eventId:"complete_out",userId:"out",eventType:"MARK_COMPLETE",resourceId:"t1",createdAt:at}],
+    assignmentItems:[
+      {id:"as1",assignedToUserId:"in",assignedVillageId:"YT01",assignedMilitiaCategory:"mobile",topicId:"t1",required:true,participantStatus:"completed",deadline:at,createdAt:at},
+      {id:"as2",assignedToUserId:"out",assignedVillageId:"YT01",assignedMilitiaCategory:"mobile",topicId:"t1",required:true,participantStatus:"completed",deadline:at,createdAt:at}],
+    assessmentAttempts:[
+      {id:"off_in",userId:"in",assessmentType:"official",status:"submitted",score:7,submittedAt:at},
+      {id:"off_out",userId:"out",assessmentType:"official",status:"submitted",score:10,submittedAt:at}],
+    qualityRecords:[
+      {id:"r_in",type:"reflection",learnerId:"in",status:"reviewed",createdAt:at,payload:{topicId:"t1"}},
+      {id:"r_out",type:"reflection",learnerId:"out",status:"reviewed",createdAt:at,payload:{topicId:"t1"}}]} as any);
+  assert.equal(rep.activity.find(m=>m.label.includes("Quân số"))?.value,1);
+  assert.equal(rep.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
+  const practice=rep.sections.find(x=>x.id==="practice")!;
+  assert.equal(practice.metrics.find(m=>m.label==="Lượt nộp ôn tập")?.value,2);
+  assert.equal(practice.metrics.find(m=>m.label==="Điểm ôn tập trung bình")?.value,7);
+  const official=rep.sections.find(x=>x.id==="official")!;
+  assert.equal(official.metrics.find(m=>m.label==="Lượt kiểm tra chính thức")?.value,1);
+  assert.equal(official.metrics.find(m=>m.label==="Điểm chính thức trung bình")?.value,7);
   const csv=buildReportExportRows(rep,{period:"30d",kind:"all",villageId:"YT01",category:"mobile"} as any).flat().join("|");
-  assert.ok(!csv.includes("Outside Secret"));
-  // DI-05: stale local IN_PROGRESS cannot overwrite newer remote COMPLETED; stale remote cannot downgrade local completed.
+  assert.ok(!csv.includes("Outside Secret Learner"));
+  // DI-05 actual sync merge used by App hydration (mergeProgressRecords).
   const stale=mergeProgressRecords([{id:"p",userId:"u",topicId:"t",status:"IN_PROGRESS",progressPercent:10,updatedAt:"2026-01-01T00:00:00Z"} as any],
     [{id:"p",userId:"u",topicId:"t",status:"COMPLETED",progressPercent:100,updatedAt:"2026-01-02T00:00:00Z"} as any]);
   assert.equal(stale[0].status,"COMPLETED");
   const staleRemote=mergeProgressRecords([{id:"p",userId:"u",topicId:"t",status:"COMPLETED",progressPercent:100,updatedAt:"2026-01-02T00:00:00Z"} as any],
     [{id:"p",userId:"u",topicId:"t",status:"IN_PROGRESS",progressPercent:10,updatedAt:"2026-01-01T00:00:00Z"} as any]);
   assert.equal(staleRemote[0].status,"COMPLETED");
-  // DI-09: audit rows preserve actor/subject/action/time/scope per operation, deduped by id.
-  const ops=["assign","submit","return","resubmit","review","complete"].map((a,i)=>({id:`a${i}`,actorName:"Admin",subjectName:"Learner",action:a,createdAt:`2026-01-0${i+1}T00:00:00Z`,unit:"Ban CHQS xã Yên Thế"}));
-  const rows=normalizeAuditRows([...ops,ops[0]],users);
-  assert.equal(rows.length,6); assert.ok(rows.every(r=>r.actor&&r.subject&&r.action&&r.time&&r.scope));
-  console.log("PASS ORG-04 scope matrix, SEC-10 CSV scope, DI-05 stale-cache, DI-09 audit per-operation");
+  // DI-09 normalization: exact actor/subject/action/time/scope, no defaults.
+  const ops=["assign","reflection_submitted","reflection_returned","reflection_resubmitted","reflection_reviewed","lesson_completed"].map((a,i)=>({
+    id:`a${i}`,userId:i===1||i===3||i===5?"in":"admin1",userName:i===1||i===3||i===5?"In Scope Learner":"Admin One",
+    action:a,createdAt:`2026-01-0${i+1}T00:00:00Z`,metadata:{subjectId:"in",subjectName:"In Scope Learner",scopeLabel:"YT01 · mobile"}}));
+  const rows=normalizeAuditRows(ops,[...users,{id:"admin1",fullName:"Admin One",organizationName:"Ban CHQS xã Yên Thế"}]);
+  assert.equal(rows.length,6);
+  assert.ok(rows.every(r=>r.subject==="In Scope Learner"&&r.scope.includes("Đề Nắm")&&r.time&&r.action));
+  assert.equal(normalizeAuditRows([{id:"x",action:"assign",createdAt:at}],users)[0].subject,"Chưa xác định");
+  console.log("PASS ORG-04 same-code outsider excluded, SEC-10 report/CSV exact aggregates, DI-05 sync merge, DI-09 audit exact/no-default");
 }
 
 // Direct UAT regression (HEAD 4d59f68): practice must not be labelled
