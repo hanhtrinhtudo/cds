@@ -50,6 +50,18 @@ ok("ATT-03 idempotent repeat + operationId; correction keeps history", () => {
   assert.deepEqual(d.participant.history.map((h: any) => h.attendanceStatus).filter(Boolean), ["absent", "excused"]);
 });
 
+ok("ATT-03b repeat present with new evidence persists it (phase0203 line111)", () => {
+  const ev0 = { complete: false, hasReflection: false, hasPassedReview: false };
+  const ev1 = { complete: false, hasReflection: true, hasPassedReview: false };
+  const a = applyAttendance({ session, participant: roster("u1"), attendanceStatus: "present", evidence: ev0, actorId: "m1", now });
+  assert.deepEqual([a.participant.completionStatus, a.participant.completionEvidence.hasReflection], ["pending", false]);
+  const b = applyAttendance({ session, participant: a.participant, attendanceStatus: "present", evidence: ev1, actorId: "m1", now });
+  assert.equal(b.idempotent, false);
+  assert.deepEqual([b.participant.completionStatus, b.participant.completionEvidence.hasReflection, b.participant.completionEvidence.hasPassedReview], ["pending", true, false]);
+  const c = applyAttendance({ session, participant: b.participant, attendanceStatus: "present", evidence: { ...ev1 }, actorId: "m1", now });
+  assert.equal(c.idempotent, true);
+});
+
 ok("ATT-04 block attendance after session completed/cancelled and after participant completion", () => {
   for (const status of ["completed", "cancelled", "draft", "approved"])
     assert.equal(code(() => applyAttendance({ session: { ...session, status }, participant: roster("u1"), attendanceStatus: "present", evidence: wp01, actorId: "m1", now })), "SESSION_NOT_OPEN", status);
