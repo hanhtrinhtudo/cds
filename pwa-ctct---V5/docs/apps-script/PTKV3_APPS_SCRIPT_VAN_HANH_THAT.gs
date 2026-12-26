@@ -3436,8 +3436,10 @@ function qbLegacyBanks_(body,mode){
       (qbIsManager_(actor)||qbExamAudience_(r,actor));
   }).map(function(r){
     var view=assessmentExamView_(r);
+    var nowMs=Date.now(),startMs=Date.parse(view.startDate||''),endMs=Date.parse(view.endDate||'');
+    var bankStatus=(isFinite(endMs)&&endMs<nowMs)?'closed':(isFinite(startMs)&&startMs>nowMs)?'upcoming':'open';
     return{bankId:view.id,title:view.title,folderId:'',mode:type==='mock'?'mock':'exam',
-      status:'open',statusLabel:'ĐANG MỞ',startAt:view.startDate,endAt:view.endDate,
+      status:bankStatus,statusLabel:bankStatus==='open'?'ĐANG MỞ':bankStatus==='upcoming'?'SẮP MỞ':'ĐÃ ĐÓNG',startAt:view.startDate,endAt:view.endDate,
       startAtLocal:view.startDate||'Không giới hạn',endAtLocal:view.endDate||'Không giới hạn',
       durationSec:view.durationMinutes*60,totalOverride:view.questionCount,
       questionCount:view.questionCount,targets:[],apiSource:type,allowReview:view.allowReview};
