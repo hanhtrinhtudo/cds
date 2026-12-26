@@ -2421,10 +2421,13 @@ function qualityUpsert_(actor,input,expectedVersion){
     const next=qualityNormalize_(actor,input,existing);
     if(next.type==='reflection'&&!existing){const sameScope=function(r){return String(r.payload.assignmentId||'')===String(next.payload.assignmentId||'')&&String(r.payload.sessionId||'')===String(next.payload.sessionId||'');};const unscoped=function(r){return !String(r.payload.assignmentId||'')&&!String(r.payload.sessionId||'');};const exact=function(r){return String(r.payload.situationResponse||'')===String(next.payload.situationResponse||'')&&String(r.payload.commitment||'')===String(next.payload.commitment||'');};const dup=qualityRows_(false).filter(function(r){return r.type==='reflection'&&r.learnerId===next.learnerId&&String(r.payload.topicId||'')===String(next.payload.topicId||'')&&((sameScope(r)&&(r.status==='reviewed'||exact(r)))||((unscoped(r)||unscoped(next))&&exact(r)));})[0];if(dup)throw new Error('REFLECTION_DUPLICATE: Bài thu hoạch đã được ghi nhận; không tạo bản trùng.');}
     qualityAssertWrite_(actor,next,existing);
-    if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)
+    if(existing&&existing.status===next.status&&(JSON.stringify(existing.payload)===JSON.stringify(next.payload)||
+      (next.type==='reflection'&&String(existing.payload.topicId||'')===String(next.payload.topicId||'')&&
+       String(existing.payload.situationResponse||'')===String(next.payload.situationResponse||'')&&
+       String(existing.payload.commitment||'')===String(next.payload.commitment||''))))
       return{record:existing,created:false,idempotent:true};
     if(existing&&Number(expectedVersion)!==existing.version)throw new Error('VERSION_CONFLICT: Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.');
-    qualityWriteRow_(next,existing&&existing.rowIndex);
+    qualityWriteRow_(next,existing&&existing.rowIndex);SpreadsheetApp.flush();
     return{record:next,created:!existing,idempotent:false};
   }finally{if(lock)lock.releaseLock();}
 }
