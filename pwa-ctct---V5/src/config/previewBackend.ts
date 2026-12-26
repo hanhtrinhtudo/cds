@@ -11,6 +11,15 @@ const PINNED_KEYS = new Set([
   "VITE_APPS_SCRIPT_API_URL",
   "VITE_PERSISTENCE_API_URL",
 ]);
+// Sources with no isolated TEST counterpart stay disabled on preview even
+// if a Netlify UI variable reappears; learning/materials catalog is read
+// only and keeps its configured preview endpoint (never Production's).
+const BLOCKED_KEYS = new Set([
+  "VITE_EXAM_API_URL", "VITE_MOCK_EXAM_API_URL", "VITE_TRY_EXAM_API_URL",
+  "VITE_NEWS_API_URL", "VITE_LEGACY_NEWS_API_URL", "VITE_LEGACY_POLICY_API_URL",
+  "VITE_AI_GATEWAY_URL", "VITE_LEGACY_CDS_API_URL",
+]);
+const PRODUCTION_LEARNING_DEPLOYMENT = "AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2";
 
 export function resolvePreviewEnv(
   env: Record<string, string | undefined>,
@@ -23,6 +32,9 @@ export function resolvePreviewEnv(
   if (!verifiedPreview) return value;
   if (key === "VITE_AUTH_MODE") return "legacy_apps_script";
   if (PINNED_KEYS.has(key)) return VERIFIED_TEST_BACKEND_URL;
+  if (BLOCKED_KEYS.has(key)) return "";
+  if ((key === "VITE_LEARNING_API_URL" || key === "VITE_MATERIALS_API_URL") &&
+      value.includes(PRODUCTION_LEARNING_DEPLOYMENT)) return "";
   return value;
 }
 
