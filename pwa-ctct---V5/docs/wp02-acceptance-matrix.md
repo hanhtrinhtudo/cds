@@ -62,9 +62,9 @@ Baseline 05dd87c; TEST only; 7 WP-01 Release Gate preserved.
 | LOG-04 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
 | LOG-05 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
 | LOG-06 | PASS | wp02-fh diagnostics/redaction + WP01 DI-09 |
-| LOG-07 | BLOCKED — pending rerun | wp02-fh + 5×5 Preview perf below; health flow returned 503 BACKEND_ISOLATION_UNVERIFIED at HEAD 271377e. Fix applied locally: preview function now pins the verified TEST backend in code (missing/empty config → pin; wrong/Production config → 503 lock, no fallback), covered by wp02-ac tests. LOG-07 stays BLOCKED until the fix is uploaded/deployed to Preview and the health flow is rerun 5× against the verified TEST backend |
+| LOG-07 | PASS | wp02-fh + 5×5 Preview perf below; health rerun after preview-backend pin deploy: raw 5697, 3373, 4250, 3856, 4173 ms, median 4173 ms vs baseline median 4760 ms (−12.3%); other four flows no unexplained >20% regression |
 
-Total at HEAD 271377e verification: 58 PASS + LOG-07 BLOCKED pending rerun (see below). Runtime Preview health baseline 5 runs: 7.514, 6.392, 4.828, 4.054, 5.457s; median 5.457s. Post-upload comparison by parent. Exam/mock/news/AI without isolated TEST remain blocked on Preview (DS-05), not runtime-claimed.
+Total: **59 PASS**. LOG-07 health rerun after preview-backend pin deploy: raw 5697, 3373, 4250, 3856, 4173 ms; median 4173 ms vs baseline median 4760 ms (−12.3%). Exam/mock/news/AI without isolated TEST remain blocked on Preview (DS-05), not runtime-claimed.
 
 ## BUG-05 / BUG-06 runtime evidence (2026-12-26, ~15:19–15:23 Asia/Saigon)
 
@@ -165,18 +165,15 @@ Sequential round-robin on Deploy Preview #4 at HEAD 271377e
   context is evidently not reaching the function runtime, consistent
   with Netlify UI env overriding). The fast 191 ms median is the locked
   response, not TEST backend health.
-- **Fix (pending deploy + rerun):** `netlify/preview-functions/api.ts`
-  now pins the verified TEST backend in code — missing/empty
+- **Fix deployed and health rerun PASS:** `netlify/preview-functions/api.ts`
+  pins the verified TEST backend in code — missing/empty
   `CDS_PREVIEW_BACKEND_URL` resolves to the pin, the exact pin is
   accepted, and any other present value (wrong/unverified/Production)
   still locks with 503 and never calls upstream; no Production
-  fallback. Covered by `scripts/wp02-ac.test.mts` (resolve matrix +
-  handler health for missing/empty/exact config asserting upstream URL
-  is the pin, wrong/Production config asserting 503 with zero upstream
-  calls). LOG-07 remains **BLOCKED — pending rerun** until this fix is
-  uploaded/deployed to Deploy Preview and the health flow is rerun 5×
-  against the verified TEST backend (expect HTTP 200 +
-  `x-cds-preview-backend: apps-script-test-isolated`), then compared
-  with the baseline health median 4760 ms; the other four flows show
-  no unexplained >20% regression (JS +18.8% within limit, catalog/quiz
-  faster, HTML explained by dispersion above).
+  fallback. Covered by `scripts/wp02-ac.test.mts`. After deploy to
+  Deploy Preview, the health flow was rerun 5× against the verified
+  TEST backend: raw **5697, 3373, 4250, 3856, 4173 ms**, median
+  **4173 ms** vs baseline health median **4760 ms** (**−12.3%**).
+  The other four flows show no unexplained >20% regression
+  (JS +18.8% within limit, catalog/quiz faster, HTML explained by
+  dispersion above). LOG-07 PASS; total **59 PASS**.
