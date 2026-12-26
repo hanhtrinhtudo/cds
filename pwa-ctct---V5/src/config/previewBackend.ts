@@ -84,6 +84,7 @@ export function resolvePreviewEnv(
   return "";
 }
 
+export function isVerifiedTestPreview(env: Record<string,string|undefined> = ((import.meta as any).env||{})): boolean { return String(env.VITE_DEPLOY_CONTEXT||"").trim()==="deploy-preview" && String(env.VITE_BACKEND_ISOLATION||"").trim()==="verified-test"; }
 export const previewEnvValue = (key: string): string =>
   resolvePreviewEnv(((import.meta as any).env || {}) as Record<string, string | undefined>, key);
 
