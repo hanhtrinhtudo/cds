@@ -11,7 +11,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | ORG-01 | PASS (unit) | U: Yên Thế parent = Bộ CHQS TP Bắc Ninh, path QK1/BCHQS_BN/YENTHE |
 | ORG-02 | PASS (UI) | UI Admin/learner surfaces show Ban CHQS xã Yên Thế under Bộ CHQS TP Bắc Ninh; BUG-08 reload OK |
 | ORG-03 | PASS (unit) | U: parent/path/unique ids |
-| ORG-04 | PASS (U/API/RT) | U: 12 villages x 6 categories same-code outsider excluded; API outside officer 403. Runtime TEST 2026-12-26 (Preview health 200 apps-script-test-isolated, Apps Script build 2026-12-23-phase01-remediation03-v5-role-leader, 56 actions, spreadsheet PTKV3_AUTH_PHASE01_TEST_20261224): synthetic in/out both YT01/mobile, outsider unit Phòng Chính trị excluded from admin_list_militia, village_category assignment recipients and admin_assignment_report; in-scope included. Cleanup left_force/pending |
+| ORG-04 | PASS (U/API/RT) | U: 12 villages x 6 categories same-code outsider excluded; API outside officer 403. Runtime TEST 2026-12-26 (Preview health 200 apps-script-test-isolated, Apps Script build 2026-12-23-phase01-remediation03-v5-role-leader, 56 actions, spreadsheet PTKV3_AUTH_PHASE01_TEST_20261224): synthetic in/out both YT01/mobile, outsider unit Phòng Chính trị excluded from admin_list_militia, village_category assignment recipients and admin_assignment_report; in-scope included. Synthetic cleanup completed |
 | ORG-05 | RELEASE GATE | Production account-link audit belongs to release gate (prod untouched in WP-01) |
 | ORG-06 | RELEASE GATE | Production 574 reconciliation at release; TEST scope reconciled 1 learner/10% |
 | ORG-07 | PASS (RT) | Repeated Preview/Apps Script TEST sync, adminLearningData + health 200, no duplicate org/progress |
@@ -51,7 +51,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | LC-09 | PASS (API) | Assignment completed after review |
 | LC-10 | PASS (API) | Fresh login/session sees completed (no logout needed for data read) |
 | LC-11 | PASS (API) | Relogin preserves completed + reviewed |
-| LC-12 | PASS (API sessions) | API two independent tokens concurrently read completed/reviewed; Preview browser relogin PASS. This is two browser/API sessions, not two physical devices; two-browser-context Preview check still required for independent closure |
+| LC-12 | PASS (API + two browser contexts) | API two independent tokens concurrently read completed/reviewed. Deploy Preview TEST verified in two independent cloud browser contexts signed in as the same synthetic Admin: both showed Phase01 Lifecycle Learner with 1 completed lesson and average 6, and the values were retained after reload without logout. These were separate browser contexts, not two physical devices |
 | LC-13 | PASS (API) | Concurrent duplicate submit → one record |
 | LC-14 | PASS (API) | History length ≥3 after submit/return/resubmit/review |
 | LC-15 | PASS (API) | Self/outside review-return 403 |
