@@ -1,6 +1,6 @@
 // A separate function directory keeps the production handler and its credentials
 // out of the preview request path, even for direct /.netlify/functions/api calls.
-export function handler() {
+export async function handler() {
   return {
     statusCode: 503,
     headers: {
