@@ -7,21 +7,21 @@ Baseline ac085ad, PR #4, TEST only. Integrated runtime 2026-12-26 prefix `TEST-W
 | ASSIGN-01 | valid plan/lesson only | draft lesson blocked; published approved-plan lesson assigned | runtime my4dp1zt + wp03-assign-session 12/12 | PASS |
 | ASSIGN-02 | scope recipients | outsider recipient + learner assign blocked | runtime | PASS |
 | ASSIGN-03 | idempotent assign | concurrent+retry same assignment, recipients 2 | runtime | PASS |
-| ASSIGN-04 | trace/reload | A/B see traced assignment, outsider none, relogin preserved | runtime | PARTIAL |
+| ASSIGN-04 | trace/reload | runtime my4jmo86: individual A/B tracking 2 rows plan/lesson/deadline/assignedBy/status, C/D none; lessonVersion coerced 1.0→1 by Sheets, fixed locally (text cell + history restore) pending TEST redeploy | runtime my4jmo86 | PARTIAL |
 | SES-01 | session links | created idempotent, plan/lesson/version linked | runtime | PASS |
 | SES-02 | validity | bad time + outsider participant blocked | runtime | PASS |
 | SES-03 | publish scope | in-scope learner sees, outsider not | runtime | PASS |
-| SES-04 | complete/cancel history | cancel needs reason; completed roster/history preserved | runtime | PARTIAL |
-| ATT-01 | roster attendance | outsider blocked; present/absent duplicate safe | runtime + attendance 12/12 | PARTIAL |
+| SES-04 | complete/cancel history | cancel needs reason; runtime my4jmo86 cancelled excluded from stats, learners do not see cancelled, main visible; Preview UI complete/cancel still to verify | runtime my4jmo86 | PARTIAL |
+| ATT-01 | roster attendance | runtime my4jmo86 main present2/absent1 denominator3 rate66.7, cancelled present/absent/excused excluded (participants0, rate null), items actual only | runtime my4jmo86 + attendance 14/14 | PASS |
 | ATT-02 | present != complete | present pending/evidence incomplete; reviewed reflection + quiz 10/10 syncs completed once | runtime ATT02-my4eokvf + ATT-07b | PASS |
-| ATT-03 | makeup sync | insufficient blocked; reviewed reflection+quiz10 complete, retry safe, absence preserved | runtime | PARTIAL |
+| ATT-03 | makeup sync | makeup assigned linked main session; report makeup required1/assigned1/completed0/pending1/rate0 per session+aggregate, cancelled makeupRequired0; completion sync earlier runtime, absence preserved | runtime my4jmo86 + earlier | PASS |
 | ATT-04 | protect history | attendance after complete blocked; makeup linked original session | runtime | PASS |
-| INT-01 | launch valid session/question | pre/mid/post launched; learner launch blocked | runtime | PARTIAL |
-| INT-02 | concurrent answers | duplicate concurrent one answer; absent/outsider blocked | runtime | PARTIAL |
-| INT-03 | aggregate exact | total1 byChoice{1:1}, correct hidden pre-close | runtime | PARTIAL |
+| INT-01 | launch valid session/question | runtime my4jmo86 mid prompt one row open, twin launch INTERACTIVE_DUPLICATE, outsider NOT_PARTICIPANT, absent NOT_PRESENT | runtime my4jmo86 | PASS |
+| INT-02 | concurrent answers | 2 independent learners concurrent answers recorded once each (choice1+0), but concurrent retry hit Apps Script Lock timeout SERVER_ERROR; fixed locally (quality-row cache, record reuse, 45s lock) pending TEST redeploy + rerun | runtime my4jmo86 | PARTIAL |
+| INT-03 | aggregate exact | pre-close participants2 registered3 answered2 unanswered0 outside0 byChoice{0:1,1:1,2:0,3:0} correct null; post-close correct1 incorrect1 rate0.5 revealed, learner own correctness only | runtime my4jmo86 | PASS |
 | INT-04 | network/deadline/polling | closed aggregate revealed total preserved; polling behavioral | runtime + wp03-interactive | PASS |
 
-Total 16 after final-remediation local fixes, pending owner TEST deploy + PR upload/CI/Preview + 2-learner concurrent runtime: PASS 9, PARTIAL 7, FAIL/BLOCKED/UNVERIFIED 0. Do not declare DONE until runtime closes PARTIAL.
+Total 16 after owner TEST deploy + runtime my4jmo86 (2026-12-26): PASS 13, PARTIAL 3 (ASSIGN-04 version label, SES-04 Preview UI, INT-02 lock timeout), FAIL/BLOCKED/UNVERIFIED 0. Local fixes for version text + interactive lock/cache pending owner TEST redeploy, PR upload/CI/Preview Admin+Learner, then concurrent rerun. Do not declare DONE until PARTIAL closes.
 Regression after ATT-02 rerun: test:wp01, test:wp02, test:wp03-batch1, test:wp03-batch2 (13/13 + 12/12 + interactive), lint, build PASS.
 Limitations: Production-source Apps Script lacks centralized/interactive subsystem; port required before Production.
 
@@ -29,5 +29,5 @@ Limitations: Production-source Apps Script lacks centralized/interactive subsyst
 - BUG-01 assignment form: backend approved/active plan + published lesson of plan, individual searchable multi-select, scope preview count, stable idempotency, tracking counts/detail (MilitiaManagement).
 - BUG-02/03 stats: cancelled/draft/approved sessions excluded actual attendance/completion/makeup; denominator unique roster minus excused, pending retained; makeup required/assigned/completed/pending/rate per session + aggregate, absence preserved, no double count (centralizedSessions/report/qualityCounts/Apps Script TEST mirror, CdsV2Center sessionReport).
 - BUG-04/05 interactive: twin-launch canonical dedupe, single effective scheduled/open/closed state, no duplicate list row, aggregate participants/answered/unanswered/per-option incl zero/correct after close, learner byChoice hidden pre-close (TS + Apps Script TEST mirror + Express roster).
-- BUG-06 runtime 2 independent learners concurrent: behavioral twin/concurrent tests PASS; live TEST rerun BLOCKED pending owner redeploy V6_PRO_SHEET_API_REBUILT_STAGING with synced deploy file, then PR upload/CI/Preview Admin+Learner check.
+- BUG-06 runtime 2 independent learners concurrent: live TEST my4jmo86 both answers recorded once, aggregate exact pre/post close; concurrent retry Lock timeout + assignment lessonVersion 1.0→1 found, fixed locally in Apps Script TEST/Production-source (text version cells, history restore, per-execution quality cache invalidated on write, 45s interactive lock), pending owner redeploy V6_PRO_SHEET_API_REBUILT_STAGING with synced deploy file, rerun, PR upload/CI/Preview Admin+Learner check.
 - Regression local: test:wp01, test:wp02, test:wp03-batch1, test:wp03-batch2 (13/13+14/14+interactive), lint, build PASS. Known unrelated test:cds-v2 dashboard assert + quality-backend timing flake noted.
