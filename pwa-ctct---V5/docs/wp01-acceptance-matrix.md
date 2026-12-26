@@ -11,7 +11,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | ORG-01 | PASS (unit) | U: Yên Thế parent = Bộ CHQS TP Bắc Ninh, path QK1/BCHQS_BN/YENTHE |
 | ORG-02 | PASS (UI) | UI Admin/learner surfaces show Ban CHQS xã Yên Thế under Bộ CHQS TP Bắc Ninh; BUG-08 reload OK |
 | ORG-03 | PASS (unit) | U: parent/path/unique ids |
-| ORG-04 | PASS | U: all 12 villages x 6 categories scope matrix =1 in-scope, outside excluded; API outside-officer isolation; UI 10% |
+| ORG-04 | PASS (code+U/API) | U: 12 villages x 6 categories with same-code other-unit outsider excluded; API assignment report in-scope only + outside officer 403; Apps Script isMilitiaUser_ requires Yên Thế/unknown unit. Runtime TEST redeploy pending for new Apps Script scope guard |
 | ORG-05 | RELEASE GATE | Production account-link audit belongs to release gate (prod untouched in WP-01) |
 | ORG-06 | RELEASE GATE | Production 574 reconciliation at release; TEST scope reconciled 1 learner/10% |
 | ORG-07 | PASS (RT) | Repeated Preview/Apps Script TEST sync, adminLearningData + health 200, no duplicate org/progress |
@@ -25,7 +25,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | SEC-07 | PASS (API) | API role/scope escalation ignored, still member; spoofed learnerId no B record |
 | SEC-08 | PASS (API) | API self-review 403, outside return 403 |
 | SEC-09 | PASS (API) | API password reset revokes B old session 401 |
-| SEC-10 | PASS | Report API 403 learner; U: CSV export rows contain scoped learner only, outside learner absent |
+| SEC-10 | PASS (U/API/RT-read) | U: in/out same YT01/mobile data, report practice 2 avg7, official 1 avg7, unique completion 1, CSV excludes outsider; API assignment report exact in-scope, learner/outside 403; RT admin report/adminLearningData read OK |
 | SEC-11 | PASS (API) | Forbidden writes verified by unchanged B/reflection state |
 | SEC-12 | PASS (API) | Admin/learner valid flows complete in API scenario |
 | BR-01 | PASS | U + API quiz-only not complete |
@@ -51,7 +51,7 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | LC-09 | PASS (API) | Assignment completed after review |
 | LC-10 | PASS (API) | Fresh login/session sees completed (no logout needed for data read) |
 | LC-11 | PASS (API) | Relogin preserves completed + reviewed |
-| LC-12 | PASS | API two independent sessions/tokens concurrently read same completed/reviewed server state; UI relogin/new browser PASS |
+| LC-12 | PASS (API sessions) | API two independent tokens concurrently read completed/reviewed; Preview browser relogin PASS. This is two browser/API sessions, not two physical devices; two-browser-context Preview check still required for independent closure |
 | LC-13 | PASS (API) | Concurrent duplicate submit → one record |
 | LC-14 | PASS (API) | History length ≥3 after submit/return/resubmit/review |
 | LC-15 | PASS (API) | Self/outside review-return 403 |
@@ -59,11 +59,11 @@ integration in same CI job. Source-string checks are not counted as PASS.
 | DI-02 | PASS (API) | Concurrent review one wins; concurrent submit one record |
 | DI-03 | PASS (RT) | Retry idempotent + concurrent duplicate blocked on backend TEST (BUG-06/07) |
 | DI-04 | PASS (UI/RT) | Success only after server confirm; load error distinct from zero/not-learned |
-| DI-05 | PASS | U: stale local IN_PROGRESS cannot overwrite newer remote COMPLETED and stale remote cannot downgrade completed; version conflict + current-reflection wins |
+| DI-05 | PASS | App hydration calls mergeProgressRecords(previous, owned+scoped); U executes same merge: stale local cannot overwrite remote COMPLETED, stale remote cannot downgrade COMPLETED |
 | DI-06 | PASS (API) | Relogin preserves result |
 | DI-07 | RELEASE GATE | Org change on real data at release; TEST org path verified |
 | DI-08 | PASS (API) | Spoofed learnerId creates no B record |
-| DI-09 | PASS | API audit rows assert action+time per row; U: assign/submit/return/resubmit/review/complete rows preserve actor/subject/action/time/scope, deduped |
+| DI-09 | PASS (API code) | API integration asserts six real ops assign/submit/return/resubmit/review/complete with exact actor, subject, action, timestamp, YT12 scope; normalizeAuditRows has no subject/scope defaults. Apps Script TEST audit detail enriched, redeploy pending |
 | DI-10 | RELEASE GATE | Quality migrate/rollback API PASS; org/Production rollback at release gate |
 | DI-11 | RELEASE GATE | No Production writes in WP-01; deploy/rollback evidence at release gate |
 
