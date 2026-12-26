@@ -24,6 +24,14 @@ const PINNED_KEYS = new Set([
   "VITE_LEGACY_AUTH_API_URL",
   "VITE_APPS_SCRIPT_API_URL",
   "VITE_PERSISTENCE_API_URL",
+  // WP-03 EXAM-01: official/mock exam sources route to the same pinned
+  // TEST Apps Script (it serves listBanks/questions/submit from the TEST
+  // assessment bank). They are never the Production exam/mock deployments,
+  // and the Drive bank folder ids below stay blocked so no Production
+  // bank file can be selected from a preview.
+  "VITE_EXAM_API_URL",
+  "VITE_MOCK_EXAM_API_URL",
+  "VITE_TRY_EXAM_API_URL",
 ]);
 // Sources with no isolated TEST counterpart stay disabled on preview even
 // if a Netlify UI variable reappears. This registry is intentionally
@@ -31,7 +39,6 @@ const PINNED_KEYS = new Set([
 // source without classifying it here fails scripts/wp02-ac.test.mts.
 const BLOCKED_KEYS = new Set([
   "VITE_API_BASE_URL",
-  "VITE_EXAM_API_URL", "VITE_MOCK_EXAM_API_URL", "VITE_TRY_EXAM_API_URL",
   "VITE_NEWS_API_URL", "VITE_LEGACY_NEWS_API_URL", "VITE_LEGACY_POLICY_API_URL",
   "VITE_LEGACY_MATERIALS_API_URL", "VITE_RANKING_API_URL", "VITE_RESULTS_API_URL",
   "VITE_AI_GATEWAY_URL", "VITE_LEGACY_CDS_API_URL",
