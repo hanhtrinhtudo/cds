@@ -155,6 +155,41 @@ export interface LeaderboardResponse {
 }
 
 let fallbackUsed = false;
+// Apps Script listBanks is slow (seconds) and App + learner exam screen both
+// request it; without sharing, duplicate concurrent calls contend and the
+// screen sits in loading. Share in-flight calls and cache briefly per
+// session token; a timeout turns a hung request into a visible load error
+// with retry instead of endless loading.
+const BANK_LIST_TIMEOUT_MS = 25_000;
+const BANK_LIST_FRESH_MS = 15_000;
+const bankListCache = new Map<string, { at: number; value: ExamBank[] }>();
+const bankListInFlight = new Map<string, Promise<ExamBank[]>>();
+const bankListKey = (apiSource: string) => {
+  let token = "";
+  try { token = localStorage.getItem("app_auth_token") || ""; } catch { token = ""; }
+  return `${apiSource}:${token}`;
+};
+const sharedBankList = (apiSource: "official" | "mock", load: () => Promise<ExamBank[]>): Promise<ExamBank[]> => {
+  const key = bankListKey(apiSource);
+  const cached = bankListCache.get(key);
+  if (cached && Date.now() - cached.at <= BANK_LIST_FRESH_MS) return Promise.resolve(cached.value);
+  const pending = bankListInFlight.get(key);
+  if (pending) return pending;
+  const next = load().then(value => { bankListCache.set(key, { at: Date.now(), value }); return value; })
+    .finally(() => { if (bankListInFlight.get(key) === next) bankListInFlight.delete(key); });
+  bankListInFlight.set(key, next);
+  return next;
+};
+export const clearExamBankListCache = () => { bankListCache.clear(); bankListInFlight.clear(); };
+const fetchWithTimeout = async (input: string, init: RequestInit = {}): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BANK_LIST_TIMEOUT_MS);
+  try { return await fetch(input, { ...init, signal: controller.signal }); }
+  catch (error: any) {
+    if (error?.name === "AbortError") throw new Error("Máy chủ kiểm tra phản hồi quá lâu; chưa tải được danh sách kỳ kiểm tra.");
+    throw error;
+  } finally { clearTimeout(timer); }
+};
 const inFlightSubmits = new Map<string, Promise<SubmitExamResponse>>();
 let mockApiError = false;
 const mockBankRegistry = new Map<string, ExamBank>();
@@ -189,7 +224,7 @@ const postTestJson = async <T>(action: string, params: Record<string, unknown> =
   const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
   let token: string | null = null;
   try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
-  const response = await fetch(base, {
+  const response = await fetchWithTimeout(base, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action, ...params, mode: apiSource === "mock" ? "mock" : "official", token }),
@@ -203,7 +238,7 @@ const postTestJson = async <T>(action: string, params: Record<string, unknown> =
 
 const getJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
   if (isTestExamBackend(apiSource)) return postTestJson<T>(action, params, apiSource);
-  const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
+  const response = await fetchWithTimeout(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   const payload = await response.json() as T & { ok?: boolean; error?: string };
   if (payload?.ok === false) throw new Error("Không thể tải nội dung kiểm tra.");
@@ -212,7 +247,7 @@ const getJson = async <T>(action: string, params: Record<string, unknown> = {}, 
 
 const getText = async (action: string, params: Record<string, unknown>, apiSource: "official" | "mock") => {
   if (isTestExamBackend(apiSource)) return JSON.stringify(await postTestJson(action, params, apiSource));
-  const response = await fetch(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
+  const response = await fetchWithTimeout(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
   if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
   return response.text();
 };
@@ -396,6 +431,10 @@ export const toUiQuestion = (question: LegacyExamQuestion, bankId: string, mode:
 
 export const examService = {
   async getBanks(): Promise<ExamBank[]> {
+    return sharedBankList("official", () => this.getBanksFresh());
+  },
+
+  async getBanksFresh(): Promise<ExamBank[]> {
     try {
       const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks");
       if (!Array.isArray(payload.banks)) throw new Error("Danh sách kỳ kiểm tra không đúng định dạng.");
@@ -410,6 +449,10 @@ export const examService = {
   },
 
   async getMockExams(): Promise<ExamBank[]> {
+    return sharedBankList("mock", () => this.getMockExamsFresh());
+  },
+
+  async getMockExamsFresh(): Promise<ExamBank[]> {
     try {
       if (isTestExamBackend("mock")) {
         const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "mock");
@@ -642,7 +685,7 @@ export const examService = {
       if (!isVerifiedTestPreview()) return banks;
       const assessment:any[] = await apiClient.get<any[]>("/api/exams").catch(()=>[]);
       const byId=new Map(banks.map(e=>[e.id,e]));
-      for(const raw of assessment){ const prev:any=byId.get(raw.id); byId.set(raw.id,{...(prev||{}),...raw,bankId:prev?.bankId||raw.id,apiSource:prev?.apiSource||raw.assessmentType||"official",targets:prev?.targets}); }
+      for(const raw of assessment){ const prev:any=byId.get(raw.id); byId.set(raw.id,{...(prev||{}),...raw,bankId:prev?.bankId||raw.id,apiSource:prev?.apiSource||raw.assessmentType||"official",targets:prev?.targets,bankStatus:prev?.bankStatus||raw.bankStatus,statusLabel:prev?.statusLabel||raw.statusLabel,startAtLocal:prev?.startAtLocal||raw.startDate||"",endAtLocal:prev?.endAtLocal||raw.endDate||"",status:prev?.bankStatus==="open"?"active":prev?.bankStatus==="closed"?"expired":prev?"inactive":raw.status}); }
       return [...byId.values()] as Exam[];
     }
     return apiClient.get<Exam[]>("/api/exams");
