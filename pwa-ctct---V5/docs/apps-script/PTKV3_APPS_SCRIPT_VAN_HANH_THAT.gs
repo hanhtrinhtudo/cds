@@ -1478,7 +1478,7 @@ function ensureMilitiaSheets_(ss){
 
   let assignments = ss.getSheetByName('MilitiaAssignments');
   if (!assignments) assignments = ss.insertSheet('MilitiaAssignments');
-  ensureExtraHeaders_(assignments, ['id','targetType','targetId','scope','villageId','militiaCategory','recipientCount','recipientIds','deadline','required','note','createdBy','createdAt']);
+  ensureExtraHeaders_(assignments, ['id','targetType','targetId','scope','villageId','militiaCategory','recipientCount','recipientIds','deadline','required','note','createdBy','createdAt','operationId','planId','planVersion','lessonId','lessonVersion','assignedBy','operationFingerprint']);
   return {villages:villages, history:history, assignments:assignments};
 }
 var ENSURE_TABLES_CACHE_ = null;
@@ -2197,19 +2197,97 @@ function actionAdminMilitiaReport_(body){
   requireMilitiaScope_(body.token);
   return j({ok:true,report:militiaReport_()});
 }
+/* ===== WP-03 batch2 ASSIGN+SES guards (mirror src/utils/assignSessionGuards.ts) ===== */
+function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,instructorKnown){
+  input=input||{};records=records||[];eligibleIds=eligibleIds||[];actor=actor||{};
+  var txt=function(v){return String(v==null?'':v).trim();};
+  var tm=function(v){var t=Date.parse(txt(v));return isFinite(t)?t:NaN;};
+  var fail=function(code,msg){throw new Error(code+': '+msg);};
+  var nowMs=tm(nowValue);if(!isFinite(nowMs))nowMs=Date.now();
+  var trace=function(){
+    var lessonId=txt(input.lessonId),topicId=txt(input.topicId||input.targetId);
+    var lessons=records.filter(function(r){return r&&r.type==='lesson';});
+    var matches=lessonId?lessons.filter(function(r){return r.id===lessonId;}):lessons.filter(function(r){return r.id===topicId||txt(r.payload&&r.payload.topicId)===topicId;});
+    if(!matches.length)fail('LESSON_NOT_FOUND','Không tìm thấy bài giảng cần giao/tổ chức.');
+    var published=matches.filter(function(r){return r.status==='published';});
+    if(!published.length)fail('LESSON_NOT_PUBLISHED','Chỉ giao/tổ chức bài giảng đã phát hành.');
+    if(published.length>1)fail('LESSON_AMBIGUOUS','Có nhiều bài giảng đã phát hành cùng chuyên đề; hãy chọn đúng bài giảng (lessonId).');
+    var lesson=published[0],planId=txt(lesson.payload&&lesson.payload.planId);
+    if(!planId)fail('PLAN_REQUIRED','Bài giảng chưa truy vết kế hoạch.');
+    if(txt(input.planId)&&txt(input.planId)!==planId)fail('PLAN_LESSON_MISMATCH','Bài giảng không thuộc kế hoạch đã chọn.');
+    var plan=records.filter(function(r){return r&&r.type==='plan'&&r.id===planId;})[0];
+    if(!plan)fail('PLAN_NOT_FOUND','Không tìm thấy kế hoạch của bài giảng.');
+    if(['approved','active'].indexOf(plan.status)<0)fail('PLAN_NOT_APPROVED','Chỉ giao/tổ chức theo kế hoạch đã phê duyệt hoặc đang thực hiện.');
+    var actorUnit=txt(actor.organizationName||actor.unit);
+    if(actor.role!=='admin'&&actorUnit&&txt(plan.unit)&&actorUnit!==txt(plan.unit))fail('PLAN_OUT_OF_SCOPE','Kế hoạch không thuộc đơn vị của người giao/tổ chức.');
+    if(txt(lesson.unit)&&txt(plan.unit)&&txt(lesson.unit)!==txt(plan.unit))fail('PLAN_LESSON_MISMATCH','Bài giảng và kế hoạch khác đơn vị.');
+    return{planId:planId,planVersion:txt((plan.payload&&plan.payload.versionLabel)||plan.version||''),planStatus:plan.status,lessonId:lesson.id,lessonVersion:txt((lesson.payload&&lesson.payload.versionLabel)||lesson.version||''),lessonTitle:txt(lesson.payload&&lesson.payload.title),topicId:txt(lesson.payload&&lesson.payload.topicId)||lesson.id,planStartsAt:txt(plan.payload&&plan.payload.startsAt),planEndsAt:txt(plan.payload&&plan.payload.endsAt)};
+  };
+  var explicit=function(ids){
+    if(ids==null)return null;
+    if(!Array.isArray(ids))fail('RECIPIENTS_INVALID','Danh sách người nhận không hợp lệ.');
+    var wanted=[];ids.forEach(function(id){var v=txt(id);if(v&&wanted.indexOf(v)<0)wanted.push(v);});
+    if(!wanted.length)fail('RECIPIENTS_EMPTY','Chưa chọn người nhận trong phạm vi.');
+    var outside=wanted.filter(function(id){return eligibleIds.indexOf(id)<0;});
+    if(outside.length)fail('RECIPIENT_OUT_OF_SCOPE','Người nhận ngoài phạm vi quản lý: '+outside.join(', '));
+    return wanted;
+  };
+  var deadline=function(tr){
+    if(!txt(input.deadline))return '';
+    var d=tm(input.deadline);
+    if(!isFinite(d))fail('DEADLINE_INVALID','Hạn hoàn thành không hợp lệ.');
+    if(d<=nowMs)fail('DEADLINE_PAST','Hạn hoàn thành phải ở thời gian sau hiện tại.');
+    var pe=tr&&tr.planEndsAt?tm(tr.planEndsAt):NaN;
+    if(isFinite(pe)&&d>pe)fail('DEADLINE_OUTSIDE_PLAN','Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.');
+    return new Date(d).toISOString();
+  };
+  if(kind==='deadline')return{deadline:deadline(null)};
+  if(kind==='assign'){var tr1=trace();return{trace:tr1,deadline:deadline(tr1),participantUserIds:explicit(input.participantUserIds!=null?input.participantUserIds:(input.recipientUserIds!=null?input.recipientUserIds:null))};}
+  if(kind==='sessionCreate'){
+    var scope=txt(input.scope||'all');
+    if(!txt(input.title)||!txt(input.place)||!txt(input.instructorName))fail('SESSION_INCOMPLETE','Buổi học cần tên, địa điểm và người giảng.');
+    if(['all','village','category','village_category','users'].indexOf(scope)<0)fail('SESSION_SCOPE_INVALID','Phạm vi buổi học không hợp lệ.');
+    if(['village','village_category'].indexOf(scope)>=0&&!txt(input.villageId))fail('SESSION_SCOPE_INVALID','Thiếu thôn/bản của buổi học.');
+    if(['category','village_category'].indexOf(scope)>=0&&!txt(input.militiaCategory))fail('SESSION_SCOPE_INVALID','Thiếu nhóm lực lượng của buổi học.');
+    var starts=tm(input.startsAt),ends=tm(input.endsAt);
+    if(!isFinite(starts)||!isFinite(ends)||ends<=starts)fail('SESSION_TIME_INVALID','Thời gian buổi học không hợp lệ (kết thúc phải sau bắt đầu).');
+    if(txt(input.instructorId)&&instructorKnown===false)fail('INSTRUCTOR_NOT_FOUND','Người giảng không thuộc danh sách tài khoản quản lý.');
+    var tr2=trace(),ps=tr2.planStartsAt?tm(tr2.planStartsAt):NaN,pe2=tr2.planEndsAt?tm(tr2.planEndsAt):NaN;
+    if((isFinite(ps)&&starts<ps)||(isFinite(pe2)&&ends>pe2))fail('SESSION_OUTSIDE_PLAN','Thời gian buổi học ngoài thời gian kế hoạch đã phê duyệt.');
+    return{trace:tr2,scope:scope,participantUserIds:explicit(scope==='users'?(input.participantUserIds||[]):(input.participantUserIds!=null?input.participantUserIds:null))};
+  }
+  if(kind==='sessionTransition'){
+    var s=input.session||{},next=txt(input.next);
+    if(!s.id)fail('SESSION_NOT_FOUND','Không tìm thấy buổi học.');
+    if(next===s.status)return{idempotent:true};
+    var allowed={draft:['approved','cancelled'],approved:['published','cancelled'],published:['completed','cancelled'],completed:[],cancelled:[]};
+    if((allowed[s.status]||[]).indexOf(next)<0)fail('SESSION_TRANSITION_INVALID','Không thể chuyển buổi học '+s.status+' → '+next+'.');
+    if(next==='cancelled'&&!txt(input.reason))fail('SESSION_CANCEL_REASON_REQUIRED','Hủy buổi học phải ghi lý do; lịch sử buổi học được giữ nguyên.');
+    if(next==='completed'&&isFinite(tm(s.startsAt))&&nowMs<tm(s.startsAt))fail('SESSION_NOT_STARTED','Chưa đến thời gian bắt đầu, chưa thể kết thúc buổi học.');
+    if(['approved','published'].indexOf(next)>=0){
+      if(!txt(s.instructorName)||!txt(s.place)||!(tm(s.endsAt)>tm(s.startsAt)))fail('SESSION_INCOMPLETE','Buổi học thiếu người giảng/địa điểm/thời gian hợp lệ.');
+      input={lessonId:s.lessonId,topicId:s.topicId,planId:s.planId};trace();
+      if(Array.isArray(s.participantUserIds)&&!s.participantUserIds.length)fail('RECIPIENTS_EMPTY','Buổi học chưa có người học thuộc phạm vi.');
+    }
+    return{idempotent:false};
+  }
+  fail('GUARD_KIND_INVALID','Loại kiểm tra không hợp lệ.');
+}
+
 function actionAdminAssignMilitia_(body, ip, ua){
+  const lock=LockService.getScriptLock();lock.waitLock(30000);try{
   const actor = requireMilitiaScope_(body.token);
   const targetType = String(body.targetType || '').trim();
-  const targetId = String(body.topicId || body.examId || body.targetId || '').trim();
+  const targetId = String(body.topicId || body.examId || body.targetId || body.lessonId || '').trim();
   const scope = String(body.scope || body.assignmentScope || 'all').trim();
   const village = body.villageId || body.assignedVillageId ? resolveVillage_(body.villageId || body.assignedVillageId) : null;
   const category = body.militiaCategory || body.assignedMilitiaCategory ? normalizeMilitiaCategory_(body.militiaCategory || body.assignedMilitiaCategory) : '';
   if (['topic','exam'].indexOf(targetType) < 0 || !targetId) throw new Error('Thiếu chuyên đề/kỳ thi cần giao.');
-  if (['all','village','category','village_category'].indexOf(scope) < 0) throw new Error('Phạm vi giao không hợp lệ.');
+  if (['all','village','category','village_category','users'].indexOf(scope) < 0) throw new Error('Phạm vi giao không hợp lệ.');
   if ((scope === 'village' || scope === 'village_category') && !village) throw new Error('Thiếu thôn/bản được giao.');
   if ((scope === 'category' || scope === 'village_category') && !category) throw new Error('Thiếu nhóm lực lượng được giao.');
   if (scope === 'village_category' && category === 'ban_chqs_standing') throw new Error('Lực lượng thường trực Ban CHQS không giao theo thôn/bản; hãy giao theo nhóm lực lượng.');
-  const recipients = listAllUsers_().filter(function(u){
+  let recipients = listAllUsers_().filter(function(u){
     if (!isMilitiaUser_(u) || u.status !== 'active' || u.forceStatus === 'left_force' || u.role === 'admin') return false;
     if (scope === 'village') return u.villageId === village.id;
     if (scope === 'category') return u.militiaCategory === category;
@@ -2217,15 +2295,37 @@ function actionAdminAssignMilitia_(body, ip, ua){
     return true;
   });
   if (!recipients.length) throw new Error('Không có lực lượng phù hợp với phạm vi giao.');
-  const id = 'A_' + Utilities.getUuid().replace(/-/g,'').slice(0,16);
+  /* WP03 ASSIGN: published lesson of approved/active plan, deadline, explicit scope. */
+  const guardInput=Object.assign({},body,{topicId:targetId,participantUserIds:body.participantUserIds!=null?body.participantUserIds:(scope==='users'?(body.recipientUserIds||[]):body.recipientUserIds)});
+  const guard = targetType==='topic'
+    ? wp03AssignSessionAssert_('assign',guardInput,qualityRows_(false),recipients.map(function(u){return u.id;}),actor,nowISO())
+    : wp03AssignSessionAssert_('deadline',guardInput,[],[],actor,nowISO());
+  const trace = guard.trace||null, deadline = guard.deadline||'';
+  if (guard.participantUserIds) recipients=recipients.filter(function(u){return guard.participantUserIds.indexOf(u.id)>=0;});
+  if (scope==='users'&&!guard.participantUserIds) throw new Error('RECIPIENTS_EMPTY: Chưa chọn người nhận trong phạm vi.');
+  const operationId=String(body.operationId||body.idempotencyKey||('assign_'+Utilities.getUuid().replace(/-/g,''))).trim();
+  const required=body.required==null?true:truthy_(body.required);
+  const fingerprint=JSON.stringify({targetType:targetType,targetId:targetId,lessonId:trace?trace.lessonId:'',scope:scope,villageId:village?village.id:'',category:category,deadline:deadline,required:required,recipientIds:recipients.map(function(u){return u.id;}).sort()});
   const sheet = ensureMilitiaSheets_(getOrCreateSpreadsheet_()).assignments;
+  if (sheet.getLastRow()>1){const hm0=headerMap_(sheet);const rows0=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getValues();
+    for(let i=0;i<rows0.length;i++){const g0=function(n){return hm0.map[n]==null?'':rows0[i][hm0.map[n]];};
+      if(String(g0('operationId'))===operationId){
+        if(String(g0('operationFingerprint')||'')&&String(g0('operationFingerprint'))!==fingerprint)throw new Error('OPERATION_CONFLICT: Mã thao tác đã dùng cho nội dung khác; hãy tải lại trước khi giao lại.');
+        return j({ok:true,assignmentId:String(g0('id')),recipientCount:Number(g0('recipientCount')||0),assignedCount:Number(g0('recipientCount')||0),idempotent:true,operationId:operationId,planId:String(g0('planId')||''),lessonId:String(g0('lessonId')||''),message:'Yêu cầu giao đã được ghi nhận trước đó; không tạo bản trùng.'});
+      }}}
+  const id = 'A_' + Utilities.getUuid().replace(/-/g,'').slice(0,16);
   sheet.appendRow([id,targetType,targetId,scope,village ? village.id : '',category,recipients.length,
-    JSON.stringify(recipients.map(function(u){ return u.id; })),String(body.deadline || ''),
-    body.required == null ? true : truthy_(body.required),String(body.note || ''),actor.id,nowISO()]);
+    JSON.stringify(recipients.map(function(u){ return u.id; })),deadline,
+    required,String(body.note || ''),actor.id,nowISO()]);
+  const hmA=headerMap_(sheet),lastA=sheet.getLastRow();
+  [['operationId',operationId],['planId',trace?trace.planId:''],['planVersion',trace?trace.planVersion:''],['lessonId',trace?trace.lessonId:''],['lessonVersion',trace?trace.lessonVersion:''],['assignedBy',actor.id],['operationFingerprint',fingerprint]].forEach(function(kv){if(hmA.map[kv[0]]!=null)sheet.getRange(lastA,hmA.map[kv[0]]+1).setValue(kv[1]);});
+  const createdParts=recipients.length; /* Production source has no LearningAssignmentParticipants yet (WP03 defect). */
   auditLog({user:actor,event:'admin_assign_militia',detail:{assignmentId:id,targetType:targetType,targetId:targetId,
-    scope:scope,scopeLabel:String(village?village.id:'')+' · '+category,villageId:village ? village.id : '',militiaCategory:category,recipientCount:recipients.length,subjectIds:recipients.map(function(u){return u.id;}),topicId:targetId},ip:ip,ua:ua});
-  return j({ok:true,assignmentId:id,recipientCount:recipients.length,message:'Đã giao cho ' + recipients.length + ' đồng chí.'});
+    scope:scope,scopeLabel:String(village?village.id:'')+' · '+category,villageId:village ? village.id : '',militiaCategory:category,recipientCount:createdParts,subjectIds:recipients.map(function(u){return u.id;}),topicId:targetId,operationId:operationId,planId:trace?trace.planId:'',planVersion:trace?trace.planVersion:'',lessonId:trace?trace.lessonId:'',lessonVersion:trace?trace.lessonVersion:'',assignedBy:actor.id,deadline:deadline},ip:ip,ua:ua});
+  return j({ok:true,assignmentId:id,recipientCount:createdParts,assignedCount:createdParts,eligibleCount:recipients.length,operationId:operationId,planId:trace?trace.planId:'',planVersion:trace?trace.planVersion:'',lessonId:trace?trace.lessonId:'',lessonVersion:trace?trace.lessonVersion:'',assignedBy:actor.id,message:'Đã giao cho ' + createdParts + ' đồng chí.'});
+  }finally{lock.releaseLock();}
 }
+
 
 function actionAdminConfirmHandover_(body, ip, ua){
   const actor = requireAdminActor_(body.token, true);
