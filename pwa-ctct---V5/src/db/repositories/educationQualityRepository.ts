@@ -1,4 +1,4 @@
-import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, interactiveAggregate, qualityCounts, classifyScore } from "../../utils/educationQualityRecords";
+import { MemoryQualityStore, QualityActor, StoredQualityRecord, canReadQualityRecord, normalizeQualityRecord, assertCanWriteQuality, isQualityManager, hasMilitiaScope, QualityRecordError, publicInteractiveAggregate, publicInteractiveAnswer, redactInteractiveRecords, qualityCounts, classifyScore } from "../../utils/educationQualityRecords";
 import { quizRepository } from "./quizRepository";
 import { centralizedRepository } from "./centralizedRepository";
 import { examRepository } from "./examRepository";
@@ -6,6 +6,7 @@ import { examRepository } from "./examRepository";
 const memory = new MemoryQualityStore();
 async function allRaw(){if(useMemory())return[...memory.records.values()];const supabase=await client();const rows:any[]=[];let cursor:string|undefined;for(;;){let q=supabase.from("education_quality_records").select("*").is("deleted_at",null).order("id",{ascending:true}).limit(200);if(cursor)q=q.gt("id",cursor);const{data,error}=await q;if(error)throw error;if(!data?.length)break;rows.push(...data);cursor=data[data.length-1].id;}return rows.map(fromRow);}
 async function qualityContext(){
+ if(useMemory())return memory.context;
  // No catch-to-empty here: a failed backend read must surface as an error,
  // never as fabricated zero counts / missing confirmed results.
  const [questions,sessions,participants,attempts]=await Promise.all([quizRepository.getQuestions(),centralizedRepository.listSessions(),centralizedRepository.listParticipants(),examRepository.getExamAttemptsScoped({assessmentType:"official"})]);
@@ -38,7 +39,7 @@ export const educationQualityRepository={
       rows.push(...data);
       const last=data[data.length-1];cursorUpdated=last.updated_at;cursorId=last.id;
     }
-    return rows.map(fromRow).filter(r=>canReadQualityRecord(actor,r));
+    const all=rows.map(fromRow);return redactInteractiveRecords(all.filter(r=>canReadQualityRecord(actor,r)),all);
   },
   async counts(actor:QualityActor){return qualityCounts(await this.list(actor));},
   async upsert(actor:QualityActor,input:any,expectedVersion?:number){
@@ -51,14 +52,25 @@ export const educationQualityRepository={
     if(existing&&JSON.stringify(existing.payload)===JSON.stringify(next.payload)&&existing.status===next.status)return{record:existing,created:false,idempotent:true};
     if(existing&&expectedVersion!==existing.version)throw new QualityRecordError("VERSION_CONFLICT","Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.",409);
     let query=existing?supabase.from("education_quality_records").update(toRow(next)).eq("id",id).eq("version",existing.version):supabase.from("education_quality_records").insert(toRow(next));
-    const{data,error}=await query.select("*").single();if(error)throw error;
+    const{data,error}=await query.select("*").single();
+    if(error){if(!existing&&(String(error.code)==="23505"||/duplicate|unique/i.test(String(error.message)))){
+      const{data:raced}=await supabase.from("education_quality_records").select("*").eq("id",id).maybeSingle();
+      if(raced){const rec=fromRow(raced);if(rec.type===next.type&&rec.status===next.status&&JSON.stringify(rec.payload)===JSON.stringify(next.payload))return{record:rec,created:false,idempotent:true};
+        throw new QualityRecordError("VERSION_CONFLICT","Mã lượt phát đã tồn tại với nội dung khác; hãy tải lại.",409);}}
+      throw error;}
     return{record:fromRow(data),created:!existing,idempotent:false};
   },
 
-  async answerInteractive(actor:QualityActor,promptId:string,choice:number){const store=await seededStore();const r=store.answerInteractive(actor,promptId,choice);await persist(r.record,r.created);return r;},
+  async answerInteractive(actor:QualityActor,promptId:string,choice:number){
+    const store=await seededStore();const r=store.answerInteractive(actor,promptId,choice);
+    try{await persist(r.record,r.created);}
+    catch(e:any){if(!r.created||!(String(e?.code)==="23505"||/duplicate|unique/i.test(String(e?.message||e))))throw e;
+      const raced=await seededStore();const existing=raced.answerInteractive(actor,promptId,choice);
+      return publicInteractiveAnswer(existing,raced.records.get(promptId),[...raced.records.values()],raced.context.now);}
+    return publicInteractiveAnswer(r,store.records.get(promptId),[...store.records.values()],store.context.now);},
   async generateSpacedReviews(actor:QualityActor,attemptId:string,questions:any[],answers:Record<string,number[]>){const store=await seededStore();store.context.questions=questions;const before=new Map([...store.records.values()].map(r=>[r.id,r.version]));const out=store.generateSpacedReviews(actor,attemptId,questions,answers);for(const r of out)if(before.get(r.id)!==r.version)await persist(r,!before.has(r.id));return out;},
   async answerSpacedReview(actor:QualityActor,id:string,choice:number){const store=await seededStore();const r=store.answerSpacedReview(actor,id,choice);await persist(r.record,false);return r;},
-  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);return interactiveAggregate(await allRaw(),promptId);},
+  async interactiveAggregate(actor:QualityActor,promptId:string){if(!isQualityManager(actor))throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý mới xem tổng hợp lớp.",403);return publicInteractiveAggregate(await allRaw(),promptId);},
   async migrate(actor:QualityActor,batchId:string,inputs:any[]){
     if(useMemory())return memory.migrate(actor,batchId,inputs);
     let created=0,skipped=0;const errors:any[]=[];
