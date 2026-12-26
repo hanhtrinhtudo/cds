@@ -21,9 +21,14 @@
 # synthetic accounts only). Do not override the whole build environment
 # here: that stripped the configured preview learning/materials catalog
 # URL from the bundle, leaving required-lesson denominator 0/0 in Admin.
-# previewBackend.ts pins auth/persistence to TEST and blocks exam/mock/
-# news/AI sources on verified preview; the preview function is fail-closed.
+# previewBackend.ts pins auth/persistence to TEST, pins the read-only
+# learning/materials catalog to the verified preview deployment, and
+# blocks exam/mock/news/AI sources; the preview function is fail-closed.
+# 966d779 baked no learning/materials URL, collapsing the mandatory
+# denominator to 1 in Admin, so the catalog URL is stated here too.
 [context.deploy-preview.environment]
   VITE_DEPLOY_CONTEXT = "deploy-preview"
   VITE_BACKEND_ISOLATION = "verified-test"
   CDS_PREVIEW_BACKEND_URL = "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec"
+  VITE_LEARNING_API_URL = "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec"
+  VITE_MATERIALS_API_URL = "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec"
