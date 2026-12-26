@@ -2955,6 +2955,8 @@ function actionAssessmentQuestionsList_(body){
     if(body.topicId&&q.topicId!==String(body.topicId))return false;
     if(body.bankStatus&&q.bankStatus!==qbBankStatus_(body.bankStatus))return false;
     if(body.assessmentType&&q.assessmentTypes.length&&q.assessmentTypes.indexOf(String(body.assessmentType))<0)return false;
+    if(body.type&&q.type!==String(body.type))return false;
+    if(body.search){var needle=String(body.search).toLowerCase();var hay=[q.questionText,q.topicTitle,q.lessonTitle,q.source,q.reference].concat(q.tags||[]).join(' ').toLowerCase();if(hay.indexOf(needle)<0)return false;}
     // Learners only ever see published review questions, without answers.
     if(!manager&&(q.bankStatus!=='published'||(q.assessmentTypes.length&&q.assessmentTypes.indexOf('review')<0)))return false;
     return true;
