@@ -2304,8 +2304,50 @@ function qualityWriteRow_(record,rowIndex){
   const row=hm.headers.map(function(h){return values[h]==null?'':values[h];});
   if(rowIndex)sheet.getRange(rowIndex,1,1,row.length).setValues([row]);else sheet.appendRow(row);
 }
+
+/* WP-01 BUG-06: Sheets reads can lag a just-flushed append in another
+   execution, so a different-ID retry of the same reflection could pass the
+   sheet duplicate check even though both executions held the script lock.
+   Keep a short-lived deterministic claim (learner+topic) in the shared script
+   cache, checked and written only while holding that lock. The sheet remains
+   the SSOT: after the 6h claim expires, the sheet check below still applies. */
+function reflectionClaimHash_(parts){
+  const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,parts.join('\u0000'),Utilities.Charset.UTF_8);
+  return bytes.map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');
+}
+function reflectionClaimReserve_(next,existing){
+  if(next.type!=='reflection')return;
+  const assignmentId=String(next.payload.assignmentId||''),sessionId=String(next.payload.sessionId||'');
+  const contentHash=reflectionClaimHash_([String(next.payload.situationResponse||''),String(next.payload.commitment||'')]);
+  if(!existing){
+    const dup=qualityRows_(false).filter(function(r){
+      if(r.type!=='reflection'||r.learnerId!==next.learnerId||String(r.payload.topicId||'')!==String(next.payload.topicId||''))return false;
+      const sameScope=String(r.payload.assignmentId||'')===assignmentId&&String(r.payload.sessionId||'')===sessionId;
+      const unscoped=!String(r.payload.assignmentId||'')&&!String(r.payload.sessionId||'');
+      const exact=String(r.payload.situationResponse||'')===String(next.payload.situationResponse||'')&&String(r.payload.commitment||'')===String(next.payload.commitment||'');
+      return (sameScope&&(r.status==='reviewed'||exact))||((unscoped||(!assignmentId&&!sessionId))&&exact);
+    })[0];
+    if(dup)throw new Error('REFLECTION_DUPLICATE: Bài thu hoạch đã được ghi nhận; không tạo bản trùng.');
+  }
+  const cache=CacheService.getScriptCache();
+  const key='refl_claim_'+reflectionClaimHash_([String(next.learnerId||''),String(next.payload.topicId||'')]);
+  let claims=[];
+  try{const raw=cache.get(key);const parsed=raw?JSON.parse(raw):[];if(Array.isArray(parsed))claims=parsed;}catch(e){claims=[];}
+  if(!existing){
+    const blocked=claims.some(function(c){
+      if(!c||c.i===next.id)return false;
+      const sameScope=String(c.a||'')===assignmentId&&String(c.s||'')===sessionId;
+      const exact=c.h===contentHash;
+      return (sameScope&&(c.t==='reviewed'||exact))||((!c.a&&!c.s||(!assignmentId&&!sessionId))&&exact);
+    });
+    if(blocked)throw new Error('REFLECTION_DUPLICATE: Bài thu hoạch đã được ghi nhận; không tạo bản trùng.');
+  }
+  claims=claims.filter(function(c){return c&&c.i!==next.id;});
+  claims.push({i:next.id,a:assignmentId,s:sessionId,t:next.status,h:contentHash});
+  cache.put(key,JSON.stringify(claims),21600);
+}
 function qualityUpsert_(actor,input,expectedVersion){
-  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
   try{
     const existing=qualityRows_(true).filter(function(r){return r.id===String(input&&input.id||'');})[0];
     if(existing&&existing.deletedAt)throw new Error('RECORD_DELETED: Bản ghi đã rollback/xóa mềm; không được tạo lại hoặc cập nhật cùng ID.');
@@ -2318,6 +2360,7 @@ function qualityUpsert_(actor,input,expectedVersion){
        String(existing.payload.commitment||'')===String(next.payload.commitment||''))))
       return{record:existing,created:false,idempotent:true};
     if(existing&&Number(expectedVersion)!==existing.version)throw new Error('VERSION_CONFLICT: Bản ghi đã thay đổi trên máy chủ; hãy tải lại trước khi sửa.');
+    if(lock)reflectionClaimReserve_(next,existing);
     qualityWriteRow_(next,existing&&existing.rowIndex);SpreadsheetApp.flush();
     return{record:next,created:!existing,idempotent:false};
   }finally{lock.releaseLock();}
