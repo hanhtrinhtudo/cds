@@ -2252,7 +2252,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     var starts=tm(input.startsAt),ends=tm(input.endsAt);
     if(!isFinite(starts)||!isFinite(ends)||ends<=starts)fail('SESSION_TIME_INVALID','Thời gian buổi học không hợp lệ (kết thúc phải sau bắt đầu).');
     if(txt(input.instructorId)&&instructorKnown===false)fail('INSTRUCTOR_NOT_FOUND','Người giảng không thuộc danh sách tài khoản quản lý.');
-    var tr2=trace(),ps=tr2.planStartsAt?tm(tr2.planStartsAt):NaN,pe2=tr2.planEndsAt?tm(tr2.planEndsAt):NaN;
+    var tr2;try{tr2=trace();}catch(e){if(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(input.lessonId)&&!txt(input.planId)&&txt(input.topicId||input.targetId))tr2={planId:'',planVersion:'',planStatus:'legacy',lessonId:'',lessonVersion:'',lessonTitle:'',topicId:txt(input.topicId||input.targetId),planStartsAt:'',planEndsAt:''};else throw e;}var ps=tr2.planStartsAt?tm(tr2.planStartsAt):NaN,pe2=tr2.planEndsAt?tm(tr2.planEndsAt):NaN;
     if((isFinite(ps)&&starts<ps)||(isFinite(pe2)&&ends>pe2))fail('SESSION_OUTSIDE_PLAN','Thời gian buổi học ngoài thời gian kế hoạch đã phê duyệt.');
     return{trace:tr2,scope:scope,participantUserIds:explicit(scope==='users'?(input.participantUserIds||[]):(input.participantUserIds!=null?input.participantUserIds:null))};
   }
@@ -2266,7 +2266,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     if(next==='completed'&&isFinite(tm(s.startsAt))&&nowMs<tm(s.startsAt))fail('SESSION_NOT_STARTED','Chưa đến thời gian bắt đầu, chưa thể kết thúc buổi học.');
     if(['approved','published'].indexOf(next)>=0){
       if(!txt(s.instructorName)||!txt(s.place)||!(tm(s.endsAt)>tm(s.startsAt)))fail('SESSION_INCOMPLETE','Buổi học thiếu người giảng/địa điểm/thời gian hợp lệ.');
-      input={lessonId:s.lessonId,topicId:s.topicId,planId:s.planId};trace();
+      input={lessonId:s.lessonId,topicId:s.topicId,planId:s.planId};try{trace();}catch(e){if(!(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(s.lessonId)&&!txt(s.planId)&&txt(s.topicId)))throw e;}
       if(Array.isArray(s.participantUserIds)&&!s.participantUserIds.length)fail('RECIPIENTS_EMPTY','Buổi học chưa có người học thuộc phạm vi.');
     }
     return{idempotent:false};
