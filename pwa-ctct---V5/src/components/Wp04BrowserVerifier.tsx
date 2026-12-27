@@ -745,14 +745,44 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       }, learner.token);
       check("REV06-PRACTICE", Number(remedialAttempt.item?.Score ?? remedialAttempt.item?.score) === 10,
         "remediation practice graded, official unchanged");
+      // WP-01 completion evidence is assignment-scoped and must post-date
+      // this remediation assignment: the earlier topic reflection cannot
+      // complete it. Submit a remediation-linked reflection and have the
+      // manager approve it before confirming progress (same closed loop as
+      // Phase04 remediation), otherwise backend correctly keeps it open.
+      const remediationReflectionId = `reflection_wp04_remediation_${runId}`;
+      const remediationReflection = (status: string, extra: any = {}) => ({
+        record: { id: remediationReflectionId, type: "reflection",
+          learnerId: learner.id, status,
+          payload: { topicId, assignmentId: remediationId, lessonVersion: "v1",
+            content: "Bài thu hoạch củng cố TEST WP04.",
+            situationResponse: "Liên hệ nội dung cần củng cố TEST WP04.",
+            commitment: "Cam kết khắc phục nội dung chưa đạt TEST WP04.",
+            ...extra } },
+      });
+      const submittedRemediationReflection = await call("quality_record_upsert",
+        remediationReflection("submitted"), learner.token);
+      const approvedRemediationReflection = await call("quality_record_upsert",
+        { ...remediationReflection("reviewed",
+            { reviewComment: "Đạt củng cố (TEST)." }),
+          expectedVersion: submittedRemediationReflection.record.version });
+      check("REV06-REFLECTION-APPROVED",
+        approvedRemediationReflection.record?.status === "reviewed"
+          && String(approvedRemediationReflection.record?.payload?.assignmentId)
+            === remediationId,
+        "remediation-linked reflection approved after assignment creation");
       const remediationProgress = await call("assignment_progress",
         { assignmentId: remediationId, topicId, progressPercent: 100 }, learner.token);
       const mineAfterRemediation = await call("my_assignments", {}, learner.token);
       const remediationRow = (mineAfterRemediation.items || [])
         .find((a: any) => String(a.id) === remediationId);
       check("REV06-REMEDIATION-COMPLETED", remediationProgress.ok === true
+        && remediationProgress.updated === 1
+        && remediationProgress.completionEvidence?.complete === true
         && remediationRow?.participantStatus === "completed",
-      "remediation assignment completed before retest is allowed");
+      `remediation completed before retest: updated=${remediationProgress.updated} `
+        + `status=${remediationRow?.participantStatus || "missing"} `
+        + `evidence=${JSON.stringify(remediationProgress.completionEvidence || {})}`);
       const retestStarted = await call("assessment_exam_start",
         { examId: examPayload.id, remediationAssignmentId: remediationId }, learner.token);
       const retestAttemptId = String(retestStarted.attempt?.id || "");
