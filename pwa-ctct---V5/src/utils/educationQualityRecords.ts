@@ -264,6 +264,10 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     throw new QualityRecordError("FORBIDDEN","Không có quyền trên bản ghi hiện hữu.",403);
   if(existing&&!canReadQualityRecord(actor,existing))throw new QualityRecordError("FORBIDDEN","Không có quyền truy cập bản ghi này.",403);
   if(next.type==="reflection"&&next.learnerId!==actor.id&&!(existing&&isQualityManager(actor)&&sameUnit(actor,existing)))throw new QualityRecordError("FORBIDDEN","Chỉ được ghi thảo luận của chính mình.",403);
+  // Review is a manager decision on someone else's reflection: the learner
+  // (even a manager acting as learner) can never approve/return their own.
+  if(next.type==="reflection"&&["reviewed","returned"].includes(next.status)&&!ctx.internal&&!ctx.migration&&!(existing&&isQualityManager(actor)&&sameUnit(actor,existing)&&existing.learnerId!==actor.id))
+    throw new QualityRecordError("REFLECTION_SELF_REVIEW_FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi mới duyệt/trả lại bài thu hoạch; người học không tự duyệt bài của mình.",403);
   if(["remediation","assessment"].includes(next.type)&&!(isQualityManager(actor)&&sameUnit(actor,next)))
     throw new QualityRecordError("FORBIDDEN","Chỉ cán bộ quản lý trong phạm vi đơn vị mới ghi hồ sơ này.",403);
   if(next.type==="effectiveness"&&!(["admin","political_officer"].includes(r)&&sameUnit(actor,next)))
