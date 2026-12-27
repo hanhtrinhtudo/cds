@@ -161,10 +161,15 @@ CREATE TABLE IF NOT EXISTS exams (
     allow_review BOOLEAN DEFAULT true,
     status TEXT NOT NULL DEFAULT 'active', -- active, inactive, expired
     lifecycle_status TEXT NOT NULL DEFAULT 'draft', -- draft, scheduled, published, archived
+    operation_id TEXT, -- FIX-01 exam-create idempotency, scoped by created_by
+    operation_fingerprint TEXT, -- SHA-256 of canonical create payload
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+-- FIX-01: one exam per (actor, create operation); retries converge.
+CREATE UNIQUE INDEX IF NOT EXISTS exams_created_by_operation_uidx
+    ON exams (created_by, operation_id) WHERE operation_id IS NOT NULL;
 
 -- 12. Exam Attempts Table
 CREATE TABLE IF NOT EXISTS exam_attempts (

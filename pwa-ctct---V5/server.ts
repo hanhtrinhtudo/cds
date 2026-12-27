@@ -16,6 +16,7 @@ import { educationQualityRepository, assertOfficialPeriodOpen } from "./src/db/r
 import { centralizedRepository } from "./src/db/repositories/centralizedRepository";
 import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, attendanceIdempotentClaim, buildMakeupAssignment, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
 import { resolvePlanLessonTrace, legacyTopicTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
+import { decideExamCreateOperation, examCreateFingerprintSource } from "./src/utils/examCreateOperation";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "./src/utils/aiGuard";
 import { buildLearnerProfile } from "./src/utils/learnerProfile";
@@ -2866,6 +2867,12 @@ app.get("/api/exams/:id", requireActiveUser, async (req, res) => {
 
 app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
   const { title, description, topicIds, durationMinutes, questionCount, assessmentType, startDate, endDate, allowReview, assignmentScope, assignedMilitiaCategories, assignedVillageIds, assignedUserIds } = req.body;
+  // FIX-01: mirror of Apps Script assessment_exam_upsert idempotency —
+  // stable client exam id + operationId scoped to the actor, SHA-256
+  // fingerprint of the canonical payload stored on the exam record.
+  const operationId = operationIdOf(req.body);
+  if (operationId.length > 128) return res.status(400).json({ error: "Mã thao tác không hợp lệ.", code: "EXAM_INVALID" });
+  const requestedId = typeof req.body?.id === "string" && /^exam_[A-Za-z0-9_-]{1,80}$/.test(req.body.id.trim()) ? req.body.id.trim() : "";
   if (!title || !Array.isArray(topicIds) || !topicIds.length) {
     return res.status(400).json({ error: "Vui lòng nhập tên kỳ thi và chọn ít nhất 1 chuyên đề khảo thí." });
   }
@@ -2883,7 +2890,7 @@ app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async
     return res.status(403).json({ error: "Chỉ phạm vi Ban CHQS mới giao kỳ kiểm tra theo thôn/nhóm lực lượng." });
   }
   const newExam: Exam = {
-    id: `exam_${Date.now()}`,
+    id: requestedId || `exam_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
     title,
     description: description || "",
     topicIds,
@@ -2902,22 +2909,76 @@ app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async
     assignedMilitiaCategories: Array.isArray(assignedMilitiaCategories) ? assignedMilitiaCategories : [],
     assignedVillageIds: Array.isArray(assignedVillageIds) ? assignedVillageIds : [],
     assignedUserIds: Array.isArray(assignedUserIds) ? assignedUserIds : [],
-    createdBy: currentUser.id
+    createdBy: currentUser.id,
+    operationId: operationId || undefined
   };
+  const fingerprintHash = crypto.createHash("sha256")
+    .update(examCreateFingerprintSource(newExam)).digest("hex");
+  if (operationId) newExam.operationFingerprint = fingerprintHash;
+  const hashSource = (source: string) =>
+    crypto.createHash("sha256").update(source).digest("hex");
+  const conflict = () => res.status(409).json({
+    error: "Mã thao tác đã dùng cho nội dung khác; hãy tải lại trước khi tạo lại.",
+    code: "OPERATION_CONFLICT",
+  });
+  if (operationId) {
+    const decision = decideExamCreateOperation(await dbEngine.getExams(), {
+      actorId: currentUser.id, operationId, fingerprintHash, hashSource,
+    });
+    if (decision.kind === "conflict") return conflict();
+    if (decision.kind === "retry")
+      return res.json({ ...decision.exam, idempotent: true, operationId });
+  }
+  if (requestedId) {
+    const existing = await dbEngine.getExamById(requestedId);
+    if (existing) {
+      // Same stable id: an identical replay returns the existing exam;
+      // anything else is a conflict, never a silent second exam/update.
+      const samePayload = hashSource(examCreateFingerprintSource(existing)) === fingerprintHash;
+      if (existing.createdBy === currentUser.id && samePayload &&
+          (!existing.operationId || existing.operationId === operationId))
+        return res.json({ ...existing, idempotent: true, operationId: operationId || existing.operationId });
+      return conflict();
+    }
+  }
 
-  await dbEngine.addExam(newExam);
+  let created: Exam;
+  try {
+    // addExam upserts ignore-duplicates on the exam id primary key, so
+    // concurrent identical retries converge on the one stored row.
+    created = await dbEngine.addExam(newExam);
+  } catch (err: any) {
+    // Unique (created_by, operation_id) lost a concurrent race with a
+    // different exam id: re-decide against the winning row.
+    if (!operationId || !/operation|unique|duplicate/i.test(String(err?.message || ""))) throw err;
+    const decision = decideExamCreateOperation(await dbEngine.getExams(), {
+      actorId: currentUser.id, operationId, fingerprintHash, hashSource,
+    });
+    if (decision.kind === "retry")
+      return res.json({ ...decision.exam, idempotent: true, operationId });
+    return conflict();
+  }
+  if (operationId && created.id === newExam.id && created.operationId &&
+      created.operationId !== operationId) return conflict();
   // Bản nháp chưa thông báo cho người học; thông báo khi công bố.
 
-  await dbEngine.addAuditLog({
-    userId: currentUser.id,
-    userName: currentUser.fullName,
-    action: "Soạn bản nháp kỳ kiểm tra",
-    entityType: "exam",
-    entityId: newExam.id,
-    metadata: { title }
-  });
+  try {
+    await dbEngine.addAuditLog({
+      ...(operationId ? { id: `log_exam_create_${operationId}` } : {}),
+      userId: currentUser.id,
+      userName: currentUser.fullName,
+      action: "Soạn bản nháp kỳ kiểm tra",
+      entityType: "exam",
+      entityId: created.id,
+      metadata: { title, operationId: operationId || undefined }
+    } as any);
+  } catch (err: any) {
+    // Deterministic audit id: a concurrent identical retry already
+    // logged this operation; the exam itself is created exactly once.
+    if (!operationId || !/duplicate|unique|already exists/i.test(String(err?.message || ""))) throw err;
+  }
 
-  res.json(newExam);
+  res.json(created);
 });
 
 app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
