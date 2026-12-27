@@ -1949,7 +1949,433 @@ function handleAnalyticsAction_(action, e) {
 /* ============================================================
  * VAN HANH THAT: DON VI CHUAN + DAN QUAN BAN CHQS XA YEN THE
  * ============================================================ */
-const ORGANIZATION_TREE_=[{organizationId:'ORG_QK1',parentOrganizationId:'',level:1,path:'ORG_QK1',canonicalName:'Quân khu 1'},{organizationId:'ORG_BCHQS_BN',parentOrganizationId:'ORG_QK1',level:2,path:'ORG_QK1/ORG_BCHQS_BN',canonicalName:'Bộ CHQS thành phố Bắc Ninh'},{organizationId:'ORG_YENTHE',parentOrganizationId:'ORG_BCHQS_BN',level:3,path:'ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE',canonicalName:'Ban CHQS xã Yên Thế'},{organizationId:'ORG_PTKV3',parentOrganizationId:'ORG_BCHQS_BN',level:3,path:'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3',canonicalName:'Ban Chỉ huy PTKV3'}];
+const ORGANIZATION_ACTIONS_ = [
+  'organization_tree','organization_search','organization_resolve',
+  'organization_alias_list','organization_alias_add','organization_merge',
+  'organization_members','organization_stats','admin_migrate_user_organizations'
+];
+const ORGANIZATION_SHEETS_ = {
+  organizations:'Organizations',
+  aliases:'OrganizationAliases',
+  userOrganizations:'UserOrganizations'
+};
+const ORGANIZATION_HEADERS_ = {
+  Organizations:['OrganizationID','ParentOrganizationID','Level','Path','Code','CanonicalName','DisplayName','ShortName','OrganizationType','ScopeLevel','Status','SortOrder','CreatedAt','UpdatedAt'],
+  OrganizationAliases:['Alias','NormalizedAlias','OrganizationID','Confidence','Status','CreatedAt','UpdatedAt'],
+  UserOrganizations:['UserID','OrganizationID','RoleInOrganization','IsPrimary','Status','CreatedAt','UpdatedAt']
+};
+/* Canonical hierarchy accepted in WP-01: Yên Thế reports directly to Bộ CHQS
+ * thành phố Bắc Ninh; the three departments sit under Ban Chỉ huy PTKV3. */
+const ORGANIZATION_SEED_ = [
+  ['ORG_QK1','',1,'ORG_QK1','QK1','Quân khu 1','Quân khu 1','QK1','MILITARY_REGION','MILITARY_REGION','active',10],
+  ['ORG_BCHQS_BN','ORG_QK1',2,'ORG_QK1/ORG_BCHQS_BN','BCHQS_BN','Bộ CHQS thành phố Bắc Ninh','Bộ CHQS thành phố Bắc Ninh','BCHQS Bắc Ninh','PROVINCIAL_COMMAND','PROVINCE','active',20],
+  ['ORG_PTKV3','ORG_BCHQS_BN',3,'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3','PTKV3','Ban Chỉ huy PTKV3','Ban Chỉ huy PTKV3','PTKV3','AREA_COMMAND','AREA','active',30],
+  ['ORG_YENTHE','ORG_BCHQS_BN',3,'ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE','YENTHE','Ban CHQS xã Yên Thế','Ban CHQS xã Yên Thế','Yên Thế','COMMUNE_COMMAND','COMMUNE','active',40],
+  ['ORG_CHINHTRI','ORG_PTKV3',4,'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_CHINHTRI','CHINHTRI','Phòng Chính trị','Phòng Chính trị','Chính trị','DEPARTMENT','DEPARTMENT','active',50],
+  ['ORG_THAMMUU','ORG_PTKV3',4,'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_THAMMUU','THAMMUU','Phòng Tham mưu','Phòng Tham mưu','Tham mưu','DEPARTMENT','DEPARTMENT','active',60],
+  ['ORG_HCKT','ORG_PTKV3',4,'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_HCKT','HCKT','Phòng HC-KT','Phòng HC-KT','HC-KT','DEPARTMENT','DEPARTMENT','active',70],
+  ['ORG_DQCD','ORG_YENTHE',4,'ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE/ORG_DQCD','DQCD','Dân quân cơ động','Dân quân cơ động','DQCĐ','TEAM','TEAM','active',90],
+  ['ORG_DQTV','ORG_YENTHE',4,'ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE/ORG_DQTV','DQTV','Dân quân tự vệ','Dân quân tự vệ','DQTV','TEAM','TEAM','active',100],
+  ['ORG_TUDO','ORG_PTKV3',4,'ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_TUDO','UNKNOWN','Chưa xác định đơn vị','Chưa xác định đơn vị','Chưa xác định','CUSTOM','SELF','active',999]
+];
+const ORGANIZATION_ALIAS_SEED_ = [
+  ['Phòng HC-KT','ORG_HCKT',1],['Phòng HCKT','ORG_HCKT',1],['HCKT','ORG_HCKT',1],['HC-KT','ORG_HCKT',1],
+  ['Phòng Hậu cần - Kỹ thuật','ORG_HCKT',0.98],['Phòng hậu cần kỹ thuật','ORG_HCKT',0.98],
+  ['Phòng Hậu cần -KT','ORG_HCKT',0.96],['phòng hậu cần, kỹ thuật','ORG_HCKT',0.96],
+  ['Phòng hậu cần','ORG_HCKT',0.9],['Ban HC-KT','ORG_HCKT',0.9],
+  ['Phòng Tham mưu','ORG_THAMMUU',1],['phong thammuu','ORG_THAMMUU',1],['thammuu','ORG_THAMMUU',1],
+  ['tham mưu','ORG_THAMMUU',1],['Tham mưu','ORG_THAMMUU',1],
+  ['Phòng Chính trị','ORG_CHINHTRI',1],['phong chinh tri','ORG_CHINHTRI',1],
+  ['Chính trị','ORG_CHINHTRI',0.95],['chính trị','ORG_CHINHTRI',0.95],['CT','ORG_CHINHTRI',0.85],
+  ['Bộ CHQS thành phố Bắc Ninh','ORG_BCHQS_BN',1],['Bộ CHQS tỉnh Bắc Ninh','ORG_BCHQS_BN',0.95],
+  ['Ban CHQS xã Yên Thế','ORG_YENTHE',1],['Ban CHQS xã','ORG_YENTHE',0.9],
+  ['BCHQS xã Yên Thế','ORG_YENTHE',1],['Ban chỉ huy quân sự xã Yên Thế','ORG_YENTHE',1],
+  ['Dân quân','ORG_DQTV',0.7],['Dân quân tự vệ','ORG_DQTV',1],['DQTV','ORG_DQTV',1],
+  ['Dân quân cơ động','ORG_DQCD',1],['DQCĐ','ORG_DQCD',1],['DQCD','ORG_DQCD',1]
+];
+function organizationNormalize_(value){
+  return foldText_(value)
+    .replace(/\bhc kt\b/g,'hckt')
+    .replace(/\bhau can ky thuat\b/g,'hckt')
+    .replace(/\btham muu\b/g,'thammuu')
+    .replace(/\bchinh tri\b/g,'chinhtri')
+    .trim();
+}
+function organizationSheet_(name){
+  const ss = ensureTables_().ss;
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ss.insertSheet(name);
+  ensureExtraHeaders_(sheet, ORGANIZATION_HEADERS_[name]);
+  return sheet;
+}
+function organizationRows_(name){
+  return makeRowMap_(organizationSheet_(name)).rows;
+}
+function organizationWriteRow_(name, object, rowIndex){
+  const sheet = organizationSheet_(name);
+  const hm = headerMap_(sheet);
+  const width = Math.max(sheet.getLastColumn(), ORGANIZATION_HEADERS_[name].length);
+  const row = rowIndex
+    ? sheet.getRange(rowIndex,1,1,width).getValues()[0]
+    : new Array(width).fill('');
+  Object.keys(object).forEach(function(key){
+    if (hm.map[key] != null) row[hm.map[key]] = object[key];
+  });
+  if (rowIndex) sheet.getRange(rowIndex,1,1,width).setValues([row]);
+  else sheet.appendRow(row);
+  return rowIndex || sheet.getLastRow();
+}
+function organizationView_(row){
+  return {
+    organizationId:String(row.OrganizationID || ''),
+    parentOrganizationId:String(row.ParentOrganizationID || ''),
+    level:Number(row.Level || 0),
+    path:String(row.Path || ''),
+    code:String(row.Code || ''),
+    canonicalName:String(row.CanonicalName || ''),
+    displayName:String(row.DisplayName || row.CanonicalName || ''),
+    shortName:String(row.ShortName || ''),
+    organizationType:String(row.OrganizationType || 'CUSTOM'),
+    scopeLevel:String(row.ScopeLevel || 'SELF'),
+    status:String(row.Status || 'active').toLowerCase(),
+    sortOrder:Number(row.SortOrder || 0),
+    createdAt:String(row.CreatedAt || ''),
+    updatedAt:String(row.UpdatedAt || '')
+  };
+}
+function organizationAliasView_(row){
+  return {
+    alias:String(row.Alias || ''),
+    normalizedAlias:String(row.NormalizedAlias || organizationNormalize_(row.Alias)),
+    organizationId:String(row.OrganizationID || ''),
+    confidence:Number(row.Confidence == null || row.Confidence === '' ? 1 : row.Confidence),
+    status:String(row.Status || 'active').toLowerCase(),
+    createdAt:String(row.CreatedAt || ''),
+    updatedAt:String(row.UpdatedAt || '')
+  };
+}
+function organizationEnsureDomain_(){
+  Object.keys(ORGANIZATION_HEADERS_).forEach(organizationSheet_);
+  const now = nowISO();
+  const duplicateAliases = [];
+  let orgRows = organizationRows_(ORGANIZATION_SHEETS_.organizations);
+  const orgById = {};
+  orgRows.forEach(function(row){
+    const id = String(row.OrganizationID || '');
+    if (id && !orgById[id]) orgById[id] = row;
+  });
+  ORGANIZATION_SEED_.forEach(function(seed){
+    const object = {
+      OrganizationID:seed[0],ParentOrganizationID:seed[1],Level:seed[2],Path:seed[3],
+      Code:seed[4],CanonicalName:seed[5],DisplayName:seed[6],ShortName:seed[7],
+      OrganizationType:seed[8],ScopeLevel:seed[9],Status:seed[10],SortOrder:seed[11]
+    };
+    const existing = orgById[seed[0]];
+    if (!existing) {
+      object.CreatedAt = now; object.UpdatedAt = now;
+      organizationWriteRow_(ORGANIZATION_SHEETS_.organizations, object);
+    } else {
+      const changed = Object.keys(object).some(function(key){
+        return String(existing[key] == null ? '' : existing[key]) !== String(object[key]);
+      });
+      if (changed) {
+        object.CreatedAt = existing.CreatedAt || now;
+        object.UpdatedAt = now;
+        organizationWriteRow_(ORGANIZATION_SHEETS_.organizations, object, existing._rowNumber);
+      }
+    }
+  });
+  /* Legacy patch seed created a second Yên Thế row; retire only that known
+   * duplicate so the tree/report never counts Yên Thế twice. */
+  const legacyDuplicate = orgById['ORG_BCHQS_XA'];
+  if (legacyDuplicate && String(legacyDuplicate.Status || '').toLowerCase() === 'active') {
+    organizationWriteRow_(ORGANIZATION_SHEETS_.organizations,
+      {Status:'inactive',UpdatedAt:now}, legacyDuplicate._rowNumber);
+  }
+  let aliasRows = organizationRows_(ORGANIZATION_SHEETS_.aliases);
+  const aliasByNormalized = {};
+  aliasRows.forEach(function(row){
+    const key = String(row.NormalizedAlias || organizationNormalize_(row.Alias));
+    if (key && !aliasByNormalized[key]) aliasByNormalized[key] = row;
+  });
+  ORGANIZATION_ALIAS_SEED_.forEach(function(seed){
+    const normalized = organizationNormalize_(seed[0]);
+    const existing = aliasByNormalized[normalized];
+    if (!existing) {
+      organizationWriteRow_(ORGANIZATION_SHEETS_.aliases, {
+        Alias:seed[0],NormalizedAlias:normalized,OrganizationID:seed[1],
+        Confidence:seed[2],Status:'active',CreatedAt:now,UpdatedAt:now
+      });
+    } else if (String(existing.OrganizationID || '') !== seed[1]) {
+      duplicateAliases.push(seed[0]);
+    } else if (String(existing.Status || 'active').toLowerCase() !== 'active') {
+      organizationWriteRow_(ORGANIZATION_SHEETS_.aliases,
+        {Status:'active',UpdatedAt:now}, existing._rowNumber);
+    }
+  });
+  orgRows = organizationRows_(ORGANIZATION_SHEETS_.organizations);
+  aliasRows = organizationRows_(ORGANIZATION_SHEETS_.aliases);
+  const seenOrg = {}, organizations = [];
+  orgRows.forEach(function(row){
+    const view = organizationView_(row);
+    if (!view.organizationId || seenOrg[view.organizationId]) return;
+    seenOrg[view.organizationId] = true;
+    organizations.push(view);
+  });
+  organizations.sort(function(a,b){
+    return (a.sortOrder - b.sortOrder) || a.canonicalName.localeCompare(b.canonicalName);
+  });
+  const seenAlias = {}, aliases = [];
+  aliasRows.forEach(function(row){
+    const view = organizationAliasView_(row);
+    if (!view.normalizedAlias || seenAlias[view.normalizedAlias]) return;
+    seenAlias[view.normalizedAlias] = true;
+    aliases.push(view);
+  });
+  return {organizations:organizations,aliases:aliases,duplicateAliases:duplicateAliases};
+}
+function organizationActive_(domain){
+  return domain.organizations.filter(function(org){ return org.status === 'active'; });
+}
+function organizationTree_(domain){
+  const nodes = {};
+  organizationActive_(domain).forEach(function(org){
+    nodes[org.organizationId] = Object.assign({}, org, {children:[]});
+  });
+  const roots = [];
+  Object.keys(nodes).forEach(function(id){
+    const node = nodes[id];
+    const parent = nodes[node.parentOrganizationId];
+    if (parent) parent.children.push(node);
+    else roots.push(node);
+  });
+  const sortNodes = function(list){
+    list.sort(function(a,b){ return (a.sortOrder - b.sortOrder) || a.canonicalName.localeCompare(b.canonicalName); });
+    list.forEach(function(node){ sortNodes(node.children); });
+    return list;
+  };
+  return sortNodes(roots);
+}
+function organizationResolve_(domain, input){
+  const raw = String(input || '').trim();
+  const active = organizationActive_(domain);
+  const canonical = canonicalUnitName_(raw);
+  let target = canonical
+    ? active.filter(function(org){ return org.canonicalName === canonical; })[0]
+    : null;
+  if (target) return {organizationId:target.organizationId,canonicalName:target.canonicalName,
+    displayName:target.displayName,confidence:1,source:'canonical',status:'resolved',originalInput:raw};
+  const normalized = organizationNormalize_(raw);
+  target = active.filter(function(org){
+    return organizationNormalize_(org.organizationId) === normalized ||
+      organizationNormalize_(org.code) === normalized ||
+      organizationNormalize_(org.canonicalName) === normalized ||
+      organizationNormalize_(org.displayName) === normalized ||
+      organizationNormalize_(org.shortName) === normalized;
+  })[0];
+  if (target) return {organizationId:target.organizationId,canonicalName:target.canonicalName,
+    displayName:target.displayName,confidence:1,source:'canonical',status:'resolved',originalInput:raw};
+  const alias = domain.aliases.filter(function(item){
+    return item.status === 'active' && item.normalizedAlias === normalized;
+  })[0];
+  target = alias && active.filter(function(org){ return org.organizationId === alias.organizationId; })[0];
+  if (target) return {organizationId:target.organizationId,canonicalName:target.canonicalName,
+    displayName:target.displayName,confidence:alias.confidence,source:'alias',status:'resolved',originalInput:raw};
+  const fallback = active.filter(function(org){ return org.organizationId === 'ORG_TUDO'; })[0];
+  return {organizationId:'ORG_TUDO',
+    canonicalName:fallback ? fallback.canonicalName : 'Chưa xác định đơn vị',
+    displayName:fallback ? fallback.displayName : 'Chưa xác định đơn vị',
+    confidence:0,source:'fallback',status:'pending',originalInput:raw};
+}
+function organizationLinkIsPrimary_(row){
+  return truthy_(row.IsPrimary) && String(row.Status || 'active').toLowerCase() === 'active';
+}
+function organizationStats_(domain){
+  const usersById = {};
+  listAllUsers_().forEach(function(user){ usersById[String(user.id)] = user; });
+  const links = organizationRows_(ORGANIZATION_SHEETS_.userOrganizations)
+    .filter(organizationLinkIsPrimary_);
+  const active = organizationActive_(domain);
+  return active.map(function(org){
+    const memberIds = {};
+    links.forEach(function(link){
+      if (String(link.OrganizationID || '') === org.organizationId && usersById[String(link.UserID || '')])
+        memberIds[String(link.UserID)] = true;
+    });
+    const members = Object.keys(memberIds).map(function(id){ return usersById[id]; });
+    return {
+      organizationId:org.organizationId,
+      memberCount:members.length,
+      activeCount:members.filter(function(user){ return user.status === 'active'; }).length,
+      pendingCount:members.filter(function(user){ return user.status === 'pending'; }).length,
+      childCount:active.filter(function(child){ return child.parentOrganizationId === org.organizationId; }).length
+    };
+  });
+}
+function organizationDescendantIds_(domain, organizationId, includeDescendants){
+  const ids = {};
+  ids[organizationId] = true;
+  if (!includeDescendants) return ids;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    organizationActive_(domain).forEach(function(org){
+      if (ids[org.parentOrganizationId] && !ids[org.organizationId]) {
+        ids[org.organizationId] = true;
+        changed = true;
+      }
+    });
+  }
+  return ids;
+}
+function organizationMigrateUsers_(domain, actor, ip, ua){
+  const now = nowISO();
+  const users = listAllUsers_();
+  let links = organizationRows_(ORGANIZATION_SHEETS_.userOrganizations);
+  let createdLinks = 0, updatedLinks = 0, skippedExisting = 0;
+  const unresolved = {};
+  users.forEach(function(user){
+    if (!user.id) { skippedExisting++; return; }
+    const resolved = organizationResolve_(domain, user.unit || user.organizationName || '');
+    const userLinks = links.filter(function(link){ return String(link.UserID || '') === String(user.id); });
+    const activePrimary = userLinks.filter(organizationLinkIsPrimary_);
+    if (resolved.status !== 'resolved') {
+      unresolved[String(user.unit || '(trống)')] = true;
+      activePrimary.forEach(function(link){
+        organizationWriteRow_(ORGANIZATION_SHEETS_.userOrganizations,
+          {IsPrimary:false,Status:'inactive',UpdatedAt:now}, link._rowNumber);
+        updatedLinks++;
+      });
+      return;
+    }
+    const desired = userLinks.filter(function(link){
+      return String(link.OrganizationID || '') === resolved.organizationId;
+    })[0];
+    const extras = activePrimary.filter(function(link){
+      return String(link.OrganizationID || '') !== resolved.organizationId;
+    });
+    const desiredIsCurrent = desired && organizationLinkIsPrimary_(desired) &&
+      String(desired.RoleInOrganization || '') === String(user.role || 'member');
+    if (desiredIsCurrent && !extras.length) {
+      skippedExisting++;
+      return;
+    }
+    if (desired) {
+      organizationWriteRow_(ORGANIZATION_SHEETS_.userOrganizations, {
+        UserID:user.id,OrganizationID:resolved.organizationId,
+        RoleInOrganization:user.role || 'member',IsPrimary:true,Status:'active',
+        CreatedAt:desired.CreatedAt || now,UpdatedAt:now
+      }, desired._rowNumber);
+      updatedLinks++;
+    } else {
+      organizationWriteRow_(ORGANIZATION_SHEETS_.userOrganizations, {
+        UserID:user.id,OrganizationID:resolved.organizationId,
+        RoleInOrganization:user.role || 'member',IsPrimary:true,Status:'active',
+        CreatedAt:now,UpdatedAt:now
+      });
+      createdLinks++;
+    }
+    extras.forEach(function(link){
+      organizationWriteRow_(ORGANIZATION_SHEETS_.userOrganizations,
+        {IsPrimary:false,Status:'inactive',UpdatedAt:now}, link._rowNumber);
+      updatedLinks++;
+    });
+    links = organizationRows_(ORGANIZATION_SHEETS_.userOrganizations);
+  });
+  const result = {
+    ok:true,createdLinks:createdLinks,updatedLinks:updatedLinks,
+    skippedExisting:skippedExisting,unresolvedUnits:Object.keys(unresolved),
+    duplicateAliases:domain.duplicateAliases,backendPatchRequired:false,
+    message:'Đồng bộ tổ chức hoàn tất.'
+  };
+  auditLog({user:actor,event:'admin_migrate_user_organizations',detail:{
+    createdLinks:createdLinks,updatedLinks:updatedLinks,skippedExisting:skippedExisting,
+    unresolvedUnits:result.unresolvedUnits,duplicateAliases:result.duplicateAliases
+  },ip:ip,ua:ua});
+  return result;
+}
+function actionOrganization_(action, body, ip, ua){
+  const actor = requireAdminActor_(body.token, true);
+  const writeActions = ['organization_alias_add','organization_merge','admin_migrate_user_organizations'];
+  if (writeActions.indexOf(action) >= 0 && actor.role !== 'admin')
+    throw new Error('FORBIDDEN: Chỉ admin hệ thống mới thay đổi tổ chức hoặc chạy đồng bộ liên kết.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const domain = organizationEnsureDomain_();
+    const active = organizationActive_(domain);
+    if (action === 'organization_tree')
+      return j({ok:true,tree:organizationTree_(domain),organizations:active});
+    if (action === 'organization_search') {
+      const query = organizationNormalize_(body.query || body.q || '');
+      return j({ok:true,items:active.filter(function(org){
+        return !query || organizationNormalize_(
+          [org.canonicalName,org.displayName,org.shortName,org.code,org.organizationId].join(' ')
+        ).indexOf(query) >= 0;
+      })});
+    }
+    if (action === 'organization_resolve')
+      return j({ok:true,result:organizationResolve_(domain, body.input || body.name || '')});
+    if (action === 'organization_alias_list')
+      return j({ok:true,items:domain.aliases.filter(function(alias){ return alias.status === 'active'; })});
+    if (action === 'organization_alias_add') {
+      const alias = String(body.alias || '').trim().replace(/\s+/g,' ');
+      const organizationId = String(body.organizationId || '').trim();
+      if (!alias || alias.length > 120) throw new Error('ORGANIZATION_ALIAS_INVALID: Bí danh đơn vị không hợp lệ.');
+      const target = active.filter(function(org){ return org.organizationId === organizationId; })[0];
+      if (!target) throw new Error('ORGANIZATION_NOT_FOUND: Không tìm thấy tổ chức đích.');
+      const normalized = organizationNormalize_(alias);
+      const existing = domain.aliases.filter(function(item){ return item.normalizedAlias === normalized; })[0];
+      if (existing && existing.organizationId !== organizationId)
+        throw new Error('ORGANIZATION_ALIAS_CONFLICT: Bí danh đã thuộc tổ chức khác.');
+      if (existing && existing.status === 'active')
+        return j({ok:true,alias:existing,idempotent:true});
+      const now = nowISO();
+      const row = organizationRows_(ORGANIZATION_SHEETS_.aliases).filter(function(item){
+        return String(item.NormalizedAlias || organizationNormalize_(item.Alias)) === normalized;
+      })[0];
+      organizationWriteRow_(ORGANIZATION_SHEETS_.aliases, {
+        Alias:alias,NormalizedAlias:normalized,OrganizationID:organizationId,
+        Confidence:1,Status:'active',CreatedAt:row && row.CreatedAt || now,UpdatedAt:now
+      }, row && row._rowNumber);
+      const saved = {alias:alias,normalizedAlias:normalized,organizationId:organizationId,
+        confidence:1,status:'active',createdAt:row && row.CreatedAt || now,updatedAt:now};
+      auditLog({user:actor,event:'organization_alias_add',
+        detail:{alias:alias,organizationId:organizationId},ip:ip,ua:ua});
+      return j({ok:true,alias:saved});
+    }
+    if (action === 'organization_stats')
+      return j({ok:true,items:organizationStats_(domain)});
+    if (action === 'organization_members') {
+      const organizationId = String(body.organizationId || '').trim();
+      const target = active.filter(function(org){ return org.organizationId === organizationId; })[0];
+      if (!target) throw new Error('ORGANIZATION_NOT_FOUND: Không tìm thấy tổ chức.');
+      if (actor.role !== 'admin' && canonicalUnitName_(actor.unit) !== target.canonicalName)
+        throw new Error('FORBIDDEN: Ngoài phạm vi tổ chức được quản lý.');
+      const includeDescendants = body.includeDescendants !== false && String(body.includeDescendants) !== 'false';
+      const ids = organizationDescendantIds_(domain, organizationId, includeDescendants);
+      const memberIds = {};
+      organizationRows_(ORGANIZATION_SHEETS_.userOrganizations)
+        .filter(organizationLinkIsPrimary_)
+        .forEach(function(link){
+          if (ids[String(link.OrganizationID || '')]) memberIds[String(link.UserID || '')] = true;
+        });
+      const mask = !canManageMilitiaForce_(actor);
+      const items = listAllUsers_()
+        .filter(function(user){ return memberIds[String(user.id)]; })
+        .sort(function(a,b){ return String(a.fullName || a.username).localeCompare(String(b.fullName || b.username)); })
+        .map(function(user){ return publicUser_(user, mask); });
+      return j({ok:true,items:items,total:items.length});
+    }
+    if (action === 'admin_migrate_user_organizations')
+      return j(organizationMigrateUsers_(domain, actor, ip, ua));
+    if (action === 'organization_merge')
+      throw new Error('ORGANIZATION_MERGE_REQUIRES_APPROVAL: Gộp tổ chức cần quy trình phê duyệt dữ liệu riêng; không thực hiện trực tiếp.');
+    throw new Error('Hành động không được hỗ trợ.');
+  } finally {
+    lock.releaseLock();
+  }
+}
 const MILITIA_BUILD_ = '2026-12-23-phase01-remediation03-v5-role-leader';
 const CANONICAL_UNITS_ = ['Phòng Tham mưu','Phòng Chính trị','Phòng HC-KT','Ban CHQS xã Yên Thế'];
 const MILITIA_SCOPES_ = ['militia_yen_the','ban_chqs_yen_the'];
@@ -4221,7 +4647,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
+      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -4356,6 +4782,7 @@ function doPost(e){
     if (action === 'quality_record_upsert') return actionQualityUpsert_(body, ip, ua);
     if (action === 'quality_records_migrate') return actionQualityMigrate_(body, ip, ua);
     if (action === 'quality_records_rollback') return actionQualityRollback_(body, ip, ua);
+    if (ORGANIZATION_ACTIONS_.indexOf(action) >= 0) return actionOrganization_(action, body, ip, ua);
     if (action === 'system.health' || action === 'militia.health') return j(systemHealth_());
     return doPostLegacy_(e);
   } catch (err) {
