@@ -5,6 +5,7 @@ import { registerCsv } from "../utils/cdsV2";
 import { buildCsv } from "../utils/reportExport";
 import { canonicalUnitName } from "../utils/unitCatalog";
 import { registerUnitLabel } from "../utils/registerLock";
+import { hasSyntheticMarker, isVerifiedSyntheticHckt } from "../utils/wp03SyntheticFixture";
 
 const PERIOD = "2026-12";
 const PREFIX = "TEST-WP03-B4-20261227013638";
@@ -179,11 +180,15 @@ export default function Wp03BrowserVerifier({ currentUser }: { currentUser: any 
       const userById = new Map<string, any>(initial.users.map((u: any) => [String(u.id), u]));
       const syntheticUser = (learnerId: string, label: string) => {
         const user = userById.get(String(learnerId));
-        const name = String(user?.fullName || user?.name || "");
         const username = String(user?.username || "");
-        check(`SYNTHETIC-${label}`, Boolean(user?.id && username)
-          && (/^TEST-WP03-B4/.test(name) || /^twp03b4/.test(username)),
-        `${label} account is verified synthetic (${username || "missing username"})`);
+        const verified = label === "HCKT"
+          ? isVerifiedSyntheticHckt({ user, register: fixture.hckt,
+            result: fixture.hcktResult, duplicateExamIds: DUPLICATE_EXAMS, period: PERIOD })
+          : Boolean(user?.id && username && hasSyntheticMarker(user));
+        check(`SYNTHETIC-${label}`, verified,
+          label === "HCKT"
+            ? `HCKT account verified by locked-register + official-result + TEST-HC-KT exam linkage (${username || "missing username"})`
+            : `${label} account is verified synthetic (${username || "missing username"})`);
         return user;
       };
       const loginSynthetic = async (user: any, label: string) => {
