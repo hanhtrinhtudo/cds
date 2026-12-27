@@ -25,7 +25,8 @@ import { isVerifiedTestPreview } from "./config/previewBackend";
 import { userService } from "./services/userService";
 import { learningService } from "./services/learningService";
 import { quizService } from "./services/quizService";
-import { examService } from "./services/examService";
+import { clearExamBankListCache, examService } from "./services/examService";
+import { EXAM_SOURCE_TIMEOUT_MS, mergeExamLists } from "./utils/examBankLoad";
 import { dedupeNews, newsService } from "./services/newsService";
 import { notificationService } from "./services/notificationService";
 import { auditService } from "./services/auditService";
@@ -62,9 +63,12 @@ const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
 const LEGACY_BOOTSTRAP_TIMEOUT_MS = 8_000;
 
 // BUG03: bootstrap timeout is a load failure (error/stale + retry), never
-// a silent fallback [] / logged-out session.
-const settleBootstrap = <T,>(request: Promise<T>, label: string): Promise<T> =>
-  withLoadTimeout(request, LEGACY_BOOTSTRAP_TIMEOUT_MS, label);
+// a silent fallback [] / logged-out session. BUG-B3-02: the exams source
+// gets its own longer budget — listBanks on Apps Script legitimately
+// takes longer than 8s, and discarding its healthy response rendered
+// Admin as "0 exams" with the report select empty.
+const settleBootstrap = <T,>(request: Promise<T>, label: string, timeoutMs = LEGACY_BOOTSTRAP_TIMEOUT_MS): Promise<T> =>
+  withLoadTimeout(request, timeoutMs, label);
 
 // Per-source hydrate (BUG03): every source has its own load state; a
 // failure keeps previous data as stale (or error) and only that source
@@ -243,9 +247,19 @@ export default function App() {
   const persistenceLoadError = sourceLoadMessage(sourceStates, SOURCE_LABELS, PERSISTENCE_SOURCE_KEYS);
   const newsLoadError = failedSourceKeys(sourceStates, ["news"]).length
     ? "Không tải được tin tức; phần đang hiển thị có thể chưa cập nhật." : null;
+  const examAttemptsLoadError = failedSourceKeys(sourceStates, ["examHistory"]).length > 0;
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
-  type SourceLoader = { load: () => Promise<any>; apply: (value: any) => void };
+  type SourceLoader = {
+    load: () => Promise<any>;
+    apply: (value: any) => void;
+    /** Apply whatever loaded from sibling sources when this source fails
+     *  partially (error.partial); the source still lands stale/error. */
+    applyPartial?: (partial: any) => void;
+  };
+  // Latest run per source wins: a slow earlier reload/retry resolving
+  // after a newer one must not overwrite its data or load state.
+  const sourceRunSeqRef = React.useRef<Record<string, number>>({});
   const pickLoaders = (loaders: Record<string, SourceLoader>, keys: string[]) =>
     Object.fromEntries(keys.filter(key => loaders[key]).map(key => [key, loaders[key]]));
 
@@ -259,19 +273,35 @@ export default function App() {
     const keys = Object.keys(loaders);
     if (!keys.length) return { succeeded: [] as string[], failed: [] as string[] };
     if (!isSessionCurrent(binding)) return { succeeded: [] as string[], failed: keys };
-    setSourceStates(previous => beginSources(previous, keys));
+    const runSeq: Record<string, number> = {};
+    for (const key of keys) runSeq[key] = (sourceRunSeqRef.current[key] = (sourceRunSeqRef.current[key] || 0) + 1);
+    const begun = beginSources(sourceStatesRef.current, keys);
+    sourceStatesRef.current = begun;
+    setSourceStates(begun);
     const settled = await settleSources(
       Object.fromEntries(keys.map(key => [key, loaders[key].load()])) as Record<string, Promise<any>>
     );
     if (!isSessionCurrent(binding)) return { succeeded: [] as string[], failed: keys };
     const results: Record<string, PromiseSettledResult<unknown>> = {};
     for (const key of keys) {
+      // Superseded by a newer run of the same source: discard whole.
+      if (sourceRunSeqRef.current[key] !== runSeq[key]) continue;
       const result = settled[key];
       if (result.status === "fulfilled") {
         try { loaders[key].apply(result.value); results[key] = result; }
         catch (error) { results[key] = { status: "rejected", reason: error }; }
-      } else results[key] = result;
+      } else {
+        // Partial load (BUG-B3-02): show/select what did load, merged
+        // over previously loaded data, while the source stays flagged
+        // stale/error with retry — never a silent empty/zero.
+        const partial = (result.reason as any)?.partial;
+        if (partial !== undefined && loaders[key].applyPartial) {
+          try { loaders[key].applyPartial(partial); } catch { /* keep previous data */ }
+        }
+        results[key] = result;
+      }
     }
+    if (!Object.keys(results).length) return { succeeded: [] as string[], failed: [] as string[] };
     const applied = applySettledSources(sourceStatesRef.current, results,
       key => `Chưa tải được ${SOURCE_LABELS[key] || key}.`);
     sourceStatesRef.current = applied.states;
@@ -416,8 +446,12 @@ export default function App() {
         }
       },
       exams: {
-        load: () => legacy ? settleBootstrap(examService.getExams(), SOURCE_LABELS.exams) : examService.getExams(),
-        apply: value => setExams(dedupeById(value))
+        // BUG-B3-02: exams get the long listBanks budget, and a partial
+        // failure merges what loaded over the previous list instead of
+        // blanking Admin/report to zero.
+        load: () => legacy ? settleBootstrap(examService.getExams(), SOURCE_LABELS.exams, EXAM_SOURCE_TIMEOUT_MS) : examService.getExams(),
+        apply: value => setExams(dedupeById(value)),
+        applyPartial: (partial: Exam[]) => setExams(previous => mergeExamLists(previous, dedupeById(partial || [])))
       },
       questions: { load: () => quizService.getQuestions(), apply: value => setAllQuestions(dedupeById(value)) },
       quizHistory: {
@@ -530,10 +564,16 @@ export default function App() {
     if (bound.userId !== null && sessionUser?.id !== bound.userId) return;
     if (isLegacyAppsScriptAuthMode()) {
       setUnits(legacyUnits.length ? legacyUnits : LEGACY_AUTH_UNITS);
-      // First paint: topics/exams only. Optional/persistence/news sources
-      // load deferred, each with its own state (BUG03). Deferred tasks keep
-      // this binding: after a switch they no-op instead of running as B.
-      await runSources(pickLoaders(sourceLoaders(sessionUser, bound), ["topics", "exams"]), bound);
+      // First paint waits for topics only. Exams (slow Apps Script
+      // listBanks, BUG-B3-02) load in the background under their own
+      // load state: Admin/report show "đang tải/chưa tải được" with
+      // retry instead of blocking login or rendering a false zero,
+      // then populate when the response lands. Optional/persistence/
+      // news sources load deferred, each with its own state (BUG03).
+      // Deferred tasks keep this binding: after a switch they no-op
+      // instead of running as B.
+      void runSources(pickLoaders(sourceLoaders(sessionUser, bound), ["exams"]), bound);
+      await runSources(pickLoaders(sourceLoaders(sessionUser, bound), ["topics"]), bound);
       if (!isSessionCurrent(bound)) return;
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadOptionalLegacyData(sessionUser, bound); }, 500);
@@ -678,6 +718,15 @@ export default function App() {
     if (persistenceFailed.length && sessionUser && isSessionCurrent(binding)) await hydratePersistenceData(sessionUser, persistenceFailed, binding);
   };
 
+  // Admin exam retry (BUG-B3-02): reload only the exams source; loaded
+  // exams stay on screen (stale) while it runs, input untouched.
+  const retryExams = async () => {
+    const sessionUser = authService.getCurrentUser() || currentUser;
+    const binding = bindSession(sessionUser?.id ?? null);
+    if (!isSessionCurrent(binding)) return;
+    await runSources(pickLoaders(sourceLoaders(sessionUser, binding), ["exams"]), binding);
+  };
+
   const initApp = async () => {
     const binding = bindSession(authService.getCurrentUser()?.id ?? null);
     try {
@@ -766,6 +815,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   // Authentication triggers
   const handleLogin = async (user: User | null) => {
     if (user) {
+      // New session: never serve the previous session's bank list.
+      clearExamBankListCache();
       const binding = bindSession(user.id);
       setCurrentUser(user);
       reviewService.setCurrentUser(user.id);
@@ -811,6 +862,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setBookmarkedTopicIds([]);
     setSourceStates({});
     sourceStatesRef.current = {};
+    // Exams are session-scoped: never carry one account's list (or its
+    // bank cache) into the next session.
+    clearExamBankListCache();
+    setExams([]);
     setPendingSync({ pending: 0, deadLetter: 0 });
     setSyncNotice("");
     setProgress([]);
@@ -1206,6 +1261,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         progress={progress}
         questions={allQuestions}
         exams={exams}
+        examLoadState={sourceStates.exams}
+        onRetryExams={retryExams}
         users={users}
         units={units}
         onUpdateUserStatus={handleUpdateUserStatus}
@@ -1220,6 +1277,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         auditLogs={auditLogs}
         quizAttempts={quizAttempts}
         examAttempts={examAttempts}
+        examAttemptsLoadError={examAttemptsLoadError}
         onLogout={handleLogout}
       />
       </Suspense>
@@ -1476,6 +1534,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       exams={exams}
                       allQuestions={allQuestions}
                       attempts={examAttempts}
+                      attemptsLoadError={examAttemptsLoadError}
                       onSaveExamAttempt={handleSaveExamAttempt}
                       onSaveReview={handleSaveReview}
                       activeExamArg={navArg}
@@ -1507,6 +1566,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       progress={progress}
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
+                      exams={exams}
+                      examAttemptsLoadError={examAttemptsLoadError}
                       onNavigate={handleNavigate}
                     /></>
                   );
@@ -1520,6 +1581,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       progress={progress}
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
+                      examAttemptsLoadError={examAttemptsLoadError}
                       onNavigate={handleNavigate}
                       activeReviewArg={navArg}
                       units={units}
@@ -1536,6 +1598,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       progress={progress}
                       questions={allQuestions}
                       exams={exams}
+                      examLoadState={sourceStates.exams}
+                      onRetryExams={retryExams}
                       users={users}
                       units={units}
                       onUpdateUserStatus={handleUpdateUserStatus}
@@ -1550,6 +1614,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       auditLogs={auditLogs}
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
+                      examAttemptsLoadError={examAttemptsLoadError}
                     />
                   );
                 }
