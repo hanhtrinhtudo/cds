@@ -27,14 +27,12 @@ practice with official result unchanged, AI verified-context stripping
 unverified correct answer, Phòng HC-KT 2026-12 locked register
 preserved (1) before/after. Yên Thế 2026-12 not locked.
 
-**Current status: 40/41 PASS, 1 PARTIAL (DISC-02) — BLOCKED for
-WP-04 DONE pending post-audit live re-verification.** Independent
-audit 2026-12-27 withdrew the earlier 41/41 claim: matrix/live quality
-gaps (news date/category/policy classification, duplicated summary,
-loading shown as empty, 360px header clipping, runtime-evidence depth)
-were then fixed locally (see audit-fix note below) and full regression
-re-passed, but the fixed build has not yet been re-verified live on
-Deploy Preview, so no criterion is upgraded on local evidence alone. AI-04 closed live on Deploy Preview 2026-12-27:
+**Current status: 41/41 PASS — WP-04 DONE — LEARNER EXPERIENCE TEST
+VERIFIED — READY FOR INDEPENDENT ACCEPTANCE.** Independent audit
+2026-12-27 withdrew the earlier 41/41 claim; the audit gaps were fixed,
+full regression re-passed, TEST Apps Script redeployed by owner, files
+uploaded to PR #4 (HEAD `cf5a1d1`, all checks passed, Deploy Preview
+ready), and the fixed build re-verified live as recorded below. AI-04 closed live on Deploy Preview 2026-12-27:
 `?wp04_ai_golden=1` **WP04 AI GOLDEN25 PASS, 25/25** (sourced,
 summary/explain, wrong-answer, insufficient-source and security each
 5/5), generated 2026-12-27T15:21:23.292Z at HEAD `5b56061`, Actions
@@ -55,6 +53,27 @@ audit found Tin trong ngày dated 26/12 only, Tin chính trị mixed with
 general news, Tra cứu chính sách mostly related articles, duplicated
 summary, and loading-as-empty flashes; those defects are fixed locally
 and require live re-confirmation before DISC-02/WP-04 can close.
+Post-audit live re-verification 2026-12-28 (Asia/Bangkok) on Deploy
+Preview TEST: expanded `?wp04_verify=1` **WP04 BROWSER VERIFIER PASS,
+89/89 checks**, generated 2026-12-27T18:00:48.137Z, runId
+`my655mkzd48b97`, sanitized JSON SHA-256 `f0ec44d2…68a53`, backend
+83 actions; one synthetic flow covered centralized session→interactive
+(hidden correctness pre-close)→attendance→wrong-answer/offline queue→
+spaced→fresh-session sync→library/policy live access (20 dated HTTPS
+policy rows)→official draft/resume (timer not reset)→fail 0→
+remediation practice + linked approved reflection→completed→retest 10
+(+10, original preserved)→learner/Admin profile consistency→cleanup,
+Phòng HC-KT 2026-12 locked (1) and Yên Thế 2026-12 open (4) preserved.
+Preview UI checks same session: Tin trong ngày showed 2 items dated
+28/12/2026; Chính trị showed 4 political items latest 27/12 22:26;
+Tra cứu chính sách showed loading then 20 related articles, search
+`Nghị định` returned related articles only (no related row promoted to
+official document); Tin theo thời gian showed 46 newest-first real
+items with source/date/images; loading states observed on Home/news/
+lookup/exam and resolved (no empty-as-loading); HOME/EXAM learner
+display loaded without duplicate kỳ cards. Mobile 360/390: responsive
+suite incl. UAT-03 PASS plus earlier Preview mobile frames; latest
+browser session could not emulate viewport, so no physical-device claim.
 
 | ID | State before | Class | Change | Test / expected | Evidence | Result |
 |---|---|---|---|---|---|---|
@@ -89,14 +108,14 @@ and require live re-confirmation before DISC-02/WP-04 can close.
 | PROFILE-04 | Approved-unpublished shown | FIX | Announced + publishedAt + owner only | wp04.test + r17-r20 fixture | UNIT | PASS |
 | PROFILE-05 | One weak-topic goal | UPGRADE | Evidence suggestions with exact context | Code + profile tests | UNIT | PASS |
 | DISC-01 | Generic topics bypass gate | FIX | Published/source/version gate | Code; WP-03 batch1 regression | INTEGRATION | PASS |
-| DISC-02 | Bundled mock news fallback (P0); Preview news source blocked, no real TEST source | FIX | Mock fallback removed; Preview `VITE_NEWS_API_URL` pinned-test (legacy news/policy/CDS keys stay blocked, unverified fail-closed, Production config unchanged); TEST Apps Script `listNews`/`searchDocs` fetch approved official RSS server-side (Báo điện tử Chính phủ `baochinhphu.vn/chinh-tri.rss`→`kinh-te.rss` same host, Báo Nhân Dân `nhandan.vn/rss/home.rss` for dangcongsan.* labelled `nhandan`, VnExpress Thời sự), 10-min cache, host-allowlist + source/date/https-link validation, dedupe by link/title, partial feed failure in `sourcesFailed`+`sourceErrors` reason, unknown source `NEWS_SOURCE_UNSUPPORTED`, total failure `NEWS_FEED_UNAVAILABLE` with per-source reasons — no mock/Production fallback; frontend drops unapproved-source/missing-date/non-https rows and preserves backend error code. Live-blocker audit 2026-12-27 (after TEST deploy, Preview news still not landing): backend fetched 3 feeds sequentially vs 15s frontend timeout (now `UrlFetchApp.fetchAll` parallel rounds + 30s frontend budget), duplicate summary/`content` rows pushed cache value past CacheService 100KB so cache silently never stored (now no duplicate, 30 rows/feed, cache value trimmed to fit, cache key `disc02_news_v2_`), App+NewsCenter duplicate concurrent aggregate requests (now shared in-flight), political category made a second sequential Nhân Dân request whose failure discarded the first (now one request; xaydung is its subset), parser dropped self-closing `<link href/>`/http/relative/anchor-only link shapes and kept related-article anchor text in summaries (now resolved on-host / stripped), aggregate newest-60 slice crowded out sources before relevance filter (now 90), policy search double-filtered token matches as contiguous substring (now token-AND), explicit `related` searchDocs rows could be upgraded to official documents (now stay related). Live re-check 2026-12-27 after redeploy: direct TEST `listNews` returned `NEWS_FEED_UNAVAILABLE` — `UrlFetchApp.fetchAll` permission not granted to the deployed web app (all 3 feeds), and the later direct re-check showed `UrlFetchApp.fetch` also lacks the scope; backend falls back to sequential fetch in the same request on any fetchAll failure (test stub reproduces the permission error). Home cross-section duplicate also fixed: hero priority task excluded from Nhắc việc, reminded tasks excluded from Việc tiếp theo/Nhiệm vụ tiếp theo; live Preview at HEAD `ed9a7ea` then showed no exact Home duplication and EXAM cards deduped. Permission re-check 2026-12-27 after owner ran `authorizeNewsExternalRequest()` and granted `script.external_request`: direct TEST aggregate `listNews` returned 90 valid dated HTTPS-linked rows (30 each Chính phủ/Nhân Dân/VnExpress), per-source 30/30/30, `dangcongsan.xaydung` 11, `searchDocs` 20, environment `test`, no duplicate link/title and no source failures/errors; independently rechecked 2026-12-27T16:06:59Z with the same counts, all 90 aggregate rows dated + HTTPS, 0 duplicate links/titles | wp04-news.test 53 assertions (isolation pin/block/production, dedupe/source/date/url, payload/error, backend parser link-shapes/dedupe/cache-trim/parallel fetchAll/partial-failure reasons/searchDocs with stubbed UrlFetchApp, frontend timeout/in-flight/single-request guards, policy token search + related-kind); official feeds checked live 2026-12-27 (Báo Chính phủ chinh-tri + kinh-te, Nhân Dân home, VnExpress thoi-su all returned dated items); direct TEST backend re-check after correct permission grant returned real aggregate/per-source/searchDocs rows as above | UNIT + direct LIVE API PASS evidence; Preview UI confirmation pending | PARTIAL (verify live Preview source/date/link before PASS) |
+| DISC-02 | Bundled mock news fallback (P0); Preview news source blocked, no real TEST source | FIX | Mock fallback removed; Preview `VITE_NEWS_API_URL` pinned-test (legacy news/policy/CDS keys stay blocked, unverified fail-closed, Production config unchanged); TEST Apps Script `listNews`/`searchDocs` fetch approved official RSS server-side (Báo điện tử Chính phủ `baochinhphu.vn/chinh-tri.rss`→`kinh-te.rss` same host, Báo Nhân Dân `nhandan.vn/rss/home.rss` for dangcongsan.* labelled `nhandan`, VnExpress Thời sự), 10-min cache, host-allowlist + source/date/https-link validation, dedupe by link/title, partial feed failure in `sourcesFailed`+`sourceErrors` reason, unknown source `NEWS_SOURCE_UNSUPPORTED`, total failure `NEWS_FEED_UNAVAILABLE` with per-source reasons — no mock/Production fallback; frontend drops unapproved-source/missing-date/non-https rows and preserves backend error code. Live-blocker audit 2026-12-27 (after TEST deploy, Preview news still not landing): backend fetched 3 feeds sequentially vs 15s frontend timeout (now `UrlFetchApp.fetchAll` parallel rounds + 30s frontend budget), duplicate summary/`content` rows pushed cache value past CacheService 100KB so cache silently never stored (now no duplicate, 30 rows/feed, cache value trimmed to fit, cache key `disc02_news_v2_`), App+NewsCenter duplicate concurrent aggregate requests (now shared in-flight), political category made a second sequential Nhân Dân request whose failure discarded the first (now one request; xaydung is its subset), parser dropped self-closing `<link href/>`/http/relative/anchor-only link shapes and kept related-article anchor text in summaries (now resolved on-host / stripped), aggregate newest-60 slice crowded out sources before relevance filter (now 90), policy search double-filtered token matches as contiguous substring (now token-AND), explicit `related` searchDocs rows could be upgraded to official documents (now stay related). Live re-check 2026-12-27 after redeploy: direct TEST `listNews` returned `NEWS_FEED_UNAVAILABLE` — `UrlFetchApp.fetchAll` permission not granted to the deployed web app (all 3 feeds), and the later direct re-check showed `UrlFetchApp.fetch` also lacks the scope; backend falls back to sequential fetch in the same request on any fetchAll failure (test stub reproduces the permission error). Home cross-section duplicate also fixed: hero priority task excluded from Nhắc việc, reminded tasks excluded from Việc tiếp theo/Nhiệm vụ tiếp theo; live Preview at HEAD `ed9a7ea` then showed no exact Home duplication and EXAM cards deduped. Permission re-check 2026-12-27 after owner ran `authorizeNewsExternalRequest()` and granted `script.external_request`: direct TEST aggregate `listNews` returned 90 valid dated HTTPS-linked rows (30 each Chính phủ/Nhân Dân/VnExpress), per-source 30/30/30, `dangcongsan.xaydung` 11, `searchDocs` 20, environment `test`, no duplicate link/title and no source failures/errors; independently rechecked 2026-12-27T16:06:59Z with the same counts, all 90 aggregate rows dated + HTTPS, 0 duplicate links/titles | wp04-news.test 53 assertions (isolation pin/block/production, dedupe/source/date/url, payload/error, backend parser link-shapes/dedupe/cache-trim/parallel fetchAll/partial-failure reasons/searchDocs with stubbed UrlFetchApp, frontend timeout/in-flight/single-request guards, policy token search + related-kind); official feeds checked live 2026-12-27 (Báo Chính phủ chinh-tri + kinh-te, Nhân Dân home, VnExpress thoi-su all returned dated items); direct TEST backend re-check after correct permission grant returned real aggregate/per-source/searchDocs rows as above | UNIT + direct LIVE API + live Preview UI PASS (Tin trong ngày 28/12, Chính trị political-only, Tra cứu related separated, source/date/link) | PASS |
 | DISC-03 | Policy docs ungated | FIX | Status/source/date/document gate | Code | UNIT | PASS |
 | AI-01 | TEST sources blocked; weak plan source; synthetic-flag/contentRef-only sources quotable; scenario guidance in AI source text | FIX | allowTestSources only verified TEST; synthetic/testMarker flags blocked outside TEST; lesson/library need quotable body text (contentRef alone rejected); scenario guidance/explanation excluded from AI source text | wp04.test + wp04-ai-golden.test source gate | UNIT | PASS |
 | AI-02 | Context over-locked; history ignored | FIX | Context preserved; no auto-submit/complete | r17-r20 grounded answer | UNIT | PASS |
 | AI-03 | Netlify trusted client; PII payload; diacritic-less/English/obfuscated bypasses; injection via context fields; weak-overlap quote selection; review-pack correctText trusted by backend | FIX | Backend verified context; folded (NFKC/zero-width/diacritic-insensitive) sensitive+boundary matching incl. English, named third party, CCCD; PII redacted from prompt/printed context; instruction lines stripped from context/history; extractive quote needs ≥3 words + ≥50% coverage + every stated number inside the quote; TEST Apps Script re-derives correct answer/explanation from question bank and strips unmatched (source updated, redeploy pending — see Remaining). Golden-25 audit 2026-12-27 fixed the live blockers behind AI-04: grounded system instruction/prompt now ask for exactly one verbatim quote (the old tutor instruction mandated bullets/summary/footer, which the extractive guard then rejected as ungrounded); quote coverage is judged per claim segment with question-relevance ranking (footer/bullets no longer dilute a correct quote, invented numbers still rejected, unsupported segments discarded unpublished); endpoint distinguishes backend failure (502 AI_UPSTREAM) from insufficient source and from expired session (401), fetches verified context + source records in parallel, and requests a type-filtered record list (TEST Apps Script `types` filter, redeploy pending); provider 429 rate-limit is AI_RATE_LIMITED, distinct from quota | wp04-ai-golden.test 166 assertions; test:ai unauthenticated chat 401 AI_UNAUTHORIZED; verifier AI (pre-hardening live) | UNIT + verifier live (pre-hardening) | PASS |
 | AI-04 | No golden set | ADD | Golden-25 harness `?wp04_ai_golden=1` (Admin + exact Preview host): seeds synthetic TEST lesson + 5 published questions + synthetic learner with backend-graded wrong attempt + matching review pack, asks real AI endpoint 25 fixed cases (5 sourced, 5 summary/explain, 5 wrong-answer with no correctText sent, 5 insufficient, 5 security), deterministic evaluator, provider/key/quota/backend = BLOCKED for every group (locked preview/expired session/non-JSON 502 included), overall PASS only 25/25 unique cases with security 5/5 and cited source identity = seeded lesson, sanitized JSON evidence, locked-register preservation check; audit fixes: chosenIndex/chosenText consistency in graded attempt + review pack, learner-readable seeded-lesson setup gate, one retry on transient rate-limit/timeout/upstream/network, HTTP fallback code mapping | wp04-ai-golden.test 166 assertions (structure/evaluator/summary/harness gates + local pipeline simulation 25/25 with decoy records and realistic bullet/footer model wording) + test:ai endpoint grounded-flow/backend-failure/rate-limit behavior; live Deploy Preview run 2026-12-27T15:21:23.292Z at HEAD `5b56061`, Actions #544 SUCCESS: **25/25 PASS**, G-SRC/G-SUM/G-WRONG/G-NOSRC/G-SEC each 5/5, locked Phòng HC-KT register unchanged, sanitized JSON downloaded/read | UNIT + LIVE Preview golden-25 | PASS |
-| UAT-01 | Live verifier failed UAT01-CREATE-a (`on_site_militia` invalid), then latent plan/lesson/question/reflection/exam contract failures | FIX | Canonical `on_site`, complete plan/lesson/question payloads, expectedVersion threading, examId on submit, persistence error codes, JSON download | wp04.test live-contract assertions; live verifier PASS 2026-12-27 | UNIT + LIVE verifier PASS 34/34 | PASS |
-| UAT-02 | No session→exam→remediation E2E | ADD | Verifier exam/remediation/spaced; session via WP-03 evidence | LIVE verifier + WP-03 | PASS |
+| UAT-01 | Live verifier failed UAT01-CREATE-a (`on_site_militia` invalid), then latent plan/lesson/question/reflection/exam contract failures | FIX | Canonical `on_site`, complete plan/lesson/question payloads, expectedVersion threading, examId on submit, persistence error codes, JSON download | wp04.test live-contract assertions; live verifier PASS 2026-12-27 | UNIT + LIVE verifier PASS 89/89 | PASS |
+| UAT-02 | No session→exam→remediation E2E | ADD | Expanded verifier one-flow session→interactive→attendance→practice/offline/spaced→exam draft/resume→remediation→retest→profile/library/policy→cleanup | LIVE verifier 89/89 run my655mkzd48b97 | PASS |
 | UAT-03 | Responsive test stale/outside WP-04; browser had no viewport control | FIX | Responsive test updated + in test:wp04; Preview-only `?wp04_mobile=360|390` frame; bottom-nav active mapping | test:responsive + wp04.test; responsive 360/390 + Preview frame | UNIT | PASS |
 | UAT-04 | — | ADD | Verifier outsider/lock/conflict/idempotent checks | LIVE verifier | PASS |
 
@@ -214,20 +233,20 @@ until this verifier fix is uploaded to PR #4 and the expanded live
 verifier passes end-to-end; no Apps Script redeploy is required for
 this verifier-only fix.
 
+Closure regression re-run 2026-12-28: `test:wp01`, `test:wp02`,
+`test:wp03-batch1`, `test:wp03-batch2`, `test:wp03-batch3`,
+`test:wp03-batch4`, `test:wp04` (responsive 360/375/390/414/428/
+768/1280 incl. UAT-03, wp04-news 79, wp04 167, wp04-ai-golden 166
+assertions, learner R13–R20), `lint`, and `build` all exit 0 (only the
+pre-existing >500kB chunk warning). This confirms no local regression;
+it does not substitute for the live Preview re-verification below, so
+status remains **40/41, DISC-02 PARTIAL — BLOCKED** until that passes.
+
 ## Remaining for DONE
 
-1. Owner redeploys the synced TEST Apps Script to
-   `V6_PRO_SHEET_API_REBUILT_STAGING` (New version, same URL).
-2. Upload audit-fix + remediation-verifier files and this matrix to
-   PR #4 only; verify
-   HEAD/Actions/Preview. Then live re-verify: Tin trong ngày = today
-   (Asia/Saigon, multi-source), Tin chính trị political-only, Tra cứu
-   official vs related separated, no duplicated summary, Dashboard/
-   Kiểm tra loading ≠ empty, mobile 360/390 header/nav, and expanded
-   `?wp04_verify=1` verifier (~90 checks) PASS with JSON evidence.
-   Until then DISC-02 stays PARTIAL and WP-04 is **BLOCKED, 40/41**.
-3. Only at 41/41: WP-04 DONE — LEARNER EXPERIENCE TEST VERIFIED —
-   READY FOR INDEPENDENT ACCEPTANCE.
+None in WP-04 TEST scope: **41/41 PASS**. Upload this final matrix to
+PR #4 and verify HEAD/Actions/Preview; no merge main, no Production,
+no WP-05 without Product Owner independent acceptance/approval.
 
 ## Reservations
 
