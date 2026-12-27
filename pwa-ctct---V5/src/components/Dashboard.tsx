@@ -277,7 +277,7 @@ export default function Dashboard({
               ))}
               {dashboardNotices.length === 0 && newsLoading && <Skeleton variant="news" />}
               {dashboardNotices.length === 0 && !newsLoading && (
-                <p className="py-2 text-sm text-[var(--app-color-text-muted)]">{newsLoadError ? "Không thể tải tin tức." : "Chưa có tin mới."}</p>
+                <p className="py-2 text-sm text-[var(--app-color-text-muted)]">{newsLoadError || "Chưa có tin mới."}</p>
               )}
             </div>
           </section>

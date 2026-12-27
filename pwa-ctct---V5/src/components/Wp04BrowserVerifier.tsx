@@ -47,13 +47,30 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
     };
     try {
       check("ENV-TEST-ONLY", allowed, "exact Deploy Preview host + wp04_verify=1");
-      check("ENV-ADMIN", ["admin", "political_officer"].includes(String(currentUser?.role || "")),
+      check("ENV-ADMIN", currentUser?.role === "admin",
         `saved Admin session role=${currentUser?.role || "unknown"}`);
       const health = await call("system.health", {}, null);
       check("ENV-HEALTH", health.ok === true
         && (health.actions || []).includes("assessment_check_answer")
         && (health.actions || []).includes("ai_verified_context"),
       `TEST backend actions=${(health.actions || []).length} incl. WP-04 actions; build=${health.build || "unknown"}`);
+      const persistenceHealth = await call("persistence.health", {}, null);
+      check("ENV-PERSISTENCE-HEALTH", persistenceHealth.ok === true
+        && (persistenceHealth.actions || []).includes("quizAttempt.save")
+        && (persistenceHealth.actions || []).includes("progress.upsert"),
+      `persistence actions=${(persistenceHealth.actions || []).length}`);
+      const lockedSnapshot = async () => {
+        const all = await call("quality_records_list");
+        return (all.records || []).filter((r: any) => r.type === "register"
+          && r.status === "locked" && String(r.payload?.period) === "2026-12"
+          && String(r.unit || r.payload?.unit || "") === "Phòng HC-KT")
+          .map((r: any) => ({ id: r.id, unit: r.unit || r.payload?.unit,
+            version: r.version, payload: r.payload }))
+          .sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)));
+      };
+      const lockedBefore = await lockedSnapshot();
+      check("UAT04-LOCK-BASELINE", lockedBefore.length >= 1,
+        `locked Phòng HC-KT 2026-12 registers=${lockedBefore.length}`);
       const runId = `${Date.now().toString(36)}${randomHex(3)}`;
       const topicId = `topic_wp04_${runId}`;
       const lessonId = `lesson_wp04_${runId}`;
@@ -68,11 +85,16 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
         const created = await call("admin_bulk_create_militia", { users: [{
           username, fullName: `TEST WP04 ${label.toUpperCase()} ${runId}`,
           unit: "Ban CHQS xã Yên Thế", villageId: "YT01", village: "Thôn Đề Nắm",
-          militiaCategory: "on_site_militia", role: "member", temporaryPassword: temporary,
+          militiaCategory: "on_site", role: "member", temporaryPassword: temporary,
           synthetic: true, testMarker: "WP04_SYNTHETIC",
         }] });
-        const row = (created.created || created.users || [])[0];
-        check(`UAT01-CREATE-${label}`, row?.id, `synthetic learner ${username} created`);
+        const row = (created.created || created.users || [])
+          .find((item: any) => item?.username === username);
+        const createErrors = [...(created.failed || []), ...(created.skipped || [])]
+          .map((item: any) => item?.error || item?.code).filter(Boolean).join("; ");
+        check(`UAT01-CREATE-${label}`, row?.id,
+          row?.id ? `synthetic learner ${username} created`
+            : `synthetic learner ${username} not created${createErrors ? `: ${createErrors}` : ""}`);
         await call("admin_confirm_handover", { id: row.id, identityVerified: true });
         const temp = await call("login", { username, account: username, password: temporary }, null);
         secrets.current.add(temp.token);
@@ -89,19 +111,26 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       // Published lesson + 2 published review questions (synthetic TEST content).
       await call("quality_record_upsert", { record: {
         id: planId, type: "plan", status: "approved",
-        payload: { title: `TEST WP04 Kế hoạch ${runId}`, versionLabel: "v1",
+        payload: { title: `TEST WP04 Kế hoạch ${runId}`,
+          basis: `TEST WP04 fixture ${runId}`, approver: "TEST WP04",
+          audience: "TEST WP04 synthetic", program: `TEST WP04 ${runId}`,
+          evidenceRef: "TEST WP04 fixture",
           startsAt: new Date(Date.now() - 86400e3).toISOString(),
           endsAt: new Date(Date.now() + 30 * 86400e3).toISOString() },
       } });
-      await call("quality_record_upsert", { record: {
-        id: lessonId, type: "lesson", status: "published",
-        payload: { topicId, planId, title: `TEST WP04 Bài học ${runId}`, objective: "Mục tiêu kiểm chứng WP-04",
-          content: "Nội dung tổng hợp chỉ dùng kiểm chứng TEST.", source: "TEST WP04 fixture",
-          versionLabel: "v1", reflectionRequired: "true", selfCheckRequired: "true",
-          publishedAt: new Date().toISOString() },
+      const lessonPayload = { topicId, planId, title: `TEST WP04 Bài học ${runId}`,
+        objective: "Mục tiêu kiểm chứng WP-04", instructor: "TEST WP04",
+        content: "Nội dung tổng hợp chỉ dùng kiểm chứng TEST.", source: "TEST WP04 fixture",
+        versionLabel: "v1", reflectionRequired: "true", quizRequired: "true",
+        reviewQuestions: "TEST WP04 câu hỏi củng cố" };
+      const approvedLesson = await call("quality_record_upsert", { record: {
+        id: lessonId, type: "lesson", status: "approved", payload: lessonPayload,
       } });
+      await call("quality_record_upsert", { record: {
+        id: lessonId, type: "lesson", status: "published", payload: lessonPayload,
+      }, expectedVersion: approvedLesson.record.version });
       const questions = [1, 2].map((n) => ({
-        id: `q_wp04_${runId}_${n}`, topicId, topicTitle: `TEST WP04 ${runId}`,
+        id: `q_wp04_${runId}_${n}`, topicId, lessonId, lessonTitle: `TEST WP04 Bài học ${runId}`, topicTitle: `TEST WP04 ${runId}`,
         questionText: `TEST WP04 câu ${n}: phương án đúng là A?`,
         options: ["Đúng", "Sai một", "Sai hai", "Sai ba"], correctAnswers: [0],
         explanation: "Giải thích TEST WP04.", reference: "TEST WP04 fixture",
@@ -173,25 +202,35 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
             situationResponse: "Liên hệ tình huống TEST WP04.",
             commitment: "Cam kết hành động TEST WP04.", ...extra } },
       });
-      await call("quality_record_upsert", reflection("submitted"), learner.token);
+      const submittedReflection = await call("quality_record_upsert", reflection("submitted"), learner.token);
       await expectFail("LEARN05-SELF-REVIEW",
         call("quality_record_upsert", reflection("reviewed"), learner.token),
         /REFLECTION_SELF_REVIEW_FORBIDDEN/);
-      await call("quality_record_upsert",
-        reflection("returned", { reviewComment: "Bổ sung liên hệ thực tiễn (TEST)." }));
+      const returnedReflection = await call("quality_record_upsert",
+        { ...reflection("returned", { reviewComment: "Bổ sung liên hệ thực tiễn (TEST)." }),
+          expectedVersion: submittedReflection.record.version });
       const afterReturn = await call("quality_records_list", {}, learner.token);
       check("LEARN05-RETURNED", (afterReturn.records || []).some((r: any) =>
-        r.id === reflectionId && r.status === "returned"), "learner sees returned reflection + comment");
+        r.id === reflectionId && r.status === "returned"
+        && String(r.payload?.reviewComment || r.payload?.reviewNote || "").includes("Bổ sung")),
+      "learner sees returned reflection + comment");
+      const resubmittedReflection = await call("quality_record_upsert",
+        { ...reflection("submitted", {
+            situationResponse: "Liên hệ tình huống đã bổ sung (TEST WP04).",
+            commitment: "Cam kết hành động đã bổ sung (TEST WP04)." }),
+          expectedVersion: returnedReflection.record.version }, learner.token);
       await call("quality_record_upsert",
-        reflection("submitted", { content: "Bài thu hoạch đã bổ sung (TEST WP04)." }), learner.token);
-      await call("quality_record_upsert", reflection("reviewed", { reviewComment: "Đạt (TEST)." }));
+        { ...reflection("reviewed", { reviewComment: "Đạt (TEST)." }),
+          expectedVersion: resubmittedReflection.record.version });
       const completed = await call("progress.upsert", {
         topicId, status: "COMPLETED", progressPercent: 100,
       }, learner.token);
       check("LEARN04-COMPLETE", completed.ok === true, "completion confirmed with quiz pass + approved reflection");
       const progress = await call("assignment_progress",
         { assignmentId, topicId, progressPercent: 100 }, learner.token);
-      check("UAT01-ASSIGNMENT-PROGRESS", progress.ok === true, "assignment progress reconciled");
+      check("UAT01-ASSIGNMENT-PROGRESS", progress.ok === true && progress.updated === 1
+        && progress.completionEvidence?.complete === true,
+      `assignment progress updated=${progress.updated} complete=${progress.completionEvidence?.complete}`);
 
       // Wrong-question spaced schedule from failed attempt; not due yet -> NOT_DUE.
       const records = await call("quality_records_list", {}, learner.token);
@@ -220,10 +259,11 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       check("EXAM03-START", attemptId, `official attempt=${attemptId || "missing"}`);
       const wrongAnswers = { [questions[0].id]: [1], [questions[1].id]: [1] };
       await call("assessment_exam_save_draft", { attemptId, answers: wrongAnswers }, learner.token);
-      const submitted = await call("assessment_submit", { attemptId, answers: wrongAnswers }, learner.token);
+      const submitted = await call("assessment_submit",
+        { examId: examPayload.id, attemptId, answers: wrongAnswers }, learner.token);
       const originalScore = Number(submitted.result?.Score ?? submitted.result?.score ?? submitted.score);
       check("EXAM04-FAIL", originalScore === 0, `official score=${originalScore}`);
-      const originalResultId = String(submitted.result?.ResultID || submitted.result?.resultId || attemptId);
+      const originalResultId = String(submitted.resultId || submitted.item?.ResultID || attemptId);
       await expectFail("UAT04-OUTSIDER-RESULT",
         call("assessment_review", { attemptId: originalResultId }, outsider.token), /FORBIDDEN|NOT_FOUND|phạm vi|quyền/i);
       const remedial = await call("remedial_assign", { attemptId: originalResultId, topicId });
@@ -248,12 +288,10 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
         && !(aiCtx.wrongAnswers || []).some((w: any) => w.correctText === "Đáp án bịa"),
       "unverified AI correct-answer stripped by backend");
 
-      // Locked HC-KT period unchanged; Yên Thế not locked by this run.
-      const all = await call("quality_records_list");
-      const locked = (all.records || []).filter((r: any) => r.type === "register"
-        && r.status === "locked" && String(r.payload?.period) === "2026-12");
-      check("UAT04-LOCK-PRESERVED", locked.length >= 1,
-        `locked 2026-12 registers=${locked.length} (unchanged, not re-locked)`);
+      const lockedAfter = await lockedSnapshot();
+      check("UAT04-LOCK-PRESERVED",
+        JSON.stringify(lockedAfter) === JSON.stringify(lockedBefore),
+        `locked Phòng HC-KT 2026-12 unchanged (${lockedAfter.length} register)`);
 
       const result = {
         result: "WP04 BROWSER VERIFIER PASS", generatedAt: new Date().toISOString(),
@@ -286,6 +324,15 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       <button type="button" onClick={run} disabled={running}>
         {running ? "Đang chạy…" : "Chạy kiểm chứng WP-04"}
       </button>
+      {evidence && (
+        <button type="button" style={{ marginLeft: 8 }} onClick={() => {
+          const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url; link.download = "wp04-browser-evidence.json"; link.click();
+          URL.revokeObjectURL(url);
+        }}>Tải JSON</button>
+      )}
       <pre style={{ whiteSpace: "pre-wrap", marginTop: 16 }}>{log.join("\n")}</pre>
       {evidence && (
         <>

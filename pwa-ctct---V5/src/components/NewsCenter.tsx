@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Share2, Sparkles, User } from "lucide-react";
-import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterRelevantNews, newsService, PolicyDoc } from "../services/newsService";
+import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterRelevantNews, isNewsSourceUnavailable, NEWS_UNAVAILABLE_MESSAGE, newsService, PolicyDoc } from "../services/newsService";
 import { cleanNewsText, formatViDate, formatViDateTime, friendlySourceName, normalizeSearchText, parseDisplayDateTime } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { AppContainer, AppPage, AppStack } from "./layout";
@@ -112,9 +112,11 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         setNewsStaleAt(newsService.wasFallbackUsed() ? new Date() : null);
         setNewsLoadError("");
       })
-      .catch(() => {
+      .catch(error => {
         if (!active) return;
-        setNewsLoadError("Chưa tải được tin tức. Đồng chí kiểm tra kết nối rồi thử lại.");
+        setNewsLoadError(isNewsSourceUnavailable(error)
+          ? NEWS_UNAVAILABLE_MESSAGE
+          : "Chưa tải được tin tức. Đồng chí kiểm tra kết nối rồi thử lại.");
       })
       .finally(() => active && setLoading(false));
     return () => { active = false; };
@@ -154,11 +156,13 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       setOnlineNews(dedupeNews(items));
       setNewsStaleAt(usedFallback ? new Date() : null);
       setNewsLoadError("");
-    } catch {
+    } catch (error) {
       // Không giữ tin của chuyên mục trước dưới tên chuyên mục mới.
       setOnlineNews([]);
       setNewsStaleAt(null);
-      setNewsLoadError("Chưa tải được tin trong chuyên mục này. Đồng chí kiểm tra kết nối rồi thử lại.");
+      setNewsLoadError(isNewsSourceUnavailable(error)
+        ? NEWS_UNAVAILABLE_MESSAGE
+        : "Chưa tải được tin trong chuyên mục này. Đồng chí kiểm tra kết nối rồi thử lại.");
     } finally {
       setLoading(false);
     }
@@ -173,13 +177,15 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       setLastPolicySearchKey(JSON.stringify({ q, type, range, limit }));
       setPolicyStaleAt(newsService.wasFallbackUsed() ? new Date() : null);
       setPolicyLoadError("");
-    } catch {
+    } catch (error) {
       // Giữ kết quả lần tìm trước nhưng phải nói rõ đó là dữ liệu cũ.
       if (policyDocs.length > 0) setPolicyStaleAt(new Date());
       setPolicyLoadError(
-        policyDocs.length > 0
-          ? "Chưa cập nhật được văn bản mới; đang hiển thị kết quả của lần tìm trước, có thể đã cũ."
-          : "Chưa tải được văn bản chính sách. Đồng chí kiểm tra kết nối rồi thử lại."
+        isNewsSourceUnavailable(error)
+          ? NEWS_UNAVAILABLE_MESSAGE
+          : policyDocs.length > 0
+            ? "Chưa cập nhật được văn bản mới; đang hiển thị kết quả của lần tìm trước, có thể đã cũ."
+            : "Chưa tải được văn bản chính sách. Đồng chí kiểm tra kết nối rồi thử lại."
       );
     } finally {
       setPolicyLoading(false);
