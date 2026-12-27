@@ -276,8 +276,11 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   }
   practiceHistory.sort(byDateDesc);
 
+  // Kết quả kiểm tra phải thuộc đúng học viên được chọn: lượt thiếu
+  // userId/learnerId không được mặc định thuộc về hồ sơ đang mở (Admin
+  // mở hồ sơ B không được thấy lượt của A/Admin/lượt không rõ chủ).
   const examAttempts = dedupeAttemptsByIdentity(
-    (input.examAttempts || []).filter(e => e && own(e)
+    (input.examAttempts || []).filter(e => e && String(e.userId || e.learnerId || "") === userId
       && ["submitted", "graded", "reviewed"].includes(String(e.status))
       && e.gradedByBackend !== false && attemptScore(e) !== null
       // Ôn tập/không rõ loại không bao giờ thành kết quả chính thức/thi thử.
@@ -438,7 +441,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   const attemptById = attemptByIdentity(examAttempts);
   const seenRetestAssignment = new Set<string>();
   const retests = [...examAttempts]
-    .filter(e => e.remediationAssignmentId && e.baselineAttemptId && String(e.assessmentType || "official") === "official")
+    .filter(e => e.remediationAssignmentId && e.baselineAttemptId && resolveAttemptKind(e, exams) === "official")
     .sort((a, b) => String(a.submittedAt || a.startedAt || "").localeCompare(String(b.submittedAt || b.startedAt || "")))
     .filter(e => { const k = String(e.remediationAssignmentId); if (seenRetestAssignment.has(k)) return false; seenRetestAssignment.add(k); return true; })
     .map(e => {
@@ -483,7 +486,7 @@ const comparable = Boolean(baseline && score !== null && baselineScore !== null)
     partial: Boolean(input.unavailable?.length),
     unavailable: input.unavailable || [],
     activeOfficialExam: (input.examAttempts || []).some(e =>
-      e && own(e) && e.status === "in_progress" && (e.assessmentType || "official") === "official"),
+      e && String(e.userId || e.learnerId || "") === userId && e.status === "in_progress" && resolveAttemptKind(e, exams) === "official"),
     tasks,
     progress: {
       requiredCompleted, requiredTotal, requiredPercent: pct(requiredCompleted, requiredTotal),
