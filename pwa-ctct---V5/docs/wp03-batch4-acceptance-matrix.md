@@ -3,9 +3,47 @@
 Baseline: PR #4 HEAD `2fe3c9c`, Actions #483 SUCCESS (independent
 acceptance), Deploy Preview ready, Apps Script TEST
 `V6_PRO_SHEET_API_REBUILT_STAGING`.
-Status: **BLOCKED for DONE — independent acceptance Batch 4 7/12 PASS,
-5 PARTIAL (REG-02, REG-03, REG-04, INS-03, E2E-04), WP-03 55/60.
-No merge, no Production, no WP-04.**
+Status: **WP-03 DONE — TEST VERIFIED — READY FOR INDEPENDENT
+ACCEPTANCE. Batch 1–3 48/48 + Batch 4 12/12 = 60/60 PASS, 0 PARTIAL,
+0 FAIL, 0 UNVERIFIED. No merge, no Production, no WP-04.**
+
+Final browser-verifier live evidence 2026-12-27 18:20 +07
+(`2026-12-27T11:20:18.851Z`), Deploy Preview TEST /
+`V6_PRO_SHEET_API_REBUILT_STAGING`, after owner redeployed the INS03-D
+parity fix: **WP03 BROWSER VERIFY PASS, 57/57 checks PASS** (sanitized
+JSON downloaded and read back; no token/password in evidence).
+FIX-01: 5 concurrent same-operation creates → 1 exam, retry returned
+existing `idempotent=true`, different payload `OPERATION_CONFLICT`,
+independent same-title allowed, read-back exactly one row per operation;
+existing `TEST-HC-KT-2026-12` exams preserved with result counts
+`exam_1798353191420=0`, `exam_1798353196977=1` (locked register source).
+REG-02: learner B 5 sequential + 10 concurrent retries and
+record/ResultID/AttemptID aliases → exactly one register, version
+unchanged, original 0 + retest 10 preserved, average 5.
+REG-03/INS-03: locked Phòng HC-KT 2026-12 adjustment, re-aggregation,
+assessment, batch import and official submit all rejected
+`REGISTER_LOCKED` (import created=0); mismatched appeal rejected
+`INSPECTION_SOURCE_MISMATCH`; learner self-adjust/appeal-other and
+no-basis adjustment rejected; locked register unchanged after probes;
+Ban CHQS xã Yên Thế A–D remained open.
+REG-04: report Yên Thế 4 registers/0 locked/2 inspections (1 phúc khảo,
+1 phúc tra, 2 closed), Phòng HC-KT 1/1/0, all authorized units 5/1/2;
+actual register CSV (6 lines, sha256
+`7bc8e85553c94862bd724e0c226de9de138d70c00e759082078a9428d6b6b04f`)
+and report CSV (36 lines, sha256
+`528d910a593325b1474b17fc6d36be9f92380aa40250c420712ba7e020e60bcb`)
+downloaded, read and matched backend/report, incl. B source refs and
+D adjustment trace; load error distinct from empty/zero.
+E2E-04: learner Admin API `FORBIDDEN`, invalid token `SESSION_EXPIRED`,
+cross-unit register not exposed, fresh learner session preserved
+identity, synthetic reflection submitted, self-review rejected
+`REFLECTION_SELF_REVIEW_FORBIDDEN` without overwrite, authorized Admin
+review succeeded, Yên Thế open after all probes.
+Regression rerun 2026-12-27 after live PASS: `test:wp01`, `test:wp02`,
+`test:wp03-batch1`, `test:wp03-batch2`, `test:wp03-batch3`,
+`test:wp03-batch4`, `lint`, `build` — all exit 0.
+Historical BLOCKED/PARTIAL notes below are superseded by this final
+live evidence.
 
 Browser-session verifier update 2026-12-27: credential-env blocker removed
 without exporting Secure Vault secrets. Deploy Preview now has a TEST-only
@@ -237,17 +275,17 @@ Regression local PASS 2026-12-27: `test:wp01`, `test:wp02`, `test:wp03-batch1`,
 | ID | Expected | Actual evidence | Status |
 |---|---|---|---|
 | REG-01 | Official backend-confirmed results only; 0 valid; wrong source/learner/unit/period, mock/practice/ungraded rejected; retest linked | Unit PASS; runtime register-aggregate PASS, B 0 registered, missing/mock source rejected live | PASS (runtime+unit+Preview) |
-| REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation PASS; independent Preview: B re-aggregation no duplicate row; concurrent/retry covered by behavioral tests; live re-aggregation no duplicate | PASS (runtime+unit+Preview) |
-| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness + organization backend implemented and behaviorally tested local (sync idempotent, HC-KT lock rejects adjustment, Yên Thế stays open), live lock executed 2026-12-27: HC-KT 2026-12 locked, Yên Thế 2026-12 open | PASS (live+unit) |
-| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; independent Preview report 4 register + 2 inspection, CSV buttons present; downloaded CSV verified matching (4 register, 2 closed, 0 locked periods); CSV verified against register/report rows; HC-KT locked vs Yên Thế open distinguished live | PASS (Preview/CSV+unit) |
+| REG-02 | Alias dedupe, retry/concurrent one register row | LIVE API 2026-12-27: B 5 sequential + 10 concurrent retries + record/ResultID/AttemptID aliases → exactly one register, version unchanged, 0+10 avg 5 | PASS (live+unit) |
+| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | LIVE API 2026-12-27: locked HC-KT adjustment/re-aggregation/assessment/batch import/official submit rejected `REGISTER_LOCKED`, import created=0, locked row unchanged, CSV exportable, Yên Thế A–D open | PASS (live+unit) |
+| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | LIVE UI+CSV VERIFIED 2026-12-27: Yên Thế 4/0 locked/2 closed, HC-KT 1/1/0, all 5/1/2; register CSV 6 lines sha256 `7bc8e855…04f`, report CSV 36 lines sha256 `528d910a…bcb`, read back and matched; unit 120-row PASS | PASS (live CSV+unit) |
 | INS-01 | Retest/appeal/inspection correctly typed/linked; inspection no fake learner | Unit PASS; runtime appeal-phuc-tra PASS | PASS (runtime+unit+Preview) |
 | INS-02 | Required fields/source/scope validated frontend+backend | Unit PASS; appeal wrong-learner link rejected live | PASS (runtime+unit) |
-| INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10; HC-KT register locked live, Yên Thế open | PASS (live lock + behavioral bypass tests) |
+| INS-03 | Original and locked register preserved; no bypass | LIVE API 2026-12-27: mismatched appeal `INSPECTION_SOURCE_MISMATCH`, learner self-adjust/appeal-other/no-basis rejected, locked-period writes `REGISTER_LOCKED`, B original 0 + retest 10 preserved, locked HC-KT unchanged | PASS (live+unit) |
 | INS-04 | prepared→submitted→closed trace, authority, idempotent, report | Unit PASS; runtime appeal/phúc tra PASS; independent Preview appeal+inspection closed, report 4+2; CSV shows 2 hồ sơ đã đóng / 2 kết luận | PASS (runtime+unit+Preview/CSV) |
 | E2E-01 | Plan→lesson→publish→assign correct audience | Runtime plan/lesson/questions/assign PASS | PASS (runtime) |
 | E2E-02 | Session→attendance→interactive→reflection→review | Runtime session/attendance/interactive/reflection-quiz/makeup PASS, absent/excused negatives live | PASS (runtime) |
 | E2E-03 | QB→exam→remediation→retest→register/inspection | Runtime official-exam/register/remediation-retest/appeal-phuc-tra PASS; B 0→10 | PASS (runtime) |
-| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; relogin/reload preserved data in live browser sessions; HC-KT lock live with Yên Thế open; self-review rejection behaviorally tested and deployed | PASS (runtime+live+unit) |
+| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | LIVE API/UI 2026-12-27 verifier 57/57: RBAC `FORBIDDEN`, invalid token `SESSION_EXPIRED`, cross-unit filtered, fresh session identity preserved, reflection self-review `REFLECTION_SELF_REVIEW_FORBIDDEN` no overwrite, Admin review PASS, concurrent/retry/conflict PASS, Yên Thế open | PASS (live+unit) |
 
 WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 12/12 PASS
 (REG-01..04, INS-01..04, E2E-01..04), therefore **60/60 — WP-03 DONE on
