@@ -21,14 +21,22 @@ check-write inside script lock; Express mirror + migration prepared
 links/locked register must be checked live first). Deploy copy
 byte-identical to TEST source, sha256
 `3365c1498c1b38c90fe0f58b18cc8f3ec632d30b2cbd89eff8b257950d9a942b`;
-owner must paste into `V6_PRO_SHEET_API_REBUILT_STAGING`, deploy New
-version keeping URL, before live FIX-01 effect. Harness gained
+owner deployed it to `V6_PRO_SHEET_API_REBUILT_STAGING` (New version,
+URL kept) and reported completion 2026-12-27 16:35 +07. Post-deploy
+pinned TEST check: `system.health` ok (79 actions incl.
+`assessment_exam_upsert` and `admin_migrate_user_organizations`) and
+`persistence.health` ok; deploy copy and in-repo TEST source remain
+byte-identical sha256 `3365c149…a942b`. Health alone does not prove
+the FIX-01 idempotency branch live (it is behind Admin auth), so no
+criterion was upgraded on health evidence. Harness gained
 `--verify-existing` mode (existing fixtures only; dry/read default;
 concurrent B register + forbidden locked-HC-KT writes only with both
 write opt-ins; never locks Yên Thế, never unlocks HC-KT, no cohort).
 Live verify-existing NOT run: execution env lacks
 `CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD` (Secure Vault browser login is
-not exportable); harness refuses before network. Learner/HC-KT
+not exportable); rerun after FIX-01 deploy exited 2 before network
+("Missing CDS_WP03_TEST_ADMIN_USERNAME and/or
+CDS_WP03_TEST_ADMIN_PASSWORD. Nothing was sent."). Learner/HC-KT
 credential or prior state also needed for reflection/RBAC/official-submit
 probes, otherwise reported as skips. Regression 2026-12-27 PASS all
 exit 0: `test:wp01`, `test:wp02`, `test:wp03-batch1..4` (incl. FIX-01
