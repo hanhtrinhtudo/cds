@@ -114,8 +114,11 @@ export default function Dashboard({
     assignments: myAssignments, topics: audienceSortedTopics, progressByTopic,
     exams, submittedExamIds, sessions, spacedReviews, learner: user
   });
-  const reminders = reminderTasks(todayTasks);
   const priorityTask = todayTasks[0] || null;
+  // One task, one place on Home: the hero priority task is not repeated
+  // in Nhắc việc, and reminded tasks are not repeated in Việc tiếp theo.
+  const reminders = reminderTasks(todayTasks).filter(t => t !== priorityTask);
+  const remindedKeys = new Set(reminders.map(t => t.businessKey || t.reminderKey));
   const openTask = (task: NonNullable<typeof priorityTask>) => {
     if (!task.actionable) return;
     const context={topicId:task.topicId,assignmentId:task.assignmentId,examId:task.examId,sessionId:task.sessionId,reviewRecordId:task.reviewRecordId,lessonVersion:task.lessonVersion,planId:task.planId,sourceAttemptId:task.sourceAttemptId,kind:task.kind};
@@ -126,8 +129,8 @@ export default function Dashboard({
   };
   const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic, learner: user });
   const remainingRequired = Math.max(0, required.total - required.done);
-  const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask);
-  const nextSelfStudy = todayTasks.filter(t => ["topic","review","session","spaced","exam"].includes(t.kind) && t !== priorityTask).slice(0, 5);
+  const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey));
+  const nextSelfStudy = todayTasks.filter(t => ["topic","review","session","spaced","exam"].includes(t.kind) && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey)).slice(0, 5);
   const assigned = assignedProgress(myAssignments, Date.now(), user);
   const requiredTopics = requiredTopicProgress(uniqueTopics, progressByTopic, user);
 
