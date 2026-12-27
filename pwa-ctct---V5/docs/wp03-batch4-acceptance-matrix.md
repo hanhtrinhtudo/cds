@@ -26,6 +26,15 @@ Local regression PASS: WP-01, WP-02, WP-03 batches 1-4 incl. browser
 verifier/report unit tests, lint, build. This is preparation evidence
 only: criteria stay PARTIAL until the verifier is run live on Preview
 and its sanitized JSON/CSV evidence is read back.
+SYNTHETIC-HCKT fix 2026-12-27: the live HC-KT learner was an existing
+synthetic TEST account moved through Admin UI, so it need not carry the
+`TEST-WP03-B4`/`twp03b4` name marker the verifier originally required.
+`SYNTHETIC-HCKT` now verifies by strict linkage instead — member in
+Phòng HC-KT + owner of the locked 2026-12 register + owner of that
+register's official result from one of the two `TEST-HC-KT-2026-12`
+exams — and refuses on any mismatch before any password reset. Unit
+tests cover the unmarked fixture and eight mismatch refusals. Still
+preparation evidence only until rerun live on Preview.
 
 FIX-01 + verify-existing update 2026-12-27: duplicate published/open
 `TEST-HC-KT-2026-12` exams `exam_1798353191420` and
