@@ -124,8 +124,9 @@ dấu hiệu loading). Không gọi mạng thật, không chạm Production.
 - `newsService` không còn tin/văn bản tĩnh dự phòng (WP-04 DISC-02):
   lỗi nguồn là lỗi rõ ràng (`NEWS_FEED_UNAVAILABLE` /
   `NEWS_SOURCE_UNAVAILABLE`), Preview dùng TEST Apps Script
-  `listNews`/`searchDocs` từ RSS chính thống; còn chờ deploy TEST
-  Apps Script + kiểm chứng live trên Deploy Preview.
+  `listNews`/`searchDocs` từ RSS chính thống (fetchAll song song,
+  cache 10 phút, `sourceErrors` ghi lý do từng nguồn lỗi); còn chờ
+  redeploy bản TEST đã sửa + kiểm chứng live trên Deploy Preview.
 - `cdsLegacyService.safeFetchJson` vẫn nuốt lỗi thành `null`/`[]` cho các
   đường legacy phụ (tin/policy/materials/admin phụ); các đường chính đã qua
   `apiClient`/`learningService` có lỗi rõ ràng.
