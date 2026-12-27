@@ -45,7 +45,7 @@ interface OfficialExamProps {
   allQuestions: Question[];
   onSaveExamAttempt: (attempt: ExamAttempt) => void;
   onSaveReview?: (review: ReviewPack) => void;
-  activeExamArg: Exam | null;
+  activeExamArg: any;
   onClearExamArg: () => void;
   onNavigate: (tab: string, arg?: any) => void;
 }
@@ -94,7 +94,7 @@ export default function OfficialExam({
   const exams = Array.isArray(examsProp) ? examsProp.filter(Boolean) : [];
   const attempts = Array.isArray(attemptsProp) ? attemptsProp.filter(Boolean) : [];
   const [examMode, setExamMode] = useState<"list" | "runner" | "result">("list");
-  const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg as UiExam | null);
+  const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg?.title ? activeExamArg as UiExam : null);
   const [activeAttempt, setActiveAttempt] = useState<ExamAttempt | null>(null);
   const [examQuestions, setExamQuestions] = useState<Question[]>([]);
   const [runnerAnswers, setRunnerAnswers] = useState<Record<string, number[]>>({});
@@ -158,7 +158,7 @@ export default function OfficialExam({
           questionCount: bank.totalOverride || bank.questionCount,
           startDate: bank.startAt || new Date(0).toISOString(),
           endDate: bank.endAt || new Date(8640000000000000).toISOString(),
-          passingScore: 5, allowReview: bank.allowReview !== false,
+          passingScore: 5, allowReview: bank.allowReview === true,
           status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
           lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
           assessmentType: bank.apiSource === "mock" ? "mock" : "official",
@@ -170,7 +170,7 @@ export default function OfficialExam({
         } as UiExam));
         const seen = new Set<string>();
         const merged = [...resolved, ...backendExams].filter(exam => {
-          const key = String(exam.bankId || exam.id);
+          const key = `${exam.backendExam ? "backend" : exam.apiSource}:${String(exam.bankId || exam.id)}`;
           if (seen.has(key)) return false; seen.add(key); return true;
         });
         const anySourceFailed = mockResult.status === "rejected" || officialResult.status === "rejected";
@@ -192,7 +192,7 @@ export default function OfficialExam({
         if (!active) return;
         setRemediationTasks(remediationAssignmentsForLearner(items, user.id));
         setCompletedRemediation(items.filter(item => item.remediation && item.participantStatus === "completed" &&
-          (!item.assignedToUserId || item.assignedToUserId === user.id)));
+          item.assignedToUserId === user.id));
       })
       .catch(() => { /* danh sách kỳ vẫn tải độc lập; nhiệm vụ lỗi không giả trống ở khu vực Ôn tập */ });
     const updateOnline = () => setIsOnline(navigator.onLine);
@@ -203,7 +203,8 @@ export default function OfficialExam({
 
   useEffect(() => {
     if (!activeExamArg) return;
-    const exam = activeExamArg as UiExam;
+    const exam = (activeExamArg.title ? activeExamArg : availableExams.find(item => item.id === activeExamArg.examId || item.bankId === activeExamArg.examId)) as UiExam | undefined;
+    if (!exam) return;
     const alreadyAttempted = examAssessmentType(exam) === "official"
       ? attempts.find(attempt => attempt.userId === user.id && attempt.examId === (exam.bankId || exam.id) && attempt.status !== "in_progress")
       : undefined;
@@ -214,7 +215,7 @@ export default function OfficialExam({
     } else {
       void handleStartExam(exam);
     }
-  }, [activeExamArg]);
+  }, [activeExamArg, availableExams.length]);
 
   useEffect(() => {
     if (examMode !== "runner" || timeLeft <= 0) {
@@ -255,6 +256,14 @@ export default function OfficialExam({
     }
     const availability = examAvailability(exam);
     if (availability.status !== "active") { setStartError(availability.reason); return; }
+    if (!exam.backendExam && ((mode === "official" && sourceErrors.official) || (mode === "mock" && sourceErrors.mock))) {
+      setStartError("Danh sách kỳ đang hiển thị chưa được xác nhận lại từ máy chủ. Đồng chí tải lại danh sách trước khi bắt đầu.");
+      return;
+    }
+    if (mode === "official" && String(exam.bankId || "").startsWith("fallback_")) {
+      setStartError("Nguồn đề dự phòng không được dùng cho kiểm tra chính thức.");
+      return;
+    }
     // Kiểm tra chính thức một lượt: đã có kết quả thì xem kết quả/lịch sử,
     // kiểm tra lại đi qua hồ sơ phúc tra, không tự mở lượt mới. Thi thử
     // được làm lại để ôn luyện.
@@ -289,13 +298,16 @@ export default function OfficialExam({
         if (!questions.length) throw new Error("Ngân hàng đề chưa có câu hỏi cho kỳ này.");
         const examKey = `backend:${exam.id}`;
         const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
-        const restoredAnswers = draft && draft.attemptId === attempt.id && Object.keys(draft.answers).length
+        const serverSavedAt = Date.parse(String((attempt as any).updatedAt || (attempt as any).draftSavedAt || ""));
+        const draftSavedAt = Date.parse(String(draft?.savedAt || ""));
+        const restoredAnswers = draft && draft.attemptId === attempt.id && Object.keys(draft.answers).length &&
+          !(Number.isFinite(serverSavedAt) && Number.isFinite(draftSavedAt) && serverSavedAt > draftSavedAt)
           ? draft.answers : (attempt.answers || {});
         setDraftNotice(Object.keys(restoredAnswers).length
           ? "Đã khôi phục bài đang làm dở (đáp án đã chọn) của đúng lượt này; thời gian tính từ lúc máy chủ mở lượt."
           : "");
         setExamQuestions(questions);
-        setRunnerAnswers(restoredAnswers);
+        setRunnerAnswers(restoredAnswers as Record<string, number[]>);
         setCurrentQIdx(Math.min(draft?.attemptId === attempt.id ? draft.currentQIdx : 0, questions.length - 1));
         const seconds = Math.max(60, Number(exam.durationMinutes || 0) * 60 || 1800);
         setDurationSec(seconds);
@@ -311,17 +323,21 @@ export default function OfficialExam({
       const examKey = `${exam.apiSource}:${exam.bankId}`;
       const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
       const questionIds = new Set(questions.map(question => question.id));
-      const restoredAnswers = draft
-        ? Object.fromEntries(Object.entries(draft.answers).filter(([questionId]) => questionIds.has(questionId)))
-        : {};
+      const serverAnswers = (response as any).answers && typeof (response as any).answers === "object" ? (response as any).answers : {};
+      const restoredAnswers = Object.keys(serverAnswers).length
+        ? Object.fromEntries(Object.entries(serverAnswers).filter(([questionId]) => questionIds.has(questionId)))
+        : draft
+          ? Object.fromEntries(Object.entries(draft.answers).filter(([questionId]) => questionIds.has(questionId)))
+          : {};
       setDraftNotice(Object.keys(restoredAnswers).length
         ? "Đã khôi phục đáp án đã chọn của bài đang làm dở trên thiết bị này; bài chưa nộp và chưa có kết quả."
         : "");
       setExamQuestions(questions);
-      setRunnerAnswers(restoredAnswers);
+      setRunnerAnswers(restoredAnswers as Record<string, number[]>);
       setCurrentQIdx(Math.min(draft?.currentQIdx || 0, Math.max(0, questions.length - 1)));
-      setDurationSec(Number(response.durationSec || exam.durationSec || 1800));
-      setTimeLeft(Number(response.durationSec || exam.durationSec || 1800));
+      const bankSeconds = Number(response.durationSec || exam.durationSec || 1800);
+      setDurationSec(bankSeconds);
+      setTimeLeft(response.startedAt ? remainingExamSeconds(response.startedAt, bankSeconds) : bankSeconds);
       setSelectedExam(exam);
       setExamMode("runner");
       scrollAppToTop();
@@ -573,6 +589,18 @@ export default function OfficialExam({
           <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? `${roundScore(attempt.score)}/10` : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
           {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : item.startedAt} · {roundScore(item.score)}/10 · {classifyOfficialScore(item.score)} · {item.id}</p>)}</div>}
           {examAssessmentType(selectedExam) === "official" && attempt && <p className="text-caption text-[var(--app-color-text-muted)]">Kiểm tra chính thức chỉ làm một lượt. Kiểm tra lại/phúc khảo thực hiện qua hồ sơ của cán bộ quản lý, không tự mở lượt mới và không tự thay đổi kết quả gốc.</p>}
+          {attempt && !passed && (
+            <section className="rounded-2xl bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
+              <p className="font-extrabold">Nội dung cần củng cố</p>
+              <p className="mt-1">{(reviewDetail?.weakTopics || []).length
+                ? `Nhóm còn yếu: ${(reviewDetail.weakTopics || []).map((item: any) => item.topicTitle || item.topicId).join("; ")}.`
+                : "Đồng chí ôn lại tài liệu và câu chưa đúng trong khu vực Ôn tập."}</p>
+              <p className="mt-1">{remediationTasks.length
+                ? `Đã có ${remediationTasks.length} nhiệm vụ khắc phục đang mở; hoàn thành nhiệm vụ trước khi kiểm tra lại theo quy trình quản lý.`
+                : "Chưa có nhiệm vụ khắc phục được giao. Kiểm tra lại chỉ thực hiện khi cán bộ quản lý giao theo quy trình, không tự mở lượt mới."}</p>
+              <button type="button" onClick={() => onNavigate("quiz", remediationTasks[0] ? { assignmentId: remediationTasks[0].id, topicId: remediationTasks[0].topicId, kind: "remediation" } : undefined)} className="mt-2 min-h-11 rounded-xl bg-white px-4 font-extrabold">Mở ôn tập củng cố</button>
+            </section>
+          )}
           {!canReviewExamAnswers(selectedExam) ? (
             <p className="rounded-2xl bg-slate-50 p-3 text-left text-sm font-semibold">
               Kỳ này không cho xem lại đáp án đúng/giải thích. Đồng chí chỉ xem điểm, xếp loại và lịch sử lượt làm đã ghi nhận; nội dung cần củng cố xem ở khu vực Ôn tập khi cán bộ giao nhiệm vụ khắc phục.

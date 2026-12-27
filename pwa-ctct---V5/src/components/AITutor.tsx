@@ -65,8 +65,8 @@ export default function AITutor({
   onAnalyticsEvent
 }: AITutorProps) {
   topics = topics.filter((topic, index) =>
-    (!topic.editorialStatus || topic.editorialStatus === "published") &&
-    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+    topic.editorialStatus === "published" &&
+    topics.findIndex(item => item.id === topic.id && String((item as any).version || "") === String((topic as any).version || "")) === index);
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const draftKey = `cds_ai_draft:${user.id}`;
   const [inputText, setInputText] = useState(() => {
@@ -267,7 +267,7 @@ export default function AITutor({
       topicId: exactArg?.topicId || selectedTopic?.id,
       topicTitle: exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title || selectedTopic?.title,
       versionLabel: exactArg?.versionLabel || selectedTopic?.version,
-      source: exactArg?.source || selectedTopic?.references?.[0],
+      source: exactArg?.source || (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined),
       scope: exactArg?.scope,
       questionText: exactArg?.questionText,
       chosenAnswer: exactArg?.chosenAnswer,
@@ -292,7 +292,7 @@ export default function AITutor({
               title: selectedTopic.title, category: selectedTopic.category,
               description: selectedTopic.description, objective: selectedTopic.objective,
               tags: selectedTopic.tags, references: selectedTopic.references,
-              versionLabel: selectedTopic.version, source: selectedTopic.references?.[0]
+              versionLabel: selectedTopic.version, source: selectedTopic.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined
             }
           : (exactArg ? { title: exactArg.title, topicId: exactArg.topicId, versionLabel: exactArg.versionLabel, source: exactArg.source, scope: exactArg.scope } : {}),
         weakTopics: (profile?.weakTopics || []).map(item => ({ id: item.topicId, title: item.topicTitle })),

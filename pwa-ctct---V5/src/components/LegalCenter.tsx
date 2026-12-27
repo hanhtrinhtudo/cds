@@ -34,8 +34,8 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
   const [scenarioRevealed, setScenarioRevealed] = useState(false);
 
   topics = topics.filter((topic, index) =>
-    (!topic.editorialStatus || topic.editorialStatus === "published") &&
-    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+    topic.editorialStatus === "published" &&
+    topics.findIndex(item => item.id === topic.id && String((item as any).version || "") === String((topic as any).version || "")) === index);
   // Filter legal-related topics
   const legalTopics = topics.filter(t => 
     t.category === TopicCategory.LEGAL || 

@@ -417,9 +417,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
           <p className="mt-1 text-sm font-semibold">Trạng thái: {stateLabel}{mine ? " · Đồng chí đã trả lời" : type === "interactive" && open ? " · Đồng chí chưa trả lời" : ""}</p>
           <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{o}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
-          {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi."
-            : myCorrectKnown ? `Đã ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
-            : "Đã ghi nhận câu trả lời."} Không trả lời lại để tránh ghi trùng.</p>}
+          {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã tham gia và ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi."
+            : myCorrectKnown ? `Đã tham gia và ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
+            : "Đã tham gia và ghi nhận kết quả."} Không trả lời lại để tránh ghi trùng.</p>}
           {!mine && closed && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng; đồng chí chưa trả lời câu này.</p>}
           {manager && type === "interactive" && open && <button type="button" disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
           {showAggregate && (

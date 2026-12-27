@@ -12,6 +12,7 @@ import {
 } from "../utils/learnerReview";
 import {
   buildWeakPracticeQuestions,
+  dedupePracticeQuestions,
   isMaterialTopicId,
   isValidPracticeQuestion,
   mapMaterialQuizQuestions,
@@ -34,7 +35,7 @@ interface PracticeQuizProps {
   user: User;
   topics: LearningTopic[];
   allQuestions: Question[];
-  activeTopicArg: LearningTopic | null;
+  activeTopicArg: any;
   onClearTopicArg: () => void;
   onSaveQuizAttempt: (attempt: QuizAttempt) => Promise<boolean> | void;
   onSaveReview: (review: ReviewPack) => Promise<boolean> | void;
@@ -53,9 +54,9 @@ export default function PracticeQuiz({
 }: PracticeQuizProps) {
   // Bài đã phát hành vào danh sách ôn tập; khử trùng cũ/mới, bỏ bài soạn thảo.
   topics = topics.filter((topic, index) =>
-    (!topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published") &&
-    topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
-  allQuestions = allQuestions.filter((question, index) => allQuestions.findIndex(item => item.id === question.id) === index);
+    topic.editorialStatus === "published" &&
+    topics.findIndex(item => item.id === topic.id && String((item as any).version || "") === String((topic as any).version || "")) === index);
+  allQuestions = dedupePracticeQuestions(allQuestions);
   const topicAudienceFit = (topic?: LearningTopic) =>
     classifyAudienceFit(topic?.title, topic?.description, topic?.category, topic?.tags, topic?.objective, topic?.content);
   const questionAudienceFit = (question: Question) => {
@@ -66,14 +67,12 @@ export default function PracticeQuiz({
   const audienceSortedQuestions = sortByAudiencePriority(allQuestions, questionAudienceFit);
   // Câu backend bị ẩn đáp án đúng cho tới khi kiểm tra (máy chủ chấm từng câu);
   // câu tài liệu/legacy có đáp án tại thiết bị. Cả hai đều luyện được.
-  const isServable = (question: Question) =>
-    Boolean(question.questionText?.trim() && question.options.length >= 2 && question.options.every(option => option.trim())) &&
-    (isValidPracticeQuestion(question) || !question.correctAnswers?.length);
+  const isServable = (question: Question) => isValidPracticeQuestion(question);
 
   // Config state
   const [quizMode, setQuizMode] = useState<"setup" | "running" | "ended">("setup");
   const [quizType, setQuizType] = useState<"topic" | "random" | "weak" | "spaced" | "scenario" | "remediation">("topic");
-  const [selectedTopicId, setSelectedTopicId] = useState<string>((typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg?.id) || audienceSortedTopics[0]?.id || "");
+  const [selectedTopicId, setSelectedTopicId] = useState<string>((typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg?.topicId || activeTopicArg?.id) || audienceSortedTopics[0]?.id || "");
   
   // Running state
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -89,7 +88,7 @@ export default function PracticeQuiz({
   const [startError, setStartError] = useState("");
   const [sourceLabel, setSourceLabel] = useState("");
   const [runningTopicId, setRunningTopicId] = useState("");
-  const [revealed, setRevealed] = useState<Record<string, { correctAnswers: number[]; explanation?: string }>>({});
+  const [revealed, setRevealed] = useState<Record<string, { correctAnswers: number[]; explanation?: string; reference?: string; lessonTitle?: string }>>({});
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState("");
   const [runningAssignmentId, setRunningAssignmentId] = useState("");
@@ -104,14 +103,19 @@ export default function PracticeQuiz({
   const [endedSummary, setEndedSummary] = useState<ReturnType<typeof summarizePracticeResult> | null>(null);
   // BUG04: result is pending until the server confirms the attempt.
   const [attemptSync, setAttemptSync] = useState<"pending" | "confirmed">("pending");
+  const [attemptId, setAttemptId] = useState("");
+  const [attemptStartedAt, setAttemptStartedAt] = useState("");
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [pendingAttempt, setPendingAttempt] = useState<QuizAttempt | null>(null);
+  const [historyError, setHistoryError] = useState("");
 
-  // Câu chưa đúng từ các bài đã nộp trên thiết bị: cơ sở thật cho chế độ khắc phục điểm yếu.
+  // Câu chưa đúng từ lịch sử đã đồng bộ máy chủ (cache chỉ là bản tạm).
   const weakQuestions = buildWeakPracticeQuestions(reviewService.getReviewHistory(), audienceSortedQuestions, 10);
   const materialTopics = audienceSortedTopics.filter(topic => isMaterialTopicId(topic.id));
   const schedule = spacedSchedule(qualityRecords, user.id);
   const publishedScenarios = learnerVisibleScenarios(qualityRecords as any[]);
   const remediationTasks = remediationAssignmentsForLearner(assignments, user.id);
-  const scenarioQuestions = audienceSortedQuestions.filter(question => question.type === QuestionType.SCENARIO && isServable(question));
+  const scenarioQuestions = audienceSortedQuestions.filter(question => question.type === QuestionType.SCENARIO && question.bankStatus === "published" && isServable(question));
 
   // Lịch ôn ngắt quãng, tình huống đã phát hành và nhiệm vụ khắc phục đều lấy
   // từ máy chủ nên đồng bộ giữa các thiết bị; lỗi tải báo rõ, không giả trống.
@@ -125,7 +129,8 @@ export default function PracticeQuiz({
     else setRecordsError("Chưa tải được lịch ôn ngắt quãng/tình huống từ máy chủ. Đây là lỗi tải, không phải chưa có lịch ôn.");
     if (assignmentsResult.status === "fulfilled") { setAssignments(assignmentsResult.value); setAssignmentsError(""); }
     else setAssignmentsError("Chưa tải được nhiệm vụ khắc phục được giao từ máy chủ. Đây là lỗi tải, không phải chưa có nhiệm vụ.");
-    if (historyResult.status === "fulfilled") setPreviousAttempts(historyResult.value);
+    if (historyResult.status === "fulfilled") { setPreviousAttempts(historyResult.value); setHistoryError(""); }
+    else setHistoryError("Chưa tải được lịch sử luyện tập từ máy chủ; chưa kết luận đồng chí chưa có câu sai.");
   };
   useEffect(() => { void loadLearnerReviewData(); }, [user.id]);
 
@@ -218,14 +223,14 @@ export default function PracticeQuiz({
         setRunningAssignmentId(task.id);
       } else if (type === "weak") {
         list = weakQuestions;
-        source = "Nguồn câu hỏi: câu chưa đúng trong các bài đồng chí đã nộp trên thiết bị này.";
+        source = "Nguồn câu hỏi: câu chưa đúng trong lịch sử đã đồng bộ từ máy chủ.";
         if (!list.length) {
-          setStartError("Chưa đủ dữ liệu để xác định điểm yếu: đồng chí chưa có câu sai/bỏ qua trong bài đã nộp trên thiết bị này. Hãy luyện theo chuyên đề hoặc luyện ngẫu nhiên trước.");
+          setStartError(historyError || "Chưa đủ dữ liệu để xác định điểm yếu: đồng chí chưa có câu sai/bỏ qua trong lịch sử đã đồng bộ. Hãy luyện theo chuyên đề hoặc luyện ngẫu nhiên trước.");
           return;
         }
       } else {
         let pool = audienceSortedQuestions;
-        source = pool.length ? `Nguồn câu hỏi: bộ câu hỏi ôn tập hiện có (${pool.length} câu).` : "";
+        source = pool.length ? `Nguồn câu hỏi: bộ câu hỏi ôn tập hợp lệ hiện có (${dedupePracticeQuestions(pool).length} câu).` : "";
         if (!pool.length && materialTopics.length) {
           const loaded = await loadMaterialPool();
           pool = loaded.pool;
@@ -238,7 +243,10 @@ export default function PracticeQuiz({
         }
       }
 
-      setQuestions(list);
+      setQuestions(dedupePracticeQuestions(list).slice(0, type === "random" ? 4 : 20));
+      setAttemptId(`qa_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`);
+      setAttemptStartedAt(new Date().toISOString());
+      setPendingAttempt(null);
       setSourceLabel(source);
       setRevealed({});
       setCheckError("");
@@ -270,13 +278,18 @@ export default function PracticeQuiz({
   // Trigger topic-based setup from prop if activeTopicArg is set
   useEffect(() => {
     if (activeTopicArg) {
-      const topicId = typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg.id;
-      setQuizType("topic");
-      setSelectedTopicId(topicId);
-      void startQuiz("topic", topicId);
+      const topicId = typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg.topicId || activeTopicArg.id;
+      if (activeTopicArg.reviewRecordId || activeTopicArg.kind === "spaced") { setQuizType("spaced"); return; }
+      if (activeTopicArg.assignmentId) {
+        const task = remediationTasks.find(item => String(item.id) === String(activeTopicArg.assignmentId));
+        if (task) { setQuizType("remediation"); void startQuiz("remediation", task.topicId, task); }
+        else if (!assignmentsError) setStartError("Chưa tìm thấy nhiệm vụ khắc phục được giao cho tài khoản này.");
+        return;
+      }
+      if (topicId) { setQuizType("topic"); setSelectedTopicId(topicId); void startQuiz("topic", topicId); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTopicArg]);
+  }, [activeTopicArg, assignments.length]);
 
   const handleOptionClick = (idx: number, type: QuestionType) => {
     if (checkedAnswer) return; // already submitted current question
@@ -295,17 +308,17 @@ export default function PracticeQuiz({
     question.correctAnswers?.length ? question.correctAnswers : revealed[question.id]?.correctAnswers || [];
 
   const handleCheckAnswer = async () => {
-    if (selectedAnswers.length === 0 || checking) return;
+    if (checking) return;
     const currentQ = questions[currentIdx];
     setCheckError("");
     // Câu ngân hàng backend: đáp án đúng chỉ lộ sau khi máy chủ chấm câu này.
     let effectiveCorrect = correctAnswersOf(currentQ);
-    if (!effectiveCorrect.length) {
+    if (!effectiveCorrect.length && selectedAnswers.length) {
       setChecking(true);
       try {
         const result = await quizService.checkPracticeAnswer(currentQ.id, selectedAnswers);
         effectiveCorrect = result.correctAnswers;
-        setRevealed(previous => ({ ...previous, [currentQ.id]: { correctAnswers: result.correctAnswers, explanation: result.explanation } }));
+        setRevealed(previous => ({ ...previous, [currentQ.id]: { correctAnswers: result.correctAnswers, explanation: result.explanation, reference: result.reference, lessonTitle: result.lessonTitle } }));
       } catch {
         setCheckError("Chưa chấm được câu này do kết nối/máy chủ. Đáp án đã chọn vẫn được giữ; đồng chí bấm Kiểm tra đáp án để thử lại.");
         setChecking(false);
@@ -359,11 +372,11 @@ export default function PracticeQuiz({
 
       // Save quiz attempt record to parent state
       const finalAttempt: QuizAttempt = {
-        id: "qa_" + Date.now(),
+        id: attemptId || ("qa_" + Date.now()),
         userId: user.id,
         quizType: quizType === "spaced" ? "weak" : quizType,
         topicId: quizType === "topic" || quizType === "remediation" ? (runningTopicId || selectedTopicId) : undefined,
-        startedAt: new Date().toISOString(),
+        startedAt: attemptStartedAt || new Date().toISOString(),
         submittedAt: new Date().toISOString(),
         score: calculatedScore,
         correctCount: finalCorrect,
@@ -374,6 +387,7 @@ export default function PracticeQuiz({
         questionIds: questions.map(question => question.id),
         skipCount: finalSkip,
         assignmentId: runningAssignmentId || undefined,
+        materialQuestions: questions.filter(question => question.correctAnswers?.length).map(question => ({ id: question.id, options: question.options, correctIndex: question.correctAnswers[0] })),
         assessmentType: "review"
       };
       setEndedSummary(summarizePracticeResult(questions, finalAnswers, topics, revealed));
@@ -411,9 +425,11 @@ export default function PracticeQuiz({
       window.setTimeout(() => void loadLearnerReviewData(), 1200);
       setLastReviewPack(reviewPack);
       setAttemptSync("pending");
+      setPendingAttempt(finalAttempt);
+      setSubmitBusy(true);
       void Promise.resolve(onSaveQuizAttempt(finalAttempt)).then(ok => {
         if (ok === true) setAttemptSync("confirmed");
-      });
+      }).finally(() => setSubmitBusy(false));
     }
   };
 
@@ -852,7 +868,8 @@ export default function PracticeQuiz({
                 {schedule.completedCount > 0 ? ` Đã hoàn thành ${schedule.completedCount} câu trong lịch.` : ""}
               </p>
               {lastSpacedFeedback && <p role="status" className="rounded-xl bg-green-50 px-3 py-2 text-sm font-semibold text-green-900">{lastSpacedFeedback}</p>}
-              {recordsError && <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{recordsError} <button type="button" className="font-extrabold underline" onClick={() => void loadLearnerReviewData()}>Tải lại</button></p>}
+              {historyError && <p role="alert" className="text-sm font-semibold text-amber-900">{historyError}</p>}
+      {recordsError && <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{recordsError} <button type="button" className="font-extrabold underline" onClick={() => void loadLearnerReviewData()}>Tải lại</button></p>}
               {schedule.due.map(record => {
                 let options: string[] = [];
                 try { options = JSON.parse(String(record.payload?.optionsJson || "[]")); } catch { options = []; }
@@ -866,7 +883,7 @@ export default function PracticeQuiz({
                           onClick={async () => {
                             setSpacedBusy(record.id);
                             try {
-                              const result = await educationQualityService.answerSpacedReview(record.id, index);
+                              const result = await educationQualityService.answerSpacedReview(record.id, index, `spaced_${record.id}_${String(record.payload?.dueAt || "")}_${index}`);
                               const feedback = `${result.correct ? "Đúng." : "Chưa đúng."}${result.explanation ? ` ${result.explanation}` : " Chưa có giải thích đã xác nhận cho câu này."} ${result.completed ? "Đã hoàn thành lịch ôn câu này." : `Mốc ôn tiếp theo: ${new Date(result.dueAt).toLocaleString("vi-VN")}.`}`;
                               setSpacedFeedback(previous => ({ ...previous, [record.id]: feedback }));
                               setLastSpacedFeedback(feedback);

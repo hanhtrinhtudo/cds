@@ -220,7 +220,9 @@ export default function ResultsAndRanking({
       if (!active) return;
       let hadFailure = false;
       if (resultOutcome.status === "fulfilled") {
-        const results = extractRows(resultOutcome.value).map((row: any) => ({ ...row, apiSource }));
+        const results = extractRows(resultOutcome.value)
+          .filter((row: any) => String(row.userId || row.learnerId || "") === user.id)
+          .map((row: any) => ({ ...row, apiSource }));
         setRemoteResults(results);
         setRemoteResultsEmpty(results.length === 0);
       } else {
@@ -311,7 +313,10 @@ export default function ResultsAndRanking({
   const latestQuizAttempt = unifiedProfile.summary.latestPractice;
   const latestExamAttempt = unifiedProfile.summary.latestOfficial;
   const weakTopicObject = weakTopics.length ? topics.find(t => t.id === weakTopics[0].topicId) : undefined;
-  const nextGoal = weakTopics.length
+  const suggestion = unifiedProfile.suggestions?.[0];
+  const nextGoal = suggestion
+    ? { title: suggestion.title, detail: suggestion.evidence, action: "Thực hiện", tab: suggestion.action, arg: { topicId: suggestion.topicId, assignmentId: suggestion.assignmentId } }
+    : weakTopics.length
     ? { title: "Củng cố nội dung chưa vững", detail: `${weakTopics[0].topicTitle} · ${weakTopics[0].evidence}`, action: weakTopicObject ? "Ôn lại bài" : "Ôn trắc nghiệm", tab: weakTopicObject ? "learning" : "quiz", arg: weakTopicObject }
     : unifiedProfile.progress.requiredTotal > 0 && unifiedProfile.progress.requiredCompleted < unifiedProfile.progress.requiredTotal
       ? { title: "Hoàn thành nhiệm vụ bắt buộc còn lại", detail: unifiedProfile.progress.note, action: "Vào học tập", tab: "learning", arg: undefined }
@@ -555,10 +560,27 @@ export default function ResultsAndRanking({
             )}
             <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${unifiedProfile.summary.practiceAverage}/10` : ""}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : ""}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : unifiedProfile.summary.mockAverage !== null && unifiedProfile.summary.mockAverage !== undefined ? ` · TB ${unifiedProfile.summary.mockAverage}/10` : ""}</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${official30.average}/10` : ""}${official30.passRate !== null ? ` · đạt ${formatPercentVi(official30.passRate)}` : ""} · Giỏi ${official30.classification["Giỏi"]} · Đạt ${official30.classification["Đạt"]} · Không đạt ${official30.classification["Không đạt"]}`}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.achievements.length}</p><p>Thành tích đã xác nhận</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.achievements.length}</p><p>Thành tích đã công bố</p></div>
             </div>
+          </section>
+
+          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Điểm danh học tập trung">
+            <h3 className="text-sm font-extrabold">Điểm danh học tập trung</h3>
+            {unifiedProfile.attendance?.unavailable
+              ? <p className="text-sm text-amber-900">Chưa tải được dữ liệu điểm danh; đây là lỗi tải, không phải 0 buổi.</p>
+              : <p className="text-sm">Có mặt {unifiedProfile.attendance?.present ?? 0}/{unifiedProfile.attendance?.total ?? 0} buổi{unifiedProfile.attendance?.rate !== null && unifiedProfile.attendance?.rate !== undefined ? ` (${unifiedProfile.attendance.rate}%)` : ""} · Vắng {unifiedProfile.attendance?.absent ?? 0} · Có phép {unifiedProfile.attendance?.excused ?? 0} · Học bù chưa hoàn thành {unifiedProfile.attendance?.makeupPending ?? 0}</p>}
+            {(unifiedProfile.suggestions || []).length > 1 && (
+              <div className="space-y-2">
+                <p className="text-sm font-bold">Gợi ý cải thiện</p>
+                {(unifiedProfile.suggestions || []).slice(1).map(item => (
+                  <button key={item.id} type="button" onClick={() => onNavigate(item.action, { topicId: item.topicId, assignmentId: item.assignmentId })} className="block min-h-11 w-full rounded-[10px] bg-[var(--app-color-section)] p-3 text-left text-sm">
+                    <strong>{item.title}</strong><span className="block text-xs text-[var(--app-color-text-muted)]">{item.evidence}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Bài thu hoạch và nhận xét">
@@ -599,15 +621,15 @@ export default function ResultsAndRanking({
             ) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có nhiệm vụ ôn tập củng cố hoặc lượt kiểm tra lại.</p>}
           </section>
 
-          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Thành tích đã xác nhận">
-            <h3 className="text-sm font-extrabold">Thành tích đã xác nhận</h3>
+          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Thành tích đã công bố">
+            <h3 className="text-sm font-extrabold">Thành tích đã công bố</h3>
             {unifiedProfile.achievements.length ? unifiedProfile.achievements.map(item => (
               <div key={item.id || item.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
                 <div><p className="font-bold">{item.title}</p>
                   <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.period ? `Kỳ ${item.period} · ` : ""}{item.statusLabel}{item.confirmedAt ? ` · Xác nhận ${formatViDate(item.confirmedAt) || ""}` : ""}</p></div>
                 <Award size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
               </div>
-            )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích được cán bộ xác nhận.</p>}
+            )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích đã biểu dương/công bố.</p>}
             <p className="text-xs text-[var(--app-color-text-muted)]">{unifiedProfile.achievementNote}</p>
           </section>
 
