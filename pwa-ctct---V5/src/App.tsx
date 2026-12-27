@@ -553,7 +553,8 @@ export default function App() {
       ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]), binding);
 
   const loadNewsInBackground = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
-    if (!isSessionCurrent(binding) || !newsService.isConfigured()) return;
+    if (!isSessionCurrent(binding)) return;
+    if (!newsService.isConfigured()) { setNewsLoading(false); return; }
     const cachedNews = readCachedNews();
     if (cachedNews.length) {
       // Cached news is stale until the fetch confirms it, not fresh data.
@@ -595,13 +596,21 @@ export default function App() {
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadOptionalLegacyData(sessionUser, bound); }, 500);
       if (sessionUser) deferNonCritical(() => { if (isSessionCurrent(bound)) void hydratePersistenceData(sessionUser, undefined, bound); }, 1400);
+      // Tin tải hoãn vẫn là "đang tải" ngay từ đầu: Dashboard không
+      // được hiện "Chưa có tin mới" trong lúc chờ lượt tải hoãn.
+      if (newsService.isConfigured()) setNewsLoading(true);
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadNewsInBackground(bound); }, 2200);
       return;
     }
-    await runSources(pickLoaders(sourceLoaders(sessionUser, bound),
-      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory",
-        ...(newsService.isConfigured() ? ["news"] : []),
-        "notifications", "auditLogs", "rankings"]), bound);
+    if (newsService.isConfigured()) setNewsLoading(true);
+    try {
+      await runSources(pickLoaders(sourceLoaders(sessionUser, bound),
+        ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory",
+          ...(newsService.isConfigured() ? ["news"] : []),
+          "notifications", "auditLogs", "rankings"]), bound);
+    } finally {
+      if (isSessionCurrent(bound)) setNewsLoading(false);
+    }
     if (!isSessionCurrent(bound)) return;
     deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
   };
@@ -890,7 +899,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setProgress([]);
     setQuizAttempts([]);
     setExamAttempts([]);
-    setTopics([]); setPublishedLessonTopics([]); setNotifications([]); setAllQuestions([]); setNews([]); setRankings([]); setUsers([]);
+    setTopics([]); setPublishedLessonTopics([]); setNotifications([]); setAllQuestions([]); setNews([]); setNewsLoading(false); setRankings([]); setUsers([]);
     reviewService.clearCurrentUser();
   };
 
@@ -1363,17 +1372,17 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         
         {renderSyncBanners()}
         {/* 1. TOP APP BAR */}
-        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
-          <div className="flex items-center gap-2">
+        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
+          <div className="app-top-brand flex min-w-0 flex-1 items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-[#641418] text-lg font-black text-[#e3c47c] shadow-inner lg:hidden" aria-hidden="true">
+            <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-[#641418] text-lg font-black text-[#e3c47c] shadow-inner lg:hidden" aria-hidden="true">
               ★
             </div>
-            <div className="min-w-0 lg:hidden">
-              <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
+            <div className="app-top-brand-text min-w-0 lg:hidden">
+              <AppHeading level="h1" variant="title" color="inverse" truncate className="app-top-unit-title uppercase leading-none">
                 BAN CHQS XÃ YÊN THẾ
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[150px] font-bold sm:max-w-[210px] leading-tight text-[#f3dfae]">
+              <AppCaption as="p" color="inverse" truncate className="app-top-unit-subtitle mt-0.5 font-bold leading-tight text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
@@ -1388,14 +1397,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
           </div>
           
-          <div className="flex items-center gap-2.5">
+          <div className="app-top-actions flex shrink-0 items-center gap-2.5">
             {/* Admin toggle if instructor */}
             {isAdminRole && !previewAsLearner && (
               <button
                 type="button"
                 aria-label="Khu vực quản trị"
                 onClick={() => handleNavigate("admin")}
-                className={`w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-red-950" : "bg-red-950/35 hover:bg-red-950/50 text-yellow-100"}`}
+                className={`app-top-action w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-red-950" : "bg-red-950/35 hover:bg-red-950/50 text-yellow-100"}`}
                 title="Khu vực chỉ huy"
               >
                 <Shield size={14} />
@@ -1410,7 +1419,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 title="Thông báo"
                 aria-expanded={showNotificationPanel}
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
-                className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
+                className="app-top-action flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
               >
                 <Bell size={20} />
                 {notifications.length > 0 && (
@@ -1422,7 +1431,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
               {/* Notification Overlay dropdown */}
               {showNotificationPanel && (
-                <div className="absolute right-0 mt-2 w-64 app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
+                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-20px)] app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
                   <div className="flex justify-between items-center border-b pb-1">
                     <AppLabel as="span" color="muted" uppercase>Thông báo</AppLabel>
                     <button onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
@@ -1462,7 +1471,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               type="button"
               aria-label="Đăng xuất"
               onClick={() => setShowLogoutConfirm(true)}
-              className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
+              className="app-top-action app-top-logout flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
               title="Đăng xuất"
             >
               <LogOut size={18} />
@@ -1483,7 +1492,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         )}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`app-main-viewport flex-1 min-h-0 overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${activeTab}-${navigationSequence}`}
@@ -1713,7 +1722,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
         {/* 3. Điều hướng chính trên điện thoại: 6 mục, Chất lượng luôn hiển thị. */}
         <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock" aria-label="Điều hướng chính">
-          <div className="grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
+          <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
             {mobileNavItems.map(item => {
               const Icon = item.icon;
               const activeTabGroup = ["news", "news_detail", "legal", "aitutor"].includes(activeTab)
