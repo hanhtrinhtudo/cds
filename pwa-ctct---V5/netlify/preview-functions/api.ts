@@ -52,6 +52,12 @@ export function resolvePreviewBackend(configured?: string): string | null {
 export async function handler(event: NetlifyEvent) {
   const backend = resolvePreviewBackend(process.env.CDS_PREVIEW_BACKEND_URL);
   if (!backend) return locked();
+  if (/\/ai\/(chat|status)/.test(String(event.path || ""))) {
+    process.env.CONTEXT = "deploy-preview";
+    process.env.CDS_PREVIEW_BACKEND_URL = backend;
+    const { handler: aiHandler } = await import("../functions/api");
+    return aiHandler(event as any, null as any);
+  }
 
   // Health probe used as isolation evidence: proves the preview API path
   // reaches the TEST backend end-to-end without exposing credentials.
