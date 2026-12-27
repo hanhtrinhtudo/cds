@@ -15,6 +15,7 @@ const CdsV2Center = lazy(() => import("./components/CdsV2Center"));
 const AdminPanel = lazy(() => import("./components/AdminPanel"));
 const Wp03BrowserVerifier = lazy(() => import("./components/Wp03BrowserVerifier"));
 const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"));
+const Wp04AiGoldenVerifier = lazy(() => import("./components/Wp04AiGoldenVerifier"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -1255,6 +1256,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && new URLSearchParams(location.search).get("wp04_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp04BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
+  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && new URLSearchParams(location.search).get("wp04_ai_golden") === "1") {
+    return <Suspense fallback={<RouteFallback />}><Wp04AiGoldenVerifier currentUser={currentUser} /></Suspense>;
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
