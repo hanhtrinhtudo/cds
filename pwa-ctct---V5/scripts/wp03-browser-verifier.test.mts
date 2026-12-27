@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { buildReportExportRows, buildUnifiedReport } from "../src/services/reportService.ts";
 import { registerCsv } from "../src/utils/cdsV2.ts";
 import { buildCsv } from "../src/utils/reportExport.ts";
+import { isVerifiedSyntheticHckt } from "../src/utils/wp03SyntheticFixture.ts";
 
 const users = [
   ...Array.from({ length: 105 }, (_, i) => ({
@@ -88,6 +89,35 @@ const failed = buildUnifiedReport({ users, qualityRecords: [],
 assert.equal(failed.sections[0].state, "error");
 assert.ok(failed.sections[0].metrics.every((m: any) => m.value === null),
   "load error never becomes zero");
+
+// Live HC-KT fixture: existing synthetic learner moved via Admin UI, so no
+// TEST-WP03-B4/twp03b4 marker. Linkage must verify it; any mismatch refuses
+// before the verifier resets a password.
+const hcktFixture = {
+  user: { id: "u-hckt", username: "phase01synthetic", fullName: "Học viên kiểm thử",
+    role: "member", organizationName: "Phòng HC-KT" },
+  register: { type: "register", status: "locked", learnerId: "u-hckt",
+    payload: { period: "2026-12", learnerId: "u-hckt", sourceRef: "result-hckt-live" } },
+  result: { ResultID: "result-hckt-live", AttemptID: "attempt-hckt-live",
+    UserID: "u-hckt", ExamID: "exam_1798353191420" },
+  duplicateExamIds: ["exam_1798353191420", "exam_1798353196977"],
+};
+assert.equal(isVerifiedSyntheticHckt(hcktFixture), true,
+  "unmarked HC-KT fixture verifies by locked register + result + exam linkage");
+for (const broken of [
+  { ...hcktFixture, user: { ...hcktFixture.user, organizationName: "Ban CHQS xã Yên Thế" } },
+  { ...hcktFixture, user: { ...hcktFixture.user, role: "admin" } },
+  { ...hcktFixture, user: { ...hcktFixture.user, username: "" } },
+  { ...hcktFixture, register: { ...hcktFixture.register, status: "open" } },
+  { ...hcktFixture, register: { ...hcktFixture.register, learnerId: "someone-else" } },
+  { ...hcktFixture, result: { ...hcktFixture.result, UserID: "someone-else" } },
+  { ...hcktFixture, result: { ...hcktFixture.result, ResultID: "other-result" } },
+  { ...hcktFixture, result: { ...hcktFixture.result, ExamID: "exam-other" } },
+]) assert.equal(isVerifiedSyntheticHckt(broken), false,
+  "HC-KT linkage mismatch must refuse synthetic verification");
+assert.equal(isVerifiedSyntheticHckt({ ...hcktFixture,
+  user: { ...hcktFixture.user, username: "twp03b4hckt202612" } }), true,
+  "deterministic synthetic username still verifies");
 
 const verifier = readFileSync(new URL("../src/components/Wp03BrowserVerifier.tsx", import.meta.url), "utf8");
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
