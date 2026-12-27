@@ -43,8 +43,11 @@ export const isNewsSourceUnavailable = (error: unknown): boolean =>
 const env = (key: string): string => previewEnvValue(key);
 const newsApiUrl = () => env("VITE_NEWS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 // Apps Script cold start + server-side RSS fetch needs more than a plain
-// API read; news loads in the background / behind its own spinner.
-const NEWS_REQUEST_TIMEOUT_MS = 15000;
+// API read; news loads in the background / behind its own spinner. 15s
+// was below the aggregate listNews budget (cold start + three official
+// feeds), so live Preview news timed out even with a healthy backend;
+// align with the 30s exam listBanks budget (EXAM_SOURCE_TIMEOUT_MS).
+export const NEWS_REQUEST_TIMEOUT_MS = 30000;
 
 /**
  * WP-04 DISC-02 approved news sources. A row whose source is not on this
@@ -77,7 +80,7 @@ export const extractNewsRows = (payload: unknown): any[] => {
   throw new Error("Nguồn tin chưa hỗ trợ dữ liệu tin tức/văn bản.");
 };
 
-const requestAction = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
+const requestActionOnce = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
   const baseUrl = newsApiUrl();
   if (!baseUrl) {
     const error = new Error(NEWS_UNAVAILABLE_MESSAGE) as Error & { code?: string };
@@ -115,6 +118,23 @@ const requestAction = async (action: string, params: Record<string, unknown> = {
     throw error;
   }
   return extractNewsRows(payload);
+};
+
+// App background load and NewsCenter mount both request the aggregate
+// listNews; without sharing, two concurrent requests each made the TEST
+// Apps Script fetch all three RSS feeds (cache race: both miss), doubling
+// latency/quota and causing the timeouts above. Share one in-flight
+// request per action+params; rows are mapped into new objects per caller.
+const inFlightNewsRequests = new Map<string, Promise<any[]>>();
+const requestAction = (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
+  const key = `${action}:${JSON.stringify(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
+  const existing = inFlightNewsRequests.get(key);
+  if (existing) return existing;
+  const promise = requestActionOnce(action, params);
+  inFlightNewsRequests.set(key, promise);
+  const clear = () => { if (inFlightNewsRequests.get(key) === promise) inFlightNewsRequests.delete(key); };
+  promise.then(clear, clear);
+  return promise;
 };
 
 const categoryForSource = (source: string): string => {
@@ -222,13 +242,17 @@ const mapPolicyRows = (rows: any[]): PolicyDoc[] =>
     return Boolean(doc.title && doc.sourceLabel && doc.date && (doc.so || doc.link || doc.pdf));
   }).map(row => normalizePolicyDoc(row));
 
-const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams): PolicyDoc[] => {
-  const query = normalizeSearchText(params.q || "");
+export const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams): PolicyDoc[] => {
+  const tokens = normalizeSearchText(params.q || "").split(" ").filter(Boolean);
   const typeLabel = params.type && params.type !== "all" ? policyTypeLabel(params.type) : "";
   return docs.filter(doc => {
     if (typeLabel && doc.loai !== typeLabel) return false;
-    if (!query) return true;
-    return normalizeSearchText(`${doc.so} ${doc.title} ${doc.summary} ${doc.linhvuc} ${doc.coquan}`).includes(query);
+    if (!tokens.length) return true;
+    // Token-AND, matching the backend searchDocs semantics. Requiring the
+    // whole query as one contiguous substring here silently emptied
+    // results the backend had already matched token by token.
+    const haystack = ` ${normalizeSearchText(`${doc.so} ${doc.title} ${doc.summary} ${doc.linhvuc} ${doc.coquan}`)} `;
+    return tokens.every(token => haystack.includes(token));
   });
 };
 

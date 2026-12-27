@@ -8,6 +8,7 @@ import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
 import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
 import { classifyOfficialScore, examAssessmentType, isOfficialPass, roundScore } from "../utils/assessment";
 import {
+  dedupeExamsByBusinessKey,
   EXAM_ASSESSMENT_TIMEOUT_MS, EXAM_BANK_LIST_ATTEMPT_TIMEOUT_MS,
   ExamLoadError, combineExamSources, createSharedBankListLoader,
   examBanksFromPayload, examSessionFingerprint, postTestExamAction,
@@ -746,9 +747,11 @@ export const examService = {
         }
         exams = [...byId.values()] as Exam[];
       }
-      return combineExamSources({ exams, failures });
+      // Backend assessment rows and Apps Script banks for one kỳ can carry
+      // different ids with the same title/window: one business kỳ out.
+      return combineExamSources({ exams: dedupeExamsByBusinessKey(exams), failures });
     }
-    return apiClient.get<Exam[]>("/api/exams");
+    return dedupeExamsByBusinessKey(await apiClient.get<Exam[]>("/api/exams") || []);
   },
 
   async getExamById(id: string): Promise<Exam & { questions: Question[] }> {
