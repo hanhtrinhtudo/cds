@@ -28,7 +28,13 @@ unverified correct answer, Phòng HC-KT 2026-12 locked register
 preserved (1) before/after. Yên Thế 2026-12 not locked.
 
 **Current status: 40/41 PASS, 1 PARTIAL (DISC-02) — BLOCKED for
-WP-04 DONE.** AI-04 closed live on Deploy Preview 2026-12-27:
+WP-04 DONE pending post-audit live re-verification.** Independent
+audit 2026-12-27 withdrew the earlier 41/41 claim: matrix/live quality
+gaps (news date/category/policy classification, duplicated summary,
+loading shown as empty, 360px header clipping, runtime-evidence depth)
+were then fixed locally (see audit-fix note below) and full regression
+re-passed, but the fixed build has not yet been re-verified live on
+Deploy Preview, so no criterion is upgraded on local evidence alone. AI-04 closed live on Deploy Preview 2026-12-27:
 `?wp04_ai_golden=1` **WP04 AI GOLDEN25 PASS, 25/25** (sourced,
 summary/explain, wrong-answer, insufficient-source and security each
 5/5), generated 2026-12-27T15:21:23.292Z at HEAD `5b56061`, Actions
@@ -44,8 +50,11 @@ title, approved source, parseable published date and HTTPS source link,
 with no duplicate links/titles, `sourcesFailed: []` and
 `sourceErrors: {}`. `system.health` was HTTP 200 with 83 actions
 including `listNews`/`searchDocs`. No mock or Production fallback was
-used. Preview UI source/date/link display still requires browser
-confirmation before DISC-02/WP-04 can close.
+used. Preview UI then showed real rows (56 items, source/date/link), but
+audit found Tin trong ngày dated 26/12 only, Tin chính trị mixed with
+general news, Tra cứu chính sách mostly related articles, duplicated
+summary, and loading-as-empty flashes; those defects are fixed locally
+and require live re-confirmation before DISC-02/WP-04 can close.
 
 | ID | State before | Class | Change | Test / expected | Evidence | Result |
 |---|---|---|---|---|---|---|
@@ -159,17 +168,45 @@ wp04-ai-golden 166 assertions + learner R13–R20), `lint`, `build`
 all exit 0. Status remains **40/41 PASS, DISC-02 PARTIAL** only until
 the same real rows are confirmed in the live Deploy Preview UI.
 
+Audit-fix round 2026-12-27 (local, after independent audit):
+DISC/news — Tin trong ngày now aggregates all approved sources and
+filters by Asia/Saigon calendar date (was VnExpress-only, unfiltered);
+Tin chính trị uses diacritic-preserving political classification in
+frontend and TEST Apps Script (Đảng ≠ đang; general topics excluded);
+policy lookup only treats document number/file or document-store rows
+as official, related articles stay related in grouping/filter/labels;
+summary no longer copied into content (no duplicated detail);
+Dashboard news and OfficialExam show loading, never empty/zero, while
+loading or retrying. Mobile — 360/390 header budget guarantees the
+44px logout action and unit title space, six-section bottom nav and
+overflow guardrails asserted. Runtime evidence — `?wp04_verify=1`
+verifier expanded 34→~90 checks in one synthetic flow: centralized
+session→interactive→attendance→wrong-answer/spaced→offline queue→
+fresh-session sync→official draft/resume→remediation→retest→
+learner/Admin profile consistency→library/policy→cleanup with
+HC-KT locked and Yên Thế open preserved (limitations recorded in
+evidence JSON: fresh-session equivalent, sender-boundary offline,
+server-draft resume; not two physical devices/OS offline).
+Full regression re-run exit 0: `test:wp01`, `test:wp02`,
+`test:wp03-batch1..4`, `test:wp04` (responsive incl. UAT-03 360/390,
+wp04-news 79, wp04 160, wp04-ai-golden 166, learner R13–R20),
+`lint`, `build`. TEST Apps Script deploy copy synced byte-identical
+(SHA-256 `a52ac57b…46716`). Status unchanged **40/41, DISC-02
+PARTIAL — BLOCKED** until owner redeploys TEST Apps Script, files are
+uploaded to PR #4, and Preview live re-verification (news categories,
+loading states, mobile 360/390, expanded verifier ~90/90) passes.
+
 ## Remaining for DONE
 
-1. DISC-02 only: direct TEST `listNews`/`searchDocs` now PASS after
-   the owner granted `script.external_request` (evidence above).
-   Verify live Preview UI: Tin theo thời gian / Tin trong ngày /
-   Tin chính trị ĐCSVN / Chính sách mới / Tra cứu văn bản show the
-   real rows with source + date + working source link, deduped, and
-   no Production news fallback. Until that browser confirmation,
-   DISC-02 stays PARTIAL and WP-04 is **BLOCKED, 40/41**.
-2. Upload this matrix, the TEST Apps Script source and
-   `scripts/wp04-news.test.mts` to PR #4 only; verify HEAD/Actions/Preview.
+1. Owner redeploys the synced TEST Apps Script to
+   `V6_PRO_SHEET_API_REBUILT_STAGING` (New version, same URL).
+2. Upload audit-fix files + this matrix to PR #4 only; verify
+   HEAD/Actions/Preview. Then live re-verify: Tin trong ngày = today
+   (Asia/Saigon, multi-source), Tin chính trị political-only, Tra cứu
+   official vs related separated, no duplicated summary, Dashboard/
+   Kiểm tra loading ≠ empty, mobile 360/390 header/nav, and expanded
+   `?wp04_verify=1` verifier (~90 checks) PASS with JSON evidence.
+   Until then DISC-02 stays PARTIAL and WP-04 is **BLOCKED, 40/41**.
 3. Only at 41/41: WP-04 DONE — LEARNER EXPERIENCE TEST VERIFIED —
    READY FOR INDEPENDENT ACCEPTANCE.
 
