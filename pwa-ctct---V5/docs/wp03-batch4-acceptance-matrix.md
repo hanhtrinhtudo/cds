@@ -1,11 +1,41 @@
 # WP-03 Batch 4 acceptance matrix
 
-Baseline: PR #4 HEAD `7ff6646`, Actions #473, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
+Baseline: PR #4 HEAD `f364e0a`, Actions #474, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
 Status: **BLOCKED for DONE — no authorized synthetic Admin credential method is
 available to this (generic) agent environment; live harness steps REG-02
 concurrent/retry, REG-03 Phòng HC-KT 2026-12 lock, REG-04 CSV-vs-backend,
 INS-03 locked bypass, E2E-04 self-review/relogin/retry/concurrent/RBAC remain
 unexecuted. No merge, no Production, no WP-04.**
+
+Organization backend fix 2026-12-27 (local, pending owner redeploy to TEST):
+Preview Admin showed 0 organizations and sync returned "Hành động không được hỗ trợ"
+because Apps Script TEST had no organization actions and `organization_stats`
+failure blanked the whole Admin organization panel. Implemented in Apps Script
+TEST source + deploy copy (byte-identical, sha256
+`296d9869f5467296734aa7478a09695e80c888e1e74cdbd498d9c768a5aa29e2`):
+`organization_tree/search/resolve/alias_list/alias_add/members/stats`,
+`admin_migrate_user_organizations`, explicit merge-approval refusal, health
+advertisement, canonical WP-01 hierarchy seed/reconcile (Yên Thế direct under
+Bộ CHQS thành phố Bắc Ninh; Phòng HC-KT under Ban Chỉ huy PTKV3; legacy duplicate
+`ORG_BCHQS_XA` retired), alias conflict guard, manager read scope, admin-only
+write/sync, script-locked idempotent user-organization primary-link sync
+(create/update/deactivate stale primary, unresolved units reported and never
+falsely linked), stats from active primary links. Frontend normalizes
+PascalCase/camelCase, no longer masks backend tree/alias failure with local
+fallback, loads tree/stats/aliases with `Promise.allSettled` (one failed source
+does not blank the others), and reloads after sync/alias add. Behavioral test
+`scripts/wp03-organization.test.mts` executes the real Apps Script source
+against an in-memory Sheets fake: legacy hierarchy reconcile, tree=10,
+sync created=5 then retry created=0/updated=0/skipped=5, unresolved reported,
+stats/members/RBAC, alias conflict/idempotent add, unit move primary-link
+update, HC-KT register aggregate→lock→adjustment rejected `REGISTER_LOCKED`,
+Yên Thế same-period register then aggregates open/writable. Wired into
+`test:wp03-batch4`. Regression PASS 2026-12-27: `test:wp01`, `test:wp02`,
+`test:wp03-batch1..4`, `lint`, `build`. **Not live evidence yet:** owner must
+paste the updated deploy file into `V6_PRO_SHEET_API_REBUILT_STAGING`, deploy
+New version keeping URL, then Preview Admin sync + harness/browser HC-KT lock
+must be rerun. REG-03/INS-03 therefore remain PARTIAL until that live run;
+Yên Thế was not locked. No merge, no Production, no WP-04.
 
 Final verification attempt 2026-12-27 ~11:53 +07 (non-credential parts only):
 `CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD` env unset (harness `--dry-run` refuses,
@@ -98,11 +128,11 @@ Regression local PASS 2026-12-27: `test:wp01`, `test:wp02`, `test:wp03-batch1`,
 |---|---|---|---|
 | REG-01 | Official backend-confirmed results only; 0 valid; wrong source/learner/unit/period, mock/practice/ungraded rejected; retest linked | Unit PASS; runtime register-aggregate PASS, B 0 registered, missing/mock source rejected live | PASS (runtime+unit; Preview UI pending) |
 | REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation PASS; independent Preview: B re-aggregation no duplicate row; concurrent/retry harness step pending credential | PARTIAL |
-| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness support implemented, live lock execution pending Admin credential | PARTIAL |
+| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness + organization backend implemented and behaviorally tested local (sync idempotent, HC-KT lock rejects adjustment, Yên Thế stays open), live lock execution pending owner TEST redeploy + Admin credential/browser run | PARTIAL |
 | REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; independent Preview report 4 register + 2 inspection, CSV buttons present; downloaded CSV verified matching (4 register, 2 closed, 0 locked periods); CSV-vs-backend direct compare pending credential | PARTIAL |
 | INS-01 | Retest/appeal/inspection correctly typed/linked; inspection no fake learner | Unit PASS; runtime appeal-phuc-tra PASS | PASS (runtime+unit; Preview UI pending) |
 | INS-02 | Required fields/source/scope validated frontend+backend | Unit PASS; appeal wrong-learner link rejected live | PASS (runtime+unit) |
-| INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10 | PARTIAL (separate-unit locked runtime pending credential, see REG-03) |
+| INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10 | PARTIAL (separate-unit lock behaviorally PASS in Apps Script fake-Sheets test; live runtime pending owner TEST redeploy + credential, see REG-03) |
 | INS-04 | prepared→submitted→closed trace, authority, idempotent, report | Unit PASS; runtime appeal/phúc tra PASS; independent Preview appeal+inspection closed, report 4+2; CSV shows 2 hồ sơ đã đóng / 2 kết luận | PASS (runtime+unit+Preview/CSV) |
 | E2E-01 | Plan→lesson→publish→assign correct audience | Runtime plan/lesson/questions/assign PASS | PASS (runtime) |
 | E2E-02 | Session→attendance→interactive→reflection→review | Runtime session/attendance/interactive/reflection-quiz/makeup PASS, absent/excused negatives live | PASS (runtime) |
