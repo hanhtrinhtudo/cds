@@ -29,9 +29,13 @@
 # synthetic accounts only). Do not override the whole build environment
 # here: that stripped the configured preview learning/materials catalog
 # URL from the bundle, leaving required-lesson denominator 0/0 in Admin.
-# previewBackend.ts pins auth/persistence to TEST, pins the read-only
-# learning/materials catalog to the verified preview deployment, and
-# blocks exam/mock/news/AI sources; the preview function pins the same
+# previewBackend.ts pins auth/persistence AND official/mock exam sources
+# to TEST (WP-03 EXAM-01: the TEST Apps Script serves the assessment bank;
+# Production exam/mock deployments and Drive bank folders stay blocked),
+# pins the read-only learning/materials catalog to the verified preview
+# deployment, pins news/policy to the same TEST Apps Script (WP-04 DISC-02
+# listNews/searchDocs from official RSS) and blocks the legacy news/policy/
+# CDS and AI gateway sources; the preview function pins the same
 # verified TEST backend in code (context env may not reach the function
 # runtime — HEAD 271377e health 503) and locks fail-closed if a present
 # CDS_PREVIEW_BACKEND_URL differs from the pin. No Production fallback.
