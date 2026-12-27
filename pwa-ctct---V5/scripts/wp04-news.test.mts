@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolvePreviewEnv, VERIFIED_TEST_BACKEND_URL, DATA_SOURCE_PREVIEW_POLICIES } from "../src/config/previewBackend.ts";
-import { dedupeNews, extractNewsRows, filterPolicyDocs, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
-import { normalizePolicyDoc } from "../src/utils/policyDoc.ts";
+import { dedupeNews, extractNewsRows, filterPolicyDocs, filterPoliticalNews, filterTodayNews, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
+import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc.ts";
+import { isPoliticalNews, saigonDateKey } from "../src/utils/newsRelevance.ts";
+import { formatViDateTimeSaigon } from "../src/utils/display.ts";
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); n++; };
@@ -108,6 +110,95 @@ eq(normalizePolicyDoc({
   link: "https://baochinhphu.vn/nghi-dinh.htm",
 }).documentKind, "related", "searchDocs related row stays related, not official");
 
+// --- Tin trong ngày: Asia/Saigon date across approved sources, not one
+// fixed source and not yesterday's items under a "today" label. 17:30Z
+// is already 00:30 next day in Saigon; 16:30Z is still 23:30 same day.
+const saigonNow = new Date("2026-12-27T17:30:00.000Z"); // 28/12 00:30 Asia/Saigon
+eq(saigonDateKey(saigonNow), "2026-12-28", "today is the Asia/Saigon date, not UTC");
+eq(saigonDateKey("2026-12-27T17:30:00.000Z"), "2026-12-28", "publishedAt converted to Asia/Saigon date");
+eq(saigonDateKey("27/12/2026 23:30"), "2026-12-27", "Vietnamese wall time keeps its recorded date");
+eq(formatViDateTimeSaigon("2026-12-27T17:30:00.000Z"), "28/12/2026 00:30", "news time displayed in Asia/Saigon");
+const todayRows = mapNewsRows([
+  row({ title: "Tin Chính phủ hôm nay", source: "chinhphu", link: "https://baochinhphu.vn/hom-nay.htm", publishedAt: "2026-12-27T18:00:00.000Z" }),
+  row({ title: "Tin Nhân Dân hôm nay", source: "nhandan", link: "https://nhandan.vn/hom-nay.html", publishedAt: "2026-12-28T01:00:00+07:00" }),
+  row({ title: "Tin VnExpress hôm qua", source: "vnexpress", link: "https://vnexpress.net/hom-qua.html", publishedAt: "2026-12-26T10:00:00+07:00" }),
+  row({ title: "Tin VnExpress tối qua giờ Việt Nam", source: "vnexpress", link: "https://vnexpress.net/toi-qua.html", publishedAt: "2026-12-27T16:30:00.000Z" }),
+]);
+eq(filterTodayNews(todayRows, saigonNow).map((item: any) => item.title),
+  ["Tin Chính phủ hôm nay", "Tin Nhân Dân hôm nay"],
+  "today includes today's approved-source items, excludes 26/12 and yesterday-Saigon items");
+ok(newsCenterSrc.includes("getTodayNews()") && !newsCenterSrc.includes('getNewsBySource("vnexpress")'),
+  "Tin trong ngày is not pinned to VnExpress only");
+ok(newsSrc.includes('getRemoteNews(undefined, "today", now)'), "today aggregates approved sources");
+
+// --- Tin chính trị: genuinely political content, not general Nhân Dân
+// items and not the verb "đang" folded to "dang".
+const political = (title: string, summary = "") => ({ title, summary, source: "Báo Nhân Dân" });
+eq(filterPoliticalNews([
+  political("Xây dựng Đảng trong sạch, vững mạnh"),
+  political("Tổng Bí thư chủ trì họp Bộ Chính trị"),
+  political("Quốc hội thông qua luật mới"),
+  political("Hoạt động đoàn thể tại địa phương", "Cán bộ đơn vị đang triển khai nhiệm vụ"),
+  political("Hội nghị triển khai nhiệm vụ tại đơn vị", "Các đơn vị đang thực hiện kế hoạch năm"),
+  political("Giá vàng tăng mạnh", "Thị trường đang biến động, đảng viên cũng quan tâm"),
+  political("Chính phủ ban hành chính sách mới về quốc phòng"),
+  political("Hội nghị toàn quốc quán triệt nghị quyết", "Ban Chấp hành Trung ương Đảng chủ trì hội nghị"),
+]).map((item: any) => item.title), [
+  "Xây dựng Đảng trong sạch, vững mạnh",
+  "Tổng Bí thư chủ trì họp Bộ Chính trị",
+  "Quốc hội thông qua luật mới",
+  "Hội nghị toàn quốc quán triệt nghị quyết",
+], "political filter keeps party/political items, drops general/policy-only items");
+ok(!isPoliticalNews(political("Địa phương đang tổ chức hội nghị")), "'đang' is not 'Đảng'");
+ok(newsCenterSrc.includes("getPoliticalNews()"), "political category uses political filter, not whole feed");
+
+// --- Summary duplication: RSS summary is not copied into content, and
+// cached rows with content == summary are cleaned on dedupe.
+const rssOnly = mapNewsRows([row({ summary: "Tóm tắt duy nhất" })])[0] as any;
+eq([rssOnly.summary, rssOnly.content], ["Tóm tắt duy nhất", ""], "summary not duplicated as content");
+const distinct = mapNewsRows([row({ summary: "Tóm tắt ngắn", content: "Nội dung đầy đủ khác tóm tắt" })])[0] as any;
+eq([distinct.summary, distinct.content], ["Tóm tắt ngắn", "Nội dung đầy đủ khác tóm tắt"],
+  "distinct content kept once");
+eq((dedupeNews([{ ...rssOnly, content: "Tóm tắt duy nhất" }] as any)[0] as any).content, "",
+  "cached duplicate content stripped");
+ok(newsCenterSrc.includes("detailContent") && newsCenterSrc.includes("normalizeSearchText(detailContentRaw)"),
+  "article detail never renders summary twice");
+
+// --- Policy classification: a news article mentioning a decree is
+// related even without explicit documentKind; only số hiệu/tệp (or a
+// stored document record) is official. Type filter matches official only.
+eq(normalizePolicyDoc({
+  title: "Nghị định của Chính phủ về chính sách quốc phòng", source: "chinhphu",
+  date: "2026-12-27T09:00:00.000Z", link: "https://baochinhphu.vn/nghi-dinh-2.htm",
+}).documentKind, "related", "decree headline from news source stays related without documentKind");
+eq(normalizePolicyDoc({
+  so: "12/2026/NĐ-CP", title: "Nghị định về chính sách quốc phòng", source: "chinhphu",
+  date: "2026-12-27", link: "https://baochinhphu.vn/van-ban.htm",
+}).documentKind, "official", "document number is official evidence");
+eq(normalizePolicyDoc({
+  title: "Thông tư hướng dẫn huấn luyện", pdf: "https://example.gov.vn/thong-tu.pdf",
+  date: "2026-12-27",
+}).documentKind, "official", "document file is official evidence");
+const officialDecree: any = { ...policyDoc("Nghị định về quốc phòng"), so: "12/2026/NĐ-CP",
+  loai: "Nghị định", documentKind: "official" };
+const relatedDecree: any = { ...policyDoc("Nghị định của Chính phủ về quốc phòng"), loai: "Nghị định" };
+eq(filterPolicyDocs([officialDecree, relatedDecree], { q: "", type: "NGHI_DINH" })
+  .map((doc: any) => doc.documentKind), ["official"],
+  "type filter returns official documents only, not related articles");
+eq(filterPolicyDocs([officialDecree, relatedDecree], { q: "", type: "all" }).length, 2,
+  "all-types search keeps official + related, grouped separately in UI");
+eq(filterPolicyDocs([{ ...officialDecree, date: "01/01/2020" }],
+  { q: "", range: "month", now: new Date("2026-12-27T00:00:00+07:00") }).length, 0,
+  "range filter excludes old documents");
+const mergedKind = dedupePolicyDocs([
+  { ...relatedDecree, link: "https://baochinhphu.vn/trung.htm" },
+  { ...officialDecree, so: "", link: "https://baochinhphu.vn/trung.htm" },
+]);
+eq(mergedKind.map((doc: any) => doc.documentKind), ["related"],
+  "dedupe merge never upgrades related to official without số hiệu/tệp");
+ok(newsCenterSrc.includes("Thông tin bài viết") && newsCenterSrc.includes('"Ngày đăng"'),
+  "related articles labelled as articles with publish date, not documents");
+
 // --- TEST Apps Script backend block, exercised with stubbed UrlFetchApp.
 const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
 const start = gs.indexOf("/* ===== WP-04 DISC-02 NEWS START =====");
@@ -159,7 +250,7 @@ const stubs = {
   },
 };
 const backend = new Function("UrlFetchApp", "CacheService", "Logger",
-  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, authorizeNewsExternalRequest, newsParseRss_, newsParseDate_, newsCachePut_, NEWS_FEEDS_ };`,
+  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, authorizeNewsExternalRequest, newsParseRss_, newsParseDate_, newsCachePut_, newsIsPolitical_, NEWS_FEEDS_ };`,
 )(stubs.UrlFetchApp, stubs.CacheService, { log: () => undefined });
 
 // The owner-run authorization helper must itself call UrlFetchApp.fetch;
@@ -201,6 +292,16 @@ eq(party.items.map((r: any) => r.title), ["Xây dựng Đảng trong sạch vữ
   "xaydung filters Đảng-building items from Nhân Dân feed");
 ok(party.items.every((r: any) => r.source === "nhandan"), "xaydung rows labelled nhandan, not dangcongsan");
 
+// Political category on the backend: hoatdong/xaydung return genuinely
+// political Nhân Dân items only; the general đoàn thể item and the verb
+// "đang" never qualify.
+eq(backend.actionListNews_({ source: "dangcongsan.hoatdong" }).items.map((r: any) => r.title),
+  ["Xây dựng Đảng trong sạch vững mạnh"], "hoatdong filters political items, not whole Nhân Dân home feed");
+ok(!backend.newsIsPolitical_({ title: "Địa phương đang tổ chức hội nghị", summary: "Cán bộ đang triển khai" }),
+  "backend: 'đang' is not 'Đảng'");
+ok(backend.newsIsPolitical_({ title: "Tổng Bí thư chủ trì họp Bộ Chính trị", summary: "" }),
+  "backend: party leadership is political");
+
 // Unknown source and total feed failure are explicit errors, no fallback.
 assert.throws(() => backend.actionListNews_({ source: "trang-la" }), /NEWS_SOURCE_UNSUPPORTED/); n++;
 cache.clear();
@@ -214,6 +315,8 @@ eq(docs.items.map((r: any) => [r.source, r.documentKind]), [["chinhphu", "relate
   "searchDocs returns related official-feed rows, not fake official documents");
 ok(docs.items[0].date && docs.items[0].link.startsWith("https://baochinhphu.vn/"),
   "searchDocs row carries date + official link");
+eq(backend.actionSearchDocs_({ q: "Chính phủ ban hành", type: "NGHI_DINH", limit: "10" }).items, [],
+  "searchDocs type search returns no related article as a decree");
 
 // Real feed link shapes: self-closing <link href/>, http://, root-relative
 // and description-anchor-only links must resolve on the feed's own host;

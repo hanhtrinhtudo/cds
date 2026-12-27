@@ -76,3 +76,69 @@ assert.match(dashboard, /political-education-digital\.webp/);
 assert.match(css, /\.dashboard-identity-banner \{[^}]*aspect-ratio: 16 \/ 9/);
 assert.doesNotMatch(css, /\.dashboard-identity-banner \{ height: (92|104|132|156)px/);
 assert.match(css, /\.profile-desktop-grid \{[\s\S]*grid-template-columns: 380px minmax\(0, 1fr\)/);
+
+// UAT-03: header 360/390 không cắt đăng xuất, tiêu đề đơn vị không rút gọn.
+// Brand co giãn, cụm nút cố định: font rộng hơn thì chữ ellipsize, nút không
+// bao giờ bị đẩy khỏi màn hình.
+assert.match(app, /app-top-brand flex min-w-0 flex-1/);
+assert.match(app, /app-top-actions flex shrink-0/);
+assert.match(app, /app-top-action app-top-logout flex h-11 shrink-0/);
+assert.equal(app.includes("max-w-[150px]"), false, "subtitle no longer capped at 150px");
+assert.equal(app.includes("tracking-wider"), false, "unit title tracking no longer widens header");
+assert.match(app, /max-w-\[calc\(100vw-20px\)\]/, "notification panel fits 360px");
+assert.match(css, /#app-root-shell \{ width: 100%; max-width: 100vw; \}/);
+assert.match(css, /\.app-top-logout \{ min-width: 44px; \}/);
+assert.match(css, /\.app-top-actions \{ flex: 0 0 auto; \}/);
+
+const uat03 = css.slice(css.indexOf("UAT-03 mobile 360/390"));
+assert.ok(uat03.length > 0, "UAT-03 CSS block present");
+const px = (pattern, label) => {
+  const found = uat03.match(pattern);
+  assert.ok(found, `UAT-03 CSS missing ${label}`);
+  return Number(found[1]);
+};
+const headerPad = px(/\.app-top-bar \{ padding-inline: ([\d.]+)px !important; gap: ([\d.]+)px; \}/, "header padding");
+const headerGap = px(/\.app-top-bar \{ padding-inline: [\d.]+px !important; gap: ([\d.]+)px; \}/, "header gap");
+const brandGap = px(/\.app-top-brand \{ gap: ([\d.]+)px; \}/, "brand gap");
+const markWidth = px(/\.app-top-brand-mark \{ width: ([\d.]+)px;/, "brand mark width");
+const actionsGap = px(/\.app-top-actions \{ gap: ([\d.]+)px; \}/, "actions gap");
+const actionWidth = px(/\.app-top-action \{ width: ([\d.]+)px; height: ([\d.]+)px;/, "action width");
+assert.equal(actionWidth, 44, "header touch targets stay 44px");
+// Chật nhất: quản trị + chuông + đăng xuất = 3 nút.
+for (const viewport of [360, 390]) {
+  const textRoom = viewport - headerPad * 2 - headerGap - markWidth - brandGap
+    - (actionWidth * 3 + actionsGap * 2);
+  assert.ok(textRoom >= 148, `${viewport}px header leaves ${textRoom}px for unit title`);
+}
+// Tiêu đề 19 ký tự hoa ở 3.6vw (360px -> 12.96px) và dòng phụ ở 2.9vw
+// phải nằm trong phần chữ còn lại ở cả 360 và 390.
+assert.match(uat03, /\.app-top-unit-title \{\s*font-size: clamp\(12\.5px, 3\.6vw, 15px\) !important;/);
+assert.match(uat03, /\.app-top-unit-subtitle \{\s*font-size: clamp\(10px, 2\.9vw, 11\.5px\);/);
+assert.ok(360 * 0.036 * 11.2 <= 152, "unit title fits 360px text room");
+assert.ok(390 * 0.036 * 11.2 <= 182, "unit title fits 390px text room");
+
+// Sáu mục người học trên thanh dưới, mỗi mục có nhánh hiển thị tương ứng.
+const mobileNav = app.slice(app.indexOf("const mobileNavItems"), app.indexOf("];", app.indexOf("const mobileNavItems")));
+const mobileTabs = [...mobileNav.matchAll(/tab: "(\w+)"/g)].map(match => match[1]);
+assert.deepEqual(mobileTabs, ["dashboard", "learning", "quiz", "exams", "ranking", "quality"]);
+for (const tab of mobileTabs) {
+  assert.match(app, new RegExp(`activeTab === "${tab}"`), `learner section ${tab} renders`);
+}
+assert.match(app, /app-bottom-nav-grid grid min-h-\[58px\] grid-cols-6/);
+assert.match(css, /\.app-bottom-nav-grid \{ grid-template-columns: repeat\(6, minmax\(0, 1fr\)\); \}/);
+assert.match(css, /\.app-bottom-nav \{ flex: 0 0 auto; \}/);
+assert.match(uat03, /\.app-bottom-nav-label \{ font-size: 10\.5px; \}/);
+// Thanh dưới là anh em flex của vùng cuộn (không phủ lên nội dung) và vùng
+// cuộn giữ đệm cuối + scroll-padding để nút cuối trang không bị che.
+assert.match(app, /app-main-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden/);
+assert.match(css, /\.app-main-viewport \{ scroll-padding-bottom: calc\(var\(--app-bottom-nav-height\) \+ 16px\); \}/);
+
+// Chống tràn ngang trong sáu mục ở 360/390.
+assert.match(uat03, /\.app-main-viewport \{ padding-inline: 10px !important; \}/);
+assert.match(uat03, /\.app-main-viewport :where\(\.grid, \.flex\) > \* \{ min-width: 0; \}/);
+assert.match(uat03, /\.app-main-viewport :where\(img, video, iframe, canvas\) \{ max-width: 100%; \}/);
+assert.match(uat03, /\.app-main-viewport :where\(button, a, input, select, textarea\) \{ max-width: 100%; min-width: 0; \}/);
+assert.match(uat03, /overflow-wrap: break-word;/);
+assert.match(css, /\.app-main-viewport > div \{ min-width: 0; max-width: 100%; \}/);
+
+console.log("UAT-03 mobile 360/390 header, six-section nav and overflow checks passed.");

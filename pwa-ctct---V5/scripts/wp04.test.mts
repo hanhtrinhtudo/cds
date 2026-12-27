@@ -156,6 +156,24 @@ ok(dashboardSrc.includes("t !== priorityTask") && dashboardSrc.includes("reminde
   "HOME hero/reminders/next sections partition tasks, no cross-section duplicate");
 ok(dashboardSrc.includes("learner: user") && dashboardSrc.includes("dedupeAssignments"),
   "HOME Dashboard passes learner scope + business dedupe");
+// Loading is never an empty state: Dashboard news shows loading (not
+// "Chưa có tin mới") while the deferred news fetch is pending, and
+// OfficialExam groups show loading (not EmptyState/0 counts) while the
+// exam list loads or reloads.
+ok(dashboardSrc.includes("dashboardNotices.length === 0 && newsLoading")
+  && dashboardSrc.includes("Đang tải tin mới")
+  && dashboardSrc.includes("dashboardNotices.length === 0 && !newsLoading"),
+  "HOME Dashboard news: loading state instead of empty state while loading");
+const wp04LoadingAppSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+ok(wp04LoadingAppSrc.indexOf("setNewsLoading(true);\n      deferNonCritical") >= 0
+  || wp04LoadingAppSrc.includes("Tin tải hoãn vẫn là"),
+  "HOME deferred news fetch is loading from scheduling, not from fetch start");
+ok(officialExamSrc.includes("examsLoading ? (")
+  && officialExamSrc.includes("Đang tải danh sách {group.title}")
+  && officialExamSrc.includes('examsLoading && groupExams.length === 0 ? "Đang tải danh sách…"'),
+  "EXAM groups: loading state instead of EmptyState/zero counts while loading");
+ok(!officialExamSrc.includes("previous && availableExams.length === 0"),
+  "EXAM reload after error re-enters loading instead of showing empty/error as final");
 
 // HOME/EXAM same-title dedupe audit: a kỳ/bài/buổi/câu ôn arriving under a
 // second id is one business item; a genuinely distinct one (another
@@ -337,10 +355,60 @@ for (const token of ['militiaCategory: "on_site"', "basis:", "approver:", "audie
   "examId: examPayload.id", "Tải JSON", "UAT04-LOCK-BASELINE"]) {
   ok(verifier.includes(token), `verifier live contract: ${token}`);
 }
-const appSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-ok(appSrc.includes("wp04_mobile") && appSrc.includes("[360, 390]"),
+// UAT-02 runtime-evidence chain: one synthetic flow must prove session ->
+// interactive -> attendance -> practice wrong -> spaced -> official
+// draft/resume -> remediation -> retest preserving the original, plus
+// two-session sync, offline queue, profile consistency, library/policy
+// live access and cleanup. Order in source is the order of the live flow.
+const uat02Chain = [
+  "UAT02-SESSION-CREATE", "UAT02-SESSION-PUBLISHED", "UAT02-INTERACTIVE-ANSWER",
+  "UAT02-ATTENDANCE-PRESENT", "UAT02-ATTENDANCE-REPORT", "LEARN03-FAIL-GRADED",
+  "OFFLINE-QUEUE-RETAINED", "OFFLINE-QUEUE-ONLINE-CONFIRMED",
+  "REV03-SPACED-SCHEDULED", "SYNC-WRONG-SPACED-TWO-SESSIONS",
+  "UAT02-ATTENDANCE-COMPLETION-SYNC", "DISC-LIBRARY-LIVE-ACCESS",
+  "DISC-POLICY-LIVE-ACCESS", "EXAM03-DRAFT-SAVED",
+  "EXAM03-DRAFT-RESUME-FRESH-LOGIN", "EXAM04-FAIL", "REV06-REMEDIATION",
+  "UAT02-RETEST-START", "UAT02-RETEST-GRADED", "UAT02-ORIGINAL-PRESERVED",
+  "PROFILE-LEARNER-ADMIN-CONSISTENT", "CLEANUP-EXAM-ARCHIVED",
+  "UAT04-LOCK-PRESERVED", "UAT04-YENTHE-OPEN-PRESERVED",
+];
+let chainAt = -1;
+for (const id of uat02Chain) {
+  const at = verifier.indexOf(`"${id}"`);
+  ok(at > chainAt, `verifier UAT-02 chain order: ${id}`);
+  chainAt = at;
+}
+for (const token of [
+  'call("centralized_create"', 'call("centralized_transition"',
+  'call("centralized_register"', 'call("interactive_answer"',
+  'call("interactive_aggregate"', 'call("centralized_attendance"',
+  'call("centralized_report"', "offlineSyncQueue.enqueue",
+  "offlineSyncQueue.flushQueue", 'call("review.listMine"',
+  "examDraftKey(", "parseExamDraft(", "remainingExamSeconds(",
+  'call("assessment_exam_save_draft"', "DRAFT_VERSION_CONFLICT",
+  "remediationAssignmentId: remediationId", 'call("remediation_comparison"',
+  "buildLearnerProfile(", 'call("persistence.adminLearningData"',
+  '"admin_assignment_report"', "publishedLibrary(",
+  "newsService.getPolicyDocs", 'call("assessment_exam_archive"',
+  'status: "retired"', 'status: "suspended"', "limitations",
+  "not two physical devices", "sender boundary",
+]) {
+  ok(verifier.includes(token), `verifier runtime contract: ${token}`);
+}
+// Safety rails: no existing-user password reset, no register lock/unlock,
+// no token/password in evidence, synthetic learners only.
+for (const forbidden of [
+  "admin_reset_password", "register_lock", "register_unlock",
+  'status: "locked"', "localStorage.setItem(\"app_auth_token\"",
+]) {
+  ok(!verifier.includes(forbidden), `verifier must not contain: ${forbidden}`);
+}
+ok(!/fixture\.\w*[Tt]oken/.test(verifier) && !verifier.includes("fixture.password"),
+  "verifier evidence carries no token/password");
+const appNewsSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+ok(appNewsSrc.includes("wp04_mobile") && appNewsSrc.includes("[360, 390]"),
   "Preview-only 360/390 mobile frame for UAT-03");
-ok(appSrc.includes("!newsService.isConfigured()"),
+ok(appNewsSrc.includes("!newsService.isConfigured()"),
   "unconfigured news does not create global load-error banner");
 
 console.log(`wp04.test.mts: ${n} assertions PASS`);
