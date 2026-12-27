@@ -8,6 +8,7 @@ import { attemptScore, dedupeAttempts, resolveAttemptKind } from "../utils/asses
 import { sessionReport } from "../utils/centralizedSessions";
 import { lessonFileService } from "../services/lessonFileService";
 import { LESSON_FILE_ACCEPT, formatFileSize, validateLessonFile } from "../utils/lessonFile";
+import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 
 type Area = "admin-plan" | "admin-education" | "admin-exams" | "admin-quality" | "learner-learning" | "learner-review" | "learner-explore";
 type RecType = "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
@@ -92,9 +93,9 @@ const dedupeRows = (rows: any[]) => {
     if (["lesson", "library", "scenario"].includes(r.type) && r.payload?.title) keys.push(`${r.type}:${normKey(r.payload.title)}`);
     if (r.type === "register") {
       let refs: string[] = []; try { refs = JSON.parse(r.payload?.sourceRefs || "[]"); } catch { refs = []; }
-      if (r.payload?.period) keys.push(`register-period:${r.learnerId}:${r.unit || ""}:${r.payload.period}`);
+      if (r.payload?.period) keys.push(`register-period:${r.learnerId}:${registerUnitLabel(r)}:${r.payload.period}`);
       [r.payload?.sourceRef, ...(Array.isArray(refs) ? refs : [])].filter(Boolean)
-        .forEach(ref => keys.push(`register-ref:${r.learnerId}:${ref}`));
+        .forEach(ref => keys.push(`register-ref:${r.learnerId}:${registerUnitLabel(r)}:${ref}`));
     }
     if (r.type === "inspection") keys.push(r.payload?.kind === "inspection"
       ? `inspection:inspection:${r.payload?.period}:${normKey(r.payload?.basis)}:${r.payload?.linkedRef || ""}`
@@ -376,7 +377,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (type === "register") {
       let aggregate: any = null; try { aggregate = JSON.parse(p.aggregate || "null"); } catch { /* sổ cũ chưa có tổng hợp */ }
       let adjustments: any[] = []; try { adjustments = JSON.parse(p.adjustmentHistory || "[]"); } catch { /* lịch sử cũ */ }
-      return `Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${aggregate.averageScore}/10` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${adjustments[adjustments.length - 1].from} → ${adjustments[adjustments.length - 1].to}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
+      return `${registerUnitLabel(r) ? `${registerUnitLabel(r)} · ` : ""}Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${aggregate.averageScore}/10` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${adjustments[adjustments.length - 1].from} → ${adjustments[adjustments.length - 1].to}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
     }
     if (type === "inspection") {
       let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
@@ -564,7 +565,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     </section>
   );
   const listRows = visible.filter(r => !["spaced_review", "interactive"].includes(type));
-  const lockedPeriods = new Set(rows.filter(r => r.type === "register" && r.status === "locked").map(r => String(r.payload?.period || "")).filter(Boolean));
+  // Lock scope is unit+period: a locked Phòng HC-KT period must not hide
+  // edits on an open Ban CHQS xã Yên Thế row of the same period.
+  const learnerUnitOf = (r: any) => { const u = (users || []).find((x: any) => String(x.id) === String(r.learnerId || r.payload?.learnerId || "")); return u?.organizationName || u?.unit || u?.unitId || ""; };
+  const lockedUnitPeriods = lockedRegisterUnitPeriods(rows, learnerUnitOf);
+  const lockedLabels = lockedRegisterLabels(rows, learnerUnitOf);
   const PAGE_SIZE = 50;
   const pageCount = Math.max(1, Math.ceil(listRows.length / PAGE_SIZE));
   const safePage = Math.min(listPage, pageCount);
@@ -693,7 +698,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               <div className="flex flex-wrap gap-2">
                 {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
               {manager && <div className="flex flex-wrap gap-2">
-                {!((type === "resolution_task" && r.status === "completed") || (type === "register" && (r.status === "locked" || lockedPeriods.has(String(r.payload?.period || "")))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                {!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                 {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button key={to} onClick={() => transition(r, to)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{label}</button>)}
               </div>}</div>
             </div>
@@ -721,7 +726,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         <button className={`${btnCls} border bg-white disabled:opacity-50`} disabled={safePage <= 1} onClick={() => setListPage(safePage - 1)}>Trang trước</button>
         <button className={`${btnCls} border bg-white disabled:opacity-50`} disabled={safePage >= pageCount} onClick={() => setListPage(safePage + 1)}>Trang sau</button>
       </div>}
-      {type === "register" && lockedPeriods.size > 0 && <p className="text-sm font-semibold">Kỳ đã khóa sổ: {[...lockedPeriods].sort().join(", ")}. Kỳ đã khóa chỉ đọc/xuất, không ghi thêm hoặc điều chỉnh.</p>}
+      {type === "register" && lockedLabels.length > 0 && <p className="text-sm font-semibold">Sổ đã khóa theo đơn vị/kỳ: {lockedLabels.join("; ")}. Đơn vị/kỳ đã khóa chỉ đọc/xuất, không ghi thêm hoặc điều chỉnh; đơn vị khác cùng kỳ vẫn ghi được.</p>}
       {type === "register" && visible.length > 0 && <button className={`${btnCls} border bg-white`} onClick={() => { const blob = new Blob([registerCsv(visible.map(r => ({ ...r.payload, learnerName: learnerName(r.payload?.learnerId || r.learnerId), status: statusVn(r.status) })))], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "so-dang-ky-ket-qua.csv"; a.click(); }}>Xuất sổ đăng ký CSV</button>}
     </section>
   );
