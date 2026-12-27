@@ -196,11 +196,30 @@ PARTIAL — BLOCKED** until owner redeploys TEST Apps Script, files are
 uploaded to PR #4, and Preview live re-verification (news categories,
 loading states, mobile 360/390, expanded verifier ~90/90) passes.
 
+Remediation-verifier fix 2026-12-28 (local, after live FAIL): expanded
+Preview verifier run `my649esl3d5152` passed through
+`REV06-PRACTICE`, then failed `REV06-REMEDIATION-COMPLETED`. Root
+cause was verifier flow, not a backend completion bypass: WP-01
+evidence is assignment-scoped and must post-date the remediation
+assignment, but the verifier only submitted remediation practice and
+relied on the earlier topic reflection. Verifier now submits a
+remediation-linked reflection after assignment creation, manager
+approves it (`REV06-REFLECTION-APPROVED`), then requires
+`assignment_progress` updated=1, `completionEvidence.complete=true`
+and participantStatus `completed`, with diagnostic evidence in the
+check detail. `test:wp04` PASS (responsive + wp04-news 79 + wp04 167
++ wp04-ai-golden 166 assertions + learner R13–R20), `lint` PASS,
+`build` PASS. Status remains **40/41, DISC-02 PARTIAL — BLOCKED**
+until this verifier fix is uploaded to PR #4 and the expanded live
+verifier passes end-to-end; no Apps Script redeploy is required for
+this verifier-only fix.
+
 ## Remaining for DONE
 
 1. Owner redeploys the synced TEST Apps Script to
    `V6_PRO_SHEET_API_REBUILT_STAGING` (New version, same URL).
-2. Upload audit-fix files + this matrix to PR #4 only; verify
+2. Upload audit-fix + remediation-verifier files and this matrix to
+   PR #4 only; verify
    HEAD/Actions/Preview. Then live re-verify: Tin trong ngày = today
    (Asia/Saigon, multi-source), Tin chính trị political-only, Tra cứu
    official vs related separated, no duplicated summary, Dashboard/
