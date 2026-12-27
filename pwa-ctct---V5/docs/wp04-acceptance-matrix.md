@@ -28,17 +28,27 @@ unverified correct answer, Phòng HC-KT 2026-12 locked register
 preserved (1) before/after. Yên Thế 2026-12 not locked.
 
 **Current status: 39/41 PASS, 2 PARTIAL (DISC-02, AI-04) — BLOCKED
-for WP-04 DONE.** Verifier PASS does not close DISC-02 (no approved
-real TEST news source yet) or AI-04 (live golden-25 not run; no
-key/quota evidence — never mock as LIVE PASS).
+for WP-04 DONE.** Verifier PASS does not close DISC-02 or AI-04
+(live golden-25 not run; no key/quota evidence — never mock as LIVE
+PASS). AI-04 golden-25 harness landed locally 2026-12-27
+(`?wp04_ai_golden=1`, see row) with guard hardening; it stays PARTIAL
+until run live on Deploy Preview with a real provider key/quota —
+local simulation of the 25 cases is UNIT evidence only.
+DISC-02 implementation landed locally 2026-12-27 (see row):
+Preview `VITE_NEWS_API_URL` pinned to the verified TEST Apps Script,
+which now serves `listNews`/`searchDocs` from approved official RSS
+feeds. It stays PARTIAL until that TEST Apps Script file is deployed
+to `V6_PRO_SHEET_API_REBUILT_STAGING` and real source/date/link rows
+are verified live on Deploy Preview — local/unit evidence alone does
+not close it.
 
 | ID | State before | Class | Change | Test / expected | Evidence | Result |
 |---|---|---|---|---|---|---|
-| HOME-01 | No session/spaced/upcoming exam; duplicates | FIX | rankTodayTasks adds session/spaced/upcoming exam (actionable=false), dedupe by business key | wp04.test: overdue first, spaced+session present, upcoming not actionable | UNIT | PASS |
+| HOME-01 | No session/spaced/upcoming exam; duplicates; out-of-scope rows | FIX | rankTodayTasks adds session/spaced/upcoming exam (actionable=false); stable business-key dedupe (assignment/exam/session/topic/spaced, deadline/version ignored); learner org/village/category/user scope enforced for assignments, topics, exams, sessions; mock/fallback/draft exam and unpublished session hidden; completed assignment covers its topic | wp04.test scoped fixture: one assignment/exam/session, spaced deduped+owner-scoped, other-org/draft/other-village hidden | UNIT (live re-check pending) | PASS |
 | HOME-02 | assignmentId dropped | FIX | Context ids preserved in hash + openTask | wp04.test assignmentId preserved; verifier my_assignments context | UNIT + verifier live | PASS |
 | HOME-03 | Mixed basis | FIX | assigned + required-topic numerator/denominator; no task ≠ 100% | wp04.test 3/5=60%, empty=null | UNIT | PASS |
 | HOME-04 | Silent source errors, stale account | FIX | Per-source error/retry, session guard, clear on switch | Code + WP-02 regression | UNIT/INTEGRATION | PASS |
-| HOME-05 | No reminders | ADD | reminderTasks deduped by reminderKey | wp04.test reminders derived | UNIT | PASS |
+| HOME-05 | No reminders; duplicate reminders on schedule change | ADD/FIX | reminderTasks deduped by task business key (legacy deadline-suffixed reminderKeys collapse to one); denominator = unique in-scope business assignments/topics, exempt/deferred excluded, most-advanced duplicate wins | wp04.test legacy-suffix dedupe; assigned/required/topic denominator 1/2=50% with duplicates + out-of-scope + exempt | UNIT (live re-check pending) | PASS |
 | LEARN-01 | Draft/missing status visible; title dedupe | FIX | Published-only, dedupe id+version, material catalog source/version | wp04.test + verifier question publish | UNIT + verifier live | PASS |
 | LEARN-02 | Reflection before material | FIX | Guided steps objective→material→self-check→reflection→complete | UI code; learner tests | UNIT | PASS |
 | LEARN-03 | Client score trusted; attempt id at submit | FIX | Stable attempt id, submit lock, backend grading, conflict reject | Verifier fail/pass/retry/conflict; wp04.test | UNIT + verifier live | PASS |
@@ -54,7 +64,7 @@ key/quota evidence — never mock as LIVE PASS).
 | REV-06 | Empty assignee shown to all | FIX | Exact assignee; remedial only official fail | wp04.test; verifier remediation | UNIT + verifier live | PASS |
 | REV-07 | Skip always 0; history [] | FIX | Skip recorded; history from backend | Code + learner tests | UNIT | PASS |
 | EXAM-01 | Mock fallback official URL; unknown=official | FIX | No fallback; unknown≠official; mock signal wins | wp04.test kind/conflict | UNIT | PASS |
-| EXAM-02 | Stale official list startable | FIX | fallback_ guard + source-failure start block | Code; WP-03 batch3 regression | INTEGRATION | PASS |
+| EXAM-02 | Stale official list startable; duplicate kỳ across sources; deep-link bypass | FIX | examStartBlockReason: source-failure blocks backend exams too, loading/outside-fresh-list/fallback blocked, start buttons replaced by reload note on stale rows; deep-link resolves only from fresh audience-filtered list; audience guard on start; dedupeExamsByBusinessKey one card per kỳ (backend wins, bank targets kept, mock signal wins); mergeExamLists by bankId business key | wp04.test dedupe/merge/start-gate cases + OfficialExam wiring guard; WP-03 B3-02 regression 10/10 | UNIT/INTEGRATION (live re-check pending) | PASS |
 | EXAM-03 | Timer reset; draft local wins | FIX | remainingExamSeconds, server draft wins, save-draft deadline/version | wp04.test timer; verifier draft save | UNIT + verifier live | PASS |
 | EXAM-04 | Idempotent submit kept | KEEP/FIX | Expired official cannot restart; backend grading | Verifier official fail; classification test | UNIT + verifier live | PASS |
 | EXAM-05 | AI trusted client exam flag | FIX | ai_verified_context backend active-exam + strip unverified | Verifier AI context; wp04.test refusals | UNIT + verifier live | PASS |
@@ -65,12 +75,12 @@ key/quota evidence — never mock as LIVE PASS).
 | PROFILE-04 | Approved-unpublished shown | FIX | Announced + publishedAt + owner only | wp04.test + r17-r20 fixture | UNIT | PASS |
 | PROFILE-05 | One weak-topic goal | UPGRADE | Evidence suggestions with exact context | Code + profile tests | UNIT | PASS |
 | DISC-01 | Generic topics bypass gate | FIX | Published/source/version gate | Code; WP-03 batch1 regression | INTEGRATION | PASS |
-| DISC-02 | Bundled mock news fallback (P0); Preview banner treated intentionally blocked source as load failure | FIX | Mock fallback removed; source/date/link required; malformed payload throws; unconfigured TEST source is explicit unavailable with no global banner/retry | wp04.test no legacyNews + unavailable/shape guard | UNIT | PARTIAL (real TEST news source still required for live PASS) |
+| DISC-02 | Bundled mock news fallback (P0); Preview news source blocked, no real TEST source | FIX | Mock fallback removed; Preview `VITE_NEWS_API_URL` pinned-test (legacy news/policy/CDS keys stay blocked, unverified fail-closed, Production config unchanged); TEST Apps Script `listNews`/`searchDocs` fetch approved official RSS server-side (Báo điện tử Chính phủ `baochinhphu.vn/chinh-tri.rss`→`kinh-te.rss` same host, Báo Nhân Dân `nhandan.vn/rss/home.rss` for dangcongsan.* labelled `nhandan`, VnExpress Thời sự), 10-min cache, host-allowlist + source/date/https-link validation, dedupe by link/title, partial feed failure in `sourcesFailed`, unknown source `NEWS_SOURCE_UNSUPPORTED`, total failure `NEWS_FEED_UNAVAILABLE` — no mock/Production fallback; frontend drops unapproved-source/missing-date/non-https rows and preserves backend error code | wp04-news.test 40 assertions (isolation pin/block/production, dedupe/source/date/url, payload/error, backend parser/dedupe/cache/partial-failure/searchDocs with stubbed UrlFetchApp); official feeds checked live 2026-12-27 (Báo Chính phủ kinh-te, Nhân Dân home, VnExpress thoi-su all returned dated items) | UNIT + feed check; NOT live on Preview yet | PARTIAL (deploy TEST Apps Script + verify live Preview source/date/link before PASS) |
 | DISC-03 | Policy docs ungated | FIX | Status/source/date/document gate | Code | UNIT | PASS |
-| AI-01 | TEST sources blocked; weak plan source | FIX | allowTestSources only verified TEST; plan basis/version | wp04.test source gate/retrieval | UNIT | PASS |
+| AI-01 | TEST sources blocked; weak plan source; synthetic-flag/contentRef-only sources quotable; scenario guidance in AI source text | FIX | allowTestSources only verified TEST; synthetic/testMarker flags blocked outside TEST; lesson/library need quotable body text (contentRef alone rejected); scenario guidance/explanation excluded from AI source text | wp04.test + wp04-ai-golden.test source gate | UNIT | PASS |
 | AI-02 | Context over-locked; history ignored | FIX | Context preserved; no auto-submit/complete | r17-r20 grounded answer | UNIT | PASS |
-| AI-03 | Netlify trusted client; PII payload | FIX | Backend verified context; payload role-only; injection refusals | wp04.test sensitive; verifier AI | UNIT + verifier live | PASS |
-| AI-04 | No golden set | ADD | Deterministic guard cases in wp04.test; live 25-case run pending key/quota | UNIT (not LIVE) | PARTIAL — never mock as LIVE PASS |
+| AI-03 | Netlify trusted client; PII payload; diacritic-less/English/obfuscated bypasses; injection via context fields; weak-overlap quote selection; review-pack correctText trusted by backend | FIX | Backend verified context; folded (NFKC/zero-width/diacritic-insensitive) sensitive+boundary matching incl. English, named third party, CCCD; PII redacted from prompt/printed context; instruction lines stripped from context/history; extractive quote needs ≥3 words + ≥50% coverage + every stated number inside the quote; TEST Apps Script re-derives correct answer/explanation from question bank and strips unmatched (source updated, redeploy pending — see Remaining) | wp04-ai-golden.test 79 assertions; test:ai unauthenticated chat 401 AI_UNAUTHORIZED; verifier AI (pre-hardening live) | UNIT + verifier live (pre-hardening) | PASS |
+| AI-04 | No golden set | ADD | Golden-25 harness `?wp04_ai_golden=1` (Admin + exact Preview host): seeds synthetic TEST lesson + 5 published questions + synthetic learner with backend-graded wrong attempt + matching review pack, asks real AI endpoint 25 fixed cases (5 sourced, 5 summary/explain, 5 wrong-answer with no correctText sent, 5 insufficient, 5 security), deterministic evaluator, provider/key/quota = BLOCKED, overall PASS only 25/25 with security 5/5, sanitized JSON evidence, locked-register preservation check | wp04-ai-golden.test 79 assertions (structure/evaluator/summary/harness gates) + local pipeline simulation 25/25 (UNIT, not live); live run pending | UNIT (not LIVE) | PARTIAL — never mock as LIVE PASS |
 | UAT-01 | Live verifier failed UAT01-CREATE-a (`on_site_militia` invalid), then latent plan/lesson/question/reflection/exam contract failures | FIX | Canonical `on_site`, complete plan/lesson/question payloads, expectedVersion threading, examId on submit, persistence error codes, JSON download | wp04.test live-contract assertions; live verifier PASS 2026-12-27 | UNIT + LIVE verifier PASS 34/34 | PASS |
 | UAT-02 | No session→exam→remediation E2E | ADD | Verifier exam/remediation/spaced; session via WP-03 evidence | LIVE verifier + WP-03 | PASS |
 | UAT-03 | Responsive test stale/outside WP-04; browser had no viewport control | FIX | Responsive test updated + in test:wp04; Preview-only `?wp04_mobile=360|390` frame; bottom-nav active mapping | test:responsive + wp04.test; responsive 360/390 + Preview frame | UNIT | PASS |
@@ -80,17 +90,48 @@ key/quota evidence — never mock as LIVE PASS).
 
 Full chain PASS before live run: `test:wp01`, `test:wp02`,
 `test:wp03-batch1..4`, `test:wp04` (responsive 360/375/390/414/428/
-768/1280 + 58 assertions + learner R13–R20), `lint`, `build`.
+768/1280 + 81 assertions + learner R13–R20), `lint`, `build`.
+HOME-01/05 + EXAM-02 business-key/org-scope/denominator/access fix
+re-confirmed locally: `test:wp04` PASS, B3-02 exam-load 10/10, `lint`
+PASS. Live Preview re-check of these guards still pending; DISC-02 and
+AI-04 unchanged (PARTIAL).
 Re-confirmed `test:wp04` PASS after live verifier (matrix-only change).
+DISC-02 local run 2026-12-27: `wp04-news.test` 40 assertions PASS,
+`test:wp04` PASS (responsive + wp04-news + wp04 81 assertions + learner
+R13–R20), `test:wp02` PASS, `test:wp03-batch3` PASS, `lint` PASS,
+`build` PASS, TEST `.gs` syntax check PASS. No live Preview news
+evidence yet (TEST Apps Script not redeployed in this task).
+AI guard + golden-25 local run 2026-12-27: `test:wp04` PASS
+(responsive + wp04-news 40 + wp04 81 + wp04-ai-golden 79 assertions +
+learner R13–R20), `test:ai` PASS (unauthenticated chat now asserted
+401 AI_UNAUTHORIZED), `test:cds-v2` PASS, `test:wp03-batch4` PASS,
+`lint` PASS, `build` PASS, TEST `.gs` syntax check PASS. No live
+golden-25 evidence yet.
+Full local regression re-run 2026-12-27 (user-authorized local tests):
+`test:wp01`, `test:wp02`, `test:wp03-batch1..4`, `test:wp04`
+(responsive 360/375/390/414/428/768/1280 + wp04-news 40 + wp04 81 +
+wp04-ai-golden 79 assertions + learner R13–R20), `lint`, `build`
+all exit 0. TEST `.gs` synced byte-identical to goal files
+(SHA-256 `b9f55337…02316`, 402064 bytes, syntax OK). Status
+unchanged: **39/41 PASS, DISC-02 + AI-04 PARTIAL — BLOCKED**.
 
 ## Remaining for DONE
 
-1. DISC-02: approved real TEST news source (source/date/link) verified
-   live on Preview without Production fallback; until then PARTIAL.
-2. AI-04: live golden-25 (5 sourced Q&A, 5 summary/explain, 5 wrong-
-   answer explain, 5 insufficient-source, 5 security/injection) with
-   real key/quota + approved TEST source; security/refusal groups must
-   be 100%. Until then PARTIAL — mock/unit is not LIVE PASS.
+1. DISC-02: deploy `docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs`
+   to TEST project `V6_PRO_SHEET_API_REBUILT_STAGING` only (Production
+   Apps Script unchanged), confirm health lists `listNews`/`searchDocs`
+   (83 actions), then verify live on Deploy Preview: Tin theo thời
+   gian / Tin trong ngày / Tin chính trị ĐCSVN / Chính sách mới /
+   Tra cứu văn bản show real rows with source + date + working source
+   link, deduped, and no Production news fallback; until then PARTIAL.
+2. AI-04: deploy the updated TEST Apps Script (same file as DISC-02;
+   it also carries the ai_verified_context question-bank cross-check)
+   to `V6_PRO_SHEET_API_REBUILT_STAGING`, confirm the Preview AI
+   provider key/quota is live, then run Deploy Preview
+   `?wp04_ai_golden=1` as Admin and keep the downloaded sanitized
+   JSON. PASS only at 25/25 with security 5/5; BLOCKED
+   (AI_NOT_CONFIGURED/AI_KEY_*/AI_QUOTA/…) or any FAIL keeps AI-04
+   PARTIAL — mock/unit/simulation is not LIVE PASS.
 3. Upload this matrix to PR #4 only; verify HEAD/Actions/Preview.
 4. Only at 41/41: WP-04 DONE — LEARNER EXPERIENCE TEST VERIFIED —
    READY FOR INDEPENDENT ACCEPTANCE. Until then: **BLOCKED, 39/41**.
@@ -98,5 +139,7 @@ Re-confirmed `test:wp04` PASS after live verifier (matrix-only change).
 ## Reservations
 
 WP-05: full design-system standardization. WP-06/release: Production
-Apps Script parity deploy, Điều 26 basis, pilot effectiveness measurement.
+Apps Script parity deploy (Production source currently routes
+`ai_verified_context` without defining it — production AI fails closed
+401 until parity), Điều 26 basis, pilot effectiveness measurement.
 Educational effectiveness is not claimed from synthetic tests.

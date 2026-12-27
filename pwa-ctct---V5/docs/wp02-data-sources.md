@@ -37,7 +37,7 @@ dữ liệu thật. `offlineSyncQueue`, `reportService`, ma trận nghiệm thu,
 | Xác thực, tài khoản, lực lượng, nhiệm vụ, chất lượng, bài giảng (Apps Script) | `VITE_LEGACY_AUTH_API_URL` khi `VITE_AUTH_MODE=legacy_apps_script` | — | `pinned-test` |
 | Lưu trữ tiến độ/lượt làm/đánh dấu + phân tích | `VITE_PERSISTENCE_API_URL` | `VITE_APPS_SCRIPT_API_URL`, rồi `VITE_LEGACY_AUTH_API_URL` (cùng backend Apps Script) | cả ba `pinned-test` |
 | Danh mục học liệu/câu hỏi ôn theo tài liệu | `VITE_LEARNING_API_URL` | `VITE_MATERIALS_API_URL`, rồi endpoint CDS tổng quát `VITE_LEGACY_CDS_API_URL` | learning/materials `pinned-catalog`; CDS tổng quát `blocked` |
-| Tin tức, văn bản chính sách | `VITE_NEWS_API_URL` | `VITE_LEGACY_CDS_API_URL` | `blocked` (không gọi nguồn thật, không gọi TEST auth thay thế) |
+| Tin tức, văn bản chính sách | `VITE_NEWS_API_URL` | `VITE_LEGACY_CDS_API_URL` | `pinned-test` (WP-04 DISC-02: TEST Apps Script `listNews`/`searchDocs` từ RSS chính thống Báo Chính phủ/Báo Nhân Dân/VnExpress; legacy CDS vẫn `blocked`, không fallback Production) |
 | Kiểm tra chính thức | `VITE_EXAM_API_URL` | `VITE_LEGACY_CDS_API_URL` | `blocked` |
 | Thi thử | `VITE_MOCK_EXAM_API_URL` | `VITE_TRY_EXAM_API_URL`, rồi nguồn kiểm tra chính thức ở trên | `blocked`; mã thư mục ngân hàng `VITE_BANK_DQTV`/`VITE_BANK_LLTT` cũng `blocked` |
 | Legacy tổng quát (tin/policy/materials khi không có endpoint riêng) | `VITE_LEGACY_CDS_API_URL` | Không fallback sang auth/news nữa (`cdsLegacyService`) | `blocked` |
@@ -121,9 +121,11 @@ dấu hiệu loading). Không gọi mạng thật, không chạm Production.
 
 ## Giới hạn còn lại (chưa sửa trong A–C)
 
-- `newsService` vẫn trả tin/văn bản tĩnh dự phòng khi nguồn tin lỗi (có cờ
-  `fallbackUsed` và cảnh báo console, giao diện có trạng thái stale/lỗi).
-  Đổi hành vi này là quyết định sản phẩm riêng, không tự đổi trong WP02.
+- `newsService` không còn tin/văn bản tĩnh dự phòng (WP-04 DISC-02):
+  lỗi nguồn là lỗi rõ ràng (`NEWS_FEED_UNAVAILABLE` /
+  `NEWS_SOURCE_UNAVAILABLE`), Preview dùng TEST Apps Script
+  `listNews`/`searchDocs` từ RSS chính thống; còn chờ deploy TEST
+  Apps Script + kiểm chứng live trên Deploy Preview.
 - `cdsLegacyService.safeFetchJson` vẫn nuốt lỗi thành `null`/`[]` cho các
   đường legacy phụ (tin/policy/materials/admin phụ); các đường chính đã qua
   `apiClient`/`learningService` có lỗi rõ ràng.
