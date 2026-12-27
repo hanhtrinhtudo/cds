@@ -142,7 +142,12 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
   const rawKind = normalizeSearchText(row.documentKind || row.kind || row.category || row.loaiTin || "");
   const hasOfficialMetadata = Boolean(so || pdf || (loai && coquan) || (!row.source && !row.nguon && !row.publisher && inferPolicyType(so, title)));
   const looksLikeNews = /tin|bai bao|bao chi|thoi su|chinh sach moi/.test(rawKind) || Boolean(row.source || row.nguon || row.publisher);
-  const documentKind: PolicyDoc["documentKind"] = hasOfficialMetadata && !(/tin|bai bao/.test(rawKind) && !so && !pdf)
+  // An explicit backend "related" (searchDocs RSS rows) must never be
+  // upgraded to an official document just because the headline mentions
+  // a decree/authority that loai/coquan inference picked up.
+  const documentKind: PolicyDoc["documentKind"] = rawKind === "related"
+    ? "related"
+    : hasOfficialMetadata && !(/tin|bai bao/.test(rawKind) && !so && !pdf)
     ? "official"
     : looksLikeNews
       ? "related"

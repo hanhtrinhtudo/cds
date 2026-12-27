@@ -235,44 +235,156 @@ export const examSessionFingerprint = (token: string): string => {
 export const examBusinessKey = (exam: any): string =>
   String(exam?.bankId || exam?.id || "");
 
-/** One row per business key. A backend row (audience/window SSOT) wins
- *  over a bank row for the same kỳ, bank targets are preserved, and a
- *  mock signal on any duplicate wins so an ambiguous bank is never
- *  started as an official exam. */
-export const dedupeExamsByBusinessKey = <T extends Record<string, any>>(rows: T[]): T[] => {
-  const by = new Map<string, T>();
-  for (const exam of rows || []) {
-    const key = examBusinessKey(exam);
-    if (!key) continue;
-    const prev = by.get(key);
-    if (!prev) { by.set(key, exam); continue; }
-    const mock = [prev, exam].some(x =>
-      String(x?.assessmentType || x?.apiSource || x?.bankMode || x?.mode || "").toLowerCase() === "mock");
-    const winner = (exam.backendExam && !prev.backendExam) ? exam : prev;
-    const other = winner === exam ? prev : exam;
-    by.set(key, {
-      ...other, ...winner,
-      targets: (winner.targets?.length ? winner.targets : other.targets) || [],
-      ...(mock ? { assessmentType: "mock", apiSource: "mock", bankMode: "mock" } : {}),
-    } as T);
+/** Diacritic/punctuation-insensitive title identity. File extensions,
+ *  "(n câu)" suffixes and repeated kind prefixes ("Thi thử:", "Kiểm tra
+ *  chính thức:") are delivery artefacts, not a different kỳ. */
+export const normalizeExamTitleKey = (value: unknown): string => {
+  let text = String(value || "")
+    .replace(/\.(xlsx?|docx?|pptx?|pdf|json)$/i, "")
+    .replace(/\s*\(\d+\s*câu\)\s*$/i, "")
+    .toLocaleLowerCase("vi").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
+    .replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  const prefix = /^(de thi thu|thi thu|kiem tra chinh thuc|kiem tra)\s+/;
+  while (prefix.test(text) && text.replace(prefix, "").trim()) text = text.replace(prefix, "").trim();
+  return text;
+};
+
+const examKindOf = (e: any): "mock" | "official" | "unknown" => {
+  const signals = [e?.assessmentType, e?.apiSource, e?.bankMode, e?.mode]
+    .map(v => String(v || "").toLowerCase()).filter(Boolean);
+  if (signals.includes("mock")) return "mock";
+  if (signals.some(v => ["official", "exam"].includes(v))) return "official";
+  return "unknown";
+};
+const examTime = (v: any): number | null => {
+  const t = Date.parse(String(v || ""));
+  // Bank rows without a window are mapped to epoch/max-date sentinels;
+  // those mean "no window stated", never a real 1970/9999 kỳ.
+  if (!Number.isFinite(t) || t <= 0 || t >= Date.parse("9000-01-01T00:00:00Z")) return null;
+  return t;
+};
+const examWindow = (e: any) => ({
+  start: examTime(e?.startDate || e?.startsAt || e?.openAt || e?.startAt),
+  end: examTime(e?.endDate || e?.endsAt || e?.closeAt || e?.endAt),
+});
+/** Local (UTC+7) calendar day bucket: copies of one kỳ may carry the
+ *  window minutes apart, but a same-title kỳ on another day is a
+ *  different kỳ (e.g. next month) and must never collapse. */
+const dayBucket = (t: number | null) => t === null ? null : Math.floor((t + 7 * 3600e3) / 86400e3);
+const audienceSets = (e: any): string[][] => [
+  e?.assignedUserIds, e?.recipientUserIds, e?.participantUserIds,
+  e?.assignedVillageIds, e?.assignedMilitiaCategories,
+  e?.assignedUnitIds, e?.assignedOrganizationIds,
+].map(v => (Array.isArray(v) ? v.map(String).filter(Boolean) : []));
+const targetKeys = (e: any): string[] => (Array.isArray(e?.targets) ? e.targets : [])
+  .map((t: any) => normalizeExamTitleKey(typeof t === "string" ? t : `${t?.key || ""} ${t?.label || ""}`))
+  .filter(Boolean);
+/** Two same-title rows are the same kỳ only when kind, window and
+ *  audience are compatible. A mock and an official exam sharing a title
+ *  stay two cards; disjoint village/category audiences stay separate;
+ *  an unstated window/audience on one copy does not split the kỳ. */
+const sameExamBusiness = (a: any, b: any): boolean => {
+  const title = normalizeExamTitleKey(a?.title);
+  if (!title || title !== normalizeExamTitleKey(b?.title)) return false;
+  const ka = examKindOf(a), kb = examKindOf(b);
+  if ((ka === "mock") !== (kb === "mock")) return false;
+  const wa = examWindow(a), wb = examWindow(b);
+  if (dayBucket(wa.start) !== null && dayBucket(wb.start) !== null
+    && dayBucket(wa.start) !== dayBucket(wb.start)) return false;
+  if (dayBucket(wa.end) !== null && dayBucket(wb.end) !== null
+    && dayBucket(wa.end) !== dayBucket(wb.end)) return false;
+  const setsA = audienceSets(a), setsB = audienceSets(b);
+  for (let i = 0; i < setsA.length; i++) {
+    if (setsA[i].length && setsB[i].length && !setsA[i].some(v => setsB[i].includes(v))) return false;
   }
-  return [...by.values()];
+  const ta = targetKeys(a), tb = targetKeys(b);
+  if (ta.length && tb.length && !ta.some(v => tb.includes(v))) return false;
+  return true;
+};
+export const examAliasIds = (exam: any): string[] => [...new Set([
+  exam?.bankId, exam?.id, ...(Array.isArray(exam?.duplicateIds) ? exam.duplicateIds : []),
+].map(v => String(v || "")).filter(Boolean))];
+export const examMatchesId = (exam: any, id: unknown): boolean =>
+  Boolean(id) && examAliasIds(exam).includes(String(id));
+
+const mergeExamDuplicate = (prev: any, exam: any, preferFirst: boolean): any => {
+  // A mock signal on any same-id duplicate wins: an ambiguous bank is
+  // never presented (or started) as an official exam. (Same-title
+  // mock/official pairs never reach here; they stay separate cards.)
+  const mock = examKindOf(prev) === "mock" || examKindOf(exam) === "mock";
+  const score = (e: any) => (e?.backendExam ? 4 : 0)
+    + (audienceSets(e).some(s => s.length) ? 2 : 0)
+    + (["published", "active", "open"].includes(String(e?.lifecycleStatus || e?.status || "").toLowerCase()) ? 1 : 0);
+  const winner = preferFirst ? prev
+    : score(exam) > score(prev) ? exam
+    : score(prev) > score(exam) ? prev
+    : (Date.parse(String(exam?.updatedAt || "")) || 0) > (Date.parse(String(prev?.updatedAt || "")) || 0) ? exam : prev;
+  const other = winner === exam ? prev : exam;
+  const union = (x: any, y: any) => [...new Set([...(Array.isArray(x) ? x : []), ...(Array.isArray(y) ? y : [])].map(String).filter(Boolean))];
+  const merged: any = { ...other, ...winner };
+  // Fill/union audience + targets so merging never narrows who the kỳ
+  // is for, and keep every alias id so attempts/deep-links recorded
+  // against a duplicate copy still resolve to the one card.
+  for (const field of ["assignedUserIds", "recipientUserIds", "participantUserIds",
+    "assignedVillageIds", "assignedMilitiaCategories", "assignedUnitIds", "assignedOrganizationIds"]) {
+    const values = union(winner[field], other[field]);
+    if (values.length) merged[field] = values;
+  }
+  const targets = [...(Array.isArray(winner.targets) ? winner.targets : []),
+    ...(Array.isArray(other.targets) ? other.targets : [])];
+  merged.targets = targets.filter((t: any, i: number) =>
+    targets.findIndex((x: any) => normalizeExamTitleKey(typeof x === "string" ? x : `${x?.key || ""} ${x?.label || ""}`)
+      === normalizeExamTitleKey(typeof t === "string" ? t : `${t?.key || ""} ${t?.label || ""}`)) === i);
+  if (!examWindow(merged).start && examWindow(other).start) {
+    merged.startDate = other.startDate || other.startsAt || other.openAt || other.startAt;
+  }
+  if (!examWindow(merged).end && examWindow(other).end) {
+    merged.endDate = other.endDate || other.endsAt || other.closeAt || other.endAt;
+  }
+  merged.duplicateIds = [...new Set([...examAliasIds(prev), ...examAliasIds(exam)])]
+    .filter(id => id !== examBusinessKey(merged));
+  if (mock) { merged.assessmentType = "mock"; merged.apiSource = "mock"; merged.bankMode = "mock"; }
+  return merged;
+};
+
+/** One row per business kỳ: same bank/exam id, or same normalized title
+ *  with compatible kind/window/audience under a different id (backend
+ *  exam vs Apps Script bank, or a kỳ created twice). A backend row
+ *  (audience/window SSOT) wins over a bank row; bank targets and every
+ *  alias id are preserved. Same title on another day, for a disjoint
+ *  audience, or as mock vs official remains a distinct kỳ. */
+export const dedupeExamsByBusinessKey = <T extends Record<string, any>>(rows: T[]): T[] => {
+  const out: any[] = [];
+  for (const exam of rows || []) {
+    if (!exam || !examBusinessKey(exam)) continue;
+    const idx = out.findIndex(prev =>
+      examAliasIds(prev).includes(examBusinessKey(exam))
+      || examAliasIds(exam).includes(examBusinessKey(prev))
+      || sameExamBusiness(prev, exam));
+    if (idx < 0) out.push(exam);
+    else out[idx] = mergeExamDuplicate(out[idx], exam, false);
+  }
+  return out as T[];
 };
 
 /** Merge a (possibly partial) fresh list over previously loaded exams:
- *  fresh rows win by business key, previously loaded rows missing from a
- *  partial reload are preserved instead of blanked. Preserved rows are
- *  stale: callers must not start them while their source is failed. */
+ *  fresh rows win by business kỳ (id or same-title identity), previously
+ *  loaded rows missing from a partial reload are preserved instead of
+ *  blanked. Preserved rows are stale: callers must not start them while
+ *  their source is failed. */
 export const mergeExamLists = <T extends { id?: string }>(previous: T[], next: T[]): T[] => {
-  const seen = new Set<string>();
-  const out: T[] = [];
+  const out: any[] = [];
   for (const exam of [...(next || []), ...(previous || [])]) {
-    const key = examBusinessKey(exam);
-    if (key && seen.has(key)) continue;
-    if (key) seen.add(key);
-    out.push(exam);
+    if (!exam || !examBusinessKey(exam)) { if (exam) out.push(exam); continue; }
+    const idx = out.findIndex(prev =>
+      examAliasIds(prev).includes(examBusinessKey(exam))
+      || examAliasIds(exam).includes(examBusinessKey(prev))
+      || sameExamBusiness(prev, exam));
+    if (idx < 0) out.push(exam);
+    else out[idx] = mergeExamDuplicate(out[idx], exam, true);
   }
-  return out;
+  return out as T[];
 };
 
 /** EXAM-02 start gate: a stale/preserved list is display-only. Starting

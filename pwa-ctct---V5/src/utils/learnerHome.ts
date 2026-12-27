@@ -1,4 +1,7 @@
 // WP-04 learner home logic. Pure helpers; backend records remain SSOT.
+import { dedupeExamsByBusinessKey, examAliasIds, normalizeExamTitleKey } from "./examBankLoad";
+import { isDqtvTarget, isRegularForceTarget } from "./audience";
+export { dedupeExamsByBusinessKey };
 export type ReflectionState="none"|"submitted"|"reviewed"|"returned";
 export const REFLECTION_LABELS:Record<ReflectionState,string>={none:"Chưa nộp bài thu hoạch",submitted:"Đã nộp — chờ cán bộ duyệt",reviewed:"Đã được duyệt",returned:"Cần bổ sung theo nhận xét"};
 export function reflectionState(record:any):ReflectionState{const s=String(record?.status||record?.payload?.status||"");if(s==="reviewed")return"reviewed";if(s==="returned")return"returned";if(s==="submitted")return"submitted";return record?"submitted":"none";}
@@ -54,7 +57,7 @@ export const isAssignmentDone=(a:any)=>DONE_STATUSES.includes(String(a?.particip
  * Dashboard always passes the signed-in learner, so an entity that names
  * another user/village/category/unit/organization never reaches Home,
  * reminders, or a progress denominator. Empty audience lists mean open. */
-export interface LearnerScope{id?:string;userId?:string;unitId?:string;organizationId?:string;villageId?:string;militiaCategory?:string}
+export interface LearnerScope{id?:string;userId?:string;unitId?:string;organizationId?:string;organizationPath?:string;villageId?:string;militiaCategory?:string}
 const scopeUserId=(s?:LearnerScope)=>String(s?.id||s?.userId||"");
 const asList=(v:any):string[]=>Array.isArray(v)?v.map(x=>String(x??"")).filter(Boolean):v===undefined||v===null||v===""?[]:[String(v)];
 const listMatches=(values:any,mine:string)=>{const list=asList(values);return !list.length||(Boolean(mine)&&list.includes(mine));};
@@ -65,9 +68,16 @@ function audienceInScope(e:any,scope?:LearnerScope):boolean{
  if(!listMatches(e?.assignedUserIds,uid))return false;
  if(!listMatches(e?.assignedVillageIds,scope.villageId||""))return false;
  if(!listMatches(e?.assignedMilitiaCategories,scope.militiaCategory||""))return false;
- const orgs=[scope.unitId||"",scope.organizationId||""];
- if(!listMatches(e?.assignedUnitIds,scope.unitId||"")&&!listMatches(e?.assignedUnitIds,scope.organizationId||""))return false;
- if(!listMatches(e?.assignedOrganizationIds,scope.organizationId||"")&&!listMatches(e?.assignedOrganizationIds,scope.unitId||""))return false;
+ // Ancestor organizations on the learner path are in scope: a kỳ/bài
+ // assigned by Bộ CHQS thành phố reaches its Yên Thế learner, while a
+ // sibling unit never does.
+ const orgs=[scope.unitId||"",scope.organizationId||"",
+  ...String(scope.organizationPath||"").split(/[/>]/).map(x=>x.trim())].filter(Boolean);
+ const orgListMatches=(values:any)=>{const list=asList(values);return !list.length||list.some(v=>orgs.includes(v));};
+ if(!listMatches(e?.recipientUserIds,uid))return false;
+ if(!listMatches(e?.participantUserIds,uid))return false;
+ if(!orgListMatches(e?.assignedUnitIds))return false;
+ if(!orgListMatches(e?.assignedOrganizationIds))return false;
  if(!scalarMatches(e?.assignedToUserId,[uid]))return false;
  if(!scalarMatches(e?.assignedVillageId,[scope.villageId||""]))return false;
  if(!scalarMatches(e?.assignedMilitiaCategory,[scope.militiaCategory||""]))return false;
@@ -80,7 +90,21 @@ export const assignmentInLearnerScope=(a:any,scope?:LearnerScope)=>Boolean(a)&&a
  &&(!scope||scalarMatches(a?.learnerId,[scopeUserId(scope)])&&scalarMatches(a?.participantUserId,[scopeUserId(scope)]));
 export const topicInLearnerScope=(t:any,scope?:LearnerScope)=>Boolean(t)
  &&(!t?.editorialStatus||String(t.editorialStatus).toLowerCase()==="published")&&audienceInScope(t,scope);
-export const examInLearnerScope=(e:any,scope?:LearnerScope)=>Boolean(e)&&audienceInScope(e,scope);
+export const examInLearnerScope=(e:any,scope?:LearnerScope)=>{
+ if(!e||!audienceInScope(e,scope))return false;
+ // Bank targets name the force group: a regular-force-only kỳ never
+ // reaches a DQTV learner's Home (and vice versa), matching the
+ // eligible-target gate on the exam screen. Neutral targets stay open.
+ const category=String(scope?.militiaCategory||"").toLowerCase();
+ const targets=Array.isArray(e.targets)?e.targets:[];
+ if(!category||!targets.length)return true;
+ const kind=category==="ban_chqs_standing"?"regular"
+  :["first_year","mobile","on_site","specialist","standing_militia"].includes(category)?"dqtv":"";
+ if(!kind)return true;
+ return targets.some((t:any)=>{const text=typeof t==="string"?t:`${t?.key||""} ${t?.label||""}`;
+  const targetKind=isDqtvTarget(text)?"dqtv":isRegularForceTarget(text)?"regular":"";
+  return !targetKind||targetKind===kind;});
+};
 export function sessionInLearnerScope(s:any,scope?:LearnerScope):boolean{
  if(!s)return false;
  if(!audienceInScope(s,scope))return false;
@@ -105,45 +129,110 @@ export const assignmentBusinessKey=(a:any)=>`assignment:${String(a?.assignmentId
 export const examBusinessKey=(e:any)=>`exam:${String(e?.bankId||e?.id||"")}`;
 export const sessionBusinessKey=(s:any)=>`session:${String(s?.id||"")}`;
 export const topicBusinessKey=(t:any)=>`topic:${String(t?.id||"")}`;
+/** Diacritic-insensitive title identity shared by topic/session dedupe. */
+export const normalizeBusinessTitle=(v:any)=>normalizeExamTitleKey(v);
 const updatedOf=(e:any)=>Date.parse(String(e?.updatedAt||e?.createdAt||""))||0;
+const dayOf=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)&&t>0?Math.floor((t+7*3600e3)/86400e3):null;};
+const aliasIdsOf=(e:any)=>[...new Set([e?.id,...(Array.isArray(e?.aliasIds)?e.aliasIds:[])].map(x=>String(x||"")).filter(Boolean))];
 const assignmentRank=(a:any)=>{const st=String(a?.participantStatus||a?.status||"").toLowerCase();
  return ["completed","equivalent"].includes(st)?5:st==="exempt"?4:st==="in_progress"||st==="overdue"?3:st==="deferred"?2:1;};
+/** Same learner work under a second assignment/participant id: same
+ * topic (or same normalized topic title when ids are missing), same
+ * remediation purpose, compatible plan and deadline day. A re-assignment
+ * in another plan or for another deadline day is distinct work and
+ * stays; remediation củng cố never collapses into the regular task. */
+const sameAssignmentBusiness=(a:any,b:any):boolean=>{
+ if(Boolean(a?.remediation)!==Boolean(b?.remediation))return false;
+ const ownerA=String(a?.assignedToUserId||a?.learnerId||a?.participantUserId||"");
+ const ownerB=String(b?.assignedToUserId||b?.learnerId||b?.participantUserId||"");
+ if(ownerA&&ownerB&&ownerA!==ownerB)return false;
+ if(a?.planId&&b?.planId&&String(a.planId)!==String(b.planId))return false;
+ const dueA=dayOf(a?.effectiveDeadline||a?.deadline),dueB=dayOf(b?.effectiveDeadline||b?.deadline);
+ if(dueA!==null&&dueB!==null&&dueA!==dueB)return false;
+ if(a?.topicId&&b?.topicId)return String(a.topicId)===String(b.topicId)
+  ||Boolean(normalizeBusinessTitle(a?.topicTitle||a?.title))
+   &&normalizeBusinessTitle(a?.topicTitle||a?.title)===normalizeBusinessTitle(b?.topicTitle||b?.title);
+ const titleA=normalizeBusinessTitle(a?.topicTitle||a?.title),titleB=normalizeBusinessTitle(b?.topicTitle||b?.title);
+ return Boolean(titleA)&&titleA===titleB;
+};
 /** One row per business assignment; the most advanced duplicate wins so a
- * stale not_started copy cannot reopen (or double-count) finished work. */
+ * stale not_started copy cannot reopen (or double-count) finished work.
+ * Required is OR-merged and alias ids are kept for context lookups. */
 export function dedupeAssignments(rows:any[]):any[]{
- const by=new Map<string,any>();
- for(const a of rows||[]){if(!a)continue;const k=assignmentBusinessKey(a);const prev=by.get(k);
-  if(!prev||assignmentRank(a)>assignmentRank(prev)||(assignmentRank(a)===assignmentRank(prev)&&updatedOf(a)>=updatedOf(prev)))by.set(k,a);}
- return [...by.values()];
-}
-export function dedupeTopicsById(rows:any[]):any[]{
- const by=new Map<string,any>();
- for(const t of rows||[]){if(!t?.id)continue;const k=topicBusinessKey(t);const prev=by.get(k);
-  const score=(x:any)=>(String(x?.editorialStatus||"published").toLowerCase()==="published"?2:0);
-  if(!prev||score(t)>score(prev)||(score(t)===score(prev)&&updatedOf(t)>=updatedOf(prev)))by.set(k,t);}
- return [...by.values()];
-}
-export function dedupeExamsByBusinessKey(rows:any[]):any[]{
- const by=new Map<string,any>();
- for(const e of rows||[]){if(!e||!(e.bankId||e.id))continue;const k=examBusinessKey(e);const prev=by.get(k);
-  if(!prev){by.set(k,e);continue;}
-  // A mock signal on any duplicate wins: an ambiguous bank is never
-  // presented (or started) as an official exam.
-  const mock=[prev,e].some(x=>String(x?.assessmentType||x?.apiSource||x?.bankMode||x?.mode||"").toLowerCase()==="mock");
-  const winner=(e.backendExam&&!prev.backendExam)?e:prev;
-  const other=winner===e?prev:e;
-  by.set(k,{...other,...winner,
-   targets:(winner.targets?.length?winner.targets:other.targets)||[],
-   ...(mock?{assessmentType:"mock",apiSource:"mock",bankMode:"mock"}:{})});
+ const out:any[]=[];
+ for(const a of rows||[]){if(!a)continue;
+  const idx=out.findIndex(prev=>assignmentBusinessKey(prev)===assignmentBusinessKey(a)
+   ||(a?.assignmentId&&prev?.assignmentId&&String(a.assignmentId)===String(prev.assignmentId)
+     &&String(a?.topicId||"")===String(prev?.topicId||""))
+   ||sameAssignmentBusiness(prev,a));
+  if(idx<0){out.push(a);continue;}
+  const prev=out[idx];
+  const winner=assignmentRank(a)>assignmentRank(prev)
+   ||(assignmentRank(a)===assignmentRank(prev)&&updatedOf(a)>updatedOf(prev))?a:prev;
+  const other=winner===a?prev:a;
+  out[idx]={...other,...winner,required:Boolean(prev.required||a.required),
+   aliasIds:[...new Set([...aliasIdsOf(prev),...aliasIdsOf(a),
+    String(prev.assignmentId||""),String(a.assignmentId||"")])].filter(id=>id&&id!==String(winner.id||""))};
  }
- return [...by.values()];
+ return out;
 }
+/** One row per business topic: same id (any version), or same normalized
+ * title under a different id (published lesson record vs legacy topic).
+ * Caller order is priority (published lessons first in App) unless a
+ * later copy is published and the kept one is not; required is
+ * OR-merged and alias ids kept so progress recorded under a duplicate
+ * id still counts once. Same title in a different category/plan stays. */
+export function dedupeTopics(rows:any[]):any[]{
+ const out:any[]=[];
+ const published=(t:any)=>String(t?.editorialStatus||"published").toLowerCase()==="published";
+ for(const t of rows||[]){if(!t?.id&&!t?.title)continue;
+  const idx=out.findIndex(prev=>{
+   if(t?.id&&aliasIdsOf(prev).includes(String(t.id)))return true;
+   const title=normalizeBusinessTitle(t?.title);
+   if(!title||title!==normalizeBusinessTitle(prev?.title))return false;
+   if(t?.category&&prev?.category&&String(t.category)!==String(prev.category))return false;
+   if(t?.planId&&prev?.planId&&String(t.planId)!==String(prev.planId))return false;
+   return true;});
+  if(idx<0){out.push(t);continue;}
+  const prev=out[idx];
+  const winner=published(t)&&!published(prev)?t:prev;
+  const other=winner===t?prev:t;
+  out[idx]={...other,...winner,required:Boolean(prev.required||t.required),
+   aliasIds:[...new Set([...aliasIdsOf(prev),...aliasIdsOf(t)])].filter(id=>id!==String(winner.id||""))};
+ }
+ return out;
+}
+export const dedupeTopicsById=dedupeTopics;
+/** One row per business session: same id, or same normalized title at
+ * the same start instant for a compatible scope/topic under a second
+ * id. Same title at another time (morning/afternoon) or for another
+ * village/category stays a distinct buổi học. */
 export function dedupeSessionsById(rows:any[]):any[]{
- const by=new Map<string,any>();
- for(const s of rows||[]){if(!s?.id)continue;const k=sessionBusinessKey(s);const prev=by.get(k);
-  const score=(x:any)=>String(x?.status||"").toLowerCase()==="published"?2:String(x?.status||"").toLowerCase()==="approved"?1:0;
-  if(!prev||score(s)>score(prev)||(score(s)===score(prev)&&updatedOf(s)>=updatedOf(prev)))by.set(k,s);}
- return [...by.values()];
+ const out:any[]=[];
+ const score=(x:any)=>String(x?.status||"").toLowerCase()==="published"?2:String(x?.status||"").toLowerCase()==="approved"?1:0;
+ const startOf=(x:any)=>Date.parse(String(x?.startsAt||x?.startAt||x?.scheduledAt||""));
+ for(const s of rows||[]){if(!s?.id&&!s?.title)continue;
+  const idx=out.findIndex(prev=>{
+   if(s?.id&&aliasIdsOf(prev).includes(String(s.id)))return true;
+   const title=normalizeBusinessTitle(s?.title);
+   if(!title||title!==normalizeBusinessTitle(prev?.title))return false;
+   const a=startOf(s),b=startOf(prev);
+   if(!Number.isFinite(a)||!Number.isFinite(b)||a!==b)return false;
+   if(s?.topicId&&prev?.topicId&&String(s.topicId)!==String(prev.topicId))return false;
+   for(const f of ["scope","villageId","militiaCategory","place","location"]){
+    if(s?.[f]&&prev?.[f]&&String(s[f])!==String(prev[f]))return false;}
+   const pa=Array.isArray(s?.participantUserIds)?s.participantUserIds.map(String):[];
+   const pb=Array.isArray(prev?.participantUserIds)?prev.participantUserIds.map(String):[];
+   if(pa.length&&pb.length&&!pa.some((v:string)=>pb.includes(v)))return false;
+   return true;});
+  if(idx<0){out.push(s);continue;}
+  const prev=out[idx];
+  const winner=score(s)>score(prev)||(score(s)===score(prev)&&updatedOf(s)>updatedOf(prev))?s:prev;
+  const other=winner===s?prev:s;
+  out[idx]={...other,...winner,
+   aliasIds:[...new Set([...aliasIdsOf(prev),...aliasIdsOf(s)])].filter(id=>id!==String(winner.id||""))};
+ }
+ return out;
 }
 
 export interface TodayTask{
@@ -164,13 +253,21 @@ export function rankTodayTasks(input:{
  const scope=input.learner||input.scope;
  const progressOf=(topicId:string)=>input.progressByTopic instanceof Map?input.progressByTopic.get(topicId):input.progressByTopic[topicId];
  const topics=dedupeTopicsById((input.topics||[]).filter(t=>topicInLearnerScope(t,scope)));
- const topicById=new Map(topics.map(t=>[t.id,t]));
+ const topicById=new Map<string,any>();
+ for(const t of topics)for(const id of aliasIdsOf(t))topicById.set(id,t);
  const assignments=dedupeAssignments((input.assignments||[]).filter(a=>assignmentInLearnerScope(a,scope)
   &&!["cancelled","canceled","archived","revoked"].includes(String(a?.participantStatus||a?.status||"").toLowerCase())));
  const scored:Array<{task:TodayTask;rank:number;when:number}>=[];const seen=new Set<string>();
  // Any in-scope assignment (open, done, exempt, deferred) covers its topic:
  // the same lesson must not resurface as a separate topic task.
- const coveredTopics=new Set(assignments.map(a=>a.topicId).filter(Boolean));
+ const coveredTopics=new Set<string>();
+ for(const a of assignments){
+  const covered=topicById.get(String(a.topicId||""))
+   ||topics.find(t=>normalizeBusinessTitle(t.title)
+     &&normalizeBusinessTitle(t.title)===normalizeBusinessTitle(a.topicTitle||a.title));
+  if(covered)for(const id of aliasIdsOf(covered))coveredTopics.add(id);
+  else if(a.topicId)coveredTopics.add(String(a.topicId));
+ }
  const push=(task:TodayTask,rank:number,when=Number.POSITIVE_INFINITY)=>{task.businessKey=task.businessKey||task.reminderKey;if(seen.has(task.businessKey))return;seen.add(task.businessKey);scored.push({task,rank,when});};
  const open=assignments.filter(a=>{
   if(isAssignmentDone(a))return false;
@@ -199,7 +296,7 @@ export function rankTodayTasks(input:{
   if(String(exam.bankId||exam.id||"").startsWith("fallback_"))continue;
   if(["draft","approved","archived"].includes(String(exam.lifecycleStatus||"").toLowerCase()))continue;
   if(["expired","closed","cancelled","canceled"].includes(String(exam.status||"").toLowerCase()))continue;
-  if(input.submittedExamIds?.has(exam.id)||(exam.bankId&&input.submittedExamIds?.has(exam.bankId)))continue;
+  if(examAliasIds(exam).some(id=>input.submittedExamIds?.has(id)))continue;
   const starts=timeOf(exam.startDate||exam.startsAt||exam.openAt);const ends=timeOf(exam.endDate||exam.endsAt||exam.closeAt);
   const status=String(exam.status||"").toLowerCase();
   const upcoming=Number.isFinite(starts)&&starts>now;
@@ -230,27 +327,40 @@ export function rankTodayTasks(input:{
    dueAt:Number.isFinite(ends)?new Date(ends).toISOString():undefined,
    actionable:true,overdue:false,reminderKey:sessionBusinessKey(s)},ongoing?4:7,starts);
  }
+ // Spaced identity is learner+topic+question, never the record id:
+ // duplicate records for one question count once, and a completed/
+ // mastered copy beats a stale due copy. With a learner scope, an
+ // unowned record is out of scope, not everyone's ôn tập.
  const spacedByKey=new Map<string,any>();
+ const spacedRank=(r:any)=>{const st=String((r?.payload||r)?.status||r?.status||"").toLowerCase();
+  return ["completed","mastered","retired"].includes(st)?2:1;};
  for(const r of input.spacedReviews||[]){
-  const p=r?.payload||r;
-  if(scope&&r?.learnerId&&String(r.learnerId)!==scopeUserId(scope))continue;
-  if(scope&&p?.learnerId&&String(p.learnerId)!==scopeUserId(scope))continue;
-  const key=String(r?.id||p?.id||`${p?.topicId||""}:${p?.questionId||p?.qid||""}`);
-  if(!spacedByKey.has(key))spacedByKey.set(key,r);
+  const p=r?.payload||r;if(!p)continue;
+  const owner=String(r?.learnerId||p?.learnerId||p?.userId||"");
+  if(scope&&owner!==scopeUserId(scope))continue;
+  const questionId=String(p.questionId||p.qid||p.sourceQuestionId||"");
+  const key=questionId?`spaced:${owner}:${p.topicId||""}:${questionId}`
+   :r?.id||p?.id?`spaced-id:${r?.id||p?.id}`
+   :`spaced:${owner}:${p.topicId||""}:${normalizeBusinessTitle(p.questionText||p.title)}`;
+  const prev=spacedByKey.get(key);
+  if(!prev||spacedRank(r)>spacedRank(prev)
+   ||(spacedRank(r)===spacedRank(prev)&&updatedOf(r)>updatedOf(prev)))spacedByKey.set(key,r);
  }
  const dueSpaced=[...spacedByKey.values()].filter(r=>{
   const p=r?.payload||r;const due=timeOf(p?.dueAt||r?.dueAt);
-  return p&&!["completed","mastered","retired"].includes(String(p.status||r?.status||"").toLowerCase())&&due<=now;
- }).sort((a,b)=>timeOf((a.payload||a).dueAt)-timeOf((b.payload||b).dueAt));
+  return p&&![ "completed","mastered","retired"].includes(String(p.status||r?.status||"").toLowerCase())&&due<=now;
+ }).sort((a,b)=>timeOf((a.payload||a).dueAt||a.dueAt)-timeOf((b.payload||b).dueAt||b.dueAt));
  if(dueSpaced.length){
   const first=dueSpaced[0];const p=first.payload||first;
   push({kind:"spaced",title:`Ôn giãn cách: ${dueSpaced.length} câu đến hạn`,
-   detail:`Củng cố kiến thức theo lịch 1–3–7–21 ngày · Hạn ${dateLabel(p.dueAt)}`,
+   detail:`Củng cố kiến thức theo lịch 1–3–7–21 ngày · Hạn ${dateLabel(p.dueAt||first.dueAt)}`,
    badge:"Ôn đến hạn",topicId:p.topicId,reviewRecordId:first.id||p.id,
-   dueAt:p.dueAt,actionable:true,overdue:timeOf(p.dueAt)<now-86400000,
-   reminderKey:"spaced:due"},3,timeOf(p.dueAt));
+   dueAt:p.dueAt||first.dueAt,actionable:true,overdue:timeOf(p.dueAt||first.dueAt)<now-86400000,
+   reminderKey:"spaced:due"},3,timeOf(p.dueAt||first.dueAt));
  }
- const statusOf=(t:any)=>String(progressOf(t.id)?.status||"NOT_STARTED").toUpperCase();
+ const statusOf=(t:any)=>{
+  const statuses=aliasIdsOf(t).map(id=>String(progressOf(id)?.status||"").toUpperCase()).filter(Boolean);
+  return statuses.includes("COMPLETED")?"COMPLETED":statuses[0]||"NOT_STARTED";};
  const topicTasks=topics.filter(t=>!coveredTopics.has(t.id)&&statusOf(t)!=="COMPLETED")
   .sort((a,b)=>{
    const rank=(t:any)=>t.required&&statusOf(t)==="NEED_REVIEW"?0:t.required&&statusOf(t)==="IN_PROGRESS"?1:t.required?2:statusOf(t)==="NEED_REVIEW"?3:statusOf(t)==="IN_PROGRESS"?4:5;
@@ -284,7 +394,11 @@ export function reminderTasks(tasks:TodayTask[],now=Date.now()):TodayTask[]{
  return (tasks||[]).filter(t=>{
   if(!t||t.kind==="done")return false;
   const key=taskBusinessKey(t);
-  if(seen.has(key))return false;seen.add(key);
+  // Legacy/duplicate tasks for one kỳ/bài under a second id still remind
+  // once: same kind + normalized title + due/start day.
+  const titleKey=`${t.kind}:${normalizeBusinessTitle(t.title)}:${dayOf(t.dueAt||t.startsAt)??""}`;
+  if(seen.has(key)||(normalizeBusinessTitle(t.title)&&seen.has(titleKey)))return false;
+  seen.add(key);seen.add(titleKey);
   const due=timeOf(t.dueAt);const starts=timeOf(t.startsAt);
   const ongoing=Number.isFinite(starts)&&starts<=now&&(!Number.isFinite(due)||due>=now);
   return t.overdue||t.kind==="spaced"||ongoing
@@ -296,24 +410,32 @@ export function reminderTasks(tasks:TodayTask[],now=Date.now()):TodayTask[]{
 /** Denominator = unique in-scope business assignments. Exempt and
  * not-yet-due deferred rows are excluded; duplicates never inflate it. */
 export function assignedProgress(assignments:any[],now=Date.now(),scope?:LearnerScope){
+ const statusOfRow=(a:any)=>String(a?.participantStatus||a?.status||"").toLowerCase();
  const rows=dedupeAssignments((assignments||[]).filter(a=>assignmentInLearnerScope(a,scope)
-  &&!["cancelled","canceled","archived","revoked"].includes(String(a?.participantStatus||a?.status||"").toLowerCase())))
-  .filter(a=>String(a.participantStatus||"").toLowerCase()!=="exempt"
-   &&!(String(a.participantStatus||"").toLowerCase()==="deferred"&&timeOf(a.deferredUntil)>now));
- const done=rows.filter(a=>["completed","equivalent"].includes(String(a.participantStatus||"").toLowerCase())).length;
+  &&!["cancelled","canceled","archived","revoked"].includes(statusOfRow(a))))
+  .filter(a=>statusOfRow(a)!=="exempt"
+   &&!(statusOfRow(a)==="deferred"&&timeOf(a.deferredUntil)>now));
+ const done=rows.filter(a=>["completed","equivalent"].includes(statusOfRow(a))).length;
  return{done,total:rows.length,percent:rows.length?done/rows.length*100:null};
 }
 export function requiredTopicProgress(topics:any[],progressByTopic:Map<string,any>|Record<string,any>,scope?:LearnerScope){
  const rows=dedupeTopicsById((topics||[]).filter(t=>topicInLearnerScope(t,scope))).filter(t=>t.required);
  const progressOf=(id:string)=>progressByTopic instanceof Map?progressByTopic.get(id):progressByTopic[id];
- const done=rows.filter(t=>String(progressOf(t.id)?.status||"").toUpperCase()==="COMPLETED").length;
+ const done=rows.filter(t=>aliasIdsOf(t).some(id=>
+  String(progressOf(id)?.status||"").toUpperCase()==="COMPLETED")).length;
  return{done,total:rows.length,percent:rows.length?done/rows.length*100:null};
 }
 export function requiredProgress(input:{assignments:any[];topics:any[];progressByTopic:Map<string,any>|Record<string,any>;learner?:LearnerScope;scope?:LearnerScope;now?:number}):{done:number;total:number;percent:number|null;basis:"assignment"|"topic"}{
  const scope=input.learner||input.scope;
  const requiredAssignments=dedupeAssignments((input.assignments||[])
-  .filter(a=>a?.required&&assignmentInLearnerScope(a,scope)));
- if(requiredAssignments.length){const p=assignedProgress(requiredAssignments,input.now??Date.now(),scope);return{...p,basis:"assignment"};}
+  .filter(a=>a?.required&&assignmentInLearnerScope(a,scope)
+   &&!["cancelled","canceled","archived","revoked"].includes(String(a?.participantStatus||a?.status||"").toLowerCase())));
+ // Only exempt/not-yet-due deferred required rows leave an empty
+ // assignment denominator; fall back to required topics instead of
+ // reporting 0/0 while required bài exist.
+ if(requiredAssignments.length){
+  const p=assignedProgress(requiredAssignments,input.now??Date.now(),scope);
+  if(p.total>0)return{...p,basis:"assignment"};}
  return{...requiredTopicProgress(input.topics,input.progressByTopic,scope),basis:"topic"};
 }
 export const reflectionDraftKey=(userId:string,topicId:string,assignmentId?:string)=>`cds_reflection_draft:${userId}:${assignmentId||topicId}`;
