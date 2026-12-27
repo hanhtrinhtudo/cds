@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
 import { isLegacyAppsScriptAuthMode } from "../services/authService";
@@ -171,6 +171,12 @@ export default function AdminPanel({
   const [examOverrides, setExamOverrides] = useState<Record<string, Partial<Exam>>>({});
   const [examActionMessage, setExamActionMessage] = useState("");
   const [examActionBusyId, setExamActionBusyId] = useState("");
+  // FIX-01: one create attempt = stable exam id + operationId + captured
+  // open/close defaults, retained across retries (double click, lost
+  // response) until success or a material form change starts a new attempt.
+  const [createExamBusy, setCreateExamBusy] = useState(false);
+  const createExamBusyRef = useRef(false);
+  const createExamAttemptRef = useRef<{ materialKey: string; examId: string; operationId: string; startDate: string; endDate: string } | null>(null);
   const [resultExamId, setResultExamId] = useState("");
 
   useEffect(() => {
@@ -475,6 +481,7 @@ export default function AdminPanel({
   useEffect(()=>{if(!showAddExamForm||examReadOnly)return;let live=true;(async()=>{const first=await quizService.getQuestionBankPage({page:1,pageSize:100,bankStatus:"published",assessmentType:newExamType});const pages=Math.min(100,Math.ceil(first.total/100));const rest=pages>1?await Promise.all(Array.from({length:pages-1},(_,i)=>quizService.getQuestionBankPage({page:i+2,pageSize:100,bankStatus:"published",assessmentType:newExamType}))):[];if(live)setEligibleQuestions([...first.items,...rest.flatMap(r=>r.items)]);})().catch(()=>{if(live)setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");});return()=>{live=false;};},[showAddExamForm,examReadOnly,newExamType]);
   const handleCreateExamSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createExamBusyRef.current) return;
     if (!newExamTitle.trim() || !onAddExam) return;
     const bankQuestions = examReadOnly ? questions : eligibleQuestions;
     const bankCount = bankQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length;
@@ -489,17 +496,38 @@ export default function AdminPanel({
       setExamActionMessage("Thời gian mở/đóng kỳ kiểm tra không hợp lệ.");
       return;
     }
+    // FIX-01: reuse the attempt identity while the material form content
+    // is unchanged, so a retry sends the identical id/operationId/dates
+    // and the backend returns the already-created exam instead of a
+    // duplicate. Any material edit starts a fresh attempt.
+    const materialKey = JSON.stringify([newExamTitle.trim(), newExamDesc, newExamType,
+      newExamDuration, newExamQuestionCount, newExamStart, newExamEnd, newExamScope,
+      newExamCategory, [...newExamSelectedTopicIds].sort()]);
+    if (!createExamAttemptRef.current || createExamAttemptRef.current.materialKey !== materialKey) {
+      const suffix = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID().replace(/-/g, "")
+        : `${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+      createExamAttemptRef.current = {
+        materialKey,
+        examId: `exam_${suffix.slice(0, 16)}`,
+        operationId: `exam_create_${suffix}`,
+        startDate: startDate.toISOString(),
+        endDate: endDate.toISOString(),
+      };
+    }
+    const attempt = createExamAttemptRef.current;
     // Tạo mới luôn là bản nháp: phê duyệt rồi công bố là hai bước riêng
     // qua máy chủ. Sàn Đạt cố định 5 theo thang xếp loại, không nhập tay.
     const exam: Exam = {
-      id: "exam_" + Date.now(),
+      id: attempt.examId,
+      operationId: attempt.operationId,
       title: newExamTitle.trim(),
       description: newExamDesc,
       topicIds: newExamSelectedTopicIds,
       durationMinutes: Math.max(1, Number(newExamDuration) || 20),
       questionCount: newExamQuestionCount,
-      startDate: startDate.toISOString(),
-      endDate: endDate.toISOString(),
+      startDate: attempt.startDate,
+      endDate: attempt.endDate,
       passingScore: 5,
       allowReview: true,
       status: "inactive",
@@ -509,7 +537,18 @@ export default function AdminPanel({
       assignedMilitiaCategories: newExamScope === "category" && newExamCategory ? [newExamCategory] : [],
       createdBy: currentUser.id
     };
-    try{await onAddExam(exam);}catch(err){setExamActionMessage(err instanceof Error?err.message:"Chưa tạo được kỳ kiểm tra.");return;}
+    createExamBusyRef.current = true; setCreateExamBusy(true);
+    try {
+      await onAddExam(exam);
+    } catch (err) {
+      // Keep the attempt identity: retrying the unchanged form replays
+      // the same operation instead of creating a second exam.
+      setExamActionMessage(err instanceof Error ? err.message : "Chưa tạo được kỳ kiểm tra.");
+      return;
+    } finally {
+      createExamBusyRef.current = false; setCreateExamBusy(false);
+    }
+    createExamAttemptRef.current = null;
     setExamActionMessage("Đã tạo bản nháp kỳ kiểm tra. Cần phê duyệt rồi mới công bố; người học chưa thấy kỳ này.");
     setNewExamTitle(""); setNewExamDesc(""); setNewExamSelectedTopicIds([]);
     setShowAddExamForm(false);
@@ -1419,7 +1458,7 @@ export default function AdminPanel({
           {examActionMessage && <div className="p-3 rounded-2xl bg-slate-50 border text-caption font-bold" role="status">{examActionMessage}</div>}
 
           {showAddExamForm && onAddExam && !examReadOnly && (
-            <form onSubmit={handleCreateExamSubmit} className="pixel-surface space-y-3 p-4 text-xs">
+            <form onSubmit={handleCreateExamSubmit} aria-busy={createExamBusy} className="pixel-surface space-y-3 p-4 text-xs">
               <h4 className="font-extrabold text-xs border-b pb-2">SOẠN KỲ KIỂM TRA — LƯU BẢN NHÁP, CHƯA CÔNG BỐ</h4>
               <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
                 <input type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs font-semibold" /></div>
@@ -1462,8 +1501,8 @@ export default function AdminPanel({
                 </div>
               </div>
               <div className="flex gap-2 pt-2 border-t">
-                <button type="button" onClick={() => setShowAddExamForm(false)} className="flex-1 min-h-11 bg-slate-100 font-bold rounded-xl text-caption">Hủy</button>
-                <button type="submit" disabled={newExamSelectedTopicIds.length === 0} className="flex-1 min-h-11 bg-[var(--app-color-brand-primary)] disabled:bg-slate-300 text-white font-extrabold rounded-xl text-caption">Lưu bản nháp</button>
+                <button type="button" disabled={createExamBusy} onClick={() => setShowAddExamForm(false)} className="flex-1 min-h-11 bg-slate-100 disabled:opacity-50 font-bold rounded-xl text-caption">Hủy</button>
+                <button type="submit" disabled={createExamBusy || newExamSelectedTopicIds.length === 0} className="flex-1 min-h-11 bg-[var(--app-color-brand-primary)] disabled:bg-slate-300 text-white font-extrabold rounded-xl text-caption">{createExamBusy ? "Đang lưu…" : "Lưu bản nháp"}</button>
               </div>
             </form>
           )}
