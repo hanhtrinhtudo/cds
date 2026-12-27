@@ -18,7 +18,7 @@ import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, 
 import { resolvePlanLessonTrace, legacyTopicTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
 import { decideExamCreateOperation, examCreateFingerprintSource } from "./src/utils/examCreateOperation";
 import { generateAIText, getAIStatus, type AIMessage } from "./netlify/functions/aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext } from "./src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext, sanitizeAIContextText } from "./src/utils/aiGuard";
 import { buildLearnerProfile } from "./src/utils/learnerProfile";
 import { gradePracticeAttempt, centralizedTransitionAllowed, qualityCounts } from "./src/utils/educationQualityRecords";
 import { canonicalUnitName, isCanonicalUnitName } from "./src/utils/unitCatalog";
@@ -3763,7 +3763,7 @@ BẮT BUỘC Đính kèm lưu ý chân trang (disclaimer) này ở cuối mọi 
     userHistory.slice(-10).forEach(msg => {
       contents.push({
         role: msg.role === "user" ? "user" : "model",
-        parts: [{ text: msg.content }]
+        parts: [{ text: sanitizeAIContextText(String(msg.content||"")) }]
       });
     });
 
