@@ -51,6 +51,9 @@ export interface AdminPanelProps {
   examAttempts?: ExamAttempt[];
   /** Nguồn kết quả kiểm tra lỗi tải: không hiển thị số 0 giả. */
   examAttemptsLoadError?: boolean;
+  /** BUG-B3-05: trạng thái tải nguồn kết quả cho Hồ sơ học tập điện tử v2. */
+  examAttemptsLoadState?: LoadState<ExamAttempt[]>;
+  onRetryExamAttempts?: () => void | Promise<void>;
   /** BUG-B3-02: trạng thái tải danh sách kỳ kiểm tra (listBanks). Lỗi tải
    *  không hiển thị "(0)"/"chưa có kỳ"; kỳ đã tải vẫn chọn được ở Báo cáo. */
   examLoadState?: LoadState<Exam[]>;
