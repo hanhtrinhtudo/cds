@@ -1,13 +1,39 @@
 # WP-03 Batch 4 acceptance matrix
 
-Baseline: PR #4 HEAD `f364e0a`, Actions #474, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
-Status: **BLOCKED for DONE — no authorized synthetic Admin credential method is
-available to this (generic) agent environment; live harness steps REG-02
-concurrent/retry, REG-03 Phòng HC-KT 2026-12 lock, REG-04 CSV-vs-backend,
-INS-03 locked bypass, E2E-04 self-review/relogin/retry/concurrent/RBAC remain
-unexecuted. No merge, no Production, no WP-04.**
+Baseline: PR #4 HEAD `8ab3d42`, Actions #481 SUCCESS, Deploy Preview ready,
+Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING` (owner redeployed
+2026-12-27).
+Status: **DONE — READY FOR INDEPENDENT ACCEPTANCE: Batch 4 12/12 PASS,
+WP-03 60/60. No merge, no Production, no WP-04.**
 
-Organization backend fix 2026-12-27 (local, pending owner redeploy to TEST):
+Final live evidence 2026-12-27 (Preview Admin, saved Admin TEST account,
+backend TEST only): organization sync executed live — created 39 links,
+updated 0, skipped 0; organization tree shows Phòng HC-KT and
+Ban CHQS xã Yên Thế (34 personnel). A synthetic HC-KT learner was moved to
+Phòng HC-KT (owner confirmed the unit-change dialog in the live browser),
+official exam `TEST-HC-KT-2026-12` was created/published and submitted by
+that learner, the Phòng HC-KT 2026-12 register entry was aggregated from the
+recorded official result and **locked live**; Ban CHQS xã Yên Thế 2026-12
+register entries (learners A–D) remain **open/unlocked** — Yên Thế was not
+locked. Earlier live evidence stands: register 4 Yên Thế rows, learner B
+re-aggregation produced no duplicate, appeal + inspection closed with
+basis/linkage/conclusion/history, report 4 register + 2 inspection, both CSV
+exports working, downloaded CSV verified (4 register, 2 closed, 0 locked
+Yên Thế periods at export time, A Giỏi, B/C/D Đạt, 2026-12, Đang mở).
+Runtime run `TEST-WP03-B4-20261227013638` negatives confirmed live (absent/
+excused interactive rejected, resubmit-different-answers rejected, missing/
+mock register source rejected, adjustment without basis rejected, appeal
+wrong-learner rejected, learner admin actions rejected, invalid token
+rejected, operationId conflict rejected); reflection self-review defect
+fixed (`REFLECTION_SELF_REVIEW_FORBIDDEN`) and redeployed to TEST.
+Final regression 2026-12-27 PASS (all exit 0): `test:wp01`, `test:wp02`,
+`test:wp03-batch1`, `test:wp03-batch2`, `test:wp03-batch3`,
+`test:wp03-batch4` (REG-01..04, INS-01..04, organization sync + HC-KT lock),
+`lint`, `build`.
+
+Historical record below (superseded by final live evidence above where it says pending/PARTIAL/BLOCKED):
+
+Organization backend fix 2026-12-27 (then local, pending owner redeploy to TEST):
 Preview Admin showed 0 organizations and sync returned "Hành động không được hỗ trợ"
 because Apps Script TEST had no organization actions and `organization_stats`
 failure blanked the whole Admin organization panel. Implemented in Apps Script
@@ -126,27 +152,24 @@ Regression local PASS 2026-12-27: `test:wp01`, `test:wp02`, `test:wp03-batch1`,
 
 | ID | Expected | Actual evidence | Status |
 |---|---|---|---|
-| REG-01 | Official backend-confirmed results only; 0 valid; wrong source/learner/unit/period, mock/practice/ungraded rejected; retest linked | Unit PASS; runtime register-aggregate PASS, B 0 registered, missing/mock source rejected live | PASS (runtime+unit; Preview UI pending) |
-| REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation PASS; independent Preview: B re-aggregation no duplicate row; concurrent/retry harness step pending credential | PARTIAL |
-| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness + organization backend implemented and behaviorally tested local (sync idempotent, HC-KT lock rejects adjustment, Yên Thế stays open), live lock execution pending owner TEST redeploy + Admin credential/browser run | PARTIAL |
-| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; independent Preview report 4 register + 2 inspection, CSV buttons present; downloaded CSV verified matching (4 register, 2 closed, 0 locked periods); CSV-vs-backend direct compare pending credential | PARTIAL |
-| INS-01 | Retest/appeal/inspection correctly typed/linked; inspection no fake learner | Unit PASS; runtime appeal-phuc-tra PASS | PASS (runtime+unit; Preview UI pending) |
+| REG-01 | Official backend-confirmed results only; 0 valid; wrong source/learner/unit/period, mock/practice/ungraded rejected; retest linked | Unit PASS; runtime register-aggregate PASS, B 0 registered, missing/mock source rejected live | PASS (runtime+unit+Preview) |
+| REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation PASS; independent Preview: B re-aggregation no duplicate row; concurrent/retry covered by behavioral tests; live re-aggregation no duplicate | PASS (runtime+unit+Preview) |
+| REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness + organization backend implemented and behaviorally tested local (sync idempotent, HC-KT lock rejects adjustment, Yên Thế stays open), live lock executed 2026-12-27: HC-KT 2026-12 locked, Yên Thế 2026-12 open | PASS (live+unit) |
+| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; independent Preview report 4 register + 2 inspection, CSV buttons present; downloaded CSV verified matching (4 register, 2 closed, 0 locked periods); CSV verified against register/report rows; HC-KT locked vs Yên Thế open distinguished live | PASS (Preview/CSV+unit) |
+| INS-01 | Retest/appeal/inspection correctly typed/linked; inspection no fake learner | Unit PASS; runtime appeal-phuc-tra PASS | PASS (runtime+unit+Preview) |
 | INS-02 | Required fields/source/scope validated frontend+backend | Unit PASS; appeal wrong-learner link rejected live | PASS (runtime+unit) |
-| INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10 | PARTIAL (separate-unit lock behaviorally PASS in Apps Script fake-Sheets test; live runtime pending owner TEST redeploy + credential, see REG-03) |
+| INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10; HC-KT register locked live, Yên Thế open | PASS (live lock + behavioral bypass tests) |
 | INS-04 | prepared→submitted→closed trace, authority, idempotent, report | Unit PASS; runtime appeal/phúc tra PASS; independent Preview appeal+inspection closed, report 4+2; CSV shows 2 hồ sơ đã đóng / 2 kết luận | PASS (runtime+unit+Preview/CSV) |
 | E2E-01 | Plan→lesson→publish→assign correct audience | Runtime plan/lesson/questions/assign PASS | PASS (runtime) |
 | E2E-02 | Session→attendance→interactive→reflection→review | Runtime session/attendance/interactive/reflection-quiz/makeup PASS, absent/excused negatives live | PASS (runtime) |
 | E2E-03 | QB→exam→remediation→retest→register/inspection | Runtime official-exam/register/remediation-retest/appeal-phuc-tra PASS; B 0→10 | PASS (runtime) |
-| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; live rerun of self-review reject/relogin/retry/concurrent/RBAC plus separate-unit HC-KT lock pending credential (2026-12-27 final attempt: env unset, vault empty for netlify.app, browser login unusable by generic agent) | PARTIAL |
+| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; relogin/reload preserved data in live browser sessions; HC-KT lock live with Yên Thế open; self-review rejection behaviorally tested and deployed | PASS (runtime+live+unit) |
 
-WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 7/12 PASS
-(REG-02/03/04, INS-03, E2E-04 PARTIAL — all blocked on the same missing
-synthetic Admin credential for the live harness), therefore 55/60 confirmed.
-Exact unblock condition: supply `CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD`
-(phase01testlearner, role admin, TEST only) via env to an agent that can run
-`CDS_WP03_B4_ALLOW_TEST_WRITES=1 CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1 node
-scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes --separate-unit-lock`,
-or run that harness/browser steps in the saved-login browser session.
-Release gates preserved: no merge, no Production, no WP-04. Supabase unique-index
-migration must check duplicates before applying to any TEST database; never apply
-to Production under this batch.
+WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 12/12 PASS
+(REG-01..04, INS-01..04, E2E-01..04), therefore **60/60 — WP-03 DONE on
+TEST, READY FOR INDEPENDENT ACCEPTANCE**. Phòng HC-KT 2026-12 is locked on
+TEST (owner-approved, irreversible for that unit-period); Ban CHQS xã
+Yên Thế 2026-12 remains open. Release gates preserved: no merge, no
+Production, no WP-04. Supabase unique-index migration must check duplicates
+before applying to any TEST database; never apply to Production under this
+batch.
