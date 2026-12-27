@@ -5080,15 +5080,19 @@ function newsCollect_(feedKeys) {
       return newsFetchOptions_(NEWS_FEEDS_[entry.feedKey].urls[entry.candidate]);
     });
     var responses;
+    // Live TEST 2026-12-27: fetchAll exists but the deployed web app has
+    // not been granted its permission, while UrlFetchApp.fetch (already
+    // used by this script) is authorized. A fetchAll failure must fall
+    // back to sequential fetch in the same request, never fail all news.
+    responses = null;
     if (typeof UrlFetchApp.fetchAll === 'function') {
       try { responses = UrlFetchApp.fetchAll(requests); }
-      catch (err) {
-        responses = requests.map(function () { return null; });
-        pending.forEach(function (entry) { entry.lastError = newsReason_(err); });
-      }
-    } else {
-      responses = requests.map(function (request) {
-        try { return UrlFetchApp.fetch(request.url, request); } catch (err) { return null; }
+      catch (err) { responses = null; }
+    }
+    if (!responses) {
+      responses = requests.map(function (request, index) {
+        try { return UrlFetchApp.fetch(request.url, request); }
+        catch (err) { pending[index].lastError = newsReason_(err); return null; }
       });
     }
     var nextPending = [];
