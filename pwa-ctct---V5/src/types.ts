@@ -210,6 +210,12 @@ export interface Exam {
   approvedAt?: string;
   publishedAt?: string;
   createdBy: string;
+  /** FIX-01: stable per-attempt idempotency key for exam creation.
+   *  Retained across retries of the same form attempt so a double
+   *  submit / lost response cannot create a duplicate exam. */
+  operationId?: string;
+  /** Server-side SHA-256 fingerprint of the create payload (Express). */
+  operationFingerprint?: string;
 }
 
 export interface ExamAttempt {
