@@ -605,27 +605,78 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       : "Hiệu quả chỉ kết luận từ cặp đo ban đầu – đo sau cùng phạm vi.");
 
   // --- Sổ đăng ký / phúc tra ---
-  const registers = quality.filter(r => r.type === "register" && (inPeriod(r.createdAt) || String(r.payload?.period || "").startsWith(`${period.from.getFullYear()}-${String(period.from.getMonth() + 1).padStart(2, "0")}`)))
+  // REG-04: one row per learner/unit/period (alias/sourceRefs duplicates
+  // collapse, locked row wins), period filter by month-range intersection,
+  // other-unit registers never enter this unit report, and rows are never
+  // truncated so screen metrics and CSV export always agree (>100 rows).
+  const registerPeriodInRange = (value: unknown): boolean => {
+    const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(value || ""));
+    if (!m) return false;
+    const monthStart = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+    const monthEnd = new Date(Number(m[1]), Number(m[2]), 1);
+    return monthStart < period.toExclusive && monthEnd > period.from;
+  };
+  const registerSeen = new Set<string>();
+  const registers = quality.filter(r => r.type === "register"
+      && (registerPeriodInRange(r.payload?.period)
+        || (!/^\d{4}-\d{2}$/.test(String(r.payload?.period || "")) && inPeriod(r.createdAt))))
     .filter(r => matchPlan(r.payload?.planId) && matchLesson(r.payload?.topicId) && matchExam(r.payload?.examId))
+    .sort((a, b) => (b.status === "locked" ? 1 : 0) - (a.status === "locked" ? 1 : 0)
+      || String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")))
+    .filter(r => {
+      let refs: string[] = []; try { refs = JSON.parse(r.payload?.sourceRefs || "[]"); } catch { refs = []; }
+      const keys = [
+        r.payload?.period ? `period:${r.learnerId || r.payload?.learnerId}:${r.unit || ""}:${r.payload.period}` : "",
+        ...[r.payload?.sourceRef, ...(Array.isArray(refs) ? refs : [])].filter(Boolean)
+          .map(ref => `ref:${r.learnerId || r.payload?.learnerId}:${ref}`)
+      ].filter(Boolean);
+      if (keys.some(k => registerSeen.has(k))) return false;
+      keys.forEach(k => registerSeen.add(k)); return true;
+    })
     .map(r => ({ record: r, user: learnerInScope(r.learnerId || r.payload?.learnerId, r.villageId, r.militiaCategory) }))
-    .filter(x => x.user || (!filters.villageId && !filters.category));
-  const inspections = quality.filter(r => r.type === "inspection" && inPeriod(r.createdAt))
-    .filter(r => matchPlan(r.payload?.planId) && !filters.examId);
+    .filter(x => x.user || (!filters.villageId && !filters.category
+      && canonicalUnitName(x.record.unit) === REPORT_UNIT_NAME
+      && !directory.has(String(x.record.learnerId || x.record.payload?.learnerId || ""))));
+  const inspections = quality.filter(r => r.type === "inspection"
+      && (registerPeriodInRange(r.payload?.period) || inPeriod(r.createdAt)))
+    .filter(r => matchPlan(r.payload?.planId) && !filters.examId)
+    .filter(r => {
+      const learnerId = r.learnerId || r.payload?.learnerId;
+      if (!learnerId) return !filters.villageId && !filters.category;
+      return !!learnerInScope(learnerId, r.villageId, r.militiaCategory);
+    });
   const inspectionKindVn = (k: unknown) => ({ retest: "Kiểm tra lại", appeal: "Phúc khảo", inspection: "Phúc tra" } as Record<string, string>)[String(k || "")] || "Chưa xác định";
+  const lockedPeriodCount = new Set(registers.filter(({ record }) => record.status === "locked")
+    .map(({ record }) => String(record.payload?.period || "")).filter(Boolean)).size;
   const registerSection = section("register_inspection", REPORT_KIND_LABELS.register_inspection, "quality",
     registers.length > 0 || inspections.length > 0, [
       { label: "Bản ghi sổ đăng ký", value: registers.length },
-      { label: "Kỳ đã khóa sổ", value: registers.filter(({ record }) => record.status === "locked").length },
+      { label: "Kỳ đã khóa sổ", value: lockedPeriodCount },
       { label: "Hồ sơ kiểm tra lại / phúc khảo / phúc tra", value: inspections.length },
-      { label: "Hồ sơ đã chuẩn bị", value: inspections.filter(r => r.status === "prepared").length }
+      { label: "Hồ sơ đã chuẩn bị", value: inspections.filter(r => r.status === "prepared").length },
+      { label: "Kiểm tra lại", value: inspections.filter(r => r.payload?.kind === "retest").length },
+      { label: "Phúc khảo", value: inspections.filter(r => r.payload?.kind === "appeal").length },
+      { label: "Phúc tra", value: inspections.filter(r => r.payload?.kind === "inspection").length },
+      { label: "Hồ sơ đã trình", value: inspections.filter(r => r.status === "submitted").length },
+      { label: "Hồ sơ đã đóng", value: inspections.filter(r => r.status === "closed").length },
+      { label: "Đã có kết luận xử lý", value: inspections.filter(r => String(r.payload?.outcome || "").trim()).length }
     ], ["Loại hồ sơ", "Kỳ", "Người học / căn cứ", "Kết quả / trạng thái"],
     [
-      ...registers.slice(0, 100).map(({ record, user }) => ["Sổ đăng ký kết quả", String(record.payload?.period || "Chưa ghi kỳ"),
+      ...registers.map(({ record, user }) => ["Sổ đăng ký kết quả", String(record.payload?.period || "Chưa ghi kỳ"),
         String(user?.fullName || record.payload?.learnerName || "Người học"),
         `${String(record.payload?.result || "Chưa ghi kết quả")} · ${statusVn(record.status)}`]),
-      ...inspections.map(r => [inspectionKindVn(r.payload?.kind), String(r.payload?.period || "Chưa ghi kỳ"),
-        String(r.payload?.basis || "Chưa ghi căn cứ"), statusVn(r.status)])
-    ], registers.length > 100 ? `Chỉ hiển thị/xuất 100/${registers.length} bản ghi sổ đầu tiên; chỉ số tổng hợp tính trên toàn bộ ${registers.length} bản ghi.` : undefined);
+      ...inspections.map(r => {
+        const learner = directory.get(String(r.learnerId || r.payload?.learnerId || ""));
+        const subject = learner?.fullName || r.payload?.learnerName || "Theo kỳ/đơn vị";
+        const linked = r.payload?.linkedResult || r.payload?.linkedType || r.payload?.linkedRef || "Chưa liên kết";
+        const outcome = r.payload?.outcome ? `${r.payload.outcome} (căn cứ: ${r.payload?.decisionBasis || "—"})` : "Chưa có kết luận";
+        return [inspectionKindVn(r.payload?.kind), String(r.payload?.period || "Chưa ghi kỳ"),
+          `${subject} · Căn cứ: ${String(r.payload?.basis || "Chưa ghi căn cứ")} · Liên kết gốc: ${linked}`,
+          `${statusVn(r.status)} · ${outcome}`];
+      })
+    ], registers.length > 100
+      ? `Hiển thị và xuất toàn bộ ${registers.length} bản ghi sổ; chỉ số tổng hợp khớp số dòng xuất.`
+      : undefined);
 
   const allSections = [planSection, taskSection, practiceSection, officialSection, classificationSection,
     remediationSection, centralizedSection, lessonSection, effectivenessSection, registerSection];
