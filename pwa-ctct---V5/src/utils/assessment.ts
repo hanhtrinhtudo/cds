@@ -95,7 +95,8 @@ export function resolveAttemptKind(attempt:any,exams:any[]=[]):AttemptKind|null{
   const examId=String(attempt?.examId||attempt?.bankId||"");
   const exam=examId?(exams||[]).find(e=>e&&[e.id,e.bankId].some(k=>k!==null&&k!==undefined&&String(k)===examId)):undefined;
   const signals=[exam?examKindOf(exam):null,
-    normalizeAttemptKind(attempt?.assessmentType||attempt?.apiSource||attempt?.sourceType||attempt?.mode)]
+    ...[attempt?.assessmentType,attempt?.examType,attempt?.apiSource,attempt?.sourceType,attempt?.mode,attempt?.quizType]
+      .map(normalizeAttemptKind)]
     .filter(Boolean) as AttemptKind[];
   if(signals.includes("practice"))return "practice";
   if(signals.includes("mock"))return "mock";

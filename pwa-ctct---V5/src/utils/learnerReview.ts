@@ -211,7 +211,7 @@ export const remediationAssignmentsForLearner = (
   learnerId: string
 ): LearningAssignment[] => (assignments || []).filter(assignment =>
   assignment?.remediation === true &&
-  (!assignment.assignedToUserId || assignment.assignedToUserId === learnerId) &&
+  assignment.assignedToUserId === learnerId &&
   !["completed", "exempt", "equivalent"].includes(assignment.participantStatus || ""));
 
 export const remediationBasis = (assignment: LearningAssignment): string => {
@@ -231,7 +231,8 @@ export const learnerExamKind = (input: {
   const raw = String(input?.assessmentType || "").toLowerCase();
   if (raw === "review" || raw === "practice") return "practice";
   if (raw === "mock") return "mock";
-  return "official";
+  if (raw === "official") return "official";
+  return "practice";
 };
 export const LEARNER_EXAM_KIND_LABELS: Record<LearnerExamKind, string> = {
   practice: "Ôn tập",
@@ -251,7 +252,7 @@ export const remainingExamSeconds = (startedAt: string, durationSec: number, now
 /** Xem lại đáp án theo quy định của kỳ: kỳ không cho xem thì không lộ đáp án
  *  đúng/giải thích, chỉ giữ điểm và xếp loại đã ghi nhận. */
 export const canReviewExamAnswers = (exam: { allowReview?: boolean } | null | undefined): boolean =>
-  exam?.allowReview !== false;
+  exam?.allowReview === true;
 
 /** Diện đối tượng của kỳ backend: danh sách rỗng = mở cho mọi người học;
  *  có danh sách thì phải khớp người/thôn/nhóm lực lượng của tài khoản. */
@@ -292,4 +293,10 @@ export const parseExamDraft = (raw: string | null, userId: string, examKey: stri
   } catch {
     return null;
   }
+};
+
+export const nextSpacedIntervalDays = (stage: number, correct: boolean): number | null => {
+  if (!correct) return SPACED_INTERVALS_DAYS[0];
+  const next = SPACED_INTERVALS_DAYS[stage + 1];
+  return next ?? null;
 };

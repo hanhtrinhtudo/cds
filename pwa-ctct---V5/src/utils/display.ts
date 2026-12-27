@@ -87,20 +87,20 @@ const SOURCE_LABELS: Record<string, string> = {
   "tienphong": "Tiền Phong",
   "giaoduc": "Giáo dục và Thời đại",
   "phapluat": "Pháp Luật",
-  "legacy_apps_script": "Ban Biên tập",
-  "cds": "Ban Biên tập"
+  "legacy_apps_script": "Chưa ghi nguồn",
+  "cds": "Chưa ghi nguồn"
 };
 
 /** Tên nguồn tin chính thức thay cho slug. */
 export const friendlySourceName = (value?: unknown): string => {
   const raw = String(value || "").trim();
-  if (!raw) return "Ban Biên tập";
+  if (!raw) return "Chưa ghi nguồn";
   const key = raw.toLocaleLowerCase("vi").replace(/\s+/g, "-");
   if (SOURCE_LABELS[key]) return SOURCE_LABELS[key];
   const bare = key.replace(/\.(vn|com|net|org)$/, "");
   if (SOURCE_LABELS[bare]) return SOURCE_LABELS[bare];
   // Slug còn lại (chữ thường nối gạch/chấm, không dấu cách): không hiển thị thô.
-  if (/^[a-z0-9]+([.-][a-z0-9]+)+$/.test(key)) return "Ban Biên tập";
+  if (/^[a-z0-9]+([.-][a-z0-9]+)+$/.test(key)) return "Chưa ghi nguồn";
   return raw;
 };
 

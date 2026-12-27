@@ -67,7 +67,7 @@ export function selectRemediationComparison(assignment:any,before:any,attempts:a
 // id aliases (id / ResultID / AttemptID / resultId) and may be duplicated by
 // merged sources: first row wins, a later alias twin never overwrites the
 // original score (B 0 must stay 0 beside the separate retest 10).
-export const attemptKeys=(a:any):string[]=>[...new Set([a?.id,a?.ResultID,a?.AttemptID,a?.resultId].filter(Boolean).map(String))];
+export const attemptKeys=(a:any):string[]=>[...new Set([a?.id,a?.ResultID,a?.AttemptID,a?.resultId,a?.attemptId].filter(Boolean).map(String))];
 export function dedupeAttemptsByIdentity<T=any>(attempts:T[]=[]):T[]{
  const seen=new Set<string>();const out:T[]=[];
  for(const a of attempts||[]){if(!a)continue;const keys=attemptKeys(a);if(keys.some(k=>seen.has(k)))continue;keys.forEach(k=>seen.add(k));out.push(a);}

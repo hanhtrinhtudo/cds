@@ -35,14 +35,32 @@ export const isMaterialTopicId = (topicId?: string | null): boolean =>
 const cleanOptions = (options: unknown): string[] =>
   (Array.isArray(options) ? options : []).map(option => String(option ?? "").trim());
 
-export const isValidPracticeQuestion = (question: Question): boolean =>
-  Boolean(
+export const isValidPracticeQuestion = (question: Question): boolean => {
+  const options = (question.options || []).map(option => String(option || "").trim());
+  const distinct = new Set(options.map(option => option.toLocaleLowerCase("vi")));
+  const hiddenBackendAnswer = question.correctAnswers.length === 0 && question.bankStatus === "published";
+  return Boolean(
     question.questionText?.trim() &&
-    question.options.length >= 2 &&
-    question.options.every(option => option.trim()) &&
-    question.correctAnswers.length > 0 &&
-    question.correctAnswers.every(index => index >= 0 && index < question.options.length)
+    options.length >= 2 &&
+    options.every(Boolean) &&
+    distinct.size === options.length &&
+    !["draft", "retired"].includes(String(question.bankStatus || "")) &&
+    (hiddenBackendAnswer || (
+      question.correctAnswers.length > 0 &&
+      question.correctAnswers.every(index => index >= 0 && index < options.length)
+    ))
   );
+};
+export const dedupePracticeQuestions = (pool: Question[]): Question[] => {
+  const seen = new Set<string>();
+  return (Array.isArray(pool) ? pool : []).filter(question => {
+    if (!isValidPracticeQuestion(question)) return false;
+    const contentKey = `${question.questionText.trim().toLocaleLowerCase("vi")}|${question.options.map(o=>o.trim().toLocaleLowerCase("vi")).join("|")}`;
+    if (seen.has(question.id) || seen.has(contentKey)) return false;
+    seen.add(question.id); seen.add(contentKey);
+    return true;
+  });
+};
 
 const answerIndexOf = (answer: string, options: string[]): number => {
   const raw = String(answer ?? "").trim();
@@ -67,12 +85,12 @@ export const mapMaterialQuizQuestions = (
   const seenIds = new Set<string>();
   const questions: Question[] = [];
   (Array.isArray(rows) ? rows : []).forEach((row, index) => {
-    const options = cleanOptions(row.options).filter(Boolean);
+    const options = cleanOptions(row.options);
     const questionText = String(row.question || "").trim();
     const correctIndex = answerIndexOf(row.answer, options);
-    if (!questionText || options.length < 2 || correctIndex < 0) return;
-    const baseId = `${topic.id}:${String(row.id || index + 1)}`;
-    const id = seenIds.has(baseId) ? `${baseId}:${index + 1}` : baseId;
+    if (!questionText || options.length < 2 || options.some(option => !option) || new Set(options).size !== options.length || correctIndex < 0) return;
+    const id = `${topic.id}:${String(row.id || index + 1)}`;
+    if (seenIds.has(id)) return;
     seenIds.add(id);
     questions.push({
       id,
@@ -90,14 +108,7 @@ export const mapMaterialQuizQuestions = (
   return questions;
 };
 
-const dedupeValidQuestions = (pool: Question[]): Question[] => {
-  const seen = new Set<string>();
-  return (Array.isArray(pool) ? pool : []).filter(question => {
-    if (!isValidPracticeQuestion(question) || seen.has(question.id)) return false;
-    seen.add(question.id);
-    return true;
-  });
-};
+const dedupeValidQuestions = dedupePracticeQuestions;
 
 /** Xáo trộn Fisher-Yates trên bản sao; pool rỗng thì trả rỗng, không bịa câu thay thế. */
 export const selectRandomPracticeQuestions = (
@@ -128,10 +139,16 @@ export const buildWeakPracticeQuestions = (
   const seen = new Set<string>();
   const questions: Question[] = [];
 
+  const latestByQuestion = new Map<string, ReviewAnswerLike>();
   for (const pack of Array.isArray(reviewHistory) ? reviewHistory : []) {
     for (const answer of Array.isArray(pack?.answers) ? pack.answers : []) {
+      const key = String(answer.qid);
+      if (!latestByQuestion.has(key)) latestByQuestion.set(key, answer);
+    }
+  }
+  for (const answer of latestByQuestion.values()) {
       if (answer.ok) continue;
-      const key = `${String(answer.qid)}|${String(answer.qtext || "").trim()}`;
+      const key = String(answer.qid);
       if (seen.has(key)) continue;
       seen.add(key);
 
@@ -157,7 +174,6 @@ export const buildWeakPracticeQuestions = (
         });
       }
       if (questions.length >= count) return questions;
-    }
   }
   return questions;
 };
