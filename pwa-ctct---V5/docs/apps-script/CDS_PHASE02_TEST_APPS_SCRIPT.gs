@@ -1613,14 +1613,16 @@ function handlePersistenceAction_(action, event){
     if (!handlers[action]) throw new Error('UNKNOWN_PERSISTENCE_ACTION');
     return j(handlers[action](user, payload));
   } catch (error) {
-    const code = String(error && error.message || 'PERSISTENCE_ERROR');
+    const raw = String(error && error.message || 'PERSISTENCE_ERROR');
+    const code = (raw.match(/^([A-Z][A-Z0-9_]{2,})(?::|$)/) || [])[1] || raw;
     const allowed = [
       'AUTH_REQUIRED','INVALID_SESSION','ACCOUNT_NOT_ACTIVE','MUST_CHANGE_PASSWORD','AUTH_ADAPTER_NOT_CONFIGURED','INVALID_REQUEST_JSON','INVALID_JSON_DATA',
-      'PAYLOAD_TOO_LARGE','ATTEMPT_ID_CONFLICT','INVALID_ATTEMPT_COUNTS','INVALID_REVIEW_COUNTS',
+      'PAYLOAD_TOO_LARGE','ATTEMPT_ID_CONFLICT','ATTEMPT_PAYLOAD_CONFLICT','COMPLETION_EVIDENCE_MISSING',
+      'ASSIGNMENT_OUT_OF_SCOPE','QUESTION_NOT_FOUND','NO_QUESTIONS','INVALID_ATTEMPT_COUNTS','INVALID_REVIEW_COUNTS',
       'REVIEW_REQUIRES_SUBMISSION','UNKNOWN_PERSISTENCE_ACTION'
     ];
     const safe = allowed.indexOf(code) >= 0 || /^INVALID_[A-Z_]+$/.test(code) ? code : 'PERSISTENCE_ERROR';
-    return j({ ok: false, error: safe });
+    return j({ ok: false, error: safe, code: safe });
   }
 }
 
