@@ -1433,6 +1433,20 @@ function actionAiVerifiedContext_(body){
     });
   });
   const norm=function(v){return String(v||'').trim().toLowerCase();};
+  // Review packs are client-written (counts verified, per-answer text not):
+  // never trust their correctText/explanation. Re-derive both from the
+  // question bank; a wrong answer with no bank match loses its claimed
+  // correct answer instead of being presented as recorded fact.
+  const bankByText={};
+  if(typeof assessmentQuestions_==='function'){
+    assessmentQuestions_(null).forEach(function(q){bankByText[norm(q.questionText)]=q;});
+  }
+  ownWrong.forEach(function(w){
+    const q=bankByText[norm(w.questionText)];
+    const correct=q&&(q.correctAnswers||[]).map(function(i){return (q.options||[])[i];}).filter(Boolean);
+    if(q&&correct&&correct.length){w.correctText=correct.join('; ');w.explanation=String(q.explanation||'');}
+    else{w.correctText='';w.explanation='';}
+  });
   const ctx=body.context||{};
   const wrongAnswers=(Array.isArray(ctx.wrongAnswers)?ctx.wrongAnswers:[]).slice(0,10).map(function(w){
     const match=ownWrong.filter(function(o){return norm(o.questionText)===norm(w.questionText);})[0];
@@ -4807,6 +4821,273 @@ function actionQualityRollback_(body,ip,ua){
   auditLog({user:actor,event:'quality_records_rollback',detail:{batchId:batchId,rolledBack:rolledBack},ip:ip,ua:ua});
   return j({ok:true,batchId:batchId,rolledBack:rolledBack});
 }
+/* ===== WP-04 DISC-02 NEWS START =====
+ * Real TEST news source: approved official RSS feeds fetched server-side
+ * by this TEST Apps Script (V6_PRO_SHEET_API_REBUILT_STAGING). No mock
+ * rows, no Production news deployment, no fallback to another source:
+ * an unknown source or a dead feed is an explicit error, and every row
+ * must carry title + approved source + valid date + https link on the
+ * source's own host. dangcongsan.* categories are served from Báo Nhân
+ * Dân (Cơ quan Trung ương của Đảng) and labelled "nhandan" — never
+ * relabelled as dangcongsan.vn. Deploy: paste this whole file into the
+ * TEST project only; Production Apps Script is unchanged.
+ */
+var NEWS_FEEDS_ = {
+  chinhphu: {
+    source: 'chinhphu',
+    hosts: ['baochinhphu.vn', 'chinhphu.vn'],
+    urls: ['https://baochinhphu.vn/chinh-tri.rss', 'https://baochinhphu.vn/kinh-te.rss']
+  },
+  nhandan: {
+    source: 'nhandan',
+    hosts: ['nhandan.vn'],
+    urls: ['https://nhandan.vn/rss/home.rss']
+  },
+  vnexpress: {
+    source: 'vnexpress',
+    hosts: ['vnexpress.net'],
+    urls: ['https://vnexpress.net/rss/thoi-su.rss']
+  }
+};
+var NEWS_CACHE_TTL_SECONDS_ = 600;
+
+function newsError_(code, message) { throw new Error(code + ': ' + message); }
+
+function newsFold_(value) {
+  return String(value || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function newsDecodeEntities_(value) {
+  return String(value || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-fA-F]+);/g, function (_, hex) { return String.fromCharCode(parseInt(hex, 16)); })
+    .replace(/&#(\d+);/g, function (_, dec) { return String.fromCharCode(parseInt(dec, 10)); })
+    .replace(/&nbsp;/gi, ' ').replace(/&quot;/gi, '"').replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
+}
+
+function newsStripHtml_(value) {
+  return newsDecodeEntities_(value)
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function newsTagText_(itemXml, tag) {
+  var match = String(itemXml || '').match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>', 'i'));
+  return match ? newsStripHtml_(match[1]) : '';
+}
+
+function newsAttr_(itemXml, tag, attr) {
+  var match = String(itemXml || '').match(new RegExp('<' + tag + '\\b[^>]*\\b' + attr + '\\s*=\\s*"([^"]+)"', 'i'));
+  return match ? newsDecodeEntities_(match[1]).trim() : '';
+}
+
+/** Feed dates: RFC 822 (VnExpress/Nhân Dân), ISO, M/D/YYYY h:mm:ss AM
+ * (Báo Chính phủ, Asia/Saigon), dd/MM/yyyy. Returns ISO or ''. */
+function newsParseDate_(value) {
+  var raw = String(value || '').trim();
+  if (!raw) return '';
+  var us = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])$/);
+  if (us) {
+    var hour = parseInt(us[4], 10) % 12 + (/pm/i.test(us[7]) ? 12 : 0);
+    var iso = us[3] + '-' + ('0' + us[1]).slice(-2) + '-' + ('0' + us[2]).slice(-2) +
+      'T' + ('0' + hour).slice(-2) + ':' + us[5] + ':' + (us[6] || '00') + '+07:00';
+    var parsedUs = Date.parse(iso);
+    return isFinite(parsedUs) ? new Date(parsedUs).toISOString() : '';
+  }
+  var vi = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (vi) {
+    var isoVi = vi[3] + '-' + ('0' + vi[2]).slice(-2) + '-' + ('0' + vi[1]).slice(-2) +
+      'T' + ('0' + (vi[4] || '0')).slice(-2) + ':' + (vi[5] || '00') + ':00+07:00';
+    var parsedVi = Date.parse(isoVi);
+    return isFinite(parsedVi) ? new Date(parsedVi).toISOString() : '';
+  }
+  var parsed = Date.parse(raw);
+  return isFinite(parsed) ? new Date(parsed).toISOString() : '';
+}
+
+function newsHostAllowed_(link, hosts) {
+  var match = String(link || '').match(/^https:\/\/([^/?#]+)/i);
+  if (!match) return false;
+  var host = match[1].toLowerCase().replace(/:\d+$/, '');
+  return hosts.some(function (allowed) { return host === allowed || host.slice(-(allowed.length + 1)) === '.' + allowed; });
+}
+
+function newsHash_(value) {
+  var hash = 0;
+  var text = String(value || '');
+  for (var i = 0; i < text.length; i++) hash = ((hash * 31) + text.charCodeAt(i)) >>> 0;
+  return String(hash);
+}
+
+/** Parse one RSS/Atom document into validated rows for a single feed. */
+function newsParseRss_(xml, feed) {
+  var text = String(xml || '');
+  var blocks = text.match(/<item[\s>][\s\S]*?<\/item>/gi) || text.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  var seenLinks = {}, seenTitles = {}, rows = [];
+  blocks.forEach(function (block) {
+    var title = newsTagText_(block, 'title');
+    var link = newsTagText_(block, 'link') || newsAttr_(block, 'link', 'href');
+    if (!/^https:\/\//i.test(link)) {
+      var guid = newsTagText_(block, 'guid');
+      if (/^https:\/\//i.test(guid)) link = guid;
+    }
+    var publishedAt = newsParseDate_(
+      newsTagText_(block, 'pubDate') || newsTagText_(block, 'published') ||
+      newsTagText_(block, 'updated') || newsTagText_(block, 'dc:date') || newsTagText_(block, 'date'));
+    if (!title || !publishedAt || !newsHostAllowed_(link, feed.hosts)) return;
+    var linkKey = link.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+    var titleKey = newsFold_(title);
+    if (!titleKey || seenLinks[linkKey] || seenTitles[titleKey]) return;
+    seenLinks[linkKey] = true; seenTitles[titleKey] = true;
+    var summary = newsTagText_(block, 'description') || newsTagText_(block, 'summary');
+    var imageUrl = newsAttr_(block, 'enclosure', 'url') || newsAttr_(block, 'media:content', 'url') ||
+      newsAttr_(block, 'media:thumbnail', 'url') || '';
+    if (!/^https:\/\//i.test(imageUrl)) {
+      var img = String(block).match(/<img\b[^>]*\bsrc\s*=\s*"([^"]+)"/i);
+      imageUrl = img && /^https:\/\//i.test(newsDecodeEntities_(img[1])) ? newsDecodeEntities_(img[1]) : '';
+    }
+    rows.push({
+      id: feed.source + '_' + newsHash_(linkKey),
+      title: title,
+      summary: summary.slice(0, 600),
+      content: summary.slice(0, 600),
+      source: feed.source,
+      link: link,
+      url: link,
+      imageUrl: imageUrl,
+      publishedAt: publishedAt,
+      dateISO: publishedAt,
+      status: 'published'
+    });
+  });
+  rows.sort(function (a, b) { return Date.parse(b.publishedAt) - Date.parse(a.publishedAt); });
+  return rows.slice(0, 50);
+}
+
+function newsCacheGet_(key) {
+  try {
+    var raw = CacheService.getScriptCache().get(key);
+    var rows = raw ? JSON.parse(raw) : null;
+    return Array.isArray(rows) && rows.length ? rows : null;
+  } catch (err) { return null; }
+}
+
+function newsCachePut_(key, rows) {
+  try {
+    if (rows && rows.length) CacheService.getScriptCache().put(key, JSON.stringify(rows), NEWS_CACHE_TTL_SECONDS_);
+  } catch (err) { /* cache is an optimisation only */ }
+}
+
+/** Fetch one feed (candidate URLs on the same official host only). */
+function newsFetchFeed_(feedKey) {
+  var feed = NEWS_FEEDS_[feedKey];
+  var cached = newsCacheGet_('disc02_news_' + feedKey);
+  if (cached) return cached;
+  var lastError = '';
+  for (var i = 0; i < feed.urls.length; i++) {
+    try {
+      var response = UrlFetchApp.fetch(feed.urls[i], {
+        method: 'get', muteHttpExceptions: true, followRedirects: true,
+        validateHttpsCertificates: true,
+        headers: { 'User-Agent': 'CDS-TEST-News/1.0 (+https://cdspct.netlify.app)' }
+      });
+      if (response.getResponseCode() !== 200) { lastError = 'HTTP ' + response.getResponseCode(); continue; }
+      var rows = newsParseRss_(response.getContentText(), feed);
+      if (!rows.length) { lastError = 'EMPTY_FEED'; continue; }
+      newsCachePut_('disc02_news_' + feedKey, rows);
+      return rows;
+    } catch (err) { lastError = String(err && err.message || err); }
+  }
+  newsError_('NEWS_FEED_UNAVAILABLE', 'Nguồn tin ' + feed.source + ' chưa tải được (' + lastError + ').');
+}
+
+function newsDedupeRows_(rows) {
+  var seenLinks = {}, seenTitles = {}, out = [];
+  rows.forEach(function (row) {
+    var linkKey = String(row.link || '').split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+    var titleKey = newsFold_(row.title);
+    if (!titleKey || (linkKey && seenLinks[linkKey]) || seenTitles[titleKey]) return;
+    if (linkKey) seenLinks[linkKey] = true;
+    seenTitles[titleKey] = true;
+    out.push(row);
+  });
+  out.sort(function (a, b) { return Date.parse(b.publishedAt) - Date.parse(a.publishedAt); });
+  return out;
+}
+
+/** Aggregate feeds; partial failure is reported, total failure throws. */
+function newsCollect_(feedKeys) {
+  var rows = [], failed = [];
+  feedKeys.forEach(function (feedKey) {
+    try { rows = rows.concat(newsFetchFeed_(feedKey)); }
+    catch (err) { failed.push(NEWS_FEEDS_[feedKey].source); }
+  });
+  if (!rows.length) {
+    newsError_('NEWS_FEED_UNAVAILABLE', 'Chưa tải được tin từ nguồn chính thống (' + failed.join(', ') + ').');
+  }
+  return { items: newsDedupeRows_(rows), sourcesFailed: failed };
+}
+
+function actionListNews_(params) {
+  var requested = String((params && params.source) || '').trim().toLowerCase();
+  var result;
+  if (!requested || requested === 'all' || requested === 'latest') {
+    result = newsCollect_(['chinhphu', 'nhandan', 'vnexpress']);
+  } else if (requested === 'chinhphu' || requested === 'baochinhphu') {
+    result = newsCollect_(['chinhphu']);
+  } else if (requested === 'vnexpress') {
+    result = newsCollect_(['vnexpress']);
+  } else if (requested === 'nhandan' || requested === 'dangcongsan' || requested === 'dangcongsan.hoatdong') {
+    result = newsCollect_(['nhandan']);
+  } else if (requested === 'dangcongsan.xaydung') {
+    result = newsCollect_(['nhandan']);
+    result.items = result.items.filter(function (row) {
+      var text = ' ' + newsFold_(row.title + ' ' + row.summary) + ' ';
+      return text.indexOf(' dang ') >= 0 || text.indexOf('xay dung dang') >= 0;
+    });
+  } else {
+    newsError_('NEWS_SOURCE_UNSUPPORTED', 'Nguồn tin chưa được phê duyệt: ' + requested);
+  }
+  return {
+    ok: true, environment: 'test', source: requested || 'all',
+    fetchedAt: new Date().toISOString(), sourcesFailed: result.sourcesFailed,
+    items: result.items.slice(0, 60)
+  };
+}
+
+/** Policy search over the same official feeds. Rows are related news
+ * (documentKind "related"), never presented as official documents. */
+function actionSearchDocs_(params) {
+  var query = newsFold_((params && params.q) || '');
+  var range = String((params && params.range) || 'all').toLowerCase();
+  var limit = Math.max(1, Math.min(50, parseInt((params && params.limit) || '20', 10) || 20));
+  var collected = newsCollect_(['chinhphu', 'nhandan']);
+  var cutoff = range === 'month' ? Date.now() - 30 * 86400000
+    : range === 'year' ? Date.now() - 365 * 86400000 : 0;
+  var items = collected.items.filter(function (row) {
+    if (cutoff && Date.parse(row.publishedAt) < cutoff) return false;
+    if (!query) return true;
+    var haystack = ' ' + newsFold_(row.title + ' ' + row.summary) + ' ';
+    return query.split(' ').every(function (token) { return !token || haystack.indexOf(token) >= 0; });
+  }).slice(0, limit).map(function (row) {
+    return {
+      title: row.title, summary: row.summary, source: row.source,
+      date: row.publishedAt, publishedAt: row.publishedAt,
+      link: row.link, documentKind: 'related', status: 'published'
+    };
+  });
+  return {
+    ok: true, environment: 'test', fetchedAt: new Date().toISOString(),
+    sourcesFailed: collected.sourcesFailed, items: items
+  };
+}
+/* ===== WP-04 DISC-02 NEWS END ===== */
+
 function systemHealth_(){
   const base = ensureTables_();
   const users = listAllUsers_();
@@ -4818,7 +5099,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health']};
+      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health','listNews','searchDocs']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -4863,6 +5144,14 @@ function doGet(e){
   const action = String(e && e.parameter && e.parameter.action || '').toLowerCase();
   if (action === 'system.health' || action === 'militia.health' || (e.parameter && e.parameter.health === '1')) {
     return j(systemHealth_());
+  }
+  if (action === 'listnews' || action === 'searchdocs') {
+    try {
+      return j(action === 'listnews' ? actionListNews_(e.parameter || {}) : actionSearchDocs_(e.parameter || {}));
+    } catch (err) {
+      const message = String(err && err.message || err);
+      return j({ok:false, code:errorCodeForMessage_(message), action:action, error:message});
+    }
   }
   return doGetLegacy_(e);
 }
