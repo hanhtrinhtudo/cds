@@ -7,6 +7,26 @@ Status: **BLOCKED for DONE — independent acceptance Batch 4 7/12 PASS,
 5 PARTIAL (REG-02, REG-03, REG-04, INS-03, E2E-04), WP-03 55/60.
 No merge, no Production, no WP-04.**
 
+Browser-session verifier update 2026-12-27: credential-env blocker removed
+without exporting Secure Vault secrets. Deploy Preview now has a TEST-only
+`?wp03_verify=1` Admin screen (`Wp03BrowserVerifier`) gated to the exact
+Preview host + verified TEST backend; it uses the saved Admin browser
+session, verifies synthetic D/HC-KT accounts by register linkage/name,
+resets only those synthetic passwords to random in-memory values,
+confirms handover, changes password and logs in inside the browser.
+It runs FIX-01 5-concurrent/retry/conflict/same-title, REG-02 5 sequential
++ 10 concurrent + alias retries, REG-03/INS-03 locked-HC-KT forbidden
+writes incl. batch import and official submit, learner RBAC/cross-unit,
+reflection self-review exact `REFLECTION_SELF_REVIEW_FORBIDDEN` plus
+manager review, and REG-04 Yên Thế/HC-KT/all-unit report + actual
+register/report CSV builders with SHA-256 evidence. REG-04 report gained
+the minimal unit selector (Yên Thế / Phòng HC-KT / all authorized units)
+for register-inspection; unknown named units no longer leak into Yên Thế.
+Local regression PASS: WP-01, WP-02, WP-03 batches 1-4 incl. browser
+verifier/report unit tests, lint, build. This is preparation evidence
+only: criteria stay PARTIAL until the verifier is run live on Preview
+and its sanitized JSON/CSV evidence is read back.
+
 FIX-01 + verify-existing update 2026-12-27: duplicate published/open
 `TEST-HC-KT-2026-12` exams `exam_1798353191420` and
 `exam_1798353196977` (~5.6s apart) root-caused to frontend regenerating
