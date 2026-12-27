@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolvePreviewEnv, VERIFIED_TEST_BACKEND_URL, DATA_SOURCE_PREVIEW_POLICIES } from "../src/config/previewBackend.ts";
-import { dedupeNews, extractNewsRows, isApprovedNewsSource, mapNewsRows } from "../src/services/newsService.ts";
+import { dedupeNews, extractNewsRows, filterPolicyDocs, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
+import { normalizePolicyDoc } from "../src/utils/policyDoc.ts";
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); n++; };
@@ -82,6 +83,30 @@ const newsSrc = readFileSync(new URL("../src/services/newsService.ts", import.me
 ok(!newsSrc.includes("legacyNews") && !newsSrc.includes("legacyPolicyDocs"), "no bundled mock news/policy");
 ok(newsSrc.includes("NEWS_FEED_UNAVAILABLE") && newsSrc.includes("error.code"),
   "feed error code preserved, no silent fallback");
+// Live-Preview blockers: aggregate cold-start + 3 feeds needs the 30s
+// budget, and concurrent App/NewsCenter aggregate requests must share
+// one in-flight request instead of double-fetching every RSS feed.
+ok(NEWS_REQUEST_TIMEOUT_MS >= 30000, "news timeout covers Apps Script cold start + feeds");
+ok(newsSrc.includes("inFlightNewsRequests"), "concurrent identical news requests are shared");
+const newsCenterSrc = readFileSync(new URL("../src/components/NewsCenter.tsx", import.meta.url), "utf8");
+ok(!newsCenterSrc.includes('getNewsBySource("dangcongsan.xaydung")'),
+  "political category makes one Nhân Dân request (xaydung is its subset)");
+// Policy search: token-AND like the backend, not contiguous substring.
+const policyDoc = (title: string, summary = ""): any => ({
+  so: "", loai: "", coquan: "", date: "27/12/2026", title, summary,
+  linhvuc: "", link: "https://baochinhphu.vn/x.htm", pdf: "",
+  documentKind: "related", sourceLabel: "Báo điện tử Chính phủ",
+});
+eq(filterPolicyDocs([policyDoc("Chính phủ ban hành quy định mới", "về quốc phòng địa phương")],
+  { q: "quốc phòng chính phủ" }).length, 1, "policy query matches token-by-token");
+eq(filterPolicyDocs([policyDoc("Chính phủ ban hành quy định mới")],
+  { q: "quốc phòng" }).length, 0, "policy query still requires every token");
+// Explicit backend related rows never become official documents.
+eq(normalizePolicyDoc({
+  title: "Nghị định của Chính phủ về chính sách quốc phòng", source: "chinhphu",
+  documentKind: "related", date: "2026-12-27T09:00:00.000Z",
+  link: "https://baochinhphu.vn/nghi-dinh.htm",
+}).documentKind, "related", "searchDocs related row stays related, not official");
 
 // --- TEST Apps Script backend block, exercised with stubbed UrlFetchApp.
 const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
@@ -110,6 +135,7 @@ const feeds: Record<string, { code: number; body: string }> = {
   "https://vnexpress.net/rss/thoi-su.rss": { code: 500, body: "error" },
 };
 const fetched: string[] = [];
+const fetchAllCalls: string[][] = [];
 const cache = new Map<string, string>();
 const stubs = {
   UrlFetchApp: {
@@ -117,6 +143,14 @@ const stubs = {
       fetched.push(url);
       const feed = feeds[url] || { code: 404, body: "" };
       return { getResponseCode: () => feed.code, getContentText: () => feed.body };
+    },
+    fetchAll: (requests: any[]) => {
+      fetchAllCalls.push(requests.map((r: any) => r.url));
+      return requests.map((r: any) => {
+        fetched.push(r.url);
+        const feed = feeds[r.url] || { code: 404, body: "" };
+        return { getResponseCode: () => feed.code, getContentText: () => feed.body };
+      });
     },
   },
   CacheService: {
@@ -127,7 +161,7 @@ const stubs = {
   },
 };
 const backend = new Function("UrlFetchApp", "CacheService",
-  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, newsParseRss_, newsParseDate_, NEWS_FEEDS_ };`,
+  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, newsParseRss_, newsParseDate_, newsCachePut_, NEWS_FEEDS_ };`,
 )(stubs.UrlFetchApp, stubs.CacheService);
 
 // Date formats: Báo Chính phủ US format is Asia/Saigon, RFC 822 keeps offset.
@@ -140,6 +174,10 @@ eq(backend.newsParseDate_("không rõ"), "", "invalid date rejected");
 const all = backend.actionListNews_({});
 eq(all.environment, "test", "backend reports TEST environment");
 eq(all.sourcesFailed, ["vnexpress"], "partial feed failure reported, not hidden");
+eq(all.sourceErrors, { vnexpress: "HTTP 500" }, "partial failure carries its reason for live diagnosis");
+ok(fetchAllCalls.length >= 1 && fetchAllCalls[0].length === 3,
+  "aggregate feeds fetched in one parallel fetchAll round, not sequentially");
+ok(all.items.every((r: any) => !("content" in r)), "rows carry no duplicate content copy of summary");
 eq(all.items.map((r: any) => [r.source, r.title]), [
   ["nhandan", "Xây dựng Đảng trong sạch vững mạnh"],
   ["nhandan", "Hoạt động đoàn thể tại địa phương"],
@@ -164,7 +202,8 @@ ok(party.items.every((r: any) => r.source === "nhandan"), "xaydung rows labelled
 assert.throws(() => backend.actionListNews_({ source: "trang-la" }), /NEWS_SOURCE_UNSUPPORTED/); n++;
 cache.clear();
 feeds["https://vnexpress.net/rss/thoi-su.rss"] = { code: 500, body: "error" };
-assert.throws(() => backend.actionListNews_({ source: "vnexpress" }), /NEWS_FEED_UNAVAILABLE/); n++;
+assert.throws(() => backend.actionListNews_({ source: "vnexpress" }),
+  /NEWS_FEED_UNAVAILABLE.*vnexpress: HTTP 500/); n++;
 
 // searchDocs: related policy news only, query + limit honoured.
 const docs = backend.actionSearchDocs_({ q: "Chính phủ ban hành", limit: "10" });
@@ -172,5 +211,45 @@ eq(docs.items.map((r: any) => [r.source, r.documentKind]), [["chinhphu", "relate
   "searchDocs returns related official-feed rows, not fake official documents");
 ok(docs.items[0].date && docs.items[0].link.startsWith("https://baochinhphu.vn/"),
   "searchDocs row carries date + official link");
+
+// Real feed link shapes: self-closing <link href/>, http://, root-relative
+// and description-anchor-only links must resolve on the feed's own host;
+// related-article anchor text must not pollute the summary.
+const shapes = backend.newsParseRss_(rss(
+  `<item><title><![CDATA[Hội nghị quốc phòng địa phương]]></title>` +
+  `<link href="https://baochinhphu.vn/hoi-nghi-1.htm"/>` +
+  `<description><![CDATA[<a href="https://baochinhphu.vn/hoi-nghi-1.htm"><img src="https://baochinhphu.vn/a.jpg"/></a>Tóm tắt hội nghị - <a href="https://baochinhphu.vn/lien-quan.htm">Tin liên quan ma túy</a>]]></description>` +
+  `<pubDate>12/27/2026 9:00:00 AM</pubDate></item>` +
+  `<item><title><![CDATA[Chính sách mới của Chính phủ]]></title>` +
+  `<link>http://baochinhphu.vn/chinh-sach-2.htm</link>` +
+  `<description><![CDATA[Tóm tắt chính sách]]></description>` +
+  `<pubDate>12/27/2026 8:00:00 AM</pubDate></item>` +
+  `<item><title><![CDATA[Thủ tướng chỉ đạo nhiệm vụ]]></title>` +
+  `<link>/thu-tuong-3.htm</link>` +
+  `<description><![CDATA[Tóm tắt chỉ đạo]]></description>` +
+  `<pubDate>12/27/2026 7:00:00 AM</pubDate></item>` +
+  `<item><title><![CDATA[Quốc hội thông qua nghị quyết]]></title>` +
+  `<description><![CDATA[<a href="https://baochinhphu.vn/quoc-hoi-4.htm"><img src="https://baochinhphu.vn/b.jpg"/></a>Tóm tắt nghị quyết]]></description>` +
+  `<pubDate>12/27/2026 6:00:00 AM</pubDate></item>` +
+  `<item><title><![CDATA[Tin ngoài host qua anchor]]></title>` +
+  `<description><![CDATA[<a href="https://example.com/x.htm">x</a>Tóm tắt]]></description>` +
+  `<pubDate>12/27/2026 5:00:00 AM</pubDate></item>`),
+  backend.NEWS_FEEDS_.chinhphu);
+eq(shapes.map((r: any) => r.link), [
+  "https://baochinhphu.vn/hoi-nghi-1.htm",
+  "https://baochinhphu.vn/chinh-sach-2.htm",
+  "https://baochinhphu.vn/thu-tuong-3.htm",
+  "https://baochinhphu.vn/quoc-hoi-4.htm",
+], "self-closing/http/relative/anchor links resolve on-host, off-host dropped");
+ok(!shapes[0].summary.includes("ma túy") && shapes[0].summary.includes("Tóm tắt hội nghị"),
+  "related-article anchor text stripped from summary");
+
+// Cache values are trimmed to fit CacheService instead of put() throwing
+// and silently losing the cache (every request refetching all feeds).
+backend.newsCachePut_("disc02_test_trim",
+  Array.from({ length: 30 }, (_, i) => ({ id: i, summary: "x".repeat(4000) })));
+const trimmed = cache.get("disc02_test_trim") || "";
+ok(trimmed.length > 0 && trimmed.length <= 60000 && Array.isArray(JSON.parse(trimmed)),
+  "oversized cache value trimmed to fit, not dropped");
 
 console.log(`wp04-news.test.mts: ${n} assertions PASS`);

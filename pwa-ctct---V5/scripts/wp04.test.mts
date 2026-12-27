@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rankTodayTasks, reminderTasks, requiredProgress, assignedProgress, requiredTopicProgress, completionCheck, deriveLessonCompleted, reflectionDraftKey, assignmentBusinessKey } from "../src/utils/learnerHome.ts";
-import { dedupeExamsByBusinessKey, examStartBlockReason, mergeExamLists } from "../src/utils/examBankLoad.ts";
+import { rankTodayTasks, reminderTasks, requiredProgress, assignedProgress, requiredTopicProgress, completionCheck, deriveLessonCompleted, reflectionDraftKey, assignmentBusinessKey, dedupeAssignments, dedupeTopics, dedupeSessionsById, examInLearnerScope } from "../src/utils/learnerHome.ts";
+import { dedupeExamsByBusinessKey, examMatchesId, examStartBlockReason, mergeExamLists, normalizeExamTitleKey } from "../src/utils/examBankLoad.ts";
 import { isValidPracticeQuestion, dedupePracticeQuestions, buildWeakPracticeQuestions } from "../src/utils/practiceQuiz.ts";
 import { nextSpacedIntervalDays, learnerExamKind, canReviewExamAnswers, remainingExamSeconds, remediationAssignmentsForLearner } from "../src/utils/learnerReview.ts";
 import { classifyOfficialScore, resolveAttemptKind } from "../src/utils/assessment.ts";
@@ -154,6 +154,97 @@ ok(officialExamSrc.includes("examStartBlockReason") && officialExamSrc.includes(
 const dashboardSrc = readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
 ok(dashboardSrc.includes("learner: user") && dashboardSrc.includes("dedupeAssignments"),
   "HOME Dashboard passes learner scope + business dedupe");
+
+// HOME/EXAM same-title dedupe audit: a kỳ/bài/buổi/câu ôn arriving under a
+// second id is one business item; a genuinely distinct one (another
+// day/plan/audience/kind) is never collapsed.
+const examWindow = { startDate: iso(now - 3600e3), endDate: iso(now + 3600e3) };
+const sameTitle = dedupeExamsByBusinessKey([
+  { id: "bank_1", bankId: "bank_1", title: "Kiểm tra chính trị tháng 12 (30 câu)", assessmentType: "official", targets: [{ key: "dqtv", label: "DQTV" }], ...examWindow },
+  { id: "EXAM-9", bankId: "EXAM-9", title: "kiem tra chinh tri thang 12", backendExam: true, assessmentType: "official", assignedVillageIds: ["v1"], ...examWindow },
+  { id: "EXAM-10", bankId: "EXAM-10", title: "Kiểm tra chính trị tháng 12", assessmentType: "official", startDate: iso(now + 30 * 86400e3), endDate: iso(now + 30 * 86400e3 + 3600e3) },
+  { id: "EXAM-11", bankId: "EXAM-11", title: "Kiểm tra chính trị tháng 12", assessmentType: "mock", ...examWindow },
+  { id: "EXAM-12", bankId: "EXAM-12", title: "Kiểm tra chính trị tháng 12", assessmentType: "official", assignedVillageIds: ["v2"], ...examWindow },
+] as any);
+eq(sameTitle.length, 4, "same-title kỳ deduped; other-day/mock/other-village kept");
+ok((sameTitle[0] as any).backendExam && (sameTitle[0] as any).targets.length === 1
+  && examMatchesId(sameTitle[0], "bank_1") && examMatchesId(sameTitle[0], "EXAM-9"),
+  "same-title winner is backend row, targets + alias ids preserved");
+eq(normalizeExamTitleKey("Thi thử: Đề thi thử: Chính trị.xlsx"), "chinh tri",
+  "title key strips kind prefixes/extension/diacritics");
+eq(mergeExamLists(
+  [{ id: "bank_1", bankId: "bank_1", title: "Kỳ A", assessmentType: "official", ...examWindow }],
+  [{ id: "EXAM-9", bankId: "EXAM-9", title: "Kỳ A", assessmentType: "official", ...examWindow }] as any).length,
+  1, "stale same-title copy does not resurrect as a second card");
+const homeSameTitle = rankTodayTasks({
+  learner, now, assignments: [], topics: [], progressByTopic: {},
+  exams: [
+    { id: "bank_1", bankId: "bank_1", title: "Kỳ trùng tên", assessmentType: "official", status: "active", ...examWindow },
+    { id: "EXAM-9", bankId: "EXAM-9", title: "Kỳ trùng tên", assessmentType: "official", status: "active", ...examWindow },
+    { id: "EXAM-13", bankId: "EXAM-13", title: "Kỳ lực lượng thường trực", assessmentType: "official", status: "active", targets: [{ key: "lltt", label: "Lực lượng thường trực" }], ...examWindow },
+    { id: "EXAM-14", bankId: "EXAM-14", title: "Kỳ cấp trên giao", assessmentType: "official", status: "active", assignedOrganizationIds: ["org-bo"], ...examWindow },
+  ],
+  submittedExamIds: new Set(["bank_1"]),
+} as any);
+eq(homeSameTitle.filter(t => t.kind === "exam").map(t => t.title), [],
+  "Home: submitted alias hides same-title kỳ; regular-force target out of DQTV scope");
+ok(examInLearnerScope({ assignedOrganizationIds: ["org-bo"] },
+  { ...learner, organizationPath: "org-qk/org-bo/org-yt" }),
+  "ancestor organization assignment reaches Yên Thế learner");
+ok(!examInLearnerScope({ assignedOrganizationIds: ["org-sibling"] },
+  { ...learner, organizationPath: "org-qk/org-bo/org-yt" }),
+  "sibling organization stays out of scope");
+// Assignment/topic/session/spaced secondary identity.
+eq(dedupeAssignments([
+  { id: "AP1", assignmentId: "A1", topicId: "T1", planId: "P1", required: false, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
+  { id: "AP2", assignmentId: "A2", topicId: "T1", planId: "P1", required: true, participantStatus: "completed", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
+  { id: "AP3", assignmentId: "A3", topicId: "T1", planId: "P2", required: true, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
+  { id: "AP4", assignmentId: "A4", topicId: "T1", planId: "P1", remediation: true, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
+] as any).length, 3, "same topic+plan+deadline assignment deduped; other plan + remediation kept");
+const topicDupes = dedupeTopics([
+  { id: "lesson_1", title: "Bài 1: Đảng lãnh đạo", required: false, editorialStatus: "published", category: "political" },
+  { id: "T1", title: "bai 1 dang lanh dao", required: true, editorialStatus: "published", category: "political" },
+  { id: "T2", title: "Bài 1: Đảng lãnh đạo", required: true, editorialStatus: "published", category: "legal" },
+] as any);
+eq(topicDupes.length, 2, "same-title topic deduped across ids; other category kept");
+ok(topicDupes[0].required && topicDupes[0].aliasIds.includes("T1"),
+  "topic required OR-merged, alias id kept");
+eq(requiredTopicProgress(topicDupes, { T1: { status: "COMPLETED" } }, learner),
+  { done: 1, total: 2, percent: 50 }, "topic denominator once, alias progress counts");
+eq(dedupeSessionsById([
+  { id: "S1", title: "Học tập trung tháng 12", status: "published", scope: "village", villageId: "v1", startsAt: iso(now + 3600e3) },
+  { id: "S2", title: "hoc tap trung thang 12", status: "published", scope: "village", villageId: "v1", startsAt: iso(now + 3600e3) },
+  { id: "S3", title: "Học tập trung tháng 12", status: "published", scope: "village", villageId: "v1", startsAt: iso(now + 5 * 3600e3) },
+  { id: "S4", title: "Học tập trung tháng 12", status: "published", scope: "village", villageId: "v2", startsAt: iso(now + 3600e3) },
+] as any).length, 3, "same session deduped; other time/village kept");
+const spacedTasks = rankTodayTasks({
+  learner, now, assignments: [], topics: [], progressByTopic: {},
+  spacedReviews: [
+    { id: "SR1", learnerId: "u1", payload: { topicId: "T1", questionId: "q1", dueAt: iso(now - 3600e3) } },
+    { id: "SR2", learnerId: "u1", payload: { topicId: "T1", questionId: "q1", dueAt: iso(now - 3600e3) } },
+    { id: "SR3", learnerId: "u1", payload: { topicId: "T1", questionId: "q2", dueAt: iso(now - 3600e3), status: "completed" } },
+    { id: "SR4", learnerId: "u1", payload: { topicId: "T1", questionId: "q2", dueAt: iso(now - 3600e3) } },
+    { id: "SR5", payload: { topicId: "T1", questionId: "q3", dueAt: iso(now - 3600e3) } },
+  ],
+} as any);
+ok(spacedTasks.find(t => t.kind === "spaced")?.title.includes("1 câu"),
+  "spaced deduped by question, completed copy wins, unowned out of scope");
+// Denominators: status-field completion, exempt-only fallback.
+eq(assignedProgress([
+  { id: "AP1", assignmentId: "A1", topicId: "T1", status: "completed", assignedToUserId: "u1" },
+  { id: "AP2", assignmentId: "A2", topicId: "T2", status: "exempt", assignedToUserId: "u1" },
+] as any, now, learner), { done: 1, total: 1, percent: 100 },
+  "denominator honours status-field completed/exempt");
+eq(requiredProgress({
+  assignments: [{ id: "AP1", assignmentId: "A1", topicId: "T1", required: true, participantStatus: "exempt", assignedToUserId: "u1" }],
+  topics: [{ id: "T9", title: "Bài bắt buộc", required: true, editorialStatus: "published" }],
+  progressByTopic: {}, learner, now,
+} as any), { done: 0, total: 1, percent: 0, basis: "topic" },
+  "exempt-only required assignment falls back to required topics, not 0/0");
+eq(reminderTasks([
+  { kind: "exam", title: "Kỳ A", examId: "bank_1", dueAt: iso(now + 3600e3), actionable: true, overdue: false, reminderKey: "exam:bank_1", detail: "", badge: "" },
+  { kind: "exam", title: "ky a", examId: "EXAM-9", dueAt: iso(now + 7200e3), actionable: true, overdue: false, reminderKey: "exam:EXAM-9", detail: "", badge: "" },
+] as any, now).length, 1, "same-title kỳ reminds once across ids");
 
 // LEARN-04/05: completion evidence + draft key scoping.
 ok(!completionCheck({ reflection: "reviewed", hasQuiz: true, bestQuizScore: 5 }).complete, "5/10 blocks");

@@ -159,6 +159,80 @@ try {
   assert.equal(chatBody.code, "AI_UNAUTHORIZED");
   assert.ok(!chat.body.includes("sk-test-openai-key"));
 
+
+  // 429 rate-limit tạm thời không phải hết quota: báo AI_RATE_LIMITED để
+  // client/harness chờ rồi thử lại.
+  globalThis.fetch = (async () =>
+    jsonResponse(429, { error: { code: "rate_limit_exceeded", message: "Rate limit reached" } })) as typeof fetch;
+  setEnv({ OPENAI_API_KEY: "sk-test-openai-key-123456", AI_MODEL: "gpt-4.1-mini" });
+  await assert.rejects(
+    () => generateAIText({ systemInstruction: "test", messages: [{ role: "user", content: "Xin chào" }] }),
+    (error: any) => error?.code === "AI_RATE_LIMITED"
+  );
+
+  // Endpoint grounded flow: verified context + approved records + model
+  // quote. System instruction must be quote-only (no bullets/footer fight
+  // with the extractive guard); answer publishes the verbatim excerpt with
+  // the seeded source identity.
+  const goldenSentence = "Bước đối chiếu sổ giao ca yêu cầu ghi rõ người bàn giao, người nhận và thời điểm chuyển ca trong cùng một dòng sổ.";
+  const goldenTitle = "TEST WP04 Golden bài học kiểm chứng AI";
+  let openAIRequest: any = null;
+  let recordsFailure = false;
+  process.env.CONTEXT = "deploy-preview";
+  process.env.CDS_PREVIEW_BACKEND_URL =
+    "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
+  globalThis.fetch = (async (url: any, init: any) => {
+    const target = String(url);
+    if (target.includes("api.openai.com")) {
+      openAIRequest = JSON.parse(init.body);
+      return jsonResponse(200, { output_text: `“${goldenSentence}” [S1]` });
+    }
+    const action = JSON.parse(init.body).action;
+    if (action === "ai_verified_context") {
+      return jsonResponse(200, { ok: true, activeOfficialExam: false, wrongAnswers: [], correctAnswer: "", explanation: "" });
+    }
+    if (action === "quality_records_list") {
+      if (recordsFailure) return jsonResponse(200, { ok: false, code: "SERVER_ERROR", error: "boom" });
+      return jsonResponse(200, { ok: true, records: [{
+        id: "lesson_golden", type: "lesson", status: "published",
+        payload: { topicId: "topic_golden", title: goldenTitle, content: goldenSentence,
+          source: "TEST WP04 Golden fixture", versionLabel: "golden-v1" },
+      }] });
+    }
+    return jsonResponse(404, { ok: false });
+  }) as typeof fetch;
+  const goldenEvent = {
+    httpMethod: "POST",
+    path: "/.netlify/functions/api/ai/chat",
+    headers: { host: "preview.example", origin: "https://preview.example", authorization: "Bearer learner-token" },
+    body: JSON.stringify({
+      question: "Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?",
+      mode: "FAST",
+      context: { exact: { task: "concept", lessonTitle: goldenTitle, topicId: "topic_golden",
+        topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+    }),
+  } as any;
+  const groundedChat = await handler(goldenEvent, null);
+  const groundedBody = JSON.parse(groundedChat.body);
+  assert.equal(groundedChat.statusCode, 200);
+  assert.equal(groundedBody.verified, true);
+  assert.ok(groundedBody.data.answer.includes(goldenSentence));
+  assert.ok(groundedBody.data.answer.includes("golden-v1"));
+  assert.equal(groundedBody.data.sources[0].title, goldenTitle);
+  assert.ok(String(openAIRequest.instructions).includes("chỉ một câu trích nguyên văn"));
+  assert.ok(!String(openAIRequest.instructions).includes("Kết thúc bằng dòng"));
+
+  // Backend record-list failure is AI_UPSTREAM (blocked), never disguised
+  // as insufficient approved source.
+  recordsFailure = true;
+  const backendDown = await handler(goldenEvent, null);
+  const backendDownBody = JSON.parse(backendDown.body);
+  assert.equal(backendDown.statusCode, 502);
+  assert.equal(backendDownBody.code, "AI_UPSTREAM");
+  recordsFailure = false;
+  delete process.env.CONTEXT;
+  delete process.env.CDS_PREVIEW_BACKEND_URL;
+
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;
