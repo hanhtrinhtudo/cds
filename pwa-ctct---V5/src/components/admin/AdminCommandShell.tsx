@@ -96,6 +96,8 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
           progress={adminProps.progress}
           quizAttempts={adminProps.quizAttempts || []}
           examAttempts={adminProps.examAttempts || []}
+          exams={adminProps.exams}
+          examAttemptsLoadError={adminProps.examAttemptsLoadError}
           adminMode
         /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-quality" /></>
       );
