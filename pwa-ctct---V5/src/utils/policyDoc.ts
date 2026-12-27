@@ -140,18 +140,33 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
   const link = String(row.link || row.url || "").trim();
   const pdf = String(row.pdf || row.pdfUrl || row.file || "").trim();
   const rawKind = normalizeSearchText(row.documentKind || row.kind || row.category || row.loaiTin || "");
-  const hasOfficialMetadata = Boolean(so || pdf || (loai && coquan) || (!row.source && !row.nguon && !row.publisher && inferPolicyType(so, title)));
-  const looksLikeNews = /tin|bai bao|bao chi|thoi su|chinh sach moi/.test(rawKind) || Boolean(row.source || row.nguon || row.publisher);
-  // An explicit backend "related" (searchDocs RSS rows) must never be
-  // upgraded to an official document just because the headline mentions
-  // a decree/authority that loai/coquan inference picked up.
-  const documentKind: PolicyDoc["documentKind"] = rawKind === "related"
-    ? "related"
-    : hasOfficialMetadata && !(/tin|bai bao/.test(rawKind) && !so && !pdf)
-    ? "official"
-    : looksLikeNews
+  const explicitKind = normalizeSearchText(row.documentKind || row.kind || "");
+  // Bằng chứng văn bản chính thức phải mạnh: số hiệu hoặc tệp văn bản.
+  // Loại/cơ quan suy từ tiêu đề bài báo ("Nghị định của Chính phủ…")
+  // không biến bài viết thành văn bản, kể cả khi backend quên gắn
+  // documentKind="related" cho hàng RSS.
+  const hasStrongOfficialEvidence = Boolean(so || pdf);
+  const newsSource = /^(chinhphu|baochinhphu|nhandan|vnexpress|qdnd|quandoinhandan|dangcongsan)/.test(
+    normalizeSearchText(explicitSource).replace(/\s+/g, "")
+  ) || /bao nhan dan|bao dien tu chinh phu|cong thong tin dien tu chinh phu|bao quan doi nhan dan|dang cong san|vnexpress/.test(
+    normalizeSearchText(sourceLabel)
+  );
+  const looksLikeNews = /tin|bai bao|bao chi|thoi su|chinh sach moi/.test(rawKind) || newsSource;
+  const explicitOfficial = explicitKind === "official" || explicitKind === "van ban chinh thuc";
+  const storedDocument = /tra cuu van ban|kho van ban|van ban chinh sach/.test(rawKind) ||
+    Boolean(!explicitSource && inferPolicyType(so, title) && (rawType || row.coquan || row.authority || row.coQuan));
+  const documentKind: PolicyDoc["documentKind"] =
+    rawKind === "related" || explicitKind === "related"
       ? "related"
-      : "official";
+      : hasStrongOfficialEvidence
+        ? "official"
+        : looksLikeNews
+          ? "related"
+          : explicitOfficial && loai
+            ? "official"
+            : storedDocument
+              ? "official"
+              : "related";
   return {
     so,
     loai: loai === "Văn bản khác" ? inferPolicyType(so, title) : loai,
@@ -187,8 +202,17 @@ export const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
 
   const mergeInto = (target: PolicyDoc, extra: PolicyDoc) => {
     (Object.keys(target) as Array<keyof PolicyDoc>).forEach(key => {
+      if (key === "documentKind") return;
       if (!target[key] && extra[key]) (target as unknown as Record<string, unknown>)[key] = extra[key];
     });
+    // Gộp bản trùng không được nâng bài liên quan thành văn bản chính
+    // thức: chỉ số hiệu/tệp văn bản thật mới giữ được nhãn official,
+    // một bản trùng là "related" thì hạ nhãn xuống related.
+    target.documentKind = target.so || target.pdf
+      ? "official"
+      : target.documentKind === "related" || extra.documentKind === "related"
+        ? "related"
+        : target.documentKind;
   };
 
   for (const doc of docs) {
@@ -209,10 +233,12 @@ export const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
       mergeInto(duplicate, doc);
       continue;
     }
-    kept.push(doc);
-    if (linkKey) byLink.set(linkKey, doc);
-    if (titleKey) byTitle.set(titleKey, doc);
-    if (soKey) bySo.set(soKey, [...(bySo.get(soKey) || []), doc]);
+    // Bản sao: gộp bổ sung không sửa trực tiếp đối tượng trong state.
+    const keptDoc = { ...doc };
+    kept.push(keptDoc);
+    if (linkKey) byLink.set(linkKey, keptDoc);
+    if (titleKey) byTitle.set(titleKey, keptDoc);
+    if (soKey) bySo.set(soKey, [...(bySo.get(soKey) || []), keptDoc]);
   }
   return kept;
 };

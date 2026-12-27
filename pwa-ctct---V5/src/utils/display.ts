@@ -269,6 +269,23 @@ export const parseDisplayDateTime = (value?: unknown): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+/**
+ * Ngày giờ tin tức theo Asia/Saigon bất kể múi giờ thiết bị: tin đăng
+ * 00:30 giờ Việt Nam không được hiển thị thành ngày hôm trước chỉ vì
+ * trình duyệt đang ở múi giờ khác.
+ */
+export const formatViDateTimeSaigon = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
+  const timestamp = parseDisplayDateTime(value);
+  if (timestamp === null) return fallback;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Saigon", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false
+  }).formatToParts(new Date(timestamp));
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+  const hour = part("hour") === "24" ? "00" : part("hour");
+  return `${part("day")}/${part("month")}/${part("year")} ${hour}:${part("minute")}`;
+};
+
 /** Ngày giờ hiển thị dd/mm/yyyy hh:mm; thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
 export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
   const timestamp = parseDisplayDateTime(value);
