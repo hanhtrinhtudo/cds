@@ -13,6 +13,7 @@ const ResultsAndRanking = lazy(() => import("./components/ResultsAndRanking"));
 const PoliticalEducationQualityCenter = lazy(() => import("./components/PoliticalEducationQualityCenter"));
 const CdsV2Center = lazy(() => import("./components/CdsV2Center"));
 const AdminPanel = lazy(() => import("./components/AdminPanel"));
+const Wp03BrowserVerifier = lazy(() => import("./components/Wp03BrowserVerifier"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -1221,6 +1222,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   const isAdminRole = permissionService.isManagement(currentUser);
+  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && new URLSearchParams(location.search).get("wp03_verify") === "1") {
+    return <Suspense fallback={<RouteFallback />}><Wp03BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
   // Bài đã phát hành đứng trước bản cũ trùng tên/mã để khử trùng cũ-mới.
   const mergedTopics = dedupeTopics([...publishedLessonTopics, ...topics]);
   const learnerUser: User = previewAsLearner ? { ...currentUser, role: UserRole.MEMBER } : currentUser;
