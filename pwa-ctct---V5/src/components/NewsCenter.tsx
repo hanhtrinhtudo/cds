@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Share2, Sparkles, User } from "lucide-react";
-import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterRelevantNews, isNewsSourceUnavailable, NEWS_UNAVAILABLE_MESSAGE, newsService, PolicyDoc } from "../services/newsService";
-import { cleanNewsText, formatViDate, formatViDateTime, friendlySourceName, normalizeSearchText, parseDisplayDateTime } from "../utils/display";
+import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterPoliticalNews, filterRelevantNews, filterTodayNews, isNewsSourceUnavailable, NEWS_UNAVAILABLE_MESSAGE, newsService, PolicyDoc } from "../services/newsService";
+import { cleanNewsText, formatViDate, formatViDateTime, formatViDateTimeSaigon, friendlySourceName, normalizeSearchText, parseDisplayDateTime } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl, NEWS_IMAGE_FALLBACK_URL } from "../utils/newsImage";
-import { sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
+import { saigonDateKey, sortNewsByPublishedAtDesc } from "../utils/newsRelevance";
 import { sortPolicyDocsByDateDesc } from "../utils/policyDoc";
 
 interface NewsCenterProps {
@@ -68,7 +68,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   const [selectedNews, setSelectedNews] = useState<AppsScriptNews | null>(activeNewsArg as AppsScriptNews | null);
   const [newsCategory, setNewsCategory] = useState<(typeof categories)[number]>("Tin theo thời gian");
   const [onlineNews, setOnlineNews] = useState<AppsScriptNews[]>(news as AppsScriptNews[]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => news.length === 0);
   // Thời điểm phát hiện phải dùng dữ liệu đã lưu; null nghĩa là dữ liệu trực tuyến.
   const [newsStaleAt, setNewsStaleAt] = useState<Date | null>(null);
   const [policyStaleAt, setPolicyStaleAt] = useState<Date | null>(null);
@@ -126,23 +126,30 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     setNewsCategory(category);
     setSelectedNews(null);
     scrollAppToTop();
-    if (category === "Tra cứu văn bản chính sách") return;
+    if (category === "Tra cứu văn bản chính sách") {
+      // Chưa có kết quả thì đang tìm ngay từ khung hình đầu, không hiện
+      // trạng thái trống trước khi effect tra cứu kịp chạy.
+      if (policyDocs.length === 0 && newsCategory !== "Tra cứu văn bản chính sách") setPolicyLoading(true);
+      return;
+    }
+    // Không giữ tin chuyên mục trước dưới tên chuyên mục mới khi đang tải.
+    setOnlineNews([]);
     setLoading(true);
     try {
       let items: AppsScriptNews[];
       let usedFallback = false;
       if (category === "Tin trong ngày") {
-        items = await newsService.getNewsBySource("vnexpress");
+        // Hôm nay theo Asia/Saigon, gộp mọi nguồn đã phê duyệt — không
+        // cố định một nguồn và không để tin ngày cũ mang nhãn hôm nay.
+        items = await newsService.getTodayNews();
         usedFallback = newsService.wasFallbackUsed();
       } else if (category === "Chính sách mới") {
         items = await newsService.getNewsBySource("chinhphu");
         usedFallback = newsService.wasFallbackUsed();
       } else if (category === "Tin chính trị ĐCSVN") {
-        // One request: dangcongsan.hoatdong already returns the full
-        // Nhân Dân feed and dangcongsan.xaydung is a filtered subset of
-        // that same feed, so the old second sequential request only
-        // doubled latency and, on failure, discarded the first result.
-        items = await newsService.getNewsBySource("dangcongsan.hoatdong");
+        // Một yêu cầu Nhân Dân, lọc nội dung chính trị thật ở cả máy
+        // chủ TEST lẫn tại đây; tin chung của cùng nguồn bị loại.
+        items = await newsService.getPoliticalNews();
         usedFallback = newsService.wasFallbackUsed();
       } else {
         items = await newsService.getLatestNews();
@@ -198,13 +205,20 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       const valid = dedupeNews(onlineNews).filter(item =>
         String(item.title || "").trim() && String(item.source || "").trim() &&
         parseDisplayDateTime(item.publishedAt) !== null);
-      const relevant = sortNewsByPublishedAtDesc(filterRelevantNews(valid));
+      // Chặn tại màn hình: dữ liệu từ App/bộ nhớ đệm cũng phải đúng
+      // chuyên mục đang mở, không chỉ dữ liệu vừa tải theo chuyên mục.
+      const inCategory = newsCategory === "Tin trong ngày"
+        ? filterTodayNews(valid)
+        : newsCategory === "Tin chính trị ĐCSVN"
+          ? filterPoliticalNews(valid)
+          : filterRelevantNews(valid);
+      const relevant = sortNewsByPublishedAtDesc(inCategory);
       const needle = normalizeSearchText(newsQuery);
       return needle
         ? relevant.filter(item => normalizeSearchText(`${item.title} ${item.summary || ""} ${item.category || ""} ${item.source || ""}`).includes(needle))
         : relevant;
     },
-    [onlineNews, newsQuery]
+    [onlineNews, newsQuery, newsCategory]
   );
 
   const displayedPolicyDocs = useMemo(
@@ -231,6 +245,15 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
 
   if (selectedNews) {
     const selectedImageUrl = getNewsImageUrl(selectedNews);
+    const detailTitle = cleanNewsText(selectedNews.title, selectedNews.source);
+    const detailSummaryRaw = cleanNewsText(selectedNews.summary, selectedNews.source);
+    const detailSummary = normalizeSearchText(detailSummaryRaw) === normalizeSearchText(detailTitle)
+      ? "" : detailSummaryRaw;
+    const detailContentRaw = cleanNewsText(selectedNews.content, selectedNews.source);
+    // Nội dung trùng tóm tắt/tiêu đề (dữ liệu cũ sao chép tóm tắt thành
+    // nội dung) chỉ hiển thị một lần.
+    const detailContent = normalizeSearchText(detailContentRaw) === normalizeSearchText(detailSummary) ||
+      normalizeSearchText(detailContentRaw) === normalizeSearchText(detailTitle) ? "" : detailContentRaw;
     return (
       <AppPage variant="plain" id="news-detail-view-layout">
         <AppContainer bleed>
@@ -246,25 +269,27 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           <div className="relative aspect-[16/9] max-h-[420px] w-full bg-slate-900">
             <NewsImage src={selectedImageUrl} alt="" label={newsCategory} className="h-full w-full" />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pb-3 pt-10">
-              <h1 className="text-base font-extrabold text-white leading-snug line-clamp-3 lg:text-xl">{cleanNewsText(selectedNews.title, selectedNews.source)}</h1>
+              <h1 className="text-base font-extrabold text-white leading-snug line-clamp-3 lg:text-xl">{detailTitle}</h1>
             </div>
           </div>
 
           <div className="p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-[var(--app-color-text-muted)] pb-1 font-extrabold uppercase">
-              <span className="flex items-center gap-1"><Calendar size={11} />Ngày đăng: {formatViDateTime(selectedNews.publishedAt)}</span>
+              <span className="flex items-center gap-1"><Calendar size={11} />Ngày đăng: {formatViDateTimeSaigon(selectedNews.publishedAt)}</span>
               <span className="flex items-center gap-1"><User size={11} />Nguồn: {friendlySourceName(selectedNews.source)}</span>
             </div>
             {newsStaleAt && <StaleDataNotice kind="news" checkedAt={newsStaleAt} />}
-            {cleanNewsText(selectedNews.summary, selectedNews.source) && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-xl leading-relaxed">{cleanNewsText(selectedNews.summary, selectedNews.source)}</p>}
-            <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed whitespace-pre-line font-medium">{cleanNewsText(selectedNews.content, selectedNews.source) || "Nội dung chi tiết được cung cấp tại nguồn tin."}</div>
+            {detailSummary && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-xl leading-relaxed">{detailSummary}</p>}
+            {detailContent
+              ? <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed whitespace-pre-line font-medium">{detailContent}</div>
+              : !detailSummary && <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed font-medium">Nội dung chi tiết được cung cấp tại nguồn tin.</div>}
             {selectedNews.link && (
               <a href={selectedNews.link} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 bg-red-50 text-red-800 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 min-h-11">
                 <ExternalLink size={13} /> Mở bài viết nguồn
               </a>
             )}
             <div className="pt-1 flex flex-col gap-1.5">
-              <button onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: cleanNewsText(selectedNews.summary, selectedNews.source) })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
+              <button onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: detailSummary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
                 <Sparkles size={13} className="text-yellow-300 fill-current" /> Hỏi AI
               </button>
               <button type="button" onClick={() => void navigator.clipboard?.writeText(selectedNews.link || window.location.href)} className="w-full py-2.5 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11">
@@ -299,7 +324,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       )}
       {newsCategory !== "Tra cứu văn bản chính sách" && newsLooksStale && latestNewsTimestamp !== null && (
         <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
-          Tin mới nhất đang hiển thị đăng lúc {formatViDateTime(new Date(latestNewsTimestamp).toISOString())},
+          Tin mới nhất đang hiển thị đăng lúc {formatViDateTimeSaigon(new Date(latestNewsTimestamp).toISOString())},
           có thể chưa cập nhật tin mới hơn. Đồng chí kiểm tra ngày đăng và nguồn trên từng tin trước khi sử dụng.
         </div>
       )}
@@ -355,8 +380,8 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
           )}
 
           {([
-            { kind: "official" as const, title: "Văn bản chính thức", description: "Văn bản có số hiệu, loại, cơ quan ban hành hoặc tệp văn bản để đối chiếu." },
-            { kind: "related" as const, title: "Tin liên quan", description: "Bài viết, tin tức liên quan đến chính sách; không thay thế văn bản chính thức." }
+            { kind: "official" as const, title: "Văn bản chính thức", description: "Văn bản có số hiệu hoặc tệp văn bản để đối chiếu. Mới ban hành xếp trước." },
+            { kind: "related" as const, title: "Tin liên quan", description: "Bài viết, tin tức liên quan đến chính sách; không phải văn bản chính thức và không thay thế văn bản gốc. Mới đăng xếp trước." }
           ]).map(group => {
             const groupDocs = displayedPolicyDocs.filter(doc => doc.documentKind === group.kind);
             if (!groupDocs.length) return null;
@@ -365,21 +390,28 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <div className="flex flex-wrap items-end justify-between gap-2 px-1">
                   <div>
                     <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{group.title} ({groupDocs.length})</h3>
-                    <p className="mt-0.5 text-[13px] font-medium text-[var(--app-color-text-muted)]">{group.description} Mới ban hành xếp trước.</p>
+                    <p className="mt-0.5 text-[13px] font-medium text-[var(--app-color-text-muted)]">{group.description}</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {groupDocs.map((doc, index) => {
-                    const issuedDate = formatViDate(doc.date) || "Chưa ghi ngày ban hành";
-                    const sourceLabel = doc.sourceLabel || doc.coquan || "Chưa ghi nguồn trong dữ liệu đã lưu";
-                    const metaRows = [
+                    const isOfficial = group.kind === "official";
+                    const issuedDate = formatViDate(doc.date) || (isOfficial ? "Chưa ghi ngày ban hành" : "Chưa ghi ngày đăng");
+                    const sourceLabel = doc.sourceLabel || (isOfficial ? doc.coquan : "") || "Chưa ghi nguồn trong dữ liệu đã lưu";
+                    // Bài liên quan không mang siêu dữ liệu văn bản suy từ
+                    // tiêu đề (số hiệu/loại/cơ quan ban hành/ngày ban hành).
+                    const metaRows = (isOfficial ? [
                       ["Số hiệu", doc.so],
                       ["Loại", doc.loai],
                       ["Cơ quan", doc.coquan],
                       ["Ngày ban hành", issuedDate],
                       ["Lĩnh vực", doc.linhvuc],
                       ["Nguồn dữ liệu", sourceLabel]
-                    ].filter(([, value]) => Boolean(value));
+                    ] : [
+                      ["Ngày đăng", issuedDate],
+                      ["Lĩnh vực", doc.linhvuc],
+                      ["Nguồn dữ liệu", sourceLabel]
+                    ]).filter(([, value]) => Boolean(value));
                     return (
                       <article key={`${doc.so}-${doc.link}-${index}`} className="pixel-surface-flat flex flex-col space-y-2.5 p-3.5">
                         <div className="flex items-start gap-2">
@@ -389,10 +421,10 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                           </div>
                         </div>
                         <p className="text-[13px] font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                          Nguồn: {sourceLabel} · Ngày ban hành: {issuedDate}
+                          Nguồn: {sourceLabel} · {isOfficial ? "Ngày ban hành" : "Ngày đăng"}: {issuedDate}
                         </p>
                         {metaRows.length > 0 && (
-                          <details><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Thông tin văn bản</summary>
+                          <details><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{isOfficial ? "Thông tin văn bản" : "Thông tin bài viết"}</summary>
                           <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">
                             {metaRows.map(([label, value]) => (
                               <React.Fragment key={label}>
@@ -402,7 +434,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                             ))}
                           </dl></details>
                         )}
-                        {doc.summary && <p className="text-body-s leading-relaxed text-[var(--app-color-text-secondary)] line-clamp-3">{cleanNewsText(doc.summary, doc.sourceLabel)}</p>}
+                        {doc.summary && normalizeSearchText(doc.summary) !== normalizeSearchText(doc.title) && <p className="text-body-s leading-relaxed text-[var(--app-color-text-secondary)] line-clamp-3">{cleanNewsText(doc.summary, doc.sourceLabel)}</p>}
                         {(doc.link || doc.pdf) && (
                           <div className="mt-auto flex flex-wrap gap-2 pt-1">
                             {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> {group.kind === "official" ? "Mở văn bản" : "Mở bài viết"}</a>}
@@ -420,7 +452,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         </section>
       ) : (
         <>
-        {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin{newsQuery.trim() ? " phù hợp với tìm kiếm" : ""} trong chuyên mục “{newsCategory}”, mới nhất xếp trước. Mỗi tin ghi nguồn và ngày đăng để đối chiếu.</p>}
+        {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin{newsQuery.trim() ? " phù hợp với tìm kiếm" : ""} trong chuyên mục “{newsCategory}”{newsCategory === "Tin trong ngày" ? ` ngày ${saigonDateKey(new Date()).split("-").reverse().join("/")} (giờ Việt Nam)` : ""}, mới nhất xếp trước. Mỗi tin ghi nguồn và ngày đăng để đối chiếu.</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…</div>}
           {!loading && displayedNews.map(item => (
@@ -440,18 +472,19 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <span className="line-clamp-2 text-[16px] font-bold leading-snug text-[var(--app-color-text-primary)]">
                   {cleanNewsText(item.title, item.source)}
                 </span>
-                {cleanNewsText(item.summary, item.source) && (
+                {cleanNewsText(item.summary, item.source) &&
+                  normalizeSearchText(item.summary) !== normalizeSearchText(item.title) && (
                   <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-[var(--app-color-text-secondary)]">
                     {cleanNewsText(item.summary, item.source)}
                   </span>
                 )}
                 <span className="mt-1.5 block text-[13px] font-semibold text-[var(--app-color-text-muted)]">
-                  Nguồn: {friendlySourceName(item.source)} · {formatViDateTime(item.publishedAt)}
+                  Nguồn: {friendlySourceName(item.source)} · {formatViDateTimeSaigon(item.publishedAt)}
                 </span>
               </span>
             </button>
           ))}
-          {!loading && displayedNews.length === 0 && !newsLoadError && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
+          {!loading && displayedNews.length === 0 && !newsLoadError && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : newsCategory === "Tin trong ngày" ? "Hôm nay (giờ Việt Nam) chưa có tin từ các nguồn đã phê duyệt." : newsCategory === "Tin chính trị ĐCSVN" ? "Chưa có tin chính trị phù hợp từ nguồn đã phê duyệt." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
         </div>
         </>
       )}

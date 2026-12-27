@@ -13,7 +13,7 @@ import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName } from "../utils/display";
+import { displayPersonName, formatPercentVi, formatViDateTimeSaigon, friendlySourceName } from "../utils/display";
 import { assignedProgress, bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
@@ -271,16 +271,21 @@ export default function Dashboard({
                   summary={notice.summary}
                   category={notice.category}
                   source={friendlySourceName((notice as any).source)}
-                  publishedAt={formatViDateTime(notice.publishedAt)}
+                  publishedAt={formatViDateTimeSaigon(notice.publishedAt)}
                   imageUrl={getNewsImageUrl(notice)}
                   compact
                   className="shadow-none"
                   onOpen={() => navigate("news_detail", notice)}
                 />
               ))}
-              {dashboardNotices.length === 0 && newsLoading && <Skeleton variant="news" />}
+              {dashboardNotices.length === 0 && newsLoading && (
+                <div role="status" aria-live="polite" aria-busy="true">
+                  <p className="py-2 text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải tin mới…</p>
+                  <Skeleton variant="news" />
+                </div>
+              )}
               {dashboardNotices.length === 0 && !newsLoading && (
-                <p className="py-2 text-sm text-[var(--app-color-text-muted)]">{newsLoadError || "Chưa có tin mới."}</p>
+                <p className="py-2 text-sm text-[var(--app-color-text-muted)]" role={newsLoadError ? "alert" : undefined}>{newsLoadError || "Chưa có tin mới."}</p>
               )}
             </div>
           </section>

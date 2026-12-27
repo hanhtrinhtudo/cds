@@ -129,9 +129,10 @@ export default function OfficialExam({
   const examsPropKey = exams.map(exam => `${exam.id}:${(exam as ExamWithBank).bankStatus || exam.status}:${exam.lifecycleStatus || ""}:${exam.startDate}:${exam.endDate}`).join("|");
   useEffect(() => {
     let active = true;
-    // Refreshing must not blank an already-loaded list back to loading:
-    // App reloads exams with a new array identity while this screen is open.
-    setExamsLoading(previous => previous && availableExams.length === 0);
+    // Tải lại (kể cả sau lỗi) là đang tải: danh sách đã có vẫn giữ trên
+    // màn hình, nhưng nhóm chưa có kỳ không hiện trạng thái trống/số 0
+    // như kết quả đã xác nhận trong lúc chờ máy chủ.
+    setExamsLoading(true);
     // Kỳ từ máy chủ ứng dụng (không có bankId Apps Script) giữ nguyên;
     // kỳ ngân hàng Apps Script chỉ lấy từ lần tải tươi này — nguồn lỗi
     // thì báo lỗi + tải lại, không lặng lẽ dùng danh sách cũ/thay thế.
@@ -786,10 +787,14 @@ export default function OfficialExam({
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <h3 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h3>
-              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{currentExams.length} kỳ đang/sắp mở · {historyExams.length} kỳ đã kết thúc</p>
+              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{examsLoading && groupExams.length === 0 ? "Đang tải danh sách…" : `${currentExams.length} kỳ đang/sắp mở · ${historyExams.length} kỳ đã kết thúc`}</p>
             </div>
             {currentExams.length ? (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{currentExams.map(renderExamCard)}</div>
+            ) : examsLoading ? (
+              <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">
+                Đang tải danh sách {group.title}…
+              </div>
             ) : (
               <EmptyState
                 variant={group.mode === "mock" ? "exam" : "default"}
