@@ -29,7 +29,8 @@ import { userService } from "./services/userService";
 import { learningService } from "./services/learningService";
 import { quizService } from "./services/quizService";
 import { clearExamBankListCache, examService } from "./services/examService";
-import { EXAM_SOURCE_TIMEOUT_MS, mergeExamLists } from "./utils/examBankLoad";
+import { dedupeExamsByBusinessKey, EXAM_SOURCE_TIMEOUT_MS, mergeExamLists } from "./utils/examBankLoad";
+import { dedupeTopics as dedupeTopicsShared } from "./utils/learnerHome";
 import { dedupeNews, NEWS_UNAVAILABLE_MESSAGE, newsService } from "./services/newsService";
 import { notificationService } from "./services/notificationService";
 import { auditService } from "./services/auditService";
@@ -108,22 +109,16 @@ const LEGACY_AUTH_UNITS: Unit[] = [
 
 // --- Chuẩn hoá hiển thị phía giao diện: khử trùng cũ/mới, chỉ bài đã phát
 // hành mới tới người học, điểm 0 thật khác "chưa có điểm". ---
-const normalizeTitleKey = (value?: string) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const dedupeById = <T extends { id?: string }>(items: T[]): T[] => {
   const seen = new Set<string>(); const out: T[] = [];
   for (const item of items || []) { const key = String(item?.id || ""); if (key && seen.has(key)) continue; if (key) seen.add(key); out.push(item); }
   return out;
 };
-const dedupeTopics = (items: LearningTopic[]): LearningTopic[] => {
-  const seen = new Set<string>(); const out: LearningTopic[] = [];
-  for (const item of items || []) {
-    if (!item?.title) continue;
-    const key = `id:${item.id}:version:${(item as any).version || (item as any).versionLabel || ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key); out.push(item);
-  }
-  return out;
-};
+// One business bài: same id any version, or same normalized title under
+// a second id (published lesson vs legacy topic). Caller order wins, so
+// published lessons placed first stay the visible copy.
+const dedupeTopics = (items: LearningTopic[]): LearningTopic[] =>
+  dedupeTopicsShared((items || []).filter(item => item?.title)) as LearningTopic[];
 const isLearnerVisibleTopic = (topic: LearningTopic) => topic.editorialStatus === "published";
 // Bài giảng/học liệu đã phát hành (bản ghi chất lượng) thành chuyên đề học
 // tập dùng chung cho Học tập, nhiệm vụ trang chủ, lớp tập trung và Ôn tập.
@@ -472,8 +467,8 @@ export default function App() {
         // failure merges what loaded over the previous list instead of
         // blanking Admin/report to zero.
         load: () => legacy ? settleBootstrap(examService.getExams(), SOURCE_LABELS.exams, EXAM_SOURCE_TIMEOUT_MS) : examService.getExams(),
-        apply: value => setExams(dedupeById(value)),
-        applyPartial: (partial: Exam[]) => setExams(previous => mergeExamLists(previous, dedupeById(partial || [])))
+        apply: value => setExams(dedupeExamsByBusinessKey(value || [])),
+        applyPartial: (partial: Exam[]) => setExams(previous => mergeExamLists(previous, dedupeExamsByBusinessKey(partial || [])))
       },
       questions: { load: () => quizService.getQuestions(), apply: value => setAllQuestions(dedupeById(value)) },
       quizHistory: {
@@ -1073,7 +1068,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   const handleAddExam = async (newExam: Exam) => {
       const created = await examService.createExam(newExam);
-      setExams(previous => dedupeById([created, ...previous]));
+      setExams(previous => dedupeExamsByBusinessKey([created, ...previous]));
       await loadAllData();
   };
 
