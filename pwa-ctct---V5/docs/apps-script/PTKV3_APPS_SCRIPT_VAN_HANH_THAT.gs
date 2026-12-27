@@ -35,7 +35,7 @@ const PERSISTENCE_HEADERS_ = {
   learning_progress: ['ProgressID','UserID','TopicID','Status','ProgressPercent','NeedReview','StartedAt','CompletedAt','LastAccessedAt','UpdatedAt','Version'],
   quiz_attempts: ['AttemptID','UserID','QuizType','TopicID','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','AnswersJSON','Status','Device','CreatedAt'],
   assessment_questions: ['QuestionID','TopicID','Type','QuestionText','OptionsJSON','CorrectAnswersJSON','Explanation','Difficulty','Reference','TagsJSON','Status','CreatedBy','UpdatedAt','LessonID','LessonTitle','TopicTitle','Source','VersionLabel','AssessmentTypesJSON','HistoryJSON'],
-  assessment_exams: ['ExamID','Title','Description','TopicIDsJSON','DurationMinutes','QuestionCount','AssessmentType','LifecycleStatus','ApprovedBy','ApprovedAt','PublishedAt','CreatedBy','CreatedAt','UpdatedAt','AllowReview','StartDate','EndDate','AssignmentScope','AssignedUserIdsJSON','AssignedVillageIdsJSON','AssignedMilitiaCategoriesJSON'],
+  assessment_exams: ['ExamID','Title','Description','TopicIDsJSON','DurationMinutes','QuestionCount','AssessmentType','LifecycleStatus','ApprovedBy','ApprovedAt','PublishedAt','CreatedBy','CreatedAt','UpdatedAt','AllowReview','StartDate','EndDate','AssignmentScope','AssignedUserIdsJSON','AssignedVillageIdsJSON','AssignedMilitiaCategoriesJSON','OperationID','OperationActorID','OperationAction','OperationFingerprint'],
   assessment_attempts: ['AttemptID','ExamID','UserID','AssessmentType','Status','StartedAt','SubmittedAt','Score','Correct','Wrong','Skip','Total','Classification','AnswersJSON','GradedByBackend','QuestionIDsJSON','SnapshotJSON','ResultID','RemediationAssignmentID','BaselineAttemptID','UpdatedAt'],
   assessment_results: ['ResultID','AttemptID','ExamID','UserID','AssessmentType','Score','Correct','Wrong','Skip','Total','Classification','AnswersJSON','SubmittedAt','GradedByBackend','QuestionIDsJSON','SnapshotJSON','RemediationAssignmentID','BaselineAttemptID'],
   review_history: ['ReviewID','AttemptID','UserID','SourceType','Title','SubmittedAt','Score','Total','Correct','Wrong','Skip','AnswersJSON','CreatedAt','UpdatedAt','TopicID','LessonVersion'],
@@ -3049,6 +3049,23 @@ function qbEligibleQuestions_(exam){
     seen[q.id]=1;return true;
   }).sort(function(a,b){return String(a.id).localeCompare(String(b.id));});
 }
+/* FIX-01: exam-create idempotency. The operation is scoped to
+ * actor + action; only the SHA-256 fingerprint of the canonical payload
+ * is stored (mirror of src/utils/examCreateOperation.ts). The caller
+ * actionAssessmentExamUpsert_ holds the script lock, so the
+ * check-then-write below is atomic against concurrent retries. */
+function qbExamCreateFingerprint_(body,id,duration,count,start,end){
+  function iso(v){var t=Date.parse(qbText_(v));return isFinite(t)?new Date(t).toISOString():'';}
+  return sha256Hex(JSON.stringify({action:'assessment_exam_upsert',id:qbText_(id),
+    title:qbText_(body.title),description:qbText_(body.description),
+    topicIds:(body.topicIds||[]).map(function(x){return qbText_(x);}).filter(Boolean),
+    durationMinutes:duration,questionCount:count,
+    assessmentType:body.assessmentType==='mock'?'mock':'official',
+    allowReview:body.allowReview===false?false:true,
+    startDate:iso(start),endDate:iso(end),assignmentScope:qbText_(body.assignmentScope),
+    assignedUserIds:qbList_(body.assignedUserIds),assignedVillageIds:qbList_(body.assignedVillageIds),
+    assignedMilitiaCategories:qbList_(body.assignedMilitiaCategories)}));
+}
 function actionAssessmentExamUpsert_Inner_(body){
   var actor=requireAdminActor_(body.token,true);
   if(!qbText_(body.title)||!Array.isArray(body.topicIds)||!body.topicIds.length)
@@ -3059,9 +3076,25 @@ function actionAssessmentExamUpsert_Inner_(body){
   var start=qbText_(body.startDate),end=qbText_(body.endDate);
   if((start&&isNaN(Date.parse(start)))||(end&&isNaN(Date.parse(end)))||(start&&end&&Date.parse(end)<=Date.parse(start)))
     throw new Error('EXAM_INVALID: Thời gian mở/đóng kỳ kiểm tra không hợp lệ.');
+  var operationId=qbText_(body.operationId||body.idempotencyKey);
+  if(operationId.length>128)throw new Error('EXAM_INVALID: Mã thao tác không hợp lệ.');
   var sh=assessmentSheet_('assessment_exams');
+  var rows=makeRowMap_(sh).rows;
+  var fingerprint=operationId?qbExamCreateFingerprint_(body,body.id,duration,count,start,end):'';
+  if(operationId){
+    var prior=rows.filter(function(r){return String(r.OperationID||'')===operationId
+      &&String(r.OperationActorID||'')===actor.id
+      &&String(r.OperationAction||'assessment_exam_upsert')==='assessment_exam_upsert';})[0];
+    if(prior){
+      if(String(prior.OperationFingerprint||'')!==fingerprint)
+        throw new Error('OPERATION_CONFLICT: Mã thao tác đã dùng cho nội dung khác; hãy tải lại trước khi tạo lại.');
+      return j({ok:true,item:assessmentExamView_(prior),idempotent:true,operationId:operationId});
+    }
+  }
   var id=qbText_(body.id)||('exam_'+Utilities.getUuid().replace(/-/g,'').slice(0,16));
-  var old=findRowByKey_(makeRowMap_(sh),{ExamID:id});
+  var old=findRowByKey_({rows:rows},{ExamID:id});
+  if(old&&operationId&&qbText_(old.OperationID)&&qbText_(old.OperationID)!==operationId)
+    throw new Error('OPERATION_CONFLICT: Kỳ kiểm tra đã được tạo bởi một thao tác khác; hãy tải lại trước khi tạo lại.');
   if(old&&old.LifecycleStatus!=='draft')
     throw new Error('EXAM_LOCKED: Kỳ đã phê duyệt/công bố không sửa tại chỗ.');
   var item={ExamID:id,Title:qbText_(body.title),Description:qbText_(body.description),
@@ -3074,9 +3107,13 @@ function actionAssessmentExamUpsert_Inner_(body){
     StartDate:start,EndDate:end,AssignmentScope:qbText_(body.assignmentScope),
     AssignedUserIdsJSON:JSON.stringify(qbList_(body.assignedUserIds)),
     AssignedVillageIdsJSON:JSON.stringify(qbList_(body.assignedVillageIds)),
-    AssignedMilitiaCategoriesJSON:JSON.stringify(qbList_(body.assignedMilitiaCategories))};
+    AssignedMilitiaCategoriesJSON:JSON.stringify(qbList_(body.assignedMilitiaCategories)),
+    OperationID:old?qbText_(old.OperationID)||operationId:operationId,
+    OperationActorID:old?qbText_(old.OperationActorID)||(operationId?actor.id:''):(operationId?actor.id:''),
+    OperationAction:old?qbText_(old.OperationAction)||(operationId?'assessment_exam_upsert':''):(operationId?'assessment_exam_upsert':''),
+    OperationFingerprint:old?qbText_(old.OperationFingerprint)||fingerprint:fingerprint};
   writeObjectRow_(sh,old?old._rowNumber:null,item);
-  return j({ok:true,item:assessmentExamView_(item)});
+  return j({ok:true,item:assessmentExamView_(item),operationId:operationId||undefined});
 }
 function actionAssessmentExamTransition_Inner_(body,next){
   var actor=requireActor_(body.token);
