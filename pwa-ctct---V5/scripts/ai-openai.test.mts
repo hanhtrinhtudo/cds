@@ -153,9 +153,10 @@ try {
     null
   );
   const chatBody = JSON.parse(chat.body);
-  assert.equal(chat.statusCode, 200);
-  assert.notEqual(chatBody.data.provider, "openai"); // R18: no approved source -> no model call
-  assert.match(String(chatBody.data.answer), /Chưa đủ căn cứ|chưa đủ/i);
+  // WP-04 AI-03: no verified learner session -> fail closed before any
+  // source retrieval or model call (never an unauthenticated AI answer).
+  assert.equal(chat.statusCode, 401);
+  assert.equal(chatBody.code, "AI_UNAUTHORIZED");
   assert.ok(!chat.body.includes("sk-test-openai-key"));
 
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");

@@ -106,7 +106,7 @@ ok("EXAM02/03/04 snapshot grading, redaction, submit decision", () => {
 });
 
 // ---------- EXAM-01 preview isolation routing ----------
-ok("EXAM01 preview exam/mock pinned to TEST, folders/news blocked", () => {
+ok("EXAM01 preview exam/mock/news pinned to TEST, folders blocked", () => {
   const penv = {
     VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test",
     VITE_EXAM_API_URL: "https://prod.example/exec",
@@ -116,7 +116,8 @@ ok("EXAM01 preview exam/mock pinned to TEST, folders/news blocked", () => {
   for (const key of ["VITE_EXAM_API_URL", "VITE_MOCK_EXAM_API_URL", "VITE_TRY_EXAM_API_URL"])
     assert.equal(resolvePreviewEnv(penv, key), VERIFIED_TEST_BACKEND_URL, key);
   assert.equal(resolvePreviewEnv(penv, "VITE_BANK_DQTV"), "");
-  assert.equal(resolvePreviewEnv(penv, "VITE_NEWS_API_URL"), "");
+  assert.equal(resolvePreviewEnv(penv, "VITE_NEWS_API_URL"), VERIFIED_TEST_BACKEND_URL,
+    "DISC-02: Preview news pinned to TEST Apps Script, never Production news");
   // Unverified context never falls back to configured Production values.
   assert.equal(resolvePreviewEnv({ VITE_EXAM_API_URL: "https://prod.example/exec" }, "VITE_EXAM_API_URL"), "");
   assert.equal(resolvePreviewEnv(

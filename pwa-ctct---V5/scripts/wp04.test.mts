@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rankTodayTasks, reminderTasks, requiredProgress, completionCheck, deriveLessonCompleted, reflectionDraftKey } from "../src/utils/learnerHome.ts";
+import { rankTodayTasks, reminderTasks, requiredProgress, assignedProgress, requiredTopicProgress, completionCheck, deriveLessonCompleted, reflectionDraftKey, assignmentBusinessKey } from "../src/utils/learnerHome.ts";
+import { dedupeExamsByBusinessKey, examStartBlockReason, mergeExamLists } from "../src/utils/examBankLoad.ts";
 import { isValidPracticeQuestion, dedupePracticeQuestions, buildWeakPracticeQuestions } from "../src/utils/practiceQuiz.ts";
 import { nextSpacedIntervalDays, learnerExamKind, canReviewExamAnswers, remainingExamSeconds, remediationAssignmentsForLearner } from "../src/utils/learnerReview.ts";
 import { classifyOfficialScore, resolveAttemptKind } from "../src/utils/assessment.ts";
@@ -39,6 +40,120 @@ ok(reminderTasks(tasks, now).length >= 1, "reminders derived from tasks");
 const prog = requiredProgress({ assignments, topics, progressByTopic: {} });
 eq([prog.done, prog.total, prog.percent], [3, 5, 60], "HOME-03 3/5 = 60%");
 eq(requiredProgress({ assignments: [], topics: [], progressByTopic: {} }).percent, null, "no task != 100%");
+
+// HOME-01/05 + denominator: dedupe by stable business key, org/audience
+// scope enforced, duplicates/out-of-scope never inflate the denominator.
+const learner = { id: "u1", unitId: "org-yt", organizationId: "org-yt", villageId: "v1", militiaCategory: "mobile" };
+const scopedTasks = rankTodayTasks({
+  learner, now, progressByTopic: {},
+  assignments: [
+    { id: "AP1", assignmentId: "A1", topicId: "T1", required: true, participantStatus: "not_started", deadline: iso(now - 3600e3), assignedToUserId: "u1" },
+    // Same business assignment, changed deadline: one task, not two.
+    { id: "AP1b", assignmentId: "A1", topicId: "T1", required: true, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
+    { id: "AP2", assignmentId: "A2", topicId: "T2", required: true, participantStatus: "not_started", deadline: iso(now - 3600e3), assignedToUserId: "other" },
+    { id: "AP3", assignmentId: "A3", topicId: "T3", required: true, participantStatus: "completed", assignedToUserId: "u1" },
+    { id: "AP4", assignmentId: "A4", topicId: "T4", required: true, participantStatus: "not_started", deadline: iso(now + 3600e3), assignedVillageId: "v2" },
+  ],
+  topics: [
+    { id: "T1", title: "Bài 1", required: true, editorialStatus: "published", version: "v2" },
+    { id: "T1", title: "Bài 1", required: true, editorialStatus: "published", version: "v1" },
+    { id: "T3", title: "Bài 3", required: true, editorialStatus: "published" },
+    { id: "T5", title: "Bài đơn vị khác", required: true, editorialStatus: "published", assignedUnitIds: ["org-other"] },
+    { id: "T6", title: "Bài nháp", required: true, editorialStatus: "draft" },
+    { id: "T7", title: "Bài thôn khác", required: true, editorialStatus: "published", assignedVillageIds: ["v2"] },
+  ],
+  exams: [
+    { id: "E1", bankId: "E1", title: "Kỳ của tôi", assessmentType: "official", status: "active", startDate: iso(now - 3600e3), endDate: iso(now + 3600e3), assignedVillageIds: ["v1"] },
+    { id: "E1", bankId: "E1", title: "Kỳ của tôi (bản trùng)", assessmentType: "official", status: "active", startDate: iso(now - 3600e3), endDate: iso(now + 7200e3) },
+    { id: "E2", title: "Kỳ thôn khác", assessmentType: "official", status: "active", startDate: iso(now - 3600e3), endDate: iso(now + 3600e3), assignedVillageIds: ["v2"] },
+    { id: "E3", title: "Thi thử không thành chính thức", assessmentType: "mock", status: "active", startDate: iso(now - 3600e3), endDate: iso(now + 3600e3) },
+    { id: "fallback_E4", bankId: "fallback_E4", title: "Đề dự phòng", assessmentType: "official", status: "active", startDate: iso(now - 3600e3), endDate: iso(now + 3600e3) },
+    { id: "E5", title: "Kỳ chưa công bố", assessmentType: "official", status: "inactive", lifecycleStatus: "draft", startDate: iso(now + 86400e3), endDate: iso(now + 2 * 86400e3) },
+  ],
+  sessions: [
+    { id: "S1", title: "Buổi của thôn", status: "published", scope: "village", villageId: "v1", startsAt: iso(now + 3600e3), endsAt: iso(now + 7200e3) },
+    { id: "S1", title: "Buổi của thôn", status: "published", scope: "village", villageId: "v1", startsAt: iso(now + 7200e3), endsAt: iso(now + 10800e3) },
+    { id: "S2", title: "Buổi thôn khác", status: "published", scope: "village", villageId: "v2", startsAt: iso(now + 3600e3), endsAt: iso(now + 7200e3) },
+    { id: "S3", title: "Buổi chưa công bố", status: "approved", scope: "all", startsAt: iso(now + 3600e3), endsAt: iso(now + 7200e3) },
+    { id: "S4", title: "Buổi danh sách người khác", status: "published", scope: "users", participantUserIds: ["other"], startsAt: iso(now + 3600e3), endsAt: iso(now + 7200e3) },
+  ],
+  spacedReviews: [
+    { id: "SR1", learnerId: "u1", payload: { topicId: "T1", dueAt: iso(now - 3600e3) } },
+    { id: "SR1", learnerId: "u1", payload: { topicId: "T1", dueAt: iso(now - 3600e3) } },
+    { id: "SR2", learnerId: "other", payload: { topicId: "T1", dueAt: iso(now - 3600e3) } },
+  ],
+} as any);
+eq(scopedTasks.filter(t => t.kind === "assignment").map(t => t.businessKey), ["assignment:A1:T1"],
+  "HOME-01 duplicate assignment/out-of-scope/completed produce one task");
+ok(!scopedTasks.some(t => ["T3", "T5", "T6", "T7"].includes(t.topicId || "") && (t.kind === "topic" || t.kind === "review")),
+  "HOME-01 completed-covered, other-org, draft, other-village topics hidden");
+eq(scopedTasks.filter(t => t.kind === "exam").map(t => t.examId), ["E1"],
+  "HOME-01/EXAM-02 one in-scope official exam; mock/fallback/draft/other-village hidden");
+eq(scopedTasks.filter(t => t.kind === "session").map(t => t.sessionId), ["S1"],
+  "HOME-01 one in-scope published session");
+ok(scopedTasks.find(t => t.kind === "spaced")?.title.includes("1 câu"), "HOME-01 spaced deduped + owner-scoped");
+eq(new Set(scopedTasks.map(t => t.businessKey)).size, scopedTasks.length, "HOME-01 unique business keys");
+eq(assignmentBusinessKey({ assignmentId: "A1", topicId: "T1", deadline: "x" }),
+   assignmentBusinessKey({ assignmentId: "A1", topicId: "T1", deadline: "y" }),
+   "business key ignores deadline");
+// HOME-05: legacy reminderKeys with volatile suffixes still dedupe.
+const legacyReminders = reminderTasks([
+  { ...scopedTasks[0], reminderKey: "assignment:AP1:111", businessKey: undefined },
+  { ...scopedTasks[0], reminderKey: "assignment:AP1:222", businessKey: undefined },
+] as any, now);
+eq(legacyReminders.length, 1, "HOME-05 reminder dedupe ignores deadline suffix");
+eq(reminderTasks(scopedTasks, now).filter(t => t.kind === "assignment").length, 1, "HOME-05 one assignment reminder");
+// Denominator: duplicate completed copy wins, out-of-scope excluded.
+const denomAssignments = [
+  { id: "AP1", assignmentId: "A1", topicId: "T1", required: true, participantStatus: "not_started", assignedToUserId: "u1" },
+  { id: "AP1b", assignmentId: "A1", topicId: "T1", required: true, participantStatus: "completed", assignedToUserId: "u1" },
+  { id: "AP2", assignmentId: "A2", topicId: "T2", required: true, participantStatus: "not_started", assignedToUserId: "u1" },
+  { id: "AP3", assignmentId: "A3", topicId: "T3", required: true, participantStatus: "not_started", assignedToUserId: "other" },
+  { id: "AP4", assignmentId: "A4", topicId: "T4", required: true, participantStatus: "exempt", assignedToUserId: "u1" },
+];
+eq(assignedProgress(denomAssignments, now, learner), { done: 1, total: 2, percent: 50 },
+  "denominator deduped/scoped, exempt excluded");
+eq(requiredProgress({ assignments: denomAssignments, topics: [], progressByTopic: {}, learner, now }),
+  { done: 1, total: 2, percent: 50, basis: "assignment" }, "required denominator deduped/scoped");
+eq(requiredTopicProgress([
+    { id: "T1", required: true, editorialStatus: "published", version: "v1" },
+    { id: "T1", required: true, editorialStatus: "published", version: "v2" },
+    { id: "T2", required: true, editorialStatus: "published", assignedUnitIds: ["org-other"] },
+    { id: "T3", required: true, editorialStatus: "published" },
+  ], { T1: { status: "COMPLETED" } }, learner),
+  { done: 1, total: 2, percent: 50 }, "topic denominator deduped by id, other-org excluded");
+
+// EXAM-02: business-key dedupe across sources + stale start gate.
+const dedupedExams = dedupeExamsByBusinessKey([
+  { id: "E1", bankId: "E1", apiSource: "official", targets: [{ key: "dqtv" }] },
+  { id: "E1", bankId: "E1", backendExam: true, assessmentType: "official", assignedVillageIds: ["v1"], targets: [] },
+  { id: "E2", bankId: "E2", apiSource: "official" },
+  { id: "E2", bankId: "E2", apiSource: "mock" },
+] as any);
+eq(dedupedExams.length, 2, "EXAM-02 one card per business kỳ across sources");
+ok((dedupedExams[0] as any).backendExam && (dedupedExams[0] as any).targets.length === 1,
+  "EXAM-02 backend row wins, bank targets preserved");
+eq((dedupedExams[1] as any).assessmentType, "mock", "EXAM-02 mock signal wins on ambiguous duplicate");
+eq(mergeExamLists([{ id: "old", bankId: "E9" }], [{ id: "E9", bankId: "E9" }] as any).length, 1,
+  "EXAM-02 merge dedupes by bankId business key, not row id");
+const noErrors = { mock: false, official: false };
+ok(examStartBlockReason({ exam: { id: "E1", bankId: "E1", backendExam: true }, mode: "official",
+  sourceErrors: { mock: false, official: true } }), "EXAM-02 stale backend official blocked on source failure");
+ok(examStartBlockReason({ exam: { id: "E1" }, mode: "official", sourceErrors: noErrors, inFreshList: false }),
+  "EXAM-02 deep-link exam outside fresh list blocked");
+ok(examStartBlockReason({ exam: { id: "fallback_E1" }, mode: "official", sourceErrors: noErrors }),
+  "EXAM-02 fallback official blocked");
+ok(examStartBlockReason({ exam: { id: "E1" }, mode: "official", sourceErrors: noErrors, examsLoading: true }),
+  "EXAM-02 start blocked while list loading");
+eq(examStartBlockReason({ exam: { id: "E1" }, mode: "official", sourceErrors: noErrors, inFreshList: true }), null,
+  "EXAM-02 fresh in-list official startable");
+const officialExamSrc = readFileSync(new URL("../src/components/OfficialExam.tsx", import.meta.url), "utf8");
+ok(officialExamSrc.includes("examStartBlockReason") && officialExamSrc.includes("dedupeExamsByBusinessKey")
+  && officialExamSrc.includes("examInLearnerAudience(exam, user)"),
+  "EXAM-02 OfficialExam wires stale/audience/dedupe guards");
+const dashboardSrc = readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
+ok(dashboardSrc.includes("learner: user") && dashboardSrc.includes("dedupeAssignments"),
+  "HOME Dashboard passes learner scope + business dedupe");
 
 // LEARN-04/05: completion evidence + draft key scoping.
 ok(!completionCheck({ reflection: "reviewed", hasQuiz: true, bestQuizScore: 5 }).complete, "5/10 blocks");
