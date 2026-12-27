@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
 import { isLegacyAppsScriptAuthMode } from "../services/authService";
@@ -177,36 +177,35 @@ export default function AdminPanel({
     if (activeSection) setAdminTab(activeSection);
   }, [activeSection]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadOrganizationDomain = async () => {
-      setOrganizationLoading(true);
-      setOrganizationMessage("");
-      try {
-        const [tree, stats, aliases] = await Promise.all([
-          organizationService.getOrganizationTree(),
-          organizationService.getOrganizationStats(),
-          organizationService.listAliases()
-        ]);
-        if (cancelled) return;
-        setOrganizationTree(tree);
-        setOrganizationStats(stats);
-        setOrganizationAliases(aliases);
-        const flat = flattenOrganizationTree(tree);
-        if (!flat.some(item => item.organizationId === selectedOrganizationId)) {
-          setSelectedOrganizationId(flat.find((item: any) => item.organizationId === "ORG_YENTHE")?.organizationId || flat[0]?.organizationId || "ORG_YENTHE");
-        }
-      } catch (error) {
-        if (!cancelled) setOrganizationMessage(error instanceof Error ? error.message : "Không thể tải cây tổ chức.");
-      } finally {
-        if (!cancelled) setOrganizationLoading(false);
-      }
-    };
-    loadOrganizationDomain();
-    return () => {
-      cancelled = true;
-    };
+  const loadOrganizationDomain = useCallback(async () => {
+    setOrganizationLoading(true);
+    const [treeResult, statsResult, aliasesResult] = await Promise.allSettled([
+      organizationService.getOrganizationTree(),
+      organizationService.getOrganizationStats(),
+      organizationService.listAliases()
+    ]);
+    const failures: string[] = [];
+    if (treeResult.status === "fulfilled") {
+      setOrganizationTree(treeResult.value);
+      const flat = flattenOrganizationTree(treeResult.value);
+      setSelectedOrganizationId(previous =>
+        flat.some(item => item.organizationId === previous)
+          ? previous
+          : flat.find(item => item.organizationId === "ORG_YENTHE")?.organizationId || flat[0]?.organizationId || previous
+      );
+    } else failures.push(`cây tổ chức: ${treeResult.reason instanceof Error ? treeResult.reason.message : "chưa tải được"}`);
+    if (statsResult.status === "fulfilled") setOrganizationStats(statsResult.value);
+    else failures.push(`thống kê tổ chức: ${statsResult.reason instanceof Error ? statsResult.reason.message : "chưa tải được"}`);
+    if (aliasesResult.status === "fulfilled") setOrganizationAliases(aliasesResult.value);
+    else failures.push(`bí danh tổ chức: ${aliasesResult.reason instanceof Error ? aliasesResult.reason.message : "chưa tải được"}`);
+    setOrganizationMessage(failures.length ? `Chưa tải được ${failures.join("; ")}.` : "");
+    setOrganizationLoading(false);
+    return failures.length === 0;
   }, []);
+
+  useEffect(() => {
+    void loadOrganizationDomain();
+  }, [loadOrganizationDomain]);
 
   useEffect(() => {
     if (adminTab !== "reports") return;
@@ -555,8 +554,9 @@ export default function AdminPanel({
     setOrganizationMessage("");
     try {
       const alias = await organizationService.addAlias(newAlias.trim(), selectedOrganization.organizationId);
-      setOrganizationAliases(prev => [...prev.filter(item => item.alias !== alias.alias), alias]);
+      setOrganizationAliases(prev => [...prev.filter(item => item.normalizedAlias !== alias.normalizedAlias), alias]);
       setNewAlias("");
+      await loadOrganizationDomain();
       setOrganizationMessage("Đã ghi nhận bí danh đơn vị.");
     } catch (error) {
       setOrganizationMessage(error instanceof Error ? error.message : "Cần triển khai quyền quản trị bí danh trên Apps Script.");
@@ -571,6 +571,7 @@ export default function AdminPanel({
     try {
       const result = await organizationService.migrateUserOrganizations();
       setMigrationResult(result);
+      if (result.ok) await loadOrganizationDomain();
       setOrganizationMessage(result.message);
     } catch (error) {
       setOrganizationMessage(error instanceof Error ? error.message : "Không thể chạy đồng bộ đơn vị.");
@@ -849,12 +850,15 @@ export default function AdminPanel({
             {migrationResult && (
               <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
                 <p><strong>Kết quả:</strong> {migrationResult.message}</p>
-                <p>Tạo mới: {migrationResult.createdLinks} • Bỏ qua: {migrationResult.skippedExisting}</p>
+                <p>Tạo mới: {migrationResult.createdLinks} • Cập nhật: {migrationResult.updatedLinks || 0} • Bỏ qua: {migrationResult.skippedExisting}</p>
                 {migrationResult.backendPatchRequired && (
                   <p className="mt-1 font-extrabold text-amber-800">Cần kết nối máy chủ để ghi dữ liệu thật.</p>
                 )}
                 {migrationResult.unresolvedUnits.length > 0 && (
                   <p className="mt-1">Đơn vị chưa khớp: {migrationResult.unresolvedUnits.join(", ")}</p>
+                )}
+                {(migrationResult.duplicateAliases?.length || 0) > 0 && (
+                  <p className="mt-1">Bí danh đang thuộc tổ chức khác, chưa ghi đè: {migrationResult.duplicateAliases?.join(", ")}</p>
                 )}
               </div>
             )}
