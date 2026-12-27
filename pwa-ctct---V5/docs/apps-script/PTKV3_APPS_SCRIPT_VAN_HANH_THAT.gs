@@ -43,7 +43,7 @@ const PERSISTENCE_HEADERS_ = {
 };
 
 const PROGRESS_STATUSES_ = ['NOT_STARTED','IN_PROGRESS','COMPLETED','NEED_REVIEW'];
-const QUIZ_TYPES_ = ['practice','learningQuiz'];
+const QUIZ_TYPES_ = ['practice','learningQuiz','remediation'];
 const REVIEW_SOURCE_TYPES_ = ['practice','learningQuiz','mock','official'];
 const BOOKMARK_RESOURCE_TYPES_ = ['learning_topic'];
 const PERSISTENCE_API_VERSION_ = 1;
@@ -559,6 +559,10 @@ function progressUpsert_(user, payload){
   const status = validateEnum_(payload.status || payload.Status, PROGRESS_STATUSES_, 'status');
   const percent = validateNumber_(payload.progressPercent == null ? payload.ProgressPercent : payload.progressPercent, 'progressPercent', 0, 100);
 
+  if (status === 'COMPLETED' && typeof assignmentCompletionEvidence_ === 'function') {
+    const evidence = assignmentCompletionEvidence_(user.id, topicId, null);
+    if (!evidence.complete) throw new Error('COMPLETION_EVIDENCE_MISSING: Chưa đủ minh chứng hoàn thành trên máy chủ.');
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -569,7 +573,7 @@ function progressUpsert_(user, payload){
 
     if (existing) {
       const wasCompleted = String(existing.Status) === 'COMPLETED';
-      const explicitRegression = toBoolean_(payload.allowCompletionRegression);
+      const explicitRegression = toBoolean_(payload.allowCompletionRegression) && ['admin','political_officer'].indexOf(user.role)>=0;
       const finalStatus = wasCompleted && status !== 'COMPLETED' && !explicitRegression ? 'COMPLETED' : status;
       const finalPercent = finalStatus === 'COMPLETED' && !explicitRegression ? Math.max(100, Number(existing.ProgressPercent || 0)) : percent;
       const changes = {
@@ -605,6 +609,42 @@ function progressUpsert_(user, payload){
   } finally {
     lock.releaseLock();
   }
+}
+
+
+function materialQuestionsFromCatalog_(topicId){
+  var fileId=String(topicId||'').replace(/^cds_material_/,'');
+  var url='';
+  try{url=String(SP.getProperty('MATERIAL_QUIZ_API_URL')||'').trim();}catch(e){}
+  if(!url) url='';
+  if(!url||!fileId||fileId===topicId)throw new Error('MATERIAL_QUESTION_UNVERIFIED: Chưa cấu hình nguồn câu hỏi tài liệu phía máy chủ.');
+  var response;
+  try{response=UrlFetchApp.fetch(url,{method:'post',contentType:'text/plain;charset=utf-8',muteHttpExceptions:true,
+    payload:JSON.stringify({action:'quiz.getByFile',payload:{fileId:fileId,limit:50}})});}catch(e){
+    throw new Error('MATERIAL_QUESTION_UNVERIFIED: Không tải được câu hỏi tài liệu từ nguồn máy chủ.');}
+  var data;try{data=JSON.parse(response.getContentText()||'{}');}catch(e){data={};}
+  var rows=(data&&data.data&&data.data.items)||(data&&data.items)||[];
+  if(!Array.isArray(rows)||!rows.length)throw new Error('MATERIAL_QUESTION_UNVERIFIED: Nguồn máy chủ không có câu hỏi cho tài liệu này.');
+  return rows.map(function(row,index){
+    var rawOptions=Array.isArray(row.options)?row.options.map(function(v){return String(v||'').trim();}):
+      row.options&&typeof row.options==='object'?['A','B','C','D'].map(function(k){return String(row.options[k]||'').trim();}):
+      ['A','B','C','D'].map(function(k){return String(row[k]||row[k.toLowerCase()]||'').trim();});
+    var answer=row.answer!=null?row.answer:(row.correct!=null?row.correct:row.dapAn);
+    var correctIndex=-1;
+    if(/^[A-D]$/i.test(String(answer||'').trim()))correctIndex=String(answer).trim().toUpperCase().charCodeAt(0)-65;
+    else{
+      var numeric=Number(answer);
+      if(isFinite(numeric)&&rawOptions[numeric])correctIndex=numeric;
+      else if(isFinite(numeric)&&rawOptions[numeric-1])correctIndex=numeric-1;
+      else correctIndex=rawOptions.indexOf(String(answer||'').trim());
+    }
+    var options=rawOptions.filter(function(v){return !!v;});
+    if(correctIndex>=0&&rawOptions[correctIndex])correctIndex=options.indexOf(rawOptions[correctIndex]);
+    var rawId=String(row.id||row.qid||row.no||(fileId+'_quiz_'+(index+1)));
+    return{id:rawId,topicId:topicId,questionText:String(row.q||row.question||row.text||row['cau-hoi']||''),
+      options:options,correctAnswers:correctIndex>=0?[correctIndex]:[],explanation:String(row.explanation||row.giaiThich||''),
+      source:String(row.topic||row.chuDe||''),versionLabel:'Hiện hành',bankStatus:'published',assessmentTypes:['review']};
+  }).filter(function(q){return q.questionText&&q.options.length>=2&&q.correctAnswers.length===1;});
 }
 
 function quizAttemptSave_(user, payload){
@@ -670,6 +710,20 @@ function reviewSave_(user, payload){
   const skip = validateNumber_(payload.skip || 0, 'skip', 0, null);
   if (correct + wrong + skip !== total) throw new Error('INVALID_REVIEW_COUNTS');
   if (!payload.submittedAt) throw new Error('REVIEW_REQUIRES_SUBMISSION');
+  // Review pack is evidence only when it matches a backend-graded attempt/result.
+  var verified=false;
+  if(['practice','learningQuiz'].indexOf(sourceType)>=0){
+    var quizSheet=getOrCreateSheet_(PERSISTENCE_SHEETS_.quizAttempts);
+    verified=makeRowMap_(quizSheet).rows.some(function(r){
+      return String(r.AttemptID)===attemptId&&String(r.UserID)===user.id&&
+        Number(r.Score)===score&&Number(r.Total)===total&&Number(r.Correct)===correct&&
+        Number(r.Wrong)===wrong&&Number(r.Skip||0)===skip;
+    });
+  }else if(typeof qbFindResult_==='function'){
+    var result=qbFindResult_(attemptId);
+    verified=!!result&&String(result.UserID)===user.id&&Number(result.Score)===score&&Number(result.Total)===total;
+  }
+  if(!verified)throw new Error('REVIEW_ATTEMPT_UNVERIFIED: Bài xem lại chưa khớp lượt làm đã được máy chủ chấm.');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -693,8 +747,10 @@ function reviewSave_(user, payload){
       UpdatedAt: t
     };
     if (existing) {
-      updateObjectRow_(sheet, existing._rowNumber, existing, changes);
-      return { ok: true, created: false, item: publicRow_(Object.assign({}, existing, changes)) };
+      if(String(existing.SourceType)!==sourceType||Number(existing.Score)!==score||Number(existing.Total)!==total||
+         Number(existing.Correct)!==correct||Number(existing.Wrong)!==wrong||Number(existing.Skip||0)!==skip)
+        throw new Error('REVIEW_PAYLOAD_CONFLICT: Cùng mã lượt nhưng nội dung xem lại khác; bản gốc được giữ nguyên.');
+      return { ok: true, created: false, item: publicRow_(existing), idempotent:true };
     }
     const item = Object.assign({ ReviewID: persistenceId_('review'), AttemptID: attemptId, UserID: user.id, CreatedAt: t }, changes);
     writeObjectRow_(sheet, null, item);
@@ -3194,6 +3250,8 @@ function qbStartAttempt_(actor,exam,body){
       return{row:inProgress,snapshot:qbParse_(inProgress.SnapshotJSON,[]),resumed:true};
     }
   }
+  if(type==='official'&&!remediationId&&attempts.some(function(r){return r.Status==='expired'&&!r.RemediationAssignmentID;}))
+    throw new Error('EXAM_TIME_EXPIRED: Lượt kiểm tra chính thức đã hết giờ; không tự mở lượt mới.');
   if(type==='official'&&!remediationId&&attempts.some(function(r){
     return ['submitted','graded','reviewed'].indexOf(r.Status)>=0&&!r.RemediationAssignmentID;
   }))throw new Error('ALREADY_SUBMITTED: Đồng chí đã hoàn thành bài kiểm tra chính thức này.');
@@ -3265,6 +3323,15 @@ function actionAssessmentExamSaveDraft_(body){
     var row=qbAttemptRows_().filter(function(r){return String(r.AttemptID)===qbText_(body.attemptId||body.id);})[0];
     if(!row||String(row.UserID)!==actor.id)throw new Error('ATTEMPT_NOT_FOUND');
     if(row.Status!=='in_progress')throw new Error('ALREADY_SUBMITTED: Bài thi đã nộp hoặc đã hết giờ, không thể sửa đổi.');
+    var exam=assessmentExamRows_().filter(function(r){return String(r.ExamID)===String(row.ExamID);})[0];
+    var durationSec=(Number(exam&&exam.DurationMinutes)||30)*60;
+    if(Date.now()-Date.parse(row.StartedAt)>durationSec*1000+120000){
+      updateObjectRow_(assessmentSheet_('assessment_attempts'),row._rowNumber,row,{Status:'expired',UpdatedAt:nowISO()});
+      throw new Error('EXAM_TIME_EXPIRED: Đã hết thời gian làm bài.');
+    }
+    if(body.draftSavedAt&&row.UpdatedAt&&Date.parse(body.draftSavedAt)<Date.parse(row.UpdatedAt)&&
+       JSON.stringify(body.answers||{})!==String(row.AnswersJSON||'{}'))
+      throw new Error('DRAFT_VERSION_CONFLICT: Bản nháp trên máy chủ mới hơn.');
     var snapshot=qbParse_(row.SnapshotJSON,[]);
     if(!qbValidAnswers_(body.answers||{},snapshot))throw new Error('INVALID_ANSWERS');
     var changes={AnswersJSON:JSON.stringify(body.answers||{}),UpdatedAt:nowISO()};
@@ -3569,7 +3636,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','listBanks','questions','submit','submitResult','results','myResults','leaderboard','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
+      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -3670,6 +3737,8 @@ function doPost(e){
     if (action === 'assessment_submit') return actionAssessmentSubmit_(body);
     if (action === 'assessment_results') return actionAssessmentResults_(body);
     if (action === 'assessment_review') return actionAssessmentReview_(body);
+    if (action === 'assessment_check_answer') return actionAssessmentCheckAnswer_(body);
+    if (action === 'ai_verified_context') return actionAiVerifiedContext_(body);
     if (action === 'listbanks') return qbLegacyBanks_(body, body.mode==='mock'||body.folderId?'mock':'official');
     if (action === 'questions') return qbLegacyQuestions_(body, body.mode==='mock'?'mock':'official');
     if (action === 'submit') return qbLegacySubmit_(body,'official');
