@@ -4,6 +4,7 @@
 // block extracted from BOTH the TEST script and the Production source,
 // run against an in-memory sheet store (no live TEST/Production writes).
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   eligibleExamQuestions, examSubmitDecision, gradeExamSnapshot,
@@ -157,6 +158,7 @@ function loadAppsScript(path: string) {
   const stubs = {
     PERSISTENCE_HEADERS_: headers,
     nowISO: () => new Date().toISOString(),
+    sha256Hex: (s: string) => createHash("sha256").update(String(s)).digest("hex"),
     j: (obj: any) => obj,
     Utilities: { getUuid: () => `uuid-${++uuid}-0000-0000-0000-000000000000` },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },

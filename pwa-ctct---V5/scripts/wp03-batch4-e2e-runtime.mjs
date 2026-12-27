@@ -11,9 +11,21 @@
  *     business writes (login itself creates a session/audit row server-side).
  *   writes: requires BOTH --confirm-test-writes AND
  *     CDS_WP03_B4_ALLOW_TEST_WRITES=1. Either one alone refuses to run.
+ *   --verify-existing: verify the already-created TEST fixtures only
+ *     (HC-KT 2026-12 locked; Yên Thế A-D 2026-12 open; B 0 -> retest 10,
+ *     register average 5; duplicate HC-KT exams exam_1798353191420 and
+ *     exam_1798353196977). Default is dry/read. Forbidden-write,
+ *     concurrent/retry and operation-conflict probes run ONLY with both
+ *     write opt-ins above. It never creates a cohort/period, never locks
+ *     Yên Thế and never unlocks HC-KT. An existing --state file may supply
+ *     synthetic learner credentials; a missing state file is refused
+ *     before any network call and no new state/cohort is created.
  *
  * Credentials (never logged, never written to the state file):
  *   CDS_WP03_TEST_ADMIN_USERNAME, CDS_WP03_TEST_ADMIN_PASSWORD
+ *   optional synthetic learner: CDS_WP03_TEST_LEARNER_USERNAME/PASSWORD
+ *   optional synthetic HC-KT learner: CDS_WP03_TEST_HCKT_USERNAME/PASSWORD
+ *   (or the corresponding passwords in an existing --state file)
  *
  * Integrated flow, synthetic cohort A/B/C/D, everything prefixed
  * TEST-WP03-B4-<ts>: plan -> lesson -> questions -> assign -> centralized
@@ -50,6 +62,11 @@
  * Usage:
  *   CDS_WP03_TEST_ADMIN_USERNAME=... CDS_WP03_TEST_ADMIN_PASSWORD=... \
  *     node scripts/wp03-batch4-e2e-runtime.mjs [--dry-run]
+ *   CDS_WP03_TEST_ADMIN_USERNAME=... CDS_WP03_TEST_ADMIN_PASSWORD=... \
+ *     node scripts/wp03-batch4-e2e-runtime.mjs --verify-existing
+ *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 CDS_WP03_TEST_ADMIN_USERNAME=... \
+ *   CDS_WP03_TEST_ADMIN_PASSWORD=... \
+ *     node scripts/wp03-batch4-e2e-runtime.mjs --verify-existing --confirm-test-writes [--state /tmp/existing.json]
  *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 ... \
  *     node scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes [--state /tmp/x.json]
  *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1 ... \
@@ -89,7 +106,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("*/")[0].replace(/^#![^\n]*\n/, ""));
   process.exit(0);
 }
-const KNOWN = new Set(["--dry-run", "--confirm-test-writes", "--state", "--separate-unit-lock", "--separate-unit-lock-only"]);
+const KNOWN = new Set(["--dry-run", "--confirm-test-writes", "--state", "--separate-unit-lock", "--separate-unit-lock-only", "--verify-existing"]);
 let stateArg = "";
 for (let i = 0; i < argv.length; i++) {
   if (!KNOWN.has(argv[i])) { console.error(`Unknown argument: ${argv[i]} (see --help)`); process.exit(2); }
@@ -121,6 +138,17 @@ if (SEPARATE_LOCK && !WRITE) {
     "AND CDS_WP03_B4_ALLOW_TEST_WRITES=1. Nothing was sent.");
   process.exit(2);
 }
+const VERIFY_EXISTING = argv.includes("--verify-existing");
+if (VERIFY_EXISTING && SEPARATE_LOCK) {
+  console.error("Refusing: --verify-existing never creates/locks a period and cannot combine with " +
+    "--separate-unit-lock[-only]. Nothing was sent.");
+  process.exit(2);
+}
+if (VERIFY_EXISTING && stateArg && !existsSync(stateArg)) {
+  console.error(`Refusing: --verify-existing --state file does not exist (${stateArg}); ` +
+    "it will not create a state file or cohort. Nothing was sent.");
+  process.exit(2);
+}
 
 const ADMIN_USERNAME = process.env.CDS_WP03_TEST_ADMIN_USERNAME || "";
 const ADMIN_PASSWORD = process.env.CDS_WP03_TEST_ADMIN_PASSWORD || "";
@@ -128,6 +156,17 @@ if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
   console.error("Missing CDS_WP03_TEST_ADMIN_USERNAME and/or CDS_WP03_TEST_ADMIN_PASSWORD (values are never logged). Nothing was sent.");
   process.exit(2);
 }
+const optionalCredential = (userEnv, passEnv) => {
+  const username = process.env[userEnv] || "";
+  const password = process.env[passEnv] || "";
+  if (!!username !== !!password) {
+    console.error(`Refusing: ${userEnv} and ${passEnv} must be supplied together (values are never logged). Nothing was sent.`);
+    process.exit(2);
+  }
+  return username ? { username, password } : null;
+};
+const LEARNER_CREDENTIAL = optionalCredential("CDS_WP03_TEST_LEARNER_USERNAME", "CDS_WP03_TEST_LEARNER_PASSWORD");
+const HCKT_CREDENTIAL = optionalCredential("CDS_WP03_TEST_HCKT_USERNAME", "CDS_WP03_TEST_HCKT_PASSWORD");
 
 // ------------------------------------------------- pinned TEST backend ---
 const previewSrc = readFileSync(join(ROOT, "src/config/previewBackend.ts"), "utf8");
@@ -139,7 +178,7 @@ assert.equal(BACKEND.hostname, "script.google.com", "pinned backend must be Apps
 assert.match(BACKEND.pathname, /^\/macros\/s\/[^/]+\/exec$/, "pinned backend must be a /macros/s/.../exec deployment");
 
 // ------------------------------------------------------------- transport ---
-const secrets = new Set([ADMIN_PASSWORD]);
+const secrets = new Set([ADMIN_PASSWORD, LEARNER_CREDENTIAL?.password, HCKT_CREDENTIAL?.password].filter(Boolean));
 const redact = (s) => {
   let out = String(s ?? "");
   for (const secret of secrets) if (secret) out = out.split(secret).join("[redacted]");
@@ -200,7 +239,7 @@ async function expectFail(label, promise, pattern) {
 }
 const login = async (username, password) => {
   const r = await call("login", { username, account: username, password }, { idempotent: true });
-  assert.ok(r.token && r.user?.id, `login ${username}: token/user missing`);
+  assert.ok(r.token && r.user?.id, "login: token/user missing");
   secrets.add(r.token);
   return { token: r.token, user: r.user };
 };
@@ -212,7 +251,9 @@ let state = null;
 if (statePath && existsSync(statePath)) {
   state = JSON.parse(readFileSync(statePath, "utf8"));
   assert.match(String(state.prefix || ""), /^TEST-WP03-B4-\d{14}$/, "state prefix is not a WP03-B4 run");
-} else if (WRITE) {
+  for (const learner of Object.values(state.learners || {})) if (learner?.password) secrets.add(learner.password);
+  if (state.separateLock?.password) secrets.add(state.separateLock.password);
+} else if (WRITE && !VERIFY_EXISTING) {
   const ts = tsOf();
   state = { prefix: `TEST-WP03-B4-${ts}`, ts, createdAt: new Date().toISOString(), learners: {}, ids: {}, results: {}, done: {} };
   statePath = statePath || `/tmp/cds-wp03-b4-${ts}.json`;
@@ -231,6 +272,433 @@ const step = async (name, fn) => {
   console.log(`PASS ${name}`);
   return out;
 };
+
+// ------------------------------------------------------- verify-existing ---
+const VERIFY_PERIOD = "2026-12";
+const VERIFY_PREFIX = "TEST-WP03-B4-20261227013638";
+const VERIFY_SLUG = VERIFY_PREFIX.toLowerCase();
+const VERIFY_HCKT_EXAM_IDS = ["exam_1798353191420", "exam_1798353196977"];
+const verifyProbeIds = [
+  "verify-existing-hckt-register-reaggregate",
+  "verify-existing-hckt-assessment",
+  "verify-existing-hckt-appeal-mismatch",
+  `${VERIFY_SLUG}-register-b-verify-same-op`,
+  `${VERIFY_SLUG}-register-b-verify-retry-1`,
+  `${VERIFY_SLUG}-register-b-verify-retry-2`,
+  `${VERIFY_SLUG}-register-b-verify-retry-3`,
+];
+async function verifyExisting() {
+  const skipped = [];
+  const parseJson = (value, fallback) => {
+    try { const parsed = JSON.parse(String(value || "")); return parsed ?? fallback; }
+    catch { return fallback; }
+  };
+  const refsOf = (row) => [...new Set([row?.payload?.sourceRef,
+    ...parseJson(row?.payload?.sourceRefs, [])].filter(Boolean).map(String))];
+  const resultIdOf = (r) => String(r?.ResultID || r?.resultId || "");
+  const attemptIdOf = (r) => String(r?.AttemptID || r?.id || "");
+  const csvCell = (value) => {
+    let s = String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replaceAll('"', '""')}"`;
+  };
+  const registerCsv = (rows, names) => [
+    "Kỳ báo cáo,Mã người học,Kết quả,Nguồn,Họ tên người học,Trạng thái sổ,Nguồn kết quả liên kết,Các nguồn liên kết,Cách tổng hợp,Căn cứ điều chỉnh,Lịch sử điều chỉnh",
+    ...rows.map((r) => [r.payload?.period, r.learnerId, r.payload?.result, r.payload?.source,
+      names.get(String(r.learnerId)) || r.payload?.learnerName || "",
+      r.status === "locked" ? "Đã khóa" : r.status === "open" ? "Đang mở" : r.status,
+      r.payload?.sourceRef, r.payload?.sourceRefs, r.payload?.computedFrom,
+      r.payload?.adjustmentBasis, r.payload?.adjustmentHistory].map(csvCell).join(",")),
+  ].join("\n");
+  const inspectionCsv = (rows, names) => [
+    "Loại hồ sơ,Đơn vị / kỳ,Người học / căn cứ,Kết quả / trạng thái",
+    ...rows.map((r) => [
+      { retest: "Kiểm tra lại", appeal: "Phúc khảo", inspection: "Phúc tra" }[r.payload?.kind] || r.payload?.kind,
+      `${registerUnitOf(r) || r.unit || ""} · ${r.payload?.period || ""}`,
+      `${names.get(String(r.learnerId)) || r.payload?.learnerName || "Theo kỳ/đơn vị"} · Căn cứ: ${r.payload?.basis || ""} · Liên kết gốc: ${r.payload?.linkedResult || r.payload?.linkedType || r.payload?.linkedRef || ""}`,
+      `${r.status} · ${r.payload?.outcome || "Chưa có kết luận"}`,
+    ].map(csvCell).join(",")),
+  ].join("\n");
+  const allPages = async (action, payload, token) => {
+    const items = [];
+    let total = null;
+    for (let page = 1; page <= 100; page++) {
+      const r = await read(action, { ...payload, page, pageSize: 100 }, token);
+      items.push(...(r.items || []));
+      total = r.total ?? items.length;
+      if (items.length >= total || !(r.items || []).length) return { items, total, summary: r.summary || null, raw: r };
+    }
+    throw new Error(`${action}: pagination did not terminate`);
+  };
+
+  const health = await read("system.health", {});
+  assert.equal(health.ok, true, "system.health not ok");
+  const requiredActions = ["login", "me", "admin_list_militia", "admin_assign_militia",
+    "admin_assignment_report", "assessment_exams", "assessment_results", "assessment_submit",
+    "centralized_report", "quality_records_list", "quality_record_upsert"];
+  const missingActions = requiredActions.filter((a) => !(health.actions || []).includes(a));
+  assert.deepEqual(missingActions, [], `TEST backend missing actions: ${missingActions.join(", ")}`);
+  assert.equal((await read("persistence.health", {})).ok, true, "persistence.health not ok");
+  const admin = await login(ADMIN_USERNAME, ADMIN_PASSWORD);
+  assert.ok(["admin", "political_officer"].includes(admin.user.role),
+    `admin account role must be admin/political_officer, got ${admin.user.role}`);
+
+  const snapshot = async (fullReport = false) => {
+    const quality = await read("quality_records_list", {}, admin.token);
+    const records = quality.records || [];
+    const exams = (await read("assessment_exams", {}, admin.token)).items || [];
+    const official = await allPages("assessment_results", { assessmentType: "official" }, admin.token);
+    const duplicateResults = {};
+    for (const examId of VERIFY_HCKT_EXAM_IDS)
+      duplicateResults[examId] = await allPages("assessment_results",
+        { assessmentType: "official", examId }, admin.token);
+    const report = fullReport ? {
+      assignment: await allPages("admin_assignment_report", {}, admin.token),
+      centralized: await read("centralized_report", {}, admin.token),
+      users: admin.user.role === "admin"
+        ? ((await read("admin_list_users", {}, admin.token)).users || []) : [],
+    } : null;
+    return { records, qualityCounts: quality.counts || null, exams, official, duplicateResults, report };
+  };
+  const fixtureOf = (data) => {
+    const byId = new Map(data.records.map((r) => [r.id, r]));
+    const yen = ["a", "b", "c", "d"].map((k) => byId.get(`${VERIFY_SLUG}-register-${k}`));
+    assert.ok(yen.every(Boolean), "existing Yên Thế A-D register rows are missing");
+    for (const row of yen) {
+      assert.equal(registerUnitOf(row), YEN_THE_UNIT, `${row.id} is not Yên Thế`);
+      assert.equal(String(row.payload?.period), VERIFY_PERIOD, `${row.id} period`);
+      assert.equal(row.status, "open", `${row.id} must remain open (never lock Yên Thế)`);
+    }
+    assert.equal(new Set(yen.map((r) => String(r.learnerId))).size, 4, "Yên Thế A-D learners must be distinct");
+    assert.deepEqual(yen.map((r) => r.payload?.result), ["Giỏi", "Đạt", "Đạt", "Đạt"],
+      "Yên Thế A-D register results");
+    assert.ok(!data.records.some((r) => r.type === "register" && r.status === "locked" &&
+      registerUnitOf(r) === YEN_THE_UNIT && String(r.payload?.period) === VERIFY_PERIOD),
+      "Yên Thế 2026-12 must not be locked");
+
+    const b = yen[1];
+    const bAggregate = parseJson(b.payload?.aggregate, {});
+    assert.equal(bAggregate.averageScore, 5, "learner B register average must be 5");
+    assert.deepEqual((bAggregate.results || []).map((r) => Number(r.score)), [0, 10],
+      "learner B aggregate must preserve original 0 then retest 10");
+    const bRefs = refsOf(b);
+    assert.equal(bRefs.length, 2, "learner B register must link exactly original + retest results");
+    const resultByKey = new Map();
+    for (const r of data.official.items) {
+      if (resultIdOf(r)) resultByKey.set(resultIdOf(r), r);
+      if (attemptIdOf(r)) resultByKey.set(attemptIdOf(r), r);
+    }
+    const bResults = bRefs.map((ref) => resultByKey.get(ref));
+    assert.ok(bResults.every(Boolean), "learner B linked official results must be readable");
+    assert.deepEqual(bResults.map((r) => Number(r.score)).sort((x, y) => x - y), [0, 10],
+      "learner B official scores must be original 0 and retest 10");
+    assert.ok(bResults.every((r) => String(r.userId || r.UserID) === String(b.learnerId)),
+      "learner B results must belong to learner B");
+
+    const hcktLocked = data.records.filter((r) => r.type === "register" && r.status === "locked" &&
+      registerUnitOf(r) === SEPARATE_UNIT && String(r.payload?.period) === VERIFY_PERIOD);
+    assert.ok(hcktLocked.length >= 1,
+      "HC-KT 2026-12 locked register is not readable (role=admin may be required for cross-unit scope)");
+    const hckt = hcktLocked[0];
+    const hcktResult = resultByKey.get(String(hckt.payload?.sourceRef || ""));
+    assert.ok(hcktResult, "HC-KT locked register source official result must be readable");
+    assert.equal(String(hcktResult.userId || hcktResult.UserID), String(hckt.learnerId),
+      "HC-KT source result learner mismatch");
+
+    const duplicateExams = VERIFY_HCKT_EXAM_IDS.map((id) => data.exams.find((e) => e.id === id));
+    assert.ok(duplicateExams.every(Boolean),
+      `duplicate HC-KT exams must both exist: ${VERIFY_HCKT_EXAM_IDS.join(", ")}`);
+    assert.ok(VERIFY_HCKT_EXAM_IDS.includes(String(hcktResult.examId || hcktResult.ExamID)),
+      "HC-KT locked register source must come from one of the duplicate HC-KT exams");
+    const duplicateResultIds = new Set(Object.values(data.duplicateResults)
+      .flatMap((x) => x.items.map(resultIdOf)));
+    assert.ok(duplicateResultIds.has(resultIdOf(hcktResult)),
+      "per-exam assessment_results filter must return the HC-KT source result");
+
+    const appeal = byId.get(`${VERIFY_SLUG}-appeal-b`);
+    const phucTra = byId.get(`${VERIFY_SLUG}-phuc-tra`);
+    assert.ok(appeal && phucTra, "existing appeal/phúc tra inspection rows are missing");
+    assert.deepEqual([appeal.payload?.kind, appeal.status, String(appeal.payload?.period)],
+      ["appeal", "closed", VERIFY_PERIOD], "learner B appeal fixture");
+    assert.deepEqual([phucTra.payload?.kind, phucTra.status, String(phucTra.payload?.period)],
+      ["inspection", "closed", VERIFY_PERIOD], "phúc tra fixture");
+    assert.ok(!phucTra.learnerId, "phúc tra must not carry a fake learner");
+    assert.ok(!data.records.some((r) => verifyProbeIds.includes(r.id)),
+      "a verify-existing probe record already exists; inspect TEST before probing again");
+    assert.ok(!data.official.items.some((r) => attemptIdOf(r) === "verify-existing-hckt-after-lock"),
+      "verify-existing official-submit probe result already exists; inspect TEST first");
+    return { yen, b, bAggregate, bRefs, bResults, hcktLocked, hckt, hcktResult,
+      duplicateExams, appeal, phucTra };
+  };
+
+  const initial = await snapshot(true);
+  const fixture = fixtureOf(initial);
+  const names = new Map();
+  for (const u of initial.report.users) names.set(String(u.id), u.fullName || u.name || "");
+  for (const p of initial.report.assignment.items)
+    if (p.assignedToUserId && p.learnerName) names.set(String(p.assignedToUserId), p.learnerName);
+  const inspections = initial.records.filter((r) => r.type === "inspection" &&
+    String(r.payload?.period) === VERIFY_PERIOD &&
+    (registerUnitOf(r) === YEN_THE_UNIT || registerUnitOf(r) === SEPARATE_UNIT));
+  const dump = {
+    backend: "pinned TEST (src/config/previewBackend.ts)",
+    build: health.build || null,
+    adminRole: admin.user.role,
+    period: VERIFY_PERIOD,
+    duplicateHcktExams: fixture.duplicateExams.map((e) => ({
+      id: e.id, title: e.title, assessmentType: e.assessmentType,
+      lifecycleStatus: e.lifecycleStatus, status: e.status,
+      assignedUserCount: (e.assignedUserIds || []).length,
+      officialResultCount: initial.duplicateResults[e.id].total,
+    })),
+    yenTheRegisters: fixture.yen.map((r) => ({
+      id: r.id, learnerId: r.learnerId, learnerName: names.get(String(r.learnerId)) || "",
+      unit: registerUnitOf(r), period: r.payload?.period, status: r.status,
+      result: r.payload?.result, sourceRef: r.payload?.sourceRef, sourceRefs: refsOf(r),
+      aggregate: parseJson(r.payload?.aggregate, null), version: r.version,
+    })),
+    learnerBResults: fixture.bResults.map((r) => ({
+      resultId: resultIdOf(r), attemptId: attemptIdOf(r), examId: r.examId || r.ExamID,
+      learnerId: r.userId || r.UserID, score: Number(r.score), classification: r.classification,
+      submittedAt: r.submittedAt || r.SubmittedAt,
+    })).sort((a, b) => a.score - b.score),
+    hcktLockedRegisters: fixture.hcktLocked.map((r) => ({
+      id: r.id, learnerId: r.learnerId, learnerName: names.get(String(r.learnerId)) || "",
+      unit: registerUnitOf(r), period: r.payload?.period, status: r.status,
+      result: r.payload?.result, sourceRef: r.payload?.sourceRef, sourceRefs: refsOf(r),
+      version: r.version,
+    })),
+    inspections: inspections.map((r) => ({
+      id: r.id, kind: r.payload?.kind, unit: registerUnitOf(r) || r.unit,
+      period: r.payload?.period, status: r.status, learnerId: r.learnerId || "",
+      linkedRef: r.payload?.linkedRef || "", linkedType: r.payload?.linkedType || "",
+      outcome: r.payload?.outcome || "", version: r.version,
+    })),
+    reportSummary: {
+      qualityCounts: initial.qualityCounts,
+      yenTheRegisterOpen: fixture.yen.filter((r) => r.status === "open").length,
+      yenTheRegisterLocked: 0,
+      hcktRegisterLocked: fixture.hcktLocked.length,
+      inspectionFixtureClosed: [fixture.appeal, fixture.phucTra].filter((r) => r.status === "closed").length,
+      assignmentReport: {
+        total: initial.report.assignment.total,
+        completed: initial.report.assignment.raw.completed ?? null,
+        incomplete: initial.report.assignment.raw.incomplete ?? null,
+      },
+      centralizedReport: {
+        sessions: initial.report.centralized.sessions ?? null,
+        participants: initial.report.centralized.participants ?? null,
+        present: initial.report.centralized.present ?? null,
+        absent: initial.report.centralized.absent ?? null,
+        excused: initial.report.centralized.excused ?? null,
+      },
+      examsTotal: initial.exams.length,
+      officialResultsTotal: initial.official.total,
+    },
+    csvEquivalent: {
+      registerCsv: registerCsv([...fixture.yen, ...fixture.hcktLocked], names),
+      inspectionReportCsv: inspectionCsv(inspections, names),
+    },
+  };
+
+  await expectFail("invalid token me (verify-existing)",
+    call("me", {}, { token: "verify-existing-invalid-token" }), /phiên|SESSION|hết hạn|không hợp lệ/i);
+
+  const stateLearner = state?.learners?.D?.username && state?.learners?.D?.password
+    ? state.learners.D : null;
+  const learnerCredential = LEARNER_CREDENTIAL || stateLearner;
+  let learner = null;
+  let learnerReflection = null;
+  if (learnerCredential) {
+    learner = await login(learnerCredential.username, learnerCredential.password);
+    if (learner.user.role !== "member") {
+      skipped.push(`learner RBAC/self-review: supplied credential role is ${learner.user.role}, not synthetic member`);
+      learner = null;
+    } else {
+      await expectFail("learner calls admin_list_militia (verify-existing)",
+        call("admin_list_militia", {}, { token: learner.token }), /quyền|FORBIDDEN|phạm vi/i);
+      await expectFail("learner calls admin_assignment_report (verify-existing)",
+        call("admin_assignment_report", { page: 1, pageSize: 1 }, { token: learner.token }),
+        /quyền|FORBIDDEN|phạm vi/i);
+      const own = initial.records.filter((r) => r.type === "reflection" &&
+        String(r.learnerId) === String(learner.user.id));
+      learnerReflection = own.find((r) => r.status === "submitted") || own[0] || null;
+      if (!learnerReflection)
+        skipped.push("reflection self-review: synthetic learner has no existing reflection in TEST data");
+    }
+  } else {
+    skipped.push("learner RBAC/reflection self-review: credential-dependent " +
+      "(supply CDS_WP03_TEST_LEARNER_USERNAME/PASSWORD or existing --state with learners.D)");
+  }
+
+  const stateHckt = state?.separateLock?.username && state?.separateLock?.password
+    ? state.separateLock : null;
+  const hcktCredential = HCKT_CREDENTIAL || stateHckt;
+  let hcktLearner = null;
+  if (hcktCredential) {
+    hcktLearner = await login(hcktCredential.username, hcktCredential.password);
+    assert.equal(String(hcktLearner.user.id), String(fixture.hckt.learnerId),
+      "supplied HC-KT credential does not belong to the locked-register learner");
+  }
+
+  if (!WRITE) {
+    skipped.push("concurrent/retry register B, locked HC-KT forbidden writes, operation conflict, " +
+      "reflection self-review and official-submit probes: write opt-ins missing " +
+      "(need BOTH --confirm-test-writes AND CDS_WP03_B4_ALLOW_TEST_WRITES=1)");
+  } else {
+    // Concurrent/retry register B: same record/source, then different
+    // record ids ("different op") with ResultID/AttemptID aliases for the
+    // same learner+period business key. Backend must return the one row.
+    const bRetest = fixture.bResults.find((r) => Number(r.score) === 10);
+    const bOriginal = fixture.bResults.find((r) => Number(r.score) === 0);
+    // quality_record_upsert has no operationId field: the deterministic
+    // retry record id + sourceRef is the operation identity here.
+    const sameOp = await Promise.all([0, 1, 2].map(() =>
+      call("quality_record_upsert", { record: {
+        id: `${VERIFY_SLUG}-register-b-verify-same-op`, type: "register",
+        learnerId: fixture.b.learnerId, status: "open",
+        payload: { learnerId: fixture.b.learnerId, sourceRef: resultIdOf(bRetest) },
+      } }, { token: admin.token, idempotent: true, concurrent: true })));
+    assert.ok(sameOp.every((r) => r.record?.id === fixture.b.id && r.record?.status === "open"),
+      "same-op concurrent register B retries must return the existing open row");
+    const aliasRefs = [resultIdOf(bRetest), attemptIdOf(bRetest), attemptIdOf(bOriginal)];
+    const diffOp = await Promise.all(aliasRefs.map((sourceRef, i) =>
+      call("quality_record_upsert", { record: {
+        id: `${VERIFY_SLUG}-register-b-verify-retry-${i + 1}`, type: "register",
+        learnerId: fixture.b.learnerId, status: "open",
+        payload: { learnerId: fixture.b.learnerId, sourceRef },
+      } }, { token: admin.token, idempotent: true, concurrent: true })));
+    assert.ok(diffOp.every((r) => r.record?.id === fixture.b.id && r.record?.status === "open"),
+      "different-op/alias concurrent register B retries must dedupe to the existing open row");
+    console.log("  concurrent/retry register B ok: same op + different ids + ResultID/AttemptID aliases -> one row");
+
+    // Forbidden writes into locked HC-KT 2026-12. None of these may lock
+    // Yên Thế, unlock HC-KT, or create a new period/cohort.
+    const hckt = fixture.hckt;
+    await expectFail("adjust locked HC-KT register (verify-existing)",
+      call("quality_record_upsert", { record: {
+        id: hckt.id, type: "register", learnerId: hckt.learnerId, status: "locked",
+        payload: { ...hckt.payload,
+          result: hckt.payload?.result === "Giỏi" ? "Đạt" : "Giỏi",
+          adjustmentBasis: "verify-existing quyết định muộn" },
+      }, expectedVersion: hckt.version }, { token: admin.token }), /REGISTER_LOCKED|đã khóa/);
+    await expectFail("re-aggregate into locked HC-KT register (verify-existing)",
+      call("quality_record_upsert", { record: {
+        id: "verify-existing-hckt-register-reaggregate", type: "register",
+        learnerId: hckt.learnerId, status: "open",
+        payload: { learnerId: hckt.learnerId, sourceRef: hckt.payload?.sourceRef },
+      } }, { token: admin.token }), /REGISTER_LOCKED|đã khóa/);
+    await expectFail("period-bearing official assessment record in locked HC-KT period (verify-existing)",
+      call("quality_record_upsert", { record: {
+        id: "verify-existing-hckt-assessment", type: "assessment",
+        learnerId: hckt.learnerId, status: "recorded",
+        payload: { learnerId: hckt.learnerId, period: VERIFY_PERIOD, mission: 5,
+          evidence: "verify-existing biên bản muộn" },
+      } }, { token: admin.token }), /REGISTER_LOCKED|đã khóa/);
+    // Inspection dossiers may be opened for a locked period by design, but
+    // a mismatched linkage must be rejected and must never rewrite the
+    // locked register.
+    await expectFail("inspection appeal with mismatched locked-period linkage (verify-existing)",
+      call("quality_record_upsert", { record: {
+        id: "verify-existing-hckt-appeal-mismatch", type: "inspection",
+        learnerId: hckt.learnerId, status: "prepared",
+        payload: { kind: "appeal", learnerId: hckt.learnerId,
+          linkedRef: resultIdOf(bOriginal), period: VERIFY_PERIOD,
+          basis: "verify-existing đơn phúc khảo sai liên kết" },
+      } }, { token: admin.token }),
+      /INSPECTION_SOURCE_MISMATCH|INSPECTION_SOURCE_NOT_FOUND|FORBIDDEN|không thuộc|phạm vi/i);
+    if (!hcktLearner) {
+      skipped.push("official assessment_submit into locked HC-KT: credential-dependent " +
+        "(supply CDS_WP03_TEST_HCKT_USERNAME/PASSWORD or existing --state separateLock)");
+    } else if (new Date().toISOString().slice(0, 7) !== VERIFY_PERIOD) {
+      skipped.push(`official assessment_submit into locked HC-KT: current period is not ${VERIFY_PERIOD}; ` +
+        "submitting now could create a new period, so it is not probed");
+    } else {
+      await expectFail("new official submit in locked HC-KT period (verify-existing)",
+        call("assessment_submit", {
+          examId: String(fixture.hcktResult.examId || fixture.hcktResult.ExamID),
+          attemptId: "verify-existing-hckt-after-lock", answers: {},
+        }, { token: hcktLearner.token }), /REGISTER_LOCKED|đã khóa/);
+    }
+
+    // Operation conflict: reuse the existing cohort assignment operationId
+    // with a different deadline. Only probed when that operation is proven
+    // to exist in the assignment report, so it cannot create an assignment.
+    const participants = initial.report.assignment.items.filter(
+      (p) => p.operationId === `${VERIFY_SLUG}-assign`);
+    const bParticipant = participants.find((p) => String(p.assignedToUserId) === String(fixture.b.learnerId));
+    if (!bParticipant) {
+      skipped.push("operation conflict: existing cohort assignment operationId not found in assignment report");
+    } else {
+      const plan = initial.records.find((r) => r.id === bParticipant.planId);
+      const planEnds = Date.parse(plan?.payload?.endsAt || "");
+      const existingDeadline = Date.parse(bParticipant.deadline || "");
+      let candidate = Math.max(existingDeadline + 864e5, Date.now() + 3600e3);
+      if (Number.isFinite(planEnds) && candidate > planEnds) candidate = planEnds - 3600e3;
+      if (!Number.isFinite(candidate) || candidate <= Date.now() || candidate === existingDeadline) {
+        skipped.push("operation conflict: no future deadline remains inside the existing plan window");
+      } else {
+        await expectFail("assign operationId reused with different payload (verify-existing)",
+          call("admin_assign_militia", {
+            targetType: "topic", topicId: bParticipant.topicId, lessonId: bParticipant.lessonId,
+            planId: bParticipant.planId, scope: "users",
+            recipientUserIds: fixture.yen.map((r) => r.learnerId),
+            participantUserIds: fixture.yen.map((r) => r.learnerId),
+            deadline: new Date(candidate).toISOString(), required: true,
+            operationId: `${VERIFY_SLUG}-assign`, note: VERIFY_PREFIX,
+          }, { token: admin.token }), /OPERATION_CONFLICT/);
+      }
+    }
+
+    if (learner && learnerReflection) {
+      await expectFail("learner self-reviews reflection (verify-existing)",
+        call("quality_record_upsert", { record: {
+          id: learnerReflection.id, type: "reflection", learnerId: learner.user.id,
+          status: "reviewed", payload: learnerReflection.payload,
+        }, expectedVersion: learnerReflection.version }, { token: learner.token }),
+        /REFLECTION_SELF_REVIEW_FORBIDDEN|tự duyệt|quản lý/i);
+    } else if (learnerCredential && !learnerReflection) {
+      // Already recorded above as state-dependent.
+    }
+
+    const after = await snapshot(false);
+    const afterFixture = fixtureOf(after);
+    assert.equal(afterFixture.b.version, fixture.b.version, "register B version must not change on retries");
+    assert.equal(afterFixture.hckt.version, fixture.hckt.version, "locked HC-KT register version must not change");
+    assert.equal(afterFixture.hckt.payload?.result, fixture.hckt.payload?.result,
+      "locked HC-KT register result must not change");
+    assert.equal(after.records.filter((r) => r.type === "register" &&
+      String(r.learnerId) === String(fixture.b.learnerId) &&
+      String(r.payload?.period) === VERIFY_PERIOD).length, 1,
+      "exactly one register B row after concurrent retries");
+    assert.equal(after.records.filter((r) => r.type === "register" &&
+      String(r.learnerId) === String(fixture.hckt.learnerId) &&
+      String(r.payload?.period) === VERIFY_PERIOD).length,
+      initial.records.filter((r) => r.type === "register" &&
+        String(r.learnerId) === String(fixture.hckt.learnerId) &&
+        String(r.payload?.period) === VERIFY_PERIOD).length,
+      "HC-KT register row count must not change on forbidden probes");
+    for (const examId of VERIFY_HCKT_EXAM_IDS)
+      assert.equal(after.duplicateResults[examId].total, initial.duplicateResults[examId].total,
+        `${examId} official result count must not change`);
+    console.log("  read-back ok: Yên Thế A-D open, HC-KT locked unchanged, no probe records/results created");
+  }
+
+  console.log(JSON.stringify({
+    result: skipped.length
+      ? "WP03 BATCH4 VERIFY-EXISTING PASS WITH SKIPS"
+      : "WP03 BATCH4 VERIFY-EXISTING PASS",
+    mode: WRITE ? "verify-existing with write probes" : "verify-existing dry/read",
+    skipped,
+    dump,
+    cleanup: "none (existing TEST fixtures only; no cohort/period created, Yên Thế not locked, HC-KT not unlocked)",
+  }, null, 2));
+  console.log(lockNote(true));
+}
+if (VERIFY_EXISTING) {
+  await verifyExisting();
+  process.exit(0);
+}
 
 // --------------------------------------------------------------- dry-run ---
 const REQUIRED_ACTIONS = [
