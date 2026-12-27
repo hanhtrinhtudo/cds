@@ -2,7 +2,8 @@ import { apiClient } from "./apiClient";
 import { educationQualityService } from "./educationQualityService";
 import { examService } from "./examService";
 import { persistenceService } from "./persistenceService";
-import { buildLearnerProfile, LearnerProfile } from "../utils/learnerProfile";
+import { buildLearnerProfile, LearnerProfile, summarizeOfficialEntries } from "../utils/learnerProfile";
+import { last30DaysWindow } from "../utils/assessment";
 
 // Hồ sơ thống nhất từ máy chủ: ưu tiên endpoint tổng hợp; khi máy chủ chưa
 // có endpoint đó (bản triển khai cũ), tổng hợp từ chính các nguồn máy chủ
@@ -37,6 +38,11 @@ export const learnerProfileService = {
           profile.summary.officialCount = profile.officialResults.length;
           profile.summary.mockCount = profile.mockResults.length;
           profile.summary.officialPassed = profile.officialResults.filter(e => e.passed === true).length;
+          const allOfficial = summarizeOfficialEntries(profile.officialResults);
+          profile.summary.officialAverage = allOfficial.average;
+          profile.summary.officialPassRate = allOfficial.passRate;
+          profile.summary.officialClassification = allOfficial.classification;
+          profile.summary.officialLast30Days = summarizeOfficialEntries(profile.officialResults, last30DaysWindow());
           profile.summary.latestOfficial = profile.officialResults[0] || null;
         }
         return profile;

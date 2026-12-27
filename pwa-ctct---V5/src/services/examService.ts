@@ -7,7 +7,13 @@ import { cleanExamTitle, cleanExplanation } from "../utils/display";
 import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
 import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
 import { classifyOfficialScore, examAssessmentType, isOfficialPass, roundScore } from "../utils/assessment";
+import {
+  EXAM_ASSESSMENT_TIMEOUT_MS, EXAM_BANK_LIST_ATTEMPT_TIMEOUT_MS,
+  ExamLoadError, combineExamSources, createSharedBankListLoader,
+  examBanksFromPayload, examSessionFingerprint, postTestExamAction,
+} from "../utils/examBankLoad";
 export { normalizeOfficialSubmitResponse };
+export { ExamLoadError };
 
 export interface ExamTarget {
   key: string;
@@ -158,36 +164,29 @@ let fallbackUsed = false;
 // Apps Script listBanks is slow (seconds) and App + learner exam screen both
 // request it; without sharing, duplicate concurrent calls contend and the
 // screen sits in loading. Share in-flight calls and cache briefly per
-// session token; a timeout turns a hung request into a visible load error
-// with retry instead of endless loading.
-const BANK_LIST_TIMEOUT_MS = 25_000;
-const BANK_LIST_FRESH_MS = 15_000;
-const bankListCache = new Map<string, { at: number; value: ExamBank[] }>();
-const bankListInFlight = new Map<string, Promise<ExamBank[]>>();
-const bankListKey = (apiSource: string) => {
+// endpoint+source+session fingerprint (BUG-B3-02: a new session or a
+// different endpoint always refetches; failures are never cached, so
+// retry reaches the server; one auto-retry for transient failures).
+const BANK_LIST_TIMEOUT_MS = EXAM_BANK_LIST_ATTEMPT_TIMEOUT_MS;
+const bankListLoader = createSharedBankListLoader<ExamBank[]>();
+const bankListKey = (apiSource: "official" | "mock") => {
   let token = "";
   try { token = localStorage.getItem("app_auth_token") || ""; } catch { token = ""; }
-  return `${apiSource}:${token}`;
+  const endpoint = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
+  return `${endpoint}|${apiSource}|${examSessionFingerprint(token)}`;
 };
-const sharedBankList = (apiSource: "official" | "mock", load: () => Promise<ExamBank[]>): Promise<ExamBank[]> => {
-  const key = bankListKey(apiSource);
-  const cached = bankListCache.get(key);
-  if (cached && Date.now() - cached.at <= BANK_LIST_FRESH_MS) return Promise.resolve(cached.value);
-  const pending = bankListInFlight.get(key);
-  if (pending) return pending;
-  const next = load().then(value => { bankListCache.set(key, { at: Date.now(), value }); return value; })
-    .finally(() => { if (bankListInFlight.get(key) === next) bankListInFlight.delete(key); });
-  bankListInFlight.set(key, next);
-  return next;
-};
-export const clearExamBankListCache = () => { bankListCache.clear(); bankListInFlight.clear(); };
-const fetchWithTimeout = async (input: string, init: RequestInit = {}): Promise<Response> => {
+const sharedBankList = (apiSource: "official" | "mock", load: () => Promise<ExamBank[]>): Promise<ExamBank[]> =>
+  bankListLoader.load(bankListKey(apiSource), load);
+export const clearExamBankListCache = () => bankListLoader.clear();
+const fetchWithTimeout = async (input: string, init: RequestInit = {}, timeoutMs = 25_000): Promise<Response> => {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), BANK_LIST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try { return await fetch(input, { ...init, signal: controller.signal }); }
   catch (error: any) {
-    if (error?.name === "AbortError") throw new Error("Máy chủ kiểm tra phản hồi quá lâu; chưa tải được danh sách kỳ kiểm tra.");
-    throw error;
+    if (error?.name === "AbortError") {
+      throw new ExamLoadError("Máy chủ kiểm tra phản hồi quá lâu; chưa tải được danh sách kỳ kiểm tra.", { code: "EXAM_TIMEOUT" });
+    }
+    throw new ExamLoadError("Không kết nối được máy chủ kiểm tra.", { code: "NETWORK_ERROR", retryable: true });
   } finally { clearTimeout(timer); }
 };
 const inFlightSubmits = new Map<string, Promise<SubmitExamResponse>>();
@@ -200,7 +199,7 @@ export const getMockExamApiUrl = () => env("VITE_MOCK_EXAM_API_URL") || env("VIT
 
 const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official") => {
   const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
-  if (!base) throw new Error("Chưa cấu hình kết nối kiểm tra.");
+  if (!base) throw new ExamLoadError("Chưa cấu hình kết nối kiểm tra.", { code: "BACKEND_NOT_CONFIGURED" });
   const url = new URL(base);
   url.searchParams.set("action", action);
   Object.entries(params).forEach(([key, value]) => {
@@ -220,29 +219,41 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
 export const isTestExamBackend = (apiSource: "official" | "mock" = "official") =>
   (apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl()) === VERIFIED_TEST_BACKEND_URL;
 
-const postTestJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
+const postTestJson = async <T>(
+  action: string,
+  params: Record<string, unknown> = {},
+  apiSource: "official" | "mock" = "official",
+  timeoutMs = 25_000,
+): Promise<T> => {
   const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();
   let token: string | null = null;
   try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
-  const response = await fetchWithTimeout(base, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, ...params, mode: apiSource === "mock" ? "mock" : "official", token }),
-    cache: "no-store"
+  return postTestExamAction<T>({
+    endpoint: base, action, mode: apiSource, token, params, timeoutMs,
   });
-  if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
-  const payload = await response.json() as T & { ok?: boolean; error?: string };
-  if (payload?.ok === false) throw new Error(String(payload.error || "Không thể tải nội dung kiểm tra."));
-  return payload;
 };
 
-const getJson = async <T>(action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official"): Promise<T> => {
-  if (isTestExamBackend(apiSource)) return postTestJson<T>(action, params, apiSource);
-  const response = await fetchWithTimeout(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" });
-  if (!response.ok) throw new Error("Không thể tải nội dung kiểm tra.");
-  const payload = await response.json() as T & { ok?: boolean; error?: string };
-  if (payload?.ok === false) throw new Error("Không thể tải nội dung kiểm tra.");
-  return payload;
+const getJson = async <T>(
+  action: string,
+  params: Record<string, unknown> = {},
+  apiSource: "official" | "mock" = "official",
+  timeoutMs = 25_000,
+): Promise<T> => {
+  if (isTestExamBackend(apiSource)) return postTestJson<T>(action, params, apiSource, timeoutMs);
+  const response = await fetchWithTimeout(actionUrl(action, params, apiSource), { method: "GET", cache: "no-store" }, timeoutMs);
+  const text = await response.text().catch(() => "");
+  let payload: any;
+  try { payload = JSON.parse(text); } catch {
+    throw new ExamLoadError("Máy chủ kiểm tra trả về dữ liệu không đúng định dạng.", { code: "INVALID_RESPONSE", retryable: response.ok });
+  }
+  if (!response.ok || payload?.ok === false) {
+    const code = String(payload?.code || payload?.errorCode || `HTTP_${response.status}`);
+    throw new ExamLoadError(String(payload?.error || "Không thể tải nội dung kiểm tra."), {
+      code,
+      retryable: response.status >= 500 || response.status === 408 || response.status === 429,
+    });
+  }
+  return payload as T;
 };
 
 const getText = async (action: string, params: Record<string, unknown>, apiSource: "official" | "mock") => {
@@ -436,15 +447,20 @@ export const examService = {
 
   async getBanksFresh(): Promise<ExamBank[]> {
     try {
-      const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks");
-      if (!Array.isArray(payload.banks)) throw new Error("Danh sách kỳ kiểm tra không đúng định dạng.");
+      const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "official", BANK_LIST_TIMEOUT_MS);
+      const rows = examBanksFromPayload<ExamBank>(payload);
       const seenBanks = new Set<string>();
-      const banks = payload.banks.filter(bank => bank?.bankId && !seenBanks.has(String(bank.bankId)) && seenBanks.add(String(bank.bankId))).map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const }));
+      const banks = rows.filter(bank => bank?.bankId && !seenBanks.has(String(bank.bankId)) && seenBanks.add(String(bank.bankId))).map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const }));
       fallbackUsed = false;
       return banks;
     } catch (error) {
       fallbackUsed = false;
-      throw new Error(`Không tải được nguồn kiểm tra chính thức; không sử dụng đề thay thế. ${error instanceof Error ? error.message : ""}`.trim());
+      // Preserve code/retryable so the shared loader can auto-retry
+      // transient failures and callers can tell auth/config from network.
+      throw new ExamLoadError(
+        `Không tải được nguồn kiểm tra chính thức; không sử dụng đề thay thế. ${error instanceof Error ? error.message : ""}`.trim(),
+        { code: (error as any)?.code || "EXAM_LOAD_FAILED", retryable: (error as any)?.retryable === true },
+      );
     }
   },
 
@@ -455,16 +471,18 @@ export const examService = {
   async getMockExamsFresh(): Promise<ExamBank[]> {
     try {
       if (isTestExamBackend("mock")) {
-        const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "mock");
-        if (!Array.isArray(payload.banks)) throw new Error("Danh sách thi thử không đúng định dạng.");
+        const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "mock", BANK_LIST_TIMEOUT_MS);
+        const rows = examBanksFromPayload<ExamBank>(payload);
         mockApiError = false;
-        return payload.banks.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "mock" as const, mode: "mock" }));
+        return rows.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "mock" as const, mode: "mock" }));
       }
       const folders = mockFolders();
-      if (!folders.length) throw new Error("Chưa cấu hình nội dung thi thử.");
+      if (!folders.length) {
+        throw new ExamLoadError("Chưa cấu hình nội dung thi thử.", { code: "EXAM_SOURCE_NOT_CONFIGURED" });
+      }
       const payloads = await Promise.all(folders.map(async folder => ({
         folder,
-        payload: await getJson<unknown>("listBanks", { folderId: folder.folderId }, "mock")
+        payload: await getJson<unknown>("listBanks", { folderId: folder.folderId }, "mock", BANK_LIST_TIMEOUT_MS)
       })));
       const banks = payloads.flatMap(({ folder, payload }) => normalizeMockBanks(payload, folder));
       mockApiError = false;
@@ -472,7 +490,10 @@ export const examService = {
     } catch (error) {
       // Không trả danh sách rỗng giả: nơi gọi phân biệt lỗi tải với chưa có kỳ.
       mockApiError = true;
-      throw new Error(`Không tải được danh sách Thi thử. ${error instanceof Error ? error.message : ""}`.trim());
+      throw new ExamLoadError(
+        `Không tải được danh sách Thi thử. ${error instanceof Error ? error.message : ""}`.trim(),
+        { code: (error as any)?.code || "EXAM_LOAD_FAILED", retryable: (error as any)?.retryable === true },
+      );
     }
   },
 
@@ -669,31 +690,67 @@ export const examService = {
   },
 
   async getExamHistory(): Promise<ExamAttempt[]> {
-    const loadType = async (type:string) => { const all:any[]=[]; for(let page=1;page<=100;page++){ const rows:any=await apiClient.get<any>(`/api/exam-attempts/history?assessmentType=${type}&page=${page}&pageSize=100`); const items=Array.isArray(rows)?rows:rows?.history||rows?.items||[]; all.push(...items); const total=Number(rows?.total??rows?.pagination?.total??all.length); if(all.length>=total||items.length<100) break; } return all; };
-    const [official, mock] = await Promise.all([loadType("official"), loadType("mock").catch(() => [])]);
-    const seen = new Set<string>(); return [...official,...mock].filter((a:any)=>a?.id&&!seen.has(a.id)&&seen.add(a.id));
+    // Nguồn truy vấn quyết định loại: đóng dấu assessmentType lên từng lượt
+    // để lượt thi thử thiếu trường loại không bị màn hình khác mặc định
+    // thành chính thức. Lỗi tải một loại là lỗi tải thật (báo lên trên,
+    // giữ dữ liệu cũ), không giả thành danh sách rỗng/0 lượt.
+    const loadType = async (type:string) => { const all:any[]=[]; for(let page=1;page<=100;page++){ const rows:any=await apiClient.get<any>(`/api/exam-attempts/history?assessmentType=${type}&page=${page}&pageSize=100`); const items=Array.isArray(rows)?rows:rows?.history||rows?.items||[]; all.push(...items.map((row:any)=>({...row,assessmentType:type}))); const total=Number(rows?.total??rows?.pagination?.total??all.length); if(all.length>=total||items.length<100) break; } return all; };
+    const [official, mock] = await Promise.all([loadType("official"), loadType("mock")]);
+    const seen = new Set<string>(); return [...official,...mock].filter((a:any)=>{const keys=[a?.id,a?.ResultID,a?.AttemptID,a?.resultId].filter(Boolean).map(String);if(!keys.length||keys.some(k=>seen.has(k)))return false;keys.forEach(k=>seen.add(k));return true;});
   },
 
   async getExams(): Promise<Exam[]> {
     if (isLegacyAppsScriptAuthMode()) {
-      const [officialResult, mockResult] = await Promise.allSettled([this.getOfficialExams(), this.getMockExams()]);
-      if (officialResult.status === "rejected" && mockResult.status === "rejected") throw officialResult.reason;
+      // BUG-B3-02: official listBanks + mock listBanks + (TEST only)
+      // assessment_exams run in parallel — sequential assessment after
+      // two slow Apps Script calls blew the old 8s bootstrap budget.
+      // Any source failure throws ExamLoadError carrying the exams that
+      // did load as `partial`: a failed official source next to an empty
+      // mock list is a load error with retry, never a real "0 exams",
+      // and the assessment failure is no longer swallowed as [].
+      const testPreview = isVerifiedTestPreview();
+      const [officialResult, mockResult, assessmentResult] = await Promise.allSettled([
+        this.getOfficialExams(),
+        this.getMockExams(),
+        testPreview
+          ? apiClient.get<any[]>("/api/exams", undefined, { timeoutMs: EXAM_ASSESSMENT_TIMEOUT_MS, retries: 0 })
+          : Promise.resolve(null),
+      ]);
+      const failures: Array<{ source: "official" | "mock" | "assessment"; reason: unknown }> = [];
+      if (officialResult.status === "rejected") failures.push({ source: "official", reason: officialResult.reason });
+      // Mock folders unset (Production) means that source does not exist,
+      // not that it failed to load; every other mock failure surfaces.
+      if (mockResult.status === "rejected" && (mockResult.reason as any)?.code !== "EXAM_SOURCE_NOT_CONFIGURED") {
+        failures.push({ source: "mock", reason: mockResult.reason });
+      }
+      if (assessmentResult.status === "rejected") failures.push({ source: "assessment", reason: assessmentResult.reason });
       const official = officialResult.status === "fulfilled" ? officialResult.value : [];
       const mock = mockResult.status === "fulfilled" ? mockResult.value : [];
       const seen = new Set<string>();
-      const banks=[...official, ...mock].filter(bank=>!seen.has(bank.bankId)&&seen.add(bank.bankId)).map(bankToExam);
-      if (!isVerifiedTestPreview()) return banks;
-      const assessment:any[] = await apiClient.get<any[]>("/api/exams").catch(()=>[]);
-      const byId=new Map(banks.map(e=>[e.id,e]));
-      for(const raw of assessment){ const prev:any=byId.get(raw.id); byId.set(raw.id,{...(prev||{}),...raw,bankId:prev?.bankId||raw.id,apiSource:prev?.apiSource||raw.assessmentType||"official",targets:prev?.targets,bankStatus:prev?.bankStatus||raw.bankStatus,statusLabel:prev?.statusLabel||raw.statusLabel,startAtLocal:prev?.startAtLocal||raw.startDate||"",endAtLocal:prev?.endAtLocal||raw.endDate||"",status:prev?.bankStatus==="open"?"active":prev?.bankStatus==="closed"?"expired":prev?"inactive":raw.status}); }
-      return [...byId.values()] as Exam[];
+      const banks = [...official, ...mock]
+        .filter(bank => !seen.has(bank.bankId) && seen.add(bank.bankId))
+        .map(bankToExam);
+      let exams = banks as Exam[];
+      if (testPreview && assessmentResult.status === "fulfilled" && Array.isArray(assessmentResult.value)) {
+        const byId = new Map(banks.map(e => [e.id, e]));
+        for (const raw of assessmentResult.value) {
+          const prev: any = byId.get(raw.id);
+          byId.set(raw.id, { ...(prev || {}), ...raw, bankId: prev?.bankId || raw.id, apiSource: prev?.apiSource || raw.assessmentType || "official", targets: prev?.targets, bankStatus: prev?.bankStatus || raw.bankStatus, statusLabel: prev?.statusLabel || raw.statusLabel, startAtLocal: prev?.startAtLocal || raw.startDate || "", endAtLocal: prev?.endAtLocal || raw.endDate || "", status: prev?.bankStatus === "open" ? "active" : prev?.bankStatus === "closed" ? "expired" : prev ? "inactive" : raw.status });
+        }
+        exams = [...byId.values()] as Exam[];
+      }
+      return combineExamSources({ exams, failures });
     }
     return apiClient.get<Exam[]>("/api/exams");
   },
 
   async getExamById(id: string): Promise<Exam & { questions: Question[] }> {
     if (isLegacyAppsScriptAuthMode()) {
-      const exams = (await this.getExams()) as ExamWithBank[];
+      // A sibling source failing must not block an exam that did load.
+      const exams = (await this.getExams().catch((error: any) => {
+        if (error instanceof ExamLoadError) return error.partial;
+        throw error;
+      })) as ExamWithBank[];
       const exam = exams.find(item => item.id === id);
       if (!exam) throw new Error("Không tìm thấy kỳ kiểm tra đã chọn.");
       const response = exam.apiSource === "mock" ? await this.getMockExamQuestions(exam.bankId) : await this.getExamQuestions(exam.bankId);
@@ -703,11 +760,13 @@ export const examService = {
   },
 
   async createExam(data: Partial<Exam>): Promise<Exam> {
-    return apiClient.post<Exam>("/api/exams", data);
+    try { return await apiClient.post<Exam>("/api/exams", data); }
+    finally { clearExamBankListCache(); }
   },
 
   async updateExam(id: string, data: Partial<Exam>): Promise<Exam> {
-    return apiClient.patch<Exam>(`/api/exams/${id}`, data);
+    try { return await apiClient.patch<Exam>(`/api/exams/${id}`, data); }
+    finally { clearExamBankListCache(); }
   },
 
   async startExam(examId: string, remediationAssignmentId?: string): Promise<ExamAttempt> {
@@ -733,9 +792,9 @@ export const examService = {
 
   /** Vòng đời kỳ kiểm tra qua endpoint phê duyệt/công bố của máy chủ;
    *  không sửa lifecycleStatus bằng PATCH (máy chủ từ chối). */
-  async approveExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/approve`, {}); },
-  async publishExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/publish`, {}); },
-  async archiveExam(id: string): Promise<Exam> { return apiClient.post<Exam>(`/api/exams/${id}/archive`, {}); },
+  async approveExam(id: string): Promise<Exam> { try { return await apiClient.post<Exam>(`/api/exams/${id}/approve`, {}); } finally { clearExamBankListCache(); } },
+  async publishExam(id: string): Promise<Exam> { try { return await apiClient.post<Exam>(`/api/exams/${id}/publish`, {}); } finally { clearExamBankListCache(); } },
+  async archiveExam(id: string): Promise<Exam> { try { return await apiClient.post<Exam>(`/api/exams/${id}/archive`, {}); } finally { clearExamBankListCache(); } },
   async getExamResults(id: string): Promise<any> { return apiClient.get<any>(`/api/exams/${id}/results?page=1&pageSize=200`); }
 };
 

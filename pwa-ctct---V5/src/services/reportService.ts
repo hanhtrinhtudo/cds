@@ -1,7 +1,7 @@
 import { canonicalUnitName } from "../utils/unitCatalog";
 import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, militiaCategoryLabel, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
-import { classifyOfficialScore, OFFICIAL_PASS_SCORE } from "../utils/assessment";
-import { isRemediationAssignment, selectRemediationComparison } from "../utils/remediation";
+import { attemptScore, classifyOfficialScore, dedupeAttempts, isOfficialPass, resolveAttemptKind } from "../utils/assessment";
+import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows, isRemediationAssignment, remediationLinkKeys, selectRemediationComparison } from "../utils/remediation";
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { examService } from "./examService";
@@ -136,6 +136,27 @@ export interface ReportInput {
   filters: ReportFilters; now?: Date;
 }
 
+/** Phạm vi đơn vị của báo cáo, dùng chung cho danh sách kết quả ở mục
+ *  Kiểm tra: người thuộc đơn vị khác bị loại kể cả khi mã thôn/đối tượng
+ *  trùng mã Yên Thế; đơn vị không rõ chỉ nhận diện qua thôn/đối tượng. */
+export function isReportUnitScopeUser(u: any): boolean {
+  if (!u) return false;
+  const unit = canonicalUnitName(u.organizationName || u.unitId || u.unit);
+  if (unit) return unit === REPORT_UNIT_NAME;
+  return Boolean(resolveVillage(u.villageId || u.village).village?.id)
+    || Boolean(normalizeMilitiaCategory(u.militiaCategory));
+}
+/** Lượt làm bài có thuộc phạm vi báo cáo không (người đã biết theo đơn vị;
+ *  người chưa có trong danh bạ chỉ khi chính bản ghi chứng minh thôn/đối
+ *  tượng thuộc phạm vi). */
+export function attemptInReportScope(attempt: any, users: any[] = []): boolean {
+  const user = (users || []).find(u => [u?.id, u?.username, u?.email]
+    .some(k => k && String(k) === String(attempt?.userId || attempt?.learnerId || "")));
+  if (user) return isReportUnitScopeUser(user);
+  return Boolean(resolveVillage(attempt?.villageId || attempt?.village).village?.id)
+    || Boolean(normalizeMilitiaCategory(attempt?.militiaCategory || attempt?.category));
+}
+
 const DAY = 86400000;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const dateLabel = (d: Date) => d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -225,15 +246,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const userCategory = (u: any): string => normalizeMilitiaCategory(u?.militiaCategory) || "";
   // Phạm vi báo cáo là Ban CHQS xã Yên Thế: người có thôn/bản hoặc đối tượng
   // lực lượng thuộc phạm vi; cán bộ các phòng cấp trên không đưa vào báo cáo.
-  const inUnitScope = (u: any): boolean => {
-    if (!u) return false;
-    const unit = canonicalUnitName(u.organizationName || u.unitId || u.unit);
-    // A known other unit is out of scope even when village/category codes
-    // collide with Yên Thế codes (ORG-04). Unknown legacy unit ids may
-    // still be identified by their militia village/category profile.
-    if (unit) return unit === REPORT_UNIT_NAME;
-    return Boolean(userVillageId(u)) || Boolean(userCategory(u));
-  };
+  const inUnitScope = isReportUnitScopeUser;
   const scopeUsers = users.filter(inUnitScope);
   const matchVillageCategory = (villageId: string, category: string): boolean =>
     (!filters.villageId || villageId === filters.villageId) &&
@@ -276,7 +289,12 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   }
   const matchPlan = (planId: unknown): boolean => !filters.planId || String(planId || "") === filters.planId;
   const matchLesson = (...ids: unknown[]): boolean => !filters.lessonId || ids.some(id => lessonIds.has(String(id || "")));
-  const matchExam = (examId: unknown): boolean => !filters.examId || String(examId || "") === filters.examId;
+  const selectedExamAliases = new Set<string>(filters.examId ? [String(filters.examId)] : []);
+  if (filters.examId) (input.exams || []).forEach((e: any) => {
+    const keys = [e?.id, e?.bankId].filter(k => k !== null && k !== undefined && String(k) !== "").map(String);
+    if (keys.includes(String(filters.examId))) keys.forEach(k => selectedExamAliases.add(k));
+  });
+  const matchExam = (examId: unknown): boolean => !filters.examId || selectedExamAliases.has(String(examId || ""));
   const noLinkNote = (what: string) => `Bộ lọc ${what} không có liên kết với mục này nên không hiển thị số liệu không liên quan.`;
 
   const sourceState = (key: keyof NonNullable<ReportInput["sources"]>): ReportSection["state"] => {
@@ -372,16 +390,18 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const practiceAgg = aggregatePracticeEvents(events.filter(e => matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId));
   const practiceEvents = practiceAgg.events;
   const practiceScores = practiceEvents.map(e => Number(e.score));
-  const attempts = dedupeById(input.assessmentAttempts || [])
+  const attempts = dedupeAttempts(input.assessmentAttempts || [])
     .filter(a => inPeriod(a.submittedAt || a.startedAt || a.createdAt))
     .filter(a => ["submitted", "graded", "reviewed"].includes(String(a.status || "submitted")))
-    .map(a => ({ item: a, user: learnerInScope(a.userId || a.learnerId, a.villageId, a.militiaCategory), score: finiteReportNumber(a.score) }))
-    .filter(x => x.user && x.score !== null && x.score >= 0 && x.score <= 10);
-  // Unknown type must never default to official: practice/review attempts
-  // without an explicit exam type were labelled official and inflated the
-  // official average. Only explicit official/mock counts in those sections.
-  const examById = new Map((input.exams || []).map((e: any) => [String(e.id), e]));
-  const examTypeOf = (a: any): string => String(a.assessmentType || examById.get(String(a.examId))?.assessmentType || "unknown");
+    // Chờ máy chủ xác nhận (gradedByBackend=false) không vào số chính thức.
+    .filter(a => a.gradedByBackend !== false)
+    .map(a => ({ item: a, user: learnerInScope(a.userId || a.learnerId, a.villageId, a.militiaCategory), score: attemptScore(a) }))
+    .filter(x => x.user && x.score !== null);
+  // Cùng bộ chọn loại với Kiểm tra/Chất lượng/Hồ sơ: kỳ đã biết quyết định,
+  // không rõ loại thì không tính vào sổ chính thức hay thi thử.
+  const examById = new Map<string, any>();
+  (input.exams || []).forEach((e: any) => [e?.id, e?.bankId].forEach(k => { if (k) examById.set(String(k), e); }));
+  const examTypeOf = (a: any): string => resolveAttemptKind(a, input.exams || []) || "unknown";
   const mockAttempts = attempts.filter(({ item }) => examTypeOf(item) === "mock" && matchExam(item.examId) && matchLesson(item.topicId, ...(examById.get(String(item.examId))?.topicIds || [])) && matchPlan(item.planId));
   const practiceGroups = new Map<string, { village: string; turns: number; people: Set<string>; scores: number[] }>();
   practiceEvents.forEach(e => {
@@ -403,24 +423,39 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     Array.from(practiceGroups.values()).sort((a, b) => a.village.localeCompare(b.village, "vi"))
       .map(g => [g.village, String(g.turns), String(g.people.size), formatReportValue(avg(g.scores))]),
     "Ôn tập và thi thử chỉ để luyện tập, không cộng vào kết quả kiểm tra chính thức.");
+  if (sourceState("official") !== "ok") {
+    // Lượt thi thử lấy từ nguồn kết quả kiểm tra: nguồn lỗi => chưa có số,
+    // không hiển thị 0 lượt thi thử.
+    practiceSection.metrics = practiceSection.metrics.map(m =>
+      m.label.includes("thi thử") ? { ...m, value: null, detail: "Chưa tải được kết quả kiểm tra từ máy chủ" } : m);
+    if (sourceState("analytics") === "ok") {
+      practiceSection.state = practiceEvents.length ? "ok" : "error";
+      practiceSection.note = "Chưa tải được kết quả thi thử từ máy chủ. Đây là lỗi tải, không phải 0 lượt thi thử.";
+    }
+  } else if (sourceState("analytics") !== "ok") {
+    // Nguồn ôn tập lỗi nhưng thi thử đã tải: giữ số thi thử thật.
+    practiceSection.metrics = practiceSection.metrics.map(m =>
+      m.label === "Lượt thi thử" ? { ...m, value: mockAttempts.length }
+      : m.label === "Điểm thi thử trung bình" ? { ...m, value: avg(mockAttempts.map(x => x.score as number)) }
+      : { ...m, value: null });
+  }
 
   // --- Kiểm tra chính thức + phân loại ---
   const officialAttempts = attempts.filter(({ item }) => examTypeOf(item) === "official" && matchExam(item.examId) && matchLesson(item.topicId, ...(examById.get(String(item.examId))?.topicIds || [])) && matchPlan(item.planId));
-  const passingScoreOf = (_a: any): number => OFFICIAL_PASS_SCORE;
-  const officialPassed = officialAttempts.filter(({ item, score }) => (score as number) >= passingScoreOf(item)).length;
+  const officialPassed = officialAttempts.filter(({ score }) => isOfficialPass(score as number)).length;
   const officialByExam = new Map<string, { title: string; turns: number; people: Set<string>; scores: number[]; passed: number }>();
   officialAttempts.forEach(({ item, score }) => {
     const title = String(examById.get(String(item.examId))?.title || item.examTitle || "Kỳ kiểm tra chính thức");
     const g = officialByExam.get(title) || { title, turns: 0, people: new Set<string>(), scores: [], passed: 0 };
     g.turns++; g.people.add(String(item.userId || item.learnerId)); g.scores.push(score as number);
-    if ((score as number) >= passingScoreOf(item)) g.passed++;
+    if (isOfficialPass(score as number)) g.passed++;
     officialByExam.set(title, g);
   });
   const officialSection = section("official", REPORT_KIND_LABELS.official, "official", officialAttempts.length > 0, [
     { label: "Lượt kiểm tra chính thức", value: officialAttempts.length },
     { label: "Số người kiểm tra", value: new Set(officialAttempts.map(({ item }) => String(item.userId || item.learnerId))).size },
     { label: "Điểm chính thức trung bình", value: avg(officialAttempts.map(x => x.score as number)) },
-    { label: "Tỷ lệ đạt", value: rate(officialPassed, officialAttempts.length), suffix: "%", detail: `${officialPassed}/${officialAttempts.length} lượt đạt sàn của kỳ` }
+    { label: "Tỷ lệ đạt", value: rate(officialPassed, officialAttempts.length), suffix: "%", detail: `${officialPassed}/${officialAttempts.length} lượt đạt từ 5 điểm` }
   ], ["Kỳ kiểm tra", "Lượt", "Số người", "Điểm TB", "Đạt"],
     Array.from(officialByExam.values()).map(g => [g.title, String(g.turns), String(g.people.size), formatReportValue(avg(g.scores)), `${g.passed}/${g.turns}`]));
   const classifications = ["Giỏi", "Khá", "Đạt", "Không đạt"] as const;
@@ -438,27 +473,38 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(r => matchLesson(r.payload?.topicId) && matchPlan(r.payload?.planId) && !filters.examId)
     .map(r => ({ record: r, user: learnerInScope(r.learnerId || r.payload?.learnerId, r.villageId, r.militiaCategory) }))
     .filter(x => x.user);
-  const allAttemptsRaw = dedupeById(input.assessmentAttempts || []);
-  const attemptByKey = new Map(allAttemptsRaw.flatMap((a:any)=>[a.id,a.ResultID,a.AttemptID,a.resultId].filter(Boolean).map(k=>[String(k),a] as const)));
-  const linkedRemediation = dedupeById(input.assignmentItems || []).filter((a:any)=>isRemediationAssignment(a)&&matchLesson(a.topicId)&&matchPlan(a.planId)&&!filters.examId)
+  const allAttemptsRaw = dedupeAttemptsByIdentity(input.assessmentAttempts || []);
+  const attemptByKey = attemptByIdentity(allAttemptsRaw);
+  const allLinkedAssignments = dedupeRemediationRows((input.assignmentItems || []).filter((a:any)=>isRemediationAssignment(a)));
+  const linkedRemediation = allLinkedAssignments.filter((a:any)=>matchLesson(a.topicId)&&matchPlan(a.planId)&&!filters.examId)
     .map((a:any)=>({assignment:a,user:learnerInScope(a.assignedToUserId||a.userId||a.learnerId,a.villageId,a.militiaCategory)}))
     .filter((x:any)=>x.user && (inPeriod(x.assignment.createdAt)||inPeriod(x.assignment.deadline)||allAttemptsRaw.some((t:any)=>t.remediationAssignmentId===x.assignment.id&&inPeriod(t.submittedAt||t.startedAt))))
     .map(({assignment,user}:any)=>{const before=attemptByKey.get(String(assignment.sourceAttemptId||""));const cmp=selectRemediationComparison(assignment,before,allAttemptsRaw);return{assignment,user,beforeScore:cmp.before?finiteReportNumber(cmp.before.score):null,afterScore:cmp.after?finiteReportNumber(cmp.after.score):null,delta:cmp.delta};});
-  const linkedIds=new Set(linkedRemediation.map((x:any)=>String(x.assignment.id)));
-  const qualityOnly=remediation.filter(({record}:any)=>!linkedIds.has(String(record.payload?.reviewAssignmentId||record.payload?.assignmentId||"")));
+  // A quality plan and its review assignment are one row (matched by
+  // assignment id OR learner+topic+source), even when period filters keep
+  // only one side in scope; duplicate plans collapse the same way.
+  const linkedKeys=new Set(allLinkedAssignments.flatMap((a:any)=>remediationLinkKeys(a)));
+  const qualityOnly=dedupeRemediationRows(remediation.filter(({record}:any)=>!remediationLinkKeys(record).some(k=>linkedKeys.has(k)))
+    .map(({record,user}:any)=>({id:record.id,record,user,payload:record.payload,learnerId:record.learnerId})))
+    .map(({record,user}:any)=>({record,user}));
   const remediationRows=[
     ...linkedRemediation.map((x:any)=>[String(x.user.fullName||"Người học"),villageNameOf(x.user,x.assignment.villageId),String(x.assignment.topicTitle||x.assignment.title||"Ôn tập củng cố"),statusVn(x.assignment.participantStatus||x.assignment.status),safeReportDateLabel(x.assignment.deadline),x.beforeScore===null?"Chưa có":formatReportValue(x.beforeScore),x.afterScore===null?"Chưa có lượt kiểm tra lại":formatReportValue(x.afterScore),x.delta===null?"":`${x.delta>0?"+":""}${formatReportValue(x.delta)}`]),
-    ...qualityOnly.map(({record,user}:any)=>[String(user.fullName||record.payload?.learnerName||"Người học"),villageNameOf(user,record.villageId),String(record.payload?.topicTitle||record.payload?.action||"Ôn tập củng cố"),statusVn(record.status),safeReportDateLabel(record.payload?.dueDate),finiteReportNumber(record.payload?.baselineScore)===null?"Chưa có":formatReportValue(finiteReportNumber(record.payload?.baselineScore)),finiteReportNumber(record.payload?.afterScore)===null?"Chưa có lượt kiểm tra lại":formatReportValue(finiteReportNumber(record.payload?.afterScore)),finiteReportNumber(record.payload?.baselineScore)!==null&&finiteReportNumber(record.payload?.afterScore)!==null?`${Number(record.payload.afterScore)-Number(record.payload.baselineScore)>0?"+":""}${formatReportValue(Number(record.payload.afterScore)-Number(record.payload.baselineScore))}`:""])
+    ...qualityOnly.map(({record,user}:any)=>[String(user.fullName||record.payload?.learnerName||"Người học"),villageNameOf(user,record.villageId),String(record.payload?.topicTitle||record.payload?.action||"Ôn tập củng cố"),statusVn(record.status),safeReportDateLabel(record.payload?.dueDate),finiteReportNumber(record.payload?.baselineScore)===null?"Chưa có":formatReportValue(finiteReportNumber(record.payload?.baselineScore)),finiteReportNumber(record.payload?.afterScore)===null||!record.payload?.retestAttemptId||String(record.payload.retestAttemptId)===String(record.payload?.sourceAttemptId||"")?"Chưa có lượt kiểm tra lại":formatReportValue(finiteReportNumber(record.payload?.afterScore)),finiteReportNumber(record.payload?.baselineScore)!==null&&finiteReportNumber(record.payload?.afterScore)!==null&&record.payload?.retestAttemptId&&String(record.payload.retestAttemptId)!==String(record.payload?.sourceAttemptId||"")?`${Number(record.payload.afterScore)-Number(record.payload.baselineScore)>0?"+":""}${formatReportValue(Number(record.payload.afterScore)-Number(record.payload.baselineScore))}`:""])
   ];
   const deltas=linkedRemediation.map((x:any)=>x.delta).filter((v:any)=>v!==null);
   const remediationTotal=linkedRemediation.length+qualityOnly.length;
   const remediationSection = section("remediation", REPORT_KIND_LABELS.remediation, "quality", remediationTotal > 0, [
     { label: "Kế hoạch củng cố", value: remediationTotal },
-    { label: "Đã kiểm tra lại", value: linkedRemediation.filter((x:any)=>x.afterScore!==null).length },
+    { label: "Đã kiểm tra lại", value: linkedRemediation.filter((x:any)=>x.afterScore!==null).length + qualityOnly.filter(({record}:any)=>finiteReportNumber(record.payload?.afterScore)!==null&&record.payload?.retestAttemptId&&String(record.payload.retestAttemptId)!==String(record.payload?.sourceAttemptId||"")).length },
     { label: "Chênh lệch trung bình", value: deltas.length?deltas.reduce((a:number,b:number)=>a+b,0)/deltas.length:null, detail: deltas.length?`Từ ${deltas.length} cặp trước/sau`:"Chưa có cặp trước/sau" },
     { label: "Đã hoàn thành", value: linkedRemediation.filter((x:any)=>x.assignment.participantStatus==="completed").length + qualityOnly.filter(({record}:any)=>record.status==="completed").length }
   ], ["Người học", "Thôn/bản", "Nội dung củng cố", "Trạng thái", "Hạn", "Điểm trước", "Điểm kiểm tra lại", "Chênh lệch"],
     remediationRows.slice(0,100), remediationRows.length>100?`Chỉ hiển thị/xuất 100/${remediationRows.length} bản ghi đầu tiên.`:"Điểm trước là lượt gốc, điểm kiểm tra lại là lượt riêng đã liên kết; kết quả gốc không bị ghi đè.");
+  if (sourceState("official") !== "ok") {
+    remediationSection.metrics = remediationSection.metrics.map(m =>
+      ["Đã kiểm tra lại", "Chênh lệch trung bình"].includes(m.label)
+        ? { ...m, value: null, detail: "Chưa tải được kết quả kiểm tra từ máy chủ" } : m);
+  }
   // --- Học tập trung ---
   const sessions = dedupeById(input.centralizedSessions || [])
     .filter(s => inPeriod(s.startsAt || s.createdAt) && matchLesson(s.topicId) && matchPlan(s.planId) && !filters.examId)
