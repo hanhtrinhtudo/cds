@@ -347,6 +347,25 @@ const legacyRequestTransport = async (action: string, payload: Record<string, an
   return json;
 };
 
+/**
+ * WP-03 browser verification only. This deliberately has no Production
+ * path: it runs only on the verified Deploy Preview (pinned TEST backend)
+ * and keeps the current/learner tokens inside the browser session.
+ */
+export const legacyTestPreviewAction = async (
+  action: string,
+  payload: Record<string, any> = {},
+  tokenOverride?: string | null,
+): Promise<any> => {
+  if (!isVerifiedTestPreview() || !LEGACY_AUTH_MODE) {
+    throw new ApiError("Kiểm chứng WP-03 chỉ chạy trên Deploy Preview TEST đã xác minh.", 403, {
+      code: "TEST_PREVIEW_REQUIRED", action,
+    });
+  }
+  const token = tokenOverride === undefined ? getAuthToken() : tokenOverride;
+  return legacyRequestTransport(action, payload, undefined, token);
+};
+
 const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, boundToken?: string | null): Promise<T | undefined> => {
   if (!LEGACY_AUTH_MODE || /^https?:\/\//i.test(endpoint)) return undefined;
   const method = (options.method || "GET").toUpperCase();

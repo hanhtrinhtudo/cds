@@ -111,6 +111,8 @@ export interface ReportFilters {
   period: ReportPeriodPreset; customFrom?: string; customTo?: string;
   kind: ReportKind; planId?: string; lessonId?: string; examId?: string;
   villageId?: string; category?: string;
+  /** Register/inspection unit scope; undefined = Yên Thế, "__all__" = every canonical unit the backend returned. */
+  unitName?: string;
 }
 export interface ReportPeriod { from: Date; toExclusive: Date; label: string; valid: boolean; error?: string }
 export type ReportSourceState = "ok" | "error" | "unavailable";
@@ -622,12 +624,35 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     const learner = directory.get(String(r.learnerId || r.payload?.learnerId || ""));
     return String(learner?.organizationName || learner?.unit || learner?.unitId || "");
   };
+  const selectedReportUnit = filters.unitName === "__all__" ? "__all__"
+    : canonicalUnitName(filters.unitName || REPORT_UNIT_NAME);
+  const recordUnitName = (r: any) => canonicalUnitName(registerUnitLabel(r, registerLearnerUnit(r)));
+  const inSelectedReportUnit = (r: any): boolean => {
+    const unit = recordUnitName(r);
+    if (selectedReportUnit === "__all__") return unit !== UNKNOWN_UNIT_NAME;
+    // Legacy Yên Thế rows may carry no unit; never let that legacy bucket
+    // leak into another unit's report.
+    return unit === selectedReportUnit
+      || (selectedReportUnit === REPORT_UNIT_NAME && unit === UNKNOWN_UNIT_NAME
+        && !String(registerUnitLabel(r, registerLearnerUnit(r)) || "").trim());
+  };
+  const selectedUnitLearner = (r: any): any | null => {
+    const learnerId = r.learnerId || r.payload?.learnerId;
+    const user = directory.get(String(learnerId || ""));
+    if (user) {
+      const unit = canonicalUnitName(user.organizationName || user.unit || user.unitId);
+      const unitOk = selectedReportUnit === "__all__" ? unit !== UNKNOWN_UNIT_NAME
+        : unit === selectedReportUnit || (selectedReportUnit === REPORT_UNIT_NAME && isReportUnitScopeUser(user));
+      return unitOk && matchVillageCategory(userVillageId(user), userCategory(user)) ? user : null;
+    }
+    if (filters.villageId || filters.category) return null;
+    return inSelectedReportUnit(r) ? { id: String(learnerId || "") } : null;
+  };
   const registers = quality.filter(r => r.type === "register"
       // Lock/report scope is unit+period: another canonical unit's register
       // (e.g. locked Phòng HC-KT 2026-12) never enters this Yên Thế report
       // and must not consume a dedupe key that hides the Yên Thế row.
-      && [UNKNOWN_UNIT_NAME, REPORT_UNIT_NAME].includes(
-        canonicalUnitName(registerUnitLabel(r, registerLearnerUnit(r))))
+      && inSelectedReportUnit(r)
       && (registerPeriodInRange(r.payload?.period)
         || (!/^\d{4}-\d{2}$/.test(String(r.payload?.period || "")) && inPeriod(r.createdAt))))
     .filter(r => matchPlan(r.payload?.planId) && matchLesson(r.payload?.topicId) && matchExam(r.payload?.examId))
@@ -635,7 +660,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       || String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")))
     .filter(r => {
       let refs: string[] = []; try { refs = JSON.parse(r.payload?.sourceRefs || "[]"); } catch { refs = []; }
-      const unitLabel = registerUnitLabel(r, registerLearnerUnit(r));
+      const unitLabel = recordUnitName(r);
       const keys = [
         r.payload?.period ? `period:${r.learnerId || r.payload?.learnerId}:${unitLabel}:${r.payload.period}` : "",
         ...[r.payload?.sourceRef, ...(Array.isArray(refs) ? refs : [])].filter(Boolean)
@@ -644,17 +669,16 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       if (keys.some(k => registerSeen.has(k))) return false;
       keys.forEach(k => registerSeen.add(k)); return true;
     })
-    .map(r => ({ record: r, user: learnerInScope(r.learnerId || r.payload?.learnerId, r.villageId, r.militiaCategory) }))
-    .filter(x => x.user || (!filters.villageId && !filters.category
-      && canonicalUnitName(x.record.unit) === REPORT_UNIT_NAME
-      && !directory.has(String(x.record.learnerId || x.record.payload?.learnerId || ""))));
+    .map(r => ({ record: r, user: selectedUnitLearner(r) }))
+    .filter(x => x.user);
   const inspections = quality.filter(r => r.type === "inspection"
+      && inSelectedReportUnit(r)
       && (registerPeriodInRange(r.payload?.period) || inPeriod(r.createdAt)))
     .filter(r => matchPlan(r.payload?.planId) && !filters.examId)
     .filter(r => {
       const learnerId = r.learnerId || r.payload?.learnerId;
       if (!learnerId) return !filters.villageId && !filters.category;
-      return !!learnerInScope(learnerId, r.villageId, r.militiaCategory);
+      return !!selectedUnitLearner(r);
     });
   const inspectionKindVn = (k: unknown) => ({ retest: "Kiểm tra lại", appeal: "Phúc khảo", inspection: "Phúc tra" } as Record<string, string>)[String(k || "")] || "Chưa xác định";
   const lockedPeriodCount = lockedRegisterUnitPeriods(
@@ -706,7 +730,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const examLabel = filters.examId
     ? String((input.exams || []).find(e => e.id === filters.examId)?.title || "Kỳ kiểm tra đã chọn")
     : "Tất cả kỳ kiểm tra";
-  const scopeLabel = `${REPORT_UNIT_NAME} · ${villageLabel} · ${categoryLabel} · ${planLabel} · ${lessonLabel} · ${examLabel}`;
+  const scopeLabel = `${selectedReportUnit === "__all__" ? "Tất cả đơn vị được cấp quyền" : selectedReportUnit} · ${villageLabel} · ${categoryLabel} · ${planLabel} · ${lessonLabel} · ${examLabel}`;
 
   const auditInScope = normalizeAuditRows(input.auditLogs || [], users)
     .filter(row => {
@@ -809,7 +833,7 @@ export const REPORT_CATEGORY_OPTIONS = MILITIA_CATEGORIES.map(c => ({ value: c.c
 /** Hàng xuất CSV khớp đúng số liệu đang hiển thị, kèm tiêu đề/kỳ/phạm vi/thời gian xuất. */
 export function buildReportExportRows(report: UnifiedReport, filters: ReportFilters, exportedAt = new Date()): string[][] {
   const rows: string[][] = [
-    [`Báo cáo ${REPORT_KIND_LABELS[filters.kind].toLocaleLowerCase("vi")} giáo dục chính trị`, REPORT_UNIT_NAME],
+    [`Báo cáo ${REPORT_KIND_LABELS[filters.kind].toLocaleLowerCase("vi")} giáo dục chính trị`, filters.unitName === "__all__" ? "Tất cả đơn vị được cấp quyền" : canonicalUnitName(filters.unitName || REPORT_UNIT_NAME)],
     ["Kỳ báo cáo", report.period.label],
     ["Phạm vi", report.scopeLabel],
     ["Thời gian xuất", exportedAt.toLocaleString("vi-VN")],
