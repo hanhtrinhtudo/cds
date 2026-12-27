@@ -35,6 +35,24 @@ register's official result from one of the two `TEST-HC-KT-2026-12`
 exams — and refuses on any mismatch before any password reset. Unit
 tests cover the unmarked fixture and eight mismatch refusals. Still
 preparation evidence only until rerun live on Preview.
+INS03-D mismatch fix 2026-12-27: Apps Script TEST period-lock guard
+included `inspection`, so an appeal with a mismatched source in locked
+HC-KT 2026-12 was masked as `REGISTER_LOCKED` before source validation,
+diverging from `educationQualityRecords.ts` (INS exception: a valid
+appeal/retest/phúc tra dossier may open/process for a locked period and
+never rewrites the locked register). Fixed parity in TEST source +
+owner deploy copy (byte-identical, sha256
+`33f100c9a0cd9fa179287ab7b618ebc7cb351653bd6ae472a8c14717800785ee`):
+period lock now covers register/assessment/recognition only, so
+mismatched linkage surfaces `INSPECTION_SOURCE_MISMATCH`. Regression:
+TS store + real Apps Script source (Sheets fake) both prove mismatch
+rejection without `REGISTER_LOCKED`, valid locked-period appeal opens,
+locked register unchanged; full local regression PASS exit 0
+(`test:wp01`, `test:wp02`, `test:wp03-batch1..4`, `lint`, `build`).
+Still preparation evidence only: owner must redeploy the updated file
+to `V6_PRO_SHEET_API_REBUILT_STAGING` (New version, URL kept), upload
+to PR #4, then rerun the browser verifier live before INS-03 (or any
+of the 5 PARTIAL) can close. No merge, no Production, no WP-04.
 
 FIX-01 + verify-existing update 2026-12-27: duplicate published/open
 `TEST-HC-KT-2026-12` exams `exam_1798353191420` and
