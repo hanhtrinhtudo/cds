@@ -1,0 +1,816 @@
+#!/usr/bin/env node
+/**
+ * WP-03 Batch 4 integrated E2E runtime check (manual, opt-in only).
+ *
+ * Target: ONLY the pinned TEST Apps Script parsed from
+ * src/config/previewBackend.ts (VERIFIED_TEST_BACKEND_URL). There is no
+ * URL override: an env/flag cannot point this script at Production.
+ *
+ * Modes
+ *   dry-run (default): health + admin login + read-only counts. No
+ *     business writes (login itself creates a session/audit row server-side).
+ *   writes: requires BOTH --confirm-test-writes AND
+ *     CDS_WP03_B4_ALLOW_TEST_WRITES=1. Either one alone refuses to run.
+ *
+ * Credentials (never logged, never written to the state file):
+ *   CDS_WP03_TEST_ADMIN_USERNAME, CDS_WP03_TEST_ADMIN_PASSWORD
+ *
+ * Integrated flow, synthetic cohort A/B/C/D, everything prefixed
+ * TEST-WP03-B4-<ts>: plan -> lesson -> questions -> assign -> centralized
+ * session -> attendance -> interactive -> reflection/quiz/completion ->
+ * makeup -> official exam -> register -> remediation -> retest ->
+ * register re-aggregation -> appeal (phúc khảo) -> phúc tra, plus
+ * reliability negatives, relogin persistence and concurrent idempotent
+ * retries. Calls are sequential; retries happen only on lock-timeout /
+ * transient errors and only for idempotent (deterministic-id) operations.
+ *
+ * REGISTER LOCK IS DELIBERATELY NOT EXECUTED AT RUNTIME: locking the
+ * current period would freeze the shared TEST register for everyone.
+ * Lock behaviour is asserted by unit tests only
+ * (scripts/wp03-register.test.mts, scripts/wp03-inspection.test.mts).
+ *
+ * Resume: state (ids + synthetic learner passwords) is kept in a
+ * chmod-600 file under /tmp (default) or --state <path>. Re-running with
+ * the same state reuses the prefix and read-back checks skip work that
+ * already landed. Records are NOT cleaned up afterwards; they stay in
+ * TEST under the run prefix for inspection.
+ *
+ * Usage:
+ *   CDS_WP03_TEST_ADMIN_USERNAME=... CDS_WP03_TEST_ADMIN_PASSWORD=... \
+ *     node scripts/wp03-batch4-e2e-runtime.mjs [--dry-run]
+ *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 ... \
+ *     node scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes [--state /tmp/x.json]
+ */
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const LOCK_NOTE =
+  "REGISTER LOCK: not executed at runtime (would freeze the shared TEST period); " +
+  "lock behaviour is asserted by unit tests scripts/wp03-register.test.mts + scripts/wp03-inspection.test.mts only.";
+
+// ---------------------------------------------------------------- args ---
+const argv = process.argv.slice(2);
+if (argv.includes("--help") || argv.includes("-h")) {
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("*/")[0].replace(/^#![^\n]*\n/, ""));
+  process.exit(0);
+}
+const KNOWN = new Set(["--dry-run", "--confirm-test-writes", "--state"]);
+let stateArg = "";
+for (let i = 0; i < argv.length; i++) {
+  if (!KNOWN.has(argv[i])) { console.error(`Unknown argument: ${argv[i]} (see --help)`); process.exit(2); }
+  if (argv[i] === "--state") { stateArg = argv[++i] || ""; if (!stateArg) { console.error("--state needs a path"); process.exit(2); } }
+}
+const confirmFlag = argv.includes("--confirm-test-writes");
+const envAllow = process.env.CDS_WP03_B4_ALLOW_TEST_WRITES === "1";
+if (confirmFlag !== envAllow) {
+  console.error("Refusing: writes need BOTH --confirm-test-writes AND CDS_WP03_B4_ALLOW_TEST_WRITES=1; " +
+    "one alone is not opt-in. Nothing was sent.");
+  process.exit(2);
+}
+const WRITE = confirmFlag && envAllow;
+if (WRITE && argv.includes("--dry-run")) { console.error("Refusing: --dry-run with write opt-in is contradictory."); process.exit(2); }
+
+const ADMIN_USERNAME = process.env.CDS_WP03_TEST_ADMIN_USERNAME || "";
+const ADMIN_PASSWORD = process.env.CDS_WP03_TEST_ADMIN_PASSWORD || "";
+if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+  console.error("Missing CDS_WP03_TEST_ADMIN_USERNAME and/or CDS_WP03_TEST_ADMIN_PASSWORD (values are never logged). Nothing was sent.");
+  process.exit(2);
+}
+
+// ------------------------------------------------- pinned TEST backend ---
+const previewSrc = readFileSync(join(ROOT, "src/config/previewBackend.ts"), "utf8");
+const urlMatch = previewSrc.match(/VERIFIED_TEST_BACKEND_URL\s*=\s*"([^"]+)"/);
+assert.ok(urlMatch, "VERIFIED_TEST_BACKEND_URL not found in src/config/previewBackend.ts");
+const BACKEND = new URL(urlMatch[1]);
+assert.equal(BACKEND.protocol, "https:");
+assert.equal(BACKEND.hostname, "script.google.com", "pinned backend must be Apps Script");
+assert.match(BACKEND.pathname, /^\/macros\/s\/[^/]+\/exec$/, "pinned backend must be a /macros/s/.../exec deployment");
+
+// ------------------------------------------------------------- transport ---
+const secrets = new Set([ADMIN_PASSWORD]);
+const redact = (s) => {
+  let out = String(s ?? "");
+  for (const secret of secrets) if (secret) out = out.split(secret).join("[redacted]");
+  return out;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TRANSIENT = /lock|timed?\s?out|timeout|429|502|503|504|fetch failed|network|econnreset|socket/i;
+
+let queue = Promise.resolve(); // main flow is strictly sequential
+function call(action, payload = {}, opts = {}) {
+  const run = () => callWithRetry(action, payload, opts);
+  if (opts.concurrent) return run(); // deliberate concurrent-retry probe only
+  const p = queue.then(run, run);
+  queue = p.then(() => {}, () => {});
+  return p;
+}
+async function callWithRetry(action, payload, { token = null, idempotent = false, retries = 3 } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(BACKEND, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action, ...payload, token }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch { throw new Error(`${action}: non-JSON response (HTTP ${res.status})`); }
+      // HTTP 200 with ok:false is a failure, never data.
+      if (!res.ok || json?.ok === false || (typeof json?.error === "string" && json.error)) {
+        const err = new Error(`${action}: [${json?.code || res.status}] ${json?.error || json?.message || "failed"}`);
+        err.code = json?.code || "";
+        throw err;
+      }
+      assert.ok(json && typeof json === "object", `${action}: response must be a JSON object`);
+      return json;
+    } catch (err) {
+      lastErr = err;
+      const transient = TRANSIENT.test(`${err.code || ""} ${err.message || err}`) || err.name === "TimeoutError" || err.name === "AbortError";
+      // Retry lock timeouts / transient faults only when replay is safe:
+      // reads, or writes carrying deterministic ids / operation ids.
+      if (!transient || !idempotent || attempt === retries) throw new Error(redact(err.message || err));
+      await sleep([2000, 5000, 10000][attempt] || 10000);
+    }
+  }
+  throw lastErr;
+}
+const read = (action, payload, token) => call(action, payload, { token, idempotent: true });
+const write = (action, payload, token) => call(action, payload, { token, idempotent: true });
+async function expectFail(label, promise, pattern) {
+  try { await promise; } catch (err) {
+    if (pattern) assert.match(redact(err.message), pattern, `${label}: unexpected failure reason`);
+    console.log(`  negative ok: ${label}`);
+    return;
+  }
+  assert.fail(`${label}: expected failure but the call succeeded`);
+}
+const login = async (username, password) => {
+  const r = await call("login", { username, account: username, password }, { idempotent: true });
+  assert.ok(r.token && r.user?.id, `login ${username}: token/user missing`);
+  secrets.add(r.token);
+  return { token: r.token, user: r.user };
+};
+
+// ----------------------------------------------------------------- state ---
+const tsOf = (d = new Date()) => d.toISOString().replace(/[-:T]/g, "").slice(0, 14);
+let statePath = stateArg;
+let state = null;
+if (statePath && existsSync(statePath)) {
+  state = JSON.parse(readFileSync(statePath, "utf8"));
+  assert.match(String(state.prefix || ""), /^TEST-WP03-B4-\d{14}$/, "state prefix is not a WP03-B4 run");
+} else if (WRITE) {
+  const ts = tsOf();
+  state = { prefix: `TEST-WP03-B4-${ts}`, ts, createdAt: new Date().toISOString(), learners: {}, ids: {}, results: {}, done: {} };
+  statePath = statePath || `/tmp/cds-wp03-b4-${ts}.json`;
+}
+const saveState = () => {
+  if (!state) return;
+  const tmp = `${statePath}.tmp`;
+  const snapshot = JSON.parse(JSON.stringify(state, (k, v) => (k === "token" ? undefined : v)));
+  writeFileSync(tmp, JSON.stringify(snapshot, null, 2), { mode: 0o600 });
+  renameSync(tmp, statePath);
+  chmodSync(statePath, 0o600);
+};
+const step = async (name, fn) => {
+  const out = await fn();
+  if (state) { state.done[name] = new Date().toISOString(); saveState(); }
+  console.log(`PASS ${name}`);
+  return out;
+};
+
+// --------------------------------------------------------------- dry-run ---
+const REQUIRED_ACTIONS = [
+  "login", "me", "change_password", "admin_list_militia", "admin_bulk_create_militia",
+  "admin_confirm_handover", "admin_assign_militia", "my_assignments", "admin_assignment_report",
+  "assignment_progress", "assessment_questions_list", "assessment_question_upsert",
+  "assessment_question_transition", "assessment_exam_upsert", "assessment_exam_approve",
+  "assessment_exam_publish", "assessment_exams", "assessment_exam_start", "assessment_submit",
+  "assessment_results", "remedial_assign", "remediation_comparison", "centralized_create",
+  "centralized_sessions", "centralized_transition", "centralized_register",
+  "centralized_attendance", "centralized_makeup", "centralized_report", "interactive_answer",
+  "interactive_aggregate", "quality_records_list", "quality_record_upsert",
+];
+async function preflight() {
+  const health = await read("system.health", {});
+  assert.equal(health.ok, true, "system.health not ok");
+  const missing = REQUIRED_ACTIONS.filter((a) => !(health.actions || []).includes(a));
+  assert.deepEqual(missing, [], `TEST backend missing actions (deploy current TEST Apps Script first): ${missing.join(", ")}`);
+  const persistence = await read("persistence.health", {});
+  assert.equal(persistence.ok, true, "persistence.health not ok");
+  const admin = await login(ADMIN_USERNAME, ADMIN_PASSWORD);
+  assert.ok(["admin", "political_officer"].includes(admin.user.role),
+    `admin account role must be admin/political_officer, got ${admin.user.role}`);
+  const [militia, quality, questions, exams, sessions, report, results] = [
+    await read("admin_list_militia", {}, admin.token),
+    await read("quality_records_list", {}, admin.token),
+    await read("assessment_questions_list", { page: 1, pageSize: 1 }, admin.token),
+    await read("assessment_exams", {}, admin.token),
+    await read("centralized_sessions", { page: 1, pageSize: 1 }, admin.token),
+    await read("admin_assignment_report", { page: 1, pageSize: 1 }, admin.token),
+    await read("assessment_results", { assessmentType: "official", page: 1, pageSize: 1 }, admin.token),
+  ];
+  const byType = {};
+  for (const r of quality.records || []) byType[r.type] = (byType[r.type] || 0) + 1;
+  const period = new Date().toISOString().slice(0, 7);
+  const lockedNow = (quality.records || []).some(
+    (r) => r.type === "register" && r.status === "locked" && String(r.payload?.period || "") === period);
+  console.log(JSON.stringify({
+    mode: WRITE ? "write" : "dry-run",
+    backend: "pinned TEST (src/config/previewBackend.ts)",
+    build: health.build || null, adminRole: admin.user.role,
+    counts: {
+      militia: (militia.users || []).length, qualityRecords: (quality.records || []).length,
+      qualityByType: byType, questions: questions.total ?? null,
+      exams: exams.total ?? (exams.items || []).length,
+      sessions: sessions.total ?? (sessions.items || []).length,
+      assignmentParticipants: report.total ?? null, officialResults: results.total ?? null,
+    },
+    currentPeriod: period, currentPeriodRegisterLocked: lockedNow,
+  }, null, 2));
+  console.log(LOCK_NOTE);
+  return { admin, lockedNow, period };
+}
+
+if (!WRITE) {
+  await preflight();
+  console.log("DRY-RUN PASS: health/login/read counts only; no business writes. " +
+    "To run writes: --confirm-test-writes AND CDS_WP03_B4_ALLOW_TEST_WRITES=1.");
+  process.exit(0);
+}
+
+// ------------------------------------------------------------ write flow ---
+const { admin, lockedNow } = await preflight();
+assert.equal(lockedNow, false,
+  "current-period register is already locked on shared TEST; official exam/register writes would be refused. " +
+  "Do not unlock from here — wait for the next period or use an isolated TEST.");
+saveState();
+const P = state.prefix;                       // TEST-WP03-B4-<ts>
+const slug = P.toLowerCase();                 // deterministic id stem
+const topicId = `${slug}-topic`;
+const ids = state.ids;
+ids.plan ||= `${slug}-plan`;
+ids.lesson ||= `${slug}-lesson`;
+ids.exam ||= `${slug}-exam`;
+ids.prompt ||= `${slug}-prompt`;
+ids.questionIds ||= Array.from({ length: 10 }, (_, i) => `${slug}-q${String(i + 1).padStart(2, "0")}`);
+const now = Date.now();
+state.times ||= {
+  planStarts: new Date(now - 864e5).toISOString(), planEnds: new Date(now + 30 * 864e5).toISOString(),
+  sessionStarts: new Date(now - 30 * 60e3).toISOString(), sessionEnds: new Date(now + 2 * 3600e3).toISOString(),
+  promptOpens: new Date(now - 5 * 60e3).toISOString(), promptCloses: new Date(now + 30 * 60e3).toISOString(),
+  examStarts: new Date(now - 3600e3).toISOString(), examEnds: new Date(now + 864e5).toISOString(),
+  deadline: new Date(now + 7 * 864e5).toISOString(),
+};
+saveState();
+console.log(`run ${P} state ${statePath} (chmod 600)`);
+
+const qualityList = async (token = admin.token) => (await read("quality_records_list", {}, token)).records || [];
+const findRecord = async (id, token) => (await qualityList(token)).find((r) => r.id === id) || null;
+async function listSessions() {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await read("centralized_sessions", { page, pageSize: 200 }, admin.token);
+    out.push(...(r.items || []));
+    if (out.length >= (r.total ?? out.length) || !(r.items || []).length) break;
+  }
+  return out;
+}
+async function upsertRecord(token, record, expectedVersion) {
+  const r = await write("quality_record_upsert", { record, expectedVersion }, token);
+  assert.ok(r.record?.id, `quality_record_upsert ${record.id}: record missing in response`);
+  return r.record;
+}
+/** Create if absent, then walk the status chain with read-back each hop. */
+async function ensureRecord(token, base, chain, patchFor = () => ({})) {
+  let cur = await findRecord(base.id, token);
+  if (!cur) cur = await upsertRecord(token, { ...base, status: chain[0] });
+  for (const target of chain) {
+    cur = (await findRecord(base.id, token)) || cur;
+    if (chain.indexOf(cur.status) >= chain.indexOf(target)) continue;
+    cur = await upsertRecord(token,
+      { id: cur.id, type: cur.type, learnerId: cur.learnerId, status: target,
+        payload: { ...cur.payload, ...patchFor(target, cur) } }, cur.version);
+    assert.equal(cur.status, target, `${base.id}: expected status ${target}`);
+  }
+  return (await findRecord(base.id, token)) || cur;
+}
+
+// Cohort A/B/C/D ------------------------------------------------------------
+const COHORT = [
+  { key: "A", villageId: "YT01", militiaCategory: "mobile", attendance: "present", examCorrect: 10, quizCorrect: 8 },
+  { key: "B", villageId: "YT02", militiaCategory: "on_site", attendance: "present", examCorrect: 0, quizCorrect: 6 },
+  { key: "C", villageId: "YT03", militiaCategory: "first_year", attendance: "absent", examCorrect: 5, quizCorrect: 7 },
+  { key: "D", villageId: "YT04", militiaCategory: "specialist", attendance: "excused", examCorrect: 4, quizCorrect: 5 },
+];
+for (const c of COHORT) {
+  state.learners[c.key] ||= {
+    username: `twp03b4${state.ts}${c.key.toLowerCase()}`,
+    password: `B4${randomBytes(9).toString("hex")}a1`,
+  };
+  secrets.add(state.learners[c.key].password);
+}
+saveState();
+await step("cohort-create-activate", async () => {
+  const existing = (await read("admin_list_militia", {}, admin.token)).users || [];
+  const missing = COHORT.filter((c) => !existing.some((u) => u.username === state.learners[c.key].username));
+  if (missing.length) {
+    const bulk = await write("admin_bulk_create_militia", {
+      temporaryPassword: "123456",
+      users: missing.map((c) => ({
+        username: state.learners[c.key].username, fullName: `${P} Học viên ${c.key}`,
+        villageId: c.villageId, militiaCategory: c.militiaCategory, forceStatus: "active", role: "member",
+        note: P,
+      })),
+    }, admin.token);
+    assert.equal(bulk.failedCount || 0, 0, `bulk create failed: ${JSON.stringify(bulk.failed || [])}`);
+  }
+  const users = (await read("admin_list_militia", {}, admin.token)).users || [];
+  for (const c of COHORT) {
+    const u = users.find((x) => x.username === state.learners[c.key].username);
+    assert.ok(u?.id, `cohort ${c.key} not found after bulk create`);
+    state.learners[c.key].id = u.id;
+    if (u.mustChangePassword) {
+      await write("admin_confirm_handover", { id: u.id, identityVerified: true }, admin.token);
+      const temp = await login(state.learners[c.key].username, "123456");
+      await write("change_password",
+        { currentPassword: "123456", newPassword: state.learners[c.key].password }, temp.token);
+    }
+    const session = await login(state.learners[c.key].username, state.learners[c.key].password);
+    assert.equal(session.user.id, u.id);
+    state.learners[c.key].token = session.token;
+  }
+  saveState();
+});
+const L = (k) => state.learners[k];
+const cohortIds = COHORT.map((c) => L(c.key).id);
+
+// Plan -> lesson -> questions ----------------------------------------------
+await step("plan-approved-active", () => ensureRecord(admin.token, {
+  id: ids.plan, type: "plan",
+  payload: {
+    title: `${P} Kế hoạch giáo dục chính trị`, basis: `${P} căn cứ kiểm thử`, approver: "Ban CHQS xã",
+    audience: "Dân quân tự vệ", program: `${P} chuyên đề`, startsAt: state.times.planStarts,
+    endsAt: state.times.planEnds, evidenceRef: `${P} quyết định phê duyệt`,
+  },
+}, ["draft", "registered", "approved", "active"]));
+
+await step("lesson-published", () => ensureRecord(admin.token, {
+  id: ids.lesson, type: "lesson",
+  payload: {
+    title: `${P} Bài giảng`, planId: ids.plan, topicId, source: `${P} tài liệu đã duyệt`,
+    instructor: "Chính trị viên", versionLabel: "B4-1", objective: `${P} mục tiêu`,
+    contentMethod: "direct", content: `${P} nội dung bài giảng.`,
+    reviewQuestions: `${P} câu hỏi củng cố?`, reflectionRequired: "true",
+    reflectionReviewRequired: "true", quizRequired: "true",
+  },
+}, ["draft", "submitted", "approved", "published"]));
+
+await step("questions-published", async () => {
+  const listed = await read("assessment_questions_list", { topicId, page: 1, pageSize: 100 }, admin.token);
+  const byId = new Map((listed.items || []).map((q) => [q.id, q]));
+  for (const [i, qid] of ids.questionIds.entries()) {
+    if (!byId.has(qid)) {
+      await write("assessment_question_upsert", { question: {
+        id: qid, topicId, type: "single", questionText: `${P} Câu ${i + 1}?`,
+        options: ["Sai", "Đúng", "Chưa rõ"], correctAnswers: [1],
+        explanation: `${P} giải thích ${i + 1}`, difficulty: "Trung bình",
+        lessonId: ids.lesson, lessonTitle: `${P} Bài giảng`, source: `${P} tài liệu đã duyệt`,
+        versionLabel: "B4-1", assessmentTypes: ["review", "mock", "official"],
+      } }, admin.token);
+      byId.set(qid, { id: qid, bankStatus: "draft" });
+    }
+    for (const target of ["approved", "published"]) {
+      const cur = byId.get(qid);
+      if (["approved", "published"].indexOf(cur.bankStatus) >= ["approved", "published"].indexOf(target)) continue;
+      const r = await write("assessment_question_transition", { id: qid, status: target }, admin.token);
+      byId.set(qid, r.item);
+    }
+    assert.equal(byId.get(qid).bankStatus, "published", `${qid} not published`);
+  }
+});
+
+// Assign --------------------------------------------------------------------
+const assignPayload = {
+  targetType: "topic", topicId, lessonId: ids.lesson, planId: ids.plan, scope: "users",
+  recipientUserIds: cohortIds, participantUserIds: cohortIds, deadline: state.times.deadline,
+  required: true, operationId: `${slug}-assign`, note: P,
+};
+await step("assign-cohort", async () => {
+  const r = await write("admin_assign_militia", assignPayload, admin.token);
+  assert.equal(r.planId, ids.plan); assert.equal(r.lessonId, ids.lesson);
+  for (const c of COHORT) {
+    const mine = (await read("my_assignments", {}, L(c.key).token)).items || [];
+    const part = mine.find((a) => a.topicId === topicId && a.operationId === assignPayload.operationId);
+    assert.ok(part, `cohort ${c.key}: assignment participant missing`);
+    L(c.key).assignmentParticipantId = part.id;
+  }
+  saveState();
+});
+
+// Centralized session + attendance + interactive ----------------------------
+await step("session-published", async () => {
+  let sessions = await listSessions();
+  let session = sessions.find((s) => s.operationId === `${slug}-session`);
+  if (!session) {
+    const r = await write("centralized_create", {
+      title: `${P} Buổi học tập trung`, topicId, lessonId: ids.lesson, planId: ids.plan,
+      startsAt: state.times.sessionStarts, endsAt: state.times.sessionEnds,
+      place: `${P} hội trường`, instructorName: "Chính trị viên", scope: "users",
+      participantUserIds: cohortIds, operationId: `${slug}-session`,
+    }, admin.token);
+    session = r.item;
+  }
+  ids.session = session.id; saveState();
+  for (const target of ["approved", "published"]) {
+    sessions = await listSessions();
+    session = sessions.find((s) => s.id === ids.session);
+    if (["approved", "published", "completed"].indexOf(session.status) >= ["approved", "published"].indexOf(target)) continue;
+    session = (await write("centralized_transition",
+      { id: ids.session, status: target, expectedVersion: session.version }, admin.token)).item;
+  }
+  assert.ok(["published", "completed"].includes(session.status), `session status ${session.status}`);
+  assert.deepEqual([...session.participantUserIds].sort(), [...cohortIds].sort());
+});
+
+await step("attendance", async () => {
+  const before = (await listSessions()).find((s) => s.id === ids.session);
+  if (before?.status === "published") {
+    for (const k of ["A", "B"]) await write("centralized_register", { id: ids.session }, L(k).token);
+  }
+  for (const c of COHORT) {
+    const already = (before?.participants || []).find((p) => p.userId === L(c.key).id);
+    if (already?.attendanceStatus === c.attendance) continue; // resume read-back
+    assert.equal(before?.status, "published", "attendance needs a published session");
+    const r = await write("centralized_attendance", {
+      id: ids.session, userId: L(c.key).id, attendanceStatus: c.attendance,
+      operationId: `${slug}-att-${c.key.toLowerCase()}`, note: P,
+    }, admin.token);
+    assert.equal(r.item.attendanceStatus, c.attendance, `attendance ${c.key}`);
+    // Present alone is not completion (no WP-01 evidence yet at this point,
+    // unless a resumed run already completed the learner).
+    if (c.attendance !== "present") assert.notEqual(r.item.completionStatus, "completed");
+  }
+});
+
+await step("interactive", async () => {
+  const existing = await findRecord(ids.prompt);
+  if (!existing) {
+    await upsertRecord(admin.token, {
+      id: ids.prompt, type: "interactive", status: "question",
+      payload: { kind: "prompt", sessionId: ids.session, planId: ids.plan, phase: "mid",
+        questionId: ids.questionIds[0], opensAt: state.times.promptOpens, closesAt: state.times.promptCloses },
+    });
+  }
+  const promptNow = await findRecord(ids.prompt);
+  let agg;
+  if (promptNow.status !== "closed") {
+  const a = await write("interactive_answer", { promptId: ids.prompt, choice: 1 }, L("A").token);
+  assert.equal(a.correct, null, "correctness must stay hidden before close");
+  await write("interactive_answer", { promptId: ids.prompt, choice: 0 }, L("B").token);
+  const retry = await write("interactive_answer", { promptId: ids.prompt, choice: 0 }, L("A").token);
+  assert.equal(retry.idempotent, true, "second answer must be idempotent, earliest wins");
+  await expectFail("absent learner answers interactive",
+    call("interactive_answer", { promptId: ids.prompt, choice: 1 }, { token: L("C").token }), /NOT_PRESENT|Vắng/);
+  await expectFail("excused learner answers interactive",
+    call("interactive_answer", { promptId: ids.prompt, choice: 1 }, { token: L("D").token }), /NOT_PRESENT|Vắng/);
+  agg = await read("interactive_aggregate", { promptId: ids.prompt }, admin.token);
+  assert.deepEqual([agg.registeredParticipants, agg.participants, agg.answered, agg.unanswered], [4, 2, 2, 0]);
+  assert.equal(agg.correct, null, "manager aggregate must hide correctness before close");
+  }
+  const prompt = await findRecord(ids.prompt);
+  if (prompt.status !== "closed") {
+    await upsertRecord(admin.token,
+      { id: prompt.id, type: "interactive", learnerId: prompt.learnerId, status: "closed", payload: prompt.payload },
+      prompt.version);
+  }
+  agg = await read("interactive_aggregate", { promptId: ids.prompt }, admin.token);
+  assert.deepEqual([agg.answered, agg.correct, agg.incorrect], [2, 1, 1]);
+});
+
+// Reflection + quiz + completion ---------------------------------------------
+async function reflection(learnerKey, suffix, assignmentId, { review = true, returnedFirst = false } = {}) {
+  const id = `${slug}-refl-${suffix}`;
+  let cur = await findRecord(id, L(learnerKey).token);
+  if (!cur) {
+    cur = await upsertRecord(L(learnerKey).token, {
+      id, type: "reflection", learnerId: L(learnerKey).id, status: "submitted",
+      payload: { userId: L(learnerKey).id, topicId, assignmentId,
+        situationResponse: `${P} liên hệ thực tiễn ${suffix}`, commitment: `${P} cam kết ${suffix}` },
+    });
+  }
+  if (returnedFirst && cur.status === "submitted" && !state.done[`refl-returned-${suffix}`]) {
+    cur = await upsertRecord(admin.token, { id, type: "reflection", learnerId: L(learnerKey).id,
+      status: "returned", payload: { ...cur.payload, reviewNote: `${P} bổ sung căn cứ` } }, cur.version);
+    state.done[`refl-returned-${suffix}`] = new Date().toISOString(); saveState();
+  }
+  if (cur.status === "returned") {
+    cur = await upsertRecord(L(learnerKey).token, { id, type: "reflection", learnerId: L(learnerKey).id,
+      status: "submitted", payload: { ...cur.payload, commitment: `${P} cam kết bổ sung ${suffix}` } }, cur.version);
+  }
+  if (review && cur.status === "submitted") {
+    cur = await upsertRecord(admin.token, { id, type: "reflection", learnerId: L(learnerKey).id,
+      status: "reviewed", payload: { ...cur.payload, reviewNote: `${P} đạt` } }, cur.version);
+  }
+  return cur;
+}
+const answersFor = (correctCount) => Object.fromEntries(
+  ids.questionIds.map((qid, i) => [qid, [i < correctCount ? 1 : 0]]));
+async function quiz(learnerKey, suffix, assignmentId, correctCount) {
+  const attemptId = `${slug}-quiz-${suffix}`;
+  const r = await write("quizattempt.save", {
+    attemptId, quizType: "practice", topicId, questionIds: ids.questionIds,
+    answers: answersFor(correctCount), assignmentId,
+    startedAt: new Date().toISOString(), submittedAt: new Date().toISOString(), device: P,
+  }, L(learnerKey).token);
+  assert.equal(Number(r.item.Score), correctCount, `quiz ${suffix} backend score`);
+  return r.item;
+}
+const myAssignment = async (learnerKey, participantId) =>
+  ((await read("my_assignments", {}, L(learnerKey).token)).items || []).find((a) => a.id === participantId);
+
+await step("reflection-quiz-completion", async () => {
+  await reflection("A", "a", L("A").assignmentParticipantId, { returnedFirst: true });
+  await reflection("B", "b", L("B").assignmentParticipantId);
+  await reflection("D", "d", L("D").assignmentParticipantId, { review: false });
+  await quiz("A", "a", L("A").assignmentParticipantId, 8);
+  await quiz("B", "b", L("B").assignmentParticipantId, 6);
+  await quiz("D", "d", L("D").assignmentParticipantId, 5);
+  for (const k of ["A", "B", "D"]) {
+    await write("assignment_progress", { topicId, progressPercent: 100 }, L(k).token);
+  }
+  assert.equal((await myAssignment("A", L("A").assignmentParticipantId)).participantStatus, "completed");
+  assert.equal((await myAssignment("B", L("B").assignmentParticipantId)).participantStatus, "completed");
+  assert.notEqual((await myAssignment("D", L("D").assignmentParticipantId)).participantStatus, "completed",
+    "D: unreviewed reflection + quiz 5/10 must not complete");
+});
+
+// Makeup for absent C, then session completion -------------------------------
+await step("makeup-c", async () => {
+  const r = await write("centralized_makeup", {
+    id: ids.session, userId: L("C").id, reason: `${P} vắng buổi tập trung`,
+    deadline: state.times.deadline, lessonVersion: "B4-1",
+  }, admin.token);
+  ids.makeupC = r.item.id; saveState();
+  await reflection("C", "c-makeup", ids.makeupC);
+  await quiz("C", "c-makeup", ids.makeupC, 7);
+  await write("assignment_progress", { topicId, progressPercent: 100 }, L("C").token);
+  assert.equal((await myAssignment("C", ids.makeupC)).participantStatus, "completed");
+  assert.notEqual((await myAssignment("C", L("C").assignmentParticipantId)).participantStatus, "completed",
+    "makeup evidence must not silently complete the generic assignment");
+  const sessions = await listSessions();
+  const session = sessions.find((s) => s.id === ids.session);
+  const partC = (session.participants || []).find((p) => p.userId === L("C").id);
+  assert.equal(partC.attendanceStatus, "absent", "original absence is preserved");
+  assert.equal(partC.completionStatus, "completed");
+  assert.equal(partC.makeupAssignmentId, ids.makeupC);
+  if (session.status === "published") {
+    await write("centralized_transition",
+      { id: ids.session, status: "completed", expectedVersion: session.version }, admin.token);
+  }
+  const report = await read("centralized_report", {}, admin.token);
+  const mine = (report.bySession || []).find((s) => s.sessionId === ids.session);
+  assert.ok(mine, "centralized report must include the run session");
+  assert.deepEqual([mine.participants, mine.present, mine.absent, mine.excused], [4, 2, 1, 1]);
+  assert.equal(mine.attendanceDenominator, 3);
+  assert.equal(mine.makeupRequired, 2); assert.equal(mine.makeupCompleted, 1);
+});
+
+// Official exam ---------------------------------------------------------------
+await step("official-exam", async () => {
+  const exams = (await read("assessment_exams", {}, admin.token)).items || [];
+  let exam = exams.find((e) => e.id === ids.exam);
+  if (!exam) {
+    exam = (await write("assessment_exam_upsert", {
+      id: ids.exam, title: `${P} Kiểm tra chính thức`, description: P, topicIds: [topicId],
+      durationMinutes: 60, questionCount: 10, assessmentType: "official",
+      startDate: state.times.examStarts, endDate: state.times.examEnds,
+      assignmentScope: "users", assignedUserIds: cohortIds, allowReview: true,
+    }, admin.token)).item;
+  }
+  for (const action of ["assessment_exam_approve", "assessment_exam_publish"]) {
+    const cur = ((await read("assessment_exams", {}, admin.token)).items || []).find((e) => e.id === ids.exam);
+    const target = action.endsWith("approve") ? "approved" : "published";
+    if (["approved", "published"].indexOf(cur.lifecycleStatus) >= ["approved", "published"].indexOf(target)) continue;
+    await write(action, { id: ids.exam }, admin.token);
+  }
+  const priorResults = ((await read("assessment_results",
+    { assessmentType: "official", examId: ids.exam, page: 1, pageSize: 100 }, admin.token)).items || []);
+  for (const c of COHORT) {
+    const attemptId = `${slug}-exam-${c.key.toLowerCase()}`;
+    const prior = priorResults.find((r) => r.id === attemptId);
+    if (prior) {
+      assert.equal(prior.score, c.examCorrect, `exam ${c.key} recorded score`);
+      state.results[c.key] = { attemptId, resultId: prior.ResultID || `result_${attemptId}`,
+        score: prior.score, classification: prior.classification, submittedAt: prior.submittedAt };
+      continue;
+    }
+    const started = await write("assessment_exam_start", { examId: ids.exam, attemptId }, L(c.key).token);
+    assert.equal(started.attempt.id, attemptId);
+    assert.equal(started.questions.length, 10);
+    assert.ok(started.questions.every((q) => !q.correctAnswers?.length), "snapshot must redact answers");
+    const submitted = await write("assessment_submit",
+      { examId: ids.exam, attemptId, answers: answersFor(c.examCorrect) }, L(c.key).token);
+    assert.equal(submitted.score, c.examCorrect, `exam ${c.key} score`);
+    assert.equal(submitted.gradedByBackend, true);
+    state.results[c.key] = { attemptId, resultId: submitted.resultId, score: submitted.score,
+      classification: submitted.classification, submittedAt: submitted.submittedAt };
+  }
+  saveState();
+  const retry = await write("assessment_submit",
+    { examId: ids.exam, attemptId: state.results.B.attemptId, answers: answersFor(0) }, L("B").token);
+  assert.equal(retry.idempotent, true);
+  await expectFail("exam resubmit with different answers",
+    call("assessment_submit", { examId: ids.exam, attemptId: state.results.B.attemptId, answers: answersFor(10) },
+      { token: L("B").token }), /ALREADY_SUBMITTED/);
+});
+
+// Register (no lock — see LOCK_NOTE) ------------------------------------------
+const registerId = (k) => `${slug}-register-${k.toLowerCase()}`;
+async function registerFrom(learnerKey, sourceRef, idSuffix = "") {
+  const r = await write("quality_record_upsert", { record: {
+    id: registerId(learnerKey) + idSuffix, type: "register", learnerId: L(learnerKey).id,
+    status: "open", payload: { learnerId: L(learnerKey).id, sourceRef },
+  } }, admin.token);
+  return r.record;
+}
+await step("register-aggregate", async () => {
+  for (const c of COHORT) {
+    const reg = await registerFrom(c.key, state.results[c.key].resultId);
+    assert.equal(reg.status, "open", "register row must stay open (runtime lock is not executed)");
+    assert.equal(reg.payload.sourceRef, state.results[c.key].resultId);
+    assert.equal(reg.payload.result, state.results[c.key].classification);
+    assert.match(String(reg.payload.period), /^\d{4}-\d{2}$/);
+    state.results[c.key].registerId = reg.id;
+    state.results[c.key].period = reg.payload.period;
+  }
+  saveState();
+  await expectFail("register from missing/mock source",
+    call("quality_record_upsert", { record: { id: `${slug}-register-bad`, type: "register",
+      learnerId: L("A").id, status: "open",
+      payload: { learnerId: L("A").id, sourceRef: `${slug}-nonexistent` } } }, { token: admin.token }),
+    /REGISTER|chính thức|máy chủ|sourceRef/i);
+  // Adjustment needs authority + basis; source attempt is never overwritten.
+  const regD = await findRecord(state.results.D.registerId);
+  if (regD.payload.manualAdjustment !== "true") {
+    await expectFail("register adjustment without basis",
+      call("quality_record_upsert", { record: { id: regD.id, type: "register", learnerId: L("D").id,
+        status: "open", payload: { ...regD.payload, result: "Đạt" } }, expectedVersion: regD.version },
+        { token: admin.token }), /ADJUSTMENT_BASIS_REQUIRED|căn cứ/);
+    const adj = await upsertRecord(admin.token, { id: regD.id, type: "register", learnerId: L("D").id,
+      status: "open", payload: { ...regD.payload, result: "Đạt", adjustmentBasis: `${P} quyết định điều chỉnh` } },
+      regD.version);
+    assert.equal(adj.payload.result, "Đạt");
+    assert.equal(adj.payload.sourceRef, state.results.D.resultId, "adjustment must not overwrite source");
+    assert.match(String(adj.payload.adjustmentHistory), new RegExp(P));
+  }
+});
+
+// Remediation + retest for B ---------------------------------------------------
+await step("remediation-retest-b", async () => {
+  const assigned = await write("remedial_assign", {
+    attemptId: state.results.B.resultId, topicId, deadline: state.times.deadline,
+  }, admin.token);
+  ids.remediationB = assigned.assignment.id; saveState();
+  assert.equal(assigned.assignment.sourceAttemptId, state.results.B.resultId);
+  const again = await write("remedial_assign", {
+    attemptId: state.results.B.resultId, topicId, deadline: state.times.deadline,
+  }, admin.token);
+  assert.equal(again.assignment.id, ids.remediationB, "remedial assign must dedupe");
+  await reflection("B", "b-remediation", ids.remediationB);
+  await quiz("B", "b-remediation", ids.remediationB, 9);
+  await write("assignment_progress", { topicId, progressPercent: 100 }, L("B").token);
+  assert.equal((await myAssignment("B", ids.remediationB)).participantStatus, "completed",
+    "remediation completes only with linked reflection+quiz evidence");
+  const attemptId = `${slug}-retest-b`;
+  const priorRetest = ((await read("assessment_results",
+    { assessmentType: "official", examId: ids.exam, page: 1, pageSize: 100 }, admin.token)).items || [])
+    .find((r) => r.id === attemptId);
+  let retest;
+  if (priorRetest) {
+    retest = { score: priorRetest.score, resultId: priorRetest.ResultID || `result_${attemptId}` };
+  } else {
+    await write("assessment_exam_start",
+      { examId: ids.exam, attemptId, remediationAssignmentId: ids.remediationB }, L("B").token);
+    retest = await write("assessment_submit",
+      { examId: ids.exam, attemptId, remediationAssignmentId: ids.remediationB, answers: answersFor(10) },
+      L("B").token);
+  }
+  assert.equal(retest.score, 10);
+  state.results.B.retest = { attemptId, resultId: retest.resultId, score: retest.score };
+  saveState();
+  const cmp = await read("remediation_comparison", { assignmentId: ids.remediationB }, admin.token);
+  assert.deepEqual([cmp.comparison.before.score, cmp.comparison.after.score, cmp.comparison.delta,
+    cmp.comparison.historyPreserved], [0, 10, 10, true]);
+  // Re-aggregation: same register row, both source attempts, average 5.
+  const reg = await registerFrom("B", retest.resultId, "-retest");
+  assert.equal(reg.id, state.results.B.registerId, "retest must re-aggregate the same register row");
+  const refs = JSON.parse(reg.payload.sourceRefs);
+  assert.ok(refs.includes(state.results.B.resultId) && refs.includes(retest.resultId));
+  assert.equal(JSON.parse(reg.payload.aggregate).averageScore, 5);
+  const original = ((await read("assessment_results",
+    { assessmentType: "official", examId: ids.exam, page: 1, pageSize: 100 }, admin.token)).items || [])
+    .find((r) => r.id === state.results.B.attemptId);
+  assert.equal(original.score, 0, "baseline attempt must never be overwritten by retest");
+});
+
+// Appeal (phúc khảo) + phúc tra -------------------------------------------------
+await step("appeal-phuc-tra", async () => {
+  const period = state.results.B.period;
+  await expectFail("appeal linked to another learner's result",
+    call("quality_record_upsert", { record: { id: `${slug}-appeal-bad`, type: "inspection",
+      learnerId: L("A").id, status: "prepared",
+      payload: { kind: "appeal", learnerId: L("A").id, linkedRef: state.results.B.resultId,
+        period, basis: `${P} đơn phúc khảo sai người` } } }, { token: admin.token }),
+    /INSPECTION_SOURCE_MISMATCH|không thuộc người học/);
+  const appeal = await ensureRecord(admin.token, {
+    id: `${slug}-appeal-b`, type: "inspection", learnerId: L("B").id,
+    payload: { kind: "appeal", learnerId: L("B").id, linkedRef: state.results.B.resultId,
+      period, basis: `${P} đơn phúc khảo của người học` },
+  }, ["prepared", "submitted", "closed"],
+  (target) => target === "closed"
+    ? { outcome: "Giữ nguyên kết quả gốc", decisionBasis: `${P} biên bản phúc khảo` } : {});
+  assert.equal(appeal.payload.linkedType, "official_result");
+  assert.match(String(appeal.payload.history), /prepared/);
+  const phucTra = await ensureRecord(admin.token, {
+    id: `${slug}-phuc-tra`, type: "inspection",
+    payload: { kind: "phuc_tra", linkedRef: state.results.B.registerId, period,
+      basis: `${P} kế hoạch phúc tra kỳ`, evidenceRef: `${P} hồ sơ phúc tra` },
+  }, ["prepared", "submitted", "closed"],
+  (target) => target === "closed"
+    ? { outcome: `${P} sổ đăng ký khớp kết quả gốc`, decisionBasis: `${P} biên bản phúc tra` } : {});
+  assert.equal(phucTra.payload.kind, "inspection", "phuc_tra alias must normalize to inspection");
+  assert.ok(!phucTra.learnerId, "phúc tra is a unit dossier with no learner");
+  assert.equal(phucTra.payload.linkedType, "register");
+});
+
+// Reliability: negatives, relogin, concurrent idempotent retries --------------
+await step("reliability", async () => {
+  await expectFail("learner calls admin_list_militia",
+    call("admin_list_militia", {}, { token: L("A").token }), /quyền|FORBIDDEN|phạm vi/i);
+  await expectFail("learner creates plan",
+    call("quality_record_upsert", { record: { id: `${slug}-plan-bad`, type: "plan", status: "draft",
+      payload: { title: `${P} kế hoạch trái quyền`, basis: P, approver: P } } }, { token: L("A").token }),
+    /quản lý|FORBIDDEN|quyền/i);
+  await expectFail("invalid token me",
+    call("me", {}, { token: `${slug}-invalid-token` }), /phiên|SESSION|hết hạn|không hợp lệ/i);
+  await expectFail("assign operationId reused with different payload",
+    call("admin_assign_militia",
+      { ...assignPayload, deadline: new Date(Date.now() + 8 * 864e5).toISOString() }, { token: admin.token }),
+    /OPERATION_CONFLICT/);
+  await expectFail("learner self-approves reflection",
+    (async () => {
+      const cur = await findRecord(`${slug}-refl-d`, L("D").token);
+      return call("quality_record_upsert", { record: { id: cur.id, type: "reflection",
+        learnerId: L("D").id, status: "reviewed", payload: cur.payload },
+        expectedVersion: cur.version }, { token: L("D").token });
+    })(), /quản lý|FORBIDDEN|quyền/i);
+
+  // Relogin persistence (fresh sessions see the same server state).
+  const admin2 = await login(ADMIN_USERNAME, ADMIN_PASSWORD);
+  const a2 = await login(L("A").username, L("A").password);
+  const mine = ((await read("my_assignments", {}, a2.token)).items || [])
+    .find((x) => x.id === L("A").assignmentParticipantId);
+  assert.equal(mine.participantStatus, "completed");
+  const refl = await findRecord(`${slug}-refl-a`, a2.token);
+  assert.equal(refl.status, "reviewed");
+  assert.ok((await qualityList(admin2.token)).some((r) => r.id === state.results.B.registerId));
+
+  // Concurrent retries of the same idempotent operations: one record each.
+  const assigns = await Promise.all([0, 1, 2].map(() =>
+    call("admin_assign_militia", assignPayload, { token: admin.token, idempotent: true, concurrent: true })));
+  assert.ok(assigns.every((r) => r.operationId === assignPayload.operationId));
+  const submits = await Promise.all([0, 1, 2].map(() =>
+    call("assessment_submit", { examId: ids.exam, attemptId: state.results.B.retest.attemptId,
+      remediationAssignmentId: ids.remediationB, answers: answersFor(10) },
+      { token: L("B").token, idempotent: true, concurrent: true })));
+  assert.ok(submits.every((r) => r.resultId === state.results.B.retest.resultId && r.score === 10));
+  const registers = await Promise.all([0, 1, 2].map(() =>
+    call("quality_record_upsert", { record: { id: `${registerId("B")}-retest`, type: "register",
+      learnerId: L("B").id, status: "open",
+      payload: { learnerId: L("B").id, sourceRef: state.results.B.retest.resultId } } },
+      { token: admin.token, idempotent: true, concurrent: true })));
+  assert.ok(registers.every((r) => r.record.id === state.results.B.registerId));
+  const all = await qualityList();
+  assert.equal(all.filter((r) => r.id === state.results.B.registerId).length, 1);
+  assert.equal(all.filter((r) => r.type === "register" && r.learnerId === L("B").id &&
+    String(r.payload.period) === state.results.B.period).length, 1,
+    "exactly one register row per learner+period after concurrent retries");
+});
+
+saveState();
+console.log(JSON.stringify({
+  result: "WP03 BATCH4 E2E RUNTIME PASS", prefix: P, stateFile: statePath,
+  period: state.results.B.period,
+  examScores: Object.fromEntries(COHORT.map((c) => [c.key, state.results[c.key].score])),
+  retestB: state.results.B.retest.score,
+  registerIds: Object.fromEntries(COHORT.map((c) => [c.key, state.results[c.key].registerId])),
+  sessionId: ids.session, makeupC: ids.makeupC, remediationB: ids.remediationB,
+  cleanup: "none (synthetic records remain in TEST under the run prefix for inspection)",
+}, null, 2));
+console.log(LOCK_NOTE);

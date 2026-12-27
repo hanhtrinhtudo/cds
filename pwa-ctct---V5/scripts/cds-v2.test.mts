@@ -29,7 +29,7 @@ const questions=[{id:"q1",topicId:"t1",questionText:"Câu hỏi dân quân tự 
 const store=new MQS({questions,now:"2026-01-01T08:00:00.000Z",
  sessions:[{id:"s1",status:"published",startsAt:"2026-01-01T07:00:00.000Z",endsAt:"2026-01-01T09:00:00.000Z",topicId:"t1",participantUserIds:["u1","u2"]}],
  participants:[{sessionId:"s1",userId:"u1",attendanceStatus:"present"},{sessionId:"s1",userId:"u2",attendanceStatus:"present"}],
- confirmedResults:[{id:"attempt-official-1",learnerId:"u1",period:"2026-01",result:"Đạt",source:"backend:official_exam"}]});
+ confirmedResults:[{id:"attempt-official-1",learnerId:"u1",period:"2026-01",score:5.5,result:"Đạt",source:"backend:official_exam",kind:"official",status:"graded",gradedByBackend:true}]});
 store.upsert(mgr2,{id:"plan1",type:"plan",status:"approved",payload:{title:"Kế hoạch",basis:"1018",approver:"Cấp trên",audience:"Lực lượng tại xã",program:"Chuyên đề theo quý",startsAt:"2026-01-01T08:00:00.000Z",endsAt:"2026-12-31T08:00:00.000Z",evidenceRef:"Quyết định phê duyệt"}});
 assert.throws(()=>store.upsert(mgr2,{id:"badlesson",type:"lesson",status:"draft",payload:{title:"x",planId:"nope",source:"s"}}),/kế hoạch/);
 store.upsert(mgr2,{id:"lesson1",type:"lesson",status:"draft",payload:{title:"Bài dân quân",planId:"plan1",source:"Tài liệu duyệt"}});
@@ -117,7 +117,8 @@ const recog=store.upsert(mgr2,{id:"recog-cycle",type:"recognition",learnerId:"u1
 store.upsert(mgr2,{id:"recog-cycle",type:"recognition",learnerId:"u1",status:"approved",payload:{...recog.payload}},1);
 const announced=store.upsert(mgr2,{id:"recog-cycle",type:"recognition",learnerId:"u1",status:"announced",payload:{...recog.payload}},2).record;
 assert.equal(announced.status,"announced");
-const regCycle=store.upsert(mgr2,{id:"reg-cycle",type:"register",learnerId:"u1",status:"open",payload:{learnerId:"u1",sourceRef:"assess-cycle"}}).record;
+store.context.confirmedResults.push({id:"attempt-official-2",learnerId:"u1",period:"2026-02",score:5.5,result:"Đạt",source:"backend:official_exam",kind:"official",status:"graded",gradedByBackend:true});
+const regCycle=store.upsert(mgr2,{id:"reg-cycle",type:"register",learnerId:"u1",status:"open",payload:{learnerId:"u1",sourceRef:"attempt-official-2"}}).record;
 assert.equal(regCycle.payload.period,"2026-02");assert.match(String(regCycle.payload.result),/Đạt/);
 const insp=store.upsert(mgr2,{id:"insp-cycle",type:"inspection",status:"prepared",payload:{kind:"phuc_tra",period:"2026-02",basis:"Hồ sơ kế hoạch plan1, bài lesson1, sổ reg-cycle"}}).record;
 assert.equal(insp.status,"prepared");
@@ -213,7 +214,7 @@ assert.equal(unitStatus({unit:"Ban CHQS xã Yên Thế",completionRate:null}).la
 assert.equal(unitStatus({unit:"Ban CHQS xã Yên Thế",completionRate:50,completionNumerator:1,completionDenominator:2}).label,"Cần đôn đốc");
 const overviewSrc=["CommandDashboard","TopLearnersPanel","TopUnitsPanel","UnitProgressPanel","RealtimeActivityFeed","DrillDownPanel"].map(n=>readOverviewFile(new URL(`../src/components/admin/dashboard/${n}.tsx`,import.meta.url),"utf8")).join("\n");
 assert.ok(!overviewSrc.includes("chỉ số theo dõi"));assert.ok(!overviewSrc.includes("Top học viên"));assert.ok(!overviewSrc.includes("Top đơn vị"));assert.ok(!overviewSrc.includes("Hoạt động realtime"));assert.ok(!overviewSrc.includes("Drill Down"));
-assert.equal((overviewSrc.match(/<CommandAlertsPanel/g)||[]).length,1);assert.equal((overviewSrc.match(/<QuickActionsPanel/g)||[]).length,1);assert.ok(!overviewSrc.includes("<TopUnitsPanel"));
+assert.equal((overviewSrc.match(/<CommandAlertsPanel/g)||[]).length,1);assert.equal((overviewSrc.match(/<QuickActionsPanel/g)||[]).length,0);assert.ok(!overviewSrc.includes("<TopUnitsPanel"));
 assert.ok(overviewSrc.includes("completionNumerator"));assert.ok(overviewSrc.includes("nhiệm vụ bắt buộc đến hạn"));
 console.log("ADMIN OVERVIEW UAT114-123 PASS");
 // Final overview acceptance: one title, historical log labels, practice-score naming,
@@ -225,5 +226,5 @@ assert.deepEqual(buildOverviewRequestFilters({range:"today",unit:"all"}),{range:
 assert.deepEqual(buildOverviewRequestFilters({range:"7d",unit:"Ban CHQS xã Yên Thế"}),{range:"7d",unit:"Ban CHQS xã Yên Thế",eventType:undefined,query:undefined,limit:100});
 assert.equal(buildOverviewRequestFilters({range:"30d",unit:"all"}).range,"30d");
 assert.ok(overviewSrc.includes("Promise.allSettled"));assert.ok(!overviewSrc.includes("analyticsService.health"));assert.ok(overviewSrc.includes("recentEvents"));
-for(const cls of ["flex flex-col gap-3 md:flex-row","flex flex-col gap-3 lg:flex-row","grid gap-4 xl:grid-cols-[0.95fr_1.05fr]","grid gap-4 xl:grid-cols-[1.05fr_0.95fr]","overflow-x-auto"]) assert.ok(overviewSrc.includes(cls),`responsive missing ${cls}`);
+for(const cls of ["flex flex-col gap-3 md:flex-row","flex flex-col gap-3 lg:flex-row","max-h-[78dvh]","grid gap-4 xl:grid-cols-[1.05fr_0.95fr]","overflow-x-auto"]) assert.ok(overviewSrc.includes(cls),`responsive missing ${cls}`);
 console.log("ADMIN OVERVIEW FINAL ACCEPTANCE PASS");

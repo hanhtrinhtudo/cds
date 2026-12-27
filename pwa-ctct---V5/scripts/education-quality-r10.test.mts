@@ -151,10 +151,11 @@ check("không trùng sổ đăng ký/phúc tra/nhiệm vụ nghị quyết/câu 
   const register = { type: "register", learnerId: "lifecycle", status: "open",
     payload: { learnerId: "lifecycle", sourceRef: "exam1", period: "2026-12" } };
   store.upsert(officer, { id: "reg1", ...register });
-  assert.throws(() => store.upsert(officer, { id: "reg2", ...register }), /đã được tổng hợp/);
+  const regDup = store.upsert(officer, { id: "reg2", ...register });
+  assert.equal(regDup.idempotent, true); assert.equal(regDup.record.id, "reg1");
   const inspection = { type: "inspection", status: "prepared", payload: { kind: "inspection", period: "2026-12", basis: "Kế hoạch kiểm tra" } };
   store.upsert(officer, { id: "ins1", ...inspection });
-  assert.throws(() => store.upsert(officer, { id: "ins2", ...inspection }), /cùng loại, kỳ và căn cứ/);
+  const insDup=store.upsert(officer, { id: "ins2", ...inspection }); assert.equal(insDup.idempotent,true); assert.equal(insDup.record.id,"ins1");
   const prompt = { type: "interactive", status: "question",
     payload: { kind: "prompt", sessionId: "s1", phase: "pre", questionId: "q1", opensAt: "2026-12-25T01:30:00Z", closesAt: "2026-12-25T02:30:00Z" } };
   store.upsert(officer, { id: "prompt1", ...prompt });
