@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { MemoryQualityStore } from "../src/utils/educationQualityRecords.ts";
 import { buildUnifiedReport } from "../src/services/reportService.ts";
 import { registerCsv } from "../src/utils/cdsV2.ts";
+import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods } from "../src/utils/registerLock.ts";
 
 // WP-03 batch 4 REG-01..04 behavioral evidence (Express core/store + report).
 const unit = "Ban CHQS xã Yên Thế";
@@ -163,9 +164,70 @@ for (const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs"]) {
 const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
 assert.match(ui, /resolveAttemptKind\(a\) === "official"/);
 assert.match(ui, /PAGE_SIZE = 50/);
-assert.match(ui, /lockedPeriods/);
+assert.match(ui, /lockedRegisterUnitPeriods/);
+assert.match(ui, /isRegisterLocked\(r, lockedUnitPeriods/);
+assert.ok(!/lockedPeriods\.has/.test(ui), "UI lock check must be unit+period, never period-only");
 const repo = readFileSync(new URL("../src/db/repositories/educationQualityRepository.ts", import.meta.url), "utf8");
 assert.match(repo, /withQualityWriteLock/);
 assert.match(repo, /resolveAttemptKind\(a,exams\)/);
+
+// REG-03 unit-aware lock (owner choice: lock Phòng HC-KT 2026-12 on TEST,
+// never Yên Thế): a locked HC-KT row in the same period must not lock,
+// hide, or be counted against the open Yên Thế register.
+const hckt = "Phòng HC-KT";
+const lockRows = [
+  { id: "reg-hckt-locked", type: "register", status: "locked", learnerId: "h1",
+    unit: hckt, payload: { period: "2026-12", learnerId: "h1", result: "Đạt", sourceRef: "off-h1" } },
+  { id: "reg-yen-open", type: "register", status: "open", learnerId: "u1",
+    unit, payload: { period: "2026-12", learnerId: "u1", result: "Đạt", sourceRef: "off-u1" } },
+  { id: "reg-hckt-open-sibling", type: "register", status: "open", learnerId: "h2",
+    unit: "HC-KT", payload: { period: "2026-12", learnerId: "h2", result: "Đạt", sourceRef: "off-h2" } },
+];
+const lockedKeys = lockedRegisterUnitPeriods(lockRows as any);
+assert.equal(lockedKeys.size, 1);
+assert.equal(isRegisterLocked(lockRows[1] as any, lockedKeys), false,
+  "Yên Thế open row stays editable when HC-KT same period is locked");
+assert.equal(isRegisterLocked(lockRows[2] as any, lockedKeys), true,
+  "HC-KT alias row is inside the locked HC-KT unit-period");
+assert.deepEqual(lockedRegisterLabels(lockRows as any), ["Phòng HC-KT · 2026-12"]);
+// Report: HC-KT locked row (even sharing learner/source alias keys with the
+// Yên Thế row) is excluded before dedupe, so the Yên Thế open row survives
+// and the locked count stays 0 for Yên Thế.
+const unitReport = buildUnifiedReport({
+  users: [...users, { id: "h1", fullName: "Học viên HC-KT", organizationName: hckt }],
+  qualityRecords: [
+    { id: "rreg-hckt", type: "register", status: "locked", learnerId: "ru0", unit: hckt,
+      createdAt: "2026-12-15T08:00:00.000Z", updatedAt: "2026-12-16T08:00:00.000Z",
+      payload: { period: "2026-12", learnerId: "ru0", result: "Giỏi", sourceRef: "roff0",
+        sourceRefs: JSON.stringify(["roff0"]) } },
+    { id: "rreg-yen", type: "register", status: "open", learnerId: "ru0", unit,
+      createdAt: "2026-12-15T08:00:00.000Z", updatedAt: "2026-12-15T08:00:00.000Z",
+      payload: { period: "2026-12", learnerId: "ru0", result: "Đạt", sourceRef: "roff0",
+        sourceRefs: JSON.stringify(["roff0"]) } },
+    { id: "rreg-hckt-learner", type: "register", status: "locked", learnerId: "h1", unit: hckt,
+      villageId: "dong_tam", militiaCategory: "on_site",
+      createdAt: "2026-12-15T08:00:00.000Z", updatedAt: "2026-12-15T08:00:00.000Z",
+      payload: { period: "2026-12", learnerId: "h1", result: "Giỏi", sourceRef: "roff-h1" } },
+  ],
+  filters: { period: "quarter", kind: "register_inspection" },
+  now: new Date("2026-12-27T08:00:00+07:00"), sources: { quality: { state: "ok" } } });
+const unitSection = unitReport.sections.find(s => s.id === "register_inspection")!;
+assert.equal(unitSection.metrics[0].value, 1, "only the Yên Thế register enters the Yên Thế report");
+assert.equal(unitSection.metrics[1].value, 0, "locked HC-KT period is not a locked Yên Thế period");
+assert.equal(unitSection.rows.length, 1);
+assert.match(unitSection.rows[0][1], /Ban CHQS xã Yên Thế · 2026-12/);
+assert.match(unitSection.rows[0][3], /Đang mở/);
+assert.ok(!JSON.stringify(unitSection.rows).includes(hckt));
+
+// E2E harness separate-unit lock guards (owner choice HC-KT 2026-12).
+const e2e = readFileSync(new URL("./wp03-batch4-e2e-runtime.mjs", import.meta.url), "utf8");
+assert.match(e2e, /SEPARATE_UNIT = "Phòng HC-KT"/);
+assert.match(e2e, /SEPARATE_LOCK_PERIOD = "2026-12"/);
+assert.match(e2e, /--separate-unit-lock-only/);
+assert.match(e2e, /CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK/);
+assert.match(e2e, /assert\.notEqual\(SEPARATE_UNIT, YEN_THE_UNIT/);
+assert.match(e2e, /twp03b4hckt202612/);
+assert.match(e2e, /yenTheStatusAfterLock/);
+assert.ok(!/status: "locked"[^}]*YEN_THE/.test(e2e), "harness must never lock Yên Thế");
 
 console.log("WP03 REGISTER REG-01..04 PASS");

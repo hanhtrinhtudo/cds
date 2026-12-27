@@ -24,10 +24,22 @@
  * retries. Calls are sequential; retries happen only on lock-timeout /
  * transient errors and only for idempotent (deterministic-id) operations.
  *
- * REGISTER LOCK IS DELIBERATELY NOT EXECUTED AT RUNTIME: locking the
- * current period would freeze the shared TEST register for everyone.
- * Lock behaviour is asserted by unit tests only
- * (scripts/wp03-register.test.mts, scripts/wp03-inspection.test.mts).
+ * REGISTER LOCK (owner choice 2026-12-27): lock a SEPARATE canonical
+ * unit on TEST — Phòng HC-KT, period 2026-12 — never Ban CHQS xã Yên Thế.
+ * It runs only with explicit triple opt-in on top of the write opt-in:
+ * --separate-unit-lock (after the full flow incl. reliability) or
+ * --separate-unit-lock-only (lock proof only, needs an existing open
+ * Yên Thế register to prove Yên Thế stays writable), AND
+ * CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1. The synthetic HC-KT learner is
+ * created via public register (unit Phòng HC-KT, no village/category),
+ * approved by a role=admin account (a Yên Thế political_officer cannot
+ * approve/lock another unit), takes a dedicated official exam, is
+ * aggregated into the HC-KT register, then that unit-period is locked
+ * (irreversible on TEST) and further HC-KT writes must be rejected while
+ * Yên Thế same-period register stays open/readable/exportable/writable.
+ * Deterministic ids/username make it idempotent/resumable with the state
+ * file; a locked HC-KT period owned by other rows aborts instead of
+ * creating a second learner. Without the opt-in no lock is executed.
  *
  * Resume: state (ids + synthetic learner passwords) is kept in a
  * chmod-600 file under /tmp (default) or --state <path>. Re-running with
@@ -40,6 +52,9 @@
  *     node scripts/wp03-batch4-e2e-runtime.mjs [--dry-run]
  *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 ... \
  *     node scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes [--state /tmp/x.json]
+ *   CDS_WP03_B4_ALLOW_TEST_WRITES=1 CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1 ... \
+ *     node scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes --separate-unit-lock [--state /tmp/x.json]
+ *     (or --separate-unit-lock-only for the lock proof alone)
  */
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -48,9 +63,25 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const LOCK_NOTE =
-  "REGISTER LOCK: not executed at runtime (would freeze the shared TEST period); " +
-  "lock behaviour is asserted by unit tests scripts/wp03-register.test.mts + scripts/wp03-inspection.test.mts only.";
+const SEPARATE_UNIT = "Phòng HC-KT";
+const YEN_THE_UNIT = "Ban CHQS xã Yên Thế";
+const SEPARATE_LOCK_PERIOD = "2026-12"; // owner-chosen unit-period; never Yên Thế
+const lockNote = (executed) => executed
+  ? `REGISTER LOCK: ${SEPARATE_UNIT} ${SEPARATE_LOCK_PERIOD} locked on TEST (separate canonical unit, owner choice); ${YEN_THE_UNIT} was not locked.`
+  : `REGISTER LOCK: not executed this run (needs --separate-unit-lock[-only] + CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1); ` +
+    `owner choice is ${SEPARATE_UNIT} ${SEPARATE_LOCK_PERIOD} on TEST, never ${YEN_THE_UNIT}.`;
+// Canonical unit mirror (src/utils/unitCatalog.ts / Apps Script canonicalUnitName_).
+const canonicalUnit = (value) => {
+  const compact = String(value || "").trim().toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "");
+  if (compact.includes("thammuu")) return "Phòng Tham mưu";
+  if (compact.includes("chinhtri")) return "Phòng Chính trị";
+  if (compact.includes("hckt") || compact.includes("haucan")) return SEPARATE_UNIT;
+  if (["banchqsxayenthe", "bchqsxayenthe", "banchihuyquansuxayenthe", "banchqsxa", "bchqsxa"].includes(compact))
+    return YEN_THE_UNIT;
+  return "";
+};
+const registerUnitOf = (r) => canonicalUnit(r?.unit || r?.payload?.unitName || r?.payload?.unit);
 
 // ---------------------------------------------------------------- args ---
 const argv = process.argv.slice(2);
@@ -58,7 +89,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
   console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("*/")[0].replace(/^#![^\n]*\n/, ""));
   process.exit(0);
 }
-const KNOWN = new Set(["--dry-run", "--confirm-test-writes", "--state"]);
+const KNOWN = new Set(["--dry-run", "--confirm-test-writes", "--state", "--separate-unit-lock", "--separate-unit-lock-only"]);
 let stateArg = "";
 for (let i = 0; i < argv.length; i++) {
   if (!KNOWN.has(argv[i])) { console.error(`Unknown argument: ${argv[i]} (see --help)`); process.exit(2); }
@@ -73,6 +104,23 @@ if (confirmFlag !== envAllow) {
 }
 const WRITE = confirmFlag && envAllow;
 if (WRITE && argv.includes("--dry-run")) { console.error("Refusing: --dry-run with write opt-in is contradictory."); process.exit(2); }
+const separateFlag = argv.includes("--separate-unit-lock") || argv.includes("--separate-unit-lock-only");
+const SEPARATE_ONLY = argv.includes("--separate-unit-lock-only");
+if (argv.includes("--separate-unit-lock") && SEPARATE_ONLY) {
+  console.error("Refusing: --separate-unit-lock and --separate-unit-lock-only are mutually exclusive."); process.exit(2);
+}
+const separateEnv = process.env.CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK === "1";
+if (separateFlag !== separateEnv) {
+  console.error("Refusing: separate-unit lock needs BOTH --separate-unit-lock[-only] AND " +
+    "CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1; one alone is not opt-in. Nothing was sent.");
+  process.exit(2);
+}
+const SEPARATE_LOCK = separateFlag && separateEnv;
+if (SEPARATE_LOCK && !WRITE) {
+  console.error("Refusing: separate-unit lock is a TEST write and also needs --confirm-test-writes " +
+    "AND CDS_WP03_B4_ALLOW_TEST_WRITES=1. Nothing was sent.");
+  process.exit(2);
+}
 
 const ADMIN_USERNAME = process.env.CDS_WP03_TEST_ADMIN_USERNAME || "";
 const ADMIN_PASSWORD = process.env.CDS_WP03_TEST_ADMIN_PASSWORD || "";
@@ -199,7 +247,10 @@ const REQUIRED_ACTIONS = [
 async function preflight() {
   const health = await read("system.health", {});
   assert.equal(health.ok, true, "system.health not ok");
-  const missing = REQUIRED_ACTIONS.filter((a) => !(health.actions || []).includes(a));
+  const required = SEPARATE_LOCK
+    ? [...REQUIRED_ACTIONS, "register", "admin_list_users", "admin_set_status", "admin_reset_password"]
+    : REQUIRED_ACTIONS;
+  const missing = required.filter((a) => !(health.actions || []).includes(a));
   assert.deepEqual(missing, [], `TEST backend missing actions (deploy current TEST Apps Script first): ${missing.join(", ")}`);
   const persistence = await read("persistence.health", {});
   assert.equal(persistence.ok, true, "persistence.health not ok");
@@ -218,8 +269,12 @@ async function preflight() {
   const byType = {};
   for (const r of quality.records || []) byType[r.type] = (byType[r.type] || 0) + 1;
   const period = new Date().toISOString().slice(0, 7);
-  const lockedNow = (quality.records || []).some(
-    (r) => r.type === "register" && r.status === "locked" && String(r.payload?.period || "") === period);
+  // Lock scope is unit+period: HC-KT locked must never read as Yên Thế locked.
+  const lockedUnitPeriod = (unit, p) => (quality.records || []).some(
+    (r) => r.type === "register" && r.status === "locked" && !r.deletedAt &&
+      registerUnitOf(r) === unit && String(r.payload?.period || "") === p);
+  const lockedNow = lockedUnitPeriod(YEN_THE_UNIT, period);
+  const separateLockedNow = lockedUnitPeriod(SEPARATE_UNIT, SEPARATE_LOCK_PERIOD);
   console.log(JSON.stringify({
     mode: WRITE ? "write" : "dry-run",
     backend: "pinned TEST (src/config/previewBackend.ts)",
@@ -231,10 +286,17 @@ async function preflight() {
       sessions: sessions.total ?? (sessions.items || []).length,
       assignmentParticipants: report.total ?? null, officialResults: results.total ?? null,
     },
-    currentPeriod: period, currentPeriodRegisterLocked: lockedNow,
+    currentPeriod: period,
+    yenTheCurrentPeriodRegisterLocked: lockedNow,
+    separateUnitLock: {
+      unit: SEPARATE_UNIT, period: SEPARATE_LOCK_PERIOD, alreadyLocked: separateLockedNow,
+      optIn: SEPARATE_LOCK, only: SEPARATE_ONLY,
+      adminRoleOk: admin.user.role === "admin",
+      periodIsCurrent: period === SEPARATE_LOCK_PERIOD,
+    },
   }, null, 2));
-  console.log(LOCK_NOTE);
-  return { admin, lockedNow, period };
+  console.log(lockNote(false));
+  return { admin, lockedNow, period, separateLockedNow };
 }
 
 if (!WRITE) {
@@ -245,10 +307,19 @@ if (!WRITE) {
 }
 
 // ------------------------------------------------------------ write flow ---
-const { admin, lockedNow } = await preflight();
+const { admin, lockedNow, period: currentPeriod } = await preflight();
 assert.equal(lockedNow, false,
-  "current-period register is already locked on shared TEST; official exam/register writes would be refused. " +
+  `${YEN_THE_UNIT} current-period register is already locked on shared TEST; official exam/register writes would be refused. ` +
   "Do not unlock from here — wait for the next period or use an isolated TEST.");
+if (SEPARATE_LOCK) {
+  assert.equal(currentPeriod, SEPARATE_LOCK_PERIOD,
+    `separate-unit lock is owner-chosen for ${SEPARATE_UNIT} ${SEPARATE_LOCK_PERIOD} only; ` +
+    `current period is ${currentPeriod}, so a new owner choice is needed before locking. Nothing was locked.`);
+  assert.equal(admin.user.role, "admin",
+    "separate-unit lock needs a role=admin TEST account: a Yên Thế political_officer cannot approve " +
+    `a ${SEPARATE_UNIT} learner or write/lock another unit's register. Nothing was locked.`);
+  assert.notEqual(SEPARATE_UNIT, YEN_THE_UNIT);
+}
 saveState();
 const P = state.prefix;                       // TEST-WP03-B4-<ts>
 const slug = P.toLowerCase();                 // deterministic id stem
@@ -316,6 +387,237 @@ for (const c of COHORT) {
   secrets.add(state.learners[c.key].password);
 }
 saveState();
+
+// Separate-unit lock proof (owner choice): Phòng HC-KT 2026-12 only.
+// Deterministic synthetic ids/username => idempotent and resumable; the
+// Yên Thế register is asserted open/writable afterwards, never locked.
+async function separateUnitLockStep() {
+  assert.equal(SEPARATE_LOCK, true);
+  assert.notEqual(SEPARATE_UNIT, YEN_THE_UNIT, "separate lock unit must never be Yên Thế");
+  const stem = "test-wp03-b4-hckt-202612";
+  const topicIdH = `${stem}-topic`;
+  const examIdH = `${stem}-exam`;
+  const attemptIdH = `${stem}-exam-attempt`;
+  const registerIdH = `${stem}-register`;
+  const questionIdsH = Array.from({ length: 10 }, (_, i) => `${stem}-q${String(i + 1).padStart(2, "0")}`);
+  const answersH = (correct) => Object.fromEntries(questionIdsH.map((q, i) => [q, [i < correct ? 1 : 0]]));
+  state.separateLock ||= {
+    unit: SEPARATE_UNIT, period: SEPARATE_LOCK_PERIOD,
+    username: "twp03b4hckt202612",
+    password: `B4${randomBytes(9).toString("hex")}a1`,
+  };
+  const SL = state.separateLock;
+  assert.equal(SL.unit, SEPARATE_UNIT); assert.equal(SL.period, SEPARATE_LOCK_PERIOD);
+  secrets.add(SL.password); saveState();
+
+  let records = await qualityList();
+  const lockedHckt = records.filter((r) => r.type === "register" && r.status === "locked" &&
+    registerUnitOf(r) === SEPARATE_UNIT && String(r.payload?.period || "") === SEPARATE_LOCK_PERIOD);
+  let registerRow = records.find((r) => r.id === registerIdH) || null;
+  if (lockedHckt.length && !registerRow) {
+    throw new Error(`${SEPARATE_UNIT} ${SEPARATE_LOCK_PERIOD} is already locked by other register row(s) ` +
+      `(${lockedHckt.map((r) => r.id).join(", ")}); refusing to create a second synthetic learner. ` +
+      "Resume with the original state file or inspect TEST first. Yên Thế was not touched.");
+  }
+  if (registerRow) {
+    assert.equal(registerUnitOf(registerRow), SEPARATE_UNIT, "deterministic register row is not HC-KT; aborting");
+    assert.equal(String(registerRow.payload?.period || ""), SEPARATE_LOCK_PERIOD);
+  }
+  assert.ok(!records.some((r) => r.type === "register" && r.status === "locked" &&
+    registerUnitOf(r) === YEN_THE_UNIT && String(r.payload?.period || "") === SEPARATE_LOCK_PERIOD),
+    "Yên Thế register is locked; this harness must never lock or rely on locking Yên Thế");
+
+  // Create/activate the synthetic HC-KT learner (public register creates a
+  // pending member in the canonical unit, no village/category; admin approves).
+  const listUsers = async () => (await read("admin_list_users", {}, admin.token)).users || [];
+  let user = (await listUsers()).find((u) => u.username === SL.username) || null;
+  if (!user) {
+    await write("register", {
+      name: "TEST-WP03-B4 HC-KT Học viên tổng hợp", username: SL.username,
+      unit: SEPARATE_UNIT, password: SL.password,
+    }, null);
+    user = (await listUsers()).find((u) => u.username === SL.username) || null;
+  }
+  assert.ok(user?.id, "synthetic HC-KT learner not found after register");
+  assert.match(String(user.fullName || user.name || ""), /^TEST-WP03-B4 HC-KT/,
+    "deterministic username belongs to a non-synthetic account; refusing to activate/reset it");
+  assert.equal(canonicalUnit(user.organizationName || user.unit || user.unitId), SEPARATE_UNIT,
+    "synthetic learner is not in Phòng HC-KT; refusing to move accounts between units");
+  if (user.status !== "active") {
+    await write("admin_set_status", { id: user.id, status: "active" }, admin.token);
+    user = (await listUsers()).find((u) => u.id === user.id) || user;
+    assert.equal(user.status, "active", "synthetic HC-KT learner was not activated");
+  }
+  SL.id = user.id; saveState();
+  if (registerRow) assert.equal(String(registerRow.learnerId), String(user.id),
+    "deterministic HC-KT register belongs to another learner; aborting");
+  let session;
+  try {
+    session = await login(SL.username, SL.password);
+  } catch {
+    // Resume after state loss / handover pending: admin resets ONLY this
+    // verified synthetic account, confirms handover, learner sets the
+    // state-file password. No credential is guessed or logged.
+    const temporary = `B4${randomBytes(9).toString("hex")}a1`;
+    secrets.add(temporary);
+    await write("admin_reset_password", { id: user.id, temporaryPassword: temporary }, admin.token);
+    await write("admin_confirm_handover", { id: user.id, identityVerified: true }, admin.token);
+    const temp = await login(SL.username, temporary);
+    await write("change_password", { currentPassword: temporary, newPassword: SL.password }, temp.token);
+    session = await login(SL.username, SL.password);
+  }
+  assert.equal(session.user.id, user.id);
+  assert.equal(canonicalUnit(session.user.organizationName || session.user.unit || session.user.unitId), SEPARATE_UNIT);
+
+  // Dedicated official exam for the HC-KT learner (cohort exam audience is
+  // the Yên Thế cohort and published exams are immutable).
+  const listedQ = await read("assessment_questions_list", { topicId: topicIdH, page: 1, pageSize: 100 }, admin.token);
+  const byIdQ = new Map((listedQ.items || []).map((q) => [q.id, q]));
+  for (const [i, qid] of questionIdsH.entries()) {
+    if (!byIdQ.has(qid)) {
+      await write("assessment_question_upsert", { question: {
+        id: qid, topicId: topicIdH, type: "single", questionText: `TEST-WP03-B4 HC-KT Câu ${i + 1}?`,
+        options: ["Sai", "Đúng", "Chưa rõ"], correctAnswers: [1],
+        explanation: `TEST-WP03-B4 HC-KT giải thích ${i + 1}`, difficulty: "Trung bình",
+        source: "TEST-WP03-B4 tài liệu kiểm thử", versionLabel: "B4-HCKT-1",
+        assessmentTypes: ["review", "mock", "official"],
+      } }, admin.token);
+      byIdQ.set(qid, { id: qid, bankStatus: "draft" });
+    }
+    for (const target of ["approved", "published"]) {
+      const cur = byIdQ.get(qid);
+      if (["approved", "published"].indexOf(cur.bankStatus) >= ["approved", "published"].indexOf(target)) continue;
+      const r = await write("assessment_question_transition", { id: qid, status: target }, admin.token);
+      byIdQ.set(qid, r.item);
+    }
+    assert.equal(byIdQ.get(qid).bankStatus, "published", `${qid} not published`);
+  }
+  let exam = ((await read("assessment_exams", {}, admin.token)).items || []).find((e) => e.id === examIdH) || null;
+  if (!exam) {
+    exam = (await write("assessment_exam_upsert", {
+      id: examIdH, title: "TEST-WP03-B4 HC-KT Kiểm tra chính thức", description: "TEST-WP03-B4 separate-unit lock proof",
+      topicIds: [topicIdH], durationMinutes: 60, questionCount: 10, assessmentType: "official",
+      startDate: state.times.examStarts, endDate: state.times.examEnds,
+      assignmentScope: "users", assignedUserIds: [user.id], allowReview: true,
+    }, admin.token)).item;
+  }
+  for (const action of ["assessment_exam_approve", "assessment_exam_publish"]) {
+    const cur = ((await read("assessment_exams", {}, admin.token)).items || []).find((e) => e.id === examIdH);
+    const target = action.endsWith("approve") ? "approved" : "published";
+    if (["approved", "published"].indexOf(cur.lifecycleStatus) >= ["approved", "published"].indexOf(target)) continue;
+    await write(action, { id: examIdH }, admin.token);
+  }
+
+  // Official result (resume: reuse the recorded attempt, never re-grade).
+  const prior = ((await read("assessment_results",
+    { assessmentType: "official", examId: examIdH, page: 1, pageSize: 100 }, admin.token)).items || [])
+    .find((r) => r.id === attemptIdH) || null;
+  let resultId;
+  if (prior) {
+    assert.equal(String(prior.userId || prior.UserID || user.id), String(user.id));
+    assert.equal(prior.score, 8, "recorded HC-KT official score");
+    resultId = prior.ResultID || `result_${attemptIdH}`;
+  } else {
+    assert.ok(!registerRow || registerRow.status !== "locked",
+      "HC-KT register is locked but its official result is missing; inconsistent TEST state, inspect first");
+    const started = await write("assessment_exam_start", { examId: examIdH, attemptId: attemptIdH }, session.token);
+    assert.equal(started.attempt.id, attemptIdH);
+    const submitted = await write("assessment_submit",
+      { examId: examIdH, attemptId: attemptIdH, answers: answersH(8) }, session.token);
+    assert.equal(submitted.score, 8); assert.equal(submitted.gradedByBackend, true);
+    resultId = submitted.resultId;
+  }
+  SL.resultId = resultId; SL.examId = examIdH; SL.registerId = registerIdH; saveState();
+
+  // Register aggregate, then lock the whole HC-KT unit-period.
+  registerRow = await findRecord(registerIdH);
+  if (!registerRow) {
+    registerRow = await upsertRecord(admin.token, {
+      id: registerIdH, type: "register", learnerId: user.id, status: "open",
+      payload: { learnerId: user.id, sourceRef: resultId },
+    });
+  }
+  assert.equal(registerUnitOf(registerRow), SEPARATE_UNIT);
+  assert.equal(String(registerRow.payload.period), SEPARATE_LOCK_PERIOD);
+  assert.equal(String(registerRow.learnerId), String(user.id));
+  if (registerRow.status === "open") {
+    registerRow = await upsertRecord(admin.token,
+      { id: registerIdH, type: "register", learnerId: user.id, status: "locked", payload: registerRow.payload },
+      registerRow.version);
+  }
+  assert.equal(registerRow.status, "locked", "HC-KT register must be locked after the lock transition");
+  SL.lockedAt = SL.lockedAt || new Date().toISOString(); saveState();
+
+  // Writes into the locked HC-KT unit-period are rejected.
+  const lockedNowRow = await findRecord(registerIdH);
+  await expectFail("adjust locked HC-KT register",
+    call("quality_record_upsert", { record: { id: registerIdH, type: "register", learnerId: user.id,
+      status: "locked", payload: { ...lockedNowRow.payload, result: "Giỏi",
+        adjustmentBasis: "TEST-WP03-B4 quyết định muộn" } }, expectedVersion: lockedNowRow.version },
+      { token: admin.token }), /REGISTER_LOCKED|đã khóa/);
+  await expectFail("re-aggregate into locked HC-KT register",
+    call("quality_record_upsert", { record: { id: `${registerIdH}-retry`, type: "register",
+      learnerId: user.id, status: "open", payload: { learnerId: user.id, sourceRef: resultId } } },
+      { token: admin.token }), /REGISTER_LOCKED|đã khóa/);
+  await expectFail("period-bearing assessment record in locked HC-KT period",
+    call("quality_record_upsert", { record: { id: `${stem}-assessment-late`, type: "assessment",
+      learnerId: user.id, status: "recorded",
+      payload: { learnerId: user.id, period: SEPARATE_LOCK_PERIOD,
+        evidence: "TEST-WP03-B4 biên bản muộn", result: "Đạt" } } }, { token: admin.token }),
+    /REGISTER_LOCKED|đã khóa/);
+  await expectFail("new official submit in locked HC-KT period",
+    call("assessment_submit", { examId: examIdH, attemptId: `${stem}-exam-after-lock`, answers: answersH(10) },
+      { token: session.token }), /REGISTER_LOCKED|đã khóa/);
+
+  // Locked HC-KT register stays readable/exportable (client CSV shape).
+  records = await qualityList();
+  const lockedRead = records.find((r) => r.id === registerIdH);
+  assert.equal(lockedRead.status, "locked");
+  const csvOf = (rows) => ["Kỳ báo cáo,Mã người học,Kết quả,Nguồn,Họ tên người học,Trạng thái sổ,Nguồn kết quả liên kết",
+    ...rows.map((r) => [r.payload?.period, r.learnerId, r.payload?.result, r.payload?.source,
+      r.payload?.learnerName || "", r.status, r.payload?.sourceRef].join(","))].join("\n");
+  assert.match(csvOf([lockedRead]), new RegExp(`${SEPARATE_LOCK_PERIOD}.*${resultId}`));
+
+  // Yên Thế same period: still open, readable, exportable and writable
+  // (idempotent re-aggregation of its own source returns the same open row).
+  const yenRows = records.filter((r) => r.type === "register" &&
+    registerUnitOf(r) === YEN_THE_UNIT && String(r.payload?.period || "") === SEPARATE_LOCK_PERIOD);
+  assert.ok(yenRows.length, `no ${YEN_THE_UNIT} register row in ${SEPARATE_LOCK_PERIOD} to prove it stays open; run the full flow first`);
+  assert.ok(yenRows.every((r) => r.status !== "locked"), "Yên Thế register must not be locked");
+  // Writable proof only on a synthetic cohort row, never by re-aggregating
+  // an arbitrary pre-existing Yên Thế register.
+  const yenOpen = yenRows.find((r) => r.id === state.results?.B?.registerId && r.status === "open") ||
+    yenRows.find((r) => r.status === "open" && r.payload?.sourceRef &&
+      String(r.id).startsWith("test-wp03-b4-"));
+  assert.ok(yenOpen, "no open synthetic Yên Thế register row; run the full flow (not --separate-unit-lock-only) first");
+  const yenRecheck = await upsertRecord(admin.token, {
+    id: `${yenOpen.id}-hckt-lock-recheck`, type: "register", learnerId: yenOpen.learnerId,
+    status: "open", payload: { learnerId: yenOpen.learnerId, sourceRef: yenOpen.payload.sourceRef },
+  });
+  assert.equal(yenRecheck.id, yenOpen.id, "Yên Thế re-aggregation must dedupe to the same row");
+  assert.equal(yenRecheck.status, "open", "Yên Thế register stays open after HC-KT lock");
+  assert.equal(registerUnitOf(yenRecheck), YEN_THE_UNIT);
+  assert.match(csvOf(yenRows), new RegExp(`${SEPARATE_LOCK_PERIOD}.*${yenOpen.payload.sourceRef}`));
+  SL.yenTheRegisterId = yenOpen.id; SL.yenTheStatusAfterLock = yenRecheck.status; saveState();
+  console.log(`  separate-unit lock ok: ${SEPARATE_UNIT} ${SEPARATE_LOCK_PERIOD} locked ` +
+    `(register ${registerIdH}, result ${resultId}); ${YEN_THE_UNIT} register ${yenOpen.id} still open/writable`);
+}
+
+if (SEPARATE_ONLY) {
+  await step("separate-unit-lock-hckt", separateUnitLockStep);
+  saveState();
+  console.log(JSON.stringify({
+    result: "WP03 BATCH4 SEPARATE-UNIT LOCK PASS", prefix: P, stateFile: statePath,
+    separateLock: { unit: SEPARATE_UNIT, period: SEPARATE_LOCK_PERIOD,
+      registerId: state.separateLock.registerId, resultId: state.separateLock.resultId,
+      yenTheRegisterId: state.separateLock.yenTheRegisterId,
+      yenTheStatusAfterLock: state.separateLock.yenTheStatusAfterLock },
+    cleanup: "none (synthetic records remain in TEST; HC-KT unit-period lock is irreversible on TEST)",
+  }, null, 2));
+  console.log(lockNote(true));
+  process.exit(0);
+}
+
 await step("cohort-create-activate", async () => {
   const existing = (await read("admin_list_militia", {}, admin.token)).users || [];
   const missing = COHORT.filter((c) => !existing.some((u) => u.username === state.learners[c.key].username));
@@ -630,7 +932,7 @@ await step("official-exam", async () => {
       { token: L("B").token }), /ALREADY_SUBMITTED/);
 });
 
-// Register (no lock — see LOCK_NOTE) ------------------------------------------
+// Register (Yên Thế rows stay open; lock is separate-unit only) ----------------
 const registerId = (k) => `${slug}-register-${k.toLowerCase()}`;
 async function registerFrom(learnerKey, sourceRef, idSuffix = "") {
   const r = await write("quality_record_upsert", { record: {
@@ -642,7 +944,7 @@ async function registerFrom(learnerKey, sourceRef, idSuffix = "") {
 await step("register-aggregate", async () => {
   for (const c of COHORT) {
     const reg = await registerFrom(c.key, state.results[c.key].resultId);
-    assert.equal(reg.status, "open", "register row must stay open (runtime lock is not executed)");
+    assert.equal(reg.status, "open", "Yên Thế register row must stay open (never locked by this harness)");
     assert.equal(reg.payload.sourceRef, state.results[c.key].resultId);
     assert.equal(reg.payload.result, state.results[c.key].classification);
     assert.match(String(reg.payload.period), /^\d{4}-\d{2}$/);
@@ -803,6 +1105,8 @@ await step("reliability", async () => {
     "exactly one register row per learner+period after concurrent retries");
 });
 
+if (SEPARATE_LOCK) await step("separate-unit-lock-hckt", separateUnitLockStep);
+
 saveState();
 console.log(JSON.stringify({
   result: "WP03 BATCH4 E2E RUNTIME PASS", prefix: P, stateFile: statePath,
@@ -811,6 +1115,10 @@ console.log(JSON.stringify({
   retestB: state.results.B.retest.score,
   registerIds: Object.fromEntries(COHORT.map((c) => [c.key, state.results[c.key].registerId])),
   sessionId: ids.session, makeupC: ids.makeupC, remediationB: ids.remediationB,
+  separateLock: SEPARATE_LOCK ? { unit: SEPARATE_UNIT, period: SEPARATE_LOCK_PERIOD,
+    registerId: state.separateLock.registerId, resultId: state.separateLock.resultId,
+    yenTheRegisterId: state.separateLock.yenTheRegisterId,
+    yenTheStatusAfterLock: state.separateLock.yenTheStatusAfterLock } : null,
   cleanup: "none (synthetic records remain in TEST under the run prefix for inspection)",
 }, null, 2));
-console.log(LOCK_NOTE);
+console.log(lockNote(SEPARATE_LOCK));
