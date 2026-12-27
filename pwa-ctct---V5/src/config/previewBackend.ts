@@ -32,6 +32,12 @@ const PINNED_KEYS = new Set([
   "VITE_EXAM_API_URL",
   "VITE_MOCK_EXAM_API_URL",
   "VITE_TRY_EXAM_API_URL",
+  // WP-04 DISC-02: news/policy route to the same pinned TEST Apps Script,
+  // which serves listNews/searchDocs from approved official RSS feeds
+  // (Báo điện tử Chính phủ, Báo Nhân Dân, VnExpress Thời sự). The
+  // configured (Production) news deployment is never used on Preview;
+  // the legacy news/policy/CDS keys below stay blocked.
+  "VITE_NEWS_API_URL",
 ]);
 // Sources with no isolated TEST counterpart stay disabled on preview even
 // if a Netlify UI variable reappears. This registry is intentionally
@@ -39,7 +45,7 @@ const PINNED_KEYS = new Set([
 // source without classifying it here fails scripts/wp02-ac.test.mts.
 const BLOCKED_KEYS = new Set([
   "VITE_API_BASE_URL",
-  "VITE_NEWS_API_URL", "VITE_LEGACY_NEWS_API_URL", "VITE_LEGACY_POLICY_API_URL",
+  "VITE_LEGACY_NEWS_API_URL", "VITE_LEGACY_POLICY_API_URL",
   "VITE_LEGACY_MATERIALS_API_URL", "VITE_RANKING_API_URL", "VITE_RESULTS_API_URL",
   "VITE_AI_GATEWAY_URL", "VITE_LEGACY_CDS_API_URL",
   // Drive folder identifiers select production content just as surely as a
