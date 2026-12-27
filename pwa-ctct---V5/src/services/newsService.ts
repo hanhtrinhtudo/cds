@@ -4,11 +4,11 @@ import { News } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { cleanNewsText, friendlySourceName, normalizeSearchText, policyTypeLabel } from "../utils/display";
-import { filterRelevantNews, newsRelevanceScore } from "../utils/newsRelevance";
+import { filterPoliticalNews, filterRelevantNews, filterTodayNews, isPoliticalNews, newsRelevanceScore } from "../utils/newsRelevance";
 import { dedupePolicyDocs, normalizePolicyDoc, PolicyDoc } from "../utils/policyDoc";
 
 export type { PolicyDoc };
-export { dedupePolicyDocs, filterRelevantNews };
+export { dedupePolicyDocs, filterPoliticalNews, filterRelevantNews, filterTodayNews };
 
 export type NewsSource =
   | "vnexpress"
@@ -27,6 +27,8 @@ export interface PolicySearchParams {
   type?: string;
   range?: string;
   limit?: number;
+  /** Mốc "hôm nay" cho lọc khoảng thời gian; mặc định thời điểm gọi. */
+  now?: Date;
 }
 
 let fallbackUsed = false;
@@ -137,10 +139,17 @@ const requestAction = (action: string, params: Record<string, unknown> = {}): Pr
   return promise;
 };
 
-const categoryForSource = (source: string): string => {
-  if (source === "vnexpress") return "Tin trong ngày";
+// Nguồn tự thân không quyết định chuyên mục: VnExpress không mặc định
+// là "Tin trong ngày" (tin cũ vẫn bị gắn nhãn hôm nay) và Nhân Dân không
+// mặc định là tin chính trị. Chuyên mục suy từ nội dung + ngày đăng.
+const categoryForRow = (row: any, source: string, publishedAt: unknown): string => {
+  const item = {
+    title: String(row.title || row.tieuDe || row.name || ""),
+    summary: String(row.summary || row.description || row.moTa || "")
+  };
+  if (isPoliticalNews(item)) return "Tin chính trị ĐCSVN";
   if (source === "chinhphu" || source === "baochinhphu") return "Chính sách mới";
-  if (source.startsWith("dangcongsan") || source === "nhandan") return "Tin chính trị ĐCSVN";
+  if (filterTodayNews([{ ...item, publishedAt: String(publishedAt || "") }]).length) return "Tin trong ngày";
   return "Tin theo thời gian";
 };
 
@@ -165,11 +174,18 @@ export const dedupeNews = <T extends AppsScriptNews>(items: T[]): T[] => {
   const seenIds = new Set<string>();
   const cleaned = items.map(item => {
     const source = friendlySourceName(item.source || "");
+    const title = cleanNewsText(item.title, source);
+    const summary = cleanNewsText(item.summary, source);
+    const content = cleanNewsText(item.content, source);
     return {
       ...item,
-      title: cleanNewsText(item.title, source),
-      summary: cleanNewsText(item.summary, source),
-      content: cleanNewsText(item.content, source),
+      title,
+      // Tóm tắt trùng tiêu đề và nội dung trùng tóm tắt là bản sao,
+      // không phải hai đoạn nội dung: bỏ bản lặp ở mọi nguồn dữ liệu
+      // (kể cả tin đã lưu trong bộ nhớ đệm của bản cũ).
+      summary: normalizeSearchText(summary) === normalizeSearchText(title) ? "" : summary,
+      content: normalizeSearchText(content) === normalizeSearchText(summary) ||
+        normalizeSearchText(content) === normalizeSearchText(title) ? "" : content,
       source
     } as T;
   });
@@ -215,12 +231,20 @@ export const mapNewsRows = (rows: any[], requestedSource = ""): AppsScriptNews[]
       const source = friendlySourceName(row.source || row.nguon || requestedSource || "");
       const link = String(row.link || row.url || row.href || "").trim();
       const publishedAt = row.ts || row.dateISO || row.publishedAt || row.date || row.createdAt;
+      const title = cleanNewsText(row.title || row.tieuDe || row.name || "Tin tức", source);
+      // RSS chỉ có tóm tắt: không sao chép tóm tắt thành "nội dung" rồi
+      // hiển thị hai lần ở trang chi tiết. Chỉ giữ nội dung riêng khi
+      // nguồn thật sự gửi trường nội dung khác tóm tắt/tiêu đề.
+      const summary = cleanNewsText(row.summary || row.description || row.moTa || "", source);
+      const rawContent = cleanNewsText(row.content || row.noiDung || "", source);
+      const content = normalizeSearchText(rawContent) === normalizeSearchText(summary) ||
+        normalizeSearchText(rawContent) === normalizeSearchText(title) ? "" : rawContent;
       return {
         id: String(row.id || row.ID || row.slug || stableId(link || String(row.title), index)),
-        title: cleanNewsText(row.title || row.tieuDe || row.name || "Tin tức", source),
-        category: categoryForSource(String(row.source || row.nguon || requestedSource || "")),
-        summary: cleanNewsText(row.summary || row.description || row.moTa || row.content || "", source),
-        content: cleanNewsText(row.content || row.noiDung || row.summary || row.description || "", source),
+        title,
+        category: categoryForRow(row, String(row.source || row.nguon || requestedSource || ""), publishedAt),
+        summary: normalizeSearchText(summary) === normalizeSearchText(title) ? "" : summary || content,
+        content: summary ? content : "",
         imageUrl: getNewsImageUrl(row) || undefined,
         visibility: "public",
         status: "published",
@@ -245,8 +269,19 @@ const mapPolicyRows = (rows: any[]): PolicyDoc[] =>
 export const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams): PolicyDoc[] => {
   const tokens = normalizeSearchText(params.q || "").split(" ").filter(Boolean);
   const typeLabel = params.type && params.type !== "all" ? policyTypeLabel(params.type) : "";
+  const now = (params.now || new Date()).getTime();
+  const cutoff = params.range === "month" ? now - 30 * 86400000
+    : params.range === "year" ? now - 365 * 86400000 : 0;
   return docs.filter(doc => {
-    if (typeLabel && doc.loai !== typeLabel) return false;
+    // Chọn một loại văn bản cụ thể là tra văn bản chính thức loại đó:
+    // bài liên quan nhắc tới nghị định/thông tư trong tiêu đề không
+    // được tính là văn bản loại đó.
+    if (typeLabel && (doc.documentKind !== "official" || doc.loai !== typeLabel)) return false;
+    if (cutoff) {
+      const [day, month, year] = String(doc.date || "").split("/").map(Number);
+      const issued = day && month && year ? new Date(year, month - 1, day).getTime() : NaN;
+      if (!Number.isFinite(issued) || issued < cutoff) return false;
+    }
     if (!tokens.length) return true;
     // Token-AND, matching the backend searchDocs semantics. Requiring the
     // whole query as one contiguous substring here silently emptied
@@ -256,11 +291,22 @@ export const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams):
   });
 };
 
-const getRemoteNews = async (source?: string): Promise<AppsScriptNews[]> => {
+type RemoteNewsMode = "relevant" | "today" | "political";
+const getRemoteNews = async (
+  source?: string,
+  mode: RemoteNewsMode = "relevant",
+  now: Date = new Date()
+): Promise<AppsScriptNews[]> => {
   const rows = await requestAction("listNews", source ? { source } : {});
-  const mapped = mapNewsRows(rows, source);
+  const mapped = dedupeNews(mapNewsRows(rows, source));
   fallbackUsed = false;
-  return prioritizeNews(filterRelevantNews(dedupeNews(mapped)));
+  // "Tin trong ngày" là tin của hôm nay (Asia/Saigon) từ mọi nguồn đã
+  // phê duyệt, không phải một nguồn cố định và không qua lọc liên quan
+  // rộng (lọc đó từng loại hết tin hôm nay, chỉ còn tin cũ một nguồn).
+  // "Tin chính trị" lọc theo nội dung chính trị thật, không theo nguồn.
+  if (mode === "today") return prioritizeNews(filterTodayNews(mapped, now));
+  if (mode === "political") return prioritizeNews(filterPoliticalNews(mapped));
+  return prioritizeNews(filterRelevantNews(mapped));
 };
 
 export const newsService = {
@@ -288,6 +334,16 @@ export const newsService = {
     return getRemoteNews(source);
   },
 
+  /** Tin đăng hôm nay theo Asia/Saigon, gộp mọi nguồn đã phê duyệt. */
+  async getTodayNews(now: Date = new Date()): Promise<AppsScriptNews[]> {
+    return getRemoteNews(undefined, "today", now);
+  },
+
+  /** Tin chính trị thật từ nguồn Đảng (Nhân Dân), lọc theo nội dung. */
+  async getPoliticalNews(): Promise<AppsScriptNews[]> {
+    return getRemoteNews("dangcongsan.hoatdong", "political");
+  },
+
   async getPolicyDocs(params: PolicySearchParams = {}): Promise<PolicyDoc[]> {
     const rows = await requestAction("searchDocs", {
       q: params.q || "",
@@ -297,7 +353,12 @@ export const newsService = {
     });
     const mapped = mapPolicyRows(rows);
     fallbackUsed = false;
-    return dedupePolicyDocs(filterPolicyDocs(mapped, params)).slice(0, params.limit ?? 20);
+    // Văn bản chính thức xếp trước bài liên quan khi cắt theo giới hạn,
+    // để bài viết mới hơn không đẩy văn bản thật ra khỏi kết quả.
+    const deduped = dedupePolicyDocs(filterPolicyDocs(mapped, params));
+    const official = deduped.filter(doc => doc.documentKind === "official");
+    const related = deduped.filter(doc => doc.documentKind !== "official");
+    return [...official, ...related].slice(0, params.limit ?? 20);
   },
 
   wasFallbackUsed(): boolean {
