@@ -17,6 +17,7 @@ import type {
   ComprehensiveAssessment,
   EducationQualityRecords,
   EffectivenessSnapshot,
+  Exam,
   ExamAttempt,
   LearningProgress,
   LearningTopic,
@@ -33,7 +34,9 @@ import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi } from "../utils/display";
 import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
-import { officialAttempts } from "../utils/assessment";
+import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
+import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
+import { isReportUnitScopeUser } from "../services/reportService";
 import { Button, EmptyState } from "./ui";
 
 type QualityTab = "overview" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
@@ -45,6 +48,9 @@ interface Props {
   progress: LearningProgress[];
   quizAttempts?: QuizAttempt[];
   examAttempts?: ExamAttempt[];
+  exams?: Exam[];
+  /** Nguồn kết quả kiểm tra lỗi tải: không hiển thị số 0 giả. */
+  examAttemptsLoadError?: boolean;
   adminMode?: boolean;
   previewAsLearner?: boolean;
   onNavigate?: (tab: string, arg?: any) => void;
@@ -73,6 +79,8 @@ export default function PoliticalEducationQualityCenter({
   progress,
   quizAttempts = [],
   examAttempts = [],
+  exams = [],
+  examAttemptsLoadError = false,
   adminMode = false,
   previewAsLearner = false,
   onNavigate
@@ -84,6 +92,7 @@ export default function PoliticalEducationQualityCenter({
   const [recordsLoading, setRecordsLoading] = useState(true);
   const [recordsError, setRecordsError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [officialExamId, setOfficialExamId] = useState("");
   const canManageQuality = !previewAsLearner && permissionService.canViewUnitQuality(user);
   const canManageRemediation = canManageQuality && permissionService.canManageRemediation(user);
   const canAssessLearners = canManageQuality && permissionService.canAssessLearners(user);
@@ -105,6 +114,7 @@ export default function PoliticalEducationQualityCenter({
   const [remediation, setRemediation] = useState({
     learnerId: learners[0]?.id || user.id,
     topicId: topics[0]?.id || "",
+    sourceAttemptId: "",
     reason: "",
     action: "",
     dueDate: today()
@@ -154,8 +164,10 @@ export default function PoliticalEducationQualityCenter({
       const replace = (rows: any[]) => rows.map(row => row.id === saved.id ? saved : row);
       const confirmed = { reflections: replace(next.reflections), remediationPlans: replace(next.remediationPlans), assessments: replace(next.assessments), effectiveness: replace(next.effectiveness), recognitions: replace(next.recognitions) };
       setRecords(confirmed); educationQualityService.saveCache(confirmed); setMessage(success);
+      return saved;
     } catch (error: any) {
       setMessage(error?.message ? `${error.message} Nội dung chưa phải hồ sơ chính thức.` : "Chưa lưu được lên máy chủ. Nội dung đã giữ làm bản nháp trên thiết bị, chưa phải hồ sơ chính thức.");
+      return null;
     }
   };
 
@@ -178,10 +190,19 @@ export default function PoliticalEducationQualityCenter({
     ...ownProgress.filter(item => item.status === LearningStatus.NEED_REVIEW).map(item => item.topicId),
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
-  const officialOf = (rows: ExamAttempt[]) => officialAttempts(rows);
-  const ownOfficial = officialOf(examAttempts.filter(item => item.userId === user.id));
+  const officialOf = (rows: ExamAttempt[]) => officialAttempts(rows, undefined, { exams });
+  // Cùng cửa sổ 30 ngày + bộ chọn chính thức với Báo cáo/Hồ sơ/Kiểm tra.
+  const window30 = last30DaysWindow();
+  const officialFilter = { exams, examId: officialExamId || undefined, ...window30 };
+  const ownSummary = officialSummary(examAttempts, [user.id], officialFilter);
+  const ownOfficial = ownSummary.items;
   const ownPractice = quizAttempts.filter(item => item.userId === user.id && item.status === "submitted" && Number.isFinite(item.score));
-  const averageScore = ownOfficial.length ? ownOfficial.reduce((sum, item) => sum + item.score, 0) / ownOfficial.length : undefined;
+  const averageScore = ownSummary.average ?? undefined;
+  const officialSummaryText = (summary: typeof ownSummary) =>
+    `${summary.count} lượt · ${summary.people} người · đạt ${summary.passRate === null ? "chưa có" : formatPercentVi(Math.round(summary.passRate * 10) / 10)} (${summary.passed}/${summary.count}) · Giỏi ${summary.classification["Giỏi"]} · Khá ${summary.classification["Khá"]} · Đạt ${summary.classification["Đạt"]} · Không đạt ${summary.classification["Không đạt"]} — 30 ngày gần nhất${officialExamId ? ", theo kỳ đã chọn" : ""}; ôn tập/thi thử tính riêng`;
+  const officialLoadNote = examAttemptsLoadError
+    ? "Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0."
+    : "";
   const approvedTopics = topics.filter(topic => topic.editorialStatus === "approved" || topic.editorialStatus === "published").length;
   const contentNeedingReview = topics.filter(topic => !topic.editorialStatus || topic.editorialStatus === "draft" || topic.editorialStatus === "reviewing" || topic.editorialStatus === "needs_update").length;
 
@@ -208,9 +229,24 @@ export default function PoliticalEducationQualityCenter({
   const recognitionStatusVn = (status: string) => RECOGNITION_STATUS_VN[status] || "Chưa xác định";
   const personName = (id?: string, fallback?: string) => displayPersonName(users.find(item => item.id === id)?.fullName || (id === user.id ? user.fullName : fallback) || "Người học");
   const unitLabelOf = (person?: User) => person?.organizationName || person?.village || person?.unitId || "Đơn vị chưa ghi";
-  const visibleRemediationPlans = canManageQuality
-    ? records.remediationPlans.filter((item, index) => records.remediationPlans.findIndex(x => x.id === item.id) === index)
-    : records.remediationPlans.filter(item => item.learnerId === user.id);
+  const visibleRemediationPlans = dedupeRemediationRows(
+    canManageQuality ? records.remediationPlans : records.remediationPlans.filter(item => item.learnerId === user.id));
+  // Before/after derived from the linked attempts themselves (first row wins
+  // on alias duplicates); stored plan scores are only a fallback.
+  const attemptMap = attemptByIdentity(examAttempts);
+  const planComparison = (plan: RemediationPlan) => {
+    const ev = remediationEvidenceFor({ learnerId: plan.learnerId, topics, progress, quizAttempts, examAttempts,
+      topicId: plan.topicId, sourceAttemptId: plan.sourceAttemptId, reviewAssignmentId: plan.reviewAssignmentId });
+    const before = plan.sourceAttemptId ? attemptMap.get(String(plan.sourceAttemptId)) : undefined;
+    return {
+      beforeScore: before && Number.isFinite(Number(before.score)) ? Number(before.score) : plan.baselineScore,
+      afterScore: ev.afterScore ?? (plan.retestAttemptId && plan.retestAttemptId !== plan.sourceAttemptId ? plan.afterScore : undefined),
+      retestAttemptId: ev.retestAttemptId || plan.retestAttemptId,
+      delta: ev.delta
+    };
+  };
+  const formEvidence = remediationEvidenceFor({ learnerId: remediation.learnerId, topics, progress, quizAttempts, examAttempts,
+    topicId: remediation.topicId, sourceAttemptId: remediation.sourceAttemptId || undefined });
   const visibleReflections = (canManageQuality ? records.reflections : records.reflections.filter(item => item.userId === user.id))
     .filter((item, index, rows) => rows.findIndex(x => x.id === item.id) === index);
   const visibleAssessments = canManageQuality
@@ -231,10 +267,13 @@ export default function PoliticalEducationQualityCenter({
     ? "Nguồn: nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan quản trị"
     : localUnitCompletion.source;
   const ownCompletion = dueMandatoryCompletion(topics, progress, [user.id]);
-  const unitOfficial = officialAttempts(examAttempts, learners.map(l=>l.id));
+  // Phạm vi đơn vị khớp Báo cáo/mục Kiểm tra (không chỉ MEMBER).
+  const unitScopeIds = users.filter(isReportUnitScopeUser).map(u => u.id);
+  const unitSummary = officialSummary(examAttempts, unitScopeIds.length ? unitScopeIds : learners.map(l => l.id), officialFilter);
+  const unitOfficial = unitSummary.items;
   const unitPractice = quizAttempts.filter(item => item.status === "submitted" && Number.isFinite(item.score));
-  const unitAverageScore = unitOfficial.length ? unitOfficial.reduce((sum, item) => sum + item.score, 0) / unitOfficial.length : undefined;
-  const liveMetrics = realEffectivenessMetrics({ topics, progress, learnerIds: learners.map(l => l.id), examAttempts,
+  const unitAverageScore = unitSummary.average ?? undefined;
+  const liveMetrics = realEffectivenessMetrics({ topics, progress, learnerIds: learners.map(l => l.id), examAttempts, exams,
     remediationPlans: records.remediationPlans, periodStart: effectiveness.periodStart, periodEnd: effectiveness.periodEnd });
 
   const baseline = [...records.effectiveness].reverse().find(item => item.phase === "baseline");
@@ -262,16 +301,32 @@ export default function PoliticalEducationQualityCenter({
       ["Công thức", "Nhiệm vụ bắt buộc đã hoàn thành hợp lệ / nhiệm vụ bắt buộc đã đến hạn × 100"],
       ["Nguồn", canManageQuality ? completionSource : ownCompletion.source],
       ["Tỷ lệ hoàn thành nhiệm vụ đến hạn", canManageQuality ? (unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent)) : (ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate))],
-      ["Điểm kiểm tra chính thức trung bình", (canManageQuality ? unitAverageScore : averageScore) === undefined ? "Chưa có dữ liệu" : (canManageQuality ? unitAverageScore : averageScore)!.toFixed(1)],
-      ["Số lượt kiểm tra chính thức toàn bộ dữ liệu đã ghi nhận (không lọc 30 ngày)", canManageQuality ? unitOfficial.length : ownOfficial.length],
-      ["Số lượt luyện tập toàn bộ dữ liệu đã ghi nhận (không tính vào điểm chính thức, không lọc 30 ngày)", canManageQuality ? unitPractice.length : ownPractice.length],
+      ["Kỳ kiểm tra chính thức (bộ lọc)", officialExamId ? (exams.find(e => e.id === officialExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
+      ["Khoảng thời gian kết quả chính thức", "30 ngày gần nhất"],
+      ...(examAttemptsLoadError && !(canManageQuality ? unitSummary : ownSummary).count
+        ? [["Kết quả kiểm tra chính thức", "Chưa tải được dữ liệu máy chủ (lỗi tải, không phải số liệu bằng 0)"]]
+        : (() => { const summary = canManageQuality ? unitSummary : ownSummary; return [
+          ["Điểm kiểm tra chính thức trung bình (30 ngày)", summary.average === null ? "Chưa có dữ liệu" : summary.average.toFixed(1)],
+          ["Số lượt kiểm tra chính thức (30 ngày)", summary.count],
+          ["Số người kiểm tra chính thức (30 ngày)", summary.people],
+          ["Tỷ lệ đạt kiểm tra chính thức (30 ngày)", summary.passRate === null ? "Chưa có dữ liệu" : formatPercentVi(Math.round(summary.passRate * 10) / 10)],
+          ["Phân loại Giỏi (30 ngày)", summary.classification["Giỏi"]],
+          ["Phân loại Khá (30 ngày)", summary.classification["Khá"]],
+          ["Phân loại Đạt (30 ngày)", summary.classification["Đạt"]],
+          ["Phân loại Không đạt (30 ngày)", summary.classification["Không đạt"]]
+        ]; })()),
+      ["Số lượt luyện tập toàn bộ dữ liệu đã ghi nhận (không tính vào điểm chính thức)", canManageQuality ? unitPractice.length : ownPractice.length],
       ["Bài quá hạn", overdueTopics.length],
       ["Bài sắp đến hạn", dueSoonTopics.length],
       ["Nội dung cần ôn, bồi dưỡng", weakTopicIds.size],
       ["Bài đã ghi phê duyệt hoặc phát hành", `${approvedTopics}/${topics.length}`],
       [],
-      ["Kế hoạch bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái"],
-      ...visibleRemediationPlans.map(item => ["", remediationLearnerName(item), remediationTopicTitle(item), dateLabel(item.dueDate), remediationStatusVn(item.status)]),
+      ["Kế hoạch bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái", "Điểm trước", "Điểm kiểm tra lại", "Chênh lệch"],
+      ...visibleRemediationPlans.map(item => { const cmp = planComparison(item);
+        const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
+        return ["", remediationLearnerName(item), remediationTopicTitle(item), dateLabel(item.dueDate), remediationStatusVn(item.status),
+          cmp.beforeScore === undefined ? "" : cmp.beforeScore, cmp.afterScore === undefined ? "" : cmp.afterScore,
+          delta === undefined ? "" : `${delta > 0 ? "+" : ""}${delta}`]; }),
       [],
       ["Đánh giá toàn diện", "Học viên", "Kỳ", "Kết luận kèm minh chứng"],
       ...visibleAssessments.map(item => ["", personName(item.learnerId, item.learnerName), item.period, item.result || item.evidence]),
@@ -292,10 +347,14 @@ export default function PoliticalEducationQualityCenter({
     const learner = learners.find(item => item.id === remediation.learnerId);
     const topic = topics.find(item => item.id === remediation.topicId);
     if (!learner || !topic || !remediation.action.trim()) { setMessage("Chọn đúng người học, chuyên đề và ghi biện pháp bồi dưỡng."); return; }
-    if (records.remediationPlans.some(plan => plan.learnerId === learner.id && plan.topicId === topic.id && plan.status !== "completed")) {
-      setMessage("Đã có kế hoạch bồi dưỡng đang mở cho người học và chuyên đề này; hãy cập nhật kế hoạch hiện hữu."); return;
+    const evidence = remediationEvidenceFor({ learnerId: learner.id, topics, progress, quizAttempts, examAttempts, topicId: topic.id, sourceAttemptId: remediation.sourceAttemptId || undefined });
+    if (evidence.candidates.length && !evidence.sourceAttemptId) {
+      setMessage("Chọn lượt kiểm tra chính thức làm căn cứ nguồn trước khi ghi kế hoạch."); return;
     }
-    const evidence = remediationEvidenceFor({ learnerId: learner.id, topics, progress, quizAttempts, examAttempts, topicId: topic.id });
+    if (records.remediationPlans.some(plan => plan.learnerId === learner.id && plan.topicId === topic.id &&
+        (plan.status !== "completed" || (evidence.sourceAttemptId && plan.sourceAttemptId === evidence.sourceAttemptId)))) {
+      setMessage("Đã có kế hoạch bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật kế hoạch hiện hữu, không tạo trùng."); return;
+    }
     const now = new Date().toISOString();
     const plan: RemediationPlan & { unit?: string } = { unit: learner.unitId,
       id: educationQualityService.createId("remediation"),
@@ -318,32 +377,41 @@ export default function PoliticalEducationQualityCenter({
       createdAt: now,
       updatedAt: now
     };
-    void persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
-    setRemediation(current => ({ ...current, reason: "", action: "" }));
+    void (async () => {
+      const saved = await persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
+      // Link plan -> review assignment in the same flow (deduped server-side
+      // by learner+topic+source); failure leaves the manual button available.
+      if (saved && plan.sourceAttemptId) await assignLinkedReview({ ...plan, ...(saved as any) }, [plan, ...records.remediationPlans]);
+    })();
+    setRemediation(current => ({ ...current, reason: "", action: "", sourceAttemptId: "" }));
   };
 
   const updateRemediationStatus = (id: string, status: RemediationPlan["status"]) => {
     if (!canManageRemediation) return;
     const changed = records.remediationPlans.find(item => item.id === id);
     if (!changed) return;
-    const evidence = remediationEvidenceFor({ learnerId: changed.learnerId, topics, progress, quizAttempts, examAttempts, topicId: changed.topicId });
+    const cmp = planComparison(changed);
     const completion = status === "completed" ? (completionEvidence[id] || "").trim() : changed.completionEvidence;
     if (status === "completed" && !completion) { setMessage("Ghi minh chứng hoàn thành trước khi xác nhận hoàn thành bồi dưỡng."); return; }
-    if (status === "completed" && !changed.retestAttemptId && !evidence.retestAttemptId && changed.afterScore === undefined && evidence.afterScore === undefined && !changed.reviewAssignmentId) {
-      setMessage("Chưa có lượt kiểm tra lại/ôn tập sau bồi dưỡng của người học; chưa thể xác nhận hoàn thành."); return;
+    if (status === "completed" && changed.sourceAttemptId && (!cmp.retestAttemptId || cmp.afterScore === undefined)) {
+      setMessage("Chưa có lượt kiểm tra lại riêng đã liên kết với kế hoạch; chưa thể xác nhận hoàn thành."); return;
     }
     const next = { ...changed, status, updatedAt: new Date().toISOString(), completionEvidence: completion,
-      afterScore: evidence.afterScore ?? changed.afterScore, retestAttemptId: evidence.retestAttemptId || changed.retestAttemptId };
+      afterScore: changed.afterScore ?? cmp.afterScore, retestAttemptId: changed.retestAttemptId || cmp.retestAttemptId };
     void persist("remediation", next, { ...records, remediationPlans: records.remediationPlans.map(item => item.id === id ? next : item) }, "Đã cập nhật trạng thái bồi dưỡng trên máy chủ.");
   };
-  const assignLinkedReview = async (plan: RemediationPlan) => {
+  const assignLinkedReview = async (plan: RemediationPlan, basePlans?: RemediationPlan[]) => {
     if (!plan.sourceAttemptId) { setMessage("Kế hoạch chưa gắn lượt làm bài nguồn để giao ôn tập liên kết."); return; }
+    if (plan.reviewAssignmentId) return;
     try {
       const result: any = await militiaService.assignRemedial(plan.sourceAttemptId, plan.topicId, plan.dueDate);
-      const assignmentId = result?.assignmentId || result?.id || result?.data?.assignmentId;
-      const next = { ...plan, reviewAssignmentId: assignmentId || plan.reviewAssignmentId, status: "in_progress" as const, updatedAt: new Date().toISOString() };
-      await persist("remediation", next, { ...records, remediationPlans: records.remediationPlans.map(item => item.id === plan.id ? next : item) }, "Đã giao nhiệm vụ ôn tập liên kết cho người học.");
-    } catch (error: any) { setMessage(error?.message || "Chưa giao được nhiệm vụ ôn tập liên kết."); }
+      const assignmentId = result?.assignment?.id || result?.assignmentId || result?.id || result?.data?.assignment?.id || result?.data?.assignmentId;
+      if (!assignmentId) { setMessage("Máy chủ chưa trả nhiệm vụ ôn tập liên kết; kế hoạch vẫn giữ lượt nguồn để giao lại."); return; }
+      const next = { ...plan, reviewAssignmentId: assignmentId, status: "in_progress" as const, updatedAt: new Date().toISOString() };
+      const base = basePlans || records.remediationPlans;
+      await persist("remediation", next, { ...records, remediationPlans: base.map(item => item.id === plan.id ? next : item) },
+        result?.deduplicated ? "Nhiệm vụ ôn tập liên kết đã tồn tại; đã gắn vào kế hoạch, không tạo trùng." : "Đã giao nhiệm vụ ôn tập liên kết cho người học.");
+    } catch (error: any) { setMessage(error?.message || "Chưa giao được nhiệm vụ ôn tập liên kết. Kế hoạch và lượt nguồn đã lưu, có thể giao lại."); }
   };
 
   const submitReflection = (event: React.FormEvent) => {
@@ -505,15 +573,26 @@ export default function PoliticalEducationQualityCenter({
 
       {tab === "overview" && (
         <div className="space-y-4">
+          {exams.length > 0 && (
+            <label className="block max-w-md text-sm font-bold">Kỳ kiểm tra chính thức (30 ngày)
+              <select aria-label="Kỳ kiểm tra chính thức" className={`${inputClass} mt-1`} value={officialExamId}
+                onChange={event => setOfficialExamId(event.target.value)}>
+                <option value="">Tất cả kỳ kiểm tra</option>
+                {exams.filter(e => resolveAttemptKind({ examId: e.id }, exams) !== "mock")
+                  .map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
+              </select>
+            </label>
+          )}
+          {officialLoadNote && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">{officialLoadNote}{(canManageQuality ? unitSummary : ownSummary).count ? " Số liệu chính thức bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</div>}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · ${completionSource}`],
-              ["Điểm kiểm tra chính thức", unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), `${unitOfficial.length} lượt chính thức do hệ thống chấm; ${unitPractice.length} lượt luyện tập tính riêng — toàn bộ dữ liệu đã ghi nhận, không lọc 30 ngày như Báo cáo`],
+              ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), officialSummaryText(unitSummary)],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
-              ["Điểm kiểm tra chính thức của tôi", averageScore === undefined ? "Chưa có" : averageScore.toFixed(1), `${ownOfficial.length} lượt chính thức; ${ownPractice.length} lượt luyện tập tính riêng`],
+              ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : averageScore.toFixed(1), officialSummaryText(ownSummary)],
               ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"],
               ["Nội dung cần ôn", String(weakTopicIds.size), "Theo tiến độ và kết quả của chính đồng chí"]
             ]).map(([label, value, helper]) => (
@@ -575,16 +654,26 @@ export default function PoliticalEducationQualityCenter({
           {canManageRemediation && <form onSubmit={submitRemediation} className={`${cardClass} space-y-4`}>
             <h3 className="text-lg font-extrabold">Kế hoạch bồi dưỡng</h3>
             <div><label className={labelClass} htmlFor="remediation-learner">Học viên</label>
-              <select id="remediation-learner" className={inputClass} value={remediation.learnerId} onChange={event => setRemediation({ ...remediation, learnerId: event.target.value })}>
+              <select id="remediation-learner" className={inputClass} value={remediation.learnerId} onChange={event => setRemediation({ ...remediation, learnerId: event.target.value, sourceAttemptId: "" })}>
                 {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)} — {unitLabelOf(learner)}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="remediation-topic">Bài học, chuyên đề</label>
-              <select id="remediation-topic" className={inputClass} value={remediation.topicId} onChange={event => setRemediation({ ...remediation, topicId: event.target.value })}>
+              <select id="remediation-topic" className={inputClass} value={remediation.topicId} onChange={event => setRemediation({ ...remediation, topicId: event.target.value, sourceAttemptId: "" })}>
                 {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+              </select></div>
+            <div><label className={labelClass} htmlFor="remediation-source">Lượt kiểm tra nguồn</label>
+              <select id="remediation-source" className={inputClass} value={remediation.sourceAttemptId}
+                onChange={event => setRemediation({ ...remediation, sourceAttemptId: event.target.value })}>
+                <option value="">{formEvidence.candidates.length ? "Chọn lượt kiểm tra chính thức làm căn cứ" : "Chưa có lượt kiểm tra chính thức đủ điều kiện"}</option>
+                {formEvidence.candidates.map(c => (
+                  <option key={c.attemptId} value={c.attemptId}>
+                    {c.examTitle} — {c.score.toFixed(1)}/10{c.submittedAt ? ` — ${dateLabel(c.submittedAt)}` : ""}{c.classification ? ` — ${c.classification}` : ""}
+                  </option>
+                ))}
               </select></div>
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
               <strong>Căn cứ từ dữ liệu của người học:</strong>{" "}
-              {remediationEvidenceFor({ learnerId: remediation.learnerId, topics, progress, quizAttempts, examAttempts, topicId: remediation.topicId }).summary}
+              {formEvidence.summary}
             </div>
             <div><label className={labelClass} htmlFor="remediation-reason">Căn cứ bổ sung (nếu có)</label>
               <textarea id="remediation-reason" required rows={3} className={inputClass} value={remediation.reason} onChange={event => setRemediation({ ...remediation, reason: event.target.value })} placeholder="Để trống nếu dùng căn cứ hệ thống ở trên" /></div>
@@ -612,7 +701,17 @@ export default function PoliticalEducationQualityCenter({
               </div>
             )}
             <div className="mt-4 space-y-3">
-              {examAttempts.filter(a=>(a as any).remediationAssignmentId||(a as any).baselineAttemptId).filter(a=>canManageQuality||a.userId===user.id).map(a=>{const base=examAttempts.find(x=>[x.id,(x as any).ResultID,(x as any).AttemptID].map(String).includes(String((a as any).baselineAttemptId||"")));const delta=base&&Number.isFinite(a.score)&&Number.isFinite(base.score)?Math.round((a.score-base.score)*10)/10:null;return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {base?`${Number(base.score).toFixed(1)}/10`:"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {Number(a.score).toFixed(1)}/10{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1)})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
+              {dedupeAttemptsByIdentity(examAttempts)
+                .filter((a:any)=>a.remediationAssignmentId&&a.baselineAttemptId&&["submitted","graded","reviewed"].includes(a.status)
+                  &&resolveAttemptKind(a,exams)==="official"&&a.gradedByBackend!==false&&Number.isFinite(Number(a.score)))
+                .filter((a:any)=>canManageQuality||a.userId===user.id)
+                .filter((a:any,index:number,rows:any[])=>rows.findIndex(x=>x.remediationAssignmentId===a.remediationAssignmentId)===index)
+                .filter((a:any)=>!visibleRemediationPlans.some(plan=>plan.reviewAssignmentId===a.remediationAssignmentId
+                  ||(plan.learnerId===a.userId&&plan.sourceAttemptId&&String(plan.sourceAttemptId)===String(a.baselineAttemptId))))
+                .map((a:any)=>{const base=attemptMap.get(String(a.baselineAttemptId));
+                  const validBase=base&&String(base.id)!==String(a.id)&&Number.isFinite(Number(base.score))?base:undefined;
+                  const delta=validBase?Math.round((Number(a.score)-Number(validBase.score))*10)/10:null;
+                  return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {validBase?`${Number(validBase.score).toFixed(1)}/10`:"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {Number(a.score).toFixed(1)}/10{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1)})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
               {visibleRemediationPlans.length ? visibleRemediationPlans.map(plan => (
                 <article key={plan.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -627,11 +726,12 @@ export default function PoliticalEducationQualityCenter({
                   <p className="mt-2 text-[var(--app-color-text-muted)]"><strong>Căn cứ:</strong> {plan.evidenceSummary || plan.reason}</p>
                   {plan.reason && plan.evidenceSummary && plan.reason !== plan.evidenceSummary && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Ghi chú cán bộ:</strong> {plan.reason}</p>}
                   <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Biện pháp:</strong> {plan.action} · Hạn {dateLabel(plan.dueDate)}</p>
-                  <p className="mt-1 text-[var(--app-color-text-muted)]">
-                    <strong>Trước bồi dưỡng:</strong> {plan.baselineScore === undefined ? "Chưa có điểm nguồn" : `${Number(plan.baselineScore).toFixed(1)}/10`}
-                    {" · "}<strong>Sau bồi dưỡng:</strong> {plan.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `${Number(plan.afterScore).toFixed(1)}/10`}
-                    {plan.baselineScore !== undefined && plan.afterScore !== undefined ? ` (${plan.afterScore - plan.baselineScore >= 0 ? "+" : ""}${(plan.afterScore - plan.baselineScore).toFixed(1)})` : ""}
-                  </p>
+                  {(() => { const cmp = planComparison(plan); const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
+                    return <p className="mt-1 text-[var(--app-color-text-muted)]">
+                    <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : `${Number(cmp.beforeScore).toFixed(1)}/10`}
+                    {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `${Number(cmp.afterScore).toFixed(1)}/10`}
+                    {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1)})` : ""}
+                  </p>; })()}
                   {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {plan.completionEvidence}</p>}
                   {canManageRemediation && plan.status !== "completed" && (
                     <div className="mt-3">

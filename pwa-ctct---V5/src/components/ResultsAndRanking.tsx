@@ -30,7 +30,8 @@ import { resolveVillage } from "../utils/militiaCatalog";
 import { isStrongPersonalPassword } from "../utils/passwordPolicy";
 import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 import { learnerProfileService } from "../services/learnerProfileService";
-import { buildLearnerProfile, qualifiedRanking, LearnerProfile, ProfileHistoryEntry } from "../utils/learnerProfile";
+import { buildLearnerProfile, qualifiedRanking, summarizeOfficialEntries, LearnerProfile, ProfileHistoryEntry } from "../utils/learnerProfile";
+import { dedupeAttempts, last30DaysWindow } from "../utils/assessment";
 
 type ExamOption = {
   key: string;
@@ -45,6 +46,7 @@ interface ResultsAndRankingProps {
   progress: LearningProgress[];
   quizAttempts: QuizAttempt[];
   examAttempts: ExamAttempt[];
+  examAttemptsLoadError?: boolean;
   units: Unit[];
   rankingEntries: RankingEntry[];
   onNavigate: (tab: string, arg?: any) => void;
@@ -57,6 +59,7 @@ export default function ResultsAndRanking({
   progress,
   quizAttempts,
   examAttempts,
+  examAttemptsLoadError = false,
   units,
   onNavigate,
   activeReviewArg
@@ -65,7 +68,7 @@ export default function ResultsAndRanking({
   topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
   progress = progress.filter((item, index) => progress.findIndex(x => x.id === item.id || (x.userId === item.userId && x.topicId === item.topicId)) === index);
   quizAttempts = quizAttempts.filter((item, index) => quizAttempts.findIndex(x => x.id === item.id) === index);
-  examAttempts = examAttempts.filter((item, index) => examAttempts.findIndex(x => x.id === item.id) === index);
+  examAttempts = dedupeAttempts(examAttempts);
   // Tabs: profile, leaderboard
   const [subTab, setSubTab] = useState<"profile" | "leaderboard">("profile");
   const [leaderboardScope, setLeaderboardScope] = useState<"overall" | "unit">("unit");
@@ -299,7 +302,9 @@ export default function ResultsAndRanking({
   const avgQuizScore = userQuizAttempts.length > 0 ? Number((totalQuizScore / userQuizAttempts.length).toFixed(1)) : null;
 
   // Exams passed count
-  const examsPassedCount = userExamAttempts.filter(e => e.passed).length;
+  const examsPassedCount = unifiedProfile.summary.officialPassed;
+  const official30 = unifiedProfile.summary.officialLast30Days
+    || summarizeOfficialEntries(unifiedProfile.officialResults, last30DaysWindow());
 
   // Nội dung chưa vững, lượt gần nhất và mục tiêu đều từ hồ sơ thống nhất.
   const weakTopics = unifiedProfile.weakTopics;
@@ -550,8 +555,8 @@ export default function ResultsAndRanking({
             )}
             <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${unifiedProfile.summary.practiceAverage}/10` : ""}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.mockCount}</p><p>Thi thử</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : ""}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${official30.average}/10` : ""}${official30.passRate !== null ? ` · đạt ${formatPercentVi(official30.passRate)}` : ""} · Giỏi ${official30.classification["Giỏi"]} · Đạt ${official30.classification["Đạt"]} · Không đạt ${official30.classification["Không đạt"]}`}</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.achievements.length}</p><p>Thành tích đã xác nhận</p></div>
             </div>
           </section>

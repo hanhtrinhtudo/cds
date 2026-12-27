@@ -12,18 +12,20 @@ import { militiaService } from "../services/militiaService";
 import {
   REPORT_CATEGORY_OPTIONS, REPORT_KIND_LABELS, REPORT_PERIOD_LABELS, REPORT_VILLAGE_OPTIONS,
   ReportFilters, ReportKind, ReportPeriodPreset, ReportSourceStatus,
-  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport, formatReportValue, resolveReportPeriod
+  analyticsRangeForPeriod, attemptInReportScope, buildReportExportRows, buildUnifiedReport, formatReportValue, resolveReportPeriod
 } from "../services/reportService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, resolveUserUnitName } from "../utils/unitCatalog";
 import { canonicalRole, roleLabelOf } from "../utils/roleCatalog";
-import { ASSESSMENT_TYPE_LABELS, QUESTION_TYPE_LABELS, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, questionBankIssues, roundScore } from "../utils/assessment";
+import { ASSESSMENT_TYPE_LABELS, QUESTION_TYPE_LABELS, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, last30DaysWindow, mockAttempts, officialSummary, questionBankIssues, resolveAttemptKind, roundScore } from "../utils/assessment";
 import { examService } from "../services/examService";
 import QuestionBankPanel from "./admin/QuestionBankPanel";
 import { isVerifiedTestPreview } from "../config/previewBackend";
 import { quizService } from "../services/quizService";
+import { examLoadDisplay } from "../utils/examBankLoad";
+import type { LoadState } from "../utils/loadState";
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -47,6 +49,12 @@ export interface AdminPanelProps {
   auditLogs?: any[];
   quizAttempts?: QuizAttempt[];
   examAttempts?: ExamAttempt[];
+  /** Nguồn kết quả kiểm tra lỗi tải: không hiển thị số 0 giả. */
+  examAttemptsLoadError?: boolean;
+  /** BUG-B3-02: trạng thái tải danh sách kỳ kiểm tra (listBanks). Lỗi tải
+   *  không hiển thị "(0)"/"chưa có kỳ"; kỳ đã tải vẫn chọn được ở Báo cáo. */
+  examLoadState?: LoadState<Exam[]>;
+  onRetryExams?: () => void | Promise<void>;
   activeSection?: AdminPanelSection;
   embedded?: boolean;
 }
@@ -71,6 +79,9 @@ export default function AdminPanel({
   auditLogs = [],
   quizAttempts = [],
   examAttempts = [],
+  examAttemptsLoadError = false,
+  examLoadState,
+  onRetryExams,
   activeSection,
   embedded = false
 }: AdminPanelProps) {
@@ -83,6 +94,7 @@ export default function AdminPanel({
   const canEditExams = permissionService.canManageExams(currentUser);
   const canOpenExams = canEditExams || permissionService.canTransitionQuestionBank(currentUser);
   const canTransitionExams = permissionService.canTransitionQuestionBank(currentUser);
+  const examDisplay = examLoadDisplay(examLoadState, exams.length);
   const [eligibleQuestions,setEligibleQuestions]=useState<Question[]>([]);
   const [adminTab, setAdminTab] = useState<AdminPanelSection>(activeSection || "organizations");
   const [showAddUserForm, setShowAddUserForm] = useState(false);
@@ -156,6 +168,7 @@ export default function AdminPanel({
   const [examOverrides, setExamOverrides] = useState<Record<string, Partial<Exam>>>({});
   const [examActionMessage, setExamActionMessage] = useState("");
   const [examActionBusyId, setExamActionBusyId] = useState("");
+  const [resultExamId, setResultExamId] = useState("");
 
   useEffect(() => {
     if (activeSection) setAdminTab(activeSection);
@@ -233,16 +246,20 @@ export default function AdminPanel({
         return { items, truncated };
       };
       const loadOfficial = async () => {
-        const examList = exams.filter(exam => !reportFilters.examId || exam.id === reportFilters.examId).slice(0, 20);
+        // BUG-B3-02: exam list itself failed to load -> official results
+        // are unknown, not zero. Partial/stale list -> truncated totals.
+        if (examDisplay.failed && exams.length === 0) throw new Error("exam list failed to load");
+        const examList = exams.filter(exam => !reportFilters.examId
+          || [exam.id, (exam as any).bankId].some(k => k && String(k) === reportFilters.examId));
         const attempts: any[] = [];
-        let truncated = exams.length > 20 && !reportFilters.examId;
+        let truncated = examDisplay.failed;
         const results = await Promise.allSettled(examList.map(async exam => {
           const rows: any[] = [];
           let page = 1;
           for (;;) {
             const payload: any = await apiClient.get(`/api/exams/${encodeURIComponent(exam.id)}/results?page=${page}&pageSize=100`);
             const pageRows = Array.isArray(payload) ? payload : payload?.items || [];
-            rows.push(...pageRows.map((row: any) => ({ ...row, examId: row.examId || exam.id, assessmentType: row.assessmentType || exam.assessmentType || "official" })));
+            rows.push(...pageRows.map((row: any) => ({ ...row, examId: row.examId || exam.id, assessmentType: examAssessmentType(exam) })));
             if (!payload?.pagination?.hasNext) break;
             if (page >= 10) { truncated = true; break; }
             page++;
@@ -251,8 +268,10 @@ export default function AdminPanel({
         }));
         let failures = 0;
         results.forEach(r => { if (r.status === "fulfilled") attempts.push(...r.value); else failures++; });
-        if (examList.length && failures === examList.length) throw new Error("official results failed");
-        return { items: attempts, truncated: truncated || failures > 0 };
+        // Một kỳ lỗi tải thì tổng số sẽ thiếu: báo lỗi tải, không trình bày
+        // số đếm một phần như số liệu đầy đủ (cũng không giả thành 0).
+        if (failures > 0) throw new Error("official results failed");
+        return { items: attempts, truncated };
       };
       const [analytics, assignments, quality, centralized, official, audit] = await Promise.allSettled([
         loadAnalytics(), loadAssignments(), educationQualityService.loadRemoteRecords(),
@@ -283,7 +302,7 @@ export default function AdminPanel({
     return () => { cancelled = true; };
     // Chỉ tải lại khi kỳ/kỳ kiểm tra đổi hoặc bấm Làm mới; các bộ lọc còn lại lọc trên cùng tập dữ liệu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams]);
+  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams, examDisplay.failed]);
 
   const report = useMemo(() => buildUnifiedReport({
     users, topics, exams,
@@ -1359,14 +1378,24 @@ export default function AdminPanel({
         const lifecycleLabel: Record<string, string> = { draft: "Đang soạn thảo", approved: "Đã phê duyệt", scheduled: "Đã xếp lịch", published: "Đã công bố", archived: "Đã lưu trữ" };
         const topicTitle = (id: string) => topics.find(t => t.id === id)?.title || id;
         const learnerName = (id: string) => users.find(u => u.id === id)?.fullName || id;
-        const results = dedupeAttempts(examAttempts.filter(a => a.status !== "in_progress"))
+        const scopedAttempts = examAttempts.filter(a => attemptInReportScope(a, users));
+        const resultFilter = { exams, examId: resultExamId || undefined };
+        const summary30 = officialSummary(scopedAttempts, undefined, { ...resultFilter, ...last30DaysWindow() });
+        const officialResults = summary30.items;
+        const mockResults = mockAttempts(scopedAttempts, undefined, { ...resultFilter, ...last30DaysWindow() });
+        const results = dedupeAttempts([...officialSummary(scopedAttempts, undefined, resultFilter).items,
+          ...mockAttempts(scopedAttempts, undefined, resultFilter)])
           .sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
-        const officialResults = results.filter(a => (a.assessmentType || "official") === "official");
-        const mockResults = results.filter(a => a.assessmentType === "mock");
+        const examTitleOf = (a: any) => exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examId;
+        const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : summary30.average.toFixed(1)} · đạt ${summary30.passRate === null ? "chưa có" : `${(Math.round(summary30.passRate * 10) / 10).toLocaleString("vi-VN")}%`} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
         const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
         const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
+          ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (exams.find(e => e.id === resultExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
+          ["Kết quả chính thức 30 ngày gần nhất", summaryText],
+          ["Số lượt thi thử 30 ngày gần nhất (tách riêng)", mockResults.length],
+          [],
           ["Loại", "Kỳ kiểm tra", "Người học", "Thời điểm nộp", "Điểm", "Xếp loại", "Đúng", "Sai", "Tổng câu", "Mã lượt"],
-          ...results.map(a => [(a.assessmentType || "official") === "mock" ? "Thi thử" : "Kiểm tra chính thức", exams.find(e => e.id === a.examId)?.title || a.examId, learnerName(a.userId), a.submittedAt || "", roundScore(a.score), a.classification || classifyOfficialScore(a.score), a.correctCount, a.wrongCount, a.totalQuestions || "", a.id])
+          ...results.map(a => [resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : "Kiểm tra chính thức", examTitleOf(a), learnerName(a.userId), a.submittedAt || "", roundScore(a.score), classifyOfficialScore(a.score), a.correctCount, a.wrongCount, a.totalQuestions || "", a.id])
         ]);
         return (
         <div className="space-y-4 motion-fade-in" id="admin-exams-subpanel">
@@ -1435,8 +1464,15 @@ export default function AdminPanel({
           <QuestionBankPanel currentUser={currentUser} topics={topics} />
 
           <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
-            <h4 className="px-1 font-extrabold text-xs">KỲ KIỂM TRA ({exams.length})</h4>
-            {!exams.length && <p className="pixel-surface p-4 text-caption font-semibold">Chưa có kỳ kiểm tra nào trong dữ liệu đã tải.</p>}
+            <h4 className="px-1 font-extrabold text-xs">{examDisplay.heading}</h4>
+            {examDisplay.notice && (
+              <div className="pixel-surface flex flex-wrap items-center justify-between gap-2 p-4" role={examDisplay.failed ? "alert" : "status"}>
+                <p className="text-caption font-semibold">{examDisplay.notice}</p>
+                {examDisplay.failed && onRetryExams && (
+                  <button type="button" onClick={() => void onRetryExams()} className="min-h-11 shrink-0 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white">Tải lại kỳ kiểm tra</button>
+                )}
+              </div>
+            )}
             {exams.map(rawExam => {
               const exam = { ...rawExam, ...(examOverrides[rawExam.id] || {}) };
               const lifeStatus = exam.lifecycleStatus || "published";
@@ -1476,16 +1512,26 @@ export default function AdminPanel({
 
           <section className="pixel-surface space-y-3 p-4" aria-label="Kết quả kiểm tra">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-extrabold text-xs">KẾT QUẢ ĐÃ GHI NHẬN — CHÍNH THỨC {officialResults.length} LƯỢT · THI THỬ {mockResults.length} LƯỢT</h4>
+              <h4 className="font-extrabold text-xs">KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHÍNH THỨC {officialResults.length} LƯỢT · THI THỬ {mockResults.length} LƯỢT</h4>
               {results.length > 0 && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả CSV</button>}
             </div>
-            {!results.length && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này. Đây không phải kết luận chưa ai làm bài nếu nguồn kết quả chưa tải được.</p>}
+            <label className="block max-w-md text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra
+              <select aria-label="Lọc kết quả theo kỳ kiểm tra" className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]"
+                value={resultExamId} onChange={event => setResultExamId(event.target.value)}>
+                <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
+                {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{examAssessmentType(exam) === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
+              </select>
+            </label>
+            {examAttemptsLoadError
+              ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-caption font-bold text-amber-900">Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
+              : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị 100/${results.length} lượt mới nhất (CSV đủ ${results.length} lượt)` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
+            {!results.length && !examAttemptsLoadError && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
             <div className="max-h-96 space-y-2 overflow-y-auto">
               {results.slice(0, 100).map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
-                  <span className="font-bold">{(a.assessmentType || "official") === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {exams.find(e => e.id === a.examId)?.title || a.examId}</span>
+                  <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {examTitleOf(a)}</span>
                   <span>{a.submittedAt ? new Date(a.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm"}</span>
-                  <span className="font-extrabold">{roundScore(a.score)}/10 · {a.classification || classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
+                  <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
                 </div>
               ))}
             </div>
@@ -1576,9 +1622,19 @@ export default function AdminPanel({
                 <select value={reportFilters.examId || ""} aria-label="Kỳ kiểm tra"
                   onChange={event => setReportFilters(f => ({ ...f, examId: event.target.value || undefined }))}
                   className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
-                  <option value="">Tất cả kỳ kiểm tra</option>
+                  <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
                   {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{exam.assessmentType === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
                 </select>
+                {examDisplay.failed && (
+                  <span className="mt-1 flex flex-wrap items-center gap-2 font-semibold normal-case">
+                    {exams.length
+                      ? "Danh sách kỳ có thể chưa đầy đủ do lỗi tải; các kỳ đã tải vẫn chọn được."
+                      : "Chưa tải được kỳ kiểm tra nên chưa chọn được kỳ cho báo cáo; đây không phải chưa có kỳ."}
+                    {onRetryExams && (
+                      <button type="button" onClick={() => void onRetryExams()} className="min-h-11 rounded-lg bg-[var(--app-color-brand-primary)] px-2 font-extrabold text-white">Tải lại</button>
+                    )}
+                  </span>
+                )}
               </label>
               {reportFilters.period === "custom" && (
                 <div className="grid grid-cols-2 gap-2">
