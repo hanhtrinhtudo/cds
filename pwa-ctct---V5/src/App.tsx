@@ -14,6 +14,7 @@ const PoliticalEducationQualityCenter = lazy(() => import("./components/Politica
 const CdsV2Center = lazy(() => import("./components/CdsV2Center"));
 const AdminPanel = lazy(() => import("./components/AdminPanel"));
 const Wp03BrowserVerifier = lazy(() => import("./components/Wp03BrowserVerifier"));
+const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -116,14 +117,13 @@ const dedupeTopics = (items: LearningTopic[]): LearningTopic[] => {
   const seen = new Set<string>(); const out: LearningTopic[] = [];
   for (const item of items || []) {
     if (!item?.title) continue;
-    const keys = [`id:${item.id}`, `title:${normalizeTitleKey(item.title)}`];
-    if (keys.some(key => seen.has(key))) continue;
-    keys.forEach(key => seen.add(key)); out.push(item);
+    const key = `id:${item.id}:version:${(item as any).version || (item as any).versionLabel || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(item);
   }
   return out;
 };
-const isLearnerVisibleTopic = (topic: LearningTopic) =>
-  !topic.editorialStatus || topic.editorialStatus === "approved" || topic.editorialStatus === "published";
+const isLearnerVisibleTopic = (topic: LearningTopic) => topic.editorialStatus === "published";
 // Bài giảng/học liệu đã phát hành (bản ghi chất lượng) thành chuyên đề học
 // tập dùng chung cho Học tập, nhiệm vụ trang chủ, lớp tập trung và Ôn tập.
 const publishedRecordToTopic = (record: any): LearningTopic | null => {
@@ -177,7 +177,25 @@ const TAB_HASHES: Record<string, string> = {
   quality: "chat-luong",
   admin: "quan-tri"
 };
-const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split("/")[0]] || "dashboard";
+const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]] || "dashboard";
+const NAV_CONTEXT_KEYS = ["topicId","assignmentId","examId","sessionId","reviewRecordId","lessonVersion","planId","sourceAttemptId","kind"] as const;
+const contextFromHash = () => {
+  const query = window.location.hash.split("?")[1] || "";
+  const params = new URLSearchParams(query);
+  const context: Record<string,string> = {};
+  for (const key of NAV_CONTEXT_KEYS) { const value = params.get(key); if (value) context[key] = value; }
+  return Object.keys(context).length ? context : null;
+};
+const hashWithContext = (tab: string, arg?: any) => {
+  const base = `#/${TAB_HASHES[tab] || "trang-chu"}`;
+  if (!arg || typeof arg !== "object") return base;
+  const params = new URLSearchParams();
+  for (const key of NAV_CONTEXT_KEYS) if (arg[key]) params.set(key, String(arg[key]));
+  if (!params.has("topicId") && arg.title && arg.id && ["learning","quiz","legal","aitutor"].includes(tab)) params.set("topicId", String(arg.id));
+  if (!params.has("examId") && arg.title && arg.id && tab === "exams") params.set("examId", String(arg.id));
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+};
 // Tài khoản quản lý vào thẳng khu vực chỉ huy khi không có deep-link tường
 // minh; link học tập/chất lượng/... vẫn mở đúng màn đó, menu Quản trị luôn
 // hiển thị để quay lại. Không ép shell lên mọi route như trước.
@@ -211,7 +229,7 @@ export default function App() {
   // Layout navigation states
   const [activeTab, setActiveTab] = useState<string>(() => tabFromHash());
   const [navigationSequence, setNavigationSequence] = useState(0);
-  const [navArg, setNavArg] = useState<any>(null); // auxiliary argument passed across modules
+  const [navArg, setNavArg] = useState<any>(() => contextFromHash()); // auxiliary argument passed across modules
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -872,6 +890,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setProgress([]);
     setQuizAttempts([]);
     setExamAttempts([]);
+    setTopics([]); setPublishedLessonTopics([]); setNotifications([]); setAllQuestions([]); setNews([]); setRankings([]); setUsers([]);
     reviewService.clearCurrentUser();
   };
 
@@ -978,8 +997,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     if (isLegacyAppsScriptAuthMode()) {
       const payload: QuizAttemptWritePayload = {
         attemptId: attempt.id,
-        quizType: attempt.topicId ? "learningQuiz" : "practice",
+        quizType: attempt.quizType === "remediation" ? "remediation" : attempt.topicId ? "learningQuiz" : "practice",
         topicId: attempt.topicId,
+        assignmentId: attempt.assignmentId,
+        sessionId: attempt.sessionId,
+        questionIds: attempt.questionIds,
         startedAt: attempt.startedAt,
         submittedAt: attempt.submittedAt || new Date().toISOString(),
         score: attempt.score,
@@ -1099,7 +1121,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       if (tab === "admin") setPreviewAsLearner(false);
       void loadPublishedLessonTopics(bindSession(currentUser.id));
       setActiveTab(tab);
-      setNavArg(null);
+      setNavArg(contextFromHash());
       setMobileMenuOpen(false);
       setNavigationSequence(previous => previous + 1);
     };
@@ -1141,7 +1163,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     setNavArg(arg || null);
     setMobileMenuOpen(false);
     setNavigationSequence(previous => previous + 1);
-    const nextHash = `#/${TAB_HASHES[tab] || "trang-chu"}`;
+    const nextHash = hashWithContext(tab, arg);
     if (window.location.hash !== nextHash) window.history.pushState(null, "", nextHash);
     scrollAppToTop();
     logAnalyticsEvent("TAB_OPEN", {
@@ -1225,6 +1247,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && new URLSearchParams(location.search).get("wp03_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp03BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
+  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && new URLSearchParams(location.search).get("wp04_verify") === "1") {
+    return <Suspense fallback={<RouteFallback />}><Wp04BrowserVerifier currentUser={currentUser} /></Suspense>;
   }
   // Bài đã phát hành đứng trước bản cũ trùng tên/mã để khử trùng cũ-mới.
   const mergedTopics = dedupeTopics([...publishedLessonTopics, ...topics]);
