@@ -14,7 +14,7 @@ import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName } from "../utils/display";
-import { assignedProgress, bestLessonQuizScore, dedupeAssignments, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
+import { assignedProgress, bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
 import { persistenceService } from "../services/persistenceService";
@@ -91,7 +91,7 @@ export default function Dashboard({
     return progress.find(p => p.userId === user.id && p.topicId === topicId);
   };
 
-  const uniqueTopics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id) === index);
+  const uniqueTopics = dedupeTopics(topics);
   const audienceSortedTopics = sortByAudiencePriority(uniqueTopics, topic =>
     classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)
   );

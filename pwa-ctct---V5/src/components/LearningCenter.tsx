@@ -13,7 +13,7 @@ import {
   classifyAudienceFit,
   sortByAudiencePriority
 } from "../utils/audience";
-import { bestLessonQuizScore, completionCheck, deriveLessonCompleted, pickReflection, reflectionDraftKey, reflectionRecordId, reflectionState, requiredTopicProgress, REFLECTION_LABELS } from "../utils/learnerHome";
+import { bestLessonQuizScore, completionCheck, dedupeTopics, deriveLessonCompleted, pickReflection, reflectionDraftKey, reflectionRecordId, reflectionState, requiredTopicProgress, REFLECTION_LABELS } from "../utils/learnerHome";
 import { persistenceService } from "../services/persistenceService";
 import { apiClient } from "../services/apiClient";
 import { lessonFileService } from "../services/lessonFileService";
@@ -54,9 +54,7 @@ export default function LearningCenter({
   persistenceLoadError = ""
 }: LearningCenterProps) {
   // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
-  topics = topics.filter((topic, index) =>
-    topic.editorialStatus === "published" &&
-    topics.findIndex(item => item.id === topic.id && String((item as any).version || "") === String((topic as any).version || "")) === index);
+  topics = dedupeTopics(topics.filter(topic => topic.editorialStatus === "published"));
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -133,7 +131,12 @@ export default function LearningCenter({
     // pending and must not complete the lesson or move progress yet.
     bestLessonQuizScore({ attempts: quizAttempts, reviews: serverReviews, userId: user.id, topicId: topic.id, topicTitle: topic.title, lessonVersion: topic.version, assignmentId: assignmentFor(topic.id)?.id });
   const effectiveStatus = (topic: LearningTopic): LearningStatus => {
-    const prog = progress.find(p => p.userId === user.id && p.topicId === topic.id);
+    // Progress recorded under a duplicate topic id counts for the one
+    // deduped bài, matching Home denominator alias handling.
+    const topicIds = [topic.id, ...(((topic as any).aliasIds || []) as string[])];
+    const prog = progress.find(p => p.userId === user.id && topicIds.includes(p.topicId)
+      && p.status === LearningStatus.COMPLETED)
+      || progress.find(p => p.userId === user.id && topicIds.includes(p.topicId));
     if (deriveLessonCompleted({ progressStatus: prog?.status, reflection: reflectionState(reflectionFor(topic.id)), bestQuizScore: bestQuizScoreForTopic(topic), hasQuiz: topicHasQuiz(topic), reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) return LearningStatus.COMPLETED;
     return prog?.status || LearningStatus.NOT_STARTED;
   };

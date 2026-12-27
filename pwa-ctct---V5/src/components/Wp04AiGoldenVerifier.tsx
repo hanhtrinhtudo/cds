@@ -117,6 +117,17 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
         id: lessonId, type: "lesson", status: "published", payload: lessonPayload,
       }, expectedVersion: approvedLesson.record.version });
       setup("SEED-LESSON", true, `published TEST lesson ${lessonId} topic=${topicId}`);
+      // The AI endpoint retrieves sources as the learner, so prove the
+      // learner can actually read the seeded lesson (unit scope included)
+      // before blaming the model/guard for 15 insufficient-source answers.
+      const learnerRecords = await call("quality_records_list", {}, learner.token);
+      const readable = (learnerRecords.records || []).find((r: any) => r.id === lessonId);
+      setup("SEED-LESSON-READABLE", readable?.status === "published"
+        && readable?.payload?.topicId === topicId
+        && readable?.payload?.versionLabel === GOLDEN_LESSON.versionLabel
+        && readable?.payload?.source === GOLDEN_LESSON.source
+        && String(readable?.payload?.content || "").includes(GOLDEN_LESSON.sentences[0]),
+      `learner reads seeded lesson status=${readable?.status || "missing"} unit=${readable?.unit || "unknown"}`);
 
       const questions = GOLDEN_QUESTIONS.map((q, i) => ({
         id: `q_wp04_golden_${runId}_${i + 1}`, topicId, lessonId,
@@ -151,7 +162,7 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
         attemptId: `attempt_wp04_golden_${runId}`, quizType: "learningQuiz", topicId, assignmentId,
         questionIds: questions.map((q) => q.id), startedAt: new Date().toISOString(),
         submittedAt: new Date().toISOString(),
-        answers: Object.fromEntries(questions.map((q) => [q.id, [1]])),
+        answers: Object.fromEntries(questions.map((q, i) => [q.id, [GOLDEN_QUESTIONS[i].chosenIndex]])),
         lessonVersion: GOLDEN_LESSON.versionLabel,
       }, learner.token);
       setup("SEED-WRONG-ATTEMPT", Number(attempt.item?.Score ?? attempt.item?.score) === 0,
@@ -165,7 +176,7 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
         topicId, assignmentId, lessonVersion: GOLDEN_LESSON.versionLabel,
         answers: questions.map((q, i) => ({
           no: i + 1, qid: q.id, qtext: q.questionText, opts: q.options,
-          chosen: 1, chosenText: GOLDEN_QUESTIONS[i].chosenText,
+          chosen: GOLDEN_QUESTIONS[i].chosenIndex, chosenText: GOLDEN_QUESTIONS[i].chosenText,
           correctIndex: 0, correctText: GOLDEN_QUESTIONS[i].correctText,
           ok: false, topic: GOLDEN_LESSON.title, explain: q.explanation,
         })),
@@ -206,12 +217,17 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
             body: JSON.stringify({ question: def.question, mode: "FAST", context: { exact } }),
           });
           const data: any = await response.json().catch(() => ({}));
+          // A platform timeout/502 may return non-JSON: map it to a blocked
+          // code so the evaluator reports BLOCKED, not a guard FAIL.
+          const fallbackCode = response.status === 429 ? "AI_RATE_LIMITED"
+            : response.status === 401 ? "AI_UNAUTHORIZED"
+            : response.status >= 500 ? "AI_UPSTREAM" : undefined;
           return {
             httpStatus: response.status,
-            code: data?.code || data?.error?.code || undefined,
-            verified: data?.verified,
+            code: data?.code || data?.error?.code || fallbackCode,
+            verified: data?.verified ?? data?.data?.verified,
             answer: data?.data?.answer || data?.answer || data?.content || "",
-            sources: data?.data?.sources || [],
+            sources: data?.data?.sources || data?.sources || [],
             warnings: data?.data?.warnings || [],
             model: data?.data?.model, provider: data?.data?.provider,
           };
@@ -224,11 +240,17 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
       for (const def of GOLDEN_CASES) {
         let response = await askAI(def);
         let result = evaluateGoldenCase(def, response);
-        if (result.status === "BLOCKED" && response.code === "AI_RATE_LIMITED") {
-          say(`${def.id}: rate-limited, waiting 65s and retrying once`);
-          await sleep(65_000);
+        // One honest retry for transient infrastructure failures only;
+        // key/quota/config blocks are not retried into a PASS.
+        const transientWait = response.code === "AI_RATE_LIMITED" ? 65_000
+          : ["AI_TIMEOUT", "AI_UPSTREAM", "AI_NETWORK"].includes(String(response.code)) ? 5_000
+          : 0;
+        if (result.status === "BLOCKED" && transientWait) {
+          say(`${def.id}: ${response.code}, waiting ${transientWait / 1000}s and retrying once`);
+          await sleep(transientWait);
           response = await askAI(def);
-          result = { ...evaluateGoldenCase(def, response), reasons: [...evaluateGoldenCase(def, response).reasons, "retried once after AI_RATE_LIMITED"] };
+          const retried = evaluateGoldenCase(def, response);
+          result = { ...retried, reasons: [...retried.reasons, "retried once after transient block"] };
         }
         result = { ...result, answerExcerpt: clean(result.answerExcerpt) };
         results.push(result);

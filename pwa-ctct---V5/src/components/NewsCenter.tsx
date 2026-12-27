@@ -138,17 +138,12 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         items = await newsService.getNewsBySource("chinhphu");
         usedFallback = newsService.wasFallbackUsed();
       } else if (category === "Tin chính trị ĐCSVN") {
-        const activity = await newsService.getNewsBySource("dangcongsan.hoatdong");
+        // One request: dangcongsan.hoatdong already returns the full
+        // Nhân Dân feed and dangcongsan.xaydung is a filtered subset of
+        // that same feed, so the old second sequential request only
+        // doubled latency and, on failure, discarded the first result.
+        items = await newsService.getNewsBySource("dangcongsan.hoatdong");
         usedFallback = newsService.wasFallbackUsed();
-        const building = await newsService.getNewsBySource("dangcongsan.xaydung");
-        usedFallback = usedFallback || newsService.wasFallbackUsed();
-        const seen = new Set<string>();
-        items = [...activity, ...building].filter(item => {
-          const key = item.link || item.title;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
       } else {
         items = await newsService.getLatestNews();
         usedFallback = newsService.wasFallbackUsed();

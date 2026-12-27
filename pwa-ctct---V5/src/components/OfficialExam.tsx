@@ -34,7 +34,7 @@ import {
   learnerExamKind, parseExamDraft, remediationAssignmentsForLearner, remainingExamSeconds
 } from "../utils/learnerReview";
 import { LearningAssignment } from "../types";
-import { dedupeExamsByBusinessKey, examBusinessKey, examStartBlockReason, mergeExamLists } from "../utils/examBankLoad";
+import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, mergeExamLists } from "../utils/examBankLoad";
 
 interface OfficialExamProps {
   user: User;
@@ -207,7 +207,7 @@ export default function OfficialExam({
     // from the freshly loaded, audience-filtered list, never the stale
     // object carried in navigation state.
     const wantedId = String(activeExamArg.examId || activeExamArg.bankId || activeExamArg.id || "");
-    const exam = availableExams.find(item => examBusinessKey(item) === wantedId) as UiExam | undefined;
+    const exam = availableExams.find(item => examMatchesId(item, wantedId)) as UiExam | undefined;
     const alreadyAttempted = attempts.find(attempt => attempt.userId === user.id
       && attempt.examId === wantedId && attempt.status !== "in_progress"
       && resolveAttemptKind(attempt, exams) === "official");
@@ -273,7 +273,7 @@ export default function OfficialExam({
     // objects outside the fresh list are display-only, never startable.
     const blockReason = examStartBlockReason({
       exam, mode, sourceErrors, examsLoading,
-      inFreshList: availableExams.some(item => examBusinessKey(item) === examBusinessKey(exam))
+      inFreshList: availableExams.some(item => examMatchesId(item, examBusinessKey(exam)))
     });
     if (blockReason) { setStartError(blockReason); return; }
     if (!examInLearnerAudience(exam, user)) {
@@ -284,7 +284,7 @@ export default function OfficialExam({
     // kiểm tra lại đi qua hồ sơ phúc tra, không tự mở lượt mới. Thi thử
     // được làm lại để ôn luyện.
     if (mode === "official" && !remediationAssignmentId) {
-      const done = dedupeAttempts(attempts).find(attempt => attempt.userId === user.id && attempt.examId === (exam.bankId || exam.id) && attempt.status !== "in_progress" && !attempt.remediationAssignmentId);
+      const done = dedupeAttempts(attempts).find(attempt => attempt.userId === user.id && examAliasIds(exam).includes(attempt.examId) && attempt.status !== "in_progress" && !attempt.remediationAssignmentId);
       if (done) { setSelectedExam(exam); setActiveAttempt(done); setExamQuestions([]); setReviewDetail(null); setExamMode("result"); scrollAppToTop(); return; }
     }
     const startKey = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId}`;
