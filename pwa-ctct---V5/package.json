@@ -61,7 +61,8 @@
     "test:fix01": "tsx scripts/fix01-exam-create-idempotency.test.mts",
     "test:wp03-batch4:e2e": "node scripts/wp03-batch4-e2e-runtime.mjs",
     "test:wp03:organization": "tsx scripts/wp03-organization.test.mts",
-    "test:wp03-browser-verifier": "tsx scripts/wp03-browser-verifier.test.mts"
+    "test:wp03-browser-verifier": "tsx scripts/wp03-browser-verifier.test.mts",
+    "test:wp04": "tsx scripts/wp04.test.mts && tsx scripts/learner-r13-r14.test.mts && tsx scripts/learner-r15-r16.test.mts && tsx scripts/learner-r17-r20.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

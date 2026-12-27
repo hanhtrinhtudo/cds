@@ -3690,7 +3690,7 @@ const aiSourcesFor=async(req:any,question:string,ctx:any)=>{
 const aiVerifiedContext=async(req:any,ctx:any)=>{
   const attempts=await dbEngine.getExamAttemptsForUser(req.user!.id);
   const activeOfficialExam=attempts.some((a:any)=>a.status==="in_progress"&&(a.assessmentType||"official")==="official");
-  if(!ctx.wrongAnswers?.length)return{...ctx,activeOfficialExam};
+  if(!ctx.wrongAnswers?.length)return{...ctx,activeOfficialExam,verifiedContext:true,correctAnswer:"",explanation:""};
   const [quizAttempts,questions]=await Promise.all([dbEngine.getQuizAttemptsForUser(req.user!.id),dbEngine.getQuestions()]);
   const ownProfile=buildLearnerProfile({userId:req.user!.id,quizAttempts,examAttempts:attempts,questions,
     exams:await dbEngine.getExams(),topics:await dbEngine.getTopics()});
@@ -3702,9 +3702,10 @@ const aiVerifiedContext=async(req:any,ctx:any)=>{
     return match?{...w,chosenText:match.chosenText,correctText:match.correctText,explanation:match.explanation,topicTitle:match.topicTitle||w.topicTitle}
       :{...w,correctText:"",explanation:""};
   });
-  return{...ctx,wrongAnswers,activeOfficialExam,
-    correctAnswer:ctx.questionText&&ownWrong.some(o=>normText(o.questionText)===normText(ctx.questionText))?ctx.correctAnswer:"",
-    explanation:ctx.questionText&&ownWrong.some(o=>normText(o.questionText)===normText(ctx.questionText))?ctx.explanation:""};
+  const questionMatch=ctx.questionText?ownWrong.find(o=>normText(o.questionText)===normText(ctx.questionText)):undefined;
+  return{...ctx,wrongAnswers,activeOfficialExam,verifiedContext:true,
+    correctAnswer:questionMatch?.correctText||"",
+    explanation:questionMatch?.explanation||""};
 };
 app.get("/api/ai/status", async (_req, res) => {
   res.json(getAIStatus());
