@@ -46,6 +46,9 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
     void load(); return () => { cancelled = true; };
   }, []);
   const openProfile = (user: User) => { setSelectedUser(user); setTab("profile"); };
+  // Hồ sơ chỉ mở cho học viên còn trong phạm vi quân số hiện tại; học viên
+  // ngoài phạm vi (kể cả mã cũ sau tải lại/đổi phiên) không hiển thị dữ liệu.
+  const scopedSelectedUser = selectedUser ? props.users.find(user => user.id === selectedUser.id) || null : null;
   // Nhất quán ma trận phân quyền: giảng viên xem tổng hợp lực lượng nhưng
   // không quản lý quân số/phân quyền; phê duyệt theo quyền riêng.
   const appRole = permissionService.roleOf(props.currentUser || null);
@@ -63,7 +66,7 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
     {(effectiveTab === "militia" || effectiveTab === "militia_accounts") && <MilitiaManagement key={effectiveTab} currentUser={props.currentUser} users={props.users} topics={props.topics} exams={props.exams || []} progress={props.progress} quizAttempts={props.quizAttempts || []} examAttempts={props.examAttempts || []} initialSubtab={effectiveTab === "militia_accounts" ? "import" : "overview"} />}
     {effectiveTab === "overview" && <ForceOverview users={props.users} units={props.units} analyticsLoading={analytics.loading} analyticsAvailable={analytics.available} activityToday={analytics.activityToday} />}
     {effectiveTab === "roster" && <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />}
-    {effectiveTab === "profile" && (selectedUser ? <ElectronicLearningProfileV2 user={selectedUser} progress={props.progress} topics={props.topics} unitName={unitName(selectedUser)} selectedCaseId={props.selectedCaseId} onBack={() => setTab("roster")} /> : props.selectedLearnerId ? <div className="pixel-surface-flat p-3"><AppHeading level="h2" variant="title">Không tìm thấy học viên</AppHeading><AppCaption>Mã học viên: {props.selectedLearnerId}. Kiểm tra đồng bộ quân số hoặc mở hồ sơ từ danh sách.</AppCaption></div> : <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />)}
+    {effectiveTab === "profile" && (scopedSelectedUser ? <ElectronicLearningProfileV2 user={scopedSelectedUser} progress={props.progress} topics={props.topics} exams={props.exams || []} examAttempts={props.examAttempts || []} examAttemptsLoadState={props.examAttemptsLoadState} onRetryExamAttempts={props.onRetryExamAttempts} canViewProfile={canManageRoster} unitName={unitName(scopedSelectedUser)} selectedCaseId={props.selectedCaseId} onBack={() => setTab("roster")} /> : props.selectedLearnerId ? <div className="pixel-surface-flat p-3"><AppHeading level="h2" variant="title">Không tìm thấy học viên</AppHeading><AppCaption>Mã học viên: {props.selectedLearnerId}. Kiểm tra đồng bộ quân số hoặc mở hồ sơ từ danh sách.</AppCaption></div> : <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />)}
     {effectiveTab === "approval" && <ApprovalQueue users={props.users} canApprove={permissionService.canApproveAccounts(props.currentUser || null)} onUpdateUserStatus={props.onUpdateUserStatus} />}
     {effectiveTab === "permissions" && <RolePermissionPanel />}
   </div>;
