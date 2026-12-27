@@ -12,7 +12,7 @@ import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import jwt from "jsonwebtoken";
 import { dbEngine } from "./src/db/dbEngine";
-import { educationQualityRepository } from "./src/db/repositories/educationQualityRepository";
+import { educationQualityRepository, assertOfficialPeriodOpen } from "./src/db/repositories/educationQualityRepository";
 import { centralizedRepository } from "./src/db/repositories/centralizedRepository";
 import { SESSION_TRANSITIONS, validSessionInput, sessionInScope, sessionReport, applyAttendance, attendanceIdempotentClaim, buildMakeupAssignment, syncMakeupCompletion, syncSessionCompletion, uniqueParticipants } from "./src/utils/centralizedSessions";
 import { resolvePlanLessonTrace, legacyTopicTrace, assertAssignDeadline, assertExplicitRecipients, assertSessionCreate, assertSessionTransition, learnerCanSeeSession, operationIdOf, operationFingerprint, findOperation } from "./src/utils/assignSessionGuards";
@@ -3110,6 +3110,12 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
 
   const exam = await dbEngine.getExamById(attempt.examId);
   if (!exam) return res.status(404).json({ error: "Kỳ thi không tồn tại." });
+  // REG-03: a locked register period freezes new official results for the
+  // whole unit-period (idempotent retry above already returned the record).
+  if ((attempt.assessmentType || "official") === "official") {
+    try { await assertOfficialPeriodOpen(String(user.organizationName || user.unitId || ""), new Date().toISOString().slice(0, 7)); }
+    catch (e: any) { return res.status(Number(e?.status) || 409).json({ error: e?.message || "Kỳ báo cáo đã khóa.", code: e?.code || "REGISTER_LOCKED" }); }
+  }
 
   // Load questions for exam topics
   const allQuestions = await dbEngine.getQuestions();

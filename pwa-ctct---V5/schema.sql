@@ -1488,6 +1488,11 @@ CREATE INDEX IF NOT EXISTS education_quality_records_scope_idx
   ON education_quality_records (unit, record_type, learner_id, updated_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS education_quality_records_migration_idx
   ON education_quality_records (migration_batch_id) WHERE migration_batch_id IS NOT NULL;
+-- WP-03 REG-02: one register row per learner/unit/period (dedupe backstop
+-- for concurrent creation across instances; API returns the existing row).
+CREATE UNIQUE INDEX IF NOT EXISTS education_quality_register_period_uidx
+  ON education_quality_records (unit, learner_id, (payload->>'period'))
+  WHERE record_type = 'register' AND deleted_at IS NULL;
 ALTER TABLE education_quality_records ENABLE ROW LEVEL SECURITY;
 -- No permissive policy is created intentionally: browser clients must use
 -- the authenticated Express API, which enforces role and unit scope.
