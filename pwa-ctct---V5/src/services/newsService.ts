@@ -31,25 +31,39 @@ export interface PolicySearchParams {
 
 let fallbackUsed = false;
 
+export const NEWS_SOURCE_UNAVAILABLE = "NEWS_SOURCE_UNAVAILABLE";
+export const NEWS_UNAVAILABLE_MESSAGE =
+  "Nguồn tin chưa được cấu hình trên bản kiểm thử; không dùng dữ liệu Production.";
+export const isNewsSourceUnavailable = (error: unknown): boolean =>
+  String((error as any)?.code || (error as any)?.message || error || "")
+    .includes(NEWS_SOURCE_UNAVAILABLE);
+
 // Governance: never read import.meta.env directly here; previewBackend is
 // the single gate that pins/blocks sources on verified Deploy Preview.
 const env = (key: string): string => previewEnvValue(key);
 const newsApiUrl = () => env("VITE_NEWS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 const NEWS_REQUEST_TIMEOUT_MS = 6500;
 
-const extractRows = (payload: unknown): any[] => {
+export const extractNewsRows = (payload: unknown): any[] => {
   if (Array.isArray(payload)) return payload;
-  if (!payload || typeof payload !== "object") return [];
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Nguồn tin trả dữ liệu không đúng định dạng.");
+  }
   const value = payload as Record<string, unknown>;
   for (const key of ["items", "data", "results", "rows", "documents"]) {
     if (Array.isArray(value[key])) return value[key] as any[];
   }
-  return [];
+  // A health/message payload is not an empty news list.
+  throw new Error("Nguồn tin chưa hỗ trợ dữ liệu tin tức/văn bản.");
 };
 
 const requestAction = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
   const baseUrl = newsApiUrl();
-  if (!baseUrl) throw new Error("Chưa cấu hình kết nối tin tức.");
+  if (!baseUrl) {
+    const error = new Error(NEWS_UNAVAILABLE_MESSAGE) as Error & { code?: string };
+    error.code = NEWS_SOURCE_UNAVAILABLE;
+    throw error;
+  }
 
   const url = new URL(baseUrl);
   url.searchParams.set("action", action);
@@ -72,7 +86,7 @@ const requestAction = async (action: string, params: Record<string, unknown> = {
   if ((payload as any)?.ok === false || (payload as any)?.success === false) {
     throw new Error("Không thể tải tin tức.");
   }
-  return extractRows(payload);
+  return extractNewsRows(payload);
 };
 
 const categoryForSource = (source: string): string => {
@@ -194,6 +208,9 @@ const getRemoteNews = async (source?: string): Promise<AppsScriptNews[]> => {
 };
 
 export const newsService = {
+  isConfigured(): boolean {
+    return Boolean(newsApiUrl()) || !isLegacyAppsScriptAuthMode();
+  },
   async getNews(source?: NewsSource): Promise<AppsScriptNews[]> {
     if (isLegacyAppsScriptAuthMode()) return getRemoteNews(source);
     if (source) return getRemoteNews(source);
