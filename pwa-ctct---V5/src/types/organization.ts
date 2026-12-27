@@ -104,6 +104,7 @@ export interface OrganizationScope {
 export interface OrganizationMigrationResult {
   ok: boolean;
   createdLinks: number;
+  updatedLinks?: number;
   skippedExisting: number;
   unresolvedUnits: string[];
   duplicateAliases?: string[];
