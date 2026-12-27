@@ -318,13 +318,35 @@ const normalizeConversation = (
 };
 
 
+const VERIFIED_TEST_BACKEND_URL="https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
+function aiBackendUrl(){
+  const preview=process.env.CONTEXT==="deploy-preview"||Boolean(process.env.CDS_PREVIEW_BACKEND_URL);
+  if(preview){
+    const configured=String(process.env.CDS_PREVIEW_BACKEND_URL||"").trim();
+    return !configured||configured===VERIFIED_TEST_BACKEND_URL?VERIFIED_TEST_BACKEND_URL:"";
+  }
+  return process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
+}
+async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any){
+  const url=aiBackendUrl();
+  const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
+  if(!url||!token)return null;
+  try{
+    const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},
+      body:JSON.stringify({action:"ai_verified_context",token,context:{wrongAnswers:ctx.wrongAnswers,questionText:ctx.questionText}})});
+    const data:any=await r.json();
+    if(!r.ok||data?.ok===false||typeof data?.activeOfficialExam!=="boolean")return null;
+    return data;
+  }catch{return null;}
+}
 async function fetchApprovedSources(event:NetlifyEvent,question:string,ctx:any){
-  const url=process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
+  const url=aiBackendUrl();
   const auth=headerValue(event,"authorization");const token=auth.replace(/^Bearer\s+/i,"");
   if(!url||!token)return[];
   try{const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"quality_records_list",token})});
   const data:any=await r.json();
-  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),Array.isArray(data.records)?data.records:[],4,aiScopeForContext(ctx));
+  const allowTestSources=url===VERIFIED_TEST_BACKEND_URL;
+  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),Array.isArray(data.records)?data.records:[],4,aiScopeForContext(ctx),{allowTestSources});
   return relevantSourcesForContext(found,ctx);}catch{return[];}
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
@@ -362,6 +384,13 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     : "FAST";
 
   const aiCtx=normalizeAIContext(payload);
+  const verified=await fetchVerifiedAIContext(event,aiCtx);
+  if(!verified)return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
+  aiCtx.activeOfficialExam=verified.activeOfficialExam===true;
+  aiCtx.verifiedContext=true;
+  if(Array.isArray(verified.wrongAnswers))aiCtx.wrongAnswers=verified.wrongAnswers;
+  if(!verified.correctAnswer){delete aiCtx.correctAnswer;delete aiCtx.explanation;}
+  else{aiCtx.correctAnswer=String(verified.correctAnswer);aiCtx.explanation=String(verified.explanation||"");}
   const refusal=sensitiveRequest(question)
     ? "AI không xử lý nội dung mật hoặc thông tin đăng nhập. Đồng chí chỉ hỏi nội dung học tập đã công bố."
     : aiBoundaryRefusal(question,aiCtx);
@@ -376,7 +405,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx);
     return jsonResponse(200, {
       ok: true,
-      verified: true,
+      verified: guarded.ok,
       data: {
         answer: guarded.answer,
         sources: guarded.citations,
@@ -385,7 +414,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
         provider: generated.provider,
         warnings: generated.blocked
           ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-          : []
+          : guarded.ok ? [] : ["UNGROUNDED"]
       },
       answer: guarded.answer,
       content: guarded.answer
