@@ -3793,8 +3793,12 @@ function qualityAssertWrite_(actor,next,existing){
     var lockTransition=next.type==='register'&&!!existing&&existing.status==='open'&&next.status==='locked';
     if(identicalRetry||lockTransition)return;
     var periods={};
-    if(['register','assessment','recognition','inspection'].indexOf(next.type)>=0&&registerPeriodOk_(next.payload.period))periods[String(next.payload.period)]=true;
-    if(existing&&['register','assessment','recognition','inspection'].indexOf(existing.type)>=0&&registerPeriodOk_(existing.payload.period))periods[String(existing.payload.period)]=true;
+    // INS exception (parity with educationQualityRecords.ts): an appeal/
+    // retest/phúc tra dossier may be opened/processed for a locked period;
+    // it never rewrites the locked register, and source mismatch must
+    // still surface as INSPECTION_SOURCE_MISMATCH, not REGISTER_LOCKED.
+    if(['register','assessment','recognition'].indexOf(next.type)>=0&&registerPeriodOk_(next.payload.period))periods[String(next.payload.period)]=true;
+    if(existing&&['register','assessment','recognition'].indexOf(existing.type)>=0&&registerPeriodOk_(existing.payload.period))periods[String(existing.payload.period)]=true;
     if(next.type==='effectiveness'&&next.payload.periodStart&&next.payload.periodEnd){
       var ps=Date.parse(next.payload.periodStart),pe=Date.parse(next.payload.periodEnd);
       if(isFinite(ps)&&isFinite(pe))for(var t=new Date(ps);t<=new Date(pe);t=new Date(t.getFullYear(),t.getMonth()+1,1))
