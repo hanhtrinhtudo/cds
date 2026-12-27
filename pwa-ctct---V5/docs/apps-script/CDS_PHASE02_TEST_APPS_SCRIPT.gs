@@ -4784,7 +4784,7 @@ function lessonFileAssertRecord_(actor,next,existing){
     throw new Error('LESSON_FILE_HISTORY_TOO_LARGE: Lịch sử phiên bản file quá dài; không cắt ngắn lịch sử.');
 }
 /* WP03 FILE01-04 END */
-function actionQualityList_(body){const actor=requireActor_(body.token);const records=interactiveRedact_(qualityRows_().filter(function(r){return qualityCanRead_(actor,r);}),actor.id);let manager=false;try{requireMilitiaScope_(body.token);manager=true;}catch(e){}const centralizedSessions=centralizedRows_('CentralizedSessions').filter(function(s){return manager||(['published','completed'].indexOf(s.status)>=0&&sessionScope_(s,actor));});const visibleIds={};centralizedSessions.forEach(function(s){visibleIds[s.id]=1;});const centralizedParticipants=centralizedRows_('CentralizedParticipants').filter(function(p){return visibleIds[p.sessionId]&&(manager||p.userId===actor.id);});return j({ok:true,records:records,counts:qualityCounts_(records,centralizedSessions,centralizedParticipants)});}
+function actionQualityList_(body){const actor=requireActor_(body.token);const wantedTypes=Array.isArray(body.types)?body.types.map(function(t){return String(t);}):null;const records=interactiveRedact_(qualityRows_().filter(function(r){return qualityCanRead_(actor,r)&&(!wantedTypes||wantedTypes.indexOf(r.type)>=0);}),actor.id);let manager=false;try{requireMilitiaScope_(body.token);manager=true;}catch(e){}const centralizedSessions=centralizedRows_('CentralizedSessions').filter(function(s){return manager||(['published','completed'].indexOf(s.status)>=0&&sessionScope_(s,actor));});const visibleIds={};centralizedSessions.forEach(function(s){visibleIds[s.id]=1;});const centralizedParticipants=centralizedRows_('CentralizedParticipants').filter(function(p){return visibleIds[p.sessionId]&&(manager||p.userId===actor.id);});return j({ok:true,records:records,counts:qualityCounts_(records,centralizedSessions,centralizedParticipants)});}
 function actionQualityUpsert_(body,ip,ua){const actor=requireActor_(body.token);const result=qualityUpsert_(actor,body.record||body,body.expectedVersion);
   var _hist=[];try{_hist=JSON.parse(result.record.payload.history||'[]');}catch(e){}var _last=_hist[_hist.length-1]||{};auditLog({user:actor,event:result.record.type==='reflection'?'reflection_'+String(_last.action||result.record.status):'quality_record_upsert',detail:{id:result.record.id,type:result.record.type,created:result.created,subjectId:result.record.learnerId||'',topicId:(result.record.payload&&result.record.payload.topicId)||'',status:result.record.status,villageId:result.record.villageId||'',militiaCategory:result.record.militiaCategory||'',unit:result.record.unit||'',scopeLabel:String(result.record.villageId||'')+' · '+String(result.record.militiaCategory||'')},ip:ip,ua:ua});
   return j(Object.assign({ok:true},result));}
@@ -4876,14 +4876,24 @@ function newsStripHtml_(value) {
     .replace(/\s+/g, ' ').trim();
 }
 
+function newsTagRaw_(itemXml, tag) {
+  // A self-closing tag (<link href="..."/>) must not be read as an opening
+  // tag: the lazy match would swallow every following item up to the next
+  // closing tag and the row would be dropped for a bogus link.
+  var match = String(itemXml || '').match(
+    new RegExp('<' + tag + '(?![^>]*\\/>)(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>', 'i'));
+  return match ? match[1] : '';
+}
+
 function newsTagText_(itemXml, tag) {
-  var match = String(itemXml || '').match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>', 'i'));
-  return match ? newsStripHtml_(match[1]) : '';
+  var raw = newsTagRaw_(itemXml, tag);
+  return raw ? newsStripHtml_(raw) : '';
 }
 
 function newsAttr_(itemXml, tag, attr) {
-  var match = String(itemXml || '').match(new RegExp('<' + tag + '\\b[^>]*\\b' + attr + '\\s*=\\s*"([^"]+)"', 'i'));
-  return match ? newsDecodeEntities_(match[1]).trim() : '';
+  var match = String(itemXml || '').match(
+    new RegExp('<' + tag + '\\b[^>]*\\b' + attr + '\\s*=\\s*(?:"([^"]+)"|' + "'([^']+)'" + ')', 'i'));
+  return match ? newsDecodeEntities_(match[1] || match[2] || '').trim() : '';
 }
 
 /** Feed dates: RFC 822 (VnExpress/Nhân Dân), ISO, M/D/YYYY h:mm:ss AM
@@ -4917,6 +4927,25 @@ function newsHostAllowed_(link, hosts) {
   return hosts.some(function (allowed) { return host === allowed || host.slice(-(allowed.length + 1)) === '.' + allowed; });
 }
 
+/** Resolve a feed link candidate to an https URL on the feed's own host.
+ * Real feeds vary: plain <link> text, <link href>, guid permalink, the
+ * article anchor inside description CDATA, http:// or root-relative
+ * paths. Anything off-host stays rejected. */
+function newsResolveLink_(candidates, feed) {
+  for (var i = 0; i < candidates.length; i++) {
+    var raw = newsDecodeEntities_(candidates[i] || '').trim();
+    if (!raw) continue;
+    if (/^https:\/\//i.test(raw) && newsHostAllowed_(raw, feed.hosts)) return raw;
+    if (/^http:\/\//i.test(raw)) {
+      var upgraded = 'https://' + raw.slice(7);
+      if (newsHostAllowed_(upgraded, feed.hosts)) return upgraded;
+    }
+    if (/^\/\//.test(raw) && newsHostAllowed_('https:' + raw, feed.hosts)) return 'https:' + raw;
+    if (/^\//.test(raw)) return 'https://' + feed.hosts[0] + raw;
+  }
+  return '';
+}
+
 function newsHash_(value) {
   var hash = 0;
   var text = String(value || '');
@@ -4931,31 +4960,43 @@ function newsParseRss_(xml, feed) {
   var seenLinks = {}, seenTitles = {}, rows = [];
   blocks.forEach(function (block) {
     var title = newsTagText_(block, 'title');
-    var link = newsTagText_(block, 'link') || newsAttr_(block, 'link', 'href');
-    if (!/^https:\/\//i.test(link)) {
-      var guid = newsTagText_(block, 'guid');
-      if (/^https:\/\//i.test(guid)) link = guid;
-    }
+    var descriptionRaw = newsTagRaw_(block, 'description') || newsTagRaw_(block, 'summary');
+    var anchor = String(descriptionRaw).match(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    var link = newsResolveLink_([
+      newsTagText_(block, 'link'), newsAttr_(block, 'link', 'href'),
+      newsTagText_(block, 'guid'), anchor ? (anchor[1] || anchor[2]) : ''
+    ], feed);
     var publishedAt = newsParseDate_(
       newsTagText_(block, 'pubDate') || newsTagText_(block, 'published') ||
       newsTagText_(block, 'updated') || newsTagText_(block, 'dc:date') || newsTagText_(block, 'date'));
-    if (!title || !publishedAt || !newsHostAllowed_(link, feed.hosts)) return;
+    if (!title || !publishedAt || !link) return;
     var linkKey = link.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
     var titleKey = newsFold_(title);
     if (!titleKey || seenLinks[linkKey] || seenTitles[titleKey]) return;
     seenLinks[linkKey] = true; seenTitles[titleKey] = true;
-    var summary = newsTagText_(block, 'description') || newsTagText_(block, 'summary');
+    // Description CDATA carries the article image anchor and, on Nhân Dân,
+    // a related-articles link list. Anchor text is not this article's
+    // summary: keeping it pollutes the display and lets unrelated
+    // related headlines trip the frontend relevance/exclusion filter.
+    var summary = newsStripHtml_(String(descriptionRaw)
+      .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, ' ')
+      .replace(/<a\b[^>]*\/>/gi, ' '));
     var imageUrl = newsAttr_(block, 'enclosure', 'url') || newsAttr_(block, 'media:content', 'url') ||
       newsAttr_(block, 'media:thumbnail', 'url') || '';
     if (!/^https:\/\//i.test(imageUrl)) {
-      var img = String(block).match(/<img\b[^>]*\bsrc\s*=\s*"([^"]+)"/i);
-      imageUrl = img && /^https:\/\//i.test(newsDecodeEntities_(img[1])) ? newsDecodeEntities_(img[1]) : '';
+      var img = String(block).match(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+      var imgSrc = img ? newsDecodeEntities_(img[1] || img[2] || '') : '';
+      imageUrl = /^https:\/\//i.test(imgSrc) ? imgSrc : '';
     }
     rows.push({
       id: feed.source + '_' + newsHash_(linkKey),
       title: title,
-      summary: summary.slice(0, 600),
-      content: summary.slice(0, 600),
+      // No duplicate `content` copy of the summary: it doubled every row,
+      // pushed the per-feed cache value past the CacheService 100KB limit
+      // (put threw, silently swallowed, so the cache never stored and
+      // every Preview request refetched all feeds) and bloated the
+      // aggregate response. The frontend falls back to summary.
+      summary: summary.slice(0, 400),
       source: feed.source,
       link: link,
       url: link,
@@ -4966,7 +5007,7 @@ function newsParseRss_(xml, feed) {
     });
   });
   rows.sort(function (a, b) { return Date.parse(b.publishedAt) - Date.parse(a.publishedAt); });
-  return rows.slice(0, 50);
+  return rows.slice(0, 30);
 }
 
 function newsCacheGet_(key) {
@@ -4979,31 +5020,32 @@ function newsCacheGet_(key) {
 
 function newsCachePut_(key, rows) {
   try {
-    if (rows && rows.length) CacheService.getScriptCache().put(key, JSON.stringify(rows), NEWS_CACHE_TTL_SECONDS_);
+    if (!rows || !rows.length) return;
+    // CacheService rejects values over 100KB and Vietnamese text is
+    // multi-byte: trim oldest rows until the value safely fits instead
+    // of letting put() throw and losing the cache entirely.
+    var list = rows.slice(0, 30);
+    while (list.length) {
+      var raw = JSON.stringify(list);
+      if (raw.length <= 60000) {
+        CacheService.getScriptCache().put(key, raw, NEWS_CACHE_TTL_SECONDS_);
+        return;
+      }
+      list = list.slice(0, Math.floor(list.length / 2));
+    }
   } catch (err) { /* cache is an optimisation only */ }
 }
 
-/** Fetch one feed (candidate URLs on the same official host only). */
-function newsFetchFeed_(feedKey) {
-  var feed = NEWS_FEEDS_[feedKey];
-  var cached = newsCacheGet_('disc02_news_' + feedKey);
-  if (cached) return cached;
-  var lastError = '';
-  for (var i = 0; i < feed.urls.length; i++) {
-    try {
-      var response = UrlFetchApp.fetch(feed.urls[i], {
-        method: 'get', muteHttpExceptions: true, followRedirects: true,
-        validateHttpsCertificates: true,
-        headers: { 'User-Agent': 'CDS-TEST-News/1.0 (+https://cdspct.netlify.app)' }
-      });
-      if (response.getResponseCode() !== 200) { lastError = 'HTTP ' + response.getResponseCode(); continue; }
-      var rows = newsParseRss_(response.getContentText(), feed);
-      if (!rows.length) { lastError = 'EMPTY_FEED'; continue; }
-      newsCachePut_('disc02_news_' + feedKey, rows);
-      return rows;
-    } catch (err) { lastError = String(err && err.message || err); }
-  }
-  newsError_('NEWS_FEED_UNAVAILABLE', 'Nguồn tin ' + feed.source + ' chưa tải được (' + lastError + ').');
+function newsFetchOptions_(url) {
+  return {
+    url: url, method: 'get', muteHttpExceptions: true, followRedirects: true,
+    validateHttpsCertificates: true,
+    headers: { 'User-Agent': 'CDS-TEST-News/1.0 (+https://cdspct.netlify.app)' }
+  };
+}
+
+function newsReason_(err) {
+  return String(err && err.message || err || 'UNKNOWN').replace(/\s+/g, ' ').slice(0, 120);
 }
 
 function newsDedupeRows_(rows) {
@@ -5020,17 +5062,71 @@ function newsDedupeRows_(rows) {
   return out;
 }
 
-/** Aggregate feeds; partial failure is reported, total failure throws. */
+/** Fetch feeds in parallel rounds: one fetchAll round per candidate URL
+ * index, so the aggregate listNews waits for the slowest feed, not the
+ * sum of all feeds plus a dead candidate. Sequential fetch of three
+ * feeds (plus Apps Script cold start) regularly exceeded the Preview
+ * frontend timeout, so live news never landed even after deploy.
+ * Partial failure is reported with its reason; total failure throws. */
 function newsCollect_(feedKeys) {
-  var rows = [], failed = [];
+  var rows = [], failed = [], sourceErrors = {}, pending = [];
   feedKeys.forEach(function (feedKey) {
-    try { rows = rows.concat(newsFetchFeed_(feedKey)); }
-    catch (err) { failed.push(NEWS_FEEDS_[feedKey].source); }
+    var cached = newsCacheGet_('disc02_news_v2_' + feedKey);
+    if (cached) rows = rows.concat(cached);
+    else pending.push({ feedKey: feedKey, candidate: 0, lastError: '' });
   });
-  if (!rows.length) {
-    newsError_('NEWS_FEED_UNAVAILABLE', 'Chưa tải được tin từ nguồn chính thống (' + failed.join(', ') + ').');
+  while (pending.length) {
+    var requests = pending.map(function (entry) {
+      return newsFetchOptions_(NEWS_FEEDS_[entry.feedKey].urls[entry.candidate]);
+    });
+    var responses;
+    if (typeof UrlFetchApp.fetchAll === 'function') {
+      try { responses = UrlFetchApp.fetchAll(requests); }
+      catch (err) {
+        responses = requests.map(function () { return null; });
+        pending.forEach(function (entry) { entry.lastError = newsReason_(err); });
+      }
+    } else {
+      responses = requests.map(function (request) {
+        try { return UrlFetchApp.fetch(request.url, request); } catch (err) { return null; }
+      });
+    }
+    var nextPending = [];
+    pending.forEach(function (entry, index) {
+      var feed = NEWS_FEEDS_[entry.feedKey];
+      var response = responses[index];
+      var parsed = null;
+      if (response) {
+        if (response.getResponseCode() !== 200) entry.lastError = 'HTTP ' + response.getResponseCode();
+        else {
+          parsed = newsParseRss_(response.getContentText(), feed);
+          if (!parsed.length) { entry.lastError = 'EMPTY_FEED'; parsed = null; }
+        }
+      } else if (!entry.lastError) entry.lastError = 'FETCH_FAILED';
+      if (parsed) {
+        newsCachePut_('disc02_news_v2_' + entry.feedKey, parsed);
+        rows = rows.concat(parsed);
+      } else if (entry.candidate + 1 < feed.urls.length) {
+        entry.candidate += 1;
+        nextPending.push(entry);
+      } else {
+        failed.push(feed.source);
+        sourceErrors[feed.source] = entry.lastError || 'UNKNOWN';
+      }
+    });
+    pending = nextPending;
   }
-  return { items: newsDedupeRows_(rows), sourcesFailed: failed };
+  if (!rows.length) {
+    var detail = failed.map(function (source) {
+      return source + ': ' + (sourceErrors[source] || 'UNKNOWN');
+    }).join('; ');
+    newsError_('NEWS_FEED_UNAVAILABLE', 'Chưa tải được tin từ nguồn chính thống (' + detail + ').');
+  }
+  return { items: newsDedupeRows_(rows), sourcesFailed: failed, sourceErrors: sourceErrors };
+}
+
+function newsFetchFeed_(feedKey) {
+  return newsCollect_([feedKey]).items;
 }
 
 function actionListNews_(params) {
@@ -5056,7 +5152,11 @@ function actionListNews_(params) {
   return {
     ok: true, environment: 'test', source: requested || 'all',
     fetchedAt: new Date().toISOString(), sourcesFailed: result.sourcesFailed,
-    items: result.items.slice(0, 60)
+    sourceErrors: result.sourceErrors || {},
+    // 30 rows/feed x 3 feeds: slicing the aggregate to the newest 60 let
+    // one general feed crowd out the other sources before the frontend
+    // relevance filter ever saw them.
+    items: result.items.slice(0, 90)
   };
 }
 
@@ -5083,7 +5183,7 @@ function actionSearchDocs_(params) {
   });
   return {
     ok: true, environment: 'test', fetchedAt: new Date().toISOString(),
-    sourcesFailed: collected.sourcesFailed, items: items
+    sourcesFailed: collected.sourcesFailed, sourceErrors: collected.sourceErrors || {}, items: items
   };
 }
 /* ===== WP-04 DISC-02 NEWS END ===== */
