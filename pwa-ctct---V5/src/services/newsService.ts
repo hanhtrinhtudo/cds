@@ -42,7 +42,27 @@ export const isNewsSourceUnavailable = (error: unknown): boolean =>
 // the single gate that pins/blocks sources on verified Deploy Preview.
 const env = (key: string): string => previewEnvValue(key);
 const newsApiUrl = () => env("VITE_NEWS_API_URL") || env("VITE_LEGACY_CDS_API_URL");
-const NEWS_REQUEST_TIMEOUT_MS = 6500;
+// Apps Script cold start + server-side RSS fetch needs more than a plain
+// API read; news loads in the background / behind its own spinner.
+const NEWS_REQUEST_TIMEOUT_MS = 15000;
+
+/**
+ * WP-04 DISC-02 approved news sources. A row whose source is not on this
+ * list (or the exact source the caller requested) is dropped, so a stray
+ * or mock payload can never present itself as official news. On verified
+ * Preview the TEST Apps Script serves these from official RSS feeds:
+ * Báo điện tử Chính phủ (chinhphu), Báo Nhân Dân (nhandan, for the
+ * dangcongsan.* categories) and VnExpress Thời sự (vnexpress).
+ */
+export const APPROVED_NEWS_SOURCES = new Set([
+  "vnexpress", "chinhphu", "baochinhphu", "nhandan", "qdnd", "quandoinhandan",
+  "dangcongsan", "dangcongsan.hoatdong", "dangcongsan.xaydung",
+  "cổng thông tin điện tử chính phủ", "báo điện tử chính phủ",
+  "báo nhân dân", "báo quân đội nhân dân",
+  "báo điện tử đảng cộng sản việt nam"
+]);
+export const isApprovedNewsSource = (value: unknown): boolean =>
+  APPROVED_NEWS_SOURCES.has(String(value || "").trim().toLocaleLowerCase("vi"));
 
 export const extractNewsRows = (payload: unknown): any[] => {
   if (Array.isArray(payload)) return payload;
@@ -78,21 +98,29 @@ const requestAction = async (action: string, params: Record<string, unknown> = {
   let response: Response;
   try {
     response = await fetch(url.toString(), { method: "GET", cache: "no-store", signal: controller.signal });
+  } catch (cause) {
+    const error = new Error("Không thể tải tin tức.") as Error & { code?: string };
+    error.code = "NEWS_FEED_UNAVAILABLE";
+    throw error;
   } finally {
     window.clearTimeout(timeout);
   }
-  if (!response.ok) throw new Error("Không thể tải tin tức.");
-  const payload = await response.json();
-  if ((payload as any)?.ok === false || (payload as any)?.success === false) {
-    throw new Error("Không thể tải tin tức.");
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || (payload as any)?.ok === false || (payload as any)?.success === false) {
+    // Preserve the backend code (e.g. NEWS_FEED_UNAVAILABLE) so the UI can
+    // tell a feed outage from an unconfigured source; never fall back to
+    // mock or Production data on error.
+    const error = new Error("Không thể tải tin tức.") as Error & { code?: string };
+    error.code = String((payload as any)?.code || `HTTP_${response.status}`);
+    throw error;
   }
   return extractNewsRows(payload);
 };
 
 const categoryForSource = (source: string): string => {
   if (source === "vnexpress") return "Tin trong ngày";
-  if (source === "chinhphu") return "Chính sách mới";
-  if (source.startsWith("dangcongsan")) return "Tin chính trị ĐCSVN";
+  if (source === "chinhphu" || source === "baochinhphu") return "Chính sách mới";
+  if (source.startsWith("dangcongsan") || source === "nhandan") return "Tin chính trị ĐCSVN";
   return "Tin theo thời gian";
 };
 
@@ -148,16 +176,20 @@ export const prioritizeNews = <T extends AppsScriptNews>(items: T[]): T[] =>
     return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
   });
 
-const mapNewsRows = (rows: any[], requestedSource = ""): AppsScriptNews[] =>
+export const mapNewsRows = (rows: any[], requestedSource = ""): AppsScriptNews[] =>
   rows
     .filter(row => {
       if (!row || !(row.title || row.tieuDe || row.name)) return false;
       const status = String(row.status || row.state || "published").toLowerCase();
       if (!["published", "public", "active"].includes(status)) return false;
-      const source = friendlySourceName(row.source || row.nguon || requestedSource || "");
+      const rawSource = String(row.source || row.nguon || requestedSource || "").trim();
+      const source = friendlySourceName(rawSource);
       const link = String(row.link || row.url || row.href || "").trim();
       const publishedAt = row.ts || row.dateISO || row.publishedAt || row.date || row.createdAt;
-      return source !== "Chưa ghi nguồn" && /^https?:\/\//i.test(link) && Number.isFinite(Date.parse(String(publishedAt || "")));
+      // Source/date/link are mandatory, and the source must be approved:
+      // unapproved or unlabelled rows are dropped, never relabelled.
+      return isApprovedNewsSource(rawSource) && source !== "Chưa ghi nguồn" &&
+        /^https:\/\//i.test(link) && Number.isFinite(Date.parse(String(publishedAt || "")));
     })
     .map((row, index) => {
       const source = friendlySourceName(row.source || row.nguon || requestedSource || "");
@@ -217,7 +249,9 @@ export const newsService = {
     const items = await apiClient.get<News[]>("/api/news");
     const valid = (items as AppsScriptNews[]).filter(item =>
       item.status === "published" && item.visibility === "public" &&
+      isApprovedNewsSource(item.source || "") &&
       friendlySourceName(item.source || "") !== "Chưa ghi nguồn" &&
+      /^https:\/\//i.test(String(item.externalUrl || item.link || "")) &&
       Number.isFinite(Date.parse(String(item.publishedAt || ""))));
     return prioritizeNews(filterRelevantNews(dedupeNews(valid)));
   },
