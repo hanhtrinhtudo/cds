@@ -57,8 +57,9 @@
     "test:wp03:b3-02": "tsx scripts/wp03-b3-02-exam-load.test.mts",
     "test:wp03:inspection": "tsx scripts/wp03-inspection.test.mts",
     "test:wp03:register": "tsx scripts/wp03-register.test.mts",
-    "test:wp03-batch4": "tsx scripts/wp03-register.test.mts && tsx scripts/wp03-inspection.test.mts",
-    "test:wp03-batch4:e2e": "node scripts/wp03-batch4-e2e-runtime.mjs"
+    "test:wp03-batch4": "tsx scripts/wp03-register.test.mts && tsx scripts/wp03-inspection.test.mts && tsx scripts/wp03-organization.test.mts",
+    "test:wp03-batch4:e2e": "node scripts/wp03-batch4-e2e-runtime.mjs",
+    "test:wp03:organization": "tsx scripts/wp03-organization.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
