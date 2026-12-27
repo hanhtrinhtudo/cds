@@ -1060,6 +1060,8 @@ function qbSubmitCore_(actor,exam,body){
         score:Number(existingResult.Score||0),pct:Number(existingResult.Total)?Math.round(Number(existingResult.Correct)/Number(existingResult.Total)*100):0,
         classification:existingResult.Classification||'',passed:Number(existingResult.Score||0)>=5}};
   }
+  if(typeof registerAssertPeriodOpen_==='function'&&String(exam.AssessmentType||'').trim().toLowerCase()==='official')
+    registerAssertPeriodOpen_(qualityRows_(false),canonicalUnitName_(actor.unit),nowISO().slice(0,7));
   var started=qbStartAttempt_(actor,exam,body);
   var row=started.row;var snapshot=started.snapshot;
   if(row.Status==='expired')throw new Error('EXAM_TIME_EXPIRED: Đã hết thời gian làm bài.');
@@ -3031,7 +3033,7 @@ const QUALITY_FIELDS_ = {
   remediation:['learnerId','learnerName','unitName','topicId','topicTitle','reason','action','dueDate','status','createdBy','createdAt','updatedAt','version','sourceAttemptId','evidenceRefs','evidenceSummary','weakTopics','baselineScore','baselineAttemptId','reviewAssignmentId','retestAttemptId','afterScore','completionEvidence','history'],
   assessment:['learnerId','learnerName','period','mission','evidence','assessorName','createdAt'],
   effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','missionScore','note','createdBy'],
-  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId','history'],lesson:['reviewNote','history','title','planId','topicId','reflectionRequired','reflectionReviewRequired','quizRequired','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef','content','assignmentId','objective','contentMethod','fileId','fileName','fileMime','fileSize','fileExt','fileUploadedAt','fileUploadedBy','fileSha256','previousFiles'],library:['title','topicId','source','versionLabel','scope','contentRef','content','assignmentId'],interactive:['kind','launchId','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','topicId','context','question','options','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history','sourceRef','sourceRefs','aggregate','computedFrom','adjustmentBasis','adjustmentHistory','manualAdjustment'],inspection:['kind','period','basis','history','dossierRef'],resolution_task:['learnerId','title','basis','planId','dueDate','actionPlan','evidence','evidenceRef','reviewNote','reviewedBy','reviewedAt','submittedAt','audienceBasis','history']
+  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId','history'],lesson:['reviewNote','history','title','planId','topicId','reflectionRequired','reflectionReviewRequired','quizRequired','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef','content','assignmentId','objective','contentMethod','fileId','fileName','fileMime','fileSize','fileExt','fileUploadedAt','fileUploadedBy','fileSha256','previousFiles'],library:['title','topicId','source','versionLabel','scope','contentRef','content','assignmentId'],interactive:['kind','launchId','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','topicId','context','question','options','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history','sourceRef','sourceRefs','aggregate','computedFrom','adjustmentBasis','adjustmentHistory','manualAdjustment'],inspection:['kind','period','basis','history','dossierRef','learnerId','learnerName','linkedRef','linkedType','linkedPeriod','linkedResult','linkedSource','evidenceRef','outcome','decisionBasis'],resolution_task:['learnerId','title','basis','planId','dueDate','actionPlan','evidence','evidenceRef','reviewNote','reviewedBy','reviewedAt','submittedAt','audienceBasis','history']
 };
 const QUALITY_STATUSES_ = {reflection:['submitted','reviewed','returned'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired'],library:['draft','approved','published','retired'],interactive:['open','pre','teaching','question','post','closed','answered'],spaced_review:['scheduled','due','completed'],scenario:['draft','approved','published','retired'],register:['open','locked'],inspection:['prepared','submitted','closed'],resolution_task:['assigned','in_progress','completed']};
 const QUALITY_TRANSITIONS_={reflection:{submitted:['reviewed','returned'],returned:['submitted'],reviewed:[]},remediation:{planned:['in_progress','retest'],in_progress:['retest','completed'],retest:['in_progress','completed'],completed:[]},assessment:{recorded:[]},effectiveness:{baseline:[],follow_up:[]},recognition:{proposed:['approved','revoked'],approved:['announced','revoked'],announced:['revoked'],revoked:[]},plan:{draft:['registered'],registered:['approved'],approved:['active'],active:['closed'],closed:[]},lesson:{draft:['submitted'],submitted:['approved','draft'],approved:['published'],published:['retired'],retired:[]},library:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},interactive:{open:['closed'],pre:['closed'],teaching:['closed'],question:['closed'],post:['closed'],closed:[],answered:[]},spaced_review:{scheduled:['due','completed','scheduled'],due:['completed','scheduled'],completed:['scheduled']},scenario:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},register:{open:['locked'],locked:[]},inspection:{prepared:['submitted'],submitted:['closed'],closed:[]},resolution_task:{assigned:['in_progress'],in_progress:['completed'],completed:[]}};
@@ -3110,6 +3112,64 @@ function qualityCanRead_(actor,r){
   if(r.type==='recognition')return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
   return qualityIsManager_(actor)&&qualitySameUnit_(actor,r);
 }
+
+/* WP-03 batch 4 REG-01..04 mirror of educationQualityRecords.ts: register is
+ * a backend aggregate of graded OFFICIAL attempts only (mock/practice/
+ * ungraded/unknown rejected, real 0 valid), dedupe by learner/unit/period
+ * with sourceRef aliases, manual adjustment keeps basis+history without
+ * overwriting source attempts, and a locked period freezes the whole
+ * unit-period for period-bearing writes while staying readable/exportable. */
+function registerPeriodOk_(p){return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(p||''));}
+function registerClassify_(score){return score>=8?'Giỏi':score>=6.6?'Khá':score>=5?'Đạt':'Không đạt';}
+function registerScoreOf_(r){if(r.Score===null||r.Score===undefined||String(r.Score).trim()==='')return null;var n=Number(r.Score);return isFinite(n)&&n>=0&&n<=10?n:null;}
+function registerAttemptPeriod_(r){var t=String(r.SubmittedAt||'');return /^\d{4}-\d{2}/.test(t)&&isFinite(Date.parse(t))?t.slice(0,7):'';}
+function registerIsOfficial_(r){
+  if(String(r.AssessmentType||'').trim().toLowerCase()!=='official')return false;
+  if(String(r.GradedByBackend).toLowerCase()!=='true')return false;
+  if(r.Status&&['submitted','graded','reviewed'].indexOf(String(r.Status))<0)return false;
+  if(!registerPeriodOk_(registerAttemptPeriod_(r)))return false;
+  return registerScoreOf_(r)!==null;}
+function registerAttemptKeys_(r){return [String(r.ResultID||''),String(r.AttemptID||'')].filter(function(k){return !!k;});}
+function registerResolveSource_(learnerId,unit,sourceRef,wantedPeriod){
+  var ref=String(sourceRef||'').trim();
+  var rows=makeRowMap_(assessmentSheet_('assessment_results')).rows;
+  var found=rows.filter(function(r){return registerAttemptKeys_(r).indexOf(ref)>=0;})[0];
+  if(!found)throw new Error('REGISTER_SOURCE_REQUIRED: Sổ đăng ký phải tổng hợp từ kết quả kiểm tra chính thức đã chấm trên máy chủ; thi thử/ôn tập/hồ sơ nhập tay không vào sổ.');
+  if(!registerIsOfficial_(found))throw new Error('REGISTER_SOURCE_NOT_OFFICIAL: Kết quả nguồn không phải lượt kiểm tra chính thức đã chấm (thi thử/ôn tập/chưa chấm/không rõ loại); không tổng hợp vào sổ.');
+  if(String(found.UserID)!==learnerId)throw new Error('REGISTER_SOURCE_MISMATCH: Kết quả kiểm tra chính thức không thuộc người học này.');
+  var subject=findUserByIdOrUsername_(learnerId);
+  if(subject&&unit&&canonicalUnitName_(subject.unit)!==unit)throw new Error('REGISTER_UNIT_MISMATCH: Kết quả kiểm tra chính thức không thuộc đơn vị của người học.');
+  var period=registerAttemptPeriod_(found),wanted=String(wantedPeriod||'').trim();
+  if(wanted&&!registerPeriodOk_(wanted))throw new Error('REGISTER_PERIOD_INVALID: Kỳ báo cáo phải theo định dạng YYYY-MM.');
+  if(wanted&&wanted!==period)throw new Error('REGISTER_PERIOD_MISMATCH: Kỳ báo cáo mâu thuẫn với kỳ của kết quả kiểm tra chính thức.');
+  var seen={},periodResults=[];
+  rows.forEach(function(r){
+    if(String(r.UserID)!==learnerId||registerAttemptPeriod_(r)!==period||!registerIsOfficial_(r))return;
+    var keys=registerAttemptKeys_(r);if(keys.some(function(k){return seen[k];}))return;
+    keys.forEach(function(k){seen[k]=true;});periodResults.push(r);});
+  periodResults.sort(function(a,b){return String(a.SubmittedAt||'').localeCompare(String(b.SubmittedAt||''))||String(a.ResultID).localeCompare(String(b.ResultID));});
+  var scores=periodResults.map(registerScoreOf_);
+  var rawAverage=scores.length?scores.reduce(function(s,v){return s+v;},0)/scores.length:null;
+  return{confirmed:found,period:period,periodResults:periodResults,
+    result:rawAverage===null?'':registerClassify_(rawAverage),
+    sourceRefs:periodResults.map(function(r){return String(r.ResultID);}),
+    aggregate:{count:periodResults.length,scoredCount:scores.length,
+      averageScore:rawAverage===null?null:Math.round(rawAverage*10)/10,
+      results:periodResults.map(function(r){var o={id:String(r.ResultID),
+        aliases:registerAttemptKeys_(r).filter(function(k){return k!==String(r.ResultID);}),
+        result:registerClassify_(registerScoreOf_(r)),score:registerScoreOf_(r),source:'backend:official_exam'};
+        if(r.BaselineAttemptID)o.baselineAttemptId=String(r.BaselineAttemptID);
+        if(r.RemediationAssignmentID)o.remediationAssignmentId=String(r.RemediationAssignmentID);
+        return o;})}};}
+function registerRefsOf_(r){var refs=[];try{refs=JSON.parse(String((r.payload&&r.payload.sourceRefs)||'[]'));}catch(e){refs=[];}
+  var out={},list=[String((r.payload&&r.payload.sourceRef)||'')].concat(Array.isArray(refs)?refs.map(String):[]);
+  return list.filter(function(k){if(!k||out[k])return false;out[k]=true;return true;});}
+function registerLockedPeriods_(rows,unit){var out={};
+  (rows||[]).forEach(function(r){if(r.type==='register'&&r.status==='locked'&&!r.deletedAt&&r.unit===unit&&registerPeriodOk_(r.payload&&r.payload.period))out[String(r.payload.period)]=true;});
+  return out;}
+function registerAssertPeriodOpen_(rows,unit,period){
+  if(period&&registerLockedPeriods_(rows,unit)[period])
+    throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa cho toàn đơn vị; không ghi thêm/sửa dữ liệu thuộc kỳ, chỉ đọc và xuất sổ đã khóa.');}
 function qualityNormalize_(actor,input,existing,backendOrigin){
   const type=String(input&&input.type||''); if(QUALITY_TYPES_.indexOf(type)<0)throw new Error('Loại hồ sơ không hợp lệ.');
   const raw=input.payload||input,payload={};
@@ -3122,7 +3182,11 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
   if(['remediation','assessment','recognition'].indexOf(type)>=0&&!learnerId)throw new Error('MISSING_SUBJECT_ID: Hồ sơ bắt buộc có ID đối tượng hợp lệ.');
   if(type==='reflection'){if(existing&&qualityIsManager_(actor)){learnerId=existing.learnerId;payload.userId=existing.learnerId;payload.userName=(existing.payload&&existing.payload.userName)||payload.userName||existing.learnerId;payload.reviewedBy=actor.id;payload.reviewedAt=nowISO();}else{learnerId=actor.id;payload.userId=actor.id;payload.userName=actor.fullName||payload.userName||actor.id;}}
   if(type==='interactive')learnerId=payload.kind==='answer'?actor.id:'';
-  if(type==='spaced_review'&&!qualityIsManager_(actor))learnerId=actor.id; if(['effectiveness','plan','lesson','library','scenario','inspection'].indexOf(type)>=0)learnerId='';
+  if(type==='spaced_review'&&!qualityIsManager_(actor))learnerId=actor.id; if(['effectiveness','plan','lesson','library','scenario'].indexOf(type)>=0)learnerId='';
+  if(type==='inspection'){var alias={phuc_tra:'inspection',phuc_khao:'appeal',kiem_tra_lai:'retest'};payload.kind=alias[String(payload.kind||'')]||String(payload.kind||'');
+    // INS-03: phúc tra theo kỳ/đơn vị, không gắn người học (kể cả ID giả).
+    if(payload.kind==='inspection'){learnerId='';delete payload.learnerId;delete payload.learnerName;}
+    else if(learnerId)payload.learnerId=learnerId;}
   let status=String(input.status||payload.status||'');
   if(type==='reflection'){status=(existing&&qualityIsManager_(actor)&&['reviewed','returned'].indexOf(status)>=0)?status:'submitted';let hist=[];try{hist=existing&&existing.payload.history?JSON.parse(existing.payload.history):[];}catch(e){}if(!Array.isArray(hist))hist=[];hist.push({action:status==='reviewed'?'reviewed':status==='returned'?'returned':existing?'resubmitted':'submitted',at:nowISO(),by:actor.id,note:String(payload.reviewComment||payload.reviewNote||'')});payload.history=JSON.stringify(hist);if(payload.reviewComment&&!payload.reviewNote)payload.reviewNote=payload.reviewComment;} if(type==='assessment')status='recorded'; if(type==='effectiveness')status=String(payload.phase||'');
   if(QUALITY_STATUSES_[type].indexOf(status)<0)throw new Error('Trạng thái hồ sơ không hợp lệ.');
@@ -3132,7 +3196,7 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
     learnerId=subject.id;
     if(type==='remediation'||type==='assessment'){payload.learnerId=subject.id;payload.learnerName=subject.fullName||subject.id;}
     if(type==='recognition'){payload.nomineeId=subject.id;payload.nomineeName=subject.fullName||subject.id;}
-    if(['register','resolution_task','spaced_review'].indexOf(type)>=0)payload.learnerId=subject.id;
+    if(['register','resolution_task','spaced_review','inspection'].indexOf(type)>=0){payload.learnerId=subject.id;if(type==='inspection')payload.learnerName=subject.fullName||subject.id;}
   }
   if(type==='recognition')payload.proposedBy=existing?existing.createdBy:actor.id;
   if(type==='remediation'||type==='effectiveness')payload.createdBy=existing?existing.createdBy:actor.id;
@@ -3259,35 +3323,145 @@ function qualityAssertWrite_(actor,next,existing){
   // nhau (tình huống) thì không phát hành, tránh bản đã phát hành mà vô hình.
   if(next.type==='library'&&next.status==='published'&&(!String(next.payload.versionLabel||'').trim()||!String(next.payload.scope||'').trim()||(!String(next.payload.content||'').trim()&&!String(next.payload.contentRef||'').trim())))throw new Error('LIBRARY_INCOMPLETE: Học liệu thư viện chỉ phát hành khi có nguồn, phiên bản, phạm vi sử dụng và nội dung/đường dẫn được phép.');
   if(next.type==='scenario'&&next.status==='published'){const opts={};String(next.payload.options||'').split(/\n|;/).forEach(function(x){const v=x.trim();if(v)opts[v]=true;});if((!String(next.payload.topic||'').trim()&&!String(next.payload.topicId||'').trim())||Object.keys(opts).length<2||!String(next.payload.explanation||'').trim()||!String(next.payload.versionLabel||'').trim())throw new Error('SCENARIO_INCOMPLETE: Tình huống chỉ phát hành khi có chủ đề, ít nhất hai phương án xử lý khác nhau, giải thích, căn cứ, nguồn và phiên bản.');}
+  // REG-03 whole unit-period lock for period-bearing quality writes.
+  (function(){
+    var identicalRetry=!!existing&&next.status===existing.status&&JSON.stringify(next.payload)===JSON.stringify(existing.payload);
+    var lockTransition=next.type==='register'&&!!existing&&existing.status==='open'&&next.status==='locked';
+    if(identicalRetry||lockTransition)return;
+    var periods={};
+    if(['register','assessment','recognition','inspection'].indexOf(next.type)>=0&&registerPeriodOk_(next.payload.period))periods[String(next.payload.period)]=true;
+    if(existing&&['register','assessment','recognition','inspection'].indexOf(existing.type)>=0&&registerPeriodOk_(existing.payload.period))periods[String(existing.payload.period)]=true;
+    if(next.type==='effectiveness'&&next.payload.periodStart&&next.payload.periodEnd){
+      var ps=Date.parse(next.payload.periodStart),pe=Date.parse(next.payload.periodEnd);
+      if(isFinite(ps)&&isFinite(pe))for(var t=new Date(ps);t<=new Date(pe);t=new Date(t.getFullYear(),t.getMonth()+1,1))
+        periods[t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)]=true;}
+    if(next.type==='remediation'&&next.status==='completed'&&String(next.payload.retestAttemptId||'').trim()){
+      var retest=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){
+        return registerAttemptKeys_(r).indexOf(String(next.payload.retestAttemptId))>=0;})[0];
+      if(retest&&registerPeriodOk_(registerAttemptPeriod_(retest)))periods[registerAttemptPeriod_(retest)]=true;}
+    Object.keys(periods).forEach(function(period){registerAssertPeriodOpen_(allRows,next.unit,period);});
+  })();
   if(next.type==='register'){
-    if(allRows.some(function(r){return r.id!==next.id&&r.type==='register'&&r.status==='locked'&&r.unit===next.unit&&String(r.payload.period)===String(next.payload.period);}))throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa.');
-    if(!existing){const ref=String(next.payload.sourceRef||'');delete next.payload.result;delete next.payload.source;
-      const official=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){return (r.AssessmentType||'official')==='official'&&String(r.GradedByBackend).toLowerCase()!=='false'&&isFinite(Number(r.Score));});
-      const attempt=official.filter(function(r){return String(r.ResultID)===ref;})[0];
-      const fromRecord=allRows.filter(function(r){return r.id===ref&&['assessment','recognition'].indexOf(r.type)>=0&&r.learnerId===next.learnerId;})[0];
-      if(attempt){if(String(attempt.UserID)!==next.learnerId)throw new Error('REGISTER_SOURCE_MISMATCH');
-        const period=String(attempt.SubmittedAt||attempt.CreatedAt||'').slice(0,7);
-        if(next.payload.period&&String(next.payload.period)!==period)throw new Error('REGISTER_PERIOD_MISMATCH: Kỳ báo cáo mâu thuẫn với kết quả backend.');
-        const periodResults=official.filter(function(r){return String(r.UserID)===next.learnerId&&String(r.SubmittedAt||r.CreatedAt||'').slice(0,7)===period;});
-        const average=Math.round(periodResults.reduce(function(sum,r){return sum+Number(r.Score);},0)/periodResults.length*10)/10;
-        next.payload.period=period;next.payload.result=average>=8?'Giỏi':average>=6.6?'Khá':average>=5?'Đạt':'Không đạt';next.payload.source='backend:official_exam';
-        next.payload.sourceRefs=JSON.stringify(periodResults.map(function(r){return String(r.ResultID);}));
-        next.payload.aggregate=JSON.stringify({count:periodResults.length,scoredCount:periodResults.length,averageScore:average,results:periodResults.map(function(r){return{id:String(r.ResultID),result:String(r.Classification||''),score:Number(r.Score),source:'backend:official_exam'};})});}
-      else if(fromRecord){const recPeriod=String(fromRecord.payload.period||'');
-        if(next.payload.period&&recPeriod&&String(next.payload.period)!==recPeriod)throw new Error('REGISTER_PERIOD_MISMATCH: Kỳ báo cáo mâu thuẫn với hồ sơ backend.');
-        next.payload.period=recPeriod||String(next.payload.period||'');next.payload.result=String(fromRecord.payload.result||fromRecord.payload.evidence||fromRecord.status);next.payload.source='backend:'+fromRecord.type;
-        next.payload.sourceRefs=JSON.stringify([ref]);next.payload.aggregate=JSON.stringify({count:1,scoredCount:0,averageScore:null,results:[{id:ref,result:next.payload.result,score:null,source:next.payload.source}]});}
-      else throw new Error('REGISTER_SOURCE_REQUIRED: Sổ đăng ký phải tổng hợp từ kết quả backend đã xác nhận, không nhập kết quả thủ công.');
-      if(!String(next.payload.result||'').trim())throw new Error('REGISTER_SOURCE_REQUIRED: Kết quả backend chưa có kết luận để tổng hợp.');
-      next.payload.computedFrom='backend_confirmed_result';next.payload.history=JSON.stringify([{action:'aggregated',at:nowISO(),by:actor.id,sourceRef:ref}]);
-    }else{next.payload.sourceRefs=existing.payload.sourceRefs;next.payload.aggregate=existing.payload.aggregate;next.payload.source=existing.payload.source;next.payload.computedFrom=existing.payload.computedFrom;next.payload.period=existing.payload.period;
-      if(String(next.payload.result)!==String(existing.payload.result)){
-      if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('Chỉ cấp có thẩm quyền mới điều chỉnh sổ đăng ký.');
-      if(!String(next.payload.adjustmentBasis||'').trim())throw new Error('ADJUSTMENT_BASIS_REQUIRED: Điều chỉnh phải có căn cứ.');
-      let hist=[];try{hist=JSON.parse(existing.payload.adjustmentHistory||'[]');}catch(e){}
-      hist.push({at:nowISO(),by:actor.id,basis:next.payload.adjustmentBasis,from:existing.payload.result,to:next.payload.result,sourceRef:existing.payload.sourceRef||''});
-      next.payload.adjustmentHistory=JSON.stringify(hist);next.payload.manualAdjustment='true';next.payload.sourceRef=existing.payload.sourceRef;next.payload.computedFrom=existing.payload.computedFrom;
+    if(existing&&existing.status!=='locked'&&next.status==='locked'&&['admin','political_officer','leader'].indexOf(actor.role)<0)
+      throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới khóa kỳ sổ đăng ký.');
+    if(!existing){
+      var ref=String(next.payload.sourceRef||'');
+      delete next.payload.result;delete next.payload.source;delete next.payload.sourceRefs;
+      delete next.payload.aggregate;delete next.payload.computedFrom;delete next.payload.history;
+      delete next.payload.adjustmentBasis;delete next.payload.adjustmentHistory;delete next.payload.manualAdjustment;
+      var resolved=registerResolveSource_(next.learnerId,next.unit,ref,next.payload.period);
+      registerAssertPeriodOpen_(allRows,next.unit,resolved.period);
+      var dupReg=allRows.filter(function(x){return x.type==='register'&&x.learnerId===next.learnerId&&x.unit===next.unit&&
+        (String(x.payload.period||'')===resolved.period||registerRefsOf_(x).some(function(k){
+          return resolved.sourceRefs.indexOf(k)>=0||registerAttemptKeys_(resolved.confirmed).indexOf(k)>=0;}));})[0];
+      if(dupReg&&!next.imported)throw new Error('REGISTER_DUPLICATE: Người học đã có sổ đăng ký cho kỳ này; lượt kiểm tra lại được liên kết vào bản hiện hữu, không tạo bản trùng.');
+      next.payload.period=resolved.period;next.payload.result=resolved.result;
+      next.payload.source='backend:official_exam';next.payload.computedFrom='backend_confirmed_result';
+      next.payload.sourceRef=String(resolved.confirmed.ResultID);
+      next.payload.sourceRefs=JSON.stringify(resolved.sourceRefs);
+      next.payload.aggregate=JSON.stringify(resolved.aggregate);
+      next.payload.history=JSON.stringify([{action:'aggregated',at:nowISO(),by:actor.id,sourceRef:String(resolved.confirmed.ResultID),sourceRefs:resolved.sourceRefs}]);
+    }else{
+      var resultChanged=String(next.payload.result||'')!==String(existing.payload.result||'');
+      var statusChanged=next.status!==existing.status;
+      var clientBasis=String(next.payload.adjustmentBasis||'').trim();
+      next.payload.learnerId=existing.learnerId;next.payload.period=existing.payload.period;
+      next.payload.sourceRef=existing.payload.sourceRef;next.payload.sourceRefs=existing.payload.sourceRefs;
+      next.payload.aggregate=existing.payload.aggregate;next.payload.source=existing.payload.source;
+      next.payload.computedFrom=existing.payload.computedFrom;next.payload.history=existing.payload.history;
+      next.payload.adjustmentHistory=existing.payload.adjustmentHistory;
+      next.payload.manualAdjustment=existing.payload.manualAdjustment;
+      next.payload.adjustmentBasis=existing.payload.adjustmentBasis;
+      if(resultChanged){
+        if(existing.status==='locked'||registerLockedPeriods_(allRows,next.unit)[String(existing.payload.period||'')])
+          throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa; không điều chỉnh sổ thuộc kỳ.');
+        if(['Giỏi','Khá','Đạt','Không đạt'].indexOf(String(next.payload.result))<0)
+          throw new Error('INVALID_RESULT: Kết quả điều chỉnh phải thuộc thang Giỏi/Khá/Đạt/Không đạt.');
+        if(['admin','political_officer'].indexOf(actor.role)<0)throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới điều chỉnh sổ đăng ký.');
+        if(!clientBasis)throw new Error('ADJUSTMENT_BASIS_REQUIRED: Điều chỉnh thủ công phải có căn cứ.');
+        var adjHist=[];try{adjHist=JSON.parse(existing.payload.adjustmentHistory||'[]');}catch(e){}
+        adjHist.push({at:nowISO(),by:actor.id,basis:clientBasis,from:existing.payload.result,to:next.payload.result,sourceRef:existing.payload.sourceRef||'',sourceRefs:registerRefsOf_(existing)});
+        next.payload.adjustmentHistory=JSON.stringify(adjHist);
+        next.payload.manualAdjustment='true';next.payload.adjustmentBasis=clientBasis;
       }
+      if(statusChanged){
+        var hist=[];try{hist=JSON.parse(existing.payload.history||'[]');}catch(e){}
+        hist.push({action:next.status,at:nowISO(),by:actor.id,from:existing.status,sourceRef:existing.payload.sourceRef||''});
+        next.payload.history=JSON.stringify(hist);
+      }
+    }
+  }
+  if(next.type==='inspection'){
+    // INS-01..04 mirror of educationQualityRecords.ts: retest/appeal link a
+    // real learner to a backend-confirmed original; phúc tra has no learner;
+    // the dossier never rewrites the original result or a locked register.
+    var it=function(v){return String(v==null?'':v).trim();};
+    var kind=it(next.payload.kind);
+    if(['retest','appeal','inspection'].indexOf(kind)<0)throw new Error('INVALID_KIND: Loại hồ sơ phải là kiểm tra lại, phúc khảo hoặc phúc tra.');
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(it(next.payload.period)))throw new Error('INSPECTION_PERIOD_INVALID: Kỳ hồ sơ phải theo dạng năm-tháng (ví dụ 2026-12).');
+    if(kind==='inspection'&&(next.learnerId||it(next.payload.learnerId)))throw new Error('INSPECTION_LEARNER_NOT_ALLOWED: Hồ sơ phúc tra theo kỳ/đơn vị, không gắn người học.');
+    var linkedRef=it(next.payload.linkedRef);
+    if(['retest','appeal'].indexOf(kind)>=0&&(!next.learnerId||!linkedRef))
+      throw new Error('INSPECTION_LINK_REQUIRED: Kiểm tra lại/phúc khảo phải chọn người học và liên kết kết quả/hồ sơ gốc từ máy chủ; tham chiếu hồ sơ giấy không thay thế liên kết gốc.');
+    if(it(next.payload.outcome)&&!it(next.payload.decisionBasis))
+      throw new Error('DECISION_BASIS_REQUIRED: Kết luận xử lý phải có căn cứ quyết định; hồ sơ không tự thay đổi kết quả gốc.');
+    if(next.status==='closed'&&(!it(next.payload.outcome)||!it(next.payload.decisionBasis)))
+      throw new Error('INSPECTION_OUTCOME_REQUIRED: Đóng hồ sơ phải có kết luận xử lý và căn cứ quyết định.');
+    if(['submitted','closed'].indexOf(next.status)>=0&&!linkedRef&&!it(next.payload.dossierRef)&&!it(next.payload.evidenceRef))
+      throw new Error('INSPECTION_EVIDENCE_REQUIRED: Trình/đóng hồ sơ phải có kết quả gốc đã liên kết hoặc hồ sơ/minh chứng kèm theo.');
+    if(linkedRef){
+      var attempt=null;
+      if(kind!=='inspection'){
+        var official=makeRowMap_(assessmentSheet_('assessment_results')).rows.filter(function(r){return (r.AssessmentType||'official')==='official'&&String(r.GradedByBackend).toLowerCase()!=='false'&&isFinite(Number(r.Score))&&['submitted','graded','reviewed'].indexOf(String(r.Status||'graded'))>=0;});
+        attempt=official.filter(function(r){return String(r.ResultID)===linkedRef;})[0]||null;
+      }
+      var allowed=kind==='inspection'?['assessment','recognition','register','plan']:['assessment','recognition','register'];
+      var fromRecord=allRows.filter(function(r){return r.id===linkedRef&&allowed.indexOf(r.type)>=0;})[0]||null;
+      var legacyUnchanged=!!existing&&it(existing.payload.linkedRef)===linkedRef;
+      if(!attempt&&!fromRecord&&!legacyUnchanged)
+        throw new Error('INSPECTION_SOURCE_NOT_FOUND: Kết quả/hồ sơ gốc đã liên kết không tồn tại trong dữ liệu backend hoặc không thuộc loại được liên kết.');
+      if(attempt||fromRecord){
+        var srcLearner=attempt?String(attempt.UserID):fromRecord.learnerId;
+        var srcPeriod=attempt?String(attempt.SubmittedAt||attempt.CreatedAt||'').slice(0,7):it(fromRecord.payload.period);
+        if(kind!=='inspection'&&srcLearner!==next.learnerId)
+          throw new Error('INSPECTION_SOURCE_MISMATCH: Kết quả/hồ sơ gốc không thuộc người học đã chọn.');
+        if(fromRecord&&fromRecord.unit!==next.unit)
+          throw new Error('INSPECTION_SOURCE_MISMATCH: Kết quả/hồ sơ gốc không thuộc phạm vi đơn vị của hồ sơ.');
+        if(srcPeriod&&srcPeriod!==it(next.payload.period))
+          throw new Error('INSPECTION_PERIOD_MISMATCH: Kỳ hồ sơ mâu thuẫn với kỳ của kết quả/hồ sơ gốc.');
+        next.payload.linkedType=attempt?'official_result':fromRecord.type;
+        next.payload.linkedPeriod=srcPeriod||it(next.payload.period);
+        next.payload.linkedResult=attempt?String(attempt.Classification||''):it(fromRecord.payload.result||fromRecord.payload.evidence||fromRecord.payload.title||fromRecord.status);
+        next.payload.linkedSource=attempt?'backend:official_exam':'backend:'+fromRecord.type;
+      }else if(existing){
+        ['linkedType','linkedPeriod','linkedResult','linkedSource'].forEach(function(f){next.payload[f]=existing.payload[f];});
+      }
+    }else['linkedType','linkedPeriod','linkedResult','linkedSource'].forEach(function(f){delete next.payload[f];});
+    if(existing){
+      if(existing.status==='closed'&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
+        throw new Error('INSPECTION_CLOSED: Hồ sơ đã đóng không sửa tại chỗ; lập hồ sơ mới nếu có căn cứ mới.');
+      if(kind!==it(existing.payload.kind)||linkedRef!==it(existing.payload.linkedRef)||next.learnerId!==existing.learnerId)
+        throw new Error('IMMUTABLE_FIELD: Không đổi loại hồ sơ, người học hoặc kết quả gốc đã liên kết sau khi lập hồ sơ.');
+      if(existing.status!=='prepared'&&['period','basis'].some(function(f){return it(next.payload[f])!==it(existing.payload[f]);}))
+        throw new Error('INSPECTION_CORE_LOCKED: Hồ sơ đã trình không đổi kỳ/căn cứ tại chỗ.');
+      var outcomeChanged=it(next.payload.outcome)!==it(existing.payload.outcome);
+      if(((next.status==='closed'&&existing.status!=='closed')||outcomeChanged)&&['admin','leader','political_officer'].indexOf(actor.role)<0)
+        throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới ghi kết luận xử lý hoặc đóng hồ sơ.');
+      if(next.status!==existing.status||outcomeChanged){
+        var ihist=[];try{ihist=JSON.parse(existing.payload.history||'[]');}catch(e){}
+        ihist.push({action:next.status,at:nowISO(),by:actor.id,from:existing.status,kind:kind,linkedRef:linkedRef||it(existing.payload.dossierRef),outcome:it(next.payload.outcome)||undefined,decisionBasis:it(next.payload.decisionBasis)||undefined});
+        next.payload.history=JSON.stringify(ihist);
+      }else next.payload.history=existing.payload.history;
+    }else{
+      if(it(next.payload.outcome)&&['admin','leader','political_officer'].indexOf(actor.role)<0)
+        throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới ghi kết luận xử lý.');
+      var normI=function(v){return it(v).toLocaleLowerCase('vi').replace(/\s+/g,' ');};
+      var dupI=allRows.filter(function(r){return r.type==='inspection'&&r.unit===next.unit&&it(r.payload.kind)===kind&&it(r.payload.period)===it(next.payload.period)
+        &&(kind==='inspection'
+          ?normI(r.payload.basis)===normI(next.payload.basis)&&it(r.payload.linkedRef)===linkedRef
+          :r.learnerId===next.learnerId&&it(r.payload.linkedRef)===linkedRef);})[0];
+      if(dupI)throw new Error('INSPECTION_DUPLICATE: Đã có hồ sơ cùng loại, kỳ và căn cứ/kết quả gốc; hãy cập nhật hồ sơ hiện hữu.');
+      next.payload.history=JSON.stringify([{action:'prepared',at:nowISO(),by:actor.id,kind:kind,linkedRef:linkedRef||it(next.payload.dossierRef)}]);
     }
   }
   if(next.type==='resolution_task'){
@@ -3452,6 +3626,35 @@ function qualityUpsert_(actor,input,expectedVersion){
     if(!existing&&next.type==='resolution_task'){var normRes=function(v){return String(v==null?'':v).trim().toLocaleLowerCase('vi').replace(/\s+/g,' ');};
       var dupSame=qualityRows_(false).filter(function(r){return r.type==='resolution_task'&&r.status!=='completed'&&r.learnerId===next.learnerId&&normRes(r.payload.title)===normRes(next.payload.title)&&normRes(r.payload.basis)===normRes(next.payload.basis)&&String(r.payload.planId||'')===String(next.payload.planId||'')&&String(r.payload.dueDate||'')===String(next.payload.dueDate||'');})[0];
       if(dupSame)return{record:dupSame,created:false,idempotent:true};}
+    if(!existing&&next.type==='inspection'){var normIns=function(v){return String(v==null?'':v).trim().toLocaleLowerCase('vi').replace(/\s+/g,' ');};
+      var dupIns=qualityRows_(false).filter(function(r){return r.type==='inspection'&&r.unit===next.unit&&r.learnerId===next.learnerId
+        &&String(r.payload.kind||'')===String(next.payload.kind||'')&&String(r.payload.period||'')===String(next.payload.period||'')
+        &&normIns(r.payload.basis)===normIns(next.payload.basis)&&String(r.payload.linkedRef||'')===String(next.payload.linkedRef||'')
+        &&String(r.payload.dossierRef||'')===String(next.payload.dossierRef||'');})[0];
+      if(dupIns)return{record:dupIns,created:false,idempotent:true};}
+    if(!existing&&next.type==='register'&&next.status==='open'&&!next.imported){
+      var resolvedReg=registerResolveSource_(next.learnerId,next.unit,next.payload.sourceRef,next.payload.period);
+      var dupRegRow=qualityRows_(false).filter(function(x){return x.type==='register'&&x.learnerId===next.learnerId&&x.unit===next.unit&&
+        (String(x.payload.period||'')===resolvedReg.period||registerRefsOf_(x).some(function(k){
+          return resolvedReg.sourceRefs.indexOf(k)>=0||registerAttemptKeys_(resolvedReg.confirmed).indexOf(k)>=0;}));})[0];
+      if(dupRegRow){
+        registerAssertPeriodOpen_(qualityRows_(false).filter(function(x){return x.id!==dupRegRow.id;}),next.unit,resolvedReg.period);
+        if(dupRegRow.status==='locked')throw new Error('REGISTER_LOCKED: Kỳ báo cáo đã khóa; không ghi thêm/sửa dữ liệu thuộc kỳ.');
+        if(resolvedReg.sourceRefs.every(function(id){return registerRefsOf_(dupRegRow).indexOf(id)>=0;}))
+          return{record:dupRegRow,created:false,idempotent:true};
+        var regHist=[];try{regHist=JSON.parse(dupRegRow.payload.history||'[]');}catch(e){}
+        regHist.push({action:'aggregated',at:nowISO(),by:actor.id,sourceRef:String(resolvedReg.confirmed.ResultID),sourceRefs:resolvedReg.sourceRefs});
+        dupRegRow.payload.period=resolvedReg.period;
+        dupRegRow.payload.sourceRefs=JSON.stringify(resolvedReg.sourceRefs);
+        dupRegRow.payload.aggregate=JSON.stringify(resolvedReg.aggregate);
+        dupRegRow.payload.source='backend:official_exam';dupRegRow.payload.computedFrom='backend_confirmed_result';
+        if(dupRegRow.payload.manualAdjustment!=='true')dupRegRow.payload.result=resolvedReg.result;
+        dupRegRow.payload.history=JSON.stringify(regHist);
+        dupRegRow.version++;dupRegRow.updatedAt=nowISO();
+        qualityWriteRow_(dupRegRow,dupRegRow.rowIndex);SpreadsheetApp.flush();
+        return{record:dupRegRow,created:false,idempotent:false};
+      }
+    }
     qualityAssertWrite_(actor,next,existing);
     if(existing&&existing.status===next.status&&(JSON.stringify(existing.payload)===JSON.stringify(next.payload)||
       (next.type==='reflection'&&String(existing.payload.topicId||'')===String(next.payload.topicId||'')&&
@@ -3997,7 +4200,10 @@ function actionQualityRollback_(body,ip,ua){
   const batchId=String(body.batchId||'');let rolledBack=0;
   const lock=LockService.getScriptLock();lock.waitLock(30000);
   try{
-    qualityRows_().filter(function(r){return r.imported&&r.migrationBatchId===batchId&&r.version===1&&qualitySameUnit_(actor,r);}).forEach(function(r){
+    var batchRows=qualityRows_().filter(function(r){return r.imported&&r.migrationBatchId===batchId&&r.version===1&&qualitySameUnit_(actor,r);});
+    if(batchRows.some(function(r){return r.type==='register'&&(r.status==='locked'||registerLockedPeriods_(qualityRows_(false),r.unit)[String(r.payload.period||'')]);}))
+      throw new Error('REGISTER_LOCKED: Đợt chuyển đổi chứa sổ thuộc kỳ đã khóa; không rollback dữ liệu kỳ đã khóa.');
+    batchRows.forEach(function(r){
       r.deletedAt=nowISO();r.updatedAt=nowISO();r.version++;qualityWriteRow_(r,r.rowIndex);rolledBack++;});
   }finally{lock.releaseLock();}
   auditLog({user:actor,event:'quality_records_rollback',detail:{batchId:batchId,rolledBack:rolledBack},ip:ip,ua:ua});
