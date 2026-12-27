@@ -45,15 +45,15 @@ WP-04 backend (`assessment_check_answer`, `ai_verified_context`).
 | PROFILE-04 | Approved-unpublished shown | FIX | Announced + publishedAt + owner only | wp04.test + r17-r20 fixture | UNIT | PARTIAL |
 | PROFILE-05 | One weak-topic goal | UPGRADE | Evidence suggestions with exact context | Code + profile tests | UNIT | PARTIAL |
 | DISC-01 | Generic topics bypass gate | FIX | Published/source/version gate | Code; WP-03 batch1 regression | INTEGRATION | PARTIAL |
-| DISC-02 | Bundled mock news fallback (P0) | FIX | Mock fallback removed; source/date/link required; error throws | wp04.test no legacyNews | UNIT | PARTIAL |
+| DISC-02 | Bundled mock news fallback (P0); Preview banner treated intentionally blocked source as load failure | FIX | Mock fallback removed; source/date/link required; malformed payload throws; unconfigured TEST source is explicit unavailable with no global banner/retry | wp04.test no legacyNews + unavailable/shape guard | UNIT | PARTIAL (real TEST news source still required for live PASS) |
 | DISC-03 | Policy docs ungated | FIX | Status/source/date/document gate | Code | UNIT | PARTIAL |
 | AI-01 | TEST sources blocked; weak plan source | FIX | allowTestSources only verified TEST; plan basis/version | wp04.test source gate/retrieval | UNIT | PARTIAL |
 | AI-02 | Context over-locked; history ignored | FIX | Context preserved; no auto-submit/complete | r17-r20 grounded answer | UNIT | PARTIAL |
 | AI-03 | Netlify trusted client; PII payload | FIX | Backend verified context; payload role-only; injection refusals | wp04.test sensitive; verifier AI | UNIT + verifier code | PARTIAL |
 | AI-04 | No golden set | ADD | Deterministic guard cases in wp04.test; live 25-case run pending key/quota | UNIT (not LIVE) | PARTIAL — never mock as LIVE PASS |
-| UAT-01 | No learner lifecycle verifier | ADD | Wp04BrowserVerifier synthetic lifecycle | Verifier code; run pending deploy+browser | PARTIAL |
+| UAT-01 | Live verifier failed UAT01-CREATE-a (`on_site_militia` invalid), then latent plan/lesson/question/reflection/exam contract failures | FIX | Canonical `on_site`, complete plan/lesson/question payloads, expectedVersion threading, examId on submit, persistence error codes, JSON download | wp04.test live-contract assertions; live rerun pending TEST deploy+browser | UNIT + LIVE FAIL evidence 2026-12-27 | PARTIAL |
 | UAT-02 | No session→exam→remediation E2E | ADD | Verifier exam/remediation/spaced; session via WP-03 evidence | Verifier code | PARTIAL |
-| UAT-03 | Responsive test stale | FIX | Learner tests in test:wp04; mobile 360/390 browser check pending | UNIT | PARTIAL |
+| UAT-03 | Responsive test stale/outside WP-04; browser had no viewport control | FIX | Responsive test updated + in test:wp04; Preview-only `?wp04_mobile=360|390` frame; bottom-nav active mapping | test:responsive + wp04.test; live 360/390 check pending | UNIT | PARTIAL |
 | UAT-04 | — | ADD | Verifier outsider/lock/conflict/idempotent checks | Verifier code | PARTIAL |
 
 ## Regression (local, this run)
@@ -67,9 +67,12 @@ the same chain on PR #4 branch.
 1. Upload changed files to PR #4 only; Actions SUCCESS; Preview ready.
 2. Trần deploys TEST Apps Script (project `V6_PRO_SHEET_API_REBUILT_STAGING`,
    Deploy → Manage deployments → Edit → Version: New version, keep URL)
-   from the attached synced file.
+   from the attached synced file. Required again after 2026-12-27 verifier
+   fix: persistence business error codes (`ATTEMPT_PAYLOAD_CONFLICT`,
+   `COMPLETION_EVIDENCE_MISSING`) must reach the client.
 3. Browser: run `?wp04_verify=1` on Deploy Preview (Admin session),
-   desktop + 360/390px learner sections, read sanitized JSON evidence.
+   download sanitized JSON via “Tải JSON”; check desktop plus
+   `?wp04_mobile=360` and `?wp04_mobile=390` learner sections.
 4. AI-04 live golden 25 only with real key/quota + approved TEST source;
    otherwise stays PARTIAL.
 5. Only then: WP-04 DONE — LEARNER EXPERIENCE TEST VERIFIED — READY FOR
