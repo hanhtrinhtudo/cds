@@ -121,11 +121,22 @@ assert.equal(metric("Đã có kết luận xử lý"), 1);
 assert.ok(section.rows.some(r => r.join("|").includes("Nguyễn Văn A") && r.join("|").includes("Giữ nguyên kết quả gốc")));
 assert.ok(section.rows.some(r => r.join("|").includes("Phúc tra") && !r.join("|").includes("ghost")));
 
+// E2E-04 runtime finding (2026-12-27): learner self-approving a reflection
+// must be rejected explicitly, never silently downgraded to a resubmission.
+const refl = store.upsert(learner, { id: "refl-self", type: "reflection", learnerId: "u1", status: "submitted",
+  payload: { topicId: "topic-1", situationResponse: "Tình huống", commitment: "Cam kết" } }).record;
+assert.throws(() => store.upsert(learner, { id: "refl-self", type: "reflection", learnerId: "u1",
+  status: "reviewed", payload: { ...refl.payload } }, 1), /không tự duyệt/);
+assert.throws(() => store.upsert(learner, { id: "refl-self", type: "reflection", learnerId: "u1",
+  status: "returned", payload: { ...refl.payload } }, 1), /không tự duyệt/);
+assert.equal(store.upsert(officer, { id: "refl-self", type: "reflection", learnerId: "u1",
+  status: "reviewed", payload: { ...refl.payload } }, 1).record.status, "reviewed");
+
 // Apps Script TEST mirror carries the same guards (source parity).
 const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
 for (const marker of ["INSPECTION_LINK_REQUIRED", "INSPECTION_SOURCE_NOT_FOUND", "INSPECTION_SOURCE_MISMATCH",
   "INSPECTION_PERIOD_MISMATCH", "INSPECTION_OUTCOME_REQUIRED", "INSPECTION_CLOSED", "INSPECTION_DUPLICATE",
-  "linkedRef", "decisionBasis"]) assert.ok(gs.includes(marker), `Apps Script thiếu ${marker}`);
+  "linkedRef", "decisionBasis", "REFLECTION_SELF_REVIEW_FORBIDDEN"]) assert.ok(gs.includes(marker), `Apps Script thiếu ${marker}`);
 const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
 assert.ok(ui.includes("linkedRef") && ui.includes("inspection"), "UI thiếu bộ chọn kết quả gốc");
 

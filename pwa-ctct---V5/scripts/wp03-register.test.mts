@@ -151,9 +151,9 @@ const failed = buildUnifiedReport({ users, qualityRecords: [],
   sources: { quality: { state: "error", message: "Chưa tải được dữ liệu." } } });
 assert.equal(failed.sections[0].state, "error"); assert.equal(failed.sections[0].metrics[0].value, null);
 
-// Apps Script TEST mirrors (docs + deploy file) and UI guards.
-for (const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs",
-  "../../../../files/CDS_PHASE01_TEST_APPS_SCRIPT.gs"]) {
+// Apps Script TEST source in-repo (the owner deploy copy lives outside the
+// repository and must not be read here — CI has no such path) and UI guards.
+for (const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs"]) {
   const gs = readFileSync(new URL(path, import.meta.url), "utf8");
   assert.match(gs, /registerResolveSource_/);
   assert.match(gs, /REGISTER_SOURCE_NOT_OFFICIAL/);
