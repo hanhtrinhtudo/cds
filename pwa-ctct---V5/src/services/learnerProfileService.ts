@@ -2,6 +2,7 @@ import { apiClient } from "./apiClient";
 import { educationQualityService } from "./educationQualityService";
 import { examService } from "./examService";
 import { persistenceService } from "./persistenceService";
+import { militiaService } from "./militiaService";
 import { buildLearnerProfile, LearnerProfile, summarizeOfficialEntries } from "../utils/learnerProfile";
 import { last30DaysWindow } from "../utils/assessment";
 
@@ -29,8 +30,8 @@ export const learnerProfileService = {
         if (fallback.remoteResults?.length) {
           const extra = buildLearnerProfile({ userId, remoteResults: fallback.remoteResults });
           const merge = (base: any[], add: any[]) => {
-            const seen = new Set(base.map(e => `${e.kind}:${e.title}:${e.submittedAt}:${e.score}`));
-            return [...base, ...add.filter(e => !seen.has(`${e.kind}:${e.title}:${e.submittedAt}:${e.score}`))]
+            const seen = new Set(base.map(e => String(e.id)));
+            return [...base, ...add.filter(e => !seen.has(String(e.id)))]
               .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
           };
           profile.officialResults = merge(profile.officialResults, extra.officialResults);
@@ -44,7 +45,12 @@ export const learnerProfileService = {
           profile.summary.officialClassification = allOfficial.classification;
           profile.summary.officialLast30Days = summarizeOfficialEntries(profile.officialResults, last30DaysWindow());
           profile.summary.latestOfficial = profile.officialResults[0] || null;
+          const mockScores = profile.mockResults.map(e => e.score).filter((v): v is number => v !== null);
+          profile.summary.mockAverage = mockScores.length ? Math.round((mockScores.reduce((a,b)=>a+b,0)/mockScores.length)*10)/10 : null;
+          profile.summary.latestMock = profile.mockResults[0] || null;
         }
+        profile.attendance = profile.attendance || { present: 0, absent: 0, excused: 0, pending: 0, total: 0, rate: null, makeupPending: 0, unavailable: true };
+        profile.suggestions = profile.suggestions || [];
         return profile;
       }
     } catch {
@@ -57,11 +63,12 @@ export const learnerProfileService = {
       try { return await request; } catch { unavailable.push(label); return empty; }
     };
 
-    const [assignments, qualityRecords, achievements, examHistory] = await Promise.all([
+    const [assignments, qualityRecords, achievements, examHistory, sessions] = await Promise.all([
       settle("nhiệm vụ học tập", apiClient.get<any>("/api/learning/my-assignments").then(rowsOf), [] as any[]),
       settle("bài thu hoạch/nhận xét", educationQualityService.loadRemoteRecords(), [] as any[]),
-      settle("thành tích đã xác nhận", apiClient.get<any>("/api/achievements/mine").then(rowsOf), [] as any[]),
-      settle("kết quả kiểm tra", examService.getExamHistory(), [] as any[])
+      settle("thành tích đã công bố", apiClient.get<any>("/api/achievements/mine").then(rowsOf), [] as any[]),
+      settle("kết quả kiểm tra", examService.getExamHistory(), [] as any[]),
+      settle("attendance", militiaService.centralizedSessions().then((v:any)=>rowsOf(v?.items ? v : {items:v?.sessions || v})), [] as any[])
     ]);
 
     let progress = fallback.progress || [];
@@ -85,7 +92,7 @@ export const learnerProfileService = {
       topics: fallback.topics, exams: fallback.exams,
       assignments, progress, quizAttempts,
       examAttempts: examHistory.length ? examHistory : (fallback.examAttempts || []),
-      qualityRecords, achievements, reviews,
+      qualityRecords, achievements, reviews, sessions,
       remoteResults: fallback.remoteResults,
       source: "backend-aggregated", unavailable
     });

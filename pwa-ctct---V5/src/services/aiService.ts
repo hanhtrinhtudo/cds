@@ -5,9 +5,6 @@ export type PoliticalAIMode = "FAST" | "DEEP" | "DRILL" | "EXPLAIN" | "POLICY" |
 export type AISourceType = "learning" | "policy" | "exam" | "review";
 
 export interface PoliticalAIUser {
-  id: string;
-  name: string;
-  unit: string;
   role: string;
 }
 
@@ -378,9 +375,8 @@ const callAI = async (
     { url: AI_FUNCTION_ENDPOINT, sameOrigin: true },
     { url: AI_API_ENDPOINT, sameOrigin: true }
   ];
-  if (isAIGatewayConfigured()) {
-    attempts.push({ url: getAIGatewayUrl(), sameOrigin: false });
-  }
+  // WP-04 AI-03: no external gateway fallback. Unguarded gateway answers
+  // cannot prove approved-source, exam-state or privacy enforcement.
 
   let lastError: unknown = null;
   for (let index = 0; index < attempts.length; index += 1) {
@@ -408,12 +404,7 @@ const withSafeLogging = async (operation: string, task: () => Promise<PoliticalA
   }
 };
 
-export const toPoliticalAIUser = (user: User, unitName?: string): PoliticalAIUser => ({
-  id: user.id,
-  name: user.fullName,
-  unit: unitName || user.unitId,
-  role: user.role
-});
+export const toPoliticalAIUser = (user: User): PoliticalAIUser => ({ role: user.role });
 
 export type AIConfigurationProbe = "configured" | "not_configured" | "unknown";
 

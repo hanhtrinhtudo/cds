@@ -58,7 +58,8 @@ export const educationQualityService = {
   async interactiveAggregate(promptId:string):Promise<any>{const session=sessionKey();
     const r=await apiClient.get(`/api/interactive/${encodeURIComponent(promptId)}/aggregate`);
     if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;},
-  async answerSpacedReview(id:string,choice:number):Promise<any>{return apiClient.post("/api/spaced-review/answer",{id,choice});},
+  async answerSpacedReview(id:string,choice:number,operationId?:string):Promise<any>{const session=sessionKey();
+    return answerInFlight.run(`${session}:spaced:${id}:${operationId||choice}`,async()=>{const r=await apiClient.post("/api/spaced-review/answer",{id,choice,operationId});if(session!==sessionKey())throw new Error("SESSION_CHANGED");return r;});},
   async saveRecord(typeOrUser: QualityRecordType | string, itemOrType: any, maybeItem?: any): Promise<any> {
     const type = (maybeItem ? itemOrType : typeOrUser) as QualityRecordType;
     const item = maybeItem || itemOrType;

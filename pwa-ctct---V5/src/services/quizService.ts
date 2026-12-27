@@ -4,6 +4,8 @@ import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
 import { examService } from "./examService";
 import { learningService } from "./learningService";
+import { persistenceService } from "./persistenceService";
+import { apiClient as authApiClient } from "./apiClient";
 import { isMaterialTopicId, mapMaterialQuizQuestions } from "../utils/practiceQuiz";
 
 export const quizService = {
@@ -90,7 +92,11 @@ export const quizService = {
   },
 
   async getQuizHistory(): Promise<QuizAttempt[]> {
-    if (isLegacyAppsScriptAuthMode()) return cdsLegacyService.getQuizHistory();
+    if (isLegacyAppsScriptAuthMode()) {
+      const token = authApiClient.getAuthToken();
+      if (!token) throw new Error("SESSION_EXPIRED");
+      return persistenceService.listQuizAttempts(token);
+    }
     const rows = await apiClient.get<any>("/api/quiz/history");
     const items = Array.isArray(rows) ? rows : rows?.items || [];
     const seen = new Set<string>();

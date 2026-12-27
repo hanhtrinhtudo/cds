@@ -195,7 +195,14 @@ const mockBankRegistry = new Map<string, ExamBank>();
 
 const env = (key: string) => previewEnvValue(key);
 export const getOfficialExamApiUrl = () => env("VITE_EXAM_API_URL") || env("VITE_LEGACY_CDS_API_URL");
-export const getMockExamApiUrl = () => env("VITE_MOCK_EXAM_API_URL") || env("VITE_TRY_EXAM_API_URL") || getOfficialExamApiUrl();
+export const getMockExamApiUrl = () => {
+  const mock = env("VITE_MOCK_EXAM_API_URL") || env("VITE_TRY_EXAM_API_URL");
+  if (mock) return mock;
+  // WP-03/WP-04 TEST pin: both sources intentionally use the verified TEST
+  // backend and are separated by mode. Outside that verified pin, never
+  // silently route mock traffic to the official endpoint.
+  return getOfficialExamApiUrl() === VERIFIED_TEST_BACKEND_URL ? VERIFIED_TEST_BACKEND_URL : "";
+};
 
 const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official") => {
   const base = apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl();

@@ -28,6 +28,7 @@ export interface ReviewPack {
   answers: ReviewAnswer[];
   updatedAt?: string;
   topicId?: string;
+  assignmentId?: string;
   lessonVersion?: string;
   /** BUG04: a locally saved pack is "pending" until the server confirms
    *  it; only "confirmed" packs count toward score/history/report. */

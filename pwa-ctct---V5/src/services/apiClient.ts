@@ -477,6 +477,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
     return await legacyRequest("assignment_progress", { topicId: body.topicId, progressPercent: pathname.endsWith("/complete") ? 100 : pathname.endsWith("/start") ? 10 : body.progressPercent }) as T;
   }
+  if (method === "POST" && pathname === "/api/quiz/check-answer") return await legacyRequest("assessment_check_answer", body) as T;
   if (method === "POST" && pathname === "/api/quiz/questions") return (await legacyRequest("assessment_question_upsert",{question:body}))?.item as T;
   if (method === "GET" && pathname === "/api/quiz/questions") return await legacyRequest("assessment_questions_list",Object.fromEntries(parsedEndpoint.searchParams)) as T;
   const questionTransition=pathname.match(/^\/api\/quiz\/questions\/([^/]+)\/transition$/);

@@ -39,8 +39,11 @@ export interface ProgressWritePayload {
 
 export interface QuizAttemptWritePayload {
   attemptId: string;
-  quizType: "practice" | "learningQuiz";
+  quizType: "practice" | "learningQuiz" | "remediation";
   topicId?: string;
+  assignmentId?: string;
+  sessionId?: string;
+  questionIds?: string[];
   startedAt?: string;
   submittedAt: string;
   score: number;
