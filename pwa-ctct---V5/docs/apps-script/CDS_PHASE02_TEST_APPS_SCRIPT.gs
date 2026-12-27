@@ -4851,6 +4851,29 @@ var NEWS_FEEDS_ = {
 };
 var NEWS_CACHE_TTL_SECONDS_ = 600;
 
+/** Run this once from the TEST Apps Script editor as the project owner.
+ * It deliberately calls UrlFetchApp.fetch so Google presents the
+ * script.external_request authorization that listNews/searchDocs need.
+ * Running an unrelated helper such as randomHex does not prove that
+ * this scope was granted. */
+function authorizeNewsExternalRequest() {
+  var feed = NEWS_FEEDS_.chinhphu;
+  var lastStatus = 0;
+  for (var i = 0; i < feed.urls.length; i++) {
+    var response = UrlFetchApp.fetch(feed.urls[i], newsFetchOptions_(feed.urls[i]));
+    lastStatus = response.getResponseCode();
+    if (lastStatus === 200) {
+      var rows = newsParseRss_(response.getContentText(), feed);
+      var result = { ok: rows.length > 0, source: feed.source, status: lastStatus, items: rows.length };
+      Logger.log(JSON.stringify(result));
+      return result;
+    }
+  }
+  var failed = { ok: false, source: feed.source, status: lastStatus, items: 0 };
+  Logger.log(JSON.stringify(failed));
+  return failed;
+}
+
 function newsError_(code, message) { throw new Error(code + ': ' + message); }
 
 function newsFold_(value) {
