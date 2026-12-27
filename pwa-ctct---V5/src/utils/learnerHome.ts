@@ -47,12 +47,110 @@ export function deriveLessonCompleted(input:{progressStatus?:string;reflection:R
  return String(input.progressStatus||"").toUpperCase()==="COMPLETED"&&(!input.hasQuiz||check.quizPassed);
 }
 const DONE_STATUSES=["completed","equivalent","exempt"];
-export const isAssignmentDone=(a:any)=>DONE_STATUSES.includes(String(a?.participantStatus||a?.status||""));
+export const isAssignmentDone=(a:any)=>DONE_STATUSES.includes(String(a?.participantStatus||a?.status||"").toLowerCase());
+
+/** Learner identity used only to enforce explicit audience/org scope.
+ * Callers that omit it keep the legacy unscoped behaviour (unit fixtures);
+ * Dashboard always passes the signed-in learner, so an entity that names
+ * another user/village/category/unit/organization never reaches Home,
+ * reminders, or a progress denominator. Empty audience lists mean open. */
+export interface LearnerScope{id?:string;userId?:string;unitId?:string;organizationId?:string;villageId?:string;militiaCategory?:string}
+const scopeUserId=(s?:LearnerScope)=>String(s?.id||s?.userId||"");
+const asList=(v:any):string[]=>Array.isArray(v)?v.map(x=>String(x??"")).filter(Boolean):v===undefined||v===null||v===""?[]:[String(v)];
+const listMatches=(values:any,mine:string)=>{const list=asList(values);return !list.length||(Boolean(mine)&&list.includes(mine));};
+const scalarMatches=(value:any,allowed:string[])=>value===undefined||value===null||value===""||allowed.filter(Boolean).includes(String(value));
+function audienceInScope(e:any,scope?:LearnerScope):boolean{
+ if(!scope)return true;
+ const uid=scopeUserId(scope);
+ if(!listMatches(e?.assignedUserIds,uid))return false;
+ if(!listMatches(e?.assignedVillageIds,scope.villageId||""))return false;
+ if(!listMatches(e?.assignedMilitiaCategories,scope.militiaCategory||""))return false;
+ const orgs=[scope.unitId||"",scope.organizationId||""];
+ if(!listMatches(e?.assignedUnitIds,scope.unitId||"")&&!listMatches(e?.assignedUnitIds,scope.organizationId||""))return false;
+ if(!listMatches(e?.assignedOrganizationIds,scope.organizationId||"")&&!listMatches(e?.assignedOrganizationIds,scope.unitId||""))return false;
+ if(!scalarMatches(e?.assignedToUserId,[uid]))return false;
+ if(!scalarMatches(e?.assignedVillageId,[scope.villageId||""]))return false;
+ if(!scalarMatches(e?.assignedMilitiaCategory,[scope.militiaCategory||""]))return false;
+ if(!scalarMatches(e?.assignedToUnitId,orgs))return false;
+ if(!scalarMatches(e?.assignedOrganizationId,orgs))return false;
+ if(!scalarMatches(e?.organizationId,orgs))return false;
+ return true;
+}
+export const assignmentInLearnerScope=(a:any,scope?:LearnerScope)=>Boolean(a)&&audienceInScope(a,scope)
+ &&(!scope||scalarMatches(a?.learnerId,[scopeUserId(scope)])&&scalarMatches(a?.participantUserId,[scopeUserId(scope)]));
+export const topicInLearnerScope=(t:any,scope?:LearnerScope)=>Boolean(t)
+ &&(!t?.editorialStatus||String(t.editorialStatus).toLowerCase()==="published")&&audienceInScope(t,scope);
+export const examInLearnerScope=(e:any,scope?:LearnerScope)=>Boolean(e)&&audienceInScope(e,scope);
+export function sessionInLearnerScope(s:any,scope?:LearnerScope):boolean{
+ if(!s)return false;
+ if(!audienceInScope(s,scope))return false;
+ if(!scope)return true;
+ const uid=scopeUserId(scope);
+ if(Array.isArray(s.participantUserIds)&&s.participantUserIds.length&&!s.participantUserIds.map(String).includes(uid))return false;
+ if(s.myParticipant&&String(s.myParticipant.userId||"")!==uid)return false;
+ switch(String(s.scope||"all").toLowerCase()){
+  case "all":return true;
+  case "village":return Boolean(scope.villageId)&&String(s.villageId||"")===scope.villageId;
+  case "category":return Boolean(scope.militiaCategory)&&String(s.militiaCategory||"")===scope.militiaCategory;
+  case "village_category":return Boolean(scope.villageId&&scope.militiaCategory)&&String(s.villageId||"")===scope.villageId&&String(s.militiaCategory||"")===scope.militiaCategory;
+  case "users":return Array.isArray(s.participantUserIds)&&s.participantUserIds.map(String).includes(uid);
+  default:return false;
+ }
+}
+
+/** Stable business keys: identity only, never deadline/version/status, so
+ * the same assignment/exam/session/topic cannot reappear as a "new" task
+ * or reminder when its schedule or version label changes. */
+export const assignmentBusinessKey=(a:any)=>`assignment:${String(a?.assignmentId||a?.id||a?.topicId||"")}${a?.assignmentId&&a?.topicId?`:${a.topicId}`:""}`;
+export const examBusinessKey=(e:any)=>`exam:${String(e?.bankId||e?.id||"")}`;
+export const sessionBusinessKey=(s:any)=>`session:${String(s?.id||"")}`;
+export const topicBusinessKey=(t:any)=>`topic:${String(t?.id||"")}`;
+const updatedOf=(e:any)=>Date.parse(String(e?.updatedAt||e?.createdAt||""))||0;
+const assignmentRank=(a:any)=>{const st=String(a?.participantStatus||a?.status||"").toLowerCase();
+ return ["completed","equivalent"].includes(st)?5:st==="exempt"?4:st==="in_progress"||st==="overdue"?3:st==="deferred"?2:1;};
+/** One row per business assignment; the most advanced duplicate wins so a
+ * stale not_started copy cannot reopen (or double-count) finished work. */
+export function dedupeAssignments(rows:any[]):any[]{
+ const by=new Map<string,any>();
+ for(const a of rows||[]){if(!a)continue;const k=assignmentBusinessKey(a);const prev=by.get(k);
+  if(!prev||assignmentRank(a)>assignmentRank(prev)||(assignmentRank(a)===assignmentRank(prev)&&updatedOf(a)>=updatedOf(prev)))by.set(k,a);}
+ return [...by.values()];
+}
+export function dedupeTopicsById(rows:any[]):any[]{
+ const by=new Map<string,any>();
+ for(const t of rows||[]){if(!t?.id)continue;const k=topicBusinessKey(t);const prev=by.get(k);
+  const score=(x:any)=>(String(x?.editorialStatus||"published").toLowerCase()==="published"?2:0);
+  if(!prev||score(t)>score(prev)||(score(t)===score(prev)&&updatedOf(t)>=updatedOf(prev)))by.set(k,t);}
+ return [...by.values()];
+}
+export function dedupeExamsByBusinessKey(rows:any[]):any[]{
+ const by=new Map<string,any>();
+ for(const e of rows||[]){if(!e||!(e.bankId||e.id))continue;const k=examBusinessKey(e);const prev=by.get(k);
+  if(!prev){by.set(k,e);continue;}
+  // A mock signal on any duplicate wins: an ambiguous bank is never
+  // presented (or started) as an official exam.
+  const mock=[prev,e].some(x=>String(x?.assessmentType||x?.apiSource||x?.bankMode||x?.mode||"").toLowerCase()==="mock");
+  const winner=(e.backendExam&&!prev.backendExam)?e:prev;
+  const other=winner===e?prev:e;
+  by.set(k,{...other,...winner,
+   targets:(winner.targets?.length?winner.targets:other.targets)||[],
+   ...(mock?{assessmentType:"mock",apiSource:"mock",bankMode:"mock"}:{})});
+ }
+ return [...by.values()];
+}
+export function dedupeSessionsById(rows:any[]):any[]{
+ const by=new Map<string,any>();
+ for(const s of rows||[]){if(!s?.id)continue;const k=sessionBusinessKey(s);const prev=by.get(k);
+  const score=(x:any)=>String(x?.status||"").toLowerCase()==="published"?2:String(x?.status||"").toLowerCase()==="approved"?1:0;
+  if(!prev||score(s)>score(prev)||(score(s)===score(prev)&&updatedOf(s)>=updatedOf(prev)))by.set(k,s);}
+ return [...by.values()];
+}
+
 export interface TodayTask{
  kind:"assignment"|"remediation"|"exam"|"topic"|"review"|"session"|"spaced"|"done";
  title:string;detail:string;badge:string;topicId?:string;assignmentId?:string;examId?:string;
  lessonVersion?:string;planId?:string;sessionId?:string;reviewRecordId?:string;sourceAttemptId?:string;
- dueAt?:string;startsAt?:string;actionable:boolean;overdue:boolean;reminderKey:string;
+ dueAt?:string;startsAt?:string;actionable:boolean;overdue:boolean;reminderKey:string;businessKey?:string;
 }
 const dateLabel=(v?:string)=>{const d=v?new Date(v):null;return d&&Number.isFinite(d.getTime())?d.toLocaleString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"";};
 const timeOf=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)?t:Number.POSITIVE_INFINITY;};
@@ -60,19 +158,27 @@ const deadlineTime=(a:any)=>timeOf(a?.effectiveDeadline||a?.deadline||a?.deferre
 export function rankTodayTasks(input:{
  assignments:any[];topics:any[];progressByTopic:Map<string,any>|Record<string,any>;
  exams?:any[];submittedExamIds?:Set<string>;sessions?:any[];spacedReviews?:any[];now?:number;
+ learner?:LearnerScope;scope?:LearnerScope;
 }):TodayTask[]{
  const now=input.now??Date.now();
+ const scope=input.learner||input.scope;
  const progressOf=(topicId:string)=>input.progressByTopic instanceof Map?input.progressByTopic.get(topicId):input.progressByTopic[topicId];
- const topicById=new Map((input.topics||[]).map(t=>[t.id,t]));
- const scored:Array<{task:TodayTask;rank:number;when:number}>=[];const coveredTopics=new Set<string>();const seen=new Set<string>();
- const push=(task:TodayTask,rank:number,when=Number.POSITIVE_INFINITY)=>{if(seen.has(task.reminderKey))return;seen.add(task.reminderKey);scored.push({task,rank,when});};
- const open=(input.assignments||[]).filter(a=>{
-  if(!a||isAssignmentDone(a))return false;
+ const topics=dedupeTopicsById((input.topics||[]).filter(t=>topicInLearnerScope(t,scope)));
+ const topicById=new Map(topics.map(t=>[t.id,t]));
+ const assignments=dedupeAssignments((input.assignments||[]).filter(a=>assignmentInLearnerScope(a,scope)
+  &&!["cancelled","canceled","archived","revoked"].includes(String(a?.participantStatus||a?.status||"").toLowerCase())));
+ const scored:Array<{task:TodayTask;rank:number;when:number}>=[];const seen=new Set<string>();
+ // Any in-scope assignment (open, done, exempt, deferred) covers its topic:
+ // the same lesson must not resurface as a separate topic task.
+ const coveredTopics=new Set(assignments.map(a=>a.topicId).filter(Boolean));
+ const push=(task:TodayTask,rank:number,when=Number.POSITIVE_INFINITY)=>{task.businessKey=task.businessKey||task.reminderKey;if(seen.has(task.businessKey))return;seen.add(task.businessKey);scored.push({task,rank,when});};
+ const open=assignments.filter(a=>{
+  if(isAssignmentDone(a))return false;
   if(String(a.participantStatus||"")==="deferred"&&timeOf(a.deferredUntil)>now)return false;
   return true;
  });
  for(const a of open){
-  const topic=topicById.get(a.topicId);if(a.topicId)coveredTopics.add(a.topicId);
+  const topic=topicById.get(a.topicId);
   const due=deadlineTime(a);const overdue=due<now||a.participantStatus==="overdue";
   const dueToday=Number.isFinite(due)&&due>=now&&due-now<=86400000;
   const rank=overdue&&a.required?0:overdue&&a.remediation?1:overdue?2:dueToday&&(a.required||a.remediation)?3:a.remediation?5:a.required?6:9;
@@ -84,28 +190,34 @@ export function rankTodayTasks(input:{
    topicId:a.topicId,assignmentId:a.id,lessonVersion:String(a.lessonVersion||a.topicVersion||topic?.version||topic?.versionLabel||"")||undefined,
    planId:a.planId||topic?.planId,sourceAttemptId:a.sourceAttemptId||a.sourceResultId,
    dueAt:Number.isFinite(due)?new Date(due).toISOString():undefined,actionable:true,overdue,
-   reminderKey:`assignment:${a.id}:${Number.isFinite(due)?due:""}`},rank,due);
+   reminderKey:assignmentBusinessKey(a)},rank,due);
  }
- for(const exam of input.exams||[]){
-  if(exam.bankMode==="mock"||exam.mode==="mock")continue;
+ for(const exam of dedupeExamsByBusinessKey(input.exams||[])){
+  if(!examInLearnerScope(exam,scope))continue;
+  const kind=String(exam.assessmentType||exam.apiSource||exam.bankMode||exam.mode||"").toLowerCase();
+  if(kind==="mock")continue;
+  if(String(exam.bankId||exam.id||"").startsWith("fallback_"))continue;
+  if(["draft","approved","archived"].includes(String(exam.lifecycleStatus||"").toLowerCase()))continue;
+  if(["expired","closed","cancelled","canceled"].includes(String(exam.status||"").toLowerCase()))continue;
   if(input.submittedExamIds?.has(exam.id)||(exam.bankId&&input.submittedExamIds?.has(exam.bankId)))continue;
   const starts=timeOf(exam.startDate||exam.startsAt||exam.openAt);const ends=timeOf(exam.endDate||exam.endsAt||exam.closeAt);
   const status=String(exam.status||"").toLowerCase();
-  const upcoming=(Number.isFinite(starts)&&starts>now)||["scheduled","upcoming","published"].includes(status)&&Number.isFinite(starts)&&starts>now;
+  const upcoming=Number.isFinite(starts)&&starts>now;
   const active=!upcoming&&(["active","open"].includes(status)||(starts<=now&&ends>now));
   if(!active&&!upcoming)continue;
   if(Number.isFinite(ends)&&ends<now)continue;
   push({kind:"exam",title:exam.title,
    detail:active?`Kiểm tra chính thức đang diễn ra · ${exam.durationMinutes||""} phút${Number.isFinite(ends)?` · Hạn ${dateLabel(new Date(ends).toISOString())}`:""}`
     :`Kiểm tra chính thức · Mở lúc ${dateLabel(new Date(starts).toISOString())} · ${exam.durationMinutes||""} phút`,
-   badge:active?"Kiểm tra":"Sắp mở",examId:exam.id,topicId:exam.topicId,
+   badge:active?"Kiểm tra":"Sắp mở",examId:exam.bankId||exam.id,topicId:exam.topicId,
    startsAt:Number.isFinite(starts)?new Date(starts).toISOString():undefined,
    dueAt:Number.isFinite(ends)?new Date(ends).toISOString():undefined,
-   actionable:active,overdue:false,reminderKey:`exam:${exam.id}:${active?"active":starts}`},active?4:8,active?ends:starts);
+   actionable:active,overdue:false,reminderKey:examBusinessKey(exam)},active?4:8,active?ends:starts);
  }
- for(const s of input.sessions||[]){
+ for(const s of dedupeSessionsById(input.sessions||[])){
+  if(!sessionInLearnerScope(s,scope))continue;
   const status=String(s.status||"").toLowerCase();
-  if(["cancelled","canceled","draft","completed"].includes(status))continue;
+  if(status&&status!=="published")continue;
   const starts=timeOf(s.startsAt||s.startAt||s.scheduledAt);const ends=timeOf(s.endsAt||s.endAt);
   if(Number.isFinite(ends)&&ends<now)continue;
   if(Number.isFinite(starts)&&starts-now>7*86400000)continue;
@@ -116,9 +228,17 @@ export function rankTodayTasks(input:{
    lessonVersion:String(s.lessonVersion||"")||undefined,
    startsAt:Number.isFinite(starts)?new Date(starts).toISOString():undefined,
    dueAt:Number.isFinite(ends)?new Date(ends).toISOString():undefined,
-   actionable:true,overdue:false,reminderKey:`session:${s.id}:${starts}`},ongoing?4:7,starts);
+   actionable:true,overdue:false,reminderKey:sessionBusinessKey(s)},ongoing?4:7,starts);
  }
- const dueSpaced=(input.spacedReviews||[]).filter(r=>{
+ const spacedByKey=new Map<string,any>();
+ for(const r of input.spacedReviews||[]){
+  const p=r?.payload||r;
+  if(scope&&r?.learnerId&&String(r.learnerId)!==scopeUserId(scope))continue;
+  if(scope&&p?.learnerId&&String(p.learnerId)!==scopeUserId(scope))continue;
+  const key=String(r?.id||p?.id||`${p?.topicId||""}:${p?.questionId||p?.qid||""}`);
+  if(!spacedByKey.has(key))spacedByKey.set(key,r);
+ }
+ const dueSpaced=[...spacedByKey.values()].filter(r=>{
   const p=r?.payload||r;const due=timeOf(p?.dueAt||r?.dueAt);
   return p&&!["completed","mastered","retired"].includes(String(p.status||r?.status||"").toLowerCase())&&due<=now;
  }).sort((a,b)=>timeOf((a.payload||a).dueAt)-timeOf((b.payload||b).dueAt));
@@ -128,10 +248,10 @@ export function rankTodayTasks(input:{
    detail:`Củng cố kiến thức theo lịch 1–3–7–21 ngày · Hạn ${dateLabel(p.dueAt)}`,
    badge:"Ôn đến hạn",topicId:p.topicId,reviewRecordId:first.id||p.id,
    dueAt:p.dueAt,actionable:true,overdue:timeOf(p.dueAt)<now-86400000,
-   reminderKey:`spaced:${dueSpaced.map(r=>r.id||(r.payload||r).id).join(",")}:${p.dueAt}`},3,timeOf(p.dueAt));
+   reminderKey:"spaced:due"},3,timeOf(p.dueAt));
  }
  const statusOf=(t:any)=>String(progressOf(t.id)?.status||"NOT_STARTED").toUpperCase();
- const topicTasks=(input.topics||[]).filter(t=>!coveredTopics.has(t.id)&&statusOf(t)!=="COMPLETED")
+ const topicTasks=topics.filter(t=>!coveredTopics.has(t.id)&&statusOf(t)!=="COMPLETED")
   .sort((a,b)=>{
    const rank=(t:any)=>t.required&&statusOf(t)==="NEED_REVIEW"?0:t.required&&statusOf(t)==="IN_PROGRESS"?1:t.required?2:statusOf(t)==="NEED_REVIEW"?3:statusOf(t)==="IN_PROGRESS"?4:5;
    return rank(a)-rank(b)||timeOf(a.deadline)-timeOf(b.deadline);
@@ -144,33 +264,56 @@ export function rankTodayTasks(input:{
     topic.deadline?`Hạn ${dateLabel(topic.deadline)}`:"",
     statusOf(topic)==="IN_PROGRESS"&&typeof progressOf(topic.id)?.progressPercent==="number"?`Tiến độ ${progressOf(topic.id).progressPercent}%`:""].filter(Boolean).join(" · "),
    badge,topicId:topic.id,lessonVersion:String(topic.version||topic.versionLabel||"")||undefined,planId:topic.planId,
-   dueAt:topic.deadline,actionable:true,overdue,reminderKey:`topic:${topic.id}:${topic.version||topic.versionLabel||""}`},
+   dueAt:topic.deadline,actionable:true,overdue,reminderKey:topicBusinessKey(topic)},
    overdue&&topic.required?0:topic.required?6:10,timeOf(topic.deadline));
  }
  return scored.sort((a,b)=>a.rank-b.rank||a.when-b.when).map(x=>x.task);
 }
+/** Business key of a task, derived from identity fields so even legacy
+ * reminderKeys carrying a deadline/version suffix dedupe to one reminder. */
+export const taskBusinessKey=(t:TodayTask):string=>{
+ if(t.businessKey)return t.businessKey;
+ if(t.kind==="assignment"||t.kind==="remediation")return `assignment:${t.assignmentId||t.topicId||t.reminderKey}`;
+ if(t.kind==="exam")return `exam:${t.examId||t.reminderKey}`;
+ if(t.kind==="session")return `session:${t.sessionId||t.reminderKey}`;
+ if(t.kind==="spaced")return "spaced:due";
+ return `topic:${t.topicId||t.reminderKey}`;
+};
 export function reminderTasks(tasks:TodayTask[],now=Date.now()):TodayTask[]{
  const seen=new Set<string>();
  return (tasks||[]).filter(t=>{
-  if(seen.has(t.reminderKey))return false;seen.add(t.reminderKey);
+  if(!t||t.kind==="done")return false;
+  const key=taskBusinessKey(t);
+  if(seen.has(key))return false;seen.add(key);
   const due=timeOf(t.dueAt);const starts=timeOf(t.startsAt);
-  return t.overdue||t.kind==="spaced"||(Number.isFinite(due)&&due-now<=2*86400000)||(Number.isFinite(starts)&&starts-now<=86400000&&starts>=now);
+  const ongoing=Number.isFinite(starts)&&starts<=now&&(!Number.isFinite(due)||due>=now);
+  return t.overdue||t.kind==="spaced"||ongoing
+   ||(Number.isFinite(due)&&due>=now&&due-now<=2*86400000)
+   ||(Number.isFinite(due)&&due<now&&t.actionable)
+   ||(Number.isFinite(starts)&&starts-now<=86400000&&starts>=now);
  });
 }
-export function assignedProgress(assignments:any[],now=Date.now()){
- const rows=(assignments||[]).filter(a=>a&&a.participantStatus!=="exempt"&&!(a.participantStatus==="deferred"&&timeOf(a.deferredUntil)>now));
- const done=rows.filter(a=>["completed","equivalent"].includes(String(a.participantStatus||""))).length;
+/** Denominator = unique in-scope business assignments. Exempt and
+ * not-yet-due deferred rows are excluded; duplicates never inflate it. */
+export function assignedProgress(assignments:any[],now=Date.now(),scope?:LearnerScope){
+ const rows=dedupeAssignments((assignments||[]).filter(a=>assignmentInLearnerScope(a,scope)
+  &&!["cancelled","canceled","archived","revoked"].includes(String(a?.participantStatus||a?.status||"").toLowerCase())))
+  .filter(a=>String(a.participantStatus||"").toLowerCase()!=="exempt"
+   &&!(String(a.participantStatus||"").toLowerCase()==="deferred"&&timeOf(a.deferredUntil)>now));
+ const done=rows.filter(a=>["completed","equivalent"].includes(String(a.participantStatus||"").toLowerCase())).length;
  return{done,total:rows.length,percent:rows.length?done/rows.length*100:null};
 }
-export function requiredTopicProgress(topics:any[],progressByTopic:Map<string,any>|Record<string,any>){
- const rows=(topics||[]).filter(t=>t.required);
+export function requiredTopicProgress(topics:any[],progressByTopic:Map<string,any>|Record<string,any>,scope?:LearnerScope){
+ const rows=dedupeTopicsById((topics||[]).filter(t=>topicInLearnerScope(t,scope))).filter(t=>t.required);
  const progressOf=(id:string)=>progressByTopic instanceof Map?progressByTopic.get(id):progressByTopic[id];
  const done=rows.filter(t=>String(progressOf(t.id)?.status||"").toUpperCase()==="COMPLETED").length;
  return{done,total:rows.length,percent:rows.length?done/rows.length*100:null};
 }
-export function requiredProgress(input:{assignments:any[];topics:any[];progressByTopic:Map<string,any>|Record<string,any>}):{done:number;total:number;percent:number|null;basis:"assignment"|"topic"}{
- const requiredAssignments=(input.assignments||[]).filter(a=>a?.required);
- if(requiredAssignments.length){const p=assignedProgress(requiredAssignments);return{...p,basis:"assignment"};}
- return{...requiredTopicProgress(input.topics,input.progressByTopic),basis:"topic"};
+export function requiredProgress(input:{assignments:any[];topics:any[];progressByTopic:Map<string,any>|Record<string,any>;learner?:LearnerScope;scope?:LearnerScope;now?:number}):{done:number;total:number;percent:number|null;basis:"assignment"|"topic"}{
+ const scope=input.learner||input.scope;
+ const requiredAssignments=dedupeAssignments((input.assignments||[])
+  .filter(a=>a?.required&&assignmentInLearnerScope(a,scope)));
+ if(requiredAssignments.length){const p=assignedProgress(requiredAssignments,input.now??Date.now(),scope);return{...p,basis:"assignment"};}
+ return{...requiredTopicProgress(input.topics,input.progressByTopic,scope),basis:"topic"};
 }
 export const reflectionDraftKey=(userId:string,topicId:string,assignmentId?:string)=>`cds_reflection_draft:${userId}:${assignmentId||topicId}`;

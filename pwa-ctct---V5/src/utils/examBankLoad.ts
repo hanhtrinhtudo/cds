@@ -228,19 +228,75 @@ export const examSessionFingerprint = (token: string): string => {
   return (hash >>> 0).toString(36);
 };
 
+/** Business identity of an exam across sources: the bank/exam id, never
+ *  the source that happened to deliver it. The same kỳ arriving as a
+ *  backend exam and as an Apps Script bank (or in both mock and official
+ *  lists) is one exam, not two startable cards. */
+export const examBusinessKey = (exam: any): string =>
+  String(exam?.bankId || exam?.id || "");
+
+/** One row per business key. A backend row (audience/window SSOT) wins
+ *  over a bank row for the same kỳ, bank targets are preserved, and a
+ *  mock signal on any duplicate wins so an ambiguous bank is never
+ *  started as an official exam. */
+export const dedupeExamsByBusinessKey = <T extends Record<string, any>>(rows: T[]): T[] => {
+  const by = new Map<string, T>();
+  for (const exam of rows || []) {
+    const key = examBusinessKey(exam);
+    if (!key) continue;
+    const prev = by.get(key);
+    if (!prev) { by.set(key, exam); continue; }
+    const mock = [prev, exam].some(x =>
+      String(x?.assessmentType || x?.apiSource || x?.bankMode || x?.mode || "").toLowerCase() === "mock");
+    const winner = (exam.backendExam && !prev.backendExam) ? exam : prev;
+    const other = winner === exam ? prev : exam;
+    by.set(key, {
+      ...other, ...winner,
+      targets: (winner.targets?.length ? winner.targets : other.targets) || [],
+      ...(mock ? { assessmentType: "mock", apiSource: "mock", bankMode: "mock" } : {}),
+    } as T);
+  }
+  return [...by.values()];
+};
+
 /** Merge a (possibly partial) fresh list over previously loaded exams:
- *  fresh rows win, previously loaded rows missing from a partial reload
- *  are preserved instead of blanked. */
+ *  fresh rows win by business key, previously loaded rows missing from a
+ *  partial reload are preserved instead of blanked. Preserved rows are
+ *  stale: callers must not start them while their source is failed. */
 export const mergeExamLists = <T extends { id?: string }>(previous: T[], next: T[]): T[] => {
   const seen = new Set<string>();
   const out: T[] = [];
   for (const exam of [...(next || []), ...(previous || [])]) {
-    const key = String(exam?.id || "");
+    const key = examBusinessKey(exam);
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);
     out.push(exam);
   }
   return out;
+};
+
+/** EXAM-02 start gate: a stale/preserved list is display-only. Starting
+ *  requires the exam's own source to have loaded successfully in this
+ *  session (backend exams included), a non-fallback bank for official
+ *  exams, and a finished list load. Returns a block reason or null. */
+export const examStartBlockReason = (input: {
+  exam: any;
+  mode: "official" | "mock";
+  sourceErrors: { mock: boolean; official: boolean };
+  examsLoading?: boolean;
+  inFreshList?: boolean;
+}): string | null => {
+  const { exam, mode, sourceErrors } = input;
+  if (!exam || !examBusinessKey(exam)) return "Kỳ kiểm tra chưa được xác nhận từ máy chủ.";
+  if (mode === "official" && examBusinessKey(exam).startsWith("fallback_"))
+    return "Nguồn đề dự phòng không được dùng cho kiểm tra chính thức.";
+  if (input.examsLoading)
+    return "Danh sách kỳ đang tải; đồng chí chờ xác nhận từ máy chủ trước khi bắt đầu.";
+  if (input.inFreshList === false)
+    return "Kỳ kiểm tra này không còn trong danh sách vừa tải từ máy chủ. Đồng chí tải lại danh sách trước khi bắt đầu.";
+  if ((mode === "official" && sourceErrors.official) || (mode === "mock" && sourceErrors.mock))
+    return "Danh sách kỳ đang hiển thị chưa được xác nhận lại từ máy chủ. Đồng chí tải lại danh sách trước khi bắt đầu.";
+  return null;
 };
 
 /**
