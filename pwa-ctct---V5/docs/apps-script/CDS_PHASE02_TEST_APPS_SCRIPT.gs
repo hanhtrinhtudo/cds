@@ -5156,6 +5156,42 @@ function newsFetchFeed_(feedKey) {
   return newsCollect_([feedKey]).items;
 }
 
+/** Tin chính trị thật: so khớp giữ dấu để "đang" không thành "Đảng"
+ * (newsFold_ bỏ dấu khiến lọc ' dang ' khớp gần như mọi bài). Nguồn
+ * Nhân Dân tự thân không đủ; nội dung phải về Đảng/hệ thống chính trị. */
+function newsIsPolitical_(row) {
+  var title = ' ' + String((row && row.title) || '').toLowerCase().replace(/\s+/g, ' ') + ' ';
+  var summary = ' ' + String((row && row.summary) || '').toLowerCase().replace(/\s+/g, ' ') + ' ';
+  var general = ['bóng đá', 'thể thao', 'giá vàng', 'chứng khoán', 'bất động sản',
+    'du lịch', 'thời tiết', 'tai nạn', 'showbiz', 'giải trí', 'ẩm thực',
+    'thời trang', 'khuyến mãi', 'mua sắm', 'giá xăng', 'dịch bệnh'];
+  for (var g = 0; g < general.length; g++) {
+    if (title.indexOf(general[g]) >= 0) return false;
+  }
+  var markers = ['đảng cộng sản', 'xây dựng đảng', 'công tác đảng', 'công tác chính trị',
+    'giáo dục chính trị', 'hệ thống chính trị', 'chính trị', 'cấp ủy', 'đảng ủy',
+    'chi bộ', 'đảng bộ', 'đảng viên', 'tổng bí thư', 'bộ chính trị', 'ban bí thư',
+    'ban chấp hành trung ương', 'trung ương đảng', 'đại hội đảng', 'nghị quyết của đảng',
+    'nghị quyết trung ương', 'nghị quyết bộ chính trị', 'ủy ban kiểm tra', 'kỷ luật đảng',
+    'kiểm tra đảng', 'công tác tư tưởng', 'tuyên giáo', 'dân vận',
+    'bảo vệ nền tảng tư tưởng', 'mặt trận tổ quốc', 'bầu cử', 'quốc hội',
+    'ủy ban thường vụ quốc hội', 'nhà nước pháp quyền'];
+  for (var i = 0; i < markers.length; i++) {
+    if (title.indexOf(markers[i]) >= 0) return true;
+  }
+  var strong = ['đảng cộng sản', 'xây dựng đảng', 'công tác đảng', 'tổng bí thư',
+    'bộ chính trị', 'ban bí thư', 'ban chấp hành trung ương', 'trung ương đảng',
+    'đại hội đảng', 'đảng ủy', 'chi bộ', 'đảng bộ'];
+  for (var j = 0; j < strong.length; j++) {
+    if (summary.indexOf(strong[j]) >= 0) return true;
+  }
+  var summaryHits = 0;
+  for (var k = 0; k < markers.length; k++) {
+    if (summary.indexOf(markers[k]) >= 0) summaryHits++;
+  }
+  return summaryHits >= 2;
+}
+
 function actionListNews_(params) {
   var requested = String((params && params.source) || '').trim().toLowerCase();
   var result;
@@ -5165,14 +5201,13 @@ function actionListNews_(params) {
     result = newsCollect_(['chinhphu']);
   } else if (requested === 'vnexpress') {
     result = newsCollect_(['vnexpress']);
-  } else if (requested === 'nhandan' || requested === 'dangcongsan' || requested === 'dangcongsan.hoatdong') {
+  } else if (requested === 'nhandan' || requested === 'dangcongsan') {
     result = newsCollect_(['nhandan']);
-  } else if (requested === 'dangcongsan.xaydung') {
+  } else if (requested === 'dangcongsan.hoatdong' || requested === 'dangcongsan.xaydung') {
+    // Chuyên mục chính trị: chỉ tin chính trị thật từ Nhân Dân, không
+    // trả toàn bộ trang chủ Nhân Dân dưới nhãn chính trị.
     result = newsCollect_(['nhandan']);
-    result.items = result.items.filter(function (row) {
-      var text = ' ' + newsFold_(row.title + ' ' + row.summary) + ' ';
-      return text.indexOf(' dang ') >= 0 || text.indexOf('xay dung dang') >= 0;
-    });
+    result.items = result.items.filter(newsIsPolitical_);
   } else {
     newsError_('NEWS_SOURCE_UNSUPPORTED', 'Nguồn tin chưa được phê duyệt: ' + requested);
   }
@@ -5191,12 +5226,16 @@ function actionListNews_(params) {
  * (documentKind "related"), never presented as official documents. */
 function actionSearchDocs_(params) {
   var query = newsFold_((params && params.q) || '');
+  var type = String((params && params.type) || 'all').toLowerCase();
   var range = String((params && params.range) || 'all').toLowerCase();
   var limit = Math.max(1, Math.min(50, parseInt((params && params.limit) || '20', 10) || 20));
   var collected = newsCollect_(['chinhphu', 'nhandan']);
   var cutoff = range === 'month' ? Date.now() - 30 * 86400000
     : range === 'year' ? Date.now() - 365 * 86400000 : 0;
-  var items = collected.items.filter(function (row) {
+  // Nguồn TEST này chỉ có bài liên quan từ RSS, không có kho văn bản
+  // chính thức: chọn một loại văn bản cụ thể thì không trả bài viết
+  // thay cho văn bản loại đó.
+  var items = (type && type !== 'all' ? [] : collected.items).filter(function (row) {
     if (cutoff && Date.parse(row.publishedAt) < cutoff) return false;
     if (!query) return true;
     var haystack = ' ' + newsFold_(row.title + ' ' + row.summary) + ' ';
