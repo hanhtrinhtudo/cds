@@ -1632,6 +1632,14 @@ export default function AdminPanel({
                   ))}
                 </select>
               </label>
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đơn vị (sổ/phúc tra)
+                <select value={reportFilters.unitName || "Ban CHQS xã Yên Thế"} aria-label="Đơn vị báo cáo sổ đăng ký và phúc tra"
+                  onChange={event => setReportFilters(f => ({ ...f, unitName: event.target.value }))}
+                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                  <option value="__all__">Tất cả đơn vị được cấp quyền</option>
+                </select>
+              </label>
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Thôn/bản
                 <select value={reportFilters.villageId || ""} aria-label="Thôn/bản"
                   onChange={event => setReportFilters(f => ({ ...f, villageId: event.target.value || undefined }))}
