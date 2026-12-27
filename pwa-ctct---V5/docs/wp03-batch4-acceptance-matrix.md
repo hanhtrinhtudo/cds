@@ -1,10 +1,39 @@
 # WP-03 Batch 4 acceptance matrix
 
-Baseline: PR #4 HEAD `8ab3d42`, Actions #481 SUCCESS, Deploy Preview ready,
-Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING` (owner redeployed
-2026-12-27).
-Status: **DONE — READY FOR INDEPENDENT ACCEPTANCE: Batch 4 12/12 PASS,
-WP-03 60/60. No merge, no Production, no WP-04.**
+Baseline: PR #4 HEAD `2fe3c9c`, Actions #483 SUCCESS (independent
+acceptance), Deploy Preview ready, Apps Script TEST
+`V6_PRO_SHEET_API_REBUILT_STAGING`.
+Status: **BLOCKED for DONE — independent acceptance Batch 4 7/12 PASS,
+5 PARTIAL (REG-02, REG-03, REG-04, INS-03, E2E-04), WP-03 55/60.
+No merge, no Production, no WP-04.**
+
+FIX-01 + verify-existing update 2026-12-27: duplicate published/open
+`TEST-HC-KT-2026-12` exams `exam_1798353191420` and
+`exam_1798353196977` (~5.6s apart) root-caused to frontend regenerating
+`exam_+Date.now()` per submit with no busy guard and backend
+`assessment_exam_upsert` having script lock but no operationId
+idempotency. Fixed locally: frontend busy guard + stable exam
+id/operationId per material-form attempt; Apps Script actor-scoped
+operation fingerprint (SHA-256 only), same op+payload returns existing
+`idempotent:true`, different payload/id hijack `OPERATION_CONFLICT`,
+check-write inside script lock; Express mirror + migration prepared
+(not applied). Existing duplicate exams untouched (no delete/archive:
+links/locked register must be checked live first). Deploy copy
+byte-identical to TEST source, sha256
+`3365c1498c1b38c90fe0f58b18cc8f3ec632d30b2cbd89eff8b257950d9a942b`;
+owner must paste into `V6_PRO_SHEET_API_REBUILT_STAGING`, deploy New
+version keeping URL, before live FIX-01 effect. Harness gained
+`--verify-existing` mode (existing fixtures only; dry/read default;
+concurrent B register + forbidden locked-HC-KT writes only with both
+write opt-ins; never locks Yên Thế, never unlocks HC-KT, no cohort).
+Live verify-existing NOT run: execution env lacks
+`CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD` (Secure Vault browser login is
+not exportable); harness refuses before network. Learner/HC-KT
+credential or prior state also needed for reflection/RBAC/official-submit
+probes, otherwise reported as skips. Regression 2026-12-27 PASS all
+exit 0: `test:wp01`, `test:wp02`, `test:wp03-batch1..4` (incl. FIX-01
+16/16), `lint`, `build`. Prior 12/12 claim below is superseded by
+independent acceptance until live evidence closes the 5 PARTIAL.
 
 Final live evidence 2026-12-27 (Preview Admin, saved Admin TEST account,
 backend TEST only): organization sync executed live — created 39 links,
