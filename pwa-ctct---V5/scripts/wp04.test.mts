@@ -152,6 +152,8 @@ ok(officialExamSrc.includes("examStartBlockReason") && officialExamSrc.includes(
   && officialExamSrc.includes("examInLearnerAudience(exam, user)"),
   "EXAM-02 OfficialExam wires stale/audience/dedupe guards");
 const dashboardSrc = readFileSync(new URL("../src/components/Dashboard.tsx", import.meta.url), "utf8");
+ok(dashboardSrc.includes("t !== priorityTask") && dashboardSrc.includes("remindedKeys"),
+  "HOME hero/reminders/next sections partition tasks, no cross-section duplicate");
 ok(dashboardSrc.includes("learner: user") && dashboardSrc.includes("dedupeAssignments"),
   "HOME Dashboard passes learner scope + business dedupe");
 

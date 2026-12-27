@@ -144,13 +144,11 @@ const stubs = {
       const feed = feeds[url] || { code: 404, body: "" };
       return { getResponseCode: () => feed.code, getContentText: () => feed.body };
     },
+    // Live TEST: fetchAll exists but its permission was never granted to
+    // the deployed web app; sequential UrlFetchApp.fetch is authorized.
     fetchAll: (requests: any[]) => {
       fetchAllCalls.push(requests.map((r: any) => r.url));
-      return requests.map((r: any) => {
-        fetched.push(r.url);
-        const feed = feeds[r.url] || { code: 404, body: "" };
-        return { getResponseCode: () => feed.code, getContentText: () => feed.body };
-      });
+      throw new Error("You do not have permission to call UrlFetchApp.fetchAll");
     },
   },
   CacheService: {
@@ -175,8 +173,8 @@ const all = backend.actionListNews_({});
 eq(all.environment, "test", "backend reports TEST environment");
 eq(all.sourcesFailed, ["vnexpress"], "partial feed failure reported, not hidden");
 eq(all.sourceErrors, { vnexpress: "HTTP 500" }, "partial failure carries its reason for live diagnosis");
-ok(fetchAllCalls.length >= 1 && fetchAllCalls[0].length === 3,
-  "aggregate feeds fetched in one parallel fetchAll round, not sequentially");
+ok(fetchAllCalls.length >= 1 && fetchAllCalls[0].length === 3 && fetched.length >= 3,
+  "fetchAll permission failure falls back to authorized sequential fetch");
 ok(all.items.every((r: any) => !("content" in r)), "rows carry no duplicate content copy of summary");
 eq(all.items.map((r: any) => [r.source, r.title]), [
   ["nhandan", "Xây dựng Đảng trong sạch vững mạnh"],
