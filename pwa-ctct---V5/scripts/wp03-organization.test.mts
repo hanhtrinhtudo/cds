@@ -284,6 +284,19 @@ const adjustLocked = upsert({ id: "reg-h1", type: "register", learnerId: "h1", s
   lockedH.record.version);
 assert.equal(adjustLocked.ok, false);
 assert.match(adjustLocked.error, /REGISTER_LOCKED/);
+// INS03-D/G Apps Script parity: locked period must not mask appeal source
+// mismatch as REGISTER_LOCKED; a valid dossier may open, locked row intact.
+const appealMismatch = upsert({ id: "ins-h1-mismatch", type: "inspection", learnerId: "h1",
+  status: "prepared", payload: { kind: "appeal", learnerId: "h1", linkedRef: "result-y1",
+    period: "2026-12", basis: "TEST phúc khảo sai liên kết" } });
+assert.equal(appealMismatch.ok, false, JSON.stringify(appealMismatch));
+assert.match(appealMismatch.error, /INSPECTION_SOURCE_MISMATCH/);
+assert.doesNotMatch(appealMismatch.error, /REGISTER_LOCKED/);
+const appealValid = upsert({ id: "ins-h1-valid", type: "inspection", learnerId: "h1",
+  status: "prepared", payload: { kind: "appeal", learnerId: "h1", linkedRef: "result-h1",
+    period: "2026-12", basis: "TEST phúc khảo hợp lệ kỳ đã khóa" } });
+assert.equal(appealValid.ok, true, JSON.stringify(appealValid));
+assert.equal(appealValid.record.payload.linkedType, "official_result");
 const regY = upsert({ id: "reg-y1", type: "register", learnerId: "y1", status: "open",
   payload: { learnerId: "y1", sourceRef: "result-y1", period: "2026-12" } });
 assert.equal(regY.ok, true, `Yên Thế register stays writable after HC-KT lock: ${JSON.stringify(regY)}`);

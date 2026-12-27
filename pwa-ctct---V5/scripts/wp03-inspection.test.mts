@@ -101,6 +101,13 @@ const linkedToRegister = store.upsert(officer, {
   payload: { kind: "appeal", learnerId: "u2", linkedRef: "reg-u2", period: "2026-12", basis: "Phúc khảo sổ đã khóa" },
 }).record;
 assert.equal(linkedToRegister.payload.linkedType, "register");
+// INS03-D: in a locked period, a mismatched appeal linkage must surface
+// INSPECTION_SOURCE_MISMATCH (not be masked by REGISTER_LOCKED), while a
+// valid dossier above may open without rewriting the locked register.
+assert.throws(() => store.upsert(officer, {
+  id: "ins-appeal-locked-mismatch", type: "inspection", learnerId: "u2", status: "prepared",
+  payload: { kind: "appeal", learnerId: "u2", linkedRef: "off-u1", period: "2026-12", basis: "Phúc khảo sai liên kết kỳ đã khóa" },
+}), /INSPECTION_SOURCE_MISMATCH|không thuộc người học/);
 assert.equal(store.records.get("reg-u2")?.status, "locked");
 assert.equal(store.records.get("reg-u2")?.payload.result, locked.payload.result);
 
@@ -134,6 +141,9 @@ assert.equal(store.upsert(officer, { id: "refl-self", type: "reflection", learne
 
 // Apps Script TEST mirror carries the same guards (source parity).
 const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
+assert.ok(!gs.includes("['register','assessment','recognition','inspection']"),
+  "Apps Script period lock must exclude inspection dossiers (INS exception parity)");
+assert.match(gs, /INS exception \(parity with educationQualityRecords\.ts\)/);
 for (const marker of ["INSPECTION_LINK_REQUIRED", "INSPECTION_SOURCE_NOT_FOUND", "INSPECTION_SOURCE_MISMATCH",
   "INSPECTION_PERIOD_MISMATCH", "INSPECTION_OUTCOME_REQUIRED", "INSPECTION_CLOSED", "INSPECTION_DUPLICATE",
   "linkedRef", "decisionBasis", "REFLECTION_SELF_REVIEW_FORBIDDEN"]) assert.ok(gs.includes(marker), `Apps Script thiếu ${marker}`);
