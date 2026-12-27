@@ -1,7 +1,30 @@
 # WP-03 Batch 4 acceptance matrix
 
-Baseline: `0fc8db2`, PR #4, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
-Status: **BLOCKED for DONE pending resumed runtime reliability step + separate-unit lock live execution + Preview UI/CSV check.**
+Baseline: PR #4 HEAD `7ff6646`, Actions #473, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
+Status: **BLOCKED for DONE — no authorized synthetic Admin credential method is
+available to this (generic) agent environment; live harness steps REG-02
+concurrent/retry, REG-03 Phòng HC-KT 2026-12 lock, REG-04 CSV-vs-backend,
+INS-03 locked bypass, E2E-04 self-review/relogin/retry/concurrent/RBAC remain
+unexecuted. No merge, no Production, no WP-04.**
+
+Final verification attempt 2026-12-27 ~11:53 +07 (non-credential parts only):
+`CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD` env unset (harness `--dry-run` refuses,
+exit 2, nothing sent); Secure Vault holds no netlify.app login and vault values
+are never readable back into env anyway; the saved browser login exists but
+generic agents cannot operate the live browser. Non-credential evidence gathered:
+pinned TEST backend `system.health` ok and `persistence.health` ok (HTTP 200,
+~7.8s each); local regression PASS: `test:wp01`, `test:wp02`,
+`test:wp03-batch1..4`, `lint`, `build` (all exit 0). Independent Preview
+evidence (parent-agent/browser session, baseline `7ff6646`): 4 register rows;
+learner B re-aggregation produced no duplicate row; appeal (phúc khảo) and
+inspection (phúc tra) both closed; report shows 4 register + 2 inspection
+records; CSV export buttons present. Downloaded CSV verified directly
+(`bao-cao-giao-duc-chinh-tri-30d-2026-12-27.csv`, exported 11:25:27
+27/12/2026, UTF-8 BOM/CRLF): "Bản ghi sổ đăng ký 4", "Kỳ đã khóa sổ 0",
+"Hồ sơ kiểm tra lại / phúc khảo / phúc tra 2", "Hồ sơ đã đóng 2"; rows A Giỏi,
+B/C/D Đạt, period 2026-12, all "Đang mở" (Yên Thế not locked); phúc khảo B and
+phúc tra rows both "Đã đóng" with original result preserved in the linkage
+text. CSV-vs-backend direct comparison still needs the Admin credential.
 Owner redeployed the reflection self-review fix to TEST on 2026-12-27 11:20 +07;
 PR #4 HEAD `903942a`, Actions #467 SUCCESS, Deploy Preview ready.
 Post-deploy check 2026-12-27: `system.health` ok, `persistence.health` ok on the
@@ -74,21 +97,26 @@ Regression local PASS 2026-12-27: `test:wp01`, `test:wp02`, `test:wp03-batch1`,
 | ID | Expected | Actual evidence | Status |
 |---|---|---|---|
 | REG-01 | Official backend-confirmed results only; 0 valid; wrong source/learner/unit/period, mock/practice/ungraded rejected; retest linked | Unit PASS; runtime register-aggregate PASS, B 0 registered, missing/mock source rejected live | PASS (runtime+unit; Preview UI pending) |
-| REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation in remediation-retest PASS; concurrent retry step pending resume | PARTIAL |
+| REG-02 | Alias dedupe, retry/concurrent one register row | Unit PASS; runtime re-aggregation PASS; independent Preview: B re-aggregation no duplicate row; concurrent/retry harness step pending credential | PARTIAL |
 | REG-03 | Adjustment basis/history/authority; whole unit-period lock blocks API writes; locked readable/exportable | Unit PASS incl. unit-aware UI/report (locked HC-KT 2026-12 does not lock/hide/count Yên Thế); adjustment without basis rejected live; owner chose separate-unit lock Phòng HC-KT 2026-12, harness support implemented, live lock execution pending Admin credential | PARTIAL |
-| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; Preview report/CSV check pending upload | PARTIAL |
+| REG-04 | Register/report/CSV same source/filter, >100 no truncation, loading/error/empty distinct | Unit 120-row PASS; runtime register rows created; independent Preview report 4 register + 2 inspection, CSV buttons present; downloaded CSV verified matching (4 register, 2 closed, 0 locked periods); CSV-vs-backend direct compare pending credential | PARTIAL |
 | INS-01 | Retest/appeal/inspection correctly typed/linked; inspection no fake learner | Unit PASS; runtime appeal-phuc-tra PASS | PASS (runtime+unit; Preview UI pending) |
 | INS-02 | Required fields/source/scope validated frontend+backend | Unit PASS; appeal wrong-learner link rejected live | PASS (runtime+unit) |
 | INS-03 | Original and locked register preserved; no bypass | Unit PASS incl. appeal on locked register; runtime original B 0 preserved after retest 10 | PARTIAL (separate-unit locked runtime pending credential, see REG-03) |
-| INS-04 | prepared→submitted→closed trace, authority, idempotent, report | Unit PASS; runtime appeal/phúc tra flow PASS; Preview report pending | PARTIAL |
+| INS-04 | prepared→submitted→closed trace, authority, idempotent, report | Unit PASS; runtime appeal/phúc tra PASS; independent Preview appeal+inspection closed, report 4+2; CSV shows 2 hồ sơ đã đóng / 2 kết luận | PASS (runtime+unit+Preview/CSV) |
 | E2E-01 | Plan→lesson→publish→assign correct audience | Runtime plan/lesson/questions/assign PASS | PASS (runtime) |
 | E2E-02 | Session→attendance→interactive→reflection→review | Runtime session/attendance/interactive/reflection-quiz/makeup PASS, absent/excused negatives live | PASS (runtime) |
 | E2E-03 | QB→exam→remediation→retest→register/inspection | Runtime official-exam/register/remediation-retest/appeal-phuc-tra PASS; B 0→10 | PASS (runtime) |
-| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; live rerun of self-review/relogin/concurrent steps plus separate-unit HC-KT lock pending credential or browser session (state file lost) | PARTIAL |
+| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; live rerun of self-review reject/relogin/retry/concurrent/RBAC plus separate-unit HC-KT lock pending credential (2026-12-27 final attempt: env unset, vault empty for netlify.app, browser login unusable by generic agent) | PARTIAL |
 
-WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 not yet 12/12 PASS
-(REG-02/03/04, INS-03/04, E2E-04 PARTIAL), therefore 48/60 confirmed, Batch4
-implementation + most runtime evidence complete.
+WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 7/12 PASS
+(REG-02/03/04, INS-03, E2E-04 PARTIAL — all blocked on the same missing
+synthetic Admin credential for the live harness), therefore 55/60 confirmed.
+Exact unblock condition: supply `CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD`
+(phase01testlearner, role admin, TEST only) via env to an agent that can run
+`CDS_WP03_B4_ALLOW_TEST_WRITES=1 CDS_WP03_B4_ALLOW_SEPARATE_UNIT_LOCK=1 node
+scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes --separate-unit-lock`,
+or run that harness/browser steps in the saved-login browser session.
 Release gates preserved: no merge, no Production, no WP-04. Supabase unique-index
 migration must check duplicates before applying to any TEST database; never apply
 to Production under this batch.
