@@ -14,7 +14,7 @@ import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { displayPersonName, formatPercentVi, formatViDateTime, friendlySourceName } from "../utils/display";
-import { assignedProgress, bestLessonQuizScore, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
+import { assignedProgress, bestLessonQuizScore, dedupeAssignments, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
 import { persistenceService } from "../services/persistenceService";
@@ -82,7 +82,7 @@ export default function Dashboard({
     });return ()=>{active=false;};},[user.id,reloadTick]);
   useEffect(()=>{let active=true;setAssignmentsLoading(true);setAssignmentsError(false);
     learningService.getMyAssignments().then((x:any)=>{if(!active)return;const items=Array.isArray(x)?x:x?.items||[];
-      const seen=new Set<string>();setMyAssignments(items.filter((a:any)=>{const k=String(a.id||`${a.topicId}-${a.deadline||""}`);if(seen.has(k))return false;seen.add(k);return true;}));})
+      setMyAssignments(dedupeAssignments(items));})
     .catch(()=>{if(active)setAssignmentsError(true);}).finally(()=>{if(active)setAssignmentsLoading(false);});
     return ()=>{active=false;};},[user.id, topics.length, reloadTick]);
   const navigate = (tab: string, arg?: any) => onNavigate(tab, arg);
@@ -112,7 +112,7 @@ export default function Dashboard({
   const submittedExamIds = new Set(examAttempts.filter(a => a.userId === user.id && ["submitted","graded","reviewed"].includes(String((a as any).status||"submitted").toLowerCase())).map(a => a.examId));
   const todayTasks = rankTodayTasks({
     assignments: myAssignments, topics: audienceSortedTopics, progressByTopic,
-    exams, submittedExamIds, sessions, spacedReviews
+    exams, submittedExamIds, sessions, spacedReviews, learner: user
   });
   const reminders = reminderTasks(todayTasks);
   const priorityTask = todayTasks[0] || null;
@@ -124,12 +124,12 @@ export default function Dashboard({
     else if (task.kind === "session") navigate("learning", context);
     else navigate("learning", context);
   };
-  const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic });
+  const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic, learner: user });
   const remainingRequired = Math.max(0, required.total - required.done);
   const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask);
   const nextSelfStudy = todayTasks.filter(t => ["topic","review","session","spaced","exam"].includes(t.kind) && t !== priorityTask).slice(0, 5);
-  const assigned = assignedProgress(myAssignments);
-  const requiredTopics = requiredTopicProgress(uniqueTopics, progressByTopic);
+  const assigned = assignedProgress(myAssignments, Date.now(), user);
+  const requiredTopics = requiredTopicProgress(uniqueTopics, progressByTopic, user);
 
   const uniqueNews = sortNewsByPublishedAtDesc(
     filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
@@ -217,7 +217,7 @@ export default function Dashboard({
               <h3 id="reminders-title" className="text-sm font-extrabold">Nhắc việc</h3>
               <div className="mt-2 divide-y divide-amber-200">
                 {reminders.map(task => (
-                  <button key={task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70">
+                  <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70">
                     <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span>{task.badge} · {task.detail}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>
@@ -231,7 +231,7 @@ export default function Dashboard({
               <h3 id="assigned-tasks-title" className="text-sm font-extrabold">Nhiệm vụ được giao tiếp theo</h3>
               <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
                 {nextAssigned.map(task => (
-                  <button key={task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
+                  <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
                     <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>
@@ -246,7 +246,7 @@ export default function Dashboard({
               <h3 id="self-study-title" className="text-sm font-extrabold">Việc tiếp theo</h3>
               <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
                 {nextSelfStudy.map(task => (
-                  <button key={task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
+                  <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
                     <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>

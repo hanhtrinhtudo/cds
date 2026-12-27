@@ -34,7 +34,7 @@ import {
   learnerExamKind, parseExamDraft, remediationAssignmentsForLearner, remainingExamSeconds
 } from "../utils/learnerReview";
 import { LearningAssignment } from "../types";
-import { mergeExamLists } from "../utils/examBankLoad";
+import { dedupeExamsByBusinessKey, examBusinessKey, examStartBlockReason, mergeExamLists } from "../utils/examBankLoad";
 
 interface OfficialExamProps {
   user: User;
@@ -116,6 +116,7 @@ export default function OfficialExam({
   const [reloadKey, setReloadKey] = useState(0);
   const [pendingStartExam, setPendingStartExam] = useState<UiExam | null>(null);
   const submittingRef = useRef(false);
+  const autoStartArgRef = useRef<any>(null);
   const [lastResult, setLastResult] = useState<{ correct: number; wrong: number; skip: number; total: number } | null>(null);
   const [confirmExitModal, setConfirmExitModal] = useState(false);
   const [remediationTasks, setRemediationTasks] = useState<LearningAssignment[]>([]);
@@ -168,11 +169,9 @@ export default function OfficialExam({
           targets: bank.targets.map(item => typeof item === "string" ? { key: item, label: item } : item),
           folderId: bank.folderId, apiSource: bank.apiSource
         } as UiExam));
-        const seen = new Set<string>();
-        const merged = [...resolved, ...backendExams].filter(exam => {
-          const key = `${exam.backendExam ? "backend" : exam.apiSource}:${String(exam.bankId || exam.id)}`;
-          if (seen.has(key)) return false; seen.add(key); return true;
-        });
+        // One card per business kỳ across sources (backend + bank, mock
+        // + official); source is delivery, not identity.
+        const merged = dedupeExamsByBusinessKey([...resolved, ...backendExams]);
         const anySourceFailed = mockResult.status === "rejected" || officialResult.status === "rejected";
         // BUG-B3-02 preserve loaded: a failed reload merges over the
         // list already on screen instead of blanking it to zero; only a
@@ -202,20 +201,34 @@ export default function OfficialExam({
   }, [user.id]);
 
   useEffect(() => {
-    if (!activeExamArg) return;
-    const exam = (activeExamArg.title ? activeExamArg : availableExams.find(item => item.id === activeExamArg.examId || item.bankId === activeExamArg.examId)) as UiExam | undefined;
-    if (!exam) return;
-    const alreadyAttempted = examAssessmentType(exam) === "official"
-      ? attempts.find(attempt => attempt.userId === user.id && attempt.examId === (exam.bankId || exam.id) && attempt.status !== "in_progress")
-      : undefined;
+    if (!activeExamArg || examsLoading || autoStartArgRef.current === activeExamArg) return;
+    autoStartArgRef.current = activeExamArg;
+    // Deep-link context is only an id: the startable exam must be the row
+    // from the freshly loaded, audience-filtered list, never the stale
+    // object carried in navigation state.
+    const wantedId = String(activeExamArg.examId || activeExamArg.bankId || activeExamArg.id || "");
+    const exam = availableExams.find(item => examBusinessKey(item) === wantedId) as UiExam | undefined;
+    const alreadyAttempted = attempts.find(attempt => attempt.userId === user.id
+      && attempt.examId === wantedId && attempt.status !== "in_progress"
+      && resolveAttemptKind(attempt, exams) === "official");
+    if (!exam) {
+      if (alreadyAttempted && activeExamArg.title) {
+        setSelectedExam(activeExamArg as UiExam);
+        setActiveAttempt(alreadyAttempted);
+        setExamMode("result");
+      } else if (wantedId) {
+        setStartError("Kỳ kiểm tra này không còn trong danh sách vừa tải từ máy chủ hoặc không thuộc diện của đồng chí. Đồng chí tải lại danh sách trước khi bắt đầu.");
+      }
+      return;
+    }
     setSelectedExam(exam);
-    if (alreadyAttempted) {
+    if (alreadyAttempted && examAssessmentType(exam) === "official") {
       setActiveAttempt(alreadyAttempted);
       setExamMode("result");
     } else {
       void handleStartExam(exam);
     }
-  }, [activeExamArg, availableExams.length]);
+  }, [activeExamArg, availableExams, examsLoading]);
 
   useEffect(() => {
     if (examMode !== "runner" || timeLeft <= 0) {
@@ -256,12 +269,15 @@ export default function OfficialExam({
     }
     const availability = examAvailability(exam);
     if (availability.status !== "active") { setStartError(availability.reason); return; }
-    if (!exam.backendExam && ((mode === "official" && sourceErrors.official) || (mode === "mock" && sourceErrors.mock))) {
-      setStartError("Danh sách kỳ đang hiển thị chưa được xác nhận lại từ máy chủ. Đồng chí tải lại danh sách trước khi bắt đầu.");
-      return;
-    }
-    if (mode === "official" && String(exam.bankId || "").startsWith("fallback_")) {
-      setStartError("Nguồn đề dự phòng không được dùng cho kiểm tra chính thức.");
+    // EXAM-02: stale/preserved rows (backend included) and deep-link
+    // objects outside the fresh list are display-only, never startable.
+    const blockReason = examStartBlockReason({
+      exam, mode, sourceErrors, examsLoading,
+      inFreshList: availableExams.some(item => examBusinessKey(item) === examBusinessKey(exam))
+    });
+    if (blockReason) { setStartError(blockReason); return; }
+    if (!examInLearnerAudience(exam, user)) {
+      setStartError("Kỳ kiểm tra này không thuộc diện đối tượng của đồng chí.");
       return;
     }
     // Kiểm tra chính thức một lượt: đã có kết quả thì xem kết quả/lịch sử,
@@ -716,6 +732,9 @@ export default function OfficialExam({
           const targets = eligibleTargets(exam, user);
           const selectedTarget = selectedTargets[examKey] || selectedTargets[exam.bankId] || targets[0]?.key || "";
           const scopeBlocked = (exam.targets || []).length > 0 && targets.length === 0;
+          const startBlockReason = examStartBlockReason({
+            exam, mode: group.mode === "mock" ? "mock" : "official", sourceErrors, examsLoading
+          });
           const footer = (
             <div className="flex w-full flex-wrap items-center justify-end gap-2">
               {targets.length > 1 && cardStatus === "active" && (
@@ -731,18 +750,19 @@ export default function OfficialExam({
                   Xem kết quả ({roundScore(attempt.score)}/10 · {classifyOfficialScore(attempt.score)})
                 </Button>
               )}
-              {cardStatus === "active" && !scopeBlocked && group.mode !== "mock" && attempt && exam.backendExam &&
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && group.mode !== "mock" && attempt && exam.backendExam &&
                 completedRemediation.filter(task => (exam.topicIds || []).includes(task.topicId)).map(task => (
                   <Button key={task.id} type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                     onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, task.id); }}>
                     Kiểm tra lại sau khắc phục
                   </Button>
                 ))}
-              {cardStatus === "active" && !scopeBlocked && (group.mode === "mock" || !attempt) && (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && (group.mode === "mock" || !attempt) && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey} onClick={event => { event.stopPropagation(); void handleStartExam(exam); }}>
                   {group.mode === "mock" ? (attempt ? "Thi thử lại" : "Bắt đầu thi thử") : "Bắt đầu kiểm tra chính thức"}
                 </Button>
               )}
+              {cardStatus === "active" && startBlockReason && <span className="mr-auto text-caption font-bold text-amber-900">Chưa xác nhận lại danh sách từ máy chủ — tải lại trước khi bắt đầu.</span>}
               {cardStatus !== "active" && !attempt && <span className="text-caption font-bold text-[var(--app-color-text-muted)]">{examAvailability(exam).reason}</span>}
             </div>
           );
