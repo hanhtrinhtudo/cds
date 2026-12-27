@@ -1,7 +1,27 @@
 # WP-03 Batch 4 acceptance matrix
 
 Baseline: `0fc8db2`, PR #4, Apps Script TEST `V6_PRO_SHEET_API_REBUILT_STAGING`.
-Status: **BLOCKED for DONE pending owner redeploy of the reflection self-review fix, PR #4 upload/CI/Preview check, and resumed runtime reliability step.** No merge, no Production, no WP-04.
+Status: **BLOCKED for DONE pending resumed runtime reliability step + Preview UI/CSV check.**
+Owner redeployed the reflection self-review fix to TEST on 2026-12-27 11:20 +07;
+PR #4 HEAD `903942a`, Actions #467 SUCCESS, Deploy Preview ready.
+Post-deploy check 2026-12-27: `system.health` ok, `persistence.health` ok on the
+pinned TEST backend; deploy copy byte-identical to in-repo source
+(sha256 `fe0f8c33…b9c6`); `test:wp03-batch4` PASS locally.
+The earlier runtime state file (`/tmp/cds-wp03-b4-20261227013638.json`) is gone
+(ephemeral /tmp), and this environment has no synthetic Admin credential, so the
+reliability step (self-review rejection live, relogin, concurrent retries) must be
+rerun fresh — either with `CDS_WP03_TEST_ADMIN_USERNAME/PASSWORD` supplied via env
+to `scripts/wp03-batch4-e2e-runtime.mjs --confirm-test-writes`, or via the saved
+browser login on Preview. No merge, no Production, no WP-04.
+
+Register-lock runtime alternative (REG-03/INS-03): a register row's period must
+match its source attempt's period, so a past empty period cannot be fabricated.
+Options: (A, recommended) lock a separate canonical unit-period on TEST
+(e.g. Phòng HC-KT, 2026-12) with a synthetic learner/manager in that unit —
+proves whole unit-period lock live without freezing the Yên Thế register;
+irreversible for that unit-period on TEST. (B) Lock Ban CHQS xã Yên Thế 2026-12
+only after all other acceptance is finished — freezes December register writes
+on shared TEST. (C) PO waives runtime lock, keeping unit/integration evidence.
 
 CI fix (2026-12-27): `scripts/wp03-register.test.mts` read the owner deploy copy at
 `../../../../files/CDS_PHASE01_TEST_APPS_SCRIPT.gs`, a path outside the repository,
@@ -47,7 +67,7 @@ Regression local PASS 2026-12-27: `test:wp01`, `test:wp02`, `test:wp03-batch1`,
 | E2E-01 | Plan→lesson→publish→assign correct audience | Runtime plan/lesson/questions/assign PASS | PASS (runtime) |
 | E2E-02 | Session→attendance→interactive→reflection→review | Runtime session/attendance/interactive/reflection-quiz/makeup PASS, absent/excused negatives live | PASS (runtime) |
 | E2E-03 | QB→exam→remediation→retest→register/inspection | Runtime official-exam/register/remediation-retest/appeal-phuc-tra PASS; B 0→10 | PASS (runtime) |
-| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed locally, pending TEST redeploy + resume for relogin/concurrent steps | PARTIAL |
+| E2E-04 | Reload/relogin/concurrent/retry/RBAC/locked reliability | RBAC/invalid-token/operation-conflict negatives PASS live; self-review defect found, fixed and redeployed to TEST 2026-12-27; live rerun of self-review/relogin/concurrent steps pending credential or browser session (state file lost) | PARTIAL |
 
 WP-03 total: Batch1–3 accepted 48/48 by PO; Batch4 not yet 12/12 PASS
 (REG-02/03/04, INS-03/04, E2E-04 PARTIAL), therefore 48/60 confirmed, Batch4
