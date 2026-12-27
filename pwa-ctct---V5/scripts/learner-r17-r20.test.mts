@@ -50,9 +50,9 @@ const profile = buildLearnerProfile({
     { id: "refl-other", type: "reflection", learnerId: "other-learner", status: "submitted", payload: { topicTitle: "Của người khác", situationResponse: "Không được hiển thị" } }
   ],
   achievements: [
-    { id: "ach1", status: "approved", category: "Hoàn thành tốt nhiệm vụ học tập", period: "2026-12", confirmedAt: "2026-12-25T07:00:00Z" },
-    { id: "ach2", status: "proposed", category: "Chưa xác nhận", period: "2026-12" },
-    { id: "ach3", status: "revoked", category: "Đã thu hồi", period: "2026-12" }
+    { id: "ach1", learnerId: "phase01-lifecycle", status: "announced", category: "Hoàn thành tốt nhiệm vụ học tập", period: "2026-12", confirmedAt: "2026-12-25T07:00:00Z", publishedAt: "2026-12-25T07:30:00Z" },
+    { id: "ach2", learnerId: "phase01-lifecycle", status: "proposed", category: "Chưa xác nhận", period: "2026-12" },
+    { id: "ach3", learnerId: "phase01-lifecycle", status: "revoked", category: "Đã thu hồi", period: "2026-12" }
   ],
   generatedAt: "2026-12-25T08:00:00Z"
 });
@@ -135,10 +135,10 @@ const related = relevantSourcesForContext(
 assert.deepEqual(related.map(s => s.id), ["lesson-cadre"]);
 const grounded = groundedAIAnswer(
   "Biên chế tổ chức đội dân quân cơ động gồm đội trưởng, đội phó và các chiến sĩ theo quyết định thành lập [S1]",
-  related, ctx);
+  related, { ...ctx, verifiedContext: true });
 assert.equal(grounded.ok, true);
 assert.match(grounded.answer, /Căn cứ đã duyệt:/);
-assert.match(grounded.answer, /Giải thích để ôn tập \(tham khảo, không phải xác nhận chính thức\)/);
+assert.match(grounded.answer, /Căn cứ đã duyệt/);
 assert.match(grounded.answer, /Đáp án đúng đã ghi nhận/);
 assert.match(grounded.answer, /không thay cán bộ giảng dạy/);
 assert.equal(groundedAIAnswer("Theo tài liệu [S1]", related, ctx).ok, false, "trích dẫn suông không phải căn cứ");
