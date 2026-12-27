@@ -4,6 +4,9 @@
 // Chỉ dùng dữ liệu máy chủ đã ghi nhận của chính người học; không suy diễn
 // tư tưởng, phẩm chất chính trị hay kỷ luật từ điểm số.
 
+import { attemptByIdentity, attemptKeys, dedupeAttemptsByIdentity, remediationLinkKeys } from "./remediation.ts";
+import { attemptScore, classifyOfficialScore, isOfficialPass, last30DaysWindow, normalizeAttemptKind, resolveAttemptKind } from "./assessment.ts";
+
 export interface ProfileWrongAnswer {
   questionText: string;
   chosenText: string;
@@ -17,6 +20,7 @@ export interface ProfileHistoryEntry {
   kind: "practice" | "mock" | "official";
   typeLabel: string;
   title: string;
+  examId?: string;
   topicId?: string;
   topicTitle: string;
   submittedAt: string;
@@ -57,6 +61,10 @@ export interface LearnerProfile {
   summary: {
     practiceCount: number; practiceAverage: number | null;
     mockCount: number; officialCount: number; officialPassed: number;
+    officialAverage: number | null; officialPassRate: number | null;
+    officialClassification: Record<string, number>;
+    /** Cùng cửa sổ 30 ngày với Chất lượng/Báo cáo. */
+    officialLast30Days: OfficialEntrySummary;
     latestPractice: ProfileHistoryEntry | null;
     latestOfficial: ProfileHistoryEntry | null;
   };
@@ -145,6 +153,36 @@ function wrongFromReview(review: any): ProfileWrongAnswer[] {
     explanation: String(a.explain || a.explanation || ""),
     topicTitle: String(a.topic || a.topicTitle || "")
   }));
+}
+
+export interface OfficialEntrySummary {
+  count: number; average: number | null; passed: number;
+  passRate: number | null; classification: Record<string, number>;
+}
+/** Tổng hợp từ chính các mục lịch sử chính thức đang hiển thị, lọc được
+ *  theo kỳ kiểm tra và khoảng thời gian; đạt/xếp loại suy từ điểm. */
+export function summarizeOfficialEntries(
+  entries: ProfileHistoryEntry[],
+  options: { examId?: string; from?: Date | number; toExclusive?: Date | number } = {}
+): OfficialEntrySummary {
+  const from = options.from === undefined ? null : Number(options.from);
+  const to = options.toExclusive === undefined ? null : Number(options.toExclusive);
+  const items = (entries || []).filter(e => e.kind === "official" && e.score !== null
+    && (!options.examId || e.examId === options.examId)
+    && (from === null || Date.parse(e.submittedAt) >= from)
+    && (to === null || Date.parse(e.submittedAt) < to));
+  const scores = items.map(e => e.score as number);
+  const passed = scores.filter(score => isOfficialPass(score)).length;
+  const classification: Record<string, number> = { "Giỏi": 0, "Khá": 0, "Đạt": 0, "Không đạt": 0 };
+  scores.forEach(score => { classification[classifyOfficialScore(score)]++; });
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  return {
+    count: items.length,
+    average: scores.length ? round1(scores.reduce((a, b) => a + b, 0) / scores.length) : null,
+    passed,
+    passRate: items.length ? round1(passed / items.length * 100) : null,
+    classification
+  };
 }
 
 export interface LearnerProfileInput {
@@ -238,18 +276,21 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   }
   practiceHistory.sort(byDateDesc);
 
-  const examAttempts = dedupe(
-    (input.examAttempts || []).filter(e => e && own(e) && ["submitted", "graded", "reviewed"].includes(String(e.status)) && finite(e.score) !== null),
-    e => String(e.id)
+  const examAttempts = dedupeAttemptsByIdentity(
+    (input.examAttempts || []).filter(e => e && own(e)
+      && ["submitted", "graded", "reviewed"].includes(String(e.status))
+      && e.gradedByBackend !== false && attemptScore(e) !== null
+      // Ôn tập/không rõ loại không bao giờ thành kết quả chính thức/thi thử.
+      && ["official", "mock"].includes(resolveAttemptKind(e, exams) || ""))
   );
   const examEntry = (e: any): ProfileHistoryEntry => {
-    const exam = exams.find(x => String(x.id) === String(e.examId));
-    const kind = (e.assessmentType || exam?.assessmentType) === "mock" ? "mock" as const : "official" as const;
+    const exam = exams.find(x => [x.id, (x as any).bankId].some(k => k && String(k) === String(e.examId || e.bankId)));
+    const kind = resolveAttemptKind(e, exams) === "mock" ? "mock" as const : "official" as const;
     const review = reviewByAttempt.get(String(e.id));
     const reviewAllowed = exam ? exam.allowReview !== false : Boolean(review);
     const title = String(e.examTitle || e.title || exam?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
     return {
-      id: String(e.id), kind,
+      id: String(e.id), kind, examId: String(e.examId || e.bankId || exam?.id || ""),
       typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức",
       title, topicTitle: (exam?.topicIds || []).map((id: string) => topicTitleOf(String(id))).filter(Boolean).join("; "),
       submittedAt: validDate(e.submittedAt || e.startedAt || review?.submittedAt),
@@ -257,8 +298,8 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
       wrong: finite(e.wrongCount ?? e.wrong) ?? (review ? finite(review.wrong) : null),
       skip: finite(e.skipCount ?? e.skip) ?? (review ? finite(review.skip) : null),
       total: finite(e.totalQuestions ?? e.total) ?? (review ? finite(review.total) : null),
-      passed: typeof e.passed === "boolean" ? e.passed : finite(e.score)!==null ? Number(e.score)>=5 : null,
-      classification: String(e.classification || ""),
+      passed: attemptScore(e) !== null ? isOfficialPass(attemptScore(e) as number) : null,
+      classification: attemptScore(e) !== null ? classifyOfficialScore(attemptScore(e) as number) : "",
       reviewAllowed,
       reviewNote: reviewAllowed ? "" : "Kỳ này chưa mở xem đáp án; kết quả vẫn được ghi nhận.",
       wrongAnswers: reviewAllowed ? (review ? wrongFromReview(review) : wrongFromAttempt(e, questions, topicTitleOf)) : [],
@@ -267,33 +308,39 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   };
   const examEntries = examAttempts.map(examEntry);
   for (const review of reviews.filter(r => ["mock", "official"].includes(String(r.sourceType)))) {
-    if (examEntries.some(e => e.id === String(review.attemptId)) || finite(review.score) === null) continue;
+    if (examEntries.some(e => e.id === String(review.attemptId)) || attemptScore(review) === null) continue;
     examEntries.push({
       id: String(review.attemptId), kind: review.sourceType === "mock" ? "mock" : "official",
       typeLabel: review.sourceType === "mock" ? "Thi thử" : "Kiểm tra chính thức",
       title: String(review.title || (review.sourceType === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")),
       topicTitle: "", submittedAt: validDate(review.submittedAt), score: finite(review.score),
       correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
-      total: finite(review.total), passed: null, classification: "", reviewAllowed: true,
+      total: finite(review.total),
+      passed: isOfficialPass(attemptScore(review) as number),
+      classification: classifyOfficialScore(attemptScore(review) as number),
+      reviewAllowed: true,
       reviewNote: "", wrongAnswers: wrongFromReview(review), isRetest: false
     });
   }
   // Kết quả từ nguồn thi chính thức/thi thử đã ghi nhận (theo kỳ đã chọn ở
   // màn hình): chỉ bổ sung khi chưa có lượt tương ứng, không nhân đôi.
   for (const r of input.remoteResults || []) {
-    const kind = r?.apiSource === "mock" || r?.sourceType === "mock" ? "mock" as const : "official" as const;
+    const remoteKind = normalizeAttemptKind(r?.assessmentType || r?.apiSource || r?.sourceType);
+    if (remoteKind !== "mock" && remoteKind !== "official") continue;
+    const kind = remoteKind;
     const title = String(r?.bankTitle || r?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
     const submittedAt = validDate(r?.ts || r?.date || r?.submittedAt);
     const pctScore = finite(r?.pct ?? r?.PCT ?? r?.percentAvg ?? r?.percent);
     const score = finite(r?.score) ?? (pctScore !== null ? Math.round((pctScore > 10 ? pctScore / 10 : pctScore) * 10) / 10 : null);
-    if (score === null) continue;
+    if (score === null || score < 0 || score > 10) continue;
     if (examEntries.some(e => (r?.attemptId&&e.id===String(r.attemptId)) || (e.kind === kind && e.title === title && e.submittedAt === submittedAt && e.score === score))) continue;
     examEntries.push({
       id: String(r?.attemptId || r?.id || `${kind}:${title}:${submittedAt}:${score}`), kind,
+      examId: String(r?.examId || r?.bankId || r?.bank || ""),
       typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức", title, topicTitle: "",
       submittedAt, score, correct: finite(r?.correct), wrong: null, skip: null,
-      total: finite(r?.total), passed: typeof r?.passed === "boolean" ? r.passed : score>=5,
-      classification: String(r?.classification || ""), reviewAllowed: false,
+      total: finite(r?.total), passed: isOfficialPass(score),
+      classification: classifyOfficialScore(score), reviewAllowed: false,
       reviewNote: "Xem đáp án tại mục Kiểm tra khi kỳ mở xem lại.", wrongAnswers: [], isRetest: false
     });
   }
@@ -375,11 +422,28 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
       deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || "")
     };
   });
-  const remediation = dedupe([...remediationFromTasks, ...remediationFromRecords], r => r.id || r.title);
+  // BUG-B3-04: plan record + its review-assignment task are one remediation.
+  const remediationKeys = new Map<string, string[]>();
+  (input.assignments || []).forEach((a: any) => { if (a?.id) remediationKeys.set(String(a.id), remediationLinkKeys(a)); });
+  records.filter(r => r.type === "remediation").forEach((r: any) => remediationKeys.set(String(r.id), remediationLinkKeys(r)));
+  const seenRemediation = new Map<string, any>();
+  const remediation: typeof remediationFromRecords = [];
+  for (const r of [...remediationFromRecords, ...remediationFromTasks]) {
+    const keys = [r.id, ...(remediationKeys.get(String(r.id)) || [])].filter(Boolean).map(String);
+    const kept = keys.map(k => seenRemediation.get(k)).find(Boolean);
+    if (kept) { if (r.status === "completed" && kept.status !== "completed") { kept.status = r.status; kept.statusLabel = r.statusLabel; } continue; }
+    keys.forEach(k => seenRemediation.set(k, r)); remediation.push(r);
+  }
 
-  const attemptById = new Map(examAttempts.flatMap(e => [e.id,e.ResultID,e.AttemptID,e.resultId].filter(Boolean).map(k=>[String(k),e] as const)));
-  const retests = examAttempts.filter(e => e.remediationAssignmentId || e.baselineAttemptId).map(e => {
-    const baseline = e.baselineAttemptId ? attemptById.get(String(e.baselineAttemptId)) : undefined;
+  const attemptById = attemptByIdentity(examAttempts);
+  const seenRetestAssignment = new Set<string>();
+  const retests = [...examAttempts]
+    .filter(e => e.remediationAssignmentId && e.baselineAttemptId && String(e.assessmentType || "official") === "official")
+    .sort((a, b) => String(a.submittedAt || a.startedAt || "").localeCompare(String(b.submittedAt || b.startedAt || "")))
+    .filter(e => { const k = String(e.remediationAssignmentId); if (seenRetestAssignment.has(k)) return false; seenRetestAssignment.add(k); return true; })
+    .map(e => {
+    const found = attemptById.get(String(e.baselineAttemptId));
+    const baseline = found && !attemptKeys(found).some(k => attemptKeys(e).includes(k)) ? found : undefined;
     const entry = examEntries.find(x => x.id === String(e.id));
     const score = finite(e.score), baselineScore = baseline ? finite(baseline.score) : null;
 const comparable = Boolean(baseline && score !== null && baselineScore !== null);
@@ -438,6 +502,11 @@ const comparable = Boolean(baseline && score !== null && baselineScore !== null)
         ? Math.round((practiceScores.reduce((a, b) => a + b, 0) / practiceScores.length) * 10) / 10 : null,
       mockCount: mockResults.length, officialCount: officialResults.length,
       officialPassed: officialResults.filter(e => e.passed === true).length,
+      ...(() => { const all = summarizeOfficialEntries(officialResults);
+        const w = last30DaysWindow(new Date(now));
+        return { officialAverage: all.average, officialPassRate: all.passRate,
+          officialClassification: all.classification,
+          officialLast30Days: summarizeOfficialEntries(officialResults, w) }; })(),
       latestPractice: practiceHistory[0] || null, latestOfficial: officialResults[0] || null
     },
     reflections, weakTopics, remediation, retests, achievements,

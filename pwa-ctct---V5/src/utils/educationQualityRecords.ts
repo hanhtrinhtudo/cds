@@ -1,5 +1,7 @@
 import { attendanceStats, isActualSession } from "./centralizedSessions";
 import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
+import { dedupeAttemptsByIdentity, remediationSourceCandidates, selectRemediationComparison } from "./remediation.ts";
+import { officialSummary } from "./assessment.ts";
 export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; position?:string; forceStatus?:string; accountStatus?:string; status?:string; isPartyMember?:boolean|string; partyMember?:boolean|string; }
@@ -504,14 +506,34 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   if(next.type==="spaced_review"&&!ctx.internal)throw new QualityRecordError("USE_SPACED_REVIEW","Lịch ôn do backend quản lý; trả lời qua endpoint ôn tập.",403);
   // --- R10 quality guards: dedupe, evidence, identity, state integrity ---
   const normText=(v:unknown)=>text(v).toLocaleLowerCase("vi").replace(/\s+/g," ");
-  if(!existing&&!ctx.migration&&next.type==="remediation"){
-    const dup=all.find(r=>r.type==="remediation"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)&&r.status!=="completed");
-    if(dup)throw new QualityRecordError("REMEDIATION_DUPLICATE","Đã có kế hoạch bồi dưỡng đang mở cho người học và chuyên đề này; hãy cập nhật kế hoạch hiện hữu, không tạo trùng.",409);
+  if(next.type==="remediation"&&!ctx.migration){
+    // BUG-B3-04 linkage: source/baseline/review/retest are write-once.
+    const src=text(next.payload.sourceAttemptId),base=text(next.payload.baselineAttemptId);
+    if(src&&base&&src!==base)throw new QualityRecordError("REMEDIATION_LINK_MISMATCH","Lượt nguồn và lượt gốc (baseline) phải là cùng một lượt kiểm tra.",422);
+    if(next.payload.baselineScore!==undefined&&!src)throw new QualityRecordError("REMEDIATION_SOURCE_REQUIRED","Điểm trước bồi dưỡng phải gắn lượt kiểm tra nguồn đã chọn.",422);
+    if(text(next.payload.retestAttemptId)&&src&&text(next.payload.retestAttemptId)===src)
+      throw new QualityRecordError("RETEST_SAME_AS_SOURCE","Lượt kiểm tra lại phải là lượt riêng, không trùng lượt nguồn.",422);
+    if(next.payload.afterScore!==undefined&&!text(next.payload.retestAttemptId))
+      throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Điểm kiểm tra lại phải gắn lượt kiểm tra lại đã liên kết.",422);
+    if(!existing&&(text(next.payload.retestAttemptId)||next.payload.afterScore!==undefined))
+      throw new QualityRecordError("RETEST_BEFORE_PLAN","Kế hoạch mới chưa có lượt kiểm tra lại; không ghi trước điểm sau bồi dưỡng.",422);
+    if(existing)for(const f of["topicId","sourceAttemptId","baselineAttemptId","baselineScore","reviewAssignmentId","retestAttemptId","afterScore"]){
+      const before=existing.payload[f],after=next.payload[f];
+      if(before!==undefined&&before!==""&&String(after??"")!==String(before))
+        throw new QualityRecordError("REMEDIATION_LINK_IMMUTABLE",`Không ghi đè liên kết bồi dưỡng đã ghi nhận (${f}); kết quả gốc và lượt kiểm tra lại giữ nguyên.`,409);
+    }
+    if(!existing){
+      const dup=all.find(r=>r.type==="remediation"&&r.learnerId===next.learnerId&&(
+        (src&&text(r.payload.sourceAttemptId)===src&&text(r.payload.topicId)===text(next.payload.topicId))||
+        (text(next.payload.reviewAssignmentId)&&text(r.payload.reviewAssignmentId)===text(next.payload.reviewAssignmentId))||
+        (text(r.payload.topicId)===text(next.payload.topicId)&&r.status!=="completed")));
+      if(dup)throw new QualityRecordError("REMEDIATION_DUPLICATE","Đã có kế hoạch bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật kế hoạch hiện hữu, không tạo trùng.",409);
+    }
   }
   if(next.type==="remediation"&&next.status==="completed"){
     if(!text(next.payload.completionEvidence))throw new QualityRecordError("COMPLETION_EVIDENCE_REQUIRED","Hoàn thành bồi dưỡng phải ghi minh chứng hoàn thành (kết quả ôn/kiểm tra lại).",422);
-    if(!text(next.payload.retestAttemptId)&&next.payload.afterScore===undefined&&!text(next.payload.reviewAssignmentId))
-      throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Hoàn thành bồi dưỡng phải gắn lượt kiểm tra lại hoặc nhiệm vụ ôn đã hoàn thành.",422);
+    if(text(next.payload.sourceAttemptId)&&(!text(next.payload.retestAttemptId)||next.payload.afterScore===undefined))
+      throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Kế hoạch đã gắn lượt nguồn chỉ hoàn thành khi có lượt kiểm tra lại riêng đã liên kết và điểm của lượt đó.",422);
   }
   if(!existing&&!ctx.migration&&next.type==="reflection"){
     const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)
@@ -921,16 +943,18 @@ export function realEffectivenessMetrics(input: {
   topics: Array<{ id: string; required?: boolean; deadline?: string }>;
   progress: Array<{ userId: string; topicId: string; status?: string }>;
   learnerIds: string[];
-  examAttempts?: Array<{ userId: string; score?: number; status?: string; assessmentType?: string; gradedByBackend?: boolean; submittedAt?: string; startedAt?: string }>;
+  examAttempts?: Array<any>;
+  exams?: Array<any>;
   remediationPlans?: Array<{ status?: string }>;
   periodStart: string; periodEnd: string; now?: Date;
 }) {
   const completion = dueMandatoryCompletion(input.topics, input.progress, input.learnerIds, input.now);
   const start = Date.parse(input.periodStart), end = Date.parse(input.periodEnd);
-  const inPeriod = (v?: string) => { const t = Date.parse(v || ""); return Number.isFinite(t) && t >= start && t <= end + 86399999; };
-  const official = (input.examAttempts || []).filter(a => input.learnerIds.includes(a.userId)
-    && (a.assessmentType || "official") === "official" && ["submitted", "graded", "reviewed"].includes(String(a.status))
-    && a.gradedByBackend !== false && Number.isFinite(Number(a.score)) && inPeriod(a.submittedAt || a.startedAt));
+  // Cùng bộ chọn chính thức với Kiểm tra/Hồ sơ/Báo cáo (khử trùng alias,
+  // loại ôn tập/thi thử/không rõ, chỉ lượt máy chủ đã xác nhận).
+  const summary = officialSummary(input.examAttempts || [], input.learnerIds,
+    { exams: input.exams || [], from: start, toExclusive: end + 86400000 });
+  const official = summary.items;
   const knowledgeScoreSum = Math.round(official.reduce((sum, a) => sum + Number(a.score), 0) * 10) / 10;
   const plans = input.remediationPlans || [];
   const remediationDone = plans.filter(p => p.status === "completed").length;
@@ -946,27 +970,36 @@ export function realEffectivenessMetrics(input: {
 }
 
 /**
- * Evidence for a remediation plan from real attempts/progress of the subject
- * learner (never the acting manager): wrong/low attempts, weak topics,
- * overdue mandatory topics, baseline (latest low) and after (later) scores.
+ * Evidence for a remediation plan (BUG-B3-04). The source/baseline is the
+ * manager-selected graded official attempt (never an auto-picked practice,
+ * mock or retest row); the after/retest is only the attempt explicitly
+ * linked to this plan's review assignment with baseline = that source.
+ * Unlinked later attempts never become the retest or overwrite the pair.
  */
 export function remediationEvidenceFor(input: {
   learnerId: string;
   topics: Array<{ id: string; title: string; required?: boolean; deadline?: string }>;
   progress: Array<{ userId: string; topicId: string; status?: string }>;
   quizAttempts?: Array<{ id: string; userId: string; topicId?: string; score?: number; status?: string; wrongCount?: number; submittedAt?: string; startedAt?: string }>;
-  examAttempts?: Array<{ id: string; userId: string; score?: number; status?: string; assessmentType?: string; submittedAt?: string; startedAt?: string; remediationAssignmentId?: string }>;
+  examAttempts?: Array<any>;
+  exams?: Array<any>;
   topicId?: string; now?: Date;
+  sourceAttemptId?: string; reviewAssignmentId?: string;
 }) {
   const now = input.now || new Date();
   const titleOf = (id?: string) => input.topics.find(t => t.id === id)?.title || "Chuyên đề học tập";
-  const quizzes = (input.quizAttempts || []).filter(a => a.userId === input.learnerId && a.status === "submitted" && Number.isFinite(Number(a.score)));
-  const exams = (input.examAttempts || []).filter(a => a.userId === input.learnerId && ["submitted", "graded", "reviewed"].includes(String(a.status)) && Number.isFinite(Number(a.score)));
-  const low = [...quizzes.map(a => ({ ...a, kind: "luyện tập" })), ...exams.map(a => ({ ...a, topicId: undefined as string | undefined, kind: "kiểm tra" }))]
-    .filter(a => Number(a.score) < 6 && (!input.topicId || a.topicId === input.topicId || a.kind === "kiểm tra"))
-    .sort((a, b) => String(b.submittedAt || b.startedAt || "").localeCompare(String(a.submittedAt || a.startedAt || "")));
+  const quizzes = dedupeAttemptsByIdentity((input.quizAttempts || []).filter(a => a.userId === input.learnerId && a.status === "submitted" && Number.isFinite(Number(a.score))));
+  const candidates = remediationSourceCandidates({ learnerId: input.learnerId, topicId: input.topicId, examAttempts: input.examAttempts, exams: input.exams });
+  const selected = input.sourceAttemptId
+    ? candidates.find(c => c.keys.includes(String(input.sourceAttemptId)))
+    : undefined;
+  const baseline = selected?.attempt;
+  const cmp = baseline && input.reviewAssignmentId
+    ? selectRemediationComparison({ id: input.reviewAssignmentId, sourceAttemptId: selected!.attemptId }, baseline, input.examAttempts || [])
+    : null;
+  const lowQuizzes = quizzes.filter(a => Number(a.score) < 6 && (!input.topicId || a.topicId === input.topicId));
   const weak = new Map<string, { topicId: string; topicTitle: string; lowAttempts: number; wrongAnswers: number }>();
-  for (const a of quizzes.filter(q => Number(q.score) < 6 && q.topicId)) {
+  for (const a of lowQuizzes.filter(q => q.topicId)) {
     const row = weak.get(a.topicId!) || { topicId: a.topicId!, topicTitle: titleOf(a.topicId), lowAttempts: 0, wrongAnswers: 0 };
     row.lowAttempts++; row.wrongAnswers += Number(a.wrongCount || 0); weak.set(a.topicId!, row);
   }
@@ -976,24 +1009,25 @@ export function remediationEvidenceFor(input: {
   }
   const doneTopics = new Set(input.progress.filter(p => p.userId === input.learnerId && String(p.status || "").toUpperCase() === "COMPLETED").map(p => p.topicId));
   const overdue = input.topics.filter(t => t.required && t.deadline && Date.parse(t.deadline) < now.getTime() && !doneTopics.has(t.id));
-  const baseline = low[0];
-  const after = baseline ? [...quizzes, ...exams]
-    .filter(a => a.id !== baseline.id && String(a.submittedAt || a.startedAt || "") > String(baseline.submittedAt || baseline.startedAt || ""))
-    .sort((a, b) => String(a.submittedAt || a.startedAt || "").localeCompare(String(b.submittedAt || b.startedAt || "")))[0] : undefined;
   const parts: string[] = [];
-  if (low.length) parts.push(`${low.length} lượt điểm dưới 6 (thấp nhất ${Math.min(...low.map(a => Number(a.score))).toFixed(1)}/10)`);
+  if (selected) parts.push(`lượt nguồn ${selected.examTitle} ${selected.score.toFixed(1)}/10${selected.submittedAt ? ` ngày ${selected.submittedAt.slice(0, 10)}` : ""}`);
+  if (lowQuizzes.length) parts.push(`${lowQuizzes.length} lượt luyện tập điểm dưới 6`);
   if (weak.size) parts.push(`nội dung yếu: ${[...weak.values()].map(w => w.topicTitle).join("; ")}`);
   if (overdue.length) parts.push(`${overdue.length} bài bắt buộc quá hạn`);
-  if (!parts.length) parts.push("Chưa có căn cứ điểm thấp/quá hạn từ dữ liệu hệ thống; cán bộ ghi rõ căn cứ quan sát trực tiếp");
+  if (!parts.length) parts.push(candidates.length
+    ? "Chọn lượt kiểm tra chính thức làm căn cứ nguồn cho kế hoạch"
+    : "Chưa có lượt kiểm tra chính thức đủ điều kiện làm nguồn; cán bộ ghi rõ căn cứ quan sát trực tiếp");
   return {
     summary: parts.join(" · "),
     weakTopics: [...weak.values()],
     overdueTopicTitles: overdue.map(t => t.title),
-    sourceAttemptId: baseline?.id,
-    baselineScore: baseline ? Number(baseline.score) : undefined,
-    afterScore: after ? Number(after.score) : undefined,
-    retestAttemptId: after?.id,
-    evidenceRefs: [...low.map(a => a.id), ...overdue.map(t => `topic:${t.id}`)]
+    candidates,
+    sourceAttemptId: selected?.attemptId,
+    baselineScore: selected ? selected.score : undefined,
+    afterScore: cmp?.after ? Number(cmp.after.score) : undefined,
+    retestAttemptId: cmp?.after?.attemptId,
+    delta: cmp?.delta ?? undefined,
+    evidenceRefs: [...(selected ? [selected.attemptId] : []), ...lowQuizzes.map(a => a.id), ...overdue.map(t => `topic:${t.id}`)]
   };
 }
 

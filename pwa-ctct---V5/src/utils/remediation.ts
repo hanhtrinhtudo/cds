@@ -47,7 +47,69 @@ export function validateRetestStart(input:{assignment:any;userId:string;examTopi
 // REM-04: before = source attempt, after = latest graded retest linked to this
 // remediation with matching baseline; unrelated/same-id attempts never count.
 export function selectRemediationComparison(assignment:any,before:any,attempts:any[]=[]){
- const after=(attempts||[]).filter(x=>x&&x.remediationAssignmentId===assignment?.id&&gradedRem(x)&&x.id!==before?.id&&(!x.baselineAttemptId||x.baselineAttemptId===assignment?.sourceAttemptId))
-  .sort((x,y)=>String(y.submittedAt||"").localeCompare(String(x.submittedAt||"")))[0]||null;
+ // BUG-B3-04: retest must be explicitly linked BOTH ways (assignment +
+ // baseline = source), graded official, distinct identity from the source,
+ // not earlier than it. Earliest valid retest wins: a later duplicate or
+ // second sitting never overwrites the recorded before/after pair.
+ const sourceKeys=new Set([assignment?.sourceAttemptId,...attemptKeys(before)].filter(Boolean).map(String));
+ const after=dedupeAttemptsByIdentity(attempts||[]).filter(x=>x&&x.remediationAssignmentId===assignment?.id&&gradedRem(x)
+   &&String(x.assessmentType||"official")==="official"
+   &&x.baselineAttemptId&&sourceKeys.has(String(x.baselineAttemptId))
+   &&!attemptKeys(x).some(k=>sourceKeys.has(k))
+   &&Number.isFinite(Number(x.score))
+   &&(!attemptTime(before)||!attemptTime(x)||attemptTime(x)>=attemptTime(before)))
+  .sort((x,y)=>attemptTime(x).localeCompare(attemptTime(y)))[0]||null;
  return compareRemediation(before,after);
+}
+
+// BUG-B3-04 — one identity/linkage vocabulary for Quality plan, review
+// assignment, source attempt and retest. Attempt rows arrive with different
+// id aliases (id / ResultID / AttemptID / resultId) and may be duplicated by
+// merged sources: first row wins, a later alias twin never overwrites the
+// original score (B 0 must stay 0 beside the separate retest 10).
+export const attemptKeys=(a:any):string[]=>[...new Set([a?.id,a?.ResultID,a?.AttemptID,a?.resultId].filter(Boolean).map(String))];
+export function dedupeAttemptsByIdentity<T=any>(attempts:T[]=[]):T[]{
+ const seen=new Set<string>();const out:T[]=[];
+ for(const a of attempts||[]){if(!a)continue;const keys=attemptKeys(a);if(keys.some(k=>seen.has(k)))continue;keys.forEach(k=>seen.add(k));out.push(a);}
+ return out;
+}
+export const attemptByIdentity=(attempts:any[]=[])=>{const m=new Map<string,any>();for(const a of dedupeAttemptsByIdentity(attempts))for(const k of attemptKeys(a))if(!m.has(k))m.set(k,a);return m;};
+const attemptTime=(a:any)=>String(a?.submittedAt||a?.startedAt||a?.SubmittedAt||"");
+// Eligible remediation sources: the learner's own graded OFFICIAL attempts
+// that are not themselves retests, on the chosen topic when the exam/attempt
+// topic is known. Practice, mock, in-progress and other learners' rows are
+// never auto-picked as the baseline.
+export function remediationSourceCandidates(input:{learnerId:string;topicId?:string;examAttempts?:any[];exams?:any[]}){
+ const examById=new Map((input.exams||[]).filter(e=>e?.id).map(e=>[String(e.id),e]));
+ return dedupeAttemptsByIdentity(input.examAttempts||[])
+  .filter(a=>String(a.userId||a.learnerId||"")===String(input.learnerId)
+   &&gradedRem(a)&&Number.isFinite(Number(a.score))
+   &&String(a.assessmentType||examById.get(String(a.examId))?.assessmentType||"official")==="official"
+   &&!a.remediationAssignmentId&&!a.baselineAttemptId)
+  .filter(a=>{if(!input.topicId)return true;const topics=[...(examById.get(String(a.examId))?.topicIds||[]),a.topicId].filter(Boolean).map(String);
+   return !topics.length||topics.includes(String(input.topicId));})
+  .sort((x,y)=>attemptTime(y).localeCompare(attemptTime(x)))
+  .map(a=>({attempt:a,attemptId:String(a.id||a.ResultID||a.AttemptID||a.resultId),keys:attemptKeys(a),
+   score:Number(a.score),submittedAt:attemptTime(a),examId:String(a.examId||""),
+   examTitle:String(a.examTitle||a.title||examById.get(String(a.examId))?.title||"Kiểm tra chính thức"),
+   classification:String(a.classification||"")}));
+}
+// Plan <-> assignment identity: explicit review assignment first, else the
+// (learner, topic, source attempt) triple. Two rows sharing a key are the
+// same remediation shown twice, never two plans.
+export function remediationLinkKeys(row:any):string[]{
+ const p=row?.payload||row||{};const keys:string[]=[];
+ const review=p.reviewAssignmentId||p.assignmentId;if(review)keys.push(`assignment:${review}`);
+ if(row?.id&&isRemediationAssignment(row))keys.push(`assignment:${row.id}`);
+ const learner=p.learnerId||p.assignedToUserId||p.userId||row?.learnerId;
+ const source=p.sourceAttemptId||p.baselineAttemptId;
+ if(learner&&p.topicId&&source)keys.push(`source:${learner}:${p.topicId}:${source}`);
+ return keys;
+}
+export function dedupeRemediationRows<T=any>(rows:T[]=[]):T[]{
+ const seen=new Set<string>();const out:T[]=[];
+ for(const r of rows||[]){const keys=remediationLinkKeys(r);const idKey=(r as any)?.id?`id:${(r as any).id}`:"";
+  if((idKey&&seen.has(idKey))||keys.some(k=>seen.has(k)))continue;
+  if(idKey)seen.add(idKey);keys.forEach(k=>seen.add(k));out.push(r);}
+ return out;
 }
