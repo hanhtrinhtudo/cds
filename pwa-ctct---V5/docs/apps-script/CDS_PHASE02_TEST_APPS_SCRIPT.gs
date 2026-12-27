@@ -3188,6 +3188,7 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
     if(payload.kind==='inspection'){learnerId='';delete payload.learnerId;delete payload.learnerName;}
     else if(learnerId)payload.learnerId=learnerId;}
   let status=String(input.status||payload.status||'');
+  if(type==='reflection'&&['reviewed','returned'].indexOf(status)>=0&&!backendOrigin&&!actor.__internal&&!(existing&&qualityIsManager_(actor)&&existing.learnerId!==actor.id))throw new Error('REFLECTION_SELF_REVIEW_FORBIDDEN: Chỉ cán bộ quản lý trong phạm vi mới duyệt/trả lại bài thu hoạch; người học không tự duyệt bài của mình.');
   if(type==='reflection'){status=(existing&&qualityIsManager_(actor)&&['reviewed','returned'].indexOf(status)>=0)?status:'submitted';let hist=[];try{hist=existing&&existing.payload.history?JSON.parse(existing.payload.history):[];}catch(e){}if(!Array.isArray(hist))hist=[];hist.push({action:status==='reviewed'?'reviewed':status==='returned'?'returned':existing?'resubmitted':'submitted',at:nowISO(),by:actor.id,note:String(payload.reviewComment||payload.reviewNote||'')});payload.history=JSON.stringify(hist);if(payload.reviewComment&&!payload.reviewNote)payload.reviewNote=payload.reviewComment;} if(type==='assessment')status='recorded'; if(type==='effectiveness')status=String(payload.phase||'');
   if(QUALITY_STATUSES_[type].indexOf(status)<0)throw new Error('Trạng thái hồ sơ không hợp lệ.');
   const id=String(input.id||payload.id||'').trim(); if(!id)throw new Error('Thiếu mã bản ghi.');
