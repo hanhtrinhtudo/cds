@@ -29,7 +29,7 @@ import { learningService } from "./services/learningService";
 import { quizService } from "./services/quizService";
 import { clearExamBankListCache, examService } from "./services/examService";
 import { EXAM_SOURCE_TIMEOUT_MS, mergeExamLists } from "./utils/examBankLoad";
-import { dedupeNews, newsService } from "./services/newsService";
+import { dedupeNews, NEWS_UNAVAILABLE_MESSAGE, newsService } from "./services/newsService";
 import { notificationService } from "./services/notificationService";
 import { auditService } from "./services/auditService";
 import { permissionService } from "./services/permissionService";
@@ -264,8 +264,10 @@ export default function App() {
   React.useEffect(() => { publishedTopicsRef.current = publishedLessonTopics; }, [publishedLessonTopics]);
   const dataLoadError = sourceLoadMessage(sourceStates, SOURCE_LABELS, DATA_SOURCE_KEYS);
   const persistenceLoadError = sourceLoadMessage(sourceStates, SOURCE_LABELS, PERSISTENCE_SOURCE_KEYS);
-  const newsLoadError = failedSourceKeys(sourceStates, ["news"]).length
-    ? "Không tải được tin tức; phần đang hiển thị có thể chưa cập nhật." : null;
+  const newsLoadError = !newsService.isConfigured()
+    ? NEWS_UNAVAILABLE_MESSAGE
+    : failedSourceKeys(sourceStates, ["news"]).length
+      ? "Không tải được tin tức; phần đang hiển thị có thể chưa cập nhật." : null;
   const examAttemptsLoadError = failedSourceKeys(sourceStates, ["examHistory"]).length > 0;
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
@@ -555,7 +557,7 @@ export default function App() {
       ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]), binding);
 
   const loadNewsInBackground = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
-    if (!isSessionCurrent(binding)) return;
+    if (!isSessionCurrent(binding) || !newsService.isConfigured()) return;
     const cachedNews = readCachedNews();
     if (cachedNews.length) {
       // Cached news is stale until the fetch confirms it, not fresh data.
@@ -601,7 +603,9 @@ export default function App() {
       return;
     }
     await runSources(pickLoaders(sourceLoaders(sessionUser, bound),
-      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory", "news", "notifications", "auditLogs", "rankings"]), bound);
+      ["users", "units", "topics", "exams", "questions", "quizHistory", "examHistory",
+        ...(newsService.isConfigured() ? ["news"] : []),
+        "notifications", "auditLogs", "rankings"]), bound);
     if (!isSessionCurrent(bound)) return;
     deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
   };
@@ -1212,7 +1216,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       {(dataLoadError || persistenceLoadError) && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</span>
-          <button type="button" className="shrink-0 font-bold underline" onClick={() => void retryFailedSources()}>Thử lại phần chưa tải</button>
+          <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => void retryFailedSources()}>Thử lại phần chưa tải</button>
         </div>
       )}
       {pendingSync.pending > 0 && (
@@ -1251,6 +1255,21 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && new URLSearchParams(location.search).get("wp04_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp04BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
+  const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
+  if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && [360, 390].includes(wp04MobileWidth)) {
+    return (
+      <main className="min-h-dvh bg-slate-200 p-3" aria-label={`Xem trước mobile ${wp04MobileWidth}px`}>
+        <p className="mx-auto mb-2 max-w-[390px] text-center text-sm font-bold">
+          Kiểm chứng mobile {wp04MobileWidth}px (TEST)
+        </p>
+        <iframe title={`CDS mobile ${wp04MobileWidth}px`}
+          src={`${location.pathname}#/trang-chu`}
+          style={{ width: wp04MobileWidth, height: 844, maxWidth: "100%" }}
+          className="mx-auto block border border-slate-400 bg-white" />
+      </main>
+    );
   }
   // Bài đã phát hành đứng trước bản cũ trùng tên/mã để khử trùng cũ-mới.
   const mergedTopics = dedupeTopics([...publishedLessonTopics, ...topics]);
@@ -1354,7 +1373,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <AppHeading level="h1" variant="title" color="inverse" truncate className="uppercase tracking-wider leading-none">
                 BAN CHQS XÃ YÊN THẾ
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[210px] font-bold leading-tight text-[#f3dfae]">
+              <AppCaption as="p" color="inverse" truncate className="mt-0.5 max-w-[150px] font-bold sm:max-w-[210px] leading-tight text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
@@ -1697,7 +1716,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <div className="grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
             {mobileNavItems.map(item => {
               const Icon = item.icon;
-              const active = activeTab === item.tab;
+              const activeTabGroup = ["news", "news_detail", "legal", "aitutor"].includes(activeTab)
+                ? "quality" : activeTab;
+              const active = activeTabGroup === item.tab;
               return (
                 <button
                   key={item.tab}
