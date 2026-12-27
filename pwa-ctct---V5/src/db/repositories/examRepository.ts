@@ -45,7 +45,12 @@ export const examRepository = {
 
   async addExam(exam: ExamWithAssignment): Promise<ExamWithAssignment> {
     const dbExam = mapExamToDb(exam);
-    const { error } = await supabase.from("exams").upsert([dbExam], { onConflict: "id", ignoreDuplicates: true });
+    let { error } = await supabase.from("exams").upsert([dbExam], { onConflict: "id", ignoreDuplicates: true });
+    if (error && /operation_id|operation_fingerprint/.test(error.message) &&
+        /column|schema cache|does not exist/i.test(error.message)) {
+      const { operation_id: _op, operation_fingerprint: _fp, ...legacyExam } = dbExam;
+      ({ error } = await supabase.from("exams").upsert([legacyExam], { onConflict: "id", ignoreDuplicates: true }));
+    }
     if (error) throw new Error(`Failed to insert exam: ${error.message}`);
     const existing = await this.getExamById(exam.id);
     if (!existing) throw new Error("Failed to insert exam: unconfirmed");
@@ -155,7 +160,9 @@ function mapDbExam(row: any): ExamWithAssignment {
     assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
       ? row.assigned_militia_categories
       : [],
-    assignmentScope: row.assignment_scope || undefined
+    assignmentScope: row.assignment_scope || undefined,
+    operationId: row.operation_id || undefined,
+    operationFingerprint: row.operation_fingerprint || undefined
   };
 }
 
@@ -181,7 +188,9 @@ function mapExamToDb(exam: ExamWithAssignment): any {
     ...(exam.assignedMilitiaCategories?.length
       ? { assigned_militia_categories: exam.assignedMilitiaCategories }
       : {}),
-    ...(exam.assignmentScope ? { assignment_scope: exam.assignmentScope } : {})
+    ...(exam.assignmentScope ? { assignment_scope: exam.assignmentScope } : {}),
+    ...(exam.operationId ? { operation_id: exam.operationId } : {}),
+    ...(exam.operationFingerprint ? { operation_fingerprint: exam.operationFingerprint } : {})
   };
 }
 
