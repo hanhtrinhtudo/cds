@@ -158,9 +158,14 @@ const stubs = {
     }),
   },
 };
-const backend = new Function("UrlFetchApp", "CacheService",
-  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, newsParseRss_, newsParseDate_, newsCachePut_, NEWS_FEEDS_ };`,
-)(stubs.UrlFetchApp, stubs.CacheService);
+const backend = new Function("UrlFetchApp", "CacheService", "Logger",
+  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, authorizeNewsExternalRequest, newsParseRss_, newsParseDate_, newsCachePut_, NEWS_FEEDS_ };`,
+)(stubs.UrlFetchApp, stubs.CacheService, { log: () => undefined });
+
+// The owner-run authorization helper must itself call UrlFetchApp.fetch;
+// running an unrelated helper cannot grant script.external_request.
+eq(backend.authorizeNewsExternalRequest(), { ok: true, source: "chinhphu", status: 200, items: 1 },
+  "authorization helper fetches an approved feed and reports parsed rows");
 
 // Date formats: Báo Chính phủ US format is Asia/Saigon, RFC 822 keeps offset.
 eq(backend.newsParseDate_("12/27/2026 9:16:48 PM"), "2026-12-27T14:16:48.000Z", "baochinhphu date = +07");
