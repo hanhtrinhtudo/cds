@@ -1,4 +1,5 @@
-import { canonicalUnitName } from "../utils/unitCatalog";
+import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "../utils/unitCatalog";
+import { lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, militiaCategoryLabel, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, isOfficialPass, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows, isRemediationAssignment, remediationLinkKeys, selectRemediationComparison } from "../utils/remediation";
@@ -617,7 +618,16 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     return monthStart < period.toExclusive && monthEnd > period.from;
   };
   const registerSeen = new Set<string>();
+  const registerLearnerUnit = (r: any): string => {
+    const learner = directory.get(String(r.learnerId || r.payload?.learnerId || ""));
+    return String(learner?.organizationName || learner?.unit || learner?.unitId || "");
+  };
   const registers = quality.filter(r => r.type === "register"
+      // Lock/report scope is unit+period: another canonical unit's register
+      // (e.g. locked Phòng HC-KT 2026-12) never enters this Yên Thế report
+      // and must not consume a dedupe key that hides the Yên Thế row.
+      && [UNKNOWN_UNIT_NAME, REPORT_UNIT_NAME].includes(
+        canonicalUnitName(registerUnitLabel(r, registerLearnerUnit(r))))
       && (registerPeriodInRange(r.payload?.period)
         || (!/^\d{4}-\d{2}$/.test(String(r.payload?.period || "")) && inPeriod(r.createdAt))))
     .filter(r => matchPlan(r.payload?.planId) && matchLesson(r.payload?.topicId) && matchExam(r.payload?.examId))
@@ -625,10 +635,11 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       || String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")))
     .filter(r => {
       let refs: string[] = []; try { refs = JSON.parse(r.payload?.sourceRefs || "[]"); } catch { refs = []; }
+      const unitLabel = registerUnitLabel(r, registerLearnerUnit(r));
       const keys = [
-        r.payload?.period ? `period:${r.learnerId || r.payload?.learnerId}:${r.unit || ""}:${r.payload.period}` : "",
+        r.payload?.period ? `period:${r.learnerId || r.payload?.learnerId}:${unitLabel}:${r.payload.period}` : "",
         ...[r.payload?.sourceRef, ...(Array.isArray(refs) ? refs : [])].filter(Boolean)
-          .map(ref => `ref:${r.learnerId || r.payload?.learnerId}:${ref}`)
+          .map(ref => `ref:${r.learnerId || r.payload?.learnerId}:${unitLabel}:${ref}`)
       ].filter(Boolean);
       if (keys.some(k => registerSeen.has(k))) return false;
       keys.forEach(k => registerSeen.add(k)); return true;
@@ -646,12 +657,14 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       return !!learnerInScope(learnerId, r.villageId, r.militiaCategory);
     });
   const inspectionKindVn = (k: unknown) => ({ retest: "Kiểm tra lại", appeal: "Phúc khảo", inspection: "Phúc tra" } as Record<string, string>)[String(k || "")] || "Chưa xác định";
-  const lockedPeriodCount = new Set(registers.filter(({ record }) => record.status === "locked")
-    .map(({ record }) => String(record.payload?.period || "")).filter(Boolean)).size;
+  const lockedPeriodCount = lockedRegisterUnitPeriods(
+    registers.map(({ record }) => record), registerLearnerUnit).size;
+  const lockedLabels = lockedRegisterLabels(
+    registers.map(({ record }) => record), registerLearnerUnit);
   const registerSection = section("register_inspection", REPORT_KIND_LABELS.register_inspection, "quality",
     registers.length > 0 || inspections.length > 0, [
       { label: "Bản ghi sổ đăng ký", value: registers.length },
-      { label: "Kỳ đã khóa sổ", value: lockedPeriodCount },
+      { label: "Đơn vị/kỳ đã khóa sổ", value: lockedPeriodCount, detail: lockedLabels.join("; ") || undefined },
       { label: "Hồ sơ kiểm tra lại / phúc khảo / phúc tra", value: inspections.length },
       { label: "Hồ sơ đã chuẩn bị", value: inspections.filter(r => r.status === "prepared").length },
       { label: "Kiểm tra lại", value: inspections.filter(r => r.payload?.kind === "retest").length },
@@ -660,9 +673,10 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       { label: "Hồ sơ đã trình", value: inspections.filter(r => r.status === "submitted").length },
       { label: "Hồ sơ đã đóng", value: inspections.filter(r => r.status === "closed").length },
       { label: "Đã có kết luận xử lý", value: inspections.filter(r => String(r.payload?.outcome || "").trim()).length }
-    ], ["Loại hồ sơ", "Kỳ", "Người học / căn cứ", "Kết quả / trạng thái"],
+    ], ["Loại hồ sơ", "Đơn vị / kỳ", "Người học / căn cứ", "Kết quả / trạng thái"],
     [
-      ...registers.map(({ record, user }) => ["Sổ đăng ký kết quả", String(record.payload?.period || "Chưa ghi kỳ"),
+      ...registers.map(({ record, user }) => ["Sổ đăng ký kết quả",
+        `${registerUnitLabel(record, registerLearnerUnit(record)) || REPORT_UNIT_NAME} · ${String(record.payload?.period || "Chưa ghi kỳ")}`,
         String(user?.fullName || record.payload?.learnerName || "Người học"),
         `${String(record.payload?.result || "Chưa ghi kết quả")} · ${statusVn(record.status)}`]),
       ...inspections.map(r => {
@@ -670,7 +684,8 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
         const subject = learner?.fullName || r.payload?.learnerName || "Theo kỳ/đơn vị";
         const linked = r.payload?.linkedResult || r.payload?.linkedType || r.payload?.linkedRef || "Chưa liên kết";
         const outcome = r.payload?.outcome ? `${r.payload.outcome} (căn cứ: ${r.payload?.decisionBasis || "—"})` : "Chưa có kết luận";
-        return [inspectionKindVn(r.payload?.kind), String(r.payload?.period || "Chưa ghi kỳ"),
+        return [inspectionKindVn(r.payload?.kind),
+          `${registerUnitLabel(r, registerLearnerUnit(r)) || REPORT_UNIT_NAME} · ${String(r.payload?.period || "Chưa ghi kỳ")}`,
           `${subject} · Căn cứ: ${String(r.payload?.basis || "Chưa ghi căn cứ")} · Liên kết gốc: ${linked}`,
           `${statusVn(r.status)} · ${outcome}`];
       })
