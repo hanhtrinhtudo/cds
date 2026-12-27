@@ -60,35 +60,53 @@ check("hiệu quả thật: tử/mẫu, nguồn, kỳ; không thang tùy tiện"
 
 check("regression: Phase01 Lifecycle 5/10, không phải Phase01 Test (actor)", () => {
   const store = new MemoryQualityStore();
+  // BUG-B3-04: practice is never the auto-picked source and an unlinked
+  // later exam is never the retest; only the selected official attempt is.
   const evidence = remediationEvidenceFor({
     learnerId: "lifecycle",
     topics: [{ id: "t1", title: "Bài một", required: true, deadline: "2026-12-01" }],
     progress: [],
     quizAttempts: [{ id: "a1", userId: "lifecycle", topicId: "t1", score: 5, status: "submitted", wrongCount: 5, submittedAt: "2026-12-10" }],
-    examAttempts: [{ id: "a2", userId: "lifecycle", score: 8, status: "graded", submittedAt: "2026-12-20" }],
+    examAttempts: [
+      { id: "a0", userId: "lifecycle", score: 5, status: "graded", assessmentType: "official", submittedAt: "2026-12-09" },
+      { id: "a2", userId: "lifecycle", score: 8, status: "graded", assessmentType: "official", submittedAt: "2026-12-20" }
+    ],
     topicId: "t1", now: new Date("2026-12-25")
   });
-  assert.equal(evidence.baselineScore, 5); assert.equal(evidence.afterScore, 8);
+  assert.deepEqual(evidence.candidates.map((c: any) => c.attemptId), ["a2", "a0"]);
+  assert.equal(evidence.baselineScore, undefined); assert.equal(evidence.afterScore, undefined);
+  const selected = remediationEvidenceFor({
+    learnerId: "lifecycle",
+    topics: [{ id: "t1", title: "Bài một", required: true, deadline: "2026-12-01" }],
+    progress: [], quizAttempts: [],
+    examAttempts: [
+      { id: "a0", userId: "lifecycle", score: 5, status: "graded", assessmentType: "official", submittedAt: "2026-12-09" },
+      { id: "a2", userId: "lifecycle", score: 8, status: "graded", assessmentType: "official", submittedAt: "2026-12-20" },
+      { id: "a3", userId: "lifecycle", score: 8, status: "graded", assessmentType: "official", submittedAt: "2026-12-21", remediationAssignmentId: "rem1", baselineAttemptId: "a0" }
+    ],
+    topicId: "t1", sourceAttemptId: "a0", reviewAssignmentId: "rem1", now: new Date("2026-12-25")
+  });
+  assert.equal(selected.baselineScore, 5); assert.equal(selected.afterScore, 8); assert.equal(selected.delta, 3);
   const plan = store.upsert(officer, { id: "rem1", type: "remediation", learnerId: "lifecycle", status: "planned",
     payload: { learnerId: "lifecycle", learnerName: "Phase01 Test", topicId: "t1", topicTitle: "t1", reason: evidence.summary,
       action: "Ôn lại", dueDate: "2026-12-30", status: "planned", createdBy: "Phase01 Test",
-      baselineScore: 5, sourceAttemptId: "a1", evidenceSummary: evidence.summary } }).record;
+      baselineScore: 5, sourceAttemptId: "a0", baselineAttemptId: "a0", evidenceSummary: selected.summary } }).record;
   assert.equal(plan.payload.learnerName, "Phase01 Lifecycle Learner");
   assert.equal(plan.payload.unitName, "Ban CHQS xã Yên Thế");
   assert.equal(plan.createdBy, "officer-test");
   assert.equal(plan.payload.topicTitle, "Bài học"); // never a raw ID as title
   // duplicate active plan blocked
   assert.throws(() => store.upsert(officer, { id: "rem2", type: "remediation", learnerId: "lifecycle", status: "planned",
-    payload: { learnerId: "lifecycle", topicId: "t1", reason: "x", action: "y", dueDate: "2026-12-30", status: "planned" } }), /đang mở/);
+    payload: { learnerId: "lifecycle", topicId: "t1", reason: "x", action: "y", dueDate: "2026-12-30", status: "planned" } }), /không tạo trùng/);
   // cannot jump planned -> completed, completion needs evidence + retest
   assert.throws(() => store.upsert(officer, { id: "rem1", type: "remediation", learnerId: "lifecycle", status: "completed",
-    payload: { ...plan.payload, status: "completed", completionEvidence: "x", retestAttemptId: "a2", afterScore: 8 } }, 1), /Chuyển trạng thái/);
+    payload: { ...plan.payload, status: "completed", completionEvidence: "x", retestAttemptId: "a3", afterScore: 8 } }, 1), /Chuyển trạng thái/);
   const started = store.upsert(officer, { id: "rem1", type: "remediation", learnerId: "lifecycle", status: "in_progress",
     payload: { ...plan.payload, status: "in_progress" } }, 1).record;
   assert.throws(() => store.upsert(officer, { id: "rem1", type: "remediation", learnerId: "lifecycle", status: "completed",
     payload: { ...started.payload, status: "completed" } }, 2), /minh chứng|kiểm tra lại/);
   const done = store.upsert(officer, { id: "rem1", type: "remediation", learnerId: "lifecycle", status: "completed",
-    payload: { ...started.payload, status: "completed", completionEvidence: "Kiểm tra lại 8/10", retestAttemptId: "a2", afterScore: 8 } }, 2).record;
+    payload: { ...started.payload, status: "completed", completionEvidence: "Kiểm tra lại 8/10", retestAttemptId: "a3", afterScore: 8 } }, 2).record;
   assert.equal(done.status, "completed");
 });
 
