@@ -50,7 +50,7 @@
     "test:wp03:assign-session": "tsx scripts/wp03-assign-session.test.mts",
     "test:wp03-batch2": "tsx scripts/wp03-assign-session.test.mts && tsx scripts/wp03-attendance.test.mts && tsx scripts/wp03-interactive.test.mts",
     "test:wp03:remediation": "tsx scripts/wp03-remediation.test.mts && tsx scripts/wp03-b3-remediation.test.mts",
-    "test:wp03-batch3": "tsx scripts/wp03-qb-exam.test.mts && tsx scripts/wp03-resolution.test.mts && tsx scripts/wp03-remediation.test.mts && tsx scripts/wp03-b3-remediation.test.mts && tsx scripts/wp03-b3-official-consistency.test.mts && tsx scripts/wp03-b3-02-exam-load.test.mts",
+    "test:wp03-batch3": "tsx scripts/wp03-qb-exam.test.mts && tsx scripts/wp03-resolution.test.mts && tsx scripts/wp03-remediation.test.mts && tsx scripts/wp03-b3-remediation.test.mts && tsx scripts/wp03-b3-official-consistency.test.mts && tsx scripts/wp03-b3-02-exam-load.test.mts && tsx scripts/wp03-b3-05-profile.test.mts",
     "test:wp03:resolution": "tsx scripts/wp03-resolution.test.mts",
     "test:wp03:qb-exam": "tsx scripts/wp03-qb-exam.test.mts",
     "test:wp03:b3-official": "tsx scripts/wp03-b3-official-consistency.test.mts",
