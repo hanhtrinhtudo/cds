@@ -46,12 +46,12 @@ assert.match(app, /id="bottom-navigation-dock"/);
 assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 
-assert.match(dashboard, /Nhiệm vụ hôm nay/);
+assert.match(dashboard, /id="today-task-title"/);
 assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
-assert.match(dashboard, /id="quick-actions"/);
+assert.match(dashboard, /aria-label="Tổng quan học tập"/);
 assert.match(dashboard, /grid-cols-3/);
-assert.match(app, /desktopMoreItems/);
+assert.match(app, /wp04_mobile/);
 assert.match(app, /Khám phá/);
 
 assert.match(css, /width:\s*100vw/);

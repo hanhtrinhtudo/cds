@@ -101,6 +101,8 @@ eq(profile.attendance.present, 1, "attendance from backend session");
 // DISC-02: no bundled mock news fallback in source.
 const newsSrc = readFileSync(new URL("../src/services/newsService.ts", import.meta.url), "utf8");
 ok(!newsSrc.includes("legacyNews") && !newsSrc.includes("legacyPolicyDocs"), "no mock news/policy fallback");
+ok(newsSrc.includes("NEWS_SOURCE_UNAVAILABLE") && newsSrc.includes("extractNewsRows"),
+  "unconfigured Preview news is explicit unavailable, malformed payload is not empty");
 
 // AI-01/03/04: approved source gate, TEST only when allowed, injection, golden refusals.
 const lesson = { id: "L1", type: "lesson", status: "published",
@@ -119,5 +121,18 @@ ok(!guardAIAnswer("Kết luận bịa không có nguồn.", []).ok, "ungrounded 
 const verifier = readFileSync(new URL("../src/components/Wp04BrowserVerifier.tsx", import.meta.url), "utf8");
 ok(verifier.includes("deploy-preview-4--cdspct.netlify.app") && verifier.includes("wp04_verify"), "verifier TEST gate");
 ok(!verifier.includes("cdspct.netlify.app/\""), "verifier no Production path");
+for (const token of ['militiaCategory: "on_site"', "basis:", "approver:", "audience:",
+  "expectedVersion: approvedLesson.record.version", "lessonId, lessonTitle",
+  "expectedVersion: submittedReflection.record.version",
+  "expectedVersion: returnedReflection.record.version",
+  "expectedVersion: resubmittedReflection.record.version",
+  "examId: examPayload.id", "Tải JSON", "UAT04-LOCK-BASELINE"]) {
+  ok(verifier.includes(token), `verifier live contract: ${token}`);
+}
+const appSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+ok(appSrc.includes("wp04_mobile") && appSrc.includes("[360, 390]"),
+  "Preview-only 360/390 mobile frame for UAT-03");
+ok(appSrc.includes("!newsService.isConfigured()"),
+  "unconfigured news does not create global load-error banner");
 
 console.log(`wp04.test.mts: ${n} assertions PASS`);
