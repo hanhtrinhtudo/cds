@@ -10,9 +10,31 @@ trường frontend tương ứng.
 | File trong repo | Project đích | Biến frontend | Trạng thái source |
 | --- | --- | --- | --- |
 | `CDS_PHASE02_TEST_APPS_SCRIPT.gs` | TEST cách ly `V6_PRO_SHEET_API_REBUILT_STAGING` (Deploy Preview) | `VITE_LEGACY_AUTH_API_URL` (ghim TEST) | Bản đầy đủ trong repo; file bài giảng ghim thư mục `CDS_BAI_GIANG_TEST` theo ID — xem `docs/wp03-lesson-files.md` |
-| `PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs` | Auth/quản lý lực lượng (bản thay thế hoàn chỉnh auth v5) | `VITE_LEGACY_AUTH_API_URL` | Bản đầy đủ trong repo; vẫn phải sao lưu source + sheet đang chạy trước khi thay |
+| `PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs` | Auth/quản lý lực lượng (bản thay thế hoàn chỉnh auth v5) | `VITE_LEGACY_AUTH_API_URL` | Bản đầy đủ trong repo; WP-06 BE-01 đã bổ sung handler còn thiếu so với frontend (organization/assignment/remedial/achievement/centralized/interactive/spaced-review/listNews/searchDocs/check-answer/AI verified context) từ logic đã nghiệm thu trên TEST, giữ cấu hình Production riêng; chưa deploy — vẫn phải sao lưu source + sheet đang chạy trước khi thay, chạy `authorizeNewsExternalRequest()` một lần để cấp quyền UrlFetchApp |
 | `KIEM_TRA_OFFICIAL_SUBMIT_PATCH.gs` | Kiểm tra chính thức (patch, không thay toàn bộ) | `VITE_EXAM_API_URL` | **Thiếu source gốc** — cần export từ project đang chạy để gắn route + kiểm tra bank còn mở |
 | `THI_THU_LEADERBOARD_LLTT_PATCH.gs` | Thi thử DQTV/LLTT (patch submitResult/myResults/leaderboard) | `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL`, folder `VITE_BANK_DQTV` / `VITE_BANK_LLTT` | **Thiếu source gốc** — cần export để đối chiếu tên sheet/cột kết quả thật |
+
+## BE-02: BLOCKED — tài nguyên chủ sở hữu cần cấp
+
+Kiểm tra/Thi thử **chưa thể đóng** vì thiếu source gốc đang chạy. Chủ sở
+hữu từng project cần cấp đúng các tài nguyên sau (export, không kèm secret):
+
+1. Source hiện tại của project Kiểm tra (`VITE_EXAM_API_URL`): toàn bộ
+   file `.gs`/`appsscript.json`, đặc biệt `doGet`/`doPost`, route
+   `listBanks/questions/submit/results/leaderboard`, logic kiểm tra bank
+   còn mở/đã kết thúc (`bank_not_found`/`bank_ended`) và tên sheet/cột kết
+   quả thật mà `results`/`leaderboard` đang đọc.
+2. Source hiện tại của project Thi thử (`VITE_MOCK_EXAM_API_URL` /
+   `VITE_TRY_EXAM_API_URL`): route `listBanks/questions/questionsXlsx/
+   submitResult/myResults/leaderboard`, tên sheet/cột kết quả thật, cách
+   phân biệt bank DQTV/LLTT đang chạy.
+3. Xác nhận deployment đang dùng (URL giữ nguyên khi deploy version mới)
+   và quyền sao lưu spreadsheet kết quả trước khi gắn patch.
+
+Khi có source gốc mới đối chiếu/gắn patch/kiểm idempotency-identity trên
+bản thật được; hiện mới kiểm được hợp đồng patch tĩnh
+(`scripts/wp06-backend.test.mts`) và phía frontend
+(`scripts/official-exam-submit.test.mts`).
 
 ## Vai trò chuẩn (auth v5 + frontend)
 
