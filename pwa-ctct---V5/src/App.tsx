@@ -55,7 +55,7 @@ import { offlineSyncQueue, OfflineSyncItem } from "./services/offlineSyncQueue";
 import { submitPendingFirst, analyticsEventForConfirmedItem } from "./services/pendingSync";
 import {
   SourceLoadStates, beginSources, applySettledSources, failedSourceKeys,
-  sourceLoadMessage, settleSources, withLoadTimeout, errorState
+  sourceLoadMessage, settleSources, withLoadTimeout, errorState, withBoundedRetry
 } from "./utils/loadState";
 import { analyticsService, AnalyticsEventPayload, AnalyticsEventType } from "./services/analyticsService";
 import { scrollAppToTop } from "./utils/scroll";
@@ -437,7 +437,15 @@ export default function App() {
     const canViewAuditLogs = permissionService.canViewAuditLogs(sessionUser);
     return {
       session: {
-        load: () => settleBootstrap(authService.me(), SOURCE_LABELS.session),
+        // PERF-02: one cold/slow Apps Script `me` response used to trip
+        // the 8s bootstrap race and pin the "Chưa tải được: phiên đăng
+        // nhập" banner until manual retry. Bounded-retry transient
+        // failures only (timeout/network/429/5xx); auth/403 verdicts
+        // resolve immediately, and exhaustion keeps previous session
+        // data as stale instead of a fabricated logged-out/zero state.
+        load: () => withBoundedRetry(
+          () => settleBootstrap(authService.me(), SOURCE_LABELS.session),
+          { maxAttempts: 3, delaysMs: [400, 1200] }),
         apply: (user: User | null) => {
           setCurrentUser(user);
           if (user) {
@@ -1439,7 +1447,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-20px)] app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
                   <div className="flex justify-between items-center border-b pb-1">
                     <AppLabel as="span" color="muted" uppercase>Thông báo</AppLabel>
-                    <button onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
+                    <button type="button" onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
                   </div>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
                     {notifications.length > 0 ? (
@@ -1447,7 +1455,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                         <div key={notif.id} className="p-2 bg-slate-50 rounded-lg border border-[var(--app-color-divider)] relative text-caption leading-relaxed">
                           <p className="font-bold text-[var(--app-color-text-primary)]">{notif.title}</p>
                           <p className="text-[var(--app-color-text-muted)] mt-0.5">{notif.message}</p>
-                          <button
+                          <button type="button"
                             onClick={() => handleDismissNotification(notif.id)}
                             className="absolute top-1.5 right-1.5 text-[var(--app-color-text-muted)] hover:text-red-500"
                             title="Xóa thông báo"
