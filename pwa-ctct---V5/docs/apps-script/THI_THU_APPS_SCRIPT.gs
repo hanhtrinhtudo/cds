@@ -425,7 +425,14 @@ function doGet(e){
         const type = mime === MimeType.GOOGLE_SHEETS ? 'gsheet'
           : /spreadsheetml\.sheet/i.test(mime) ? 'xlsx' : 'other';
         if (type === 'other') continue;
-        banks.push({ id: f.getId(), title: f.getName(), type, origId: f.getId(), isShortcut: false, folderId });
+        // R01: đếm câu hợp lệ thực tế từ sheet ngân hàng; không đọc được/
+        // trống/trùng mã xung đột -> questionCount null/0 + valid=false để
+        // frontend hiện trung thực và khóa mở, không mặc định 50 câu.
+        var counted = countBankQuestions_(f.getId(), { file: f });
+        banks.push({ id: f.getId(), title: f.getName(), type, origId: f.getId(), isShortcut: false, folderId,
+          questionCount: counted.count, totalOverride: counted.count,
+          actualQuestionCount: counted.count, configuredQuestionCount: counted.count,
+          eligibleQuestionCount: counted.count, questionCountValid: counted.valid });
       }
       return json_({ ok:true, banks });
     }
@@ -591,6 +598,49 @@ function loadBankQuestions_(fileId, bankFile){
   }
   return readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(fileId), SHEET_QUESTIONS);
 }
+/** Câu hợp lệ sẽ cấp: đủ nội dung + 4 phương án A-D + đáp án A-D, mã duy
+ *  nhất (trùng mã khác nội dung/đáp án là ngân hàng không hợp lệ). */
+function validBankQuestions_(bankQuestions){
+  var seen = {}, unique = [];
+  (bankQuestions || []).forEach(function(q){
+    var opts = q && q.options || {};
+    if(!q || !String(q.question || '').trim() ||
+       ['A','B','C','D'].some(function(k){ return !String(opts[k] || '').trim(); }) ||
+       ['A','B','C','D'].indexOf(q.answer) < 0) throw new Error('invalid_bank');
+    if(seen[q.id]){
+      if(seen[q.id].answer !== q.answer || foldText_(seen[q.id].question) !== foldText_(q.question)) {
+        throw new Error('invalid_bank');
+      }
+      return;
+    }
+    seen[q.id] = q; unique.push(q);
+  });
+  if(!unique.length || unique.length > 1000) throw new Error('invalid_bank');
+  return unique;
+}
+/** Đếm câu thực tế của một file ngân hàng cho listBanks (cache theo phiên
+ *  bản file: file sửa -> lastUpdated đổi -> đếm lại). */
+function countBankQuestions_(fileId, bankFile){
+  var cache = null, cacheKey = '';
+  try {
+    if(typeof CacheService !== 'undefined'){
+      cache = CacheService.getScriptCache();
+      var updated = bankFile.file.getLastUpdated ? bankFile.file.getLastUpdated().getTime() : 0;
+      cacheKey = 'tt_qcount_' + fileId + '_' + updated;
+      var hit = cache.get(cacheKey);
+      if(hit) return JSON.parse(hit);
+    }
+  } catch(e) { cache = null; }
+  var out;
+  try {
+    var unique = validBankQuestions_(loadBankQuestions_(fileId, bankFile));
+    out = { count: unique.length, valid: true };
+  } catch(e) {
+    out = { count: null, valid: false };
+  }
+  try { if(cache) cache.put(cacheKey, JSON.stringify(out), 300); } catch(e) {}
+  return out;
+}
 function seededShuffle_(arr, seed){
   var a = arr.slice();
   var st = 0;
@@ -646,21 +696,15 @@ function startTtAttempt_(payload){
         a.examCode === examCode && a.mode === mode && a.status === 'in_progress';
     })[0];
     if(inProgress) return ttAttemptResponse_(inProgress, JSON.parse(inProgress.snapshotJson));
-    var bankQuestions = loadBankQuestions_(fileId, bankFile) || [];
-    var seen = {}, unique = [];
-    bankQuestions.forEach(function(q){
-      if(seen[q.id]){
-        if(seen[q.id].answer !== q.answer || foldText_(seen[q.id].question) !== foldText_(q.question)) {
-          throw new Error('invalid_bank');
-        }
-        return;
-      }
-      seen[q.id] = q; unique.push(q);
-    });
-    if(!unique.length || unique.length > 1000) throw new Error('invalid_bank');
-    var limit = intOrNaN_(payload.limit);
+    var unique = validBankQuestions_(loadBankQuestions_(fileId, bankFile) || []);
+    // R01: số câu thẻ đã hiện (expectedQuestionCount) và mọi limit gửi kèm
+    // phải khớp đúng số câu thực tế sẽ cấp/chấm; lệch -> không mở lượt.
+    var expected = payload.expectedQuestionCount === undefined || payload.expectedQuestionCount === null
+      ? null : intOrNaN_(payload.expectedQuestionCount);
+    if(expected !== null && expected !== unique.length) throw new Error('invalid_bank');
+    var limit = payload.limit === undefined || payload.limit === null ? null : intOrNaN_(payload.limit);
+    if(limit !== null && limit !== unique.length) throw new Error('invalid_bank');
     var snapshot = seededShuffle_(unique, examCode + '_' + attemptId);
-    if(limit > 0 && limit < snapshot.length) snapshot = snapshot.slice(0, limit);
     var startedAt = nowVN();
     sh.appendRow([attemptId, actor.username, actor.userId, examCode, target, mode,
       snapshot.map(function(q){ return q.id; }).join(','), JSON.stringify(snapshot),

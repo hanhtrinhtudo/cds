@@ -123,6 +123,7 @@ function authUserFromToken_(token){
   var iRole = headerIndex_(uHead, ['vaitro','role']);
   var iStatus = headerIndex_(uHead, ['trangthai','status']);
   var iTarget = headerIndex_(uHead, ['doituong','target','audience','nhomdoituong']);
+  var iCategory = headerIndex_(uHead, ['militiacategory','nhomluc luong','nhomlaucluong','category']);
   if(iId < 0) throw new Error('identity_not_configured');
   for(var u = 1; u < uVals.length; u++){
     if(String(uVals[u][iId] || '') !== userId) continue;
@@ -134,7 +135,8 @@ function authUserFromToken_(token){
       userName: iName >= 0 ? String(uVals[u][iName] || '').trim() : '',
       userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
       role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : '',
-      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : ''
+      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : '',
+      militiaCategory: iCategory >= 0 ? String(uVals[u][iCategory] || '').trim() : ''
     };
   }
   return null;
@@ -195,6 +197,12 @@ function ensureSheet_(name, headers){
 /** Ép ghi lại hàng tiêu đề (việt hoá) mỗi lần gọi */
 
 function parseTs_(v){
+  // R03: không ghi/không hợp lệ/sentinel (epoch, năm > 2100) -> null,
+  // hiển thị "Không giới hạn", không hiện năm tối đa của JS.
+  var d = parseTsRaw_(v);
+  return d && d.getTime() > 0 && d.getFullYear() <= 2100 ? d : null;
+}
+function parseTsRaw_(v){
   if (!v) return null;
   if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v)) return v;
   const s = String(v).trim();
@@ -205,10 +213,17 @@ function parseTs_(v){
       const norm = off.includes(':') ? off : (off.slice(0,3)+':'+off.slice(3));
       return new Date(`${Y.padStart(4,'0')}-${String(M).padStart(2,'0')}-${String(D).padStart(2,'0')}T${String(h).padStart(2,'0')}:${mi}:${(se||'00')}${norm}`);
     }
-    return new Date(Number(Y), Number(M)-1, Number(D), Number(h), Number(mi), Number(se||0));
+    var naive = new Date(Number(Y), Number(M)-1, Number(D), Number(h), Number(mi), Number(se||0));
+    return naive.getFullYear() === Number(Y) && naive.getMonth() === Number(M)-1 &&
+      naive.getDate() === Number(D) && naive.getHours() === Number(h) &&
+      naive.getMinutes() === Number(mi) ? naive : null;
   }
   m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
-  if (m) return new Date(+m[3], +m[2]-1, +m[1], +(m[4]||0), +(m[5]||0));
+  if (m){
+    var vi = new Date(+m[3], +m[2]-1, +m[1], +(m[4]||0), +(m[5]||0));
+    return vi.getFullYear() === +m[3] && vi.getMonth() === +m[2]-1 &&
+      vi.getDate() === +m[1] ? vi : null;
+  }
   const d = new Date(s);
   return isNaN(d) ? null : d;
 }
@@ -256,6 +271,7 @@ function lookupUser_(userIdOrUsername){
     const iRole = headerIndex_(head, ['vaitro','role']);
     const iStatus = headerIndex_(head, ['trangthai','status']);
     const iTarget = headerIndex_(head, ['doituong','target','audience','nhomdoituong']);
+    const iCategory = headerIndex_(head, ['militiacategory','category']);
 
     for(let r=1;r<vals.length;r++){
       const row = vals[r];
@@ -269,7 +285,8 @@ function lookupUser_(userIdOrUsername){
           userUnit: iUnit>=0? String(row[iUnit]): '',
           role: iRole>=0? String(row[iRole]||'').trim(): '',
           status: iStatus>=0? String(row[iStatus]||'').trim(): '',
-          target: iTarget>=0? String(row[iTarget]||'').trim(): ''
+          target: iTarget>=0? String(row[iTarget]||'').trim(): '',
+          militiaCategory: iCategory>=0? String(row[iCategory]||'').trim(): ''
         };
       }
     }
@@ -395,25 +412,71 @@ function ensureBanks_(){
 
 /* ======= HỖ TRỢ NHIỀU ĐỐI TƯỢNG — CSV/JSON ======= */
 
-// Đếm số câu hỏi trong 1 file JSON
-function countQuestionsInJsonFile_(file){
-  try{
-    const parsed = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
-    const arr = Array.isArray(parsed) ? parsed
-              : (Array.isArray(parsed.questions) ? parsed.questions : []);
-    return arr.length;
-  }catch(e){
-    return 0;
-  }
+/** Câu hợp lệ sẽ cấp: mã duy nhất, đủ nội dung/phương án, đáp án trong
+ *  phạm vi phương án. Ngân hàng trống/trùng mã/thiếu phương án -> invalid. */
+function validQuestions_(all){
+  const seen = {};
+  (all || []).forEach(q => {
+    const key = String(q && q.id);
+    if(seen[key]) throw new Error('invalid_bank');
+    seen[key] = true;
+    if(!q || !String(q.text || '').trim() || !Array.isArray(q.opts) || q.opts.length < 2 ||
+       q.opts.some(o => !String(o || '').trim()) ||
+       !(Number.isInteger(q.correct) && q.correct >= 0 && q.correct < q.opts.length)) {
+      throw new Error('invalid_bank');
+    }
+  });
+  if(!all || !all.length || all.length > 1000) throw new Error('invalid_bank');
+  return all;
 }
-// Đếm số câu hỏi trong 1 file CSV (trừ hàng tiêu đề)
-function countQuestionsInCsvFile_(file){
-  try{
-    const rows = Utilities.parseCsv(file.getBlob().getDataAsString('UTF-8'));
-    return Math.max(0, (rows || []).length - 1);
-  }catch(e){
-    return 0;
+/** Số câu hợp lệ thực tế của một diện; không đọc được/không hợp lệ -> null. */
+function countValidQuestions_(fid, target){
+  try { return validQuestions_(loadQuestionsFromFolder_(fid, target)).length; }
+  catch(e){ return null; }
+}
+/** Cấu hình totalOverride: rỗng -> null; có ghi phải là số nguyên 1..1000. */
+function parseTotalOverride_(raw){
+  if(raw === undefined || raw === null || String(raw).trim() === '') {
+    return { configured: null, valid: true };
   }
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 1000
+    ? { configured: n, valid: true }
+    : { configured: null, valid: false };
+}
+/**
+ * Phân giải số câu sẽ cấp của một ngân hàng (R01):
+ * - targets[].questionCount = số câu sẽ cấp cho diện đó (cấu hình
+ *   totalOverride nếu ngân hàng đủ câu, ngược lại null = không mở được);
+ * - targets[].eligibleQuestionCount = số câu hợp lệ thực tế của diện;
+ * - questionCount cấp kỳ = số sẽ cấp khi mọi diện như nhau, khác nhau
+ *   theo diện -> null (frontend phân giải theo diện đã chọn);
+ * - questionCountValid=false khi trống/lệch cấu hình/không đọc được.
+ * Không cộng số câu các diện, không dùng questionCount lưu sẵn trong sheet.
+ */
+function resolveBankQuestionCount_(fid, totalOverrideRaw){
+  const parsed = parseTotalOverride_(totalOverrideRaw);
+  const targets = detectTargetsInFolder_(fid).map(t => {
+    const eligible = t.eligibleQuestionCount;
+    const deliverable = parsed.valid && eligible !== null &&
+      (parsed.configured === null || eligible >= parsed.configured)
+      ? (parsed.configured === null ? eligible : parsed.configured)
+      : null;
+    return { key: t.key, label: t.label, questionCount: deliverable,
+      eligibleQuestionCount: eligible };
+  });
+  const deliverables = targets.map(t => t.questionCount);
+  const valid = parsed.valid && targets.length > 0 &&
+    deliverables.every(c => c !== null && c >= 1);
+  const distinct = [...new Set(deliverables.filter(c => c !== null))];
+  return {
+    targets,
+    configured: parsed.configured,
+    configuredValid: parsed.valid,
+    questionCount: valid && distinct.length === 1 ? distinct[0] : null,
+    eligibleQuestionCount: targets.length === 1 ? targets[0].eligibleQuestionCount : null,
+    valid,
+  };
 }
 
 /**
@@ -422,83 +485,35 @@ function countQuestionsInCsvFile_(file){
  * - questions_sq.csv                -> Đối tượng Sĩ quan  (key: SQ)
  * - questions_qncn.csv              -> Đối tượng QNCN     (key: QNCN)
  * - (tuỳ chọn) questions.json, questions_sq.json ... -> vẫn đọc được
+ * Mỗi diện đếm câu hợp lệ thực tế đúng file sẽ cấp cho diện đó
+ * (ưu tiên CSV như loadQuestionsFromFolder_), không đếm dòng thô.
  */
 function detectTargetsInFolder_(fid){
   const f = DriveApp.getFolderById(fid);
-  const targets = [];
-
-  const LABELS = {
-    sq:   'Sĩ quan',
-    qncn: 'QNCN'
-  };
-
+  const LABELS = { sq: 'Sĩ quan', qncn: 'QNCN' };
+  const keys = [];
+  let hasCsvFallback = false;
   const it = f.getFiles();
   while(it.hasNext()){
-    const file = it.next();
-    const rawName = String(file.getName() || '');
-    const name = rawName.toLowerCase();
-
-    // 1) File chung: questions.csv / questions.json
+    const name = String(it.next().getName() || '').toLowerCase();
     if(name === 'questions.csv' || name === 'questions.json'){
-      const cnt = name.endsWith('.csv')
-        ? countQuestionsInCsvFile_(file)
-        : countQuestionsInJsonFile_(file);
-      targets.push({
-        key: '',
-        label: 'Cán bộ, QNCN',
-        questionCount: cnt
-      });
+      if(keys.indexOf('') < 0) keys.push('');
       continue;
     }
-
-    // 2) File theo đối tượng: questions_sq.csv/json, questions_qncn.csv/json,...
     const m = name.match(/^questions_([a-z0-9]+)\.(csv|json)$/);
     if(m){
-      const keyRaw  = m[1];          // sq / qncn / ...
-      const ext     = m[2];          // csv | json
-      const keyUpper = keyRaw.toUpperCase();
-      const label   = LABELS[keyRaw] || keyUpper;
-      const cnt = (ext === 'csv')
-        ? countQuestionsInCsvFile_(file)
-        : countQuestionsInJsonFile_(file);
-
-      targets.push({
-        key: keyUpper,
-        label: label,
-        questionCount: cnt
-      });
+      const key = m[1].toUpperCase();
+      if(keys.indexOf(key) < 0) keys.push(key);
+      continue;
     }
+    if(name.endsWith('.csv')) hasCsvFallback = true;
   }
-
-  // Nếu vẫn không tìm thấy gì -> fallback: bất kỳ file CSV nào
-  if(!targets.length){
-    let csv = null;
-    const it2 = f.getFiles();
-    while(it2.hasNext()){
-      const ff = it2.next();
-      const name = String(ff.getName()||'').toLowerCase();
-      if(name.endsWith('.csv')){
-        csv = ff;
-        break;
-      }
-    }
-    if(csv){
-      const cnt = countQuestionsInCsvFile_(csv);
-      targets.push({
-        key: '',
-        label: 'Cán bộ, QNCN',
-        questionCount: cnt
-      });
-    }
-  }
-  return targets;
-}
-
-/** Tổng số câu trong folder (cộng của tất cả đối tượng) */
-function countQuestionsInFolder_(fid){
-  const targets = detectTargetsInFolder_(fid);
-  if(!targets.length) return 0;
-  return targets.reduce((s,t)=> s + Number(t.questionCount || 0), 0);
+  if(!keys.length && hasCsvFallback) keys.push('');
+  return keys.map(key => ({
+    key,
+    label: key === '' ? 'Cán bộ, QNCN' : (LABELS[key.toLowerCase()] || key),
+    eligibleQuestionCount: countValidQuestions_(fid, key),
+  }));
 }
 
 /* ================== ADMIN SCAN BANKS (tự đồng bộ SHEET) ================== */
@@ -538,7 +553,10 @@ function admin_scanBanks() {
     const durationSec  = Number(pick('durationSec', CFG.DEFAULT_DURATION)) || CFG.DEFAULT_DURATION;
     const totalOverride= pick('totalOverride','');
     const disabled     = pick('disabled','');
-    const qCount = countQuestionsInFolder_(row.folderId);
+    // Ghi lại số câu sẽ cấp thực tế (null -> 0 trong sheet); API listBanks
+    // luôn đếm lại từ ngân hàng, không tin số lưu sẵn này.
+    const resolvedCount = resolveBankQuestionCount_(row.folderId, totalOverride);
+    const qCount = resolvedCount.questionCount === null ? 0 : resolvedCount.questionCount;
     const rowValues = [
       bankId,
       title,
@@ -580,7 +598,8 @@ function getBanks_() {
     const start = parseTs_(sheet.startAt || bjson.startAt);
     const end   = parseTs_(sheet.endAt   || bjson.endAt);
     const durationSec   = Number(sheet.durationSec || bjson.durationSec || CFG.DEFAULT_DURATION);
-    const totalOverride = Number(sheet.totalOverride || bjson.totalOverride || '') || null;
+    const totalOverrideRaw = sheet.totalOverride !== undefined && String(sheet.totalOverride).trim() !== ''
+      ? sheet.totalOverride : bjson.totalOverride;
     const disabled      = bool_(sheet.disabled || bjson.disabled);
     const allowedUnitsRaw = sheet.allowedUnits || sheet.units || bjson.allowedUnits || bjson.units || '';
     const allowedUnits = (Array.isArray(allowedUnitsRaw) ? allowedUnitsRaw : String(allowedUnitsRaw).split(/[,;|]/))
@@ -599,13 +618,11 @@ function getBanks_() {
       status = 'closed';
       statusLabel = 'ĐÃ KẾT THÚC';
     }
-    const startAtLocal = start ? Utilities.formatDate(start, CFG.TZ, "HH:mm dd/MM/yyyy") : "";
-    const endAtLocal   = end   ? Utilities.formatDate(end,   CFG.TZ, "HH:mm dd/MM/yyyy") : "";
-    // Đối tượng: quét trực tiếp folder, không lưu trong Banks
-    const targets = detectTargetsInFolder_(row.folderId);
-    const questionCount = sheet.questionCount
-      ? Number(sheet.questionCount)
-      : countQuestionsInFolder_(row.folderId);
+    const startAtLocal = start ? Utilities.formatDate(start, CFG.TZ, "HH:mm dd/MM/yyyy") : "Không giới hạn";
+    const endAtLocal   = end   ? Utilities.formatDate(end,   CFG.TZ, "HH:mm dd/MM/yyyy") : "Không giới hạn";
+    // R01: đếm câu hợp lệ thực tế theo diện + đối chiếu cấu hình; bỏ qua
+    // questionCount lưu sẵn trong sheet Banks (có thể cũ/lệch ngân hàng).
+    const resolved = resolveBankQuestionCount_(row.folderId, totalOverrideRaw);
     return {
       bankId: row.bankId,
       title,
@@ -618,9 +635,13 @@ function getBanks_() {
       startAtLocal,
       endAtLocal,
       durationSec,
-      totalOverride,
-      questionCount,
-      targets,
+      totalOverride: resolved.configured,
+      configuredQuestionCount: resolved.configured,
+      questionCount: resolved.questionCount,
+      actualQuestionCount: resolved.questionCount,
+      eligibleQuestionCount: resolved.eligibleQuestionCount,
+      questionCountValid: resolved.valid,
+      targets: resolved.targets,
       allowedUnits,
       revealAnswers
     };
@@ -708,8 +729,13 @@ function loadQuestionsFromFolder_(fid, target){
           let opts = [];
           if(o.opts){ try{ const tmp=JSON.parse(o.opts); if(Array.isArray(tmp)) opts=tmp.map(String);}catch(e){} }
           if(!opts.length){
-            opts=[o.optA,o.optB,o.optC,o.optD, o.A,o.B,o.C,o.D]
-              .filter(v=>v!==undefined&&v!=='').map(String).slice(0,4);
+            // Giữ đúng vị trí phương án: lọc bỏ ô trống ở giữa sẽ dịch
+            // chỉ số đáp án đúng; câu thiếu phương án bị validQuestions_ loại.
+            const named=[o.optA,o.optB,o.optC,o.optD];
+            const lettered=[o.A,o.B,o.C,o.D];
+            opts=(named.some(v=>v!==undefined&&String(v).trim()!=='') ? named : lettered)
+              .map(v=>String(v===undefined||v===null?'':v));
+            while(opts.length && opts[opts.length-1].trim()==='') opts.pop();
           }
           const correct = Number(o.correct || 0);
           const topic = String(o.topic||'').trim();
@@ -723,20 +749,23 @@ function loadQuestionsFromFolder_(fid, target){
   throw new Error('questions_file_not_found');
 }
 
-function buildAttemptSnapshot_(bank, target, attemptId){
+function buildAttemptSnapshot_(bank, target, attemptId, expectedQuestionCount){
   const tgt = String(target || '').toUpperCase();
-  const all = loadQuestionsFromFolder_(bank.folderId, tgt);
-  const seen = {};
-  all.forEach(q => {
-    const key = String(q.id);
-    if(seen[key]) throw new Error('invalid_bank');
-    seen[key] = true;
-    if(!q.text || !Array.isArray(q.opts) || q.opts.length < 2 ||
-       !(q.correct >= 0 && q.correct < q.opts.length)) throw new Error('invalid_bank');
-  });
-  const totalOverride = bank.totalOverride && Number(bank.totalOverride) > 0 ? Number(bank.totalOverride) : null;
+  let all;
+  try { all = validQuestions_(loadQuestionsFromFolder_(bank.folderId, tgt)); }
+  catch(e){ throw new Error('invalid_bank'); }
+  // R01: cấu hình totalOverride vượt số câu thực tế, hoặc số câu thẻ đã
+  // hiện lệch số sẽ cấp, đều không mở lượt — không cấp ít hơn cấu hình
+  // rồi chấm trên mẫu số khác.
+  const parsed = parseTotalOverride_(bank.totalOverride);
+  if(!parsed.valid) throw new Error('invalid_bank');
+  if(parsed.configured !== null && all.length < parsed.configured) {
+    throw new Error('invalid_bank');
+  }
   let qs = shuffle_(all, bank.bankId + '_' + (tgt || 'bank') + '_' + attemptId);
-  if(totalOverride && totalOverride < qs.length) qs = qs.slice(0, totalOverride);
+  if(parsed.configured !== null) qs = qs.slice(0, parsed.configured);
+  if(expectedQuestionCount !== undefined && expectedQuestionCount !== null &&
+     Number(expectedQuestionCount) !== qs.length) throw new Error('invalid_bank');
   if(!qs.length || qs.length > 1000) throw new Error('invalid_bank');
   return qs.map(q => {
     const idxs = q.opts.map((_, i) => i);
@@ -749,13 +778,56 @@ function publicQuestions_(snapshot){
   // Không đáp án đúng, không giải thích: correct=-1 là dấu hiệu máy chủ giữ đáp án.
   return snapshot.map(q => ({ id: q.id, text: q.text, opts: q.opts, correct: -1, topic: q.topic || '' }));
 }
+function targetKind_(t){
+  // R02 mirror of src/utils/examEligibility.ts: empty key is the common
+  // question file ({key:'',label:'Cán bộ, QNCN'}) — label never restricts.
+  var key = String((t && t.key) || '').trim().toUpperCase();
+  if(!key) return '';
+  var text = normText_(key + ' ' + String((t && t.label) || ''));
+  if(text.indexOf('dqtv') >= 0 || text.indexOf('dan quan') >= 0) return 'dqtv';
+  if(['SQ','QNCN','CB','LLTT'].indexOf(key) >= 0 || text.indexOf('qncn') >= 0 ||
+     text.indexOf('can bo') >= 0 || text.indexOf('si quan') >= 0 ||
+     text.indexOf('luc luong thuong truc') >= 0) return 'regular';
+  return '';
+}
+function actorTargetKind_(actor){
+  var category = String(actor.militiaCategory || '').trim().toLowerCase();
+  if(category === 'ban_chqs_standing') return 'regular';
+  if(['first_year','mobile','on_site','specialist','standing_militia'].indexOf(category) >= 0) return 'dqtv';
+  var text = normText_(String(actor.target || ''));
+  if(!text) return '';
+  if(text.indexOf('dqtv') >= 0 || text.indexOf('dan quan') >= 0) return 'dqtv';
+  if(text.indexOf('qncn') >= 0 || text.indexOf('can bo') >= 0 ||
+     text.indexOf('si quan') >= 0 || text === 'sq' || text === 'lltt' ||
+     text.indexOf('luc luong thuong truc') >= 0) return 'regular';
+  return '';
+}
 function checkEligibility_(actor, bank, target){
-  const tgt = String(target || '').toUpperCase();
-  const targets = (bank.targets || []).map(t => String(t.key || '').toUpperCase()).filter(Boolean);
-  if(targets.length && targets.indexOf(tgt) < 0) throw new Error('target_not_allowed');
+  const tgt = String(target || '').trim().toUpperCase();
+  const bankTargets = bank.targets || [];
+  const keys = bankTargets.map(t => String(t.key || '').trim().toUpperCase());
+  // Selected target must be one the kỳ actually declares (incl. the
+  // common '' file); previously '' was filtered out, so any invented
+  // key (e.g. SQ) passed a common-file kỳ.
+  if(bankTargets.length && keys.indexOf(tgt) < 0) throw new Error('target_not_allowed');
   const actorTarget = String(actor.target || '').trim().toUpperCase();
-  if(actorTarget && tgt && actorTarget !== tgt) throw new Error('target_not_allowed');
-  if(actorTarget && targets.length && targets.indexOf(actorTarget) < 0) throw new Error('target_not_allowed');
+  if(actorTarget && tgt && actorTarget !== tgt && keys.indexOf(actorTarget) >= 0) throw new Error('target_not_allowed');
+  // Diện gate: a keyed restricted target needs a matching force group;
+  // an account with no recorded group cannot prove diện. Common/neutral
+  // targets stay open. At least one declared target must be eligible.
+  const kind = actorTargetKind_(actor);
+  if(bankTargets.length){
+    const eligible = bankTargets.filter(function(t){
+      var tk = targetKind_(t);
+      return tk === '' || (kind !== '' && tk === kind);
+    });
+    if(!eligible.length) throw new Error('target_not_allowed');
+    if(tgt){
+      const chosen = bankTargets.filter(function(t){ return String(t.key || '').trim().toUpperCase() === tgt; })[0];
+      const chosenKind = chosen ? targetKind_(chosen) : '';
+      if(chosenKind && chosenKind !== kind) throw new Error('target_not_allowed');
+    }
+  }
   const allowedUnits = bank.allowedUnits || [];
   if(allowedUnits.length){
     const mine = normText_(normalizeUnitName_(actor.userUnit));
@@ -962,7 +1034,7 @@ function startAttempt_(body){
       if(!authorization) throw new Error('official_attempt_already_completed');
       authorization._sheet = retakeSheet;
     }
-    var snapshot = buildAttemptSnapshot_(bank, target, attemptId);
+    var snapshot = buildAttemptSnapshot_(bank, target, attemptId, body.expectedQuestionCount);
     var startedAt = nowISO_();
     var expiresAt = new Date(Date.now() + (Number(bank.durationSec || DEFAULT_DURATION_SEC) + 120) * 1000).toISOString();
     var kind = authorization ? 'retake' : 'original';

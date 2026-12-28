@@ -845,12 +845,21 @@ function actionAssessmentQuestionTransition_Inner_(body){
   return j({ok:true,item:Object.assign({},q,{status:next,history:history})});
 }
 function assessmentExamRows_(){return makeRowMap_(assessmentSheet_('assessment_exams')).rows;}
-function qbTimeMs_(v){if(v instanceof Date)return v.getTime();var t=Date.parse(String(v||''));return isFinite(t)?t:NaN;}
-function qbDateISO_(v){var t=qbTimeMs_(v);return isFinite(t)?new Date(t).toISOString():(v?String(v):'');}
-function assessmentExamView_(r){
+function qbTimeMs_(v){var t=v instanceof Date?v.getTime():Date.parse(String(v||''));
+  return isFinite(t)&&t>0&&new Date(t).getUTCFullYear()<=2100?t:NaN;}
+function qbDateISO_(v){var t=qbTimeMs_(v);return isFinite(t)?new Date(t).toISOString():'';}
+function qbConfiguredQuestionCount_(r){var n=Number(r&&r.QuestionCount);
+  return Number.isInteger(n)&&n>=1&&n<=500?n:null;}
+function qbWindowLabel_(v){var t=qbTimeMs_(v);
+  return isFinite(t)?Utilities.formatDate(new Date(t),'Asia/Ho_Chi_Minh','HH:mm dd/MM/yyyy'):'Không giới hạn';}
+function assessmentExamView_(r,eligibleQuestionCount){
+  var configured=qbConfiguredQuestionCount_(r);
   return{id:String(r.ExamID),title:r.Title||'',description:r.Description||'',
     topicIds:qbParse_(r.TopicIDsJSON,[]),durationMinutes:Number(r.DurationMinutes)||0,
-    questionCount:Number(r.QuestionCount)||0,assessmentType:r.AssessmentType==='mock'?'mock':'official',
+    questionCount:Number(r.QuestionCount)||0,configuredQuestionCount:configured,
+    eligibleQuestionCount:eligibleQuestionCount===undefined?undefined:eligibleQuestionCount,
+    questionCountValid:configured!==null&&(eligibleQuestionCount===undefined||eligibleQuestionCount>=configured),
+    assessmentType:r.AssessmentType==='mock'?'mock':'official',
     lifecycleStatus:r.LifecycleStatus||'draft',status:(function(){if(r.LifecycleStatus!=='published')return'inactive';var n=Date.now(),a=qbTimeMs_(r.StartDate),b=qbTimeMs_(r.EndDate);return(isFinite(b)&&b<n)?'expired':(isFinite(a)&&a>n)?'inactive':'active';})(),
     approvedBy:r.ApprovedBy||'',approvedAt:r.ApprovedAt||'',publishedAt:r.PublishedAt||'',
     createdBy:r.CreatedBy||'',allowReview:String(r.AllowReview).toLowerCase()!=='false',
@@ -866,10 +875,11 @@ function qbExamAudience_(exam,actor){
   if(categories.length&&categories.map(String).indexOf(String(actor.militiaCategory||''))<0)return false;
   return true;
 }
-function qbEligibleQuestions_(exam){
+function qbEligibleQuestions_(exam,pool){
   var type=exam.AssessmentType==='mock'?'mock':'official';
   var topics=qbParse_(exam.TopicIDsJSON,[]).map(String);var seen={};
-  return assessmentQuestions_(topics).filter(function(q){
+  return (pool||assessmentQuestions_(topics)).filter(function(q){
+    if(topics.indexOf(String(q.topicId))<0)return false;
     if(seen[q.id])return false;
     if(q.bankStatus!=='published')return false;
     if(q.assessmentTypes.length&&q.assessmentTypes.indexOf(type)<0)return false;
@@ -902,7 +912,7 @@ function actionAssessmentExamUpsert_Inner_(body){
   if(duration<1||duration>600)throw new Error('EXAM_INVALID: Thời lượng phải từ 1 đến 600 phút.');
   if(count<1||count>500)throw new Error('EXAM_INVALID: Số câu phải từ 1 đến 500.');
   var start=qbText_(body.startDate),end=qbText_(body.endDate);
-  if((start&&isNaN(Date.parse(start)))||(end&&isNaN(Date.parse(end)))||(start&&end&&Date.parse(end)<=Date.parse(start)))
+  if((start&&!isFinite(qbTimeMs_(start)))||(end&&!isFinite(qbTimeMs_(end)))||(start&&end&&qbTimeMs_(end)<=qbTimeMs_(start)))
     throw new Error('EXAM_INVALID: Thời gian mở/đóng kỳ kiểm tra không hợp lệ.');
   var operationId=qbText_(body.operationId||body.idempotencyKey);
   if(operationId.length>128)throw new Error('EXAM_INVALID: Mã thao tác không hợp lệ.');
@@ -956,9 +966,10 @@ function actionAssessmentExamTransition_Inner_(body,next){
   if(next==='published'&&r.LifecycleStatus!=='approved')throw new Error('EXAM_TRANSITION_INVALID: Đề phải được phê duyệt trước.');
   if(next==='archived'&&['approved','published'].indexOf(r.LifecycleStatus)<0)throw new Error('EXAM_TRANSITION_INVALID: Chỉ lưu trữ kỳ đã duyệt/công bố.');
   if(next==='approved'||next==='published'){
+    var configured=qbConfiguredQuestionCount_(r);
     var eligible=qbEligibleQuestions_(r);
-    if(eligible.length<Number(r.QuestionCount))
-      throw new Error('QUESTION_BANK_NOT_CONFIGURED: Ngân hàng câu hỏi đã công bố chưa đủ '+r.QuestionCount+' câu cho kỳ này (hiện '+eligible.length+').');
+    if(configured===null||eligible.length<configured)
+      throw new Error('QUESTION_BANK_NOT_CONFIGURED: Số câu cấu hình không hợp lệ hoặc ngân hàng câu hỏi đã công bố chưa đủ '+(configured===null?r.QuestionCount:configured)+' câu cho kỳ này (hiện '+eligible.length+').');
   }
   var changes={LifecycleStatus:next,UpdatedAt:nowISO()};
   if(next==='approved'){changes.ApprovedBy=actor.id;changes.ApprovedAt=nowISO();}
@@ -968,10 +979,11 @@ function actionAssessmentExamTransition_Inner_(body,next){
 }
 function actionAssessmentExams_(body){
   var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
+  var pool=assessmentQuestions_(null);
   var items=assessmentExamRows_().filter(function(r){
     if(body.assessmentType&&(r.AssessmentType||'official')!==String(body.assessmentType))return false;
     return manager||(r.LifecycleStatus==='published'&&qbExamAudience_(r,actor));
-  }).map(assessmentExamView_);
+  }).map(function(r){return assessmentExamView_(r,qbEligibleQuestions_(r,pool).length);});
   if(body.page||body.pageSize){var page=qbPaginate_(items,body.page,body.pageSize);
     return j({ok:true,items:page.items,total:page.total,pagination:page.pagination});}
   return j({ok:true,items:items,total:items.length});
@@ -1039,10 +1051,14 @@ function qbStartAttempt_(actor,exam,body){
       throw new Error('REMEDIATION_NOT_COMPLETED: Nhiệm vụ ôn tập chưa hoàn thành hoặc không khớp đề đánh giá lại.');
     baseline=assignment.sourceAttemptId||'';
   }
+  var configured=qbConfiguredQuestionCount_(exam);
   var eligible=qbEligibleQuestions_(exam);
-  if(eligible.length<Number(exam.QuestionCount))
-    throw new Error('QUESTION_BANK_NOT_CONFIGURED: Ngân hàng câu hỏi đã công bố chưa đủ cho đề đã công bố.');
-  var snapshot=qbSnapshot_(eligible.slice(0,Number(exam.QuestionCount)));
+  if(configured===null||eligible.length<configured)
+    throw new Error('QUESTION_BANK_NOT_CONFIGURED: Số câu cấu hình không hợp lệ hoặc ngân hàng câu hỏi đã công bố chưa đủ cho đề đã công bố.');
+  if(body.expectedQuestionCount!==undefined&&body.expectedQuestionCount!==null&&
+     Number(body.expectedQuestionCount)!==configured)
+    throw new Error('QUESTION_BANK_NOT_CONFIGURED: Số câu của kỳ đã thay đổi; tải lại danh sách trước khi bắt đầu.');
+  var snapshot=qbSnapshot_(eligible.slice(0,configured));
   var attemptId=qbText_(body.attemptId||body.idempotencyKey||body.operationId)||
     ('ea_'+Utilities.getUuid().replace(/-/g,'').slice(0,20));
   var clash=qbAttemptRows_().filter(function(r){return String(r.AttemptID)===attemptId;})[0];
@@ -1083,8 +1099,12 @@ function actionAssessmentExamDetail_(body){
   var attempt=qbAttemptRows_().filter(function(r){
     return String(r.ExamID)===String(exam.ExamID)&&String(r.UserID)===actor.id&&r.Status==='in_progress';
   })[0];
+  var configured=qbConfiguredQuestionCount_(exam);
+  var eligible=attempt?[]:qbEligibleQuestions_(exam);
+  if(!attempt&&(configured===null||eligible.length<configured))
+    throw new Error('QUESTION_BANK_NOT_CONFIGURED: Số câu cấu hình không hợp lệ hoặc ngân hàng câu hỏi đã công bố chưa đủ cho đề đã công bố.');
   var questions=attempt?qbRedactSnapshot_(qbParse_(attempt.SnapshotJSON,[]))
-    :qbRedactSnapshot_(qbSnapshot_(qbEligibleQuestions_(exam).slice(0,Number(exam.QuestionCount))));
+    :qbRedactSnapshot_(qbSnapshot_(eligible.slice(0,configured)));
   return j({ok:true,item:Object.assign({},assessmentExamView_(exam),{questions:questions,
     attemptId:attempt?String(attempt.AttemptID):undefined})});
 }
@@ -1311,18 +1331,24 @@ function actionAssessmentReview_(body){
 function qbLegacyBanks_(body,mode){
   var actor=requireActor_(body.token);
   var type=mode==='mock'?'mock':'official';
+  var pool=assessmentQuestions_(null);
   var banks=assessmentExamRows_().filter(function(r){
     return(r.AssessmentType||'official')===type&&r.LifecycleStatus==='published'&&
       (qbIsManager_(actor)||qbExamAudience_(r,actor));
   }).map(function(r){
-    var view=assessmentExamView_(r);
+    var view=assessmentExamView_(r,qbEligibleQuestions_(r,pool).length);
     var nowMs=Date.now(),startMs=qbTimeMs_(view.startDate),endMs=qbTimeMs_(view.endDate);
     var bankStatus=(isFinite(endMs)&&endMs<nowMs)?'closed':(isFinite(startMs)&&startMs>nowMs)?'upcoming':'open';
     return{bankId:view.id,title:view.title,folderId:'',mode:type==='mock'?'mock':'exam',
       status:bankStatus,statusLabel:bankStatus==='open'?'ĐANG MỞ':bankStatus==='upcoming'?'SẮP MỞ':'ĐÃ ĐÓNG',startAt:view.startDate,endAt:view.endDate,
-      startAtLocal:view.startDate||'Không giới hạn',endAtLocal:view.endDate||'Không giới hạn',
-      durationSec:view.durationMinutes*60,totalOverride:view.questionCount,
-      questionCount:view.questionCount,targets:[],apiSource:type,allowReview:view.allowReview};
+      startAtLocal:qbWindowLabel_(view.startDate),endAtLocal:qbWindowLabel_(view.endDate),
+      durationSec:view.durationMinutes*60,totalOverride:view.configuredQuestionCount,
+      configuredQuestionCount:view.configuredQuestionCount,
+      questionCount:view.questionCountValid?view.configuredQuestionCount:null,
+      actualQuestionCount:view.questionCountValid?view.configuredQuestionCount:null,
+      eligibleQuestionCount:view.eligibleQuestionCount,
+      questionCountValid:view.questionCountValid,
+      targets:[],apiSource:type,allowReview:view.allowReview};
   });
   return j({ok:true,banks:banks});
 }
