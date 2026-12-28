@@ -19,6 +19,8 @@ export interface ExamCardProps {
   statusLabel?: string;
   durationMinutes?: number;
   questionCount?: number;
+  /** Nhãn số câu trung thực khi chưa xác định/không hợp lệ. */
+  questionCountLabel?: string;
   timeWindowLabel?: string;
   targetAudienceLabel?: string;
   selectedTarget?: string;
@@ -72,6 +74,7 @@ export function ExamCard({
   statusLabel,
   durationMinutes,
   questionCount,
+  questionCountLabel,
   timeWindowLabel,
   onStart,
   loading = false,
@@ -83,7 +86,7 @@ export function ExamCard({
   const canStart = status === "active" && !disabled;
   const metricText = [
     durationMinutes ? `${durationMinutes} phút` : "",
-    typeof questionCount === "number" ? `${questionCount} câu` : ""
+    questionCountLabel || (typeof questionCount === "number" && questionCount > 0 ? `${questionCount} câu` : "Chưa xác định số câu")
   ].filter(Boolean).join(" · ");
 
   return (
