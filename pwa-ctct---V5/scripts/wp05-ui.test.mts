@@ -96,10 +96,10 @@ ok(read("src/App.tsx").includes("wp05_verify"), "verifier wired in App");
 
 // --- Live-fix round 2026-12-28 (verifier 11/12 + direct FAILs) ---
 import { activityResourceLabel, activityTypeLabel, organizationScopeLevelLabel, organizationTypeLabel } from "../src/utils/statusLabels.ts";
-// Touch target: live probe measured 43px at 45px min, so 48px min and
+// Touch target: live probe measured 43px at 45px min, so 52px min and
 // no shrink scale on interactive elements in any state.
 for (const f of ["src/components/ui/Button.tsx", "src/components/ui/IconButton.tsx", "src/components/ui/Chip.tsx"])
-  ok(read(f).includes("min-h-[48px]"), `${f} min height 48px (measured >=44)`);
+  ok(read(f).includes("min-h-[52px]"), `${f} min height 52px (measured >=44)`);
 ok(!/\.motion-interactive:active[^}]*scale\(0\./.test(css), "button active state no shrink scale");
 ok(!/\.motion-chip:active[^}]*scale\(0\./.test(css), "chip active state no shrink scale");
 ok(!/\.app-interactive-item:active[^}]*scale\(0\./.test(css), "interactive item no shrink scale");
