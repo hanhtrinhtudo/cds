@@ -8,16 +8,31 @@
 //   blocked (""); only non-source display hints pass. Production is
 //   therefore explicit: netlify.toml sets VITE_DEPLOY_CONTEXT=production
 //   for the production context, and no isolation marker may leak into it.
-export const VERIFIED_TEST_BACKEND_URL =
-  "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
+// WP-06 FIX-07: the TEST/catalog pins exist ONLY in a deploy-preview
+// build. Vite statically replaces import.meta.env.VITE_DEPLOY_CONTEXT at
+// build time, so a production (or branch-deploy / context-less) bundle
+// dead-code-eliminates both endpoint literals — the TEST endpoint cannot
+// leak into a Production candidate artifact, and a leaked isolation
+// marker there resolves pinned sources to "" (blocked), never to TEST.
+// This adds no new configuration dependency: resolvePreviewEnv already
+// requires exactly this context marker in the bundle before pinning.
+// Outside Vite (tsx unit tests) import.meta.env is undefined and both
+// pins are "" — tests that need pin values pass synthetic pins to
+// resolvePreviewEnv or verify the real bundles (wp06-release-gates).
+const IS_DEPLOY_PREVIEW_BUILD =
+  (import.meta as any).env?.VITE_DEPLOY_CONTEXT === "deploy-preview";
+export const VERIFIED_TEST_BACKEND_URL = IS_DEPLOY_PREVIEW_BUILD
+  ? "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec"
+  : "";
 // Read-only materials catalog configured for Deploy Previews (Học tập
 // deployment, distinct from Production's). The 966d779 bundle baked no
 // VITE_LEARNING_API_URL/MATERIALS value at all, so getTopics() threw, the catalog
 // was empty and Admin mandatory denominator collapsed to the single
 // published lesson (List 0%, Quality 0/1). Pin it like auth/persistence;
 // any other configured value is ignored on verified preview (fail-closed).
-export const VERIFIED_PREVIEW_CATALOG_URL =
-  "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec";
+export const VERIFIED_PREVIEW_CATALOG_URL = IS_DEPLOY_PREVIEW_BUILD
+  ? "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec"
+  : "";
 const CATALOG_KEYS = new Set(["VITE_LEARNING_API_URL", "VITE_MATERIALS_API_URL"]);
 
 const PINNED_KEYS = new Set([
@@ -68,17 +83,23 @@ export const DATA_SOURCE_PREVIEW_POLICIES: Readonly<Record<string, DataSourcePre
   VITE_AI_MODEL: "non-source",
 });
 
+export interface PreviewBackendPins { testBackendUrl: string; previewCatalogUrl: string; }
+
 export function resolvePreviewEnv(
   env: Record<string, string | undefined>,
   key: string,
+  pins: PreviewBackendPins = {
+    testBackendUrl: VERIFIED_TEST_BACKEND_URL,
+    previewCatalogUrl: VERIFIED_PREVIEW_CATALOG_URL,
+  },
 ): string {
   const value = String(env[key] || "").trim();
   const context = String(env.VITE_DEPLOY_CONTEXT || "").trim();
   const isolation = String(env.VITE_BACKEND_ISOLATION || "").trim();
   if (context === "deploy-preview" && isolation === "verified-test") {
     if (key === "VITE_AUTH_MODE") return "legacy_apps_script";
-    if (PINNED_KEYS.has(key)) return VERIFIED_TEST_BACKEND_URL;
-    if (CATALOG_KEYS.has(key)) return VERIFIED_PREVIEW_CATALOG_URL;
+    if (PINNED_KEYS.has(key)) return pins.testBackendUrl;
+    if (CATALOG_KEYS.has(key)) return pins.previewCatalogUrl;
     if (BLOCKED_KEYS.has(key)) return "";
     // Unclassified keys fail closed too; only known non-source hints pass.
     return DATA_SOURCE_PREVIEW_POLICIES[key] === "non-source" ? value : "";
