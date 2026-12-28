@@ -5222,34 +5222,253 @@ function actionListNews_(params) {
   };
 }
 
-/** Policy search over the same official feeds. Rows are related news
- * (documentKind "related"), never presented as official documents. */
+/** DISC-03 policy-document lookup: official documents only, parsed
+ * server-side from the Công báo Chính phủ (Official Gazette) listing
+ * pages, which carry structured metadata (loại, số ký hiệu, cơ quan,
+ * ngày ban hành/hiệu lực, trích yếu, người ký) and detail anchors.
+ * Related RSS articles are never returned here. The Gazette archive
+ * search page loads via an unknown async API, so full-archive search
+ * is a link-out (archiveSearchUrl), never a parsed shell. Source
+ * failure is an explicit error: no mock, no Production, no related
+ * news substituted for official documents. */
+var CONGBAO_BASE_ = 'https://congbao.chinhphu.vn';
+var CONGBAO_TYPES_ = {
+  'nghi dinh': { label: 'Nghị định', path: 'nghi-dinh-l1' },
+  'quyet dinh': { label: 'Quyết định', path: 'quyet-dinh-l2' },
+  'thong tu': { label: 'Thông tư', path: 'thong-tu-l3' },
+  'cong van': { label: 'Công văn', path: 'cong-van-l9' }
+};
+
+function congbaoType_(rawType) {
+  var folded = newsFold_(String(rawType || '').replace(/_/g, ' '));
+  return CONGBAO_TYPES_[folded] || null;
+}
+
+function congbaoArchiveUrl_(query, typeInfo) {
+  var url = CONGBAO_BASE_ + '/tim-kiem-van-ban.htm?keyword=' +
+    encodeURIComponent(String(query || '')) + '&loaiThongTin=2';
+  if (typeInfo) url += '&loaiVB=' + encodeURIComponent(typeInfo.label);
+  return url;
+}
+
+function congbaoPageUrl_(path, page) {
+  if (!path) return CONGBAO_BASE_ + '/van-ban-dang-cong-bao.htm';
+  return CONGBAO_BASE_ + '/van-ban-dang-cong-bao/' + path +
+    (page > 1 ? '/trang-' + page : '') + '.htm';
+}
+
+/** Detail anchor for one metadata block: anchors in the raw HTML since
+ * the previous block, preferring the one whose slug/text carries the
+ * document number (relation links to other documents must not win). */
+function congbaoDetailLink_(htmlBefore, so) {
+  var anchors = [];
+  var re = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>([\s\S]*?)<\/a>/gi;
+  var match;
+  while ((match = re.exec(htmlBefore)) !== null) {
+    var href = newsDecodeEntities_(match[1] || match[2] || '').trim();
+    if (/^(https:\/\/congbao\.chinhphu\.vn)?\/van-ban\/[^"'?#]+\.htm$/i.test(href)) {
+      anchors.push({ href: href, text: newsStripHtml_(match[3]) });
+    }
+  }
+  if (!anchors.length) return '';
+  var soFolded = newsFold_(so).replace(/\s+/g, '');
+  var soParts = newsFold_(so).split(' ').filter(function (part) { return part; });
+  var best = null, bestScore = -1;
+  anchors.forEach(function (anchor, index) {
+    var slug = newsFold_(anchor.href).replace(/\s+/g, '');
+    var text = newsFold_(anchor.text).replace(/\s+/g, '');
+    var score = index; // later anchor wins ties: title link sits nearest the block
+    if (soFolded && slug.indexOf(soFolded) >= 0) score += 1000;
+    if (soFolded && text.indexOf(soFolded) >= 0) score += 1000;
+    soParts.forEach(function (part) {
+      if (part.length >= 4 && slug.indexOf(part) >= 0) score += 10;
+    });
+    if (score > bestScore) { bestScore = score; best = anchor; }
+  });
+  var link = best.href;
+  return /^https:\/\//i.test(link) ? link : CONGBAO_BASE_ + link;
+}
+
+/** Parse one Công báo listing page into official-document rows.
+ * expectedType (Vietnamese label) fail-closes: blocks whose parsed
+ * Loại văn bản differs are dropped, since the site routes by numeric
+ * type id and ignores the slug. */
+function congbaoParseDocs_(html, expectedType) {
+  var text = String(html || '');
+  var starts = [];
+  var labelRe = /Loại văn bản/g;
+  var labelMatch;
+  while ((labelMatch = labelRe.exec(text)) !== null) starts.push(labelMatch.index);
+  var rows = [];
+  var prevBlockStart = 0;
+  starts.forEach(function (blockStart, index) {
+    var blockEnd = index + 1 < starts.length ? starts[index + 1] : text.length;
+    var segment = newsStripHtml_(text.slice(blockStart, blockEnd));
+    var congBaoAt = segment.indexOf(' Công báo');
+    if (congBaoAt > 0) segment = segment.slice(0, congBaoAt);
+    var m = segment.match(/^Loại văn bản\s+(.+?)\s+Số, ký hiệu\s+(.+?)\s+Cơ quan ban hành\s+(.+?)\s+Ngày ban hành\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+Trích yếu\s+(.+)$/);
+    if (!m) return;
+    var loai = m[1].trim();
+    var so = m[2].trim();
+    var coquan = m[3].trim();
+    var issued = newsParseDate_(m[4]);
+    var rest = m[5].trim();
+    var signer = '', effectiveDate = '';
+    var signerMatch = rest.match(/^(.+?)\s+Người ký[,\s]+(.+)$/);
+    if (signerMatch) {
+      rest = signerMatch[1].trim();
+      var tail = signerMatch[2].trim();
+      var effMatch = tail.match(/^(.*?)[,\s]*Ngày hiệu lực[,\s]*(\d{1,2}\/\d{1,2}\/\d{4})?\s*$/);
+      if (effMatch) {
+        signer = effMatch[1].replace(/[,\s]+$/, '').trim();
+        effectiveDate = effMatch[2] ? newsParseDate_(effMatch[2]) : '';
+      } else {
+        signer = tail.replace(/[,\s]+$/, '').trim();
+      }
+    } else {
+      var effOnly = rest.match(/^(.+?)[,\s]*Ngày hiệu lực[,\s]*(\d{1,2}\/\d{1,2}\/\d{4})\s*$/);
+      if (effOnly) {
+        rest = effOnly[1].trim();
+        effectiveDate = newsParseDate_(effOnly[2]);
+      }
+    }
+    if (!so || !loai || !coquan || !issued || !rest) return;
+    if (expectedType && newsFold_(loai) !== newsFold_(expectedType)) return;
+    var link = congbaoDetailLink_(text.slice(prevBlockStart, blockStart), so) ||
+      congbaoArchiveUrl_(so, congbaoType_(loai));
+    prevBlockStart = blockStart;
+    rows.push({
+      title: rest, summary: rest, so: so, loai: loai, coquan: coquan,
+      date: issued, publishedAt: issued, effectiveDate: effectiveDate,
+      signer: signer, link: link, pdf: '',
+      documentKind: 'official', source: 'congbao',
+      sourceLabel: 'Công báo Chính phủ', status: 'published'
+    });
+  });
+  return rows;
+}
+
+function congbaoCacheKey_(url) {
+  return 'disc03_congbao_v1_' + newsHash_(url);
+}
+
+/** Fetch listing pages (cache first; fetchAll with sequential fallback
+ * like newsCollect_). Partial failure is reported, never hidden. */
+function congbaoCollect_(pageSpecs) {
+  var rows = [], failedPages = [], pending = [];
+  pageSpecs.forEach(function (spec) {
+    var cached = newsCacheGet_(congbaoCacheKey_(spec.url));
+    if (cached) rows = rows.concat(cached);
+    else pending.push(spec);
+  });
+  if (pending.length) {
+    var requests = pending.map(function (spec) { return newsFetchOptions_(spec.url); });
+    var responses = null;
+    if (typeof UrlFetchApp.fetchAll === 'function') {
+      try { responses = UrlFetchApp.fetchAll(requests); }
+      catch (err) { responses = null; }
+    }
+    if (!responses) {
+      responses = requests.map(function (request) {
+        try { return UrlFetchApp.fetch(request.url, request); }
+        catch (err) { return { getResponseCode: function () { return 0; },
+          getContentText: function () { return ''; }, fetchError: newsReason_(err) }; }
+      });
+    }
+    pending.forEach(function (spec, index) {
+      var response = responses[index];
+      var code = response ? response.getResponseCode() : 0;
+      var parsed = code === 200
+        ? congbaoParseDocs_(response.getContentText(), spec.expectedType) : [];
+      if (parsed.length) {
+        newsCachePut_(congbaoCacheKey_(spec.url), parsed);
+        rows = rows.concat(parsed);
+      } else {
+        failedPages.push(spec.url + ' (' +
+          (response && response.fetchError ? response.fetchError
+            : code === 200 ? 'EMPTY_PAGE' : 'HTTP ' + code) + ')');
+      }
+    });
+  }
+  return { rows: rows, failedPages: failedPages };
+}
+
+function congbaoDedupeDocs_(rows) {
+  var seen = {}, out = [];
+  rows.forEach(function (row) {
+    // Same số hiệu from different authorities is a different document.
+    var key = newsFold_(row.so).replace(/\s+/g, '') + '|' + newsFold_(row.coquan);
+    var linkKey = String(row.link || '').split(/[?#]/)[0].toLowerCase();
+    if (seen[key] || (linkKey && seen[linkKey])) return;
+    seen[key] = true;
+    if (linkKey) seen[linkKey] = true;
+    out.push(row);
+  });
+  return out;
+}
+
 function actionSearchDocs_(params) {
-  var query = newsFold_((params && params.q) || '');
-  var type = String((params && params.type) || 'all').toLowerCase();
+  var rawQuery = String((params && params.q) || '').trim();
+  var query = newsFold_(rawQuery);
+  var typeInfo = congbaoType_((params && params.type) || 'all');
   var range = String((params && params.range) || 'all').toLowerCase();
   var limit = Math.max(1, Math.min(50, parseInt((params && params.limit) || '20', 10) || 20));
-  var collected = newsCollect_(['chinhphu', 'nhandan']);
+  var pageSpecs = [];
+  var addPages = function (path, expectedType, count) {
+    for (var page = 1; page <= count; page++) {
+      pageSpecs.push({ url: congbaoPageUrl_(path, page), expectedType: expectedType || '' });
+    }
+  };
+  if (typeInfo) {
+    addPages(typeInfo.path, typeInfo.label,
+      query ? 8 : Math.min(5, Math.ceil(limit / 10)));
+  } else if (query) {
+    addPages('', '', 1);
+    Object.keys(CONGBAO_TYPES_).forEach(function (key) {
+      addPages(CONGBAO_TYPES_[key].path, CONGBAO_TYPES_[key].label, 2);
+    });
+  } else {
+    // Latest page plus each type's first pages: latest-page pagination
+    // is unverified, category pagination is.
+    addPages('', '', 1);
+    var perType = Math.max(1, Math.ceil(limit / 40));
+    Object.keys(CONGBAO_TYPES_).forEach(function (key) {
+      addPages(CONGBAO_TYPES_[key].path, CONGBAO_TYPES_[key].label, perType);
+    });
+  }
+  var collected = congbaoCollect_(pageSpecs);
+  if (!collected.rows.length) {
+    newsError_('POLICY_SOURCE_UNAVAILABLE',
+      'Chưa tải được văn bản từ Công báo Chính phủ (' +
+      collected.failedPages.join('; ') + ').');
+  }
   var cutoff = range === 'month' ? Date.now() - 30 * 86400000
     : range === 'year' ? Date.now() - 365 * 86400000 : 0;
-  // Nguồn TEST này chỉ có bài liên quan từ RSS, không có kho văn bản
-  // chính thức: chọn một loại văn bản cụ thể thì không trả bài viết
-  // thay cho văn bản loại đó.
-  var items = (type && type !== 'all' ? [] : collected.items).filter(function (row) {
-    if (cutoff && Date.parse(row.publishedAt) < cutoff) return false;
-    if (!query) return true;
-    var haystack = ' ' + newsFold_(row.title + ' ' + row.summary) + ' ';
-    return query.split(' ').every(function (token) { return !token || haystack.indexOf(token) >= 0; });
-  }).slice(0, limit).map(function (row) {
-    return {
-      title: row.title, summary: row.summary, source: row.source,
-      date: row.publishedAt, publishedAt: row.publishedAt,
-      link: row.link, documentKind: 'related', status: 'published'
-    };
+  var tokens = query ? query.split(' ').filter(function (t) { return t; }) : [];
+  var items = congbaoDedupeDocs_(collected.rows).filter(function (row) {
+    if (typeInfo && newsFold_(row.loai) !== newsFold_(typeInfo.label)) return false;
+    if (cutoff && Date.parse(row.date) < cutoff) return false;
+    if (!tokens.length) return true;
+    var haystack = ' ' + newsFold_(
+      row.so + ' ' + row.title + ' ' + row.coquan + ' ' + row.loai) + ' ';
+    return tokens.every(function (token) { return haystack.indexOf(token) >= 0; });
+  });
+  var queryCompact = query.replace(/\s+/g, '');
+  items.sort(function (a, b) {
+    var aExact = queryCompact &&
+      newsFold_(a.so).replace(/\s+/g, '') === queryCompact ? 1 : 0;
+    var bExact = queryCompact &&
+      newsFold_(b.so).replace(/\s+/g, '') === queryCompact ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return Date.parse(b.date) - Date.parse(a.date);
   });
   return {
     ok: true, environment: 'test', fetchedAt: new Date().toISOString(),
-    sourcesFailed: collected.sourcesFailed, sourceErrors: collected.sourceErrors || {}, items: items
+    sourcesFailed: collected.failedPages.length ? ['congbao'] : [],
+    sourceErrors: collected.failedPages.length
+      ? { congbao: collected.failedPages.join('; ') } : {},
+    archiveSearchUrl: congbaoArchiveUrl_(rawQuery, typeInfo),
+    items: items.slice(0, limit)
   };
 }
 /* ===== WP-04 DISC-02 NEWS END ===== */
