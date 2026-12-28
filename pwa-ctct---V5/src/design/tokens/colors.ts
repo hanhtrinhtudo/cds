@@ -14,7 +14,19 @@ export const colors = {
     danger: "#B91C1C",
     dangerSoft: "#FEF2F2",
     info: "#1D4ED8",
-    infoSoft: "#EFF6FF"
+    infoSoft: "#EFF6FF",
+    // Chu trang thai tren nen mem (tuong phan >= 4,5:1 o che do sang;
+    // che do toi dung ban sang hon trong index.css).
+    successText: "#15803D",
+    warningText: "#B45309",
+    dangerText: "#B91C1C",
+    infoText: "#1D4ED8",
+    successBorder: "#BBF7D0",
+    warningBorder: "#FED7AA",
+    dangerBorder: "#FECACA",
+    infoBorder: "#BFDBFE",
+    brandPrimaryText: "#8F1D22",
+    brassText: "#7C6234"
   },
   neutral: {
     background: "#F7F5F2",
@@ -23,7 +35,7 @@ export const colors = {
     section: "#FFFDF8",
     textPrimary: "#111827",
     textSecondary: "#3F3F46",
-    textMuted: "#71717A",
+    textMuted: "#5F6B7D",
     border: "#E7DED2",
     borderStrong: "#D6C6B7",
     divider: "#EFE7DC"
