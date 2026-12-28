@@ -192,3 +192,16 @@ khi đó không tính là bằng chứng bundle).
   RBAC backend TEST đã deploy, Golden-25 live verifier, axe/screen reader,
   perf mạng thật, CI của HEAD cuối. **BE-02 source vòng e54c636 đã tích hợp (152 checks), chờ deploy bản mới TEST + live verify.**
   7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION**.
+
+## 9. Bổ sung baseline ce4bd30 (2026-12-28)
+
+- Backend Kiểm tra: một lượt chính thức theo userId/username + bankId;
+  kiểm tra lại chỉ bằng phép `grantRetake` của quản lý (sheet
+  `RetakeAuthorizations`, mỗi phép một lượt, kết quả gốc giữ nguyên).
+- Preview pin: Kiểm tra/Thi thử TEST chỉ trong build deploy-preview;
+  Production bundle không chứa hai endpoint TEST (kiểm chứng bundle thật
+  trong `test:wp06:release`).
+- Chủ sở hữu: sao lưu hai Apps Script + spreadsheet TEST, dán hai bản full
+  mới vào đúng hai project TEST, deploy giữ URL, ghi deployment version;
+  sau đó live verify mở lượt/nộp/nộp trùng/kiểm tra lại/đối chiếu số dòng.
+- 7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION** riêng.

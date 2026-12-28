@@ -271,3 +271,18 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 Kết luận vòng e54c636: **BLOCKED — chưa DONE** cho tới khi bản Kiểm tra/Thi thử
 mới được deploy lên hai project TEST và kiểm chứng live (mở lượt, nộp, nộp
 trùng, đối chiếu sheet) trên Preview đúng HEAD cuối; 7 Release Gate báo riêng.
+
+## Bổ sung baseline ce4bd30 — một lượt chính thức + Preview pin TEST (2026-12-28)
+
+| Hạng mục | Bằng chứng vòng này | Mức | Còn thiếu |
+|---|---|---|---|
+| Kiểm tra chính thức một lượt | Backend kiểm tra lịch sử hoàn thành theo userId/username + bankId (Attempts đã nộp + Results_SUM); sau nộp mở lượt hai bằng attemptId mới bị `official_attempt_already_completed`; tiếp tục lượt đang làm trả đúng lượt cũ; kiểm tra lại chỉ khi quản lý cấp phép `grantRetake` (vai trò quản lý + lý do nhiệm vụ/quyết định, người học tự cấp bị `forbidden`, mỗi phép dùng một lần, kết quả gốc giữ nguyên) | runtime cách ly vm harness | Deploy bản full mới lên project TEST Kiểm tra + live verify |
+| Frontend chấm máy chủ | OfficialExam/examService không tính đúng/sai từ đáp án chưa công bố (`correct=-1`), bỏ trống không thành đúng, thiếu mã lượt máy chủ thì không nộp và không tự tạo attemptId lúc nộp, kết quả UI chỉ từ số câu máy chủ xác nhận (đúng+sai+bỏ trống=tổng), đáp án chưa công bố không lưu Hồ sơ/cache/xem lại (chỉ review máy chủ trả), tự luyện `practice` loại khỏi xếp hạng thi thử | unit + static contract + vm harness | Live Preview Admin/Learner |
+| Preview pin backend TEST | `previewBackend` ghim VITE_EXAM_API_URL → Kiểm tra TEST, VITE_MOCK/TRY_EXAM_API_URL → Thi thử TEST chỉ trong build deploy-preview; Production bundle kiểm chứng không chứa hai endpoint TEST, Preview bundle có đủ (wp06-release-gates) | integration local + bundle thật | CI/Preview HEAD cuối sau upload |
+| Harness | `test:wp06:exam-backends` **168 checks PASS**; `test:official-exam` 9/9 | runtime cách ly | — |
+| 7 Release Gate | ORG-05/06/08, BR-11, DI-07/10/11 | — | **PENDING PRODUCTION AUTHORIZATION** (riêng) |
+
+Kết luận vòng ce4bd30: **BLOCKED deploy bản full mới lên hai project TEST +
+live verify — chưa DONE**; chủ sở hữu dán hai bản full (giữ setup), deploy
+giữ URL, sau đó kiểm chứng live mở lượt/nộp/nộp trùng/kiểm tra lại cấp phép/
+đối chiếu sheet trên Preview đúng HEAD cuối. 7 Release Gate báo riêng.
