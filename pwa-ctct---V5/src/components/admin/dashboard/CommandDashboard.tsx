@@ -151,7 +151,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
             <select
               value={filters.unit}
               onChange={event => setFilters(current => ({ ...current, unit: event.target.value }))}
-              className="min-h-11 bg-transparent text-bodyS font-bold outline-none"
+              className="min-h-11 bg-transparent text-bodyS font-bold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
             >
               <option value="all">Tất cả</option>
               {unitOptions.map(unit => <option key={unit} value={unit}>{unit}</option>)}
