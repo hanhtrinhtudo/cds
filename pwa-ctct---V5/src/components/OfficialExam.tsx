@@ -35,7 +35,7 @@ import {
   learnerExamKind, parseExamDraft, remediationAssignmentsForLearner, remainingExamSeconds
 } from "../utils/learnerReview";
 import { LearningAssignment } from "../types";
-import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, mergeExamLists } from "../utils/examBankLoad";
+import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, isBackendExamRow, mergeExamLists } from "../utils/examBankLoad";
 
 interface OfficialExamProps {
   user: User;
@@ -149,8 +149,10 @@ export default function OfficialExam({
     // Kỳ từ máy chủ ứng dụng (không có bankId Apps Script) giữ nguyên;
     // kỳ ngân hàng Apps Script chỉ lấy từ lần tải tươi này — nguồn lỗi
     // thì báo lỗi + tải lại, không lặng lẽ dùng danh sách cũ/thay thế.
+    // exams prop also carries Apps Script bank rows (getExams merges
+    // banks); those start via bank startAttempt, not backendExam path.
     const backendExams: UiExam[] = (exams as ExamWithBank[])
-      .filter(exam => examInLearnerAudience(exam, user))
+      .filter(exam => isBackendExamRow(exam) && examInLearnerAudience(exam, user))
       .map(exam => ({
         ...exam, bankId: exam.id, backendExam: true,
         bankMode: examAssessmentType(exam) === "mock" ? "mock" : "exam",
