@@ -152,7 +152,8 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   // WP-06 FIX-07: real pin literals live only in deploy-preview bundles;
   // unit-test the routing logic with synthetic pins.
   const pins = { testBackendUrl: "https://test-pin.example/exec",
-    previewCatalogUrl: "https://catalog-pin.example/exec" };
+    previewCatalogUrl: "https://catalog-pin.example/exec",
+    officialExamUrl: "https://official-test-pin.example/exec", mockExamUrl: "https://mock-test-pin.example/exec" };
   const env = { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test" };
   assert.equal(resolvePreviewEnv(env, "VITE_AUTH_MODE", pins), "legacy_apps_script");
   assert.equal(resolvePreviewEnv(env, "VITE_LEGACY_AUTH_API_URL", pins), pins.testBackendUrl);
@@ -295,7 +296,8 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
     byLesson.sections.find(s=>s.id==="practice")!.metrics[2].value],[2,5.5]);
   const { resolvePreviewEnv } = await import("../src/config/previewBackend.ts");
   const pins = { testBackendUrl: "https://test-pin.example/exec",
-    previewCatalogUrl: "https://catalog-pin.example/exec" };
+    previewCatalogUrl: "https://catalog-pin.example/exec",
+    officialExamUrl: "https://official-test-pin.example/exec", mockExamUrl: "https://mock-test-pin.example/exec" };
   const penv={VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test",
     VITE_LEARNING_API_URL:"https://preview-learning.example/exec",VITE_EXAM_API_URL:"https://prod.example/exec"};
   // Catalog pinned to the verified preview deployment even when the UI
@@ -303,8 +305,8 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(resolvePreviewEnv(penv,"VITE_LEARNING_API_URL",pins),pins.previewCatalogUrl);
   assert.equal(resolvePreviewEnv({VITE_DEPLOY_CONTEXT:"deploy-preview",VITE_BACKEND_ISOLATION:"verified-test"},"VITE_MATERIALS_API_URL",pins),pins.previewCatalogUrl);
   // WP-03 EXAM-01: exam/mock route to the pinned TEST Apps Script, never Production.
-  assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL",pins),pins.testBackendUrl);
-  assert.equal(resolvePreviewEnv(penv,"VITE_MOCK_EXAM_API_URL",pins),pins.testBackendUrl);
+  assert.equal(resolvePreviewEnv(penv,"VITE_EXAM_API_URL",pins),pins.officialExamUrl);
+  assert.equal(resolvePreviewEnv(penv,"VITE_MOCK_EXAM_API_URL",pins),pins.mockExamUrl);
   assert.equal(resolvePreviewEnv({...penv,VITE_LEARNING_API_URL:"https://script.google.com/macros/s/AKfycbzqMdQxvITlXYnjDSyEsvlEqxHKbOQ0y3ldQMsz04pHOJ4itsf-s3gNQhkj6i5YYfe2/exec"},"VITE_LEARNING_API_URL",pins),pins.previewCatalogUrl);
   console.log("PASS WP01 direct UAT practice/official labels, Đề Nắm 5.5, lesson alias, preview catalog env");
 }

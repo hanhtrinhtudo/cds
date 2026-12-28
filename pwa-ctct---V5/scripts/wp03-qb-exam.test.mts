@@ -15,7 +15,8 @@ import {
 import { resolvePreviewEnv } from "../src/config/previewBackend.ts";
 // WP-06 FIX-07: real pin only in deploy-preview bundle; synthetic pin here.
 const PREVIEW_PINS = { testBackendUrl: "https://test-pin.example/exec",
-  previewCatalogUrl: "https://catalog-pin.example/exec" };
+  previewCatalogUrl: "https://catalog-pin.example/exec",
+    officialExamUrl: "https://official-test-pin.example/exec", mockExamUrl: "https://mock-test-pin.example/exec" };
 
 let passed = 0;
 const ok = (name: string, fn: () => void) => { fn(); passed++; console.log(`PASS ${name}`); };
@@ -116,8 +117,9 @@ ok("EXAM01 preview exam/mock/news pinned to TEST, folders blocked", () => {
     VITE_MOCK_EXAM_API_URL: "https://prod-mock.example/exec",
     VITE_BANK_DQTV: "prod-folder", VITE_NEWS_API_URL: "https://prod.example/news",
   };
-  for (const key of ["VITE_EXAM_API_URL", "VITE_MOCK_EXAM_API_URL", "VITE_TRY_EXAM_API_URL"])
-    assert.equal(resolvePreviewEnv(penv, key, PREVIEW_PINS), PREVIEW_PINS.testBackendUrl, key);
+  assert.equal(resolvePreviewEnv(penv, "VITE_EXAM_API_URL", PREVIEW_PINS), PREVIEW_PINS.officialExamUrl);
+  for (const key of ["VITE_MOCK_EXAM_API_URL", "VITE_TRY_EXAM_API_URL"])
+    assert.equal(resolvePreviewEnv(penv, key, PREVIEW_PINS), PREVIEW_PINS.mockExamUrl, key);
   assert.equal(resolvePreviewEnv(penv, "VITE_BANK_DQTV"), "");
   assert.equal(resolvePreviewEnv(penv, "VITE_NEWS_API_URL", PREVIEW_PINS), PREVIEW_PINS.testBackendUrl,
     "DISC-02: Preview news pinned to TEST Apps Script, never Production news");

@@ -361,6 +361,28 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "KT submit without server attempt refused");
   eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-1" }).error,
     "attempt_already_submitted", "KT submitted attempt cannot restart");
+  // Một lượt chính thức: sau nộp không tự mở lượt hai bằng attemptId mới.
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-second" }).error,
+    "official_attempt_already_completed", "KT second self-opened official attempt blocked");
+  eq(api.post({ action: "grantRetake", token: "tok-a", bankId: "KT01", username: "learner.a", reason: "self" }).error,
+    "forbidden", "KT learner cannot grant own retake");
+  eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01", username: "learner.a" }).error,
+    "retake_not_authorized", "KT retake grant requires task/decision reason");
+  const grant = api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01",
+    username: "learner.a", reason: "Nhiệm vụ khắc phục TEST-01" });
+  eq(grant.ok, true, "KT manager grants retake");
+  const retake = api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-retake" });
+  eq(retake.ok, true, "KT authorized retake starts");
+  eq(retake.kind, "retake", "KT retake kind from backend authorization");
+  const snapR = JSON.parse(examSs.getSheetByName("Attempts")!.data.find((r: any[]) => r[0] === "att-kt-retake")![6]);
+  const answersR: Record<string, number[]> = {};
+  snapR.forEach((q: any) => { answersR[String(q.id)] = [q.correct]; });
+  const retakeSubmit = api.post({ ...submitBody, attemptId: "att-kt-retake", answers: answersR });
+  eq(retakeSubmit.ok, true, "KT retake submit ok");
+  eq(retakeSubmit.correct, 3, "KT retake graded by server");
+  eq(sum.data[1][6], 2, "KT original result preserved after retake");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-third" }).error,
+    "official_attempt_already_completed", "KT used retake authorization cannot open another attempt");
   // Fresh attempt for payload validation (learner B, own attempt).
   const startB = api.post({ action: "startAttempt", token: "tok-b", bankId: "KT01", attemptId: "att-kt-b1" });
   eq(startB.ok, true, "KT learner B own attempt");
@@ -378,7 +400,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   const { answers: _drop, ...noAnswers } = submitBody;
   eq(api.post({ ...noAnswers, token: "tok-b", attemptId: "att-kt-b1" }).error, "invalid_submit_payload",
     "KT submit without answers refused (no client-trusted score)");
-  eq(sum.getLastRow(), 2, "KT refused submits write nothing");
+  eq(sum.getLastRow(), 3, "KT refused submits write nothing");
   ok(!("review" in submitted), "KT submit does not publish answers without reveal policy");
 
   // Formula injection: authenticated name starting with '=' is escaped in Sheets.
@@ -389,7 +411,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   snapC.forEach((q: any) => { answersC[String(q.id)] = [q.correct]; });
   const injected = api.post({ ...submitBody, token: "tok-c", attemptId: "att-kt-6", answers: answersC });
   eq(injected.ok, true, "KT submit for formula-name user ok");
-  eq(sum.data[2][3], "'=HACK", "KT formula injection escaped");
+  eq(sum.data[3][3], "'=HACK", "KT formula injection escaped");
 
   // Results: own only, by session token — never by name+unit alone.
   eq(api.get({ action: "results", bank: "KT01", token: "tok-a" }).error, "unknown_action",
@@ -398,7 +420,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(mine.ok, true, "KT results ok for owner");
   eq(mine.itemsUser.length, 1, "KT results one summary row");
   eq(mine.itemsUser[0].userId, "u1", "KT results carries userId for frontend filter");
-  eq(mine.itemsUser[0].percentAvg, 67, "KT results percentAvg");
+  eq(mine.itemsUser[0].percentAvg, 84, "KT results percentAvg includes authorized retake, original preserved");
   eq(api.post({ action: "results", bank: "KT01", user: "Học Viên A", unit: "Phòng Chính trị" }).error,
     "auth_required", "KT results by name+unit alone refused");
   eq(api.post({ action: "results", bank: "KT01", user: "Học Viên", token: "tok-b" }).itemsUser.length, 0,
@@ -406,7 +428,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
 
   const board = api.get({ action: "leaderboard", bank: "Kiểm tra tháng 12", scope: "user", limit: "10" });
   eq(board.ok, true, "KT leaderboard ok");
-  ok(board.items.some((i: any) => i.userName === "Học Viên A" && i.pct === 67), "KT leaderboard row");
+  ok(board.items.some((i: any) => i.userName === "Học Viên A" && i.pct === 100), "KT leaderboard row best of original+retake");
   ok(board.items.every((i: any) => !("username" in i) && !("userId" in i)),
     "KT leaderboard exposes no username/userId");
   const unitBoard = api.get({ action: "leaderboard", scope: "unit" });
@@ -684,6 +706,21 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "frontend opens official/mock attempts via POST startAttempt");
   ok(!examService.includes('"questionsXlsx", { fileId: bank.mockFileId'),
     "frontend no longer GETs mock questions with answers");
+  ok(examService.includes("isPinnedTestExamBackend") &&
+    examService.includes("VERIFIED_TEST_OFFICIAL_EXAM_URL") &&
+    examService.includes("VERIFIED_TEST_MOCK_EXAM_URL"),
+    "Preview pins official/mock startAttempt to deployed TEST backends");
+  ok(!examService.includes("payload = { ...payload, attemptId: newAttemptId() }"),
+    "frontend never creates attemptId at submit time");
+  const officialExam = read("src/components/OfficialExam.tsx");
+  ok(officialExam.includes("ok: chosen >= 0 && correctIndex >= 0 && chosen === correctIndex"),
+    "blank answer is never marked correct (unpublished correct=-1)");
+  ok(officialExam.includes("serverCorrect + serverWrong + serverSkip !== serverTotal"),
+    "UI result requires server correct+wrong+skip = total");
+  ok(officialExam.includes("if (!serverReview?.length)"),
+    "unpublished answers are not preserved to profile/cache/review");
+  ok(officialExam.includes("handleSubmitExam(true)"),
+    "timeout auto-submit uses same server attempt (retry-safe)");
 }
 
 console.log(`wp06-exam-backends: ${n} checks PASS`);

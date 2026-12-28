@@ -410,7 +410,7 @@ if (process.env.WP06_SKIP_BUNDLE_CHECK === "1") {
         cwd: ROOT, stdio: "pipe", timeout: 240_000,
         env: { ...process.env, ...env },
       });
-      let files = 0, testHits = 0, catalogHits = 0, prodMarkerHits = 0;
+      let files = 0, testHits = 0, catalogHits = 0, prodMarkerHits = 0, officialTestHits = 0, mockTestHits = 0;
       const walk = (dir: string) => {
         for (const e of readdirSync(dir)) {
           const p = join(dir, e);
@@ -421,11 +421,13 @@ if (process.env.WP06_SKIP_BUNDLE_CHECK === "1") {
             if (data.includes(Buffer.from(testPin))) testHits++;
             if (data.includes(Buffer.from(catalogPin))) catalogHits++;
             if (data.includes(Buffer.from("prod-exam.example.invalid"))) prodMarkerHits++;
+            if (data.includes(Buffer.from("AKfycbw71CoTwRDRH19Rw8JEqj6sDMP"))) officialTestHits++;
+            if (data.includes(Buffer.from("AKfycbyDFGlBYHZqlzhNDQltcr4khIVubici"))) mockTestHits++;
           }
         }
       };
       walk(outDir);
-      return { files, testHits, catalogHits, prodMarkerHits };
+      return { files, testHits, catalogHits, prodMarkerHits, officialTestHits, mockTestHits };
     };
     const simulated = {
       VITE_EXAM_API_URL: "https://prod-exam.example.invalid/exec",
@@ -441,6 +443,10 @@ if (process.env.WP06_SKIP_BUNDLE_CHECK === "1") {
       assert.ok(prod.prodMarkerHits >= 1, "Production bundle carries configured Production endpoint");
       assert.ok(preview.testHits >= 1, "Preview bundle carries pinned TEST endpoint");
       assert.ok(preview.catalogHits >= 1, "Preview bundle carries pinned catalog endpoint");
+      assert.equal(prod.officialTestHits, 0, "Production bundle must not contain Kiểm tra TEST endpoint");
+      assert.equal(prod.mockTestHits, 0, "Production bundle must not contain Thi thử TEST endpoint");
+      assert.ok(preview.officialTestHits >= 1, "Preview bundle pins Kiểm tra TEST startAttempt");
+      assert.ok(preview.mockTestHits >= 1, "Preview bundle pins Thi thử TEST startAttempt");
     });
     console.log(`FIX-07 bundle measured: production files=${prod.files} testHits=${prod.testHits} ` +
       `catalogHits=${prod.catalogHits}; preview files=${preview.files} testHits=${preview.testHits} ` +
