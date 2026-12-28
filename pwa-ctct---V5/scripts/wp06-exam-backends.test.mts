@@ -673,6 +673,143 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "identity_not_configured", "TT unconfigured identity fails closed");
 }
 
+
+// ================= R01/R03: số câu thực tế + cửa sổ không giới hạn =================
+{
+  // Thi thử: đề thật 5 câu -> listBanks questionCount=5; ngân hàng trống/
+  // thiếu phương án -> null + valid=false; expected/limit lệch -> không mở.
+  const w = newWorld();
+  w.properties = {
+    THI_THU_AUTH_SHEET_ID: "auth-test",
+    THI_THU_BANK_FOLDER_DQTV: "folder-dqtv",
+    THI_THU_BANK_FOLDER_LLTT: "folder-lltt",
+    THI_THU_RESULT_SHEET_ID: "mock-result",
+  };
+  w.spreadsheets.set("auth-test", authSpreadsheet());
+  const resultSs = new FakeSpreadsheet("mock-result", {
+    "Tổng hợp": [["Thời gian", "Mã đề", "Họ và tên", "Đơn vị", "Chức vụ", "Đối tượng", "Điểm", "Tổng số câu", "attemptId", "examCode", "username", "mode"]],
+    "Chi tiết": [["Thời gian", "Mã đề", "Họ và tên", "Đơn vị", "Chức vụ", "Đối tượng", "Số thứ tự", "Câu hỏi", "Đáp án đã chọn", "Đáp án đúng", "Kết quả"]],
+  });
+  w.spreadsheets.set("mock-result", resultSs);
+  w.activeSpreadsheet = resultSs;
+  const dqtvFolder = new FakeFolder("folder-dqtv", "DQTV");
+  const llttFolder = new FakeFolder("folder-lltt", "LLTT");
+  for (const f of [dqtvFolder, llttFolder]) w.folders.set(f.id, f);
+  const header = ["Câu hỏi", "A", "B", "C", "D", "Đáp án", "Giải thích"];
+  const fiveRows = [header, ...[1, 2, 3, 4, 5].map(i =>
+    [`Câu ${i}`, "a", "b", "c", "d", "B", ""])];
+  w.spreadsheets.set("file-five", new FakeSpreadsheet("file-five", { "Câu hỏi": fiveRows }));
+  registerFile(w, dqtvFolder.addFile(new FakeFile(
+    "file-five", "Đề thi thử 5 câu", "application/vnd.google-apps.spreadsheet")));
+  w.spreadsheets.set("file-empty", new FakeSpreadsheet("file-empty", { "Câu hỏi": [header] }));
+  registerFile(w, dqtvFolder.addFile(new FakeFile(
+    "file-empty", "Đề trống", "application/vnd.google-apps.spreadsheet")));
+  w.spreadsheets.set("file-broken", new FakeSpreadsheet("file-broken",
+    { "Câu hỏi": [header, ["Câu thiếu phương án", "a", "", "c", "d", "B", ""]] }));
+  registerFile(w, llttFolder.addFile(new FakeFile(
+    "file-broken", "Đề thiếu phương án", "application/vnd.google-apps.spreadsheet")));
+  const api = loadBackend("docs/apps-script/THI_THU_APPS_SCRIPT.gs", w);
+  const banks = api.get({ action: "listBanks" }).banks;
+  const five = banks.find((b: any) => b.id === "file-five");
+  eq(five.questionCount, 5, "R01 TT listBanks counts actual 5 questions");
+  eq(five.totalOverride, 5, "R01 TT configured equals actual");
+  eq(five.questionCountValid, true, "R01 TT 5-question bank valid");
+  const empty = banks.find((b: any) => b.id === "file-empty");
+  eq(empty.questionCount, null, "R01 TT empty bank count null, not 50");
+  eq(empty.questionCountValid, false, "R01 TT empty bank invalid");
+  const broken = banks.find((b: any) => b.id === "file-broken");
+  eq(broken.questionCount, null, "R01 TT broken-option bank count null");
+  eq(broken.questionCountValid, false, "R01 TT broken-option bank invalid");
+  eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-five",
+    attemptId: "att-r01-mismatch", mode: "mock", expectedQuestionCount: 50 }).error,
+    "invalid_bank", "R01 TT expected 50 vs actual 5 cannot open");
+  eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-five",
+    attemptId: "att-r01-limit", mode: "mock", limit: 3 }).error,
+    "invalid_bank", "R01 TT limit smaller than card count cannot open");
+  const started = api.post({ action: "startAttempt", token: "tok-a",
+    examCode: "mock_DQTV_file-five", attemptId: "att-r01-ok", mode: "mock",
+    expectedQuestionCount: 5 });
+  eq(started.ok, true, "R01 TT start with matching expected count ok");
+  eq(started.total, 5, "R01 TT grading denominator is actual 5");
+  eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-empty",
+    attemptId: "att-r01-empty", mode: "mock" }).error,
+    "invalid_bank", "R01 TT empty bank cannot open");
+}
+{
+  // Kiểm tra chính thức: questionCount lưu sẵn cũ bị bỏ qua, đếm lại theo
+  // diện; totalOverride vượt ngân hàng -> invalid + không mở; sentinel/
+  // ngày không hợp lệ -> "Không giới hạn".
+  const w = newWorld();
+  w.properties = {
+    KIEM_TRA_SHEET_ID: "exam-test",
+    KIEM_TRA_PARENT_FOLDER_ID: "parent-test",
+    KIEM_TRA_AUTH_SHEET_ID: "auth-test",
+  };
+  w.spreadsheets.set("auth-test", authSpreadsheet());
+  const sentinel = new Date(8640000000000000).toISOString();
+  const examSs = new FakeSpreadsheet("exam-test", {
+    Banks: [
+      ["bankId", "title", "folderId", "mode", "startAt", "endAt", "durationSec", "totalOverride", "disabled", "questionCount"],
+      ["KT5", "Kiểm tra 5 câu", "folder-kt5", "exam", "", sentinel, 1800, "", "", 50],
+      ["KT50", "Kiểm tra cấu hình 50", "folder-kt50", "exam", "", "31/02/2026", 1800, 50, "", 50],
+      ["KTTGT", "Kiểm tra theo diện", "folder-kttgt", "exam", "", "", 1800, "", "", 99],
+      ["KT0", "Kiểm tra trống", "folder-kt0", "exam", "", "", 1800, "", "", 0],
+    ],
+    Units: [["Đơn vị", "Quân số"]],
+  });
+  w.spreadsheets.set("exam-test", examSs);
+  const parent = new FakeFolder("parent-test", "Ngân hàng kiểm tra TEST");
+  w.folders.set(parent.id, parent);
+  const csvOf = (count: number) => [
+    "id,text,optA,optB,optC,optD,correct,topic",
+    ...Array.from({ length: count }, (_, i) => `${i + 1},Câu ${i + 1},A,B,C,D,1,Chủ đề`),
+  ].join("\n");
+  const addBank = (fid: string, name: string, files: Array<[string, string]>) => {
+    const folder = parent.addFolder(new FakeFolder(fid, name));
+    w.folders.set(fid, folder);
+    for (const [fileName, content] of files) {
+      registerFile(w, folder.addFile(new FakeFile(`${fid}-${fileName}`, fileName, "text/csv", content)));
+    }
+  };
+  addBank("folder-kt5", "KT5 Kiểm tra", [["questions.csv", csvOf(5)]]);
+  addBank("folder-kt50", "KT50 Kiểm tra", [["questions.csv", csvOf(5)]]);
+  addBank("folder-kttgt", "KTTGT Kiểm tra",
+    [["questions_sq.csv", csvOf(10)], ["questions_qncn.csv", csvOf(5)]]);
+  addBank("folder-kt0", "KT0 Kiểm tra", [["questions.csv", csvOf(0)]]);
+  const api = loadBackend("docs/apps-script/KIEM_TRA_APPS_SCRIPT.gs", w);
+  const banks = api.get({ action: "listBanks" }).banks;
+  const kt5 = banks.find((b: any) => b.bankId === "KT5");
+  eq(kt5.questionCount, 5, "R01 KT recounts actual 5, ignores stored 50");
+  eq(kt5.questionCountValid, true, "R01 KT 5-question bank valid");
+  eq(kt5.endAt, "", "R03 KT sentinel endAt normalized empty");
+  eq(kt5.endAtLocal, "Không giới hạn", "R03 KT sentinel end label unlimited");
+  ok(!JSON.stringify(kt5).includes("275760"), "R03 KT bank payload has no sentinel year");
+  const kt50 = banks.find((b: any) => b.bankId === "KT50");
+  eq(kt50.totalOverride, 50, "R01 KT configured 50 preserved");
+  eq(kt50.questionCount, null, "R01 KT configured 50 over actual 5 is invalid count");
+  eq(kt50.questionCountValid, false, "R01 KT mismatch invalid flag");
+  eq(kt50.endAtLocal, "Không giới hạn", "R03 KT invalid date label unlimited");
+  const kttgt = banks.find((b: any) => b.bankId === "KTTGT");
+  eq(kttgt.questionCount, null, "R01 KT differing target counts not summed");
+  eq(kttgt.targets.find((t: any) => t.key === "SQ").questionCount, 10, "R01 KT SQ count 10");
+  eq(kttgt.targets.find((t: any) => t.key === "QNCN").questionCount, 5, "R01 KT QNCN count 5");
+  eq(kttgt.questionCountValid, true, "R01 KT per-target bank valid");
+  const kt0 = banks.find((b: any) => b.bankId === "KT0");
+  eq(kt0.questionCountValid, false, "R01 KT empty bank invalid");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT50",
+    attemptId: "att-r01-kt50" }).error, "invalid_bank",
+    "R01 KT configured over bank cannot open");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT5",
+    attemptId: "att-r01-kt5-mismatch", expectedQuestionCount: 50 }).error, "invalid_bank",
+    "R01 KT expected 50 vs actual 5 cannot open");
+  const started = api.post({ action: "startAttempt", token: "tok-a", bankId: "KT5",
+    attemptId: "att-r01-kt5", expectedQuestionCount: 5 });
+  eq(started.ok, true, "R01 KT start matching count ok");
+  eq(started.total, 5, "R01 KT grading denominator actual 5");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT0",
+    attemptId: "att-r01-kt0" }).error, "invalid_bank", "R01 KT empty bank cannot open");
+}
+
 // ================= Static contract / hygiene =================
 {
   const kt = read("docs/apps-script/KIEM_TRA_APPS_SCRIPT.gs");

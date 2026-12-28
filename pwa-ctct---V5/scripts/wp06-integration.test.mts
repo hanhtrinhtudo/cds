@@ -345,6 +345,7 @@ await check("SEC-01 RBAC matrix: 5 roles x permissions, guest/pending/suspended 
 
 await check("SEC-01 exam entry/submit + militia scope: own learner only, unit scope enforced", () => {
   const openExam = { id: "exam-off", lifecycleStatus: "published", status: "active",
+    questionCount: 5,
     startDate: "2026-01-01T00:00:00", endDate: "2027-01-01T00:00:00" } as any;
   assert.equal(permissionService.canStartExam(learnerA, openExam), true);
   for (const user of [instructor, officer, leader, admin, null]) {
@@ -352,6 +353,8 @@ await check("SEC-01 exam entry/submit + militia scope: own learner only, unit sc
   }
   assert.equal(permissionService.canStartExam(learnerA, { ...openExam, lifecycleStatus: "draft", status: "draft" }), false);
   assert.equal(permissionService.canStartExam(learnerA, { ...openExam, endDate: "2026-06-01T00:00:00" }), false);
+  assert.equal(permissionService.canStartExam(learnerA, { ...openExam, questionCount: 0 }), false);
+  assert.equal(permissionService.canStartExam(learnerA, { ...openExam, endDate: "" }), true);
   const own = { userId: "learnerA", status: "in_progress" } as any;
   assert.equal(permissionService.canSubmitExamAttempt(learnerA, own), true);
   assert.equal(permissionService.canSubmitExamAttempt(learnerB, own), false, "không nộp thay người khác");
