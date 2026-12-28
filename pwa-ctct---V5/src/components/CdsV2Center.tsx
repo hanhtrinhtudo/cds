@@ -12,7 +12,7 @@ import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods, regi
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveSessionTitle, resolveTopicTitle } from "../utils/topicTitle";
 import { attendanceStatusLabel, completionStatusLabel, sessionStatusLabel } from "../utils/statusLabels";
-import { formatViPercent, formatViScore } from "../utils/display";
+import { formatViDate, formatViPercent, formatViScore } from "../utils/display";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -453,7 +453,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         : rows.filter(r => (unitDossier ? ["assessment", "recognition", "register", "plan"] : ["assessment", "recognition", "register"]).includes(r.type) && (unitDossier || !form.learnerId || r.learnerId === form.learnerId));
       control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>
         <option value="">{f.kind === "sourceRef" ? "Chọn kết quả kiểm tra chính thức đã ghi nhận" : "Chọn kết quả/hồ sơ gốc"}</option>
-        {attemptOpts.map(a => <option key={a.id} value={a.id}>{learnerName(a.userId)} · Kiểm tra chính thức · {a.score}/10 · {a.classification || ""} · {a.submittedAt ? fmtDate(a.submittedAt) : a.examId}</option>)}
+        {attemptOpts.map(a => <option key={a.id} value={a.id}>{learnerName(a.userId)} · Kiểm tra chính thức · {formatViScore(a.score)} · {a.classification || ""} · {a.submittedAt ? fmtDate(a.submittedAt) : a.examId}</option>)}
         {recordOpts.map(r => <option key={r.id} value={r.id}>{r.learnerId ? `${learnerName(r.learnerId)} · ` : ""}{r.type === "register" ? "Sổ đăng ký" : r.type === "plan" ? "Kế hoạch" : "Hồ sơ đã ghi nhận"} · {r.payload?.period || "Kỳ chưa ghi"} · {r.payload?.result || r.payload?.title || r.payload?.evidence || statusVn(r.status)}</option>)}
       </select>;
       if (!attemptOpts.length && !recordOpts.length) control = <><p className="mt-1 text-sm font-semibold text-amber-800">Chưa có kết quả chính thức đã ghi nhận cho người học đã chọn trong dữ liệu đã tải; không nhập mã/kết quả thủ công.</p>{control}</>;
@@ -478,7 +478,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
       return `${inspectionKind(p.kind)}${p.learnerId || r.learnerId ? ` · ${learnerName(p.learnerId || r.learnerId)}` : ""} · Kỳ ${p.period || "—"} · Căn cứ: ${p.basis || "—"} · Liên kết gốc: ${p.linkedResult ? `${p.linkedResult} (${p.linkedPeriod || p.period || ""})` : p.linkedRef || p.dossierRef || "chưa liên kết"}${p.outcome ? ` · Kết luận: ${p.outcome} (căn cứ: ${p.decisionBasis || "—"})` : " · Chưa có kết luận xử lý"} · Lịch sử ${history.length} bước · Không tự thay đổi kết quả gốc`;
     }
-    if (type === "resolution_task") return `${learnerName(p.learnerId || r.learnerId)} · Căn cứ: ${p.basis || "—"} · Kế hoạch: ${planTitle(p.planId)} · Hạn: ${p.dueDate || "—"} · Kế hoạch hành động: ${p.actionPlan ? "đã có" : "chưa có"} · Minh chứng: ${p.evidence || p.evidenceRef ? "đã nộp" : "chưa nộp"}${p.reviewNote ? ` · Rà soát: ${p.reviewNote}` : ""}`;
+    if (type === "resolution_task") return `${learnerName(p.learnerId || r.learnerId)} · Căn cứ: ${p.basis || "—"} · Kế hoạch: ${planTitle(p.planId)} · Hạn: ${formatViDate(p.dueDate) || "—"} · Kế hoạch hành động: ${p.actionPlan ? "đã có" : "chưa có"} · Minh chứng: ${p.evidence || p.evidenceRef ? "đã nộp" : "chưa nộp"}${p.reviewNote ? ` · Rà soát: ${p.reviewNote}` : ""}`;
     return p.source || p.basis || "";
   };
 
@@ -687,7 +687,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-extrabold">{biz.title}</h3>
         {manager && biz.createLabel && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
-        <form className="grid gap-3 rounded-xl border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }}>
+        <form className="grid gap-3 rounded-xl border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) { setEditing(null); setForm({}); setFormOpen(false); } }}>
           <p className="font-bold md:col-span-2">{editing ? `Chỉnh sửa: ${editing.payload?.title || biz.label}` : biz.createLabel}</p>
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
