@@ -18,7 +18,7 @@ const tabLabels: Record<EducationDashboardId, string> = {
   learning: "Tiến độ học",
   exam: "Kiểm tra",
   review: "Ôn tập",
-  ai: "AI Tutor",
+  ai: "Trợ lý học tập",
   news: "Tin tức"
 };
 

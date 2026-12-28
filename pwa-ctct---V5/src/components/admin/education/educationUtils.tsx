@@ -2,6 +2,8 @@ import React from "react";
 import { Bot, BookOpenCheck, ClipboardCheck, Newspaper, RotateCcw } from "lucide-react";
 import { Exam, LearningTopic, Question, User, UserRole } from "../../../types";
 import { EducationDashboardSpec } from "./educationTypes";
+import { activityResourceLabel, activityTypeLabel } from "../../../utils/statusLabels";
+import { displayPersonName, formatViScore } from "../../../utils/display";
 
 interface BuildEducationSpecsInput {
   users: User[];
@@ -17,12 +19,6 @@ interface BuildEducationSpecsInput {
 
 const analyticsHelper = "Từ dữ liệu học tập đã ghi nhận";
 const unavailableHelper = "Chưa đủ dữ liệu để xác nhận";
-
-const valueOrDash = (value: unknown): string | number =>
-  (typeof value === "number" && Number.isFinite(value)) ||
-  (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim()))
-    ? value
-    : "--";
 
 export const eventsOf = (events: any[], types: string[]) =>
   events.filter(event => types.includes(String(event.eventType || "")));
@@ -49,8 +45,9 @@ export const topResources = (events: any[], limit = 5) => {
     const key =
       String(event.resourceId || event.ResourceID || event.resourceTitle || event.ResourceTitle || "unknown");
 
-    const title =
-      String(event.resourceTitle || event.ResourceTitle || event.resourceId || event.ResourceID || "Chưa xác định");
+    const title = activityResourceLabel(
+      event.resourceTitle || event.ResourceTitle || event.resourceId || event.ResourceID
+    );
 
     const current = map.get(key) || { title, count: 0 };
     current.count += 1;
@@ -91,8 +88,13 @@ const toRanking = (items: Array<{ title: string; count: number }>) =>
 const toActivities = (events: any[]) =>
   recentEvents(events, 5).map((event, index) => ({
     id: String(event.eventId || event.EventID || `${event.eventType}-${index}`),
-    title: String(event.resourceTitle || event.ResourceTitle || event.eventType || "Hoạt động"),
-    description: String(event.fullName || event.FullName || event.username || event.Username || "Học viên"),
+    title: event.resourceTitle || event.ResourceTitle
+      ? activityResourceLabel(event.resourceTitle || event.ResourceTitle)
+      : activityTypeLabel(event.eventType, "Hoạt động"),
+    description: displayPersonName(
+      event.fullName || event.FullName,
+      event.username || event.Username
+    ),
     time: String(event.createdAt || event.CreatedAt || event.clientTime || event.ClientTime || "")
   }));
 
@@ -208,7 +210,7 @@ export function buildEducationDashboardSpecs({
         {
           id: "averageScore",
           label: "Điểm luyện tập TB",
-          value: analyticsAvailable ? valueOrDash(averageScore(quizSubmitEvents)) : "--",
+          value: analyticsAvailable && averageScore(quizSubmitEvents) !== undefined ? formatViScore(averageScore(quizSubmitEvents)) : "--",
           helper: analyticsAvailable ? analyticsHelper : unavailableHelper
         },
         { id: "recentExams", label: "Kỳ kiểm tra", value: exams.length, helper: "Từ danh sách kỳ kiểm tra", tone: "info" },
@@ -258,7 +260,7 @@ export function buildEducationDashboardSpecs({
             value: item.count
           }))
         : [
-            { id: "mostReviewedTopics", title: "Chủ đề ôn nhiều", description: "Cần sự kiện review để xác định chủ đề được ôn nhiều.", value: "--" },
+            { id: "mostReviewedTopics", title: "Chủ đề ôn nhiều", description: "Cần dữ liệu ôn tập để xác định chủ đề được ôn nhiều.", value: "--" },
             { id: "reviewFrequency", title: "Tần suất ôn tập", description: "Cần dữ liệu ôn tập được ghi nhận để tính tần suất.", value: "--" }
           ],
       rankings: analyticsAvailable ? toRanking(topResources(reviewEvents, 5)) : [],
@@ -268,19 +270,19 @@ export function buildEducationDashboardSpecs({
       emptyTitle: analyticsAvailable ? "Chưa có dữ liệu ôn tập" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận hoạt động ôn tập trong khoảng thời gian đã chọn."
-        : "Dữ liệu ôn tập sẽ hiển thị khi có sự kiện review."
+        : "Dữ liệu ôn tập sẽ hiển thị khi có hoạt động ôn tập được ghi nhận."
     },
     {
       ...base,
       id: "ai",
-      title: "AI Tutor",
-      subtitle: "Theo dõi mức độ sử dụng AI Chính trị viên theo chủ đề và học viên.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Analytics unavailable",
+      title: "Trợ lý học tập",
+      subtitle: "Theo dõi mức độ sử dụng trợ lý học tập theo chủ đề và học viên.",
+      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
       icon: <Bot size={22} />,
       kpis: [
-        { id: "aiEvents", label: "Hoạt động AI", value: analyticsAvailable ? aiEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
-        { id: "questions", label: "Lượt hỏi AI", value: analyticsAvailable ? aiPromptEvents.length : "--", helper: analyticsAvailable ? "Không hiển thị nội dung hỏi" : unavailableHelper },
-        { id: "activeUsers", label: "Người dùng AI", value: analyticsAvailable ? uniqueUserCount(aiEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
+        { id: "aiEvents", label: "Hoạt động trợ lý học tập", value: analyticsAvailable ? aiEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
+        { id: "questions", label: "Lượt hỏi trợ lý", value: analyticsAvailable ? aiPromptEvents.length : "--", helper: analyticsAvailable ? "Không hiển thị nội dung hỏi" : unavailableHelper },
+        { id: "activeUsers", label: "Người dùng trợ lý", value: analyticsAvailable ? uniqueUserCount(aiEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "topAskedTopics", label: "Chủ đề hỏi nhiều", value: analyticsAvailable ? topResources(aiPromptEvents, 1)[0]?.count ?? "--" : "--", helper: analyticsAvailable ? "Chỉ thống kê chủ đề, không hiển thị nội dung hỏi" : unavailableHelper },
         { id: "unknownTopics", label: "Chủ đề chưa phân loại", value: "--", helper: "Cần bổ sung phân loại chủ đề", tone: "warning" }
       ],
@@ -288,7 +290,7 @@ export function buildEducationDashboardSpecs({
         ? topResources(aiPromptEvents, 2).map(item => ({
             id: item.title,
             title: item.title,
-            description: "Nhóm chủ đề AI được hỏi nhiều.",
+            description: "Nhóm chủ đề được hỏi nhiều qua trợ lý học tập.",
             value: item.count
           }))
         : [
@@ -298,11 +300,11 @@ export function buildEducationDashboardSpecs({
       rankings: analyticsAvailable ? toRanking(topResources(aiPromptEvents, 5)) : [],
       activities: analyticsAvailable ? toActivities(aiEvents) : [],
       drillDownTitle: "Nhu cầu hỗ trợ học tập",
-      drillDownDescription: "Khu vực xem nhóm chủ đề hỏi AI và học viên sử dụng nhiều.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu AI" : "Analytics unavailable",
+      drillDownDescription: "Khu vực xem nhóm chủ đề hỏi trợ lý học tập và học viên sử dụng nhiều.",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu trợ lý học tập" : "Chưa có dữ liệu",
       emptyDescription: analyticsAvailable
-        ? "Chưa ghi nhận hoạt động AI trong khoảng thời gian đã chọn."
-        : "Chưa có dữ liệu phân tích hoạt động AI Tutor."
+        ? "Chưa ghi nhận hoạt động trợ lý học tập trong khoảng thời gian đã chọn."
+        : "Chưa có dữ liệu phân tích hoạt động trợ lý học tập."
     },
     {
       ...base,
@@ -326,7 +328,7 @@ export function buildEducationDashboardSpecs({
             value: item.count
           }))
         : [
-            { id: "categories", title: "Chuyên mục đọc nhiều", description: "Cần sự kiện NEWS_VIEW để tổng hợp chuyên mục đọc nhiều.", value: "--" },
+            { id: "categories", title: "Chuyên mục đọc nhiều", description: "Cần dữ liệu đọc tin để tổng hợp chuyên mục đọc nhiều.", value: "--" },
             { id: "unread", title: "Tin chưa đọc", description: "Cần dữ liệu người đọc để xác định tin chưa đọc.", value: "--" }
           ],
       rankings: analyticsAvailable ? toRanking(topResources(newsEvents, 5)) : [],
