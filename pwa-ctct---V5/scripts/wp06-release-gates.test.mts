@@ -79,6 +79,12 @@ check("FIX-04 E2E-01..06 + RBAC backend-local + Golden-25 evidence inventory", (
     "Golden-25 live verifier component exists (wp04_ai_golden=1, live step)");
   assert.ok(existsSync(join(ROOT, "src/components/Wp03BrowserVerifier.tsx")),
     "browser verifier exists for live Admin/Learner evidence (wp03_verify=1)");
+  const evidence = read("scripts/wp06-evidence.test.tsx");
+  for (const id of ["E2E-01", "E2E-02", "E2E-03", "E2E-04", "E2E-05", "E2E-06"])
+    assert.ok(evidence.includes(`check("${id} `), `${id} chained evidence check exists`);
+  assert.match(evidence, /REGISTER_LOCKED|đã khóa/, "register-lock RBAC evidence exists");
+  assert.match(evidence, /renderToStaticMarkup/, "rendered-DOM (SSR) a11y audit exists");
+  assert.match(evidence, /negative control/i, "a11y auditor negative controls exist");
 });
 
 // ================= FIX-06: isolated-copy rehearsal ========================

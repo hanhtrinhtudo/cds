@@ -22,6 +22,7 @@ Object.defineProperty(globalThis, "localStorage", {
 Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: (globalThis as any).localStorage });
 Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "https://app.example" } });
 
+const realFetchLocal = globalThis.fetch;
 const { dedupeTopics, requiredTopicProgress } = await import("../src/utils/learnerHome");
 const { normalizeSearchText } = await import("../src/utils/display");
 const { aggregatePracticeEvents } = await import("../src/utils/practiceStats");
@@ -110,4 +111,53 @@ apiClient.setAuthToken("synthetic-token-perf");
   }
   report(`API-2 apiClient.get repeat same endpoint (fetchCalls=${fetchCalls}, no client cache hit at this layer)`, "api+upstream", cached);
 }
-console.log("LIMIT: synthetic data + mock upstream on local Node; no baseline archive present; not real-network/Preview latency.");
+
+// Frontend static layer: serve the already-built dist on localhost and
+// fetch index + main JS + main CSS (the Preview first-load set), 2 warmup
+// + 10 measured rounds, median. Skipped honestly when dist is absent
+// (CI builds after tests). Localhost numbers are regression-smoke only:
+// compare against the recorded c748a86 baseline in the matrix, never
+// claim real-network/Preview latency from this.
+{
+  const { existsSync, readFileSync, readdirSync, statSync } = await import("node:fs");
+  const { createServer } = await import("node:http");
+  const { join, extname } = await import("node:path");
+  const { gzipSync } = await import("node:zlib");
+  if (!existsSync("dist/index.html")) {
+    console.log("FE-0 static dist absent locally; frontend layer not measured (build first).");
+  } else {
+    const assets = readdirSync("dist/assets");
+    const mainJs = assets.filter(f => /^index-.*\.js$/.test(f))
+      .sort((a, b) => statSync(join("dist/assets", b)).size - statSync(join("dist/assets", a)).size)[0];
+    const mainCss = assets.filter(f => /^index-.*\.css$/.test(f))[0];
+    const files = ["index.html", `assets/${mainJs}`, ...(mainCss ? [`assets/${mainCss}`] : [])];
+    let raw = 0, gz = 0;
+    for (const f of files) { const buf = readFileSync(join("dist", f)); raw += buf.length; gz += gzipSync(buf, { level: 9 }).length; }
+    const mime: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+    const server = createServer((req, res) => {
+      const path = (req.url || "/").split("?")[0].replace(/^\//, "") || "index.html";
+      try {
+        const buf = readFileSync(join("dist", path));
+        res.writeHead(200, { "content-type": mime[extname(path)] || "application/octet-stream" });
+        res.end(buf);
+      } catch { res.writeHead(404); res.end(); }
+    });
+    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as any).port;
+    const rounds: number[] = [];
+    for (let round = 0; round < 12; round++) {
+      const t0 = performance.now();
+      for (const f of files) {
+        const res = await realFetchLocal(`http://127.0.0.1:${port}/${f}`);
+        if (!res.ok) throw new Error(`static fetch ${f} -> ${res.status}`);
+        await res.arrayBuffer();
+      }
+      if (round >= 2) rounds.push(performance.now() - t0);
+    }
+    server.close();
+    report(`FE-0 static first-load index+JS+CSS (${files.join(", ")})`, "frontend-static", rounds);
+    console.log(`FE-0 bytes raw=${raw} gzip9=${gz} mainJS=${mainJs} (compare c748a86 recorded raw=850781 gzip=251181 in matrix PERF-01).`);
+  }
+}
+
+console.log("LIMIT: synthetic data + mock upstream + localhost static on local Node; baseline c748a86 numbers are recorded values from matrix PERF-01; not real-network/Preview latency.");
