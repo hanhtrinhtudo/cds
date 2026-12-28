@@ -103,7 +103,7 @@ const accountLabel = (user: User): string => {
 
 const formatDate = (value?: string): string => {
   if (!value) return "Chưa ghi";
-  return formatViDate(value) || value;
+  return formatViDate(value) || "Chưa ghi";
 };
 
 const percent = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : formatViPercent(Math.round(value), 0);
