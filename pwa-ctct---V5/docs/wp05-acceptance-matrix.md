@@ -54,3 +54,12 @@ Live verifier **11/12 PASS**; direct-observation FAILs and fixes (local, awaitin
 - Practice default empty topic → defaults to first topic with usable questions + explicit empty guidance.
 
 Evidence after fix (local): test:wp05 79 assertions PASS + responsive PASS; test:wp04 PASS (news 96, wp04 167, golden 166, learner R13–R20); test:wp01/wp02/wp03-batch1–4/test:ai PASS; lint PASS; build PASS. Status remains PARTIAL/UNVERIFIED per criterion until live re-verify on Preview after upload. Archived synthetic lesson: backend lesson transition `retired` is terminal (no restore transition); recovery = recreate synthetic lesson/version on TEST, do not edit data directly.
+
+## Live re-verify 2026-12-28 (HEAD `329c934`) — 11/12, 3 FAIL còn lại đã sửa local
+
+Re-verify live: verifier **11/12 PASS**. Ba FAIL trực tiếp còn lại và cách sửa (local, chờ upload + kiểm chứng lại live, không ghi PASS giả):
+- UI03-TOUCH-TARGET vẫn đo probe 43px dù min-height 45px (scale active 0,985 + sai số đo/zoom) → Button/IconButton/Chip min-height 48px; bỏ scale thu nhỏ <1 ở trạng thái active của `.motion-interactive`, `.motion-chip`, `.motion-list-item`, `.motion-card`, `.app-interactive-item` (giữ opacity/translate); verifier ghi từng chiều cao đo được. Chiều cao đo phải ≥44px mọi trạng thái.
+- Hồ sơ người học “Tự luyện” hai dòng giống hệt (Ôn trắc nghiệm / Ôn tập bài học · 26/12/2026 · 1/1 câu đúng / 10/10 · Đạt) → lịch sử hiển thị giờ nộp (dd/mm/yyyy hh:mm Asia/Saigon) để phân biệt hai lượt thật cùng ngày; trùng cả phút + điểm + số câu thì thêm “Lượt N”. Không xóa/gộp dữ liệu gốc, khóa bản ghi thật giữ nguyên.
+- Header Admin 360px cắt “BAN CHQS X…” → bỏ `truncate` ở tiêu đề/phụ đề AdminCommandShell, chữ xuống dòng hiển thị đủ “BAN CHQS XÃ YÊN THẾ”, icon/nút gọn trên mobile, đăng xuất không bị che, không tràn ngang.
+
+Evidence after fix (local): test:wp05 86 assertions PASS + responsive PASS; test:wp04 PASS (news 96, wp04 167, golden 166, learner R13–R20); lint PASS; build PASS. UI-03/LEARNER-06/RWD-02 vẫn PARTIAL chờ live re-verify sau upload.
