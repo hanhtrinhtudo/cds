@@ -630,7 +630,7 @@ await check("FIX-03 wiring: App passes both source states, LearningCenter gates 
   assert.ok(app.includes("topicsLoadStates={[sourceStates.topics, sourceStates.publishedLessons]}"),
     "App must pass topics+publishedLessons load states to LearningCenter");
   assert.ok(learning.includes("learningLoadDisplay(topicsLoadStates ?? [], topics.length)"));
-  assert.ok(learning.includes('topicsDisplay.mode === "loading" ? "đang tải…"'),
+  assert.ok(learning.includes('topicsDisplay.mode === "updating" ? "đang cập nhật…"'),
     "required progress shows loading, not Chưa có bài bắt buộc, while loading");
   assert.ok(learning.includes("topicsDisplay.showCounts ? `${filteredTopics.length} bài học`"),
     "count line gated by showCounts");
