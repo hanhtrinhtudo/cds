@@ -171,14 +171,15 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     }
   };
 
-  const searchPolicy = async (event?: React.FormEvent) => {
+  const searchPolicy = async (event?: React.FormEvent, criteria?: { q: string; type: string; range: string; limit: number }) => {
     event?.preventDefault();
+    const active = criteria || { q, type, range, limit };
     setPolicyLoading(true);
     try {
-      const { docs, archiveSearchUrl } = await newsService.searchPolicyDocs({ q, type, range, limit });
+      const { docs, archiveSearchUrl } = await newsService.searchPolicyDocs(active);
       setPolicyDocs(docs);
       setPolicyArchiveUrl(archiveSearchUrl);
-      setLastPolicySearchKey(JSON.stringify({ q, type, range, limit }));
+      setLastPolicySearchKey(JSON.stringify(active));
       setPolicyStaleAt(newsService.wasFallbackUsed() ? new Date() : null);
       setPolicyLoadError("");
     } catch (error) {
@@ -373,7 +374,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 <option value={10}>10 kết quả</option><option value={20}>20 kết quả</option><option value={50}>50 kết quả</option>
               </select>
               <button disabled={policyLoading} type="submit" className="flex-1 min-h-11 rounded-xl bg-red-800 text-white text-xs font-extrabold disabled:opacity-60">{policyLoading ? "Đang tìm..." : "Tìm kiếm"}</button>
-              {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); }} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
+              {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); void searchPolicy(undefined, { q: "", type: "all", range: "all", limit }); }} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
             </div>
             <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">
               Văn bản chính thức mới đăng Công báo Chính phủ.{" "}
