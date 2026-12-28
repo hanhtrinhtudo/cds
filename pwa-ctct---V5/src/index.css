@@ -289,7 +289,7 @@ iframe {
 }
 
 .app-interactive-item:active {
-  transform: scale(0.995);
+  /* No shrink scale: touch target must stay >=44px while pressed. */
 }
 
 .app-overlay {
@@ -697,7 +697,7 @@ iframe {
 }
 
 .motion-interactive:active:not(:disabled) {
-  transform: translate3d(0, 0, 0) scale(0.985);
+  transform: translate3d(0, 0, 0);
   opacity: 0.94;
 }
 
@@ -715,7 +715,7 @@ iframe {
 }
 
 .motion-card:active {
-  transform: translate3d(0, 0, 0) scale(0.995);
+  transform: translate3d(0, 0, 0);
 }
 
 .motion-list-item,
@@ -731,7 +731,8 @@ iframe {
 
 .motion-list-item:active,
 .motion-chip:active:not(:disabled) {
-  transform: scale(0.985);
+  /* No shrink scale: touch target must stay >=44px while pressed. */
+  opacity: 0.94;
 }
 
 .motion-dialog-backdrop {
