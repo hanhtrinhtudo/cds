@@ -2851,18 +2851,29 @@ app.get("/api/quiz/history", requireActiveUser, async (req, res) => {
 // 5. OFFICIAL EXAMS MODULE
 // ----------------------------------------------------
 
+// R01/R03: số câu cấu hình phải nguyên 1..500 và ngân hàng đủ câu mới
+// phê duyệt/công bố/mở/chấm được; mốc sentinel/không hợp lệ = không giới hạn.
+const configuredQuestionCountOf=(exam:any)=>{const n=Number(exam?.questionCount);return Number.isInteger(n)&&n>=1&&n<=500?n:null;};
+const examWindowIso=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)&&t>0&&new Date(t).getUTCFullYear()<=2100?new Date(t).toISOString():"";};
+const examViewWithCounts=(exam:any,questions:any[])=>{const configured=configuredQuestionCountOf(exam);const eligible=eligibleExamQuestions(questions,exam).length;return{...exam,startDate:examWindowIso(exam.startDate),endDate:examWindowIso(exam.endDate),configuredQuestionCount:configured,eligibleQuestionCount:eligible,questionCountValid:configured!==null&&eligible>=configured};};
 const examInAudience=(exam:any,user:any)=>(!exam.assignedUserIds?.length||exam.assignedUserIds.includes(user.id))&&(!exam.assignedVillageIds?.length||exam.assignedVillageIds.includes(user.villageId||""))&&(!exam.assignedMilitiaCategories?.length||exam.assignedMilitiaCategories.includes(user.militiaCategory||""));
-app.get("/api/exams", requireActiveUser, async (req, res) => { const all=await dbEngine.getExams(); const manager=[UserRole.ADMIN,UserRole.INSTRUCTOR,UserRole.POLITICAL_OFFICER].includes(req.user!.role); res.json(manager?all:all.filter(e=>e.lifecycleStatus==="published"&&examInAudience(e,req.user!))); });
+app.get("/api/exams", requireActiveUser, async (req, res) => { const all=await dbEngine.getExams(); const questions=await dbEngine.getQuestions(); const manager=[UserRole.ADMIN,UserRole.INSTRUCTOR,UserRole.POLITICAL_OFFICER].includes(req.user!.role); const visible=manager?all:all.filter(e=>e.lifecycleStatus==="published"&&examInAudience(e,req.user!)); res.json(visible.map(e=>examViewWithCounts(e,questions))); });
 
 app.get("/api/exams/:id", requireActiveUser, async (req, res) => {
   const exam = await dbEngine.getExamById(req.params.id);
   if (!exam) return res.status(404).json({ error: "Không tìm thấy kỳ thi chính thức." }); if(req.user!.role===UserRole.MEMBER&&(exam.lifecycleStatus!=="published"||!examInAudience(exam,req.user!)))return res.status(403).json({error:"Kỳ kiểm tra chưa công bố hoặc không thuộc diện đối tượng của đồng chí."});
   const attempt = (await dbEngine.getExamAttemptsForUser(req.user!.id))
     .find(a => a.examId === exam.id && a.status === "in_progress");
+  const questions = await dbEngine.getQuestions();
+  const configured = configuredQuestionCountOf(exam);
+  const eligible = eligibleExamQuestions(questions, exam);
+  if (!attempt?.questionSnapshot?.length && (configured === null || eligible.length < configured)) {
+    return res.status(422).json({ error: "Số câu cấu hình không hợp lệ hoặc ngân hàng câu hỏi đã công bố chưa đủ cho kỳ này.", code: "QUESTION_BANK_NOT_CONFIGURED" });
+  }
   const snapshot = attempt?.questionSnapshot?.length
     ? attempt.questionSnapshot
-    : snapshotExamQuestions(eligibleExamQuestions(await dbEngine.getQuestions(), exam).slice(0, exam.questionCount));
-  res.json({ ...exam, attemptId: attempt?.id, questions: redactSnapshotForLearner(snapshot as any) });
+    : snapshotExamQuestions(eligible.slice(0, configured as number));
+  res.json({ ...examViewWithCounts(exam, questions), attemptId: attempt?.id, questions: redactSnapshotForLearner(snapshot as any) });
 });
 
 app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async (req, res) => {
@@ -2881,9 +2892,14 @@ app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async
   if (!await canUseTopicsForExam(currentUser, topicIds)) {
     return res.status(403).json({ error: "Không có quyền tạo kỳ thi với chuyên đề ngoài phạm vi được duyệt." });
   }
+  const configuredCount = Number(questionCount);
+  if (!Number.isInteger(configuredCount) || configuredCount < 1 || configuredCount > 500) {
+    return res.status(400).json({ error: "Số câu phải là số nguyên từ 1 đến 500.", code: "EXAM_INVALID" });
+  }
   const start = startDate ? new Date(startDate) : new Date();
   const end = endDate ? new Date(endDate) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+  const saneWindow = (d: Date) => Number.isFinite(d.getTime()) && d.getTime() > 0 && d.getUTCFullYear() <= 2100;
+  if (!saneWindow(start) || !saneWindow(end) || end <= start) {
     return res.status(400).json({ error: "Thời gian mở/đóng kỳ kiểm tra không hợp lệ." });
   }
   if ((assignedMilitiaCategories?.length || assignedVillageIds?.length || assignmentScope) && !(await getActorContext(req))?.canManageMilitia) {
@@ -2895,7 +2911,7 @@ app.post("/api/exams", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), async
     description: description || "",
     topicIds,
     durationMinutes: Math.min(600, Math.max(1, Number(durationMinutes) || 15)),
-    questionCount: Math.min(500, Math.max(1, Number(questionCount) || 5)),
+    questionCount: configuredCount,
     startDate: start.toISOString(),
     endDate: end.toISOString(),
     // Sàn Đạt cố định 5 theo thang Giỏi/Khá/Đạt/Không đạt; không nhận
@@ -3004,6 +3020,8 @@ app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), 
         });
       }
     }
+    if(req.body.questionCount!==undefined&&configuredQuestionCountOf({questionCount:req.body.questionCount})===null)return res.status(400).json({error:"Số câu phải là số nguyên từ 1 đến 500.",code:"EXAM_INVALID"});
+    if((req.body.startDate!==undefined&&req.body.startDate&&!examWindowIso(req.body.startDate))||(req.body.endDate!==undefined&&req.body.endDate&&!examWindowIso(req.body.endDate)))return res.status(400).json({error:"Thời gian mở/đóng kỳ kiểm tra không hợp lệ.",code:"EXAM_INVALID"});
     if(req.body.lifecycleStatus&&req.body.lifecycleStatus!==existingExam.lifecycleStatus)return res.status(400).json({error:"Dùng quy trình phê duyệt/công bố đề."});
     if(existingExam.lifecycleStatus==="published"&&["title","topicIds","questionCount","durationMinutes","startDate","endDate"].some(k=>req.body[k]!==undefined&&JSON.stringify(req.body[k])!==JSON.stringify((existingExam as any)[k])))return res.status(409).json({error:"Kỳ đã công bố không sửa nội dung tại chỗ; đóng kỳ rồi soạn kỳ mới."});
     const {assessmentType:_ignoredType,approvedBy:_ignoredBy,approvedAt:_ignoredAt,publishedAt:_ignoredPub,...safeExamBody}=req.body; if(safeExamBody.passingScore!==undefined)safeExamBody.passingScore=5; const updated = await dbEngine.updateExam(req.params.id, safeExamBody);
@@ -3023,8 +3041,8 @@ app.patch("/api/exams/:id", requireRole([UserRole.ADMIN, UserRole.INSTRUCTOR]), 
   }
 });
 
-app.post("/api/exams/:id/approve", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus==="approved"||exam.lifecycleStatus==="published")return res.json({...exam,idempotent:true});if(exam.lifecycleStatus!=="draft")return res.status(409).json({error:"Chỉ phê duyệt đề ở trạng thái soạn thảo."});const questions=eligibleExamQuestions(await dbEngine.getQuestions(),exam);if(questions.length<exam.questionCount)return res.status(422).json({error:"Ngân hàng câu hỏi đã công bố chưa đủ cho kỳ này.",code:"QUESTION_BANK_NOT_CONFIGURED"});res.json(await dbEngine.updateExam(exam.id,{lifecycleStatus:"approved",approvedBy:req.user!.id,approvedAt:new Date().toISOString()}));});
-app.post("/api/exams/:id/publish", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus==="published")return res.json({...exam,idempotent:true});if(exam.lifecycleStatus!=="approved")return res.status(409).json({error:"Đề phải được phê duyệt trước khi công bố."});if(eligibleExamQuestions(await dbEngine.getQuestions(),exam).length<exam.questionCount)return res.status(422).json({error:"Ngân hàng câu hỏi đã công bố chưa đủ cho kỳ này.",code:"QUESTION_BANK_NOT_CONFIGURED"});const published=await dbEngine.updateExam(exam.id,{lifecycleStatus:"published",status:"active",publishedAt:new Date().toISOString()});const members=(await dbEngine.getUsers()).filter(u=>u.role===UserRole.MEMBER&&(!exam.assignedUserIds?.length||exam.assignedUserIds.includes(u.id))&&(!exam.assignedVillageIds?.length||exam.assignedVillageIds.includes(u.villageId||""))&&(!exam.assignedMilitiaCategories?.length||exam.assignedMilitiaCategories.includes(u.militiaCategory||"")));await Promise.all(members.map(member=>dbEngine.addNotification({id:`n_exam_${Date.now()}_${member.id}`,userId:member.id,title:exam.assessmentType==="mock"?"Kỳ thi thử mới được công bố":"Kỳ kiểm tra chính thức mới được công bố",message:`Mở kỳ: "${exam.title}". Thời lượng: ${exam.durationMinutes} phút.`,type:"exam",read:false,createdAt:new Date().toISOString()})));res.json(published);});
+app.post("/api/exams/:id/approve", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus==="approved"||exam.lifecycleStatus==="published")return res.json({...exam,idempotent:true});if(exam.lifecycleStatus!=="draft")return res.status(409).json({error:"Chỉ phê duyệt đề ở trạng thái soạn thảo."});const questions=eligibleExamQuestions(await dbEngine.getQuestions(),exam);const configured=configuredQuestionCountOf(exam);if(configured===null||questions.length<configured)return res.status(422).json({error:"Ngân hàng câu hỏi đã công bố chưa đủ cho kỳ này.",code:"QUESTION_BANK_NOT_CONFIGURED"});res.json(await dbEngine.updateExam(exam.id,{lifecycleStatus:"approved",approvedBy:req.user!.id,approvedAt:new Date().toISOString()}));});
+app.post("/api/exams/:id/publish", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(exam.lifecycleStatus==="published")return res.json({...exam,idempotent:true});if(exam.lifecycleStatus!=="approved")return res.status(409).json({error:"Đề phải được phê duyệt trước khi công bố."});const configured=configuredQuestionCountOf(exam);if(configured===null||eligibleExamQuestions(await dbEngine.getQuestions(),exam).length<configured)return res.status(422).json({error:"Ngân hàng câu hỏi đã công bố chưa đủ cho kỳ này.",code:"QUESTION_BANK_NOT_CONFIGURED"});const published=await dbEngine.updateExam(exam.id,{lifecycleStatus:"published",status:"active",publishedAt:new Date().toISOString()});const members=(await dbEngine.getUsers()).filter(u=>u.role===UserRole.MEMBER&&(!exam.assignedUserIds?.length||exam.assignedUserIds.includes(u.id))&&(!exam.assignedVillageIds?.length||exam.assignedVillageIds.includes(u.villageId||""))&&(!exam.assignedMilitiaCategories?.length||exam.assignedMilitiaCategories.includes(u.militiaCategory||"")));await Promise.all(members.map(member=>dbEngine.addNotification({id:`n_exam_${Date.now()}_${member.id}`,userId:member.id,title:exam.assessmentType==="mock"?"Kỳ thi thử mới được công bố":"Kỳ kiểm tra chính thức mới được công bố",message:`Mở kỳ: "${exam.title}". Thời lượng: ${exam.durationMinutes} phút.`,type:"exam",read:false,createdAt:new Date().toISOString()})));res.json(published);});
 app.get("/api/exams/:id/results", requireRole([UserRole.ADMIN,UserRole.POLITICAL_OFFICER,UserRole.INSTRUCTOR]), async(req,res)=>{const exam=await dbEngine.getExamById(req.params.id);if(!exam)return res.status(404).json({error:"Không tìm thấy đề."});if(req.user!.role===UserRole.INSTRUCTOR&&!canManageExamRecord(req.user!,exam))return res.status(403).json({error:"Ngoài phạm vi quản lý."});const page=Number(req.query.page||1),pageSize=Number(req.query.pageSize||50);const scoped=await dbEngine.getExamAttemptsPage({examId:exam.id,assessmentType:exam.assessmentType||"official"},page,pageSize);res.json({examId:exam.id,assessmentType:exam.assessmentType||"official",summary:summarizeAttempts(scoped.all),items:scoped.items,total:scoped.total,pagination:scoped.pagination});});
 const remediationAnalysis=async(attempt:any)=>{const exam=await dbEngine.getExamById(attempt.examId);const all=await dbEngine.getQuestions();const ids=attempt.questionIds?.length?attempt.questionIds:all.filter(q=>exam?.topicIds.includes(q.topicId)).slice(0,exam?.questionCount||0).map(q=>q.id);const qs=ids.map((id:string)=>all.find(q=>q.id===id)).filter(Boolean);return{exam,questions:qs,...analyzeRemediation(attempt.answers||{},qs,await dbEngine.getTopics())};};
 app.get("/api/exam-attempts/:id/review",requireActiveUser,async(req,res)=>{const attempt=await dbEngine.getExamAttemptById(req.params.id);if(!attempt)return res.status(404).json({error:"Không tìm thấy kết quả."});const manager=[UserRole.ADMIN,UserRole.POLITICAL_OFFICER].includes(req.user!.role);if(attempt.userId!==req.user!.id&&!manager)return res.status(403).json({error:"Ngoài phạm vi truy cập."});if(!["submitted","graded","reviewed"].includes(attempt.status))return res.status(409).json({error:"Chưa có kết quả để xem lại."});const a=await remediationAnalysis(attempt);if(attempt.userId===req.user!.id&&a.exam&&a.exam.allowReview===false)return res.status(403).json({error:"Chưa được phép xem đáp án."});res.json({attempt:{id:attempt.id,examId:attempt.examId,score:attempt.score,classification:attempt.classification,assessmentType:attempt.assessmentType},wrongAnswers:a.wrongAnswers,weakTopics:a.weakTopics,recommendations:a.recommendations});});
@@ -3062,12 +3080,14 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
   }
 
   // Cửa sổ thời gian của kỳ kiểm tra trước khi mở lượt mới.
-  if (exam.startDate && exam.endDate) {
+  const windowStart = examWindowIso(exam.startDate);
+  const windowEnd = examWindowIso(exam.endDate);
+  if (windowStart || windowEnd) {
     const now = new Date().toISOString();
-    if (now < exam.startDate) {
+    if (windowStart && now < windowStart) {
       return res.status(400).json({ error: "Kỳ thi chưa đến thời gian bắt đầu học tập và làm bài." });
     }
-    if (now > exam.endDate) {
+    if (windowEnd && now > windowEnd) {
       return res.status(400).json({ error: "Kỳ thi đã kết thúc thời gian đăng ký làm bài." });
     }
   }
@@ -3094,7 +3114,10 @@ app.post("/api/exam-attempts/start", requireActiveMember, async (req, res) => {
     return res.status(400).json({ error: "Đồng chí đã hoàn thành bài kiểm tra chính thức này. Kiểm tra lại thực hiện qua nhiệm vụ khắc phục/hồ sơ của cán bộ quản lý." });
   }
   let baselineAttemptId:string|undefined;if(remediationAssignmentId){const assignment=(await dbEngine.getAssignments()).find(x=>x.id===remediationAssignmentId);const check=validateRetestStart({assignment,userId:user.id,examTopicIds:exam.topicIds,attempts:userAttempts});if(!check.ok&&check.code==="RETEST_ALREADY_DONE")return res.status(400).json({error:"Nhiệm vụ khắc phục này đã được dùng cho một lượt kiểm tra lại; không mở lượt thứ hai từ cùng nhiệm vụ.",code:check.code,existingRetestId:check.existingRetest?.id});if(!check.ok)return res.status(403).json({error:"Nhiệm vụ ôn tập chưa hoàn thành hoặc không khớp đề đánh giá lại.",code:check.code});baselineAttemptId=check.baselineAttemptId;}
-  const snapshotQuestions=eligibleExamQuestions(await dbEngine.getQuestions(),exam).slice(0,exam.questionCount);if(snapshotQuestions.length<exam.questionCount)return res.status(422).json({error:"Ngân hàng câu hỏi chưa đủ cho đề đã công bố."});
+  const configuredCount=configuredQuestionCountOf(exam);
+  if(configuredCount===null)return res.status(422).json({error:"Số câu cấu hình của kỳ không hợp lệ; chưa mở được bài.",code:"QUESTION_BANK_NOT_CONFIGURED"});
+  if(req.body?.expectedQuestionCount!==undefined&&req.body?.expectedQuestionCount!==null&&Number(req.body.expectedQuestionCount)!==configuredCount)return res.status(422).json({error:"Số câu của kỳ đã thay đổi; tải lại danh sách trước khi bắt đầu.",code:"QUESTION_BANK_NOT_CONFIGURED"});
+  const snapshotQuestions=eligibleExamQuestions(await dbEngine.getQuestions(),exam).slice(0,configuredCount);if(snapshotQuestions.length<configuredCount)return res.status(422).json({error:"Ngân hàng câu hỏi chưa đủ cho đề đã công bố."});
   const newAttempt: ExamAttempt = {
     id: `ea_${Date.now()}`,
     examId,
@@ -3186,7 +3209,7 @@ app.post("/api/exam-attempts/submit", requireActiveMember, async (req, res) => {
         ? attempt.questionIds.map(id => allQuestions.find(q => q.id === id)).filter(Boolean)
         : eligibleExamQuestions(allQuestions, exam).slice(0, exam.questionCount)) as Question[]);
   const examQuestions = snapshot as unknown as Question[];
-  if(examQuestions.length!==exam.questionCount)return res.status(409).json({error:"Câu hỏi của đề đã thay đổi, không thể chấm nhất quán."});
+  if(configuredQuestionCountOf(exam)===null||examQuestions.length!==configuredQuestionCountOf(exam))return res.status(409).json({error:"Câu hỏi của đề đã thay đổi, không thể chấm nhất quán."});
   if(!validExamAnswers(answers,examQuestions))return res.status(400).json({error:"Đáp án không hợp lệ."});
 
   // Thời gian làm bài do máy chủ giữ: nộp quá thời lượng (cộng 120 giây
