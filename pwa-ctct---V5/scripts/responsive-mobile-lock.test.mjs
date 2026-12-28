@@ -9,13 +9,8 @@ const css = readFileSync(join(root, "src", "index.css"), "utf8");
 
 // Điện thoại vẫn là nền tảng chính; màn hình rộng/máy chiếu mở rộng dần.
 const requiredViewports = [
-  [360, 800],
-  [375, 812],
-  [390, 844],
-  [414, 896],
-  [428, 926],
-  [768, 1024],
-  [1280, 800],
+  [360, 800], [375, 812], [390, 844], [414, 896], [430, 932], [768, 1024],
+  [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080],
 ];
 
 assert.match(app, /id="app-root-shell"/);
@@ -141,3 +136,7 @@ assert.match(uat03, /overflow-wrap: break-word;/);
 assert.match(css, /\.app-main-viewport > div \{ min-width: 0; max-width: 100%; \}/);
 
 console.log("UAT-03 mobile 360/390 header, six-section nav and overflow checks passed.");
+
+// WP-05 evidence: khung kiểm chứng live đủ 11 kích thước trên màn nghiệp vụ thật.
+assert.match(app, /\[360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths 11 sizes");
+console.log("Responsive widths:", requiredViewports.map(v => v[0]).join("/"));

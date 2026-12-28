@@ -152,7 +152,7 @@ ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile histor
 // Explore entry to news/policy + AI.
 const app = read("src/App.tsx");
 ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
-ok(app.includes("[360, 375, 390, 414, 430, 768]"), "responsive frame widths incl 768");
+ok(app.includes("[360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths 11 sizes");
 ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
 ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
 // Practice default topic with questions.
@@ -218,5 +218,23 @@ ok(!cds.includes("ATTENDANCE_VN") && !cds.includes("COMPLETION_VN") && !cds.incl
 ok(read("src/utils/learnerHome.ts").includes("resolveSessionTitle(s,{topics})"), "learnerHome session task title resolved");
 ok(!read("src/components/admin/force/MilitiaManagement.tsx").includes("|| a.topicId"), "assignment topic no id fallback");
 ok(!read("src/components/AdminPanel.tsx").includes("||q.topicId") && !read("src/components/AdminPanel.tsx").includes("?.title || id"), "exam topic no id fallback");
+
+
+// Tên hợp lệ chữ-số-gạch nối do người đặt KHÔNG phải mã kỹ thuật (TEST-WP03-B2…).
+for (const human of ["TEST-WP03-B2-20261227013638", "TEST-WP03-B2", "GDCT-2026-BAI-01", "Chuyen-de-1", "BAI-GIANG-2026-12"])
+  ok(!isTechnicalTitle(human), `human hyphen title kept: ${human}`);
+eq(resolveTopicTitle({ topicId: "cds_material_x", topicTitle: "TEST-WP03-B2-20261227013638" }, {}),
+  "TEST-WP03-B2-20261227013638", "TEST-WP03-B2 record shows its real name, not safe label");
+eq(resolveSessionTitle({ title: "TEST-WP03-B2-Buoi-1", topicId: "cds_material_x" }, {}),
+  "TEST-WP03-B2-Buoi-1", "session human hyphen title kept");
+// Mã máy thật vẫn bị chặn: snake_case, exam_*, UUID, token ngẫu nhiên dài.
+for (const code of ["cds_material_1T3_nEx6UwVZ63cpAYviaSgfsBGQaWZg4", "exam_1798353191420",
+  "550e8400-e29b-41d4-a716-446655440000", "a1B2c3D4e5F6g7H8i9J0k1", "lesson_abc123", "session-abc123def456"])
+  ok(isTechnicalTitle(code), `technical code blocked: ${code}`);
+eq(resolveTopicTitle({ topicId: "exam_1798353191420", topicTitle: "exam_1798353191420" }, {}),
+  UNKNOWN_TOPIC_TITLE, "exam code never shown as title");
+// A11Y source guards: verifier quét nút/link không tên + lang; ảnh có alt.
+ok(verifier.includes("unnamedButtons") && verifier.includes("documentElement.lang"), "a11y scan unnamed controls + lang");
+ok(!/<img(?![^>]*alt=)/.test(read("src/components/NewsCenter.tsx")), "news img has alt");
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
