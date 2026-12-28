@@ -2,7 +2,7 @@
 
 Baseline: PR #4 HEAD `c748a86`. Scope: PR #4 / TEST only. No merge main, no Production, no WP-06. Phòng HC-KT 2026-12 stays locked; Yên Thế 2026-12 stays open.
 
-Status: FINAL FIX round from baseline HEAD `58bccd6` (Actions #604) — FIX-01/02/03 fixed locally with unit evidence; 32 criteria keep prior live PASS evidence at HEAD `07f7fca`/`58bccd6`, FIX-01/02/03 live-verified Preview HEAD d9680fa verifier 17/17 + real screens; remaining PARTIAL evidence gaps: responsive full 11 widths on real screens (360/390/768/desktop live, others unit/responsive test), automated a11y scan Critical/Serious, performance 5-run median vs pre-WP-05 baseline (probe only: nav 186ms, reload 590ms), H08 practice timer + H12 AI send not executed live (no published practice test; AI quota). No fake PASS.
+Status: FINAL ACCEPTANCE EVIDENCE round from HEAD `7e8c67a` (Actions #616) — FIX-01/02/03 live PASS confirmed by independent acceptance; human hyphen titles (TEST-WP03-B2…) fixed locally (152 assertions); responsive frame expanded to 11 widths, a11y scan extended (unnamed controls + lang), local static perf measured; PARTIAL until live: 11-width real screens, a11y scan Admin+Learner, perf 5-run median vs pre-WP-05 baseline c748a86, H08 mock-exam timer/submit, H12 AI send. No fake PASS.
 
 | ID | Before | Change | Test | Evidence | Status |
 |---|---|---|---|---|---|
@@ -25,18 +25,18 @@ Status: FINAL FIX round from baseline HEAD `58bccd6` (Actions #604) — FIX-01/0
 | LEARNER-01 | Trang chủ ưu tiên/trùng nhiệm vụ | Bảo lưu thuật toán WP-04 đã nghiệm thu, không sửa | test:wp04 | Chờ hồi quy đủ | PASS |
 | LEARNER-02 | Bước học trùng 4/5 Hoàn thành | Bước suy ra theo thu hoạch thật, aria-current, nội dung 16px | test:wp05 guard + live H05 | Unit PASS | PASS |
 | LEARNER-03 | Ôn tập chữ nhỏ/đáp án | Đáp án text-base, aria-pressed sẵn có, đúng/sai có chữ | test:wp05 + live H07 | Unit PASS | PASS |
-| LEARNER-04 | Kiểm tra/thi thử đồng hồ/xác nhận nộp | Câu hỏi 16px, đáp án 16px, dialog nộp nêu câu trống+thời gian, Escape, chống nộp trùng giữ nguyên | test:wp05 + live H08 | Unit PASS | PASS |
+| LEARNER-04 | Kiểm tra/thi thử đồng hồ/xác nhận nộp | Câu hỏi 16px, đáp án 16px, dialog nộp nêu câu trống+thời gian, Escape, chống nộp trùng giữ nguyên | test:wp05 + live H08 | Unit PASS | PARTIAL — chờ bằng chứng live vòng cuối |
 | LEARNER-05 | Thu hoạch/điểm danh trạng thái | Bảo lưu WP-04; nhãn trạng thái tập trung; textarea 16px | Hồi quy wp04 + live H06 | Chờ live | PASS |
 | LEARNER-06 | Hồ sơ cá nhân phân nhóm/điểm 0 | Bảo lưu WP-04; formatViScore phân biệt 0/thiếu | test:wp05 + live H09 | Unit PASS | PASS |
 | LEARNER-07 | Tin/văn bản/thư viện | Bảo lưu DISC-02/03 nguyên trạng, không đổi nguồn | test:wp04 news 96 + live H11 | Chờ hồi quy đủ | PASS |
-| LEARNER-08 | AI nguồn/gửi lặp/lỗi | Confirm xóa lịch sử bằng ConfirmDialog; gửi disabled khi loading sẵn có; Golden-25 bảo lưu | test:ai + wp04 golden + live H12 | Chờ hồi quy đủ | PASS |
-| RWD-01 | Desktop 1024–1920 | Layout desktop hiện có bảo lưu; bỏ w-screen/100vw gây tràn | responsive test + live breakpoint | Responsive test PASS (1280) | PASS |
-| RWD-02 | Mobile/tablet 360–768, overflow-x hidden che lỗi | Bỏ overflow-x:hidden toàn cục/App; sửa tại chỗ/table-scroll | responsive test 360/375/390/414/428/768 + verifier overflow | Test PASS; live chờ verifier | PASS |
+| LEARNER-08 | AI nguồn/gửi lặp/lỗi | Confirm xóa lịch sử bằng ConfirmDialog; gửi disabled khi loading sẵn có; Golden-25 bảo lưu | test:ai + wp04 golden + live H12 | Chờ hồi quy đủ | PARTIAL — chờ bằng chứng live vòng cuối |
+| RWD-01 | Desktop 1024–1920 | Layout desktop hiện có bảo lưu; bỏ w-screen/100vw gây tràn | responsive test + live breakpoint | Responsive test PASS (1280) | PARTIAL — chờ bằng chứng live vòng cuối |
+| RWD-02 | Mobile/tablet 360–768, overflow-x hidden che lỗi | Bỏ overflow-x:hidden toàn cục/App; sửa tại chỗ/table-scroll | responsive test 360/375/390/414/428/768 + verifier overflow | Test PASS; live chờ verifier | PARTIAL — chờ bằng chứng live vòng cuối |
 | RWD-03 | Bàn phím/focus/Escape | focus-visible 3px; dialog trap+Escape+trả focus; aria-current bước/câu | verifier RWD03/UI07 | Chờ live | PASS |
 | RWD-04 | A11y name/label/th/heading/status/motion | aria-label bookmark, label+required, th scope, role alert/status, reduced-motion | test:wp05 + verifier | Unit PASS | PASS |
 | RWD-05 | Nội dung dài/bất thường | wrap-anywhere, lesson/question wrap, dialog cuộn trong hộp, badge wrap | verifier probes + live | Chờ live | PASS |
 | RWD-06 | Mạng chậm/lỗi/thử lại/bấm liên tục/reload | Bảo lưu load-state WP-02/04; loading khóa lặp; không thêm API | Hồi quy wp02/wp04 + live | Chờ live | PASS |
-| RWD-07 | Hiệu năng giao diện | Không thư viện mới, lazy giữ nguyên, không thêm API; verifier lazy | build + so bundle | Chờ build | PASS |
+| RWD-07 | Hiệu năng giao diện | Không thư viện mới, lazy giữ nguyên, không thêm API; verifier lazy | build + so bundle | Chờ build | PARTIAL — chờ bằng chứng live vòng cuối |
 | RWD-08 | Kiểm thử trực quan H01–H12 | Wp05BrowserVerifier ?wp05_verify=1 gated Preview+quản trị, JSON evidence | Live Preview Admin+người học | Live 2026-12-28 HEAD 07f7fca verifier 12/12, Admin/người học/responsive kiểm chứng trực tiếp | PASS |
 
 Live verification plan: upload to PR #4, Actions + Deploy Preview ready, run `?wp05_verify=1` (management) at desktop + 360/390/768 widths, walk H01–H12 Admin + learner, screenshots representative, then update Evidence/Status per criterion.
@@ -73,3 +73,15 @@ Evidence after fix (local): test:wp05 86 assertions PASS + responsive PASS; test
 | FIX-02 | dd/MM/yyyy, HH:mm, HH:mm dd/MM/yyyy Asia/Ho_Chi_Minh, decimal comma, 0 ≠ missing, technical log keeps seconds | `formatViDateTimeSaigon`→HH:mm dd/MM/yyyy, `formatViDateTime` delegates Saigon, `formatViTime`, `formatViDateTimePrecise`; naive datetime = Vietnam wall time; 0 direct `toLocale*("vi-VN")` left in src; direct %/delta/score → formatViPercent/Number/Score. CSV filenames + CSS widths intentionally unchanged | test:wp05: 08:00 25/12/2026, 19:11 02/01/2027, 66,7%, 0/10 vs —, precise seconds; TZ-shifted run PASS | PASS — live d9680fa |
 | FIX-03 | “Chưa xác định / Chờ xác nhận” verified against original status codes | Backend creates attendanceStatus=pending + completionStatus=pending; attendance pending was unmapped. Central `attendanceStatusLabel` pending=“Chưa điểm danh”, `completionStatusLabel` pending=“Chờ xác nhận”, `sessionStatusLabel` full draft/approved/published/completed/cancelled; unknown stays “Chưa xác định”, history data untouched | test:wp05 label assertions all codes + unknown | PASS — live d9680fa (pending label via verifier probe; no pending record in TEST data) |
 | RWD/A11Y/PERF/H01–H12 | 11 widths real screens, a11y scan no Critical/Serious, perf 5-run median vs baseline, H01–H12 separate TEST accounts | Verifier extended with real-screen scan (FIX01-NO-TECHNICAL-ID, FIX02-DATETIME-FORMAT, RWD-TOUCH-REAL-SCREEN, A11Y-REAL-SCREEN img alt/field labels, PERF-NAV-TIMING) gated Deploy Preview TEST; live execution pending upload | Local unit/responsive only | PARTIAL — gaps listed in header |
+
+## FINAL ACCEPTANCE EVIDENCE round (baseline `7e8c67a`, local, live pending)
+
+| ID | Expected | Actual (local) | Test/Evidence | Status |
+|---|---|---|---|---|
+| FIX-01b human titles | TEST-WP03-B2… human hyphen names display; machine codes blocked | isTechnicalTitle: snake_case/UUID/random token = code; hyphen segments word/short-code/digits = human name. TEST-WP03-B2-20261227013638, GDCT-2026-BAI-01 kept; cds_material_*, exam_1798353191420, UUID, random token blocked; missing reference safe label | test:wp05 152 assertions PASS | PARTIAL — chờ live Preview |
+| RWD 11 widths | 1024/1280/1366/1440/1920/360/375/390/414/430/768 real screens, no overflow/overlap, buttons ≥44px | ?wp04_mobile= frame expanded to all 11 widths (Preview-gated); responsive test lists 11 viewports PASS; verifier measures overflow + touch ≥44px on real screen per width | test:wp05 + responsive PASS | PARTIAL — chờ live từng kích thước |
+| A11Y scan | Admin+Learner representative, no Critical/Serious | No axe/playwright in repo (no new framework); static scan: 3/3 img alt, 0 icon-only unnamed buttons, html lang=vi, contrast ≥4,5:1 unit; verifier A11Y-REAL-SCREEN extended: img alt, field labels, unnamed buttons/links, lang | test:wp05 PASS | PARTIAL — chờ live Admin+Learner |
+| PERF | 5 runs median baseline c748a86 vs final, same data/conditions | Baseline commit not in local repo (diverged) and no baseline Preview deploy pinned — cannot measure honestly local. Local static: dist JS total 1.524.770 bytes, dist 3,7MB, index load 5 runs median ≈1,2ms (localhost static only, not comparable). Live method: verifier PERF-NAV-TIMING 5 reloads/screen on Preview vs baseline deploy if provided | build PASS | PARTIAL/BLOCKED baseline — không bịa số |
+| H08 mock exam | Synthetic TEST mock exam openable, timer, answers, submit confirm | Path: Admin Kiểm tra → tạo bài loại Thi thử (newExamType=mock) từ ngân hàng câu hỏi, phát hành, learner Kiểm tra → thi thử. Live execution after upload; no Production data | Regression wp03-batch3/4 PASS | PARTIAL — chờ live |
+| H12 AI send | Send question via AI tutor TEST when quota available | Path: learner Khám phá → Trợ lý AI (#/hoi-ai), send 1 synthetic question, verify sourced answer/no fabrication. Live after upload; quota-dependent | test:ai + Golden 166 PASS | PARTIAL — chờ live/quota |
+| Regression | WP-01–05, AI, Golden, lint, build | wp01/wp02/wp03-batch1–4/wp04 (news 96, wp04 167, Golden 166)/wp05 152/test:ai/lint/build all PASS local | npm scripts | PASS local |
