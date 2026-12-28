@@ -306,3 +306,10 @@ chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live
 - R03 thời hạn: không còn sentinel 275760, không giới hạn hiển thị "Không giới hạn".
 - R04 cảnh báo Trang chủ: rankings/leaderboard chỉ tải khi mở Xếp hạng; cảnh báo Dashboard nêu tên API lỗi.
 - Regression WP-01..06, test:ai, lint, build PASS local. 7 Release Gate: PENDING PRODUCTION AUTHORIZATION.
+
+## FINAL CLOSURE (baseline 2ae851a) — P1 khôi phục kết quả sau tải lại
+- Nguyên nhân: `getExamHistory` chỉ đọc lịch sử backend Auth; kết quả kỳ ngân hàng Apps Script nằm ở backend Kiểm tra (`results`) / Thi thử (`myResults`) nên sau F5 lịch sử biến mất, nút Bắt đầu hiện lại dù backend chặn lượt hai. API `results` cũng chỉ trả tổng hợp, thiếu attemptId/bankId/điểm từng lượt.
+- Khắc phục: backend Kiểm tra `results` trả `attempts[]` chi tiết (attemptId, bankId, userId, score, correct/wrong/skip/total, kind, authorizationId, baselineAttemptId); Thi thử `myResults` trả correct/wrong/skip/score10 (cột Sai/Bỏ trống mới); frontend `examHistoryRestore` chuẩn hoá + gộp theo attemptId vào `getExamHistory`, lỗi nguồn là lỗi tải thật (không giả chưa có lịch sử, nút Bắt đầu chính thức bị chặn khi lịch sử lỗi tải); thẻ hiện Xem kết quả, không hiện Bắt đầu khi đã có lượt.
+- Kiểm tra lại: grantRetake ghi baselineAttemptId (lượt gốc), submit kiểm tra lại ghi baseline vào siêu dữ liệu, kết quả mới độc lập liên kết gốc, gốc giữ nguyên; Admin phải xác nhận nhiệm vụ khắc phục đã hoàn thành trước khi cấp phép; người học có nút kiểm tra lại khi đã hoàn thành khắc phục, backend quyết định phép.
+- Bằng chứng local: `test:wp06:history` 5 checks PASS (4/10 khôi phục, thi thử 10/10 là mock, dedupe, retake liên kết gốc); hồi quy WP-01..06, test:ai, lint, build PASS.
+- BLOCKED live: chủ sở hữu deploy hai bản full TEST mới giữ URL, upload PR #4, live verify F5/Ctrl+F5/đăng nhập lại attempt 4/10 + thi thử 10/10, luồng kiểm tra lại đầy đủ, Golden-25/RBAC/a11y/perf/rollback live. Bảy Release Gate Production: PENDING PRODUCTION AUTHORIZATION riêng.

@@ -220,3 +220,7 @@ khi đó không tính là bằng chứng bundle).
 
 ## FINAL LIVE ACCEPTANCE FIX 29/12/2026
 Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (giữ URL, không chạy setup lại), upload PR #4, ghi HEAD/CI/Deploy ID/Apps Script version/checksum sau upload. Live verify phase01lifecycle: thẻ 5 câu, mở/nộp/chặn lượt hai/cấp phép kiểm tra lại, Trang chủ không cảnh báo xếp hạng, Golden-25.
+
+## FINAL CLOSURE — P1 history restore
+- Deploy hai bản full TEST (Kiểm tra + Thi thử) giữ URL, không chạy setup lại; cột mới tự bổ sung (RetakeAuthorizations.baselineAttemptId, Tổng hợp Sai/Bỏ trống), dữ liệu cũ giữ nguyên.
+- Live verify: F5/Ctrl+F5/đăng xuất-đăng nhập lại thấy Xem kết quả 4/10 attempt_a1015565-8ec0-4d13-95cf-f529735ccec0, không nút Bắt đầu; thi thử 10/10 khôi phục ngoài sổ chính thức; kiểm tra lại sau khắc phục + cấp phép, gốc 4/10 giữ nguyên.
