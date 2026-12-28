@@ -82,7 +82,7 @@ export const extractNewsRows = (payload: unknown): any[] => {
   throw new Error("Nguồn tin chưa hỗ trợ dữ liệu tin tức/văn bản.");
 };
 
-const requestActionOnce = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
+const requestActionOnce = async (action: string, params: Record<string, unknown> = {}): Promise<any> => {
   const baseUrl = newsApiUrl();
   if (!baseUrl) {
     const error = new Error(NEWS_UNAVAILABLE_MESSAGE) as Error & { code?: string };
@@ -119,7 +119,8 @@ const requestActionOnce = async (action: string, params: Record<string, unknown>
     error.code = String((payload as any)?.code || `HTTP_${response.status}`);
     throw error;
   }
-  return extractNewsRows(payload);
+  extractNewsRows(payload); // shape gate: health/message payload is not an empty list
+  return payload;
 };
 
 // App background load and NewsCenter mount both request the aggregate
@@ -127,8 +128,8 @@ const requestActionOnce = async (action: string, params: Record<string, unknown>
 // Apps Script fetch all three RSS feeds (cache race: both miss), doubling
 // latency/quota and causing the timeouts above. Share one in-flight
 // request per action+params; rows are mapped into new objects per caller.
-const inFlightNewsRequests = new Map<string, Promise<any[]>>();
-const requestAction = (action: string, params: Record<string, unknown> = {}): Promise<any[]> => {
+const inFlightNewsRequests = new Map<string, Promise<any>>();
+const requestActionPayload = (action: string, params: Record<string, unknown> = {}): Promise<any> => {
   const key = `${action}:${JSON.stringify(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))}`;
   const existing = inFlightNewsRequests.get(key);
   if (existing) return existing;
@@ -138,6 +139,8 @@ const requestAction = (action: string, params: Record<string, unknown> = {}): Pr
   promise.then(clear, clear);
   return promise;
 };
+const requestAction = async (action: string, params: Record<string, unknown> = {}): Promise<any[]> =>
+  extractNewsRows(await requestActionPayload(action, params));
 
 // Nguồn tự thân không quyết định chuyên mục: VnExpress không mặc định
 // là "Tin trong ngày" (tin cũ vẫn bị gắn nhãn hôm nay) và Nhân Dân không
@@ -257,14 +260,29 @@ export const mapNewsRows = (rows: any[], requestedSource = ""): AppsScriptNews[]
       };
     });
 
+// DISC-03: tra cứu văn bản chính sách chỉ trả văn bản chính thức có số
+// hiệu, cơ quan, ngày ban hành và link https. Hàng "related" từ backend
+// cũ (giai đoạn chuyển đổi) bị loại, không hiển thị thay văn bản.
 const mapPolicyRows = (rows: any[]): PolicyDoc[] =>
   rows.filter(row => {
     if (!row) return false;
     const status = String(row.status || row.state || row.effectiveStatus || "").toLowerCase();
     if (["draft", "expired", "retired", "archived", "repealed"].includes(status)) return false;
     const doc = normalizePolicyDoc(row);
-    return Boolean(doc.title && doc.sourceLabel && doc.date && (doc.so || doc.link || doc.pdf));
+    return doc.documentKind === "official" && Boolean(
+      doc.title && doc.so && doc.coquan && doc.sourceLabel && doc.date &&
+      /^https:\/\//i.test(doc.link || doc.pdf));
   }).map(row => normalizePolicyDoc(row));
+
+/** Link tra cứu toàn bộ kho Công báo Chính phủ theo từ khóa/loại hiện tại. */
+export const congbaoArchiveUrl = (q = "", type = "all"): string => {
+  const typeLabel = type && type !== "all" ? policyTypeLabel(type) : "";
+  const url = new URL("https://congbao.chinhphu.vn/tim-kiem-van-ban.htm");
+  url.searchParams.set("keyword", q);
+  url.searchParams.set("loaiThongTin", "2");
+  if (typeLabel && typeLabel !== "Văn bản khác") url.searchParams.set("loaiVB", typeLabel);
+  return url.toString();
+};
 
 export const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams): PolicyDoc[] => {
   const tokens = normalizeSearchText(params.q || "").split(" ").filter(Boolean);
@@ -286,7 +304,7 @@ export const filterPolicyDocs = (docs: PolicyDoc[], params: PolicySearchParams):
     // Token-AND, matching the backend searchDocs semantics. Requiring the
     // whole query as one contiguous substring here silently emptied
     // results the backend had already matched token by token.
-    const haystack = ` ${normalizeSearchText(`${doc.so} ${doc.title} ${doc.summary} ${doc.linhvuc} ${doc.coquan}`)} `;
+    const haystack = ` ${normalizeSearchText(`${doc.so} ${doc.title} ${doc.summary} ${doc.linhvuc} ${doc.coquan} ${doc.loai} ${doc.signer}`)} `;
     return tokens.every(token => haystack.includes(token));
   });
 };
@@ -344,21 +362,26 @@ export const newsService = {
     return getRemoteNews("dangcongsan.hoatdong", "political");
   },
 
-  async getPolicyDocs(params: PolicySearchParams = {}): Promise<PolicyDoc[]> {
-    const rows = await requestAction("searchDocs", {
+  async searchPolicyDocs(params: PolicySearchParams = {}): Promise<{ docs: PolicyDoc[]; archiveSearchUrl: string }> {
+    const payload = await requestActionPayload("searchDocs", {
       q: params.q || "",
       type: params.type || "all",
       range: params.range || "all",
       limit: params.limit ?? 20
     });
-    const mapped = mapPolicyRows(rows);
+    const mapped = mapPolicyRows(extractNewsRows(payload));
     fallbackUsed = false;
-    // Văn bản chính thức xếp trước bài liên quan khi cắt theo giới hạn,
-    // để bài viết mới hơn không đẩy văn bản thật ra khỏi kết quả.
-    const deduped = dedupePolicyDocs(filterPolicyDocs(mapped, params));
-    const official = deduped.filter(doc => doc.documentKind === "official");
-    const related = deduped.filter(doc => doc.documentKind !== "official");
-    return [...official, ...related].slice(0, params.limit ?? 20);
+    const docs = dedupePolicyDocs(filterPolicyDocs(mapped, params))
+      .filter(doc => doc.documentKind === "official")
+      .slice(0, params.limit ?? 20);
+    const archiveSearchUrl = /^https:\/\/congbao\.chinhphu\.vn\//i.test(String(payload?.archiveSearchUrl || ""))
+      ? String(payload.archiveSearchUrl)
+      : congbaoArchiveUrl(params.q || "", params.type || "all");
+    return { docs, archiveSearchUrl };
+  },
+
+  async getPolicyDocs(params: PolicySearchParams = {}): Promise<PolicyDoc[]> {
+    return (await this.searchPolicyDocs(params)).docs;
   },
 
   wasFallbackUsed(): boolean {
