@@ -1,4 +1,5 @@
-import React, { useState, useEffect, lazy, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { lazyRoute as lazy } from "./utils/lazyRoute";
 import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
