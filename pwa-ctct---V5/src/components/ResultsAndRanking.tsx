@@ -21,7 +21,7 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
+import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
 import { applyRankingPrivacy, normalizeLeaderboardRow, selectLeaderboardScope } from "../utils/leaderboard";
 import { permissionService } from "../services/permissionService";
 import { scrollAppToTop } from "../utils/scroll";
@@ -786,7 +786,16 @@ export default function ResultsAndRanking({
                 </p>
                 {group.entries.length ? (
                   <div className="space-y-2">
-                    {group.entries.slice(0, 10).map(entry => (
+                    {group.entries.slice(0, 10).map((entry, entryIndex, shown) => {
+                      // Hai lượt thật cùng ngày/điểm phải phân biệt được:
+                      // hiện giờ nộp; trùng cả phút thì thêm số lượt.
+                      const signature = (e: ProfileHistoryEntry) => `${e.title}|${e.typeLabel}|${displayTimeKey(e.submittedAt)}|${e.correct ?? ""}/${e.total ?? ""}|${e.score ?? ""}`;
+                      const sameMinute = shown.filter(e => signature(e) === signature(entry));
+                      const turnLabel = sameMinute.length > 1 ? ` · Lượt ${sameMinute.indexOf(entry) + 1}` : "";
+                      const when = entry.submittedAt
+                        ? (/[T ]\d{1,2}:\d{2}/.test(entry.submittedAt) ? formatViDateTimeSaigon(entry.submittedAt, "chưa ghi ngày") : formatViDate(entry.submittedAt) || "chưa ghi ngày")
+                        : "chưa ghi ngày";
+                      return (
                       <button key={`${entry.kind}:${entry.id}`} type="button"
                         onClick={() => setSelectedEntry(selectedEntry?.id === entry.id ? null : entry)}
                         className="flex w-full min-h-11 items-center justify-between gap-3 rounded-xl bg-slate-50 p-2.5 text-left text-body-s">
@@ -794,7 +803,7 @@ export default function ResultsAndRanking({
                           <span className="block font-bold leading-snug text-[var(--app-color-text-primary)]">{entry.title}</span>
                           <span className="mt-0.5 block text-caption text-[var(--app-color-text-muted)]">
                             {entry.typeLabel}{entry.topicTitle && entry.topicTitle !== entry.title ? ` · ${entry.topicTitle}` : ""}
-                            {entry.submittedAt ? ` · ${formatViDate(entry.submittedAt) || "chưa ghi ngày"}` : " · chưa ghi ngày"}
+                            {` · ${when}${turnLabel}`}
                             {entry.correct !== null && entry.total !== null ? ` · ${entry.correct}/${entry.total} câu đúng` : ""}
                           </span>
                         </span>
@@ -802,7 +811,8 @@ export default function ResultsAndRanking({
                           {entry.score !== null ? formatViScore(entry.score) : "Chưa có điểm"}{entry.passed === null ? "" : entry.passed ? " · Đạt" : " · Chưa đạt"}
                         </span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="py-2 text-center">

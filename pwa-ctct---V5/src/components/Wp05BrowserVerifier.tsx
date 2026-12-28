@@ -51,7 +51,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         `lesson font-size ${lesson ? getComputedStyle(lesson).fontSize : "missing"}`);
       const buttons = [...(root?.querySelectorAll("button") || [])] as HTMLElement[];
       check("UI03-TOUCH-TARGET", buttons.length > 0 && buttons.every(b => b.getBoundingClientRect().height >= 44),
-        `${buttons.length} probe buttons, min height ${Math.min(...buttons.map(b => b.getBoundingClientRect().height))}px`);
+        `${buttons.length} probe buttons, heights ${buttons.map(b => b.getBoundingClientRect().height.toFixed(1)).join("/")}px`);
       check("UI03-BUTTON-TYPE", buttons.every(b => (b as HTMLButtonElement).type === "button"),
         "probe buttons default type=button");
       check("UI05-STATUS-LABELS", statusLabel("published") === "Đã phát hành" && statusLabel("submitted") === "Đã nộp"
