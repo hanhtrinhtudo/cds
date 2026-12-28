@@ -201,8 +201,11 @@ export const getMockExamApiUrl = () => {
   if (mock) return mock;
   // WP-03/WP-04 TEST pin: both sources intentionally use the verified TEST
   // backend and are separated by mode. Outside that verified pin, never
-  // silently route mock traffic to the official endpoint.
-  return getOfficialExamApiUrl() === VERIFIED_TEST_BACKEND_URL ? VERIFIED_TEST_BACKEND_URL : "";
+  // silently route mock traffic to the official endpoint. WP-06 FIX-07:
+  // the pin is "" outside a deploy-preview build, so require it non-empty
+  // — an unconfigured official endpoint must not equal an absent pin.
+  return VERIFIED_TEST_BACKEND_URL !== ""
+    && getOfficialExamApiUrl() === VERIFIED_TEST_BACKEND_URL ? VERIFIED_TEST_BACKEND_URL : "";
 };
 
 const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSource: "official" | "mock" = "official") => {
@@ -225,7 +228,8 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
  * and serves the assessment bank, so requests go as POST with the token in
  * the body (never a Production exam/mock deployment, never a Drive bank). */
 export const isTestExamBackend = (apiSource: "official" | "mock" = "official") =>
-  (apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl()) === VERIFIED_TEST_BACKEND_URL;
+  VERIFIED_TEST_BACKEND_URL !== ""
+  && (apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl()) === VERIFIED_TEST_BACKEND_URL;
 
 const postTestJson = async <T>(
   action: string,
