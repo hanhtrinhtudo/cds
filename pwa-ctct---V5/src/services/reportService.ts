@@ -1,4 +1,5 @@
 import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "../utils/unitCatalog";
+import { formatViDate, formatViDateTime, formatViNumber, formatViPercent } from "../utils/display";
 import { lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, militiaCategoryLabel, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, isOfficialPass, resolveAttemptKind } from "../utils/assessment";
@@ -162,7 +163,7 @@ export function attemptInReportScope(attempt: any, users: any[] = []): boolean {
 
 const DAY = 86400000;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const dateLabel = (d: Date) => d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+const dateLabel = (d: Date) => formatViDate(d);
 export function resolveReportPeriod(filters: Pick<ReportFilters, "period" | "customFrom" | "customTo">, now = new Date()): ReportPeriod {
   const today = startOfDay(now);
   let from = today, toExclusive = new Date(today.getTime() + DAY);
@@ -197,13 +198,13 @@ export const finiteReportNumber = (value: unknown): number | null => {
 export const formatReportValue = (value: number | null | undefined, suffix = ""): string => {
   const n = finiteReportNumber(value);
   if (n === null) return "Chưa có dữ liệu";
-  const text = Number.isInteger(n) ? n.toLocaleString("vi-VN") : n.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+  if (suffix === "%") return formatViPercent(n, 1);
+  const text = formatViNumber(n, Number.isInteger(n) ? 0 : 1);
   return suffix ? `${text}${suffix}` : text;
 };
 export const safeReportDateLabel = (value: unknown): string => {
   if (!value) return "Chưa ghi thời gian";
-  const d = new Date(String(value));
-  return Number.isNaN(d.getTime()) ? "Chưa ghi thời gian" : d.toLocaleString("vi-VN");
+  return formatViDateTime(value, "Chưa ghi thời gian");
 };
 const parseDate = (value: unknown): Date | null => {
   if (!value) return null;
@@ -533,7 +534,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     { label: "Vắng / có phép", value: att.absent + att.excused, detail: `Vắng ${att.absent}, có phép ${att.excused}` },
     { label: "Tỷ lệ có mặt", value: att.attendanceRate, suffix: "%", detail: `${att.attendanceNumerator}/${att.attendanceDenominator} quân số phải có mặt (trừ có phép)` },
     { label: "Hoàn thành buổi học", value: att.completed },
-    { label: "Học bù hoàn thành", value: att.makeupCompleted, detail: `${att.makeupCompleted}/${att.makeupRequired} phải học bù${att.makeupRate === null ? "" : ` (${att.makeupRate}%)`}` }
+    { label: "Học bù hoàn thành", value: att.makeupCompleted, detail: `${att.makeupCompleted}/${att.makeupRequired} phải học bù${att.makeupRate === null ? "" : ` (${formatViPercent(att.makeupRate, 1)})`}` }
   ], ["Buổi học", "Thời gian", "Tham dự", "Có mặt", "Vắng/có phép", "Học bù (xong/phải bù)"],
     actualSessions.map(({ session, participants }) => {
       const sAtt = attendanceStats(participants.map(({ item }) => item));
@@ -836,7 +837,7 @@ export function buildReportExportRows(report: UnifiedReport, filters: ReportFilt
     [`Báo cáo ${REPORT_KIND_LABELS[filters.kind].toLocaleLowerCase("vi")} giáo dục chính trị`, filters.unitName === "__all__" ? "Tất cả đơn vị được cấp quyền" : canonicalUnitName(filters.unitName || REPORT_UNIT_NAME)],
     ["Kỳ báo cáo", report.period.label],
     ["Phạm vi", report.scopeLabel],
-    ["Thời gian xuất", exportedAt.toLocaleString("vi-VN")],
+    ["Thời gian xuất", formatViDateTime(exportedAt)],
     [],
     ["Hoạt động học tập trong kỳ", report.activityState === "error" || report.activityState === "unavailable" ? "Chưa tải được dữ liệu máy chủ" : ""],
     ...report.activity.map(m => [m.label, formatReportValue(m.value, m.suffix || ""), m.detail || ""])
