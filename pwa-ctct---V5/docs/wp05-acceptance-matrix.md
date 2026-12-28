@@ -2,7 +2,7 @@
 
 Baseline: PR #4 HEAD `c748a86`. Scope: PR #4 / TEST only. No merge main, no Production, no WP-06. Phòng HC-KT 2026-12 stays locked; Yên Thế 2026-12 stays open.
 
-Status: 32/32 PASS — live verified Deploy Preview TEST 2026-12-28 HEAD 07f7fca, Actions #603 SUCCESS, WP05 verifier 12/12 (touch 52.0/52.0px), Admin 8 sections + learner flows + responsive 360/390/768 checked live; regression wp01-wp04/wp05/ai/lint/build PASS. Limits: official-exam countdown not started live (no open mock), AI question not sent live (Golden-25 regression PASS), one synthetic TEST lesson archived during first live check (retired is terminal, recreate synthetic if needed).
+Status: FINAL FIX round from baseline HEAD `58bccd6` (Actions #604) — FIX-01/02/03 fixed locally with unit evidence; 32 criteria keep prior live PASS evidence at HEAD `07f7fca`/`58bccd6`, final closure PARTIAL pending live re-verification on Preview at final HEAD: responsive 11 widths (1024/1280/1366/1440/1920 + 360/375/390/414/430/768), accessibility scan Admin+Learner (no Critical/Serious), performance 5 runs median vs pre-WP-05 baseline (Trang chủ/Học tập/Tổng quan/Báo cáo), H01–H12 with separate Admin/Learner TEST. No fake PASS.
 
 | ID | Before | Change | Test | Evidence | Status |
 |---|---|---|---|---|---|
@@ -63,3 +63,13 @@ Re-verify live: verifier **11/12 PASS**. Ba FAIL trực tiếp còn lại và c�
 - Header Admin 360px cắt “BAN CHQS X…” → bỏ `truncate` ở tiêu đề/phụ đề AdminCommandShell, chữ xuống dòng hiển thị đủ “BAN CHQS XÃ YÊN THẾ”, icon/nút gọn trên mobile, đăng xuất không bị che, không tràn ngang.
 
 Evidence after fix (local): test:wp05 86 assertions PASS + responsive PASS; test:wp04 PASS (news 96, wp04 167, golden 166, learner R13–R20); lint PASS; build PASS. UI-03/LEARNER-06/RWD-02 vẫn PARTIAL chờ live re-verify sau upload.
+
+
+## FINAL FIX round 2026-12-28 (baseline `58bccd6`) — local evidence, live pending
+
+| ID | Expected | Actual (local) | Test/Evidence | Status |
+|---|---|---|---|---|
+| FIX-01 | Học tập trung shows topic/lesson name, never `cds_material_*` id; safe Vietnamese label when reference missing/archived/inaccessible | Root cause: backend `topicTitle` fell back to `trace.topicId` for material topics and frontend trusted `topicTitle` first. `resolveTopicTitle/resolveSessionTitle` (src/utils/topicTitle.ts) rejects technical ids, resolves topics/alias, lesson/library rows incl. retired/archived, lessonId/materialIds; fallback “Chuyên đề học tập (chưa xác định tên)”. Applied CdsV2Center, learnerHome, MilitiaManagement, AdminPanel, QuestionBankPanel, PoliticalEducationQualityCenter | test:wp05 assertions: found / topicTitle=id→topics / retired+archived / lessonId / missing+inaccessible safe label without cds_material | PARTIAL — chờ live Preview |
+| FIX-02 | dd/MM/yyyy, HH:mm, HH:mm dd/MM/yyyy Asia/Ho_Chi_Minh, decimal comma, 0 ≠ missing, technical log keeps seconds | `formatViDateTimeSaigon`→HH:mm dd/MM/yyyy, `formatViDateTime` delegates Saigon, `formatViTime`, `formatViDateTimePrecise`; naive datetime = Vietnam wall time; 0 direct `toLocale*("vi-VN")` left in src; direct %/delta/score → formatViPercent/Number/Score. CSV filenames + CSS widths intentionally unchanged | test:wp05: 08:00 25/12/2026, 19:11 02/01/2027, 66,7%, 0/10 vs —, precise seconds; TZ-shifted run PASS | PARTIAL — chờ live Preview |
+| FIX-03 | “Chưa xác định / Chờ xác nhận” verified against original status codes | Backend creates attendanceStatus=pending + completionStatus=pending; attendance pending was unmapped. Central `attendanceStatusLabel` pending=“Chưa điểm danh”, `completionStatusLabel` pending=“Chờ xác nhận”, `sessionStatusLabel` full draft/approved/published/completed/cancelled; unknown stays “Chưa xác định”, history data untouched | test:wp05 label assertions all codes + unknown | PARTIAL — chờ live Preview |
+| RWD/A11Y/PERF/H01–H12 | 11 widths real screens, a11y scan no Critical/Serious, perf 5-run median vs baseline, H01–H12 separate TEST accounts | Verifier extended with real-screen scan (FIX01-NO-TECHNICAL-ID, FIX02-DATETIME-FORMAT, RWD-TOUCH-REAL-SCREEN, A11Y-REAL-SCREEN img alt/field labels, PERF-NAV-TIMING) gated Deploy Preview TEST; live execution pending upload | Local unit/responsive only | PARTIAL — chờ live Preview |
