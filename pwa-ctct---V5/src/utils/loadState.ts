@@ -89,6 +89,78 @@ export class LoadTimeoutError extends Error {
   }
 }
 
+// PERF-02: the "Chưa tải được: phiên đăng nhập" banner came from a single
+// 8s bootstrap race against a cold Apps Script `me` call -- one slow (but
+// healthy) response discarded the session source with no retry, and a
+// transient network/5xx failure inside authService.me() logged the user
+// out instead of surfacing as a load error. Transient failures of an
+// idempotent read get a bounded retry; auth/permission/validation
+// failures never retry (retrying cannot fix them and must not mask a
+// revoked session as a loading state).
+const NON_RETRYABLE_CODES = new Set([
+  "UNAUTHORIZED", "FORBIDDEN", "SESSION_CHANGED", "SESSION_EXPIRED",
+  "AUTH_REQUIRED", "ACCOUNT_NOT_ACTIVE", "APPS_SCRIPT_OUTDATED", "ABORTED",
+  "VALIDATION_ERROR", "OPERATION_CONFLICT", "VERSION_CONFLICT",
+  "REGISTER_LOCKED", "UNTRUSTED_ENDPOINT", "BACKEND_NOT_CONFIGURED",
+]);
+const TRANSIENT_CODE = /NETWORK|TIMEOUT|UPSTREAM|UNAVAILABLE|RATE_LIMIT|INVALID_RESPONSE|UNCONFIRMED/;
+const NON_RETRYABLE_MESSAGE =
+  /^\[?(FORBIDDEN|UNAUTHORIZED|SESSION_EXPIRED|AUTH_REQUIRED|ACCOUNT_NOT_ACTIVE)\b|phiên đăng nhập đã hết hạn|chưa đăng nhập|không có quyền|tài khoản chưa được kích hoạt|đang chờ phê duyệt/i;
+const TRANSIENT_MESSAGE =
+  /lỗi kết nối mạng|không thể kết nối|quá thời gian|máy chủ tạm thời|hệ thống đang bận|failed to fetch|networkerror|load failed/i;
+
+/** True only for failures a bounded retry of an idempotent read can fix:
+ *  network drop, timeout, 408/429/5xx, malformed transient payload.
+ *  400/401/403/404/409/422 and auth/permission codes are never transient. */
+export const isTransientLoadError = (error: unknown): boolean => {
+  if (error instanceof LoadTimeoutError) return true;
+  const row = (error && typeof error === "object" ? error : {}) as Record<string, any>;
+  const message = String(row.message ?? error ?? "");
+  const code = String(row.code || row.errorCode || message.match(/^\[([A-Z_]+)\]/)?.[1] || "").toUpperCase();
+  if (NON_RETRYABLE_CODES.has(code) || NON_RETRYABLE_MESSAGE.test(message)) return false;
+  const status = Number(row.status ?? row.statusCode);
+  if ([400, 401, 403, 404, 409, 422].includes(status)) return false;
+  if (status === 408 || status === 429 || status >= 500) return true;
+  if (row.retryable === true) return true;
+  if (TRANSIENT_CODE.test(code)) return true;
+  if (row.name === "AbortError") return false; // caller cancelled; not a server fault
+  if (error instanceof TypeError) return true; // fetch network failure
+  return TRANSIENT_MESSAGE.test(message);
+};
+
+export interface BoundedRetryOptions {
+  /** Total attempts including the first (clamped to 1..5). */
+  maxAttempts?: number;
+  /** Delay before attempt 2, 3, ...; the last value repeats. */
+  delaysMs?: number[];
+  sleep?: (ms: number) => Promise<void>;
+  shouldRetry?: (error: unknown) => boolean;
+}
+
+/** Bounded retry for idempotent reads only. Exhaustion rethrows the last
+ *  error so the source lands in error/stale (previous data kept) instead
+ *  of a fabricated empty/zero result. */
+export async function withBoundedRetry<T>(
+  task: () => Promise<T>,
+  options: BoundedRetryOptions = {},
+): Promise<T> {
+  const maxAttempts = Math.min(5, Math.max(1, Math.floor(options.maxAttempts ?? 3)));
+  const delays = options.delaysMs?.length ? options.delaysMs : [400, 1200];
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const shouldRetry = options.shouldRetry ?? isTransientLoadError;
+  let attempt = 0;
+  for (;;) {
+    attempt++;
+    try {
+      return await task();
+    } catch (error) {
+      if (attempt >= maxAttempts || !shouldRetry(error)) throw error;
+      const delay = Math.max(0, delays[Math.min(attempt - 1, delays.length - 1)] || 0);
+      if (delay) await sleep(delay);
+    }
+  }
+}
+
 /** Timeout is a failure, not an empty result: it rejects so the source
  *  lands in error/stale instead of masquerading as []. */
 export const withLoadTimeout = async <T>(request: Promise<T>, timeoutMs: number, label?: string): Promise<T> => {
