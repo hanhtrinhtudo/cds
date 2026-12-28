@@ -302,6 +302,15 @@ const sameExamBusiness = (a: any, b: any): boolean => {
   if (ta.length && tb.length && !ta.some(v => tb.includes(v))) return false;
   return true;
 };
+/** A row delivered by an Apps Script bank (listBanks -> bankToExam) is
+ *  started via that bank backend's startAttempt, never via the app
+ *  backend's exam-attempts/start (which knows only assessment exams and
+ *  answers EXAM_NOT_FOUND for bank ids). Only assessment rows created
+ *  in the app backend are backend exams. */
+export const isBackendExamRow = (exam: any): boolean =>
+  Boolean(exam) && exam.createdBy !== "legacy_apps_script"
+  && !exam.bankMode && !exam.bankStatus;
+
 export const examAliasIds = (exam: any): string[] => [...new Set([
   exam?.bankId, exam?.id, ...(Array.isArray(exam?.duplicateIds) ? exam.duplicateIds : []),
 ].map(v => String(v || "")).filter(Boolean))];
