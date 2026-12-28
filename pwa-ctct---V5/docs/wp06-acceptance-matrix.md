@@ -298,3 +298,11 @@ giữ URL, sau đó kiểm chứng live mở lượt/nộp/nộp trùng/kiểm t
 
 Kết luận vòng 5465540: **BLOCKED deploy bản full Kiểm tra mới + live verify
 chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live.
+
+## FINAL LIVE ACCEPTANCE FIX (29/12/2026, baseline d2f71ed)
+
+- R01 số câu: bỏ mặc định 50, backend đếm câu hợp lệ thực tế, kỳ số câu không hợp lệ bị khóa mở/phát hành; test:r01-r03 516 PASS, exam-backends 207 PASS. Live chờ deploy hai Apps Script TEST + Preview HEAD mới.
+- R02/R06 quyền tham gia: helper examEligibility dùng chung Trang chủ/Kiểm tra/backend; kỳ TEST WP06 synthetic là kỳ chung, phase01lifecycle thuộc phạm vi, phase01testlearner admin không làm bài. Test 21/21 PASS.
+- R03 thời hạn: không còn sentinel 275760, không giới hạn hiển thị "Không giới hạn".
+- R04 cảnh báo Trang chủ: rankings/leaderboard chỉ tải khi mở Xếp hạng; cảnh báo Dashboard nêu tên API lỗi.
+- Regression WP-01..06, test:ai, lint, build PASS local. 7 Release Gate: PENDING PRODUCTION AUTHORIZATION.

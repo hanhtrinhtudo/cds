@@ -217,3 +217,6 @@ khi đó không tính là bằng chứng bundle).
 - Live còn thiếu: Admin cấp phép -> người học kiểm tra lại, đối chiếu số
   dòng Attempts/Results_SUM/RetakeAuthorizations, Golden-25 live HEAD cuối.
 - 7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION** riêng.
+
+## FINAL LIVE ACCEPTANCE FIX 29/12/2026
+Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (giữ URL, không chạy setup lại), upload PR #4, ghi HEAD/CI/Deploy ID/Apps Script version/checksum sau upload. Live verify phase01lifecycle: thẻ 5 câu, mở/nộp/chặn lượt hai/cấp phép kiểm tra lại, Trang chủ không cảnh báo xếp hạng, Golden-25.
