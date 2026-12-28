@@ -54,10 +54,10 @@ check("FIX-02 Kiểm tra/Thi thử: project/env/host identified, originals absen
   assert.ok(!/^function doGet\s*\(/m.test(officialPatch), "Kiểm tra patch has no original doGet");
   assert.ok(!/^function handleMockListBanks_/m.test(mockPatch), "Thi thử patch has no original listBanks");
   const readme = read("docs/apps-script/README.md");
-  assert.match(readme, /BE-02: BLOCKED/, "README records BE-02 BLOCKED");
+  assert.match(readme, /BE-02: ĐÃ DEPLOY TEST THẬT/, "README records BE-02 deployed TEST");
   assert.ok((readme.match(/Thiếu source gốc/g) || []).length >= 2,
     "both Kiểm tra and Thi thử originals recorded missing");
-  for (const needed of ["appsscript.json", "bank_not_found", "questionsXlsx",
+  for (const needed of ["startAttempt", "start_attempt_required", "questionsXlsx",
     "sao lưu", "giữ nguyên URL"])
     assert.ok(readme.includes(needed), `owner input list mentions ${needed}`);
 });
