@@ -72,10 +72,8 @@ assert.match(css, /\.app-top-bar \{ min-height: 64px !important; height: 64px;/)
 console.log(`Responsive checks passed for ${requiredViewports.map(([w, h]) => `${w}x${h}`).join(", ")}.`);
 
 assert.match(css, /\.auth-photo img/);
-assert.match(css, /\.dashboard-identity-banner img/);
-assert.match(dashboard, /political-education-digital\.webp/);
-assert.match(css, /\.dashboard-identity-banner \{[^}]*aspect-ratio: 16 \/ 9/);
-assert.doesNotMatch(css, /\.dashboard-identity-banner \{ height: (92|104|132|156)px/);
+// WP-05 live fix: empty dark hero panel removed; overview fills the column.
+assert.equal(dashboard.includes("dashboard-identity-banner"), false);
 assert.match(css, /\.profile-desktop-grid \{[\s\S]*grid-template-columns: 380px minmax\(0, 1fr\)/);
 
 // UAT-03: header 360/390 không cắt đăng xuất, tiêu đề đơn vị không rút gọn.

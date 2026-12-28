@@ -93,4 +93,45 @@ const verifier = read("src/components/Wp05BrowserVerifier.tsx");
 ok(verifier.includes("deploy-preview-4--cdspct.netlify.app") && verifier.includes("wp05_verify"), "verifier gated to Preview");
 ok(read("src/App.tsx").includes("wp05_verify"), "verifier wired in App");
 
+
+// --- Live-fix round 2026-12-28 (verifier 11/12 + direct FAILs) ---
+import { activityResourceLabel, activityTypeLabel, organizationScopeLevelLabel, organizationTypeLabel } from "../src/utils/statusLabels.ts";
+// Touch target: 45px min so interaction scale never drops below 44px.
+for (const f of ["src/components/ui/Button.tsx", "src/components/ui/IconButton.tsx", "src/components/ui/Chip.tsx"])
+  ok(read(f).includes("min-h-[45px]"), `${f} min height 45px (>=44 after scale)`);
+// Sensitive actions confirm before write.
+const cds = read("src/components/CdsV2Center.tsx");
+ok(cds.includes("ConfirmDialog") && /danger: \["retired", "closed", "locked"\]/.test(cds), "lesson archive/plan close/register lock confirm danger");
+ok(read("src/components/AdminPanel.tsx").includes("confirmExamLifecycle"), "exam archive confirms");
+ok(read("src/components/PoliticalEducationQualityCenter.tsx").includes("ghi nhận thi đua của"), "recognition revoke confirms");
+ok(read("src/components/admin/force/PersonnelRoster.tsx").includes("Tạm khóa"), "account lock confirms");
+// No raw codes / English analytics.
+eq(organizationTypeLabel("MILITARY_REGION"), "Quân khu", "org type VN");
+eq(organizationTypeLabel("COMMUNE_COMMAND"), "Ban CHQS xã", "commune command VN");
+eq(organizationTypeLabel("DEPARTMENT"), "Phòng", "department VN");
+eq(organizationScopeLevelLabel("COMMUNE"), "Xã", "scope VN");
+eq(activityTypeLabel("TAB_OPEN"), "Mở chuyên mục", "activity type VN");
+eq(activityResourceLabel("news"), "Tin tức", "activity resource VN, no raw news");
+eq(activityResourceLabel("some_raw_code"), "Chưa xác định", "raw resource never shown");
+for (const f of ["src/components/admin/education/EducationTrendPanel.tsx", "src/components/admin/education/EducationRecentActivity.tsx"])
+  ok(!/No analytics|analytics ghi/.test(read(f)), `${f} no English analytics`);
+ok(!read("src/components/AdminPanel.tsx").includes("{selectedOrganization.path}"), "org raw path not rendered");
+ok(!read("src/components/AdminPanel.tsx").includes("{selectedOrganization.organizationType}"), "org raw type not rendered");
+// Score format comma everywhere checked.
+for (const f of ["src/components/ResultsAndRanking.tsx", "src/components/OfficialExam.tsx", "src/components/admin/AdminUnitAnalytics.tsx"])
+  ok(read(f).includes("formatViScore"), `${f} formatViScore`);
+ok(!/toFixed\(1\)%/.test(read("src/components/admin/force/MilitiaManagement.tsx")), "no dot percent in force mgmt");
+// Learner home dedupe label + no empty hero panel; steps consistent; profile dedupe.
+ok(!read("src/components/Dashboard.tsx").includes("dashboard-identity-banner"), "empty hero panel removed");
+ok(read("src/components/LearningCenter.tsx").includes("effectiveStatus"), "step status consistent");
+ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile history dedupe display");
+// Explore entry to news/policy + AI.
+const app = read("src/App.tsx");
+ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
+ok(app.includes("[360, 375, 390, 414, 430, 768]"), "responsive frame widths incl 768");
+ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
+ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
+// Practice default topic with questions.
+ok(/có câu hỏi|chưa có câu hỏi/.test(read("src/components/PracticeQuiz.tsx")), "practice empty-topic guidance");
+
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

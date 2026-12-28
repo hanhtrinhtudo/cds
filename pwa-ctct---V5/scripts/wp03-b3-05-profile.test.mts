@@ -40,18 +40,18 @@ for (let open = 0; open < 2; open++) {
   assert.match(html, /Lịch sử kiểm tra chính thức/);
   assert.match(html, /Lượt gốc/);
   assert.match(html, /Lượt kiểm tra lại/);
-  assert.match(html, /0,0\/10/);
-  assert.match(html, /Không đạt/);
-  assert.match(html, /10,0\/10/);
+  assert.match(html, /(^|>)0\/10/);
+  assert.match(html, /Chưa đạt/);
+  assert.match(html, />10\/10/);
   assert.match(html, /Giỏi/);
   assert.match(html, /Điểm trung bình/);
-  assert.match(html, /5,0/);
+  assert.match(html, />5\/10/);
   assert.match(html, /Tỷ lệ đạt/);
-  assert.match(html, /50,0%/);
-  assert.match(html, /Chênh lệch \+10,0/);
+  assert.match(html, />50%/);
+  assert.match(html, /Chênh lệch \+10(?![,\d])/);
   assert.match(html, /Kết quả gốc giữ nguyên/);
   assert.equal((html.match(/<article/g) || []).length, 2, "đúng 2 lượt, không trùng alias");
-  assert.doesNotMatch(html, /9,0\/10|Thi thử TEST/, "không lẫn Admin/thi thử");
+  assert.doesNotMatch(html, /9\/10|Thi thử TEST/, "không lẫn Admin/thi thử");
 }
 const profileB = buildLearnerProfile({ userId: "B", exams, examAttempts: attempts });
 assert.deepEqual(
@@ -77,12 +77,12 @@ assert.match(emptyHtml, /Chưa có lịch sử kiểm tra chính thức/);
 const staleHtml = render({ user: learnerB, exams, examAttempts: attempts, loadState: { status: "stale", data: attempts, error: "timeout", updatedAt: "2026-12-27T07:00:00+07:00" }, onRetry: () => undefined });
 assert.match(staleHtml, /Chưa tải được bản mới nhất/);
 assert.match(staleHtml, /Lượt gốc/);
-assert.match(staleHtml, /Chênh lệch \+10,0/);
+assert.match(staleHtml, /Chênh lệch \+10(?![,\d])/);
 
 // Ngoài phạm vi: không hiển thị bất kỳ kết quả nào.
 const forbiddenHtml = render({ user: learnerB, exams, examAttempts: attempts, loadState: success, canView: false });
 assert.match(forbiddenHtml, /Không có quyền truy cập/);
-assert.doesNotMatch(forbiddenHtml, /0,0\/10|10,0\/10|Lượt gốc/);
+assert.doesNotMatch(forbiddenHtml, />0\/10|>10\/10|Lượt gốc/);
 
 // Luồng Admin -> Người học -> Hồ sơ được nối nguồn chung + trạng thái tải,
 // học viên ngoài phạm vi quân số hiện tại không mở được hồ sơ.
