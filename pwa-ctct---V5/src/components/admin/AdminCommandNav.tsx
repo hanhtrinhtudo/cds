@@ -1,5 +1,5 @@
 import React from "react";
-import { BarChart3, BookOpenCheck, LayoutDashboard, Settings, Target, Users } from "lucide-react";
+import { BarChart3, BookOpenCheck, ClipboardCheck, LayoutDashboard, Settings, Target, Users } from "lucide-react";
 import { AppCaption } from "../ui";
 
 export type AdminCommandSection = "overview" | "plan" | "education" | "exams" | "force" | "quality" | "reports" | "system";
@@ -8,7 +8,7 @@ const items: Array<{ id: AdminCommandSection; label: string; icon: React.Compone
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
   { id: "plan", label: "Kế hoạch", icon: Target },
   { id: "education", label: "Tổ chức giáo dục", icon: BookOpenCheck },
-  { id: "exams", label: "Kiểm tra", icon: BookOpenCheck },
+  { id: "exams", label: "Kiểm tra", icon: ClipboardCheck },
   { id: "force", label: "Người học", icon: Users },
   { id: "quality", label: "Chất lượng", icon: Target },
   { id: "reports", label: "Báo cáo", icon: BarChart3 },
@@ -25,7 +25,7 @@ export default function AdminCommandNav({ active, allowedSections, onChange }: A
   const visibleItems = allowedSections ? items.filter(item => allowedSections.includes(item.id)) : items;
   return (
     <nav aria-label="Điều hướng khu vực chỉ huy" className="shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
-      <div className="no-scrollbar flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3">
+      <div className="app-admin-nav-scroll flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3" aria-label="Phân hệ quản trị, vuốt ngang để xem thêm">
         {visibleItems.map(item => {
           const Icon = item.icon;
           const selected = active === item.id;
