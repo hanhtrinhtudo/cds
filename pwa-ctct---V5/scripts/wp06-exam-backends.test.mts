@@ -439,7 +439,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   ok(banks.banks.some((b: any) => b.id === "file-dqtv" && b.type === "gsheet"), "TT listBanks row");
   eq(api.get({ action: "listBanks", folderId: "folder-other" }).error, "folder_not_allowed",
     "TT listBanks outside allowlist refused");
-  eq(api.get({ action: "listBanks" }).error, "missing_folderId", "TT listBanks requires folderId");
+  ok(api.get({ action: "listBanks" }).banks.length >= 1, "TT listBanks defaults to configured DQTV/LLTT folders");
 
   const questions = api.get({ action: "questions", sheetId: "file-dqtv", tab: "Câu hỏi" });
   eq(questions.questions.length, 3, "TT questions DQTV");
