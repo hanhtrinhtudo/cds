@@ -27,6 +27,7 @@ import QuestionBankPanel from "./admin/QuestionBankPanel";
 import { isVerifiedTestPreview } from "../config/previewBackend";
 import { quizService } from "../services/quizService";
 import { examLoadDisplay } from "../utils/examBankLoad";
+import { examWindowRangeLabel, resolveExamQuestionCount } from "../utils/examMeta";
 import type { LoadState } from "../utils/loadState";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
@@ -1581,13 +1582,15 @@ export default function AdminPanel({
               const lifeStatus = exam.lifecycleStatus || "published";
               const availability = examAvailability(exam);
               const type = examAssessmentType(exam);
+              const countResolution = resolveExamQuestionCount(exam as any);
               return (
                 <div key={exam.id} className="pixel-surface flex flex-col gap-3 p-4 text-xs">
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
                       <p className="font-extrabold leading-snug">{exam.title}</p>
                       <p className="text-caption text-[var(--app-color-text-muted)] font-semibold mt-1">{exam.description}</p>
-                      <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {exam.questionCount} câu · {exam.startDate ? formatViDateTime(exam.startDate, "—") : "—"} — {exam.endDate ? formatViDateTime(exam.endDate, "—") : "—"}</p>
+                      <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {countResolution.label} · {examWindowRangeLabel(exam as any)}</p>
+                      {!countResolution.valid && <p className="text-caption font-bold text-red-700 mt-1">{countResolution.blockReason}</p>}
                       <p className="text-caption text-[var(--app-color-text-muted)]">Chuyên đề: {(exam.topicIds || []).map(topicTitle).join(", ") || "theo ngân hàng của kỳ"} · Phạm vi: {exam.assignmentScope === "category" ? `nhóm ${(exam.assignedMilitiaCategories || []).join(", ")}` : exam.assignedUserIds?.length ? `${exam.assignedUserIds.length} người được giao` : "toàn bộ người học thuộc diện"}</p>
                     </div>
                     <span className="shrink-0 px-2 py-0.5 rounded-full font-extrabold text-caption uppercase border bg-slate-50">
@@ -1602,8 +1605,8 @@ export default function AdminPanel({
                           Cho xem lại bài và đáp án
                         </label>
                       )}
-                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
-                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
                       {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
                       {lifeStatus === "published" && <span className="text-caption font-semibold text-[var(--app-color-text-muted)]">Kỳ đã công bố không sửa nội dung tại chỗ; đóng kỳ rồi soạn kỳ mới nếu cần thay đổi.</span>}
                     </div>

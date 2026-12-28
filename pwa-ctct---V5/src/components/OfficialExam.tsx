@@ -36,6 +36,8 @@ import {
 } from "../utils/learnerReview";
 import { LearningAssignment } from "../types";
 import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, isBackendExamRow, mergeExamLists } from "../utils/examBankLoad";
+import { examWindowLabel, examWindowRangeLabel, examWindowTime, normalizeExamWindowValue, resolveExamQuestionCount } from "../utils/examMeta";
+import { eligibleExamTargets, examEligibleForLearner } from "../utils/examEligibility";
 
 interface OfficialExamProps {
   user: User;
@@ -60,23 +62,12 @@ const sortedExamTargets = (exam: ExamWithBank) =>
 
 type UiExam = ExamWithBank & { backendExam?: boolean };
 const defaultExamTarget = (exam: ExamWithBank) => sortedExamTargets(exam)[0]?.key || "";
-/** Đối tượng của người học theo nhóm lực lượng đã ghi trên tài khoản;
- *  chưa ghi nhóm thì không tự gán, người học phải chọn đúng diện. */
-const userTargetKind = (user: User): "dqtv" | "regular" | "" => {
-  const category = String(user.militiaCategory || "").toLowerCase();
-  if (category === "ban_chqs_standing") return "regular";
-  if (["first_year", "mobile", "on_site", "specialist", "standing_militia"].includes(category)) return "dqtv";
-  return "";
-};
-const targetKind = (target: { key: string; label?: string }): "dqtv" | "regular" | "" =>
-  isDqtvTarget(`${target.key} ${target.label || ""}`) ? "dqtv" : isRegularForceTarget(`${target.key} ${target.label || ""}`) ? "regular" : "";
-const eligibleTargets = (exam: ExamWithBank, user: User) => {
-  const targets = sortedExamTargets(exam);
-  const kind = userTargetKind(user);
-  if (!kind) return targets;
-  const matched = targets.filter(target => targetKind(target) === kind || targetKind(target) === "");
-  return matched;
-};
+/** R02: diện đối tượng dùng chung một quy tắc với Trang chủ/backend
+ *  (examEligibility): target key rỗng là file chung không hạn chế,
+ *  target có key theo diện + allowedUnits mới hạn chế; tài khoản chưa
+ *  ghi nhóm lực lượng không thuộc diện kỳ hạn chế. */
+const eligibleTargets = (exam: ExamWithBank, user: User, unitName?: string) =>
+  eligibleExamTargets(exam, { ...user, unitName });
 const examAudienceFit = (exam: ExamWithBank) =>
   classifyAudienceFit(exam.title, exam.description, exam.targets?.map(item => `${item.key} ${item.label || ""}`));
 
@@ -157,7 +148,7 @@ export default function OfficialExam({
         ...exam, bankId: exam.id, backendExam: true,
         bankMode: examAssessmentType(exam) === "mock" ? "mock" : "exam",
         bankStatus: examAvailability(exam).status === "active" ? "open" : examAvailability(exam).status,
-        statusLabel: "", startAtLocal: "", endAtLocal: "",
+        statusLabel: "", startDate: normalizeExamWindowValue(exam.startDate), endDate: normalizeExamWindowValue(exam.endDate), startAtLocal: examWindowLabel(exam.startDate), endAtLocal: examWindowLabel(exam.endDate),
         durationSec: Math.max(0, Number(exam.durationMinutes || 0) * 60),
         targets: [], apiSource: examAssessmentType(exam) === "mock" ? "mock" : "official"
       } as UiExam));
@@ -172,17 +163,23 @@ export default function OfficialExam({
           id: bank.bankId, bankId: bank.bankId, title: cleanExamTitle(bank.title),
           description: bank.mode === "mock" ? "Bài thi thử" : "Bài kiểm tra",
           topicIds: [], durationMinutes: Math.max(1, Math.ceil(bank.durationSec / 60)),
-          questionCount: bank.totalOverride || bank.questionCount,
-          startDate: bank.startAt || new Date(0).toISOString(),
-          endDate: bank.endAt || new Date(8640000000000000).toISOString(),
+          questionCount: resolveExamQuestionCount(bank).count ?? 0,
+          totalOverride: bank.totalOverride ?? null,
+          configuredQuestionCount: bank.configuredQuestionCount ?? bank.totalOverride ?? null,
+          actualQuestionCount: bank.actualQuestionCount ?? bank.questionCount ?? null,
+          eligibleQuestionCount: bank.eligibleQuestionCount,
+          questionCountValid: bank.questionCountValid,
+          startDate: normalizeExamWindowValue(bank.startAt),
+          endDate: normalizeExamWindowValue(bank.endAt),
           passingScore: 5, allowReview: bank.allowReview === true,
           status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
           lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
           assessmentType: bank.apiSource === "mock" ? "mock" : "official",
           createdBy: "legacy_apps_script", bankMode: bank.mode, bankStatus: bank.status,
-          statusLabel: bank.statusLabel, startAtLocal: bank.startAtLocal, endAtLocal: bank.endAtLocal,
+          statusLabel: bank.statusLabel, startAtLocal: examWindowLabel(bank.startAt, bank.startAtLocal), endAtLocal: examWindowLabel(bank.endAt, bank.endAtLocal),
           durationSec: bank.durationSec,
           targets: bank.targets.map(item => typeof item === "string" ? { key: item, label: item } : item),
+          allowedUnits: Array.isArray(bank.allowedUnits) ? bank.allowedUnits : [],
           folderId: bank.folderId, apiSource: bank.apiSource
         } as UiExam));
         // One card per business kỳ across sources (backend + bank, mock
@@ -305,8 +302,8 @@ export default function OfficialExam({
     }
     const startKey = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId}`;
     if (startingExamKey) return;
-    const targets = eligibleTargets(exam, user);
-    if ((exam.targets || []).length && !targets.length) {
+    const targets = eligibleTargets(exam, user, userUnitName);
+    if (!examEligibleForLearner(exam, { ...user, unitName: userUnitName })) {
       setStartError("Kỳ kiểm tra này không thuộc diện đối tượng của đồng chí.");
       return;
     }
@@ -314,6 +311,13 @@ export default function OfficialExam({
     if (targets.length > 1 && !target) { setStartError("Đồng chí chọn đúng diện đối tượng trước khi bắt đầu."); return; }
     if (target && targets.length && !targets.some(item => item.key === target)) {
       setStartError("Diện đối tượng đã chọn không thuộc phạm vi của đồng chí.");
+      return;
+    }
+    // R01: số câu chưa xác định/0/lệch cấu hình thì không mở được, kể cả
+    // deep-link; số câu phân giải theo đúng diện đã chọn.
+    const countResolution = resolveExamQuestionCount(exam, target);
+    if (!countResolution.valid || countResolution.count === null) {
+      setStartError(countResolution.blockReason || "Chưa xác định được số câu của kỳ.");
       return;
     }
     setStartingExamKey(startKey);
@@ -324,10 +328,12 @@ export default function OfficialExam({
         // Kỳ của máy chủ ứng dụng: máy chủ mở lượt, giữ câu hỏi/đáp án và
         // chấm điểm; giao diện không tự chấm, không lưu kết quả chính thức
         // ở thiết bị.
-        const attempt = await examService.startExam(exam.id, remediationAssignmentId);
+        const attempt = await examService.startExam(exam.id, remediationAssignmentId, countResolution.count);
         const detail = await examService.getExamById(exam.id);
         const questions = (detail.questions || []).map(question => ({ ...question, correctAnswers: question.correctAnswers || [] }));
         if (!questions.length) throw new Error("Ngân hàng đề chưa có câu hỏi cho kỳ này.");
+        if (questions.length !== countResolution.count)
+          throw new Error(`Số câu máy chủ cấp (${questions.length} câu) không khớp số câu của kỳ (${countResolution.count} câu); chưa mở bài.`);
         const examKey = `backend:${exam.id}`;
         const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
         const serverSavedAt = Date.parse(String((attempt as any).updatedAt || (attempt as any).draftSavedAt || ""));
@@ -349,8 +355,8 @@ export default function OfficialExam({
         return;
       }
       const response = exam.apiSource === "mock"
-        ? await examService.getMockExamQuestions(exam.bankId, target)
-        : await examService.getExamQuestions(exam.bankId, target);
+        ? await examService.getMockExamQuestions(exam.bankId, target, countResolution.count)
+        : await examService.getExamQuestions(exam.bankId, target, countResolution.count);
       const questions = response.questions.map(question => toUiQuestion(question, response.bankId, mode));
       const examKey = `${exam.apiSource}:${exam.bankId}`;
       const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
@@ -498,7 +504,7 @@ export default function OfficialExam({
           userAgent: navigator.userAgent, answers: detail,
           extra: {
             mode, apiSource: selectedExam.apiSource, title: selectedExam.title,
-            target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || eligibleTargets(selectedExam, user)[0]?.key || ""
+            target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || eligibleTargets(selectedExam, user, userUnitName)[0]?.key || ""
           }
         };
         const response = await examService.submitExamResult(payload);
@@ -755,7 +761,7 @@ export default function OfficialExam({
           action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" variant="primary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại danh sách</Button><Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button></div>}
         />
       )}
-      {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div role="dialog" aria-modal="true" aria-labelledby="exam-start-title" aria-describedby="exam-start-desc" className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" aria-hidden="true" /><h3 id="exam-start-title" className="text-sm font-extrabold">Bắt đầu thi thử?</h3><p id="exam-start-desc" className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {pendingStartExam.questionCount} câu · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button type="button" autoFocus disabled={Boolean(startingExamKey)} onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
+      {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div role="dialog" aria-modal="true" aria-labelledby="exam-start-title" aria-describedby="exam-start-desc" className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" aria-hidden="true" /><h3 id="exam-start-title" className="text-sm font-extrabold">Bắt đầu thi thử?</h3><p id="exam-start-desc" className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {resolveExamQuestionCount(pendingStartExam, selectedTargets[`${pendingStartExam.backendExam ? "backend" : pendingStartExam.apiSource}:${pendingStartExam.bankId}`] || selectedTargets[pendingStartExam.bankId] || eligibleTargets(pendingStartExam, user)[0]?.key || "").label} · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button type="button" autoFocus disabled={Boolean(startingExamKey)} onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
       {!(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: UiExam) => examAvailability(exam).status;
         const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
@@ -766,7 +772,7 @@ export default function OfficialExam({
             if (byStatus !== 0) return byStatus;
             const byAudience = audiencePriority(examAudienceFit(a)) - audiencePriority(examAudienceFit(b));
             if (byAudience !== 0) return byAudience;
-            return new Date(b.startDate).getTime() - new Date(a.startDate).getTime();
+            return (examWindowTime(b.startDate) ?? 0) - (examWindowTime(a.startDate) ?? 0);
           });
         const currentExams = groupExams.filter(exam => statusOf(exam) !== "closed");
         const historyExams = groupExams.filter(exam => statusOf(exam) === "closed");
@@ -774,12 +780,13 @@ export default function OfficialExam({
           const attempt = getUserAttempt(exam.bankId || exam.id);
           const cardStatus = statusOf(exam);
           const examKey = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId}`;
-          const targets = eligibleTargets(exam, user);
+          const targets = eligibleTargets(exam, user, userUnitName);
           const selectedTarget = selectedTargets[examKey] || selectedTargets[exam.bankId] || targets[0]?.key || "";
-          const scopeBlocked = (exam.targets || []).length > 0 && targets.length === 0;
+          const scopeBlocked = !examEligibleForLearner(exam, { ...user, unitName: userUnitName });
           const startBlockReason = examStartBlockReason({
             exam, mode: group.mode === "mock" ? "mock" : "official", sourceErrors, examsLoading
           });
+          const countResolution = resolveExamQuestionCount(exam, selectedTarget);
           const footer = (
             <div className="flex w-full flex-wrap items-center justify-end gap-2">
               {targets.length > 1 && cardStatus === "active" && (
@@ -795,19 +802,20 @@ export default function OfficialExam({
                   Xem kết quả ({formatViScore(attempt.score)} · {classifyOfficialScore(attempt.score)})
                 </Button>
               )}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && group.mode !== "mock" && attempt && exam.backendExam &&
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && exam.backendExam &&
                 completedRemediation.filter(task => (exam.topicIds || []).includes(task.topicId)).map(task => (
                   <Button key={task.id} type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                     onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, task.id); }}>
                     Kiểm tra lại sau khắc phục
                   </Button>
                 ))}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && (group.mode === "mock" || !attempt) && (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && (group.mode === "mock" || !attempt) && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey} onClick={event => { event.stopPropagation(); void handleStartExam(exam); }}>
                   {group.mode === "mock" ? (attempt ? "Thi thử lại" : "Bắt đầu thi thử") : "Bắt đầu kiểm tra chính thức"}
                 </Button>
               )}
               {cardStatus === "active" && startBlockReason && <span className="mr-auto text-caption font-bold text-amber-900">Chưa xác nhận lại danh sách từ máy chủ — tải lại trước khi bắt đầu.</span>}
+              {cardStatus === "active" && !countResolution.valid && <span className="mr-auto text-caption font-bold text-red-700">{countResolution.blockReason}</span>}
               {cardStatus !== "active" && !attempt && <span className="text-caption font-bold text-[var(--app-color-text-muted)]">{examAvailability(exam).reason}</span>}
             </div>
           );
@@ -820,8 +828,9 @@ export default function OfficialExam({
               status={cardStatus}
               statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
               durationMinutes={Math.ceil(exam.durationSec / 60)}
-              questionCount={exam.questionCount}
-              timeWindowLabel={`${exam.startAtLocal || formatViDateTime(exam.startDate, "Chưa ghi")} — ${exam.endAtLocal || formatViDateTime(exam.endDate, "Chưa ghi")}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
+              questionCount={countResolution.count ?? undefined}
+              questionCountLabel={countResolution.label}
+              timeWindowLabel={`${examWindowRangeLabel(exam)}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
               loading={startingExamKey === examKey}
               footer={footer}
             />
