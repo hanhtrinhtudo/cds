@@ -15,6 +15,9 @@ export interface PolicyDoc {
   pdf: string;
   documentKind: "official" | "related";
   sourceLabel: string;
+  effectiveDate: string;
+  signer: string;
+  statusLabel: string;
 }
 
 const MISSING_VALUES = new Set([
@@ -128,8 +131,10 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
     "Văn bản chính sách";
   // Chỉ ghi nguồn khi dữ liệu thật sự có nguồn; thiếu nguồn để trống để giao
   // diện nói rõ "chưa ghi nguồn" thay vì gán mặc định một ban biên tập.
-  const explicitSource = cleanField(row.source || row.nguon || row.publisher || "");
-  const sourceLabel = explicitSource ? friendlySourceName(explicitSource) : "";
+  const explicitSource = cleanField(row.sourceLabel || row.source || row.nguon || row.publisher || "");
+  const sourceLabel = normalizeSearchText(explicitSource) === "congbao"
+    ? "Công báo Chính phủ"
+    : explicitSource ? friendlySourceName(explicitSource) : "";
   const summary = cleanNewsText(cleanField(row.summary || row.tomtat || row.tomTat || row.description || ""), sourceLabel);
   const rawType = cleanField(row.loai || row.type || row.loaiVanBan || "");
   const loai = (rawType ? policyTypeLabel(rawType) : "") || inferPolicyType(so, title);
@@ -179,7 +184,10 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
     pdf,
     documentKind,
     // Văn bản chính thức cũng giữ nguồn dữ liệu để đối chiếu độ mới/cậy.
-    sourceLabel
+    sourceLabel,
+    effectiveDate: formatViDate(row.effectiveDate || row.ngayHieuLuc || row.ngayCoHieuLuc || ""),
+    signer: cleanField(row.signer || row.nguoiKy || ""),
+    statusLabel: cleanField(row.statusLabel || row.tinhTrangHieuLuc || "")
   };
 };
 
