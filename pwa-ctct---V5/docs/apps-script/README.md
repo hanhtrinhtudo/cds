@@ -16,6 +16,22 @@ trường frontend tương ứng.
 
 ## BE-02: BLOCKED — tài nguyên chủ sở hữu cần cấp
 
+Định danh chính xác hai project (WP-06 FIX-02, đối chiếu
+`src/services/examService.ts` + `src/config/previewBackend.ts` +
+`scripts/wp06-release-gates.test.mts`; chỉ ghi host, không ghi mã
+deployment vào tài liệu):
+
+| Project Apps Script | Biến frontend (Production) | Host endpoint | Action frontend gọi | Trên Deploy Preview |
+| --- | --- | --- | --- | --- |
+| **Kiểm tra** (kiểm tra chính thức) | `VITE_EXAM_API_URL` (fallback cũ `VITE_LEGACY_CDS_API_URL`) | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, `questions`, `submit`, `results`, `leaderboard` | Ghim backend TEST cách ly, không gọi project Kiểm tra Production |
+| **Thi thử** (DQTV/LLTT) | `VITE_MOCK_EXAM_API_URL`, fallback `VITE_TRY_EXAM_API_URL`; thư mục ngân hàng `VITE_BANK_DQTV` / `VITE_BANK_LLTT` | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, `questions`, `questionsXlsx`, `submitResult`, `myResults`, `leaderboard` | Ghim backend TEST cách ly; thư mục ngân hàng Production bị chặn |
+
+Repo chỉ có **patch** cho hai project này
+(`KIEM_TRA_OFFICIAL_SUBMIT_PATCH.gs` 194 dòng,
+`THI_THU_LEADERBOARD_LLTT_PATCH.gs` 312 dòng): patch Kiểm tra không có
+`doGet` gốc, patch Thi thử không có handler `listBanks` gốc — nên không
+thể đối chiếu route/sheet/cột thật hay chứng minh parity từ repo.
+
 Kiểm tra/Thi thử **chưa thể đóng** vì thiếu source gốc đang chạy. Chủ sở
 hữu từng project cần cấp đúng các tài nguyên sau (export, không kèm secret):
 
@@ -30,11 +46,25 @@ hữu từng project cần cấp đúng các tài nguyên sau (export, không k�
    phân biệt bank DQTV/LLTT đang chạy.
 3. Xác nhận deployment đang dùng (URL giữ nguyên khi deploy version mới)
    và quyền sao lưu spreadsheet kết quả trước khi gắn patch.
+4. Tên sheet + hàng tiêu đề cột thật của bảng kết quả từng project, và
+   xác nhận hằng số trong patch (`OFFICIAL_EXAM_RESULT_SHEET_` /
+   `MOCK_RESULT_SHEET_`) trỏ đúng sheet đó — patch hiện chỉ giả định tên
+   sheet, sai tên là ghi/đọc nhầm bảng.
+5. Quyền sao lưu (Make a copy) cả source lẫn spreadsheet kết quả trước
+   khi dán patch, và người thực hiện deploy phiên bản mới trong trình
+   duyệt của chủ sở hữu (repo/mèo con không tự deploy Apps Script).
+
+Tiêu chí hết BLOCKED: có đủ source gốc hai project trong repo (hoặc bản
+export để đối chiếu), gắn patch không đổi URL, nộp thử + thử lại cùng
+`attemptId` không tạo dòng trùng trên từng project, leaderboard/myResults
+không lộ đáp án/định danh nhạy cảm, đối chiếu số dòng sheet trước/sau
+khớp. Chưa có các đầu vào trên thì BE-02 giữ **BLOCKED**, không suy đoán
+nội dung source gốc.
 
 Khi có source gốc mới đối chiếu/gắn patch/kiểm idempotency-identity trên
 bản thật được; hiện mới kiểm được hợp đồng patch tĩnh
-(`scripts/wp06-backend.test.mts`) và phía frontend
-(`scripts/official-exam-submit.test.mts`).
+(`scripts/wp06-backend.test.mts`, `scripts/wp06-release-gates.test.mts`)
+và phía frontend (`scripts/official-exam-submit.test.mts`).
 
 ## Vai trò chuẩn (auth v5 + frontend)
 
