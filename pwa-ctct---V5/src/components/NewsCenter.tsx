@@ -270,7 +270,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <AppContainer bleed>
           <AppStack gap="md" className="motion-fade-in mx-auto w-full max-w-[920px] lg:max-w-[1040px]">
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <button onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
+          <button type="button" onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
             <ArrowLeft size={16} />
             <span>Quay lại</span>
           </button>
@@ -300,7 +300,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               </a>
             )}
             <div className="pt-1 flex flex-col gap-1.5">
-              <button onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: detailSummary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
+              <button type="button" onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: detailSummary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
                 <Sparkles size={13} className="text-yellow-300 fill-current" /> Hỏi AI
               </button>
               <button type="button" onClick={() => void navigator.clipboard?.writeText(selectedNews.link || window.location.href)} className="w-full py-2.5 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11">
@@ -361,10 +361,10 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             <div className="text-base font-extrabold text-[var(--app-color-text-primary)]">Tra cứu văn bản</div>
             <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Số hoặc tên văn bản" aria-label="Số hoặc tên văn bản" className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-xs outline-none focus:border-red-700" />
             <div className="grid grid-cols-2 gap-2">
-              <select value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
+              <select aria-label="Loại văn bản" value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
                 <option value="all">Tất cả loại</option><option value="NGHI_DINH">Nghị định</option><option value="THONG_TU">Thông tư</option><option value="QUYET_DINH">Quyết định</option><option value="CONG_VAN">Công văn</option>
               </select>
-              <select value={range} onChange={event => setRange(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
+              <select aria-label="Khoảng thời gian" value={range} onChange={event => setRange(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
                 <option value="all">Tất cả thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
               </select>
             </div>

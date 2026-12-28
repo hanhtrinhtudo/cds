@@ -113,9 +113,9 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
           <div className="flex items-start justify-between gap-2 border-b border-blue-100 pb-2">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="text-blue-700 shrink-0" size={16} />
-              <h4 className="text-xs font-extrabold text-blue-900 line-clamp-3">{selectedScenario.title}</h4>
+              <h3 className="text-xs font-extrabold text-blue-900 line-clamp-3">{selectedScenario.title}</h3>
             </div>
-            <button
+            <button type="button"
               onClick={() => { setSelectedScenario(null); scrollAppToTop(); }}
               className="text-caption font-extrabold uppercase text-blue-800 hover:text-blue-950 p-1"
             >
@@ -167,7 +167,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
 
             {/* AI Call to Action Trigger */}
             <div className="flex flex-col gap-2 pt-1.5">
-              <button
+              <button type="button"
                 onClick={() => onNavigate("aitutor", {
                   title: selectedScenario.title, topicTitle: selectedScenario.topic,
                   versionLabel: selectedScenario.versionLabel, source: selectedScenario.source,
@@ -182,7 +182,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                 <span>Hỏi AI</span>
               </button>
               
-              <button
+              <button type="button"
                 onClick={() => onNavigate("quiz")}
                 className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11"
               >
@@ -205,7 +205,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
 
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filteredScenarios.map(sc => (
-              <button
+              <button type="button"
                 key={sc.id}
                 onClick={() => { setSelectedScenario(sc); setScenarioChoice(""); setScenarioRevealed(false); scrollAppToTop(); }}
                 className={`w-full p-3.5 rounded-2xl text-left text-xs transition border cursor-pointer min-h-[50px] flex items-center justify-between gap-2 active:scale-98 ${

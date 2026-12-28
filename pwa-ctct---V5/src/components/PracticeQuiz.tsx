@@ -558,7 +558,7 @@ export default function PracticeQuiz({
 
             <div className="sticky bottom-2 z-20 flex items-center justify-end gap-3 rounded-[12px] border border-[var(--app-color-divider)] bg-[var(--app-color-surface)]/95 p-2 shadow-[0_10px_28px_rgba(10,23,43,.16)] backdrop-blur">
               {!checkedAnswer ? (
-                <button
+                <button type="button"
                   onClick={() => void handleCheckAnswer()}
                   disabled={selectedAnswers.length === 0 || checking}
                   className="w-full py-3 px-5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-50 text-white font-extrabold text-xs rounded-xl transition shadow active:scale-95 cursor-pointer min-h-[44px]"
@@ -567,7 +567,7 @@ export default function PracticeQuiz({
                   Kiểm tra đáp án
                 </button>
               ) : (
-                <button
+                <button type="button"
                   onClick={handleNext}
                   className="w-full py-3 px-5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-xl transition shadow active:scale-95 flex items-center justify-center gap-1 cursor-pointer min-h-[44px]"
                   id="btn-quiz-next"
@@ -645,23 +645,23 @@ export default function PracticeQuiz({
           {startError && <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{startError}</p>}
           <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-2">
             {summary.questionsToReview.length > 0 && (
-              <button onClick={() => void startQuiz("weak", undefined, undefined, summary.questionsToReview.map(item => item.question))}
+              <button type="button" onClick={() => void startQuiz("weak", undefined, undefined, summary.questionsToReview.map(item => item.question))}
                 disabled={starting}
                 className="flex-1 min-h-11 py-2 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow cursor-pointer">
                 Làm lại {summary.questionsToReview.length} câu chưa đúng
               </button>
             )}
-            <button onClick={() => void startQuiz(quizType === "spaced" ? "weak" : quizType, runningTopicId || selectedTopicId)}
+            <button type="button" onClick={() => void startQuiz(quizType === "spaced" ? "weak" : quizType, runningTopicId || selectedTopicId)}
               disabled={starting}
               className="flex-1 min-h-11 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition shadow cursor-pointer">
               {starting ? "Đang tải câu hỏi..." : "Luyện tập lại bài này"}
             </button>
-            <button onClick={() => onNavigate("aitutor", quizType === "topic" ? topics.find(t => t.id === (runningTopicId || selectedTopicId)) : null)}
+            <button type="button" onClick={() => onNavigate("aitutor", quizType === "topic" ? topics.find(t => t.id === (runningTopicId || selectedTopicId)) : null)}
               className="flex-1 min-h-11 py-2 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1 cursor-pointer">
               <MessageSquare size={14} className="text-[var(--app-color-brand-primary)]" />
               <span>Trao đổi với AI Chính trị viên về lỗi sai</span>
             </button>
-            <button onClick={handleExitQuiz}
+            <button type="button" onClick={handleExitQuiz}
               className="flex-1 min-h-11 py-2 bg-slate-100 hover:bg-slate-200 text-[var(--app-color-text-secondary)] font-bold text-xs rounded-xl transition cursor-pointer">
               Về khu vực Ôn tập
             </button>
@@ -841,8 +841,9 @@ export default function PracticeQuiz({
           {/* Topic Selector */}
           {quizType === "topic" && (
             <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Chuyên đề học tập</label>
+              <label htmlFor="practice-topic" className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Chuyên đề học tập</label>
               <select
+                id="practice-topic"
                 value={selectedTopicId}
                 onChange={(e) => { setTopicManuallyChosen(true); setSelectedTopicId(e.target.value); }}
                 className="w-full p-2.5 bg-slate-50 border border-[var(--app-color-border)] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-red-800 transition"
@@ -1024,7 +1025,7 @@ export default function PracticeQuiz({
             </p>
           )}
           {quizType !== "spaced" && (
-          <button
+          <button type="button"
             onClick={() => void startQuiz(quizType)}
             disabled={!canStart}
             className="flex min-h-11 w-full items-center justify-center gap-1 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 py-2.5 text-[15px] font-semibold text-white transition hover:bg-[var(--app-color-brand-primary-dark)] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto"

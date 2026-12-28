@@ -600,7 +600,7 @@ export default function LearningCenter({
             : "Chưa bắt đầu";
           return (
             <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-base" aria-label="Nhiệm vụ và điều kiện hoàn thành">
-              <h3 className="font-extrabold">Nhiệm vụ của bài học</h3>
+              <h2 className="font-extrabold !text-[17px] !leading-[1.42]">Nhiệm vụ của bài học</h2>
               <p className="mt-1 text-[var(--app-color-text-secondary)]">
                 {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}
                 Đọc tài liệu{(detailTopic as any).reflectionRequired === false ? "" : ", nộp bài thu hoạch/củng cố"}{detailHasQuiz ? " và đạt bài tự kiểm tra từ 6/10" : ""} để hoàn thành.
@@ -629,7 +629,7 @@ export default function LearningCenter({
           </div>
 
           <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-objective-title">
-            <h4 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h4>
+            <h3 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h3>
             <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               {learningObjectiveItems(detailTopic.objective, {
                 title: detailTopic.title,
@@ -640,7 +640,7 @@ export default function LearningCenter({
           </section>
 
           <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-core-title">
-            <h4 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h4>
+            <h3 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h3>
             <p className="mt-1 whitespace-pre-line text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               {cleanLessonSummary(detailSummary) || (summaryLoading
                 ? "Đang tải tóm tắt nội dung cốt lõi; đồng chí có thể đọc tài liệu học tập bên dưới trước."
@@ -649,7 +649,7 @@ export default function LearningCenter({
           </section>
 
           <section className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-3" aria-labelledby="lesson-practice-title">
-            <h4 id="lesson-practice-title" className="text-sm font-bold">Liên hệ thực tiễn</h4>
+            <h3 id="lesson-practice-title" className="text-sm font-bold">Liên hệ thực tiễn</h3>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               <li>Nội dung này đặt ra yêu cầu gì đối với nhiệm vụ của đồng chí tại địa phương?</li>
               <li>Trong thực tiễn công tác, đồng chí cần vận dụng nội dung đã học vào việc gì?</li>
@@ -685,7 +685,7 @@ export default function LearningCenter({
 
           {detailSections.length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Mục nội dung từ tài liệu</h4>
+              <h3 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)] !text-[13px] !leading-[19px]">Mục nội dung từ tài liệu</h3>
               {detailSections.map((section, index) => (
                 <div key={section.id || index} className="p-3 rounded-xl bg-slate-50 border border-[var(--app-color-divider)] text-base text-[var(--app-color-text-secondary)]">
                   <p className="font-extrabold text-[var(--app-color-text-primary)]">{stripFileNames(section.title) || `Mục ${index + 1}`}</p>
@@ -730,7 +730,7 @@ export default function LearningCenter({
           {/* References Section inside the same card */}
           {detailTopic.references && detailTopic.references.length > 0 && (
             <div className="mt-4 pt-4 border-t border-[var(--app-color-divider)]">
-              <h4 className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase tracking-wider mb-1.5">Tài liệu tham khảo đối chiếu:</h4>
+              <h3 className="text-caption font-bold text-[var(--app-color-text-muted)] uppercase tracking-wider mb-1.5 !text-[13px] !leading-[19px]">Tài liệu tham khảo đối chiếu:</h3>
               <div className="flex flex-wrap gap-2">
                 {detailTopic.references.map((ref, idx) => {
                   const isUrl = /^https?:\/\//i.test(ref);
@@ -846,7 +846,7 @@ export default function LearningCenter({
 
         {!detailHasQuiz && (
           <section className="pixel-surface space-y-2 p-4" aria-labelledby="lesson-self-check-title">
-            <h4 id="lesson-self-check-title" className="text-sm font-bold">Tự kiểm tra sau bài học</h4>
+            <h3 id="lesson-self-check-title" className="text-sm font-bold">Tự kiểm tra sau bài học</h3>
             <p className="text-sm leading-relaxed text-[var(--app-color-text-muted)]">
               Bài học này chưa có câu hỏi tự kiểm tra. Đồng chí đối chiếu mục tiêu học tập, ghi lại ý chính và nội dung cần trao đổi thêm.
             </p>

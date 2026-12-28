@@ -430,7 +430,7 @@ export default function ResultsAndRanking({
       
       {/* Dynamic Sub-tab selector */}
       <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold lg:mx-0">
-        <button
+        <button type="button"
           onClick={() => { setSubTab("profile"); scrollAppToTop(); }}
           className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "profile" 
@@ -441,7 +441,7 @@ export default function ResultsAndRanking({
           <Award size={14} />
           <span>Cá nhân</span>
         </button>
-        <button
+        <button type="button"
           onClick={() => { setSubTab("leaderboard"); scrollAppToTop(); }}
           className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "leaderboard" 
@@ -472,8 +472,9 @@ export default function ResultsAndRanking({
      
       {subTab === "leaderboard" && (
       <div className="pixel-surface-flat space-y-2 p-3">
-        <label className="block text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Nội dung đánh giá</label>
+        <label htmlFor="results-bank" className="block text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Nội dung đánh giá</label>
         <select
+          id="results-bank"
           value={selectedBank}
           onChange={event => setSelectedBank(event.target.value)}
           className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs"

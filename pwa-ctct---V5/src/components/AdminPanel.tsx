@@ -899,7 +899,7 @@ export default function AdminPanel({
                       <input
                         value={newAlias}
                         onChange={event => setNewAlias(event.target.value)}
-                        placeholder="Thêm bí danh đơn vị"
+                        placeholder="Thêm bí danh đơn vị" aria-label="Thêm bí danh đơn vị"
                         className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] px-3 text-caption font-semibold"
                       />
                       <button
@@ -1015,21 +1015,21 @@ export default function AdminPanel({
               </div>
               {showAddUserForm && (
                 <form onSubmit={handleCreateUserSubmit} className="pixel-surface space-y-2.5 p-4 text-xs">
-                  <input value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
+                  <input aria-label="Họ và tên" value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="Email" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
-                    <input value={newUserPhone} onChange={e => setNewUserPhone(e.target.value)} placeholder="Số điện thoại" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" />
+                    <input type="email" aria-label="Email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="Email" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
+                    <input aria-label="Số điện thoại" value={newUserPhone} onChange={e => setNewUserPhone(e.target.value)} placeholder="Số điện thoại" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" />
                   </div>
-                  <input type="password" minLength={8} value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Mật khẩu khởi tạo" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
+                  <input type="password" aria-label="Mật khẩu khởi tạo" minLength={8} value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Mật khẩu khởi tạo" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
                   <div className="grid grid-cols-2 gap-2">
-                    <select value={newUserRole} onChange={e => setNewUserRole(e.target.value as UserRole)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg">
+                    <select aria-label="Vai trò" value={newUserRole} onChange={e => setNewUserRole(e.target.value as UserRole)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg">
                       <option value={UserRole.MEMBER}>Học viên</option>
                       <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                       <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                       <option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option>
                       <option value={UserRole.ADMIN}>Quản trị viên</option>
                     </select>
-                    <select value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
+                    <select aria-label="Đơn vị" value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
                       {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                     </select>
                   </div>
@@ -1214,11 +1214,11 @@ export default function AdminPanel({
               <h4 className="font-extrabold text-[var(--app-color-text-primary)] text-xs border-b pb-2">BIỂU MẪU BIÊN SOẠN BÀI GIẢNG CHÍNH QUY</h4>
               
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tiêu đề chuyên đề</label>
+                <label htmlFor="admin-topic-title" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tiêu đề chuyên đề</label>
                 <input
                   type="text"
                   required
-                  value={newTopicTitle}
+                  id="admin-topic-title" value={newTopicTitle}
                   onChange={(e) => setNewTopicTitle(e.target.value)}
                   placeholder="Ví dụ: Lịch sử truyền thống Quân đội..."
                   className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 focus:outline-none font-semibold text-[var(--app-color-text-secondary)]"
@@ -1226,8 +1226,9 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phân loại học tập</label>
+                <label htmlFor="admin-topic-category" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phân loại học tập</label>
                 <select
+                  id="admin-topic-category"
                   value={newTopicCategory}
                   onChange={(e) => setNewTopicCategory(e.target.value as TopicCategory)}
                   className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 focus:outline-none font-bold"
@@ -1239,11 +1240,11 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mô tả tóm tắt nội dung chính</label>
+                <label htmlFor="admin-topic-desc" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mô tả tóm tắt nội dung chính</label>
                 <input
                   type="text"
                   required
-                  value={newTopicDesc}
+                  id="admin-topic-desc" value={newTopicDesc}
                   onChange={(e) => setNewTopicDesc(e.target.value)}
                   placeholder="Nêu rõ mục tiêu giáo dục..."
                   className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800"
@@ -1251,11 +1252,11 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Nội dung giáo trình lý luận (Markdown hỗ trợ)</label>
+                <label htmlFor="admin-topic-content" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Nội dung giáo trình lý luận (Markdown hỗ trợ)</label>
                 <textarea
                   required
                   rows={6}
-                  value={newTopicContent}
+                  id="admin-topic-content" value={newTopicContent}
                   onChange={(e) => setNewTopicContent(e.target.value)}
                   placeholder="Nhập nội dung giảng dạy tuyên truyền..."
                   className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 font-mono leading-relaxed"
@@ -1263,21 +1264,21 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mục tiêu học tập</label>
-                <textarea required rows={2} value={newTopicObjective} onChange={(e) => setNewTopicObjective(e.target.value)} placeholder="Nhận thức, thái độ, hành vi cần đạt sau chuyên đề" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <label htmlFor="admin-topic-objective" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mục tiêu học tập</label>
+                <textarea id="admin-topic-objective" required rows={2} value={newTopicObjective} onChange={(e) => setNewTopicObjective(e.target.value)} placeholder="Nhận thức, thái độ, hành vi cần đạt sau chuyên đề" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
               </div>
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tình huống liên hệ thực tiễn</label>
-                <textarea rows={3} value={newTopicSituation} onChange={(e) => setNewTopicSituation(e.target.value)} placeholder="Tình huống tại địa phương để học viên thảo luận, vận dụng" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <label htmlFor="admin-topic-situation" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tình huống liên hệ thực tiễn</label>
+                <textarea id="admin-topic-situation" rows={3} value={newTopicSituation} onChange={(e) => setNewTopicSituation(e.target.value)} placeholder="Tình huống tại địa phương để học viên thảo luận, vận dụng" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
               </div>
               <div className="space-y-1">
-                <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Câu hỏi thảo luận, mỗi câu một dòng</label>
-                <textarea rows={3} value={newTopicDiscussion} onChange={(e) => setNewTopicDiscussion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <label htmlFor="admin-topic-discussion" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Câu hỏi thảo luận, mỗi câu một dòng</label>
+                <textarea id="admin-topic-discussion" rows={3} value={newTopicDiscussion} onChange={(e) => setNewTopicDiscussion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Trạng thái thẩm định</label>
-                  <select value={newTopicEditorialStatus} onChange={(e) => setNewTopicEditorialStatus(e.target.value as NonNullable<LearningTopic["editorialStatus"]>)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs font-bold">
+                  <label htmlFor="admin-topic-editorial-status" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Trạng thái thẩm định</label>
+                  <select id="admin-topic-editorial-status" value={newTopicEditorialStatus} onChange={(e) => setNewTopicEditorialStatus(e.target.value as NonNullable<LearningTopic["editorialStatus"]>)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs font-bold">
                     <option value="draft">Đang biên soạn</option>
                     <option value="reviewing">Đang thẩm định</option>
                     <option value="approved">Đã phê duyệt</option>
@@ -1286,21 +1287,21 @@ export default function AdminPanel({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phiên bản</label>
-                  <input type="text" value={newTopicVersion} onChange={(e) => setNewTopicVersion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                  <label htmlFor="admin-topic-version" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phiên bản</label>
+                  <input id="admin-topic-version" type="text" value={newTopicVersion} onChange={(e) => setNewTopicVersion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
                 </div>
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn rà soát</label>
-                  <input type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                  <label htmlFor="admin-topic-review-due" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn rà soát</label>
+                  <input id="admin-topic-review-due" type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Thời gian đọc (phút)</label>
+                  <label htmlFor="admin-topic-minutes" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Thời gian đọc (phút)</label>
                   <input
                     type="number"
-                    value={newTopicMinutes}
+                    id="admin-topic-minutes" value={newTopicMinutes}
                     onChange={(e) => setNewTopicMinutes(Number(e.target.value))}
                     className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs"
                   />
@@ -1401,9 +1402,9 @@ export default function AdminPanel({
                 </p>
 
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Giao cho đơn vị</label>
+                  <label htmlFor="admin-assign-unit" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Giao cho đơn vị</label>
                   <select
-                    value={assignUnitId}
+                    id="admin-assign-unit" value={assignUnitId}
                     onChange={(e) => setAssignUnitId(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg font-bold"
                   >
@@ -1415,9 +1416,9 @@ export default function AdminPanel({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Học viên cụ thể (tùy chọn)</label>
+                  <label htmlFor="admin-assign-user" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Học viên cụ thể (tùy chọn)</label>
                   <select
-                    value={assignUserId}
+                    id="admin-assign-user" value={assignUserId}
                     onChange={(e) => setAssignUserId(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg font-bold"
                   >
@@ -1429,11 +1430,11 @@ export default function AdminPanel({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn chót hoàn thành học tập</label>
+                  <label htmlFor="admin-assign-deadline" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn chót hoàn thành học tập</label>
                   <input
                     type="date"
                     required
-                    value={assignDeadline}
+                    id="admin-assign-deadline" value={assignDeadline}
                     onChange={(e) => setAssignDeadline(e.target.value)}
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg text-xs font-bold"
                   />
@@ -1514,10 +1515,10 @@ export default function AdminPanel({
           {showAddExamForm && onAddExam && !examReadOnly && (
             <form onSubmit={handleCreateExamSubmit} aria-busy={createExamBusy} className="pixel-surface space-y-3 p-4 text-xs">
               <h4 className="font-extrabold text-xs border-b pb-2">SOẠN KỲ KIỂM TRA — LƯU BẢN NHÁP, CHƯA CÔNG BỐ</h4>
-              <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
-                <input type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs font-semibold" /></div>
-              <div className="space-y-1"><label className="font-extrabold uppercase text-caption">Mô tả/quy chế</label>
-                <input type="text" value={newExamDesc} onChange={e => setNewExamDesc(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs" /></div>
+              <div className="space-y-1"><label htmlFor="admin-exam-title" className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
+                <input id="admin-exam-title" type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs font-semibold" /></div>
+              <div className="space-y-1"><label htmlFor="admin-exam-desc" className="font-extrabold uppercase text-caption">Mô tả/quy chế</label>
+                <input id="admin-exam-desc" type="text" value={newExamDesc} onChange={e => setNewExamDesc(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs" /></div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Loại</span>
                   <select value={newExamType} onChange={e => setNewExamType(e.target.value as "mock" | "official")} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs">
