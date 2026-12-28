@@ -1272,7 +1272,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
-      && [360, 375, 390, 414, 430, 768].includes(wp04MobileWidth)) {
+      && [360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920].includes(wp04MobileWidth)) {
     return (
       <main className="min-h-dvh bg-slate-200 p-3" aria-label={`Xem trước mobile ${wp04MobileWidth}px`}>
         <p className="mx-auto mb-2 text-center text-sm font-bold" style={{ maxWidth: wp04MobileWidth }}>
