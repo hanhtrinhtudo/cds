@@ -51,6 +51,9 @@ import {
 import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "../../ui";
 import { canonicalRole } from "../../../utils/roleCatalog";
 import { educationQualityService } from "../../../services/educationQualityService";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+
+type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
 export type MilitiaSubtab = "overview" | "list" | "import" | "assignment" | "villages";
 
@@ -125,6 +128,7 @@ export default function MilitiaManagement({
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   const [query, setQuery] = useState("");
   const [villageFilter, setVillageFilter] = useState("all");
@@ -381,7 +385,17 @@ export default function MilitiaManagement({
 
   const toggleAccount = (person: User) => {
     const suspend = person.accountStatus === AccountStatus.ACTIVE;
-    if (!window.confirm(suspend ? `Khóa tài khoản của ${person.fullName}?` : `Mở khóa tài khoản của ${person.fullName}?`)) return;
+    setPendingConfirm({
+      title: suspend ? `Khóa tài khoản của ${person.fullName}?` : `Mở khóa tài khoản của ${person.fullName}?`,
+      description: suspend
+        ? `${person.fullName} sẽ không đăng nhập được cho đến khi tài khoản được mở khóa.`
+        : `${person.fullName} sẽ đăng nhập lại được ngay sau khi mở khóa.`,
+      confirmLabel: suspend ? "Khóa tài khoản" : "Mở khóa tài khoản",
+      danger: suspend,
+      onConfirm: () => executeToggleAccount(person, suspend),
+    });
+  };
+  const executeToggleAccount = (person: User, suspend: boolean) => {
     void runAction(`account-${person.id}`, async () => {
       const updated = suspend ? await militiaService.suspendUser(person.id) : await militiaService.reactivateUser(person.id);
       setPeople(current => current.map(item => item.id === person.id ? { ...item, ...updated, accountStatus: suspend ? AccountStatus.SUSPENDED : AccountStatus.ACTIVE } : item));
@@ -396,7 +410,16 @@ export default function MilitiaManagement({
       setActionError(MILITIA_TEMPORARY_PASSWORD_POLICY_MESSAGE);
       return;
     }
-    if (!window.confirm(`Đặt lại mật khẩu tạm cho ${selectedPerson.fullName}? Mật khẩu cũ sẽ không còn dùng được.`)) return;
+    const person = selectedPerson;
+    setPendingConfirm({
+      title: `Đặt lại mật khẩu tạm cho ${person.fullName}?`,
+      description: `Mật khẩu cũ của ${person.fullName} sẽ không còn dùng được; đồng chí phải bàn giao mật khẩu tạm mới trực tiếp.`,
+      confirmLabel: "Đặt lại mật khẩu",
+      danger: true,
+      onConfirm: () => executeResetPersonPassword(person, temporaryPassword),
+    });
+  };
+  const executeResetPersonPassword = (selectedPerson: User, temporaryPassword: string) => {
     void runAction("reset-password", async () => {
       await militiaService.resetPassword(selectedPerson.id, temporaryPassword);
       setPeople(current => current.map(person => person.id === selectedPerson.id ? { ...person, mustChangePassword: true } : person));
@@ -454,7 +477,17 @@ export default function MilitiaManagement({
     const managementWarning = managementRoleRows.length && canonicalRole(currentUser?.role) !== "admin"
       ? `\n\nLưu ý: ${managementRoleRows.length} dòng có vai trò quản lý. Chỉ admin hệ thống mới tạo được các dòng này; tài khoản hiện tại không phải admin hệ thống nên máy chủ sẽ báo lỗi các dòng đó.`
       : "";
-    if (!window.confirm(`Tạo ${validImportRows.length} tài khoản lực lượng từ các dòng hợp lệ?${managementWarning}`)) return;
+    const rowsSnapshot = validImportRows;
+    const sharedSnapshot = sharedPassword;
+    const modeSnapshot = passwordMode;
+    setPendingConfirm({
+      title: `Tạo ${rowsSnapshot.length} tài khoản lực lượng?`,
+      description: `Hệ thống sẽ tạo tài khoản từ ${rowsSnapshot.length} dòng hợp lệ trong file đã chọn.${managementWarning}`,
+      confirmLabel: "Tạo tài khoản",
+      onConfirm: () => executeCreateImportedAccounts(rowsSnapshot, sharedSnapshot, modeSnapshot),
+    });
+  };
+  const executeCreateImportedAccounts = (validImportRows: typeof importRows, sharedPassword: string, passwordMode: "generated" | "shared") => {
     const prepared = validImportRows.map(row => ({
       row,
       // File bàn giao/nhập chuẩn có mật khẩu tạm thì dùng đúng mật khẩu đó;
@@ -576,7 +609,19 @@ export default function MilitiaManagement({
       setActionError("Hạn hoàn thành phải ở thời gian sau hiện tại.");
       return;
     }
-    if (!window.confirm(`Giao nội dung cho dự kiến ${assignmentRecipients.length} đồng chí đang phục vụ?`)) return;
+    const recipientsSnapshot = assignmentRecipients;
+    const opKeySnapshot = assignmentOpKey;
+    const contentName = assignmentType === "topic"
+      ? (assignmentLesson?.payload?.title || "bài giảng đã chọn")
+      : (exams.find(exam => exam.id === targetId)?.title || "bài kiểm tra đã chọn");
+    setPendingConfirm({
+      title: `Giao “${contentName}” cho ${recipientsSnapshot.length} đồng chí?`,
+      description: `Nội dung sẽ được giao cho dự kiến ${recipientsSnapshot.length} đồng chí đang phục vụ thuộc phạm vi đã chọn${assignmentDeadline ? `, hạn hoàn thành ${new Date(assignmentDeadline).toLocaleString("vi-VN")}` : ""}.`,
+      confirmLabel: "Giao nội dung",
+      onConfirm: () => executeCreateAssignment(targetId, recipientsSnapshot, opKeySnapshot),
+    });
+  };
+  const executeCreateAssignment = (targetId: string, assignmentRecipients: typeof people, assignmentOpKey: string) => {
     void runAction("assignment", async () => {
       const result = await militiaService.createAssignment({
         targetType: assignmentType,
@@ -757,9 +802,9 @@ export default function MilitiaManagement({
               <table className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--app-color-border)] text-left">
-                    <th className="p-2">Thôn/bản</th>
-                    {VILLAGE_FORCE_CATEGORIES.map(category => <th key={category.code} className="p-2 text-center">{category.shortLabel}</th>)}
-                    <th className="p-2 text-center">Tổng</th>
+                    <th scope="col" className="p-2">Thôn/bản</th>
+                    {VILLAGE_FORCE_CATEGORIES.map(category => <th scope="col" key={category.code} className="p-2 text-center">{category.shortLabel}</th>)}
+                    <th scope="col" className="p-2 text-center">Tổng</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -820,7 +865,7 @@ export default function MilitiaManagement({
               <div className="min-w-0 overflow-x-auto">
                 <p className="mb-2 font-extrabold">Theo thôn/bản</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
-                  <thead><tr className="border-b text-left"><th className="p-2">Thôn/bản</th><th className="p-2 text-center">Quân số</th><th className="p-2 text-center">Hoàn thành</th><th className="p-2 text-center">Điểm TB</th><th className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
+                  <thead><tr className="border-b text-left"><th scope="col" className="p-2">Thôn/bản</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
                   <tbody>{villageLearning.map(row => (
                     <tr key={row.village.id} className="border-b border-[var(--app-color-divider)]">
                       <th className="p-2 text-left font-semibold">{row.village.name}</th>
@@ -835,7 +880,7 @@ export default function MilitiaManagement({
               <div className="min-w-0 overflow-x-auto">
                 <p className="mb-2 font-extrabold">Theo đối tượng</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
-                  <thead><tr className="border-b text-left"><th className="p-2">Đối tượng</th><th className="p-2 text-center">Quân số</th><th className="p-2 text-center">Hoàn thành</th><th className="p-2 text-center">Điểm TB</th><th className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
+                  <thead><tr className="border-b text-left"><th scope="col" className="p-2">Đối tượng</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
                   <tbody>{categoryLearning.map(row => (
                     <tr key={row.category.code} className="border-b border-[var(--app-color-divider)]">
                       <th className="p-2 text-left font-semibold">{row.category.label}</th>
@@ -1119,8 +1164,8 @@ export default function MilitiaManagement({
                 <table className="w-full min-w-[920px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b text-left">
-                      <th className="p-2">Dòng</th><th className="p-2">Họ tên</th><th className="p-2">Tài khoản</th><th className="p-2">Thôn/bản</th>
-                      <th className="p-2">Đối tượng</th><th className="p-2">Trạng thái</th><th className="p-2">Kiểm tra</th>
+                      <th scope="col" className="p-2">Dòng</th><th scope="col" className="p-2">Họ tên</th><th scope="col" className="p-2">Tài khoản</th><th scope="col" className="p-2">Thôn/bản</th>
+                      <th scope="col" className="p-2">Đối tượng</th><th scope="col" className="p-2">Trạng thái</th><th scope="col" className="p-2">Kiểm tra</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1157,7 +1202,7 @@ export default function MilitiaManagement({
               </p>
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[680px] border-collapse bg-white text-sm">
-                  <thead><tr className="border-b text-left"><th className="p-2">Họ tên</th><th className="p-2">Tài khoản</th><th className="p-2">Mật khẩu tạm</th><th className="p-2">Thôn/bản</th></tr></thead>
+                  <thead><tr className="border-b text-left"><th scope="col" className="p-2">Họ tên</th><th scope="col" className="p-2">Tài khoản</th><th scope="col" className="p-2">Mật khẩu tạm</th><th scope="col" className="p-2">Thôn/bản</th></tr></thead>
                   <tbody>{handoffRows.map(row => (
                     <tr key={row.username} className="border-b">
                       <td className="p-2 font-semibold">{row.fullName}</td>
@@ -1356,6 +1401,19 @@ export default function MilitiaManagement({
             ))}
           </div>
         </section>
+      )}
+      {pendingConfirm && (
+        <ConfirmDialog
+          key={pendingConfirm.title}
+          open
+          title={pendingConfirm.title}
+          description={pendingConfirm.description}
+          confirmLabel={pendingConfirm.confirmLabel}
+          cancelLabel="Hủy"
+          danger={pendingConfirm.danger}
+          onCancel={() => setPendingConfirm(null)}
+          onConfirm={() => { const action = pendingConfirm.onConfirm; setPendingConfirm(null); action(); }}
+        />
       )}
     </section>
   );
