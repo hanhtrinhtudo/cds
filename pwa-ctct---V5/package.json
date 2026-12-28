@@ -63,7 +63,8 @@
     "test:wp03:organization": "tsx scripts/wp03-organization.test.mts",
     "test:wp03-browser-verifier": "tsx scripts/wp03-browser-verifier.test.mts",
     "test:wp04:ai-golden": "tsx scripts/wp04-ai-golden.test.mts",
-    "test:wp04": "node scripts/responsive-mobile-lock.test.mjs && tsx scripts/wp04-news.test.mts && tsx scripts/wp04.test.mts && tsx scripts/wp04-ai-golden.test.mts && tsx scripts/learner-r13-r14.test.mts && tsx scripts/learner-r15-r16.test.mts && tsx scripts/learner-r17-r20.test.mts"
+    "test:wp04": "node scripts/responsive-mobile-lock.test.mjs && tsx scripts/wp04-news.test.mts && tsx scripts/wp04.test.mts && tsx scripts/wp04-ai-golden.test.mts && tsx scripts/learner-r13-r14.test.mts && tsx scripts/learner-r15-r16.test.mts && tsx scripts/learner-r17-r20.test.mts",
+    "test:wp05": "tsx scripts/wp05-ui.test.mts && node scripts/responsive-mobile-lock.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
