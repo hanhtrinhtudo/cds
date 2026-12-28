@@ -149,7 +149,8 @@ var KNOWN_ERRORS_ = ['unknown_action','missing_bank','bank_not_found','bank_not_
   'auth_required','identity_not_configured','exam_sheet_not_configured',
   'exam_bank_folder_not_configured','result_sheet_header_mismatch','forbidden',
   'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_expired',
-  'attempt_already_submitted','target_not_allowed','unit_not_allowed','invalid_bank',
+  'attempt_already_submitted','official_attempt_already_completed','retake_not_authorized',
+  'target_not_allowed','unit_not_allowed','invalid_bank',
   'question_not_in_attempt','duplicate_question'];
 function validAttemptId_(value){
   return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
@@ -757,11 +758,105 @@ function checkEligibility_(actor, bank, target){
   }
 }
 var ATTEMPT_HEADERS_ = ['attemptId','username','userId','bankId','target','questionIds',
-  'snapshot','startedAt','expiresAt','status','submittedAt','fingerprint'];
+  'snapshot','startedAt','expiresAt','status','submittedAt','fingerprint','kind','authorizationId'];
 function ensureAttempts_(){
   var sh = ensureSheet_('Attempts', ATTEMPT_HEADERS_);
+  // Sheet cũ 12 cột: bổ sung cột kind/authorizationId, không sửa dữ liệu cũ.
+  if(sh.getLastRow() > 0 && sh.getLastColumn() < ATTEMPT_HEADERS_.length){
+    var cur = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
+    if(cur.filter(Boolean).length){
+      sh.getRange(1, cur.length + 1, 1, ATTEMPT_HEADERS_.length - cur.length)
+        .setValues([ATTEMPT_HEADERS_.slice(cur.length)]);
+    }
+  }
   assertResultHeaders_(sh, ATTEMPT_HEADERS_);
   return sh;
+}
+var RETAKE_HEADERS_ = ['authorizationId','username','userId','bankId','target','status',
+  'createdAt','createdBy','reason','usedAttemptId','usedAt'];
+function ensureRetakeAuthorizations_(){
+  var sh = ensureSheet_('RetakeAuthorizations', RETAKE_HEADERS_);
+  assertResultHeaders_(sh, RETAKE_HEADERS_);
+  return sh;
+}
+function readRetakeAuthorizations_(sh){
+  if(sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, RETAKE_HEADERS_.length).getValues()
+    .map(function(row, i){ return { rowIndex: i + 2, authorizationId: String(row[0] || ''),
+      username: String(row[1] || ''), userId: String(row[2] || ''), bankId: String(row[3] || ''),
+      target: String(row[4] || ''), status: String(row[5] || ''), createdAt: String(row[6] || ''),
+      createdBy: String(row[7] || ''), reason: String(row[8] || ''),
+      usedAttemptId: String(row[9] || ''), usedAt: String(row[10] || '') }; });
+}
+function isManagerRole_(role){
+  var r = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return ['admin','political_officer','instructor','leader','chi_huy','commander','manager'].indexOf(r) >= 0;
+}
+/** Quản lý cấp phép kiểm tra lại: nhiệm vụ/quyết định ghi ở backend, người
+ *  học không tự cấp cho mình; mỗi phép chỉ dùng cho đúng một lượt kiểm tra lại. */
+function grantRetake_(body){
+  body = body || {};
+  var actor = requireAuth_(body.token);
+  if(!isManagerRole_(actor.role)) throw new Error('forbidden');
+  var bankId = safeText_(body.bankId || body.bank || body.examCode, 200);
+  if(!bankId) throw new Error('missing_bank');
+  var bank = (getBanks_().banks || []).filter(function(b){ return b.bankId === bankId; })[0];
+  if(!bank) throw new Error('bank_not_found');
+  var reason = safeText_(body.reason || body.taskId || body.decisionRef, 500);
+  if(!reason) throw new Error('retake_not_authorized');
+  var username = safeText_(body.username, 200);
+  var userId = safeText_(body.userId, 200);
+  if(!username && !userId) throw new Error('retake_not_authorized');
+  var found = lookupUser_(userId || username);
+  if(found && found.username) username = found.username;
+  if(found && found.userId) userId = found.userId;
+  if(username && username.toLowerCase() === String(actor.username || '').toLowerCase() &&
+     String(actor.role || '').toLowerCase() !== 'admin') throw new Error('forbidden');
+  var target = safeText_(body.target, 50).toUpperCase();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sh = ensureRetakeAuthorizations_();
+    var existing = readRetakeAuthorizations_(sh).filter(function(a){
+      return a.bankId === bankId && a.status === 'approved' &&
+        ((username && a.username.toLowerCase() === username.toLowerCase()) ||
+         (userId && a.userId === userId));
+    })[0];
+    if(existing) return { ok:true, duplicate:true, authorizationId: existing.authorizationId,
+      username: existing.username, userId: existing.userId, bankId: bankId, status: 'approved' };
+    var authorizationId = 'retake_' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+    sh.appendRow([authorizationId, username, userId, bankId, target, 'approved',
+      nowISO_(), actor.username || actor.userId, reason, '', '']);
+    return { ok:true, authorizationId: authorizationId, username: username,
+      userId: userId, bankId: bankId, target: target, status: 'approved' };
+  } finally { lock.releaseLock(); }
+}
+/** Lịch sử hoàn thành chính thức theo userId/username + bankId: Attempts đã
+ *  nộp hoặc dòng Results_SUM (kể cả dòng cũ thiếu Attempts). */
+function completedOfficialAttempts_(actor, bankId, attempts){
+  var mine = function(username, userId){
+    return (actor.userId && userId && String(userId) === String(actor.userId)) ||
+      (actor.username && username &&
+       String(username).toLowerCase() === String(actor.username).toLowerCase());
+  };
+  var done = (attempts || []).filter(function(a){
+    return a.bankId === bankId && a.status === 'submitted' && mine(a.username, a.userId);
+  }).map(function(a){ return { attemptId: a.attemptId, kind: a.kind || 'original' }; });
+  try {
+    var sum = ensureResultsSUM_();
+    if(sum.getLastRow() > 1){
+      var rows = sum.getRange(2, 1, sum.getLastRow() - 1, 15).getValues();
+      rows.forEach(function(row){
+        var meta = {};
+        try { meta = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
+        if(String(meta.bankId || '') !== bankId) return;
+        if(!mine(row[4], meta.userId)) return;
+        if(done.some(function(d){ return d.attemptId === String(row[0] || ''); })) return;
+        done.push({ attemptId: String(row[0] || ''), kind: meta.kind || 'original' });
+      });
+    }
+  } catch(e){ /* Attempts vẫn là căn cứ chính; lỗi đọc SUM không mở lượt hai */ }
+  return done;
 }
 function readAttempts_(sh){
   if(sh.getLastRow() < 2) return [];
@@ -770,14 +865,17 @@ function readAttempts_(sh){
       username: String(row[1] || ''), userId: String(row[2] || ''), bankId: String(row[3] || ''),
       target: String(row[4] || ''), snapshotJson: String(row[6] || ''),
       startedAt: String(row[7] || ''), expiresAt: String(row[8] || ''),
-      status: String(row[9] || ''), fingerprint: String(row[11] || '') }; });
+      status: String(row[9] || ''), fingerprint: String(row[11] || ''),
+      kind: String(row[12] || ''), authorizationId: String(row[13] || '') }; });
 }
 function attemptResponse_(bank, attempt, snapshot){
   return { ok:true, bankId: bank.bankId, title: bank.title,
     durationSec: Number(bank.durationSec || DEFAULT_DURATION_SEC),
     total: snapshot.length, target: attempt.target, attemptId: attempt.attemptId,
     startedAt: attempt.startedAt, expiresAt: attempt.expiresAt,
-    revealAnswers: Boolean(bank.revealAnswers), questions: publicQuestions_(snapshot) };
+    revealAnswers: Boolean(bank.revealAnswers), kind: attempt.kind || 'original',
+    authorizationId: attempt.authorizationId || '',
+    questions: publicQuestions_(snapshot) };
 }
 /** Mở/tiếp tục lượt làm bài: máy chủ đóng băng bộ đề, giữ đáp án. */
 function startAttempt_(body){
@@ -812,14 +910,38 @@ function startAttempt_(body){
         !(a.expiresAt && new Date(a.expiresAt).getTime() < Date.now());
     })[0];
     if(inProgress) return attemptResponse_(bank, inProgress, JSON.parse(inProgress.snapshotJson));
+    // Một lượt chính thức: đã hoàn thành thì không tự mở lượt hai bằng
+    // attemptId mới; chỉ lượt kiểm tra lại có phép quản lý chưa dùng mới mở,
+    // kết quả gốc giữ nguyên không ghi đè.
+    var completed = completedOfficialAttempts_(actor, bankId, attempts);
+    var authorization = null;
+    if(completed.length){
+      var retakeSheet = ensureRetakeAuthorizations_();
+      authorization = readRetakeAuthorizations_(retakeSheet).filter(function(a){
+        return a.bankId === bankId && a.status === 'approved' &&
+          (!a.target || !target || a.target === target) &&
+          ((actor.userId && a.userId === String(actor.userId)) ||
+           (actor.username && a.username.toLowerCase() === String(actor.username).toLowerCase()));
+      })[0] || null;
+      if(!authorization) throw new Error('official_attempt_already_completed');
+      authorization._sheet = retakeSheet;
+    }
     var snapshot = buildAttemptSnapshot_(bank, target, attemptId);
     var startedAt = nowISO_();
     var expiresAt = new Date(Date.now() + (Number(bank.durationSec || DEFAULT_DURATION_SEC) + 120) * 1000).toISOString();
+    var kind = authorization ? 'retake' : 'original';
     sh.appendRow([attemptId, actor.username, actor.userId, bankId, target,
       snapshot.map(function(q){ return q.id; }).join(','),
-      JSON.stringify(snapshot), startedAt, expiresAt, 'in_progress', '', '']);
+      JSON.stringify(snapshot), startedAt, expiresAt, 'in_progress', '', '',
+      kind, authorization ? authorization.authorizationId : '']);
+    if(authorization){
+      authorization._sheet.getRange(authorization.rowIndex, 6, 1, 1).setValues([['used']]);
+      authorization._sheet.getRange(authorization.rowIndex, 10, 1, 2)
+        .setValues([[attemptId, nowISO_()]]);
+    }
     return attemptResponse_(bank,
-      { attemptId: attemptId, target: target, startedAt: startedAt, expiresAt: expiresAt }, snapshot);
+      { attemptId: attemptId, target: target, startedAt: startedAt, expiresAt: expiresAt,
+        kind: kind, authorizationId: authorization ? authorization.authorizationId : '' }, snapshot);
   } finally { lock.releaseLock(); }
 }
 
@@ -1155,6 +1277,7 @@ function doPost(e){
     }
     if (!body.action && e && e.parameter && e.parameter.action) body.action = e.parameter.action;
     if (String(body.action || '').toLowerCase() === 'startattempt') return ok_(startAttempt_(body));
+    if (String(body.action || '').toLowerCase() === 'grantretake') return ok_(grantRetake_(body));
     if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
     if (String(body.action || '').toLowerCase() === 'results') return ok_(results_(body));
     return err_('unknown_action');
@@ -1515,7 +1638,9 @@ function submitOfficialExam_(body) {
       correct: correct, wrong: wrong, skip: skip, total: snapshot.length,
       spentSec: spentSec, device: body.device, userAgent: body.userAgent,
       answers: detail,
-      extra: { bankId: bankId, title: bank.title, target: target, fingerprint: fingerprint }
+      extra: { bankId: bankId, title: bank.title, target: target, fingerprint: fingerprint,
+        userId: actor.userId, kind: attempt.kind || 'original',
+        authorizationId: attempt.authorizationId || '' }
     });
     attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)
       .setValues([['submitted', nowISO_(), fingerprint]]);

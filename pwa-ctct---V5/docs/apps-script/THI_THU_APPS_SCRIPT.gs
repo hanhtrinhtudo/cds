@@ -407,9 +407,11 @@ function doGet(e){
       const folderId = (p.folderId || '').trim();
       if (!folderId) {
         const merged = [];
-        [scriptProperty_('THI_THU_BANK_FOLDER_DQTV'), scriptProperty_('THI_THU_BANK_FOLDER_LLTT')].filter(Boolean).forEach(fid => {
+        [['DQTV', scriptProperty_('THI_THU_BANK_FOLDER_DQTV')],
+         ['LLTT', scriptProperty_('THI_THU_BANK_FOLDER_LLTT')]].filter(pair => pair[1]).forEach(pair => {
+          const fid = pair[1];
           const sub = doGet({ parameter: { action: 'listBanks', folderId: fid } });
-          try { const parsed = JSON.parse(sub.getContent()); (parsed.banks || []).forEach(b => merged.push(b)); } catch (e2) {}
+          try { const parsed = JSON.parse(sub.getContent()); (parsed.banks || []).forEach(b => { b.target = pair[0]; merged.push(b); }); } catch (e2) {}
         });
         return json_({ ok: true, banks: merged });
       }
@@ -735,7 +737,7 @@ function submitMockResult_(payload){
     snapshot.forEach(q => { byId[String(q.id)] = q; byQuestion[foldText_(q.question)] = q; });
     const seenQid = {};
     const pairs = [];
-    let score = 0;
+    let score = 0, wrong = 0, skip = 0;
     const gradedDetails = [];
     for (let i = 0; i < details.length; i++){
       const d = details[i] || {};
@@ -746,7 +748,9 @@ function submitMockResult_(payload){
       seenQid[String(q.id)] = true;
       const chosen = String(d.chosen || '').trim().toUpperCase();
       if (chosen && ['A','B','C','D'].indexOf(chosen) < 0) return { ok:false, error:'invalid_submit_payload' };
-      if (chosen && chosen === q.answer) score++;
+      if (!chosen) skip++;
+      else if (chosen === q.answer) score++;
+      else wrong++;
       pairs.push(String(q.id) + '=' + chosen);
       gradedDetails.push({
         index: i + 1, qid: q.id, question: q.question,
@@ -779,7 +783,7 @@ function submitMockResult_(payload){
         const storedScore = Number(rows[r][6] || 0);
         const storedTotal = Number(rows[r][7] || 0);
         return { ok:true, attemptId:attemptId, duplicate:true, ts:String(rows[r][0] || ''),
-          correct:storedScore, total:storedTotal, mode:mode,
+          correct:storedScore, wrong:wrong, skip:skip, total:storedTotal, mode:mode,
           pct: storedTotal ? Math.round(storedScore / storedTotal * 100) : 0, target:target };
       }
     }
@@ -794,7 +798,8 @@ function submitMockResult_(payload){
     });
     attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)
       .setValues([['submitted', ts, fingerprint]]);
-    const result = { ok:true, attemptId:attemptId, ts:ts, correct:score, total:snapshot.length,
+    const result = { ok:true, attemptId:attemptId, ts:ts, correct:score, wrong:wrong, skip:skip,
+      total:snapshot.length,
       pct: Math.round(score / snapshot.length * 100), target:target, mode:mode, idempotent:true };
     if (mode === 'practice') {
       result.review = gradedDetails.map(d => ({ qid:d.qid, chosen:d.chosen, correct:d.correct,
