@@ -42,7 +42,7 @@ const SHEET_QUESTIONS = 'Câu hỏi';
 // Bảng điểm
 const SUM_SHEET_NAME = 'Tổng hợp';
 const DET_SHEET_NAME = 'Chi tiết';
-const SUM_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Điểm','Tổng số câu','attemptId','examCode','username','mode'];
+const SUM_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Điểm','Tổng số câu','attemptId','examCode','username','mode','Sai','Bỏ trống'];
 const DET_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Số thứ tự','Câu hỏi','Đáp án đã chọn','Đáp án đúng','Kết quả'];
 
 /* =================== Helpers =================== */
@@ -327,7 +327,7 @@ function genExamCode4_(){
 /* ============== Ghi kết quả + bôi màu ĐÚNG/SAI ============== */
 function appendResultBlock_(sum, det, ts, code, data) {
   // Tổng hợp
-  sum.appendRow([ ts, code, safeText_(data.name,200), safeText_(data.unit,200), safeText_(data.position,200), safeText_(data.topic,50), data.score||0, data.total||0, safeText_(data.attemptId,200), safeText_(data.examCode,300), safeText_(data.username,200), safeText_(data.mode || 'mock',20) ]);
+  sum.appendRow([ ts, code, safeText_(data.name,200), safeText_(data.unit,200), safeText_(data.position,200), safeText_(data.topic,50), data.score||0, data.total||0, safeText_(data.attemptId,200), safeText_(data.examCode,300), safeText_(data.username,200), safeText_(data.mode || 'mock',20), data.wrong||0, data.skip||0 ]);
 
   // Chi tiết
   const details = Array.isArray(data.details) ? data.details : [];
@@ -538,6 +538,8 @@ function myResults_(p){
   const iExamCode = H.indexOf(normHeader_('examCode'));
   const iUsername = H.indexOf(normHeader_('username'));
   const iMode = H.indexOf(normHeader_('mode'));
+  const iWrong = H.indexOf(normHeader_('Sai'));
+  const iSkip = H.indexOf(normHeader_('Bỏ trống'));
   if ([iTime,iName,iUnit,iScore,iTotal].some(i => i < 0)) {
     return { ok:false, rows: [], items: [], error:'result_sheet_header_mismatch' };
   }
@@ -564,7 +566,10 @@ function myResults_(p){
       target: iTopic >= 0 ? String(row[iTopic] || '') : '',
       mode: iMode >= 0 ? String(row[iMode] || 'mock') : 'mock',
       name: actor.userName, unit: actor.userUnit,
-      score: score, total: total,
+      score: score, correct: score, total: total,
+      wrong: iWrong >= 0 && row[iWrong] !== '' ? Number(row[iWrong] || 0) : null,
+      skip: iSkip >= 0 && row[iSkip] !== '' ? Number(row[iSkip] || 0) : null,
+      score10: total ? Math.round(score / total * 100) / 10 : 0,
       pct: total ? Math.round(score / total * 100) : 0
     });
   }
@@ -837,7 +842,7 @@ function submitMockResult_(payload){
     appendResultBlock_(sum, det, ts, code, {
       name: actor.userName, unit: actor.userUnit, username: actor.username,
       position: safeText_(payload.position, 200), topic: target, mode: mode,
-      score: score, total: snapshot.length, attemptId: attemptId, examCode: examCode,
+      score: score, wrong: wrong, skip: skip, total: snapshot.length, attemptId: attemptId, examCode: examCode,
       details: gradedDetails
     });
     attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)

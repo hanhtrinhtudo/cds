@@ -851,7 +851,7 @@ function ensureAttempts_(){
   return sh;
 }
 var RETAKE_HEADERS_ = ['authorizationId','username','userId','bankId','target','status',
-  'createdAt','createdBy','reason','usedAttemptId','usedAt'];
+  'createdAt','createdBy','reason','usedAttemptId','usedAt','baselineAttemptId'];
 function ensureRetakeAuthorizations_(){
   var sh = ensureSheet_('RetakeAuthorizations', RETAKE_HEADERS_);
   assertResultHeaders_(sh, RETAKE_HEADERS_);
@@ -864,7 +864,8 @@ function readRetakeAuthorizations_(sh){
       username: String(row[1] || ''), userId: String(row[2] || ''), bankId: String(row[3] || ''),
       target: String(row[4] || ''), status: String(row[5] || ''), createdAt: String(row[6] || ''),
       createdBy: String(row[7] || ''), reason: String(row[8] || ''),
-      usedAttemptId: String(row[9] || ''), usedAt: String(row[10] || '') }; });
+      usedAttemptId: String(row[9] || ''), usedAt: String(row[10] || ''),
+      baselineAttemptId: String(row[11] || '') }; });
 }
 function isManagerRole_(role){
   var r = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -934,7 +935,8 @@ function grantRetake_(body){
       username: existing.username, userId: existing.userId, bankId: bankId, status: 'approved' };
     var authorizationId = 'retake_' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
     sh.appendRow([authorizationId, username, userId, bankId, target, 'approved',
-      nowISO_(), actor.username || actor.userId, reason, '', '']);
+      nowISO_(), actor.username || actor.userId, reason, '', '',
+      completed[0] ? completed[0].attemptId : '']);
     return { ok:true, authorizationId: authorizationId, username: username,
       userId: userId, bankId: bankId, target: target, status: 'approved' };
   } finally { lock.releaseLock(); }
@@ -1328,8 +1330,18 @@ function results_(p){
     if (!(total > 0)) continue;
     var correct = iCorrect >= 0 ? Number(row[iCorrect] || 0) : 0;
     attempts.push({
+      attemptId: String(row[0] || ''),
+      bankId: String(rowMeta.bankId || ''),
+      userId: String(rowMeta.userId || actor.userId || ''),
+      username: rowUsername || actor.username,
+      kind: String(rowMeta.kind || 'original'),
+      authorizationId: String(rowMeta.authorizationId || ''),
+      baselineAttemptId: String(rowMeta.baselineAttemptId || ''),
+      score: Number(row[10] || 0), score10: Number(row[10] || 0),
+      wrong: Number(row[7] || 0), skip: Number(row[8] || 0),
       pct: Math.round(100 * correct / total),
       ts: iTs >= 0 ? String(row[iTs] || '') : '',
+      submittedAt: iTs >= 0 ? String(row[iTs] || '') : '',
       bankTitle: title, title: title, correct: correct, total: total
     });
   }
@@ -1346,7 +1358,7 @@ function results_(p){
     attemptsUsed: usedArr.length, attemptsTotal: attempts.length,
     ts: attempts[attempts.length - 1].ts
   }] : [];
-  return { ok:true, bank: bankFilterTitle, itemsUser: items, items: items };
+  return { ok:true, bank: bankFilterTitle, itemsUser: items, items: items, attempts: attempts };
 }
 
 /* =================== ROUTERS =================== */
@@ -1748,7 +1760,13 @@ function submitOfficialExam_(body) {
       answers: detail,
       extra: { bankId: bankId, title: bank.title, target: target, fingerprint: fingerprint,
         userId: actor.userId, kind: attempt.kind || 'original',
-        authorizationId: attempt.authorizationId || '' }
+        authorizationId: attempt.authorizationId || '',
+        baselineAttemptId: (function(){
+          if(!attempt.authorizationId) return '';
+          var auth = readRetakeAuthorizations_(ensureRetakeAuthorizations_())
+            .filter(function(a){ return a.authorizationId === attempt.authorizationId; })[0];
+          return auth ? auth.baselineAttemptId : '';
+        })() }
     });
     attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)
       .setValues([['submitted', nowISO_(), fingerprint]]);
