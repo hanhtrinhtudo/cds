@@ -365,7 +365,14 @@ function doGet(e){
     // 1) Ngân hàng trong thư mục DQTV/LLTT đã cấu hình (allowlist)
     if (action === 'listBanks' || action === 'banks') {
       const folderId = (p.folderId || '').trim();
-      if (!folderId) return json_({ ok:false, banks: [], error:'missing_folderId' });
+      if (!folderId) {
+        const merged = [];
+        [scriptProperty_('THI_THU_BANK_FOLDER_DQTV'), scriptProperty_('THI_THU_BANK_FOLDER_LLTT')].filter(Boolean).forEach(fid => {
+          const sub = doGet({ parameter: { action: 'listBanks', folderId: fid } });
+          try { const parsed = JSON.parse(sub.getContent()); (parsed.banks || []).forEach(b => merged.push(b)); } catch (e2) {}
+        });
+        return json_({ ok: true, banks: merged });
+      }
       requireBankFolder_(folderId);
       const resp = Drive.Files.list({
         q: "'" + folderId + "' in parents and trashed=false and (" +
