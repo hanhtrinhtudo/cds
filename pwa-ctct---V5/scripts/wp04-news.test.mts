@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolvePreviewEnv, VERIFIED_TEST_BACKEND_URL, DATA_SOURCE_PREVIEW_POLICIES } from "../src/config/previewBackend.ts";
-import { dedupeNews, extractNewsRows, filterPolicyDocs, filterPoliticalNews, filterTodayNews, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
+import { congbaoArchiveUrl, dedupeNews, extractNewsRows, filterPolicyDocs, filterPoliticalNews, filterTodayNews, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
 import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc.ts";
 import { isPoliticalNews, saigonDateKey } from "../src/utils/newsRelevance.ts";
 import { formatViDateTimeSaigon } from "../src/utils/display.ts";
@@ -98,6 +98,7 @@ const policyDoc = (title: string, summary = ""): any => ({
   so: "", loai: "", coquan: "", date: "27/12/2026", title, summary,
   linhvuc: "", link: "https://baochinhphu.vn/x.htm", pdf: "",
   documentKind: "related", sourceLabel: "Báo điện tử Chính phủ",
+  effectiveDate: "", signer: "", statusLabel: "",
 });
 eq(filterPolicyDocs([policyDoc("Chính phủ ban hành quy định mới", "về quốc phòng địa phương")],
   { q: "quốc phòng chính phủ" }).length, 1, "policy query matches token-by-token");
@@ -108,7 +109,21 @@ eq(normalizePolicyDoc({
   title: "Nghị định của Chính phủ về chính sách quốc phòng", source: "chinhphu",
   documentKind: "related", date: "2026-12-27T09:00:00.000Z",
   link: "https://baochinhphu.vn/nghi-dinh.htm",
-}).documentKind, "related", "searchDocs related row stays related, not official");
+}).documentKind, "related", "related row stays related, not official");
+// DISC-03 backend row (Công báo) maps to official with effective date/signer.
+const congbaoDoc = normalizePolicyDoc({
+  so: "434/2026/NĐ-CP", loai: "Nghị định", coquan: "CHÍNH PHỦ",
+  title: "Sửa đổi, bổ sung một số điều của 06 Nghị định trong lĩnh vực quân sự, quốc phòng",
+  date: "2026-12-04T00:00:00.000Z", effectiveDate: "2026-12-04T00:00:00.000Z",
+  signer: "Phan Văn Giang", link: "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-434-2026-nd-cp-1.htm",
+  documentKind: "official", source: "congbao", sourceLabel: "Công báo Chính phủ",
+});
+eq([congbaoDoc.documentKind, congbaoDoc.sourceLabel, congbaoDoc.signer, congbaoDoc.effectiveDate],
+  ["official", "Công báo Chính phủ", "Phan Văn Giang", "04/12/2026"],
+  "congbao row is official with source/signer/effective date");
+eq(congbaoArchiveUrl("72/2020/NĐ-CP", "NGHI_DINH"),
+  "https://congbao.chinhphu.vn/tim-kiem-van-ban.htm?keyword=72%2F2020%2FN%C4%90-CP&loaiThongTin=2&loaiVB=Ngh%E1%BB%8B+%C4%91%E1%BB%8Bnh",
+  "archive link-out carries keyword + exact type");
 
 // --- Tin trong ngày: Asia/Saigon date across approved sources, not one
 // fixed source and not yesterday's items under a "today" label. 17:30Z
@@ -186,7 +201,7 @@ eq(filterPolicyDocs([officialDecree, relatedDecree], { q: "", type: "NGHI_DINH" 
   .map((doc: any) => doc.documentKind), ["official"],
   "type filter returns official documents only, not related articles");
 eq(filterPolicyDocs([officialDecree, relatedDecree], { q: "", type: "all" }).length, 2,
-  "all-types search keeps official + related, grouped separately in UI");
+  "filter keeps both kinds; getPolicyDocs/UI drop related (official only)");
 eq(filterPolicyDocs([{ ...officialDecree, date: "01/01/2020" }],
   { q: "", range: "month", now: new Date("2026-12-27T00:00:00+07:00") }).length, 0,
   "range filter excludes old documents");
@@ -196,8 +211,12 @@ const mergedKind = dedupePolicyDocs([
 ]);
 eq(mergedKind.map((doc: any) => doc.documentKind), ["related"],
   "dedupe merge never upgrades related to official without số hiệu/tệp");
-ok(newsCenterSrc.includes("Thông tin bài viết") && newsCenterSrc.includes('"Ngày đăng"'),
-  "related articles labelled as articles with publish date, not documents");
+ok(!newsCenterSrc.includes("Tin liên quan") && newsCenterSrc.includes("Văn bản chính thức")
+  && newsCenterSrc.includes("Tra cứu toàn bộ kho Công báo")
+  && newsCenterSrc.includes('"Ngày hiệu lực"') && newsCenterSrc.includes('"Người ký"'),
+  "policy UI shows official documents only with effective date/signer + archive link-out");
+ok(newsSrc.includes('doc.documentKind === "official"') && newsSrc.includes("searchPolicyDocs"),
+  "getPolicyDocs drops related rows from old backend during transition");
 
 // --- TEST Apps Script backend block, exercised with stubbed UrlFetchApp.
 const gs = readFileSync(new URL("../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs", import.meta.url), "utf8");
@@ -225,6 +244,60 @@ const feeds: Record<string, { code: number; body: string }> = {
     item("Hoạt động đoàn thể tại địa phương", "https://nhandan.vn/hoat-dong-post3.html", "Sun, 27 Dec 2026 19:00:00 +07:00")) },
   "https://vnexpress.net/rss/thoi-su.rss": { code: 500, body: "error" },
 };
+
+// DISC-03 Công báo listing fixtures (metadata blocks + detail anchors).
+const congbaoBlock = (loai: string, so: string, coquan: string, issued: string,
+  trichyeu: string, signer: string, effective: string, slug: string) =>
+  `<div class="doc"><a href="/van-ban/${slug}.htm">${loai} số ${so}</a>` +
+  `<p>Ký hiệu: ${so} [Ban hành: ${issued}]${effective ? ` [Hiệu lực: ${effective}]` : ""}</p>` +
+  `<table><tr><td>Loại văn bản</td><td>${loai}</td></tr>` +
+  `<tr><td>Số, ký hiệu</td><td>${so}</td></tr>` +
+  `<tr><td>Cơ quan ban hành</td><td>${coquan}</td></tr>` +
+  `<tr><td>Ngày ban hành</td><td>${issued}</td></tr>` +
+  `<tr><td>Trích yếu</td><td>${trichyeu}</td></tr>` +
+  `<tr><td>Người ký</td><td>${signer}</td></tr>` +
+  (effective ? `<tr><td>Ngày hiệu lực</td><td>${effective}</td></tr>` : `<tr><td>Ngày hiệu lực</td><td></td></tr>`) +
+  `<tr><td>Công báo</td><td></td></tr></table></div>`;
+const congbaoPage = (blocks: string) => `<html><body>${blocks}</body></html>`;
+Object.assign(feeds, {
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Nghị định", "434/2026/NĐ-CP", "CHÍNH PHỦ", "04/12/2026",
+      "Sửa đổi, bổ sung một số điều của 06 Nghị định trong lĩnh vực quân sự, quốc phòng",
+      "Phan Văn Giang", "04/12/2026", "nghi-dinh-so-434-2026-nd-cp-111") +
+    congbaoBlock("Quyết định", "12/2026/QĐ-TTg", "THỦ TƯỚNG CHÍNH PHỦ", "01/12/2026",
+      "Về việc phê duyệt kế hoạch quốc phòng địa phương", "Phạm Gia Túc", "01/12/2026",
+      "quyet-dinh-so-12-2026-qd-ttg-112") +
+    congbaoBlock("Quyết định", "12/2026/QĐ-TTg", "BỘ QUỐC PHÒNG", "02/12/2026",
+      "Về việc phê duyệt kế hoạch huấn luyện dân quân tự vệ", "Nguyễn Tân Cương", "02/12/2026",
+      "quyet-dinh-so-12-2026-qd-ttg-113")) },
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/nghi-dinh-l1.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Nghị định", "434/2026/NĐ-CP", "CHÍNH PHỦ", "04/12/2026",
+      "Sửa đổi, bổ sung một số điều của 06 Nghị định trong lĩnh vực quân sự, quốc phòng",
+      "Phan Văn Giang", "04/12/2026", "nghi-dinh-so-434-2026-nd-cp-111") +
+    congbaoBlock("Quyết định", "99/QĐ-TTg", "THỦ TƯỚNG CHÍNH PHỦ", "03/12/2026",
+      "Quyết định lạc loại trong trang nghị định", "Phạm Gia Túc", "03/12/2026",
+      "quyet-dinh-so-99-qd-ttg-114") +
+    congbaoBlock("Nghị định", "72/2020/NĐ-CP", "CHÍNH PHỦ", "30/06/2020",
+      "Quy định chi tiết một số điều của Luật Dân quân tự vệ", "Nguyễn Xuân Phúc",
+      "15/08/2020", "nghi-dinh-so-72-2020-nd-cp-31579")) },
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/nghi-dinh-l1/trang-2.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Nghị định", "430/2026/NĐ-CP", "CHÍNH PHỦ", "30/11/2026",
+      "Quy định về Cơ sở dữ liệu quốc gia về an sinh xã hội", "Phạm Thị Thanh Trà",
+      "20/01/2027", "nghi-dinh-so-430-2026-nd-cp-115")) },
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/quyet-dinh-l2.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Quyết định", "2436/QĐ-TTg", "THỦ TƯỚNG CHÍNH PHỦ", "14/12/2026",
+      "Về việc kiện toàn Ban Chỉ đạo Quỹ vì biển, đảo Việt Nam", "Phan Văn Giang",
+      "14/12/2026", "quyet-dinh-so-2436-qd-ttg-116")) },
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/thong-tu-l3.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Thông tư", "221/2026/TT-BQP", "BỘ QUỐC PHÒNG", "08/12/2026",
+      "Quy định về số hóa hồ sơ trong Bộ Quốc phòng", "Nguyễn Tân Cương",
+      "01/02/2027", "thong-tu-so-221-2026-tt-bqp-117")) },
+  "https://congbao.chinhphu.vn/van-ban-dang-cong-bao/cong-van-l9.htm": { code: 200, body: congbaoPage(
+    congbaoBlock("Công văn", "18278/BXD-ĐKVN", "BỘ XÂY DỰNG", "12/11/2026",
+      "Đính chính Văn bản hợp nhất số 127/2026/VBHN-NĐ-CP", "Nguyễn Chiến Thắng",
+      "", "cong-van-so-18278-bxd-dkvn-118")) },
+});
+
 const fetched: string[] = [];
 const fetchAllCalls: string[][] = [];
 const cache = new Map<string, string>();
@@ -250,7 +323,7 @@ const stubs = {
   },
 };
 const backend = new Function("UrlFetchApp", "CacheService", "Logger",
-  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, authorizeNewsExternalRequest, newsParseRss_, newsParseDate_, newsCachePut_, newsIsPolitical_, NEWS_FEEDS_ };`,
+  `${gs.slice(start, end)}\nreturn { actionListNews_, actionSearchDocs_, authorizeNewsExternalRequest, newsParseRss_, newsParseDate_, newsCachePut_, newsIsPolitical_, congbaoParseDocs_, NEWS_FEEDS_ };`,
 )(stubs.UrlFetchApp, stubs.CacheService, { log: () => undefined });
 
 // The owner-run authorization helper must itself call UrlFetchApp.fetch;
@@ -309,14 +382,73 @@ feeds["https://vnexpress.net/rss/thoi-su.rss"] = { code: 500, body: "error" };
 assert.throws(() => backend.actionListNews_({ source: "vnexpress" }),
   /NEWS_FEED_UNAVAILABLE.*vnexpress: HTTP 500/); n++;
 
-// searchDocs: related policy news only, query + limit honoured.
-const docs = backend.actionSearchDocs_({ q: "Chính phủ ban hành", limit: "10" });
-eq(docs.items.map((r: any) => [r.source, r.documentKind]), [["chinhphu", "related"]],
-  "searchDocs returns related official-feed rows, not fake official documents");
-ok(docs.items[0].date && docs.items[0].link.startsWith("https://baochinhphu.vn/"),
-  "searchDocs row carries date + official link");
-eq(backend.actionSearchDocs_({ q: "Chính phủ ban hành", type: "NGHI_DINH", limit: "10" }).items, [],
-  "searchDocs type search returns no related article as a decree");
+// DISC-03 searchDocs: official Công báo documents only.
+// Parser: metadata blocks, detail anchor association, mismatched type
+// dropped fail-closed, Công văn without effective date kept.
+const parsedNd = backend.congbaoParseDocs_(
+  feeds["https://congbao.chinhphu.vn/van-ban-dang-cong-bao/nghi-dinh-l1.htm"].body, "Nghị định");
+eq(parsedNd.map((r: any) => r.so), ["434/2026/NĐ-CP", "72/2020/NĐ-CP"],
+  "parser keeps nghị định blocks, drops mismatched quyết định block");
+eq([parsedNd[0].coquan, parsedNd[0].signer, parsedNd[0].documentKind, parsedNd[0].sourceLabel],
+  ["CHÍNH PHỦ", "Phan Văn Giang", "official", "Công báo Chính phủ"],
+  "parser carries cơ quan/người ký/official/source");
+ok(parsedNd[0].link === "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-434-2026-nd-cp-111.htm"
+  && parsedNd[1].link.endsWith("nghi-dinh-so-72-2020-nd-cp-31579.htm"),
+  "detail anchor associated with its own document block");
+ok(Number.isFinite(Date.parse(parsedNd[0].date)) && Number.isFinite(Date.parse(parsedNd[0].effectiveDate)),
+  "ban hành/hiệu lực parsed to ISO");
+const parsedCv = backend.congbaoParseDocs_(
+  feeds["https://congbao.chinhphu.vn/van-ban-dang-cong-bao/cong-van-l9.htm"].body, "Công văn");
+eq([parsedCv.length, parsedCv[0].effectiveDate], [1, ""],
+  "công văn without effective date kept, date left empty");
+
+// Initial load (all types): official docs, deduped across latest+type
+// pages, same số hiệu from different authorities both kept.
+cache.clear();
+const docs = backend.actionSearchDocs_({ q: "", type: "all", range: "all", limit: "20" });
+ok(docs.items.length >= 4 && docs.items.every((r: any) =>
+  r.documentKind === "official" && r.so && r.coquan && r.date &&
+  r.link.startsWith("https://congbao.chinhphu.vn/")),
+  "initial policy load returns official congbao documents only");
+eq(docs.items.filter((r: any) => r.so === "434/2026/NĐ-CP").length, 1,
+  "same document on latest + category page deduped");
+eq(docs.items.filter((r: any) => r.so === "12/2026/QĐ-TTg").length, 2,
+  "same số hiệu, different cơ quan: both kept");
+ok(docs.archiveSearchUrl.startsWith("https://congbao.chinhphu.vn/tim-kiem-van-ban.htm"),
+  "response carries official archive search link-out");
+
+// Type search returns only that type; số hiệu search ranks exact first;
+// keyword token-AND over trích yếu; range filters by ngày ban hành.
+const decrees = backend.actionSearchDocs_({ q: "", type: "NGHI_DINH", range: "all", limit: "10" });
+ok(decrees.items.length >= 1 && decrees.items.every((r: any) => r.loai === "Nghị định"),
+  "type search returns official nghị định only");
+eq(backend.actionSearchDocs_({ q: "72/2020/NĐ-CP", type: "NGHI_DINH", limit: "10" }).items[0]?.so,
+  "72/2020/NĐ-CP", "số hiệu search finds exact document first");
+eq(backend.actionSearchDocs_({ q: "dân quân tự vệ", type: "NGHI_DINH", limit: "10" })
+  .items.map((r: any) => r.so), ["72/2020/NĐ-CP"],
+  "keyword token-AND matches trích yếu");
+eq(backend.actionSearchDocs_({ q: "không tồn tại xyz", type: "NGHI_DINH", limit: "10" }).items, [],
+  "no match in recent listing is legitimate empty, not an error");
+ok(backend.actionSearchDocs_({ q: "", type: "NGHI_DINH", range: "month", limit: "10" })
+  .items.every((r: any) => Date.parse(r.date) >= Date.now() - 30 * 86400000),
+  "range=month filters by ngày ban hành");
+// Partial page failure (trang-3..8 unstubbed 404 during q search) is
+// reported while matched rows still return.
+const partial = backend.actionSearchDocs_({ q: "quân sự quốc phòng", type: "NGHI_DINH", limit: "10" });
+ok(partial.items.some((r: any) => r.so === "434/2026/NĐ-CP")
+  && partial.sourcesFailed.includes("congbao") && partial.sourceErrors.congbao,
+  "partial congbao page failure reported, rows still returned");
+// Total source failure throws; never related-RSS/mock fallback.
+cache.clear();
+const congbaoUrls = Object.keys(feeds).filter((u) => u.includes("congbao"));
+const savedCongbao = congbaoUrls.map((u) => [u, feeds[u]] as const);
+congbaoUrls.forEach((u) => { feeds[u] = { code: 500, body: "error" }; });
+assert.throws(() => backend.actionSearchDocs_({ q: "", type: "all", limit: "20" }),
+  /POLICY_SOURCE_UNAVAILABLE/); n++;
+savedCongbao.forEach(([u, v]) => { feeds[u] = v; });
+cache.clear();
+ok(gs.includes("POLICY_SOURCE_UNAVAILABLE") && gs.includes("congbao.chinhphu.vn"),
+  "backend policy source is Công báo with explicit unavailable error");
 
 // Real feed link shapes: self-closing <link href/>, http://, root-relative
 // and description-anchor-only links must resolve on the feed's own host;
