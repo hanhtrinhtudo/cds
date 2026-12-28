@@ -169,9 +169,13 @@ const LEARNER_CREDENTIAL = optionalCredential("CDS_WP03_TEST_LEARNER_USERNAME", 
 const HCKT_CREDENTIAL = optionalCredential("CDS_WP03_TEST_HCKT_USERNAME", "CDS_WP03_TEST_HCKT_PASSWORD");
 
 // ------------------------------------------------- pinned TEST backend ---
-const previewSrc = readFileSync(join(ROOT, "src/config/previewBackend.ts"), "utf8");
-const urlMatch = previewSrc.match(/VERIFIED_TEST_BACKEND_URL\s*=\s*"([^"]+)"/);
-assert.ok(urlMatch, "VERIFIED_TEST_BACKEND_URL not found in src/config/previewBackend.ts");
+// WP-06 FIX-07: the frontend TEST pin literal exists only in a
+// deploy-preview bundle; the pinned TEST backend is declared in
+// netlify.toml (CDS_PREVIEW_BACKEND_URL) and cross-checked against the
+// preview function pin by scripts/wp02-ac.test.mts.
+const netlifyToml = readFileSync(join(ROOT, "netlify.toml"), "utf8");
+const urlMatch = netlifyToml.match(/CDS_PREVIEW_BACKEND_URL\s*=\s*"([^"]+)"/);
+assert.ok(urlMatch, "CDS_PREVIEW_BACKEND_URL not found in netlify.toml");
 const BACKEND = new URL(urlMatch[1]);
 assert.equal(BACKEND.protocol, "https:");
 assert.equal(BACKEND.hostname, "script.google.com", "pinned backend must be Apps Script");

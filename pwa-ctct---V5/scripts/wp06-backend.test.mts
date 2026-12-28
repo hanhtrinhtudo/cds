@@ -4,7 +4,9 @@
 // frontend sends to the auth backend is routed in both files (exceptions
 // listed with reasons); the Production candidate carries no TEST/staging
 // identifiers, fixtures or hardcoded endpoints, and keeps its own
-// Production environment configuration.
+// Production environment configuration. FIX-01: the five quality record
+// types (library/scenario/register/inspection/resolution_task) are ported
+// with their guards and exercised in an isolated vm harness below.
 // BE-02: Kiểm tra / Thi thử original sources are NOT in this repo (owner
 // must export them); only patches exist. Their idempotency/identity
 // contract markers are pinned here so the patches cannot silently regress.
@@ -187,24 +189,457 @@ for (const [action, handler] of [["ai_verified_context", "actionAiVerifiedContex
 ok(functionBody(prod, "actionAiVerifiedContext_").includes("actor.id"),
   "ai_verified_context scopes data to the authenticated actor");
 
-// Quality-domain parity gap kept explicit (not silently assumed): these
-// record types are accepted by TEST but intentionally not yet ported to the
-// Production candidate, because their write guards (register lock,
-// inspection/resolution rules) live in the diverged qualityAssertWrite_.
-// quality_record_upsert routes exist in both; owner decision needed before
-// porting the types without their guards. Remove an entry here only when
-// the type AND its guard land in the Production candidate.
+// Quality-domain parity (WP-06 FIX-01): library/scenario/register/
+// inspection/resolution_task are ported to the Production candidate WITH
+// their guards, not just the allowlist. Contract checks pin the types,
+// fields, statuses, transitions, creation statuses and helper functions;
+// the vm harness below then executes the Production candidate source
+// against an isolated in-memory Sheets fake (no live calls, no real data)
+// and drives create/edit/RBAC/org-scope/version-conflict/locked-period
+// behaviour for all five types through the real doPost route.
+// Locked-period semantics are the accepted guard semantics: the lock
+// freezes period-bearing writes for the whole unit-period (register,
+// assessment, recognition, effectiveness, completed remediation, official
+// submit). Library/scenario/resolution_task carry no reporting period and
+// inspection dossiers are the deliberate exception (an appeal/retest/
+// phúc tra for a locked period may be processed; it never rewrites the
+// locked register).
 const qualityTypes = (src: string) =>
   (src.match(/QUALITY_TYPES_ = \[([^\]]+)\]/)?.[1] || "")
     .split(",").map((s) => s.trim().replace(/'/g, "")).filter(Boolean);
 const testTypes = qualityTypes(read(TEST_GS));
 const prodTypes = qualityTypes(prod);
-for (const t of ["interactive", "spaced_review"])
-  ok(prodTypes.includes(t), `Production candidate accepts quality type ${t} (ported handlers write it)`);
+ok(JSON.stringify([...prodTypes].sort()) === JSON.stringify([...testTypes].sort()),
+  `quality types parity TEST=${testTypes} PROD=${prodTypes}`);
 for (const t of ["library", "scenario", "register", "inspection", "resolution_task"]) {
-  ok(testTypes.includes(t), `TEST accepts quality type ${t}`);
-  ok(!prodTypes.includes(t),
-    `quality type ${t} documented as not-yet-ported; if ported with guards, update this exception`);
+  ok(prodTypes.includes(t), `Production candidate accepts quality type ${t}`);
+  ok(prod.includes(`${t}:[`), `Production candidate defines QUALITY_FIELDS for ${t}`);
+  ok(new RegExp(`${t}:\\{`).test(prod), `Production candidate defines transitions for ${t}`);
+}
+for (const fn of ["registerPeriodOk_", "registerClassify_", "registerScoreOf_",
+  "registerAttemptPeriod_", "registerIsOfficial_", "registerAttemptKeys_",
+  "registerResolveSource_", "registerRefsOf_", "registerLockedPeriods_",
+  "registerAssertPeriodOpen_", "resolutionFold_", "resolutionAudience_",
+  "resolutionEvidenceSufficient_", "resolutionStats_", "qualityCounts_"])
+  ok(definedFunctions(prod).has(fn), `Production candidate defines dependency ${fn}`);
+const guardBody = functionBody(prod, "qualityAssertWrite_");
+for (const marker of ["'library','scenario','register','inspection'",
+  "next.type==='register'", "next.type==='inspection'",
+  "next.type==='resolution_task'", "REGISTER_LOCKED", "PUBLISHED_IMMUTABLE",
+  "INSPECTION_SOURCE_MISMATCH", "RESOLUTION_SCOPE", "LIBRARY_INCOMPLETE",
+  "SCENARIO_INCOMPLETE", "registerAssertPeriodOpen_(allRows,next.unit,period)"])
+  ok(guardBody.includes(marker), `qualityAssertWrite_ guard contains ${marker}`);
+ok(functionBody(prod, "qualityUpsert_").includes("VERSION_CONFLICT"),
+  "qualityUpsert_ keeps optimistic version conflict");
+ok(functionBody(prod, "qbSubmitCore_").includes("registerAssertPeriodOpen_"),
+  "official submit respects the locked register period");
+ok(functionBody(prod, "actionQualityRollback_").includes("REGISTER_LOCKED"),
+  "migration rollback refuses a locked register period");
+ok(prod.includes("'isPartyMember'") && prod.includes("get('isPartyMember')"),
+  "isPartyMember column is read for the resolution audience check");
+for (const marker of ["fixture", "staging"])
+  ok(!prod.toLowerCase().includes(marker), `Production candidate must not contain ${marker}`);
+
+// ---------- Runtime harness: isolated copy of the Production candidate ----------
+{
+  class FakeRange {
+    constructor(private sheet: any, private row: number, private col: number,
+      private numRows: number, private numCols: number) {}
+    getValues() {
+      return Array.from({ length: this.numRows }, (_, r) =>
+        Array.from({ length: this.numCols }, (_, c) =>
+          this.sheet.values[this.row - 1 + r]?.[this.col - 1 + c] ?? ""));
+    }
+    getDisplayValues() { return this.getValues().map((row: any[]) => row.map((v: any) => String(v ?? ""))); }
+    setValues(values: any[][]) {
+      values.forEach((row, r) => row.forEach((value, c) => {
+        const ri = this.row - 1 + r, ci = this.col - 1 + c;
+        while (this.sheet.values.length <= ri) this.sheet.values.push([]);
+        this.sheet.values[ri][ci] = value;
+      }));
+      return this;
+    }
+    setValue(value: any) { return this.setValues([[value]]); }
+    createTextFinder(text: string) {
+      const sheet = this.sheet, col = this.col, startRow = this.row;
+      return {
+        matchEntireCell() { return this; },
+        findNext() {
+          for (let r = startRow - 1; r < sheet.values.length; r++)
+            if (String(sheet.values[r]?.[col - 1] ?? "") === text)
+              return { getRow: () => r + 1 };
+          return null;
+        },
+      };
+    }
+  }
+  class FakeSheet {
+    values: any[][] = [];
+    constructor(public name: string) {}
+    getLastRow() {
+      let last = this.values.length;
+      while (last > 0 && !(this.values[last - 1] || []).some((v: any) => v !== "" && v != null)) last--;
+      return last;
+    }
+    getLastColumn() {
+      return this.values.reduce((max, row) => {
+        let last = row.length;
+        while (last > 0 && (row[last - 1] === "" || row[last - 1] == null)) last--;
+        return Math.max(max, last);
+      }, 0);
+    }
+    getRange(row: number, col: number, numRows = 1, numCols = 1) {
+      return new FakeRange(this, row, col, numRows, numCols);
+    }
+    getDataRange() {
+      return this.getRange(1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1));
+    }
+    appendRow(row: any[]) { this.values.push([...row]); return this; }
+    setFrozenRows() { return this; }
+  }
+  const sheets = new Map<string, FakeSheet>();
+  const ss = {
+    getSheetByName: (name: string) => sheets.get(name) || null,
+    insertSheet: (name: string) => { const s = new FakeSheet(name); sheets.set(name, s); return s; },
+    getId: () => "isolated-copy", rename: () => {},
+  };
+  const seed = (name: string, headers: string[], rows: Record<string, any>[] = []) => {
+    const sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+    for (const row of rows) sheet.appendRow(headers.map((h) => row[h] ?? ""));
+    return sheet;
+  };
+  const YT = "Ban CHQS xã Yên Thế", HCKT = "Phòng HC-KT";
+  const userHeaders = ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái",
+    "Mật khẩu (băm)", "Muối", "Ngày tạo", "Cập nhật", "email", "phone", "birthYear",
+    "villageId", "villageName", "militiaCategory", "forceStatus", "position",
+    "joinedForceAt", "note", "mustChangePassword", "passwordChangedAt",
+    "managementScopes", "forceHistory", "activationStatus", "handoverConfirmedAt",
+    "handoverConfirmedBy", "activationExpiresAt", "activationCodeHash",
+    "activationCodeSalt", "isPartyMember"];
+  const mkUser = (id: string, unit: string, role: string, extra: any = {}) => ({
+    ID: id, "Họ và tên": `Người ${id}`, "Tài khoản": id, "Đơn vị": unit,
+    "Vai trò": role, "Trạng thái": "active", "Ngày tạo": "2026-12-01T00:00:00.000Z",
+    "Cập nhật": "2026-12-01T00:00:00.000Z", mustChangePassword: false,
+    managementScopes: "[]", forceHistory: "[]", ...extra,
+  });
+  seed("Người dùng", userHeaders, [
+    mkUser("admin1", YT, "admin"),
+    mkUser("po1", YT, "political_officer"),
+    mkUser("inst1", YT, "instructor"),
+    mkUser("learner1", YT, "member", { isPartyMember: true, position: "Đảng viên" }),
+    mkUser("learner2", YT, "member", { isPartyMember: false, position: "Chiến sĩ" }),
+    mkUser("hcktPo", HCKT, "political_officer"),
+    mkUser("hckt1", HCKT, "member", { isPartyMember: true, position: "Đảng viên" }),
+    mkUser("hckt2", HCKT, "member", { isPartyMember: true, position: "Đảng viên" }),
+  ]);
+  seed("Phiên đăng nhập", ["Token", "UserID", "Hết hạn", "IP", "UA", "Tạo lúc"],
+    ["admin1", "po1", "inst1", "learner1", "learner2", "hcktPo", "hckt1", "hckt2"]
+      .map((id) => ({ Token: `tok-${id}`, UserID: id, "Hết hạn": "2999-01-01T00:00:00.000Z" })));
+  seed("Nhật ký hành vi", ["Thời điểm", "UserID", "Tài khoản", "Sự kiện", "Chi tiết JSON", "IP", "UA"]);
+  const resultHeaders = ["ResultID", "AttemptID", "ExamID", "UserID", "AssessmentType",
+    "Score", "Correct", "Wrong", "Skip", "Total", "Classification", "AnswersJSON",
+    "SubmittedAt", "GradedByBackend", "QuestionIDsJSON", "SnapshotJSON",
+    "RemediationAssignmentID", "BaselineAttemptID"];
+  const resultsSheet = seed("assessment_results", resultHeaders, [
+    { ResultID: "res-y1", AttemptID: "att-y1", ExamID: "exam1", UserID: "learner1",
+      AssessmentType: "official", Score: 8, Classification: "Giỏi",
+      SubmittedAt: "2026-12-10T08:00:00.000Z", GradedByBackend: true },
+    { ResultID: "res-mock", AttemptID: "att-mock", ExamID: "exam1", UserID: "learner2",
+      AssessmentType: "mock", Score: 9, Classification: "Giỏi",
+      SubmittedAt: "2026-12-10T08:00:00.000Z", GradedByBackend: true },
+    { ResultID: "res-h1", AttemptID: "att-h1", ExamID: "exam1", UserID: "hckt1",
+      AssessmentType: "official", Score: 9, Classification: "Giỏi",
+      SubmittedAt: "2026-12-10T08:00:00.000Z", GradedByBackend: true },
+    { ResultID: "res-h2", AttemptID: "att-h2", ExamID: "exam1", UserID: "hckt2",
+      AssessmentType: "official", Score: 7, Classification: "Khá",
+      SubmittedAt: "2026-12-11T08:00:00.000Z", GradedByBackend: true },
+  ]);
+  const properties = new Map([["SS_ID", "isolated-copy"]]);
+  const { createHash, randomUUID } = await import("node:crypto");
+  const context: any = {
+    console,
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: (k: string) => properties.get(k) || null,
+      setProperty: (k: string, v: string) => properties.set(k, v),
+    }) },
+    SpreadsheetApp: { openById: () => ss, open: () => ss, create: () => ss, flush: () => {} },
+    DriveApp: {
+      getFilesByName: () => ({ hasNext: () => false, next: () => null }),
+      getFileById: () => { throw new Error("not used"); },
+      getFolderById: () => { throw new Error("not used"); },
+      createFolder: () => { throw new Error("not used"); },
+    },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+    ContentService: {
+      MimeType: { JSON: "application/json" },
+      createTextOutput: (text: string) => ({
+        text, setMimeType() { return this; }, getContent() { return this.text; },
+      }),
+    },
+    Utilities: {
+      DigestAlgorithm: { SHA_256: "SHA_256" }, Charset: { UTF_8: "UTF_8" },
+      computeDigest: (_algo: string, text: string) =>
+        [...createHash("sha256").update(String(text)).digest()],
+      getUuid: () => randomUUID(),
+      formatDate: () => "20261228-000000",
+      base64Decode: (s: string) => [...Buffer.from(s, "base64")],
+      base64Encode: (bytes: number[]) => Buffer.from(bytes).toString("base64"),
+      newBlob: () => ({}),
+    },
+    Session: { getScriptTimeZone: () => "Asia/Ho_Chi_Minh" },
+    Logger: { log: () => {} },
+  };
+  vm.createContext(context);
+  vm.runInContext(prod, context, { filename: PROD_GS });
+  const call = (action: string, user: string, payload: any = {}) => {
+    const out = context.doPost({
+      parameter: {},
+      postData: { contents: JSON.stringify({ action, token: `tok-${user}`, ...payload }) },
+    });
+    return JSON.parse(out.getContent());
+  };
+  const upsert = (user: string, record: any, expectedVersion?: number) =>
+    call("quality_record_upsert", user, { record, expectedVersion });
+  const mustOk = (res: any, msg: string) => { ok(res.ok === true, `${msg}: ${JSON.stringify(res)}`); return res; };
+  const mustFail = (res: any, code: string, msg: string) =>
+    ok(res.ok === false && String(res.error || "").includes(code),
+      `${msg}: expected ${code}, got ${JSON.stringify(res)}`);
+
+  // Approved plan (resolution_task traceability) in Yên Thế.
+  mustOk(upsert("po1", { id: "plan1", type: "plan", status: "approved", payload: {
+    title: "Kế hoạch GDCT 2027", basis: "Nghị quyết", approver: "Chỉ huy trưởng",
+    audience: "DQTV", program: "Chương trình", startsAt: "2027-01-01",
+    endsAt: "2027-12-31", evidenceRef: "VB-01" } }), "plan approved");
+
+  // --- library: create/edit/approve/publish, RBAC, org scope, version ---
+  const libPayload = { title: "Tài liệu A", source: "Nguồn chính thức", scope: "Toàn đơn vị",
+    versionLabel: "v1", content: "Nội dung" };
+  mustFail(upsert("learner1", { id: "lib-x", type: "library", status: "draft", payload: libPayload }),
+    "Chỉ cán bộ quản lý", "library learner create rejected");
+  mustFail(upsert("po1", { id: "lib-y", type: "library", status: "published", payload: libPayload }),
+    "INVALID_INITIAL_STATUS", "library direct publish rejected");
+  let lib = mustOk(upsert("po1", { id: "lib1", type: "library", status: "draft", payload: libPayload }),
+    "library create").record;
+  ok(lib.version === 1 && lib.unit === YT && lib.learnerId === "", "library create shape");
+  mustFail(upsert("hcktPo", { id: "lib1", type: "library", status: "draft",
+    payload: { ...libPayload, title: "Sửa trộm" } }, 1),
+    // Unit is derived from the actor, so a cross-unit edit first trips the
+    // immutable unit check; either way the write is refused.
+    "IMMUTABLE_FIELD", "library cross-unit edit rejected");
+  lib = mustOk(upsert("po1", { id: "lib1", type: "library", status: "draft",
+    payload: { ...libPayload, title: "Tài liệu A (sửa)" } }, 1), "library edit").record;
+  ok(lib.version === 2, "library edit bumps version");
+  mustFail(upsert("po1", { id: "lib1", type: "library", status: "draft",
+    payload: { ...libPayload, title: "Tài liệu A (cũ)" } }, 1),
+    "VERSION_CONFLICT", "library stale version rejected");
+  lib = mustOk(upsert("po1", { id: "lib1", type: "library", status: "approved",
+    payload: lib.payload }, 2), "library approve").record;
+  lib = mustOk(upsert("po1", { id: "lib1", type: "library", status: "published",
+    payload: lib.payload }, 3), "library publish").record;
+  ok(lib.status === "published" && lib.version === 4, "library published v4");
+  mustFail(upsert("po1", { id: "lib1", type: "library", status: "published",
+    payload: { ...lib.payload, title: "Đổi sau phát hành" } }, 4),
+    "PUBLISHED_IMMUTABLE", "library published immutable");
+
+  // --- scenario: create/edit/approve/publish, validation, RBAC, version ---
+  const scenPayload = { title: "Tình huống A", topic: "Chủ đề", context: "Bối cảnh",
+    question: "Xử lý thế nào?", options: "Phương án 1\nPhương án 2",
+    guidance: "Định hướng", explanation: "Giải thích", basis: "Căn cứ",
+    source: "Nguồn", versionLabel: "v1" };
+  mustFail(upsert("learner1", { id: "scen-x", type: "scenario", status: "draft", payload: scenPayload }),
+    "Chỉ cán bộ quản lý", "scenario learner create rejected");
+  let scen = mustOk(upsert("po1", { id: "scen1", type: "scenario", status: "draft", payload: scenPayload }),
+    "scenario create").record;
+  scen = mustOk(upsert("po1", { id: "scen1", type: "scenario", status: "draft",
+    payload: { ...scenPayload, context: "Bối cảnh sửa" } }, 1), "scenario edit").record;
+  mustFail(upsert("po1", { id: "scen1", type: "scenario", status: "draft",
+    payload: { ...scenPayload, context: "Bối cảnh cũ" } }, 1),
+    "VERSION_CONFLICT", "scenario stale version rejected");
+  scen = mustOk(upsert("po1", { id: "scen1", type: "scenario", status: "approved",
+    payload: scen.payload }, 2), "scenario approve").record;
+  scen = mustOk(upsert("po1", { id: "scen1", type: "scenario", status: "published",
+    payload: scen.payload }, 3), "scenario publish").record;
+  ok(scen.status === "published" && scen.version === 4, "scenario published v4");
+  mustFail(upsert("po1", { id: "scen1", type: "scenario", status: "published",
+    payload: { ...scen.payload, title: "Đổi sau phát hành" } }, 4),
+    "PUBLISHED_IMMUTABLE", "scenario published immutable");
+  let scen2 = mustOk(upsert("po1", { id: "scen2", type: "scenario", status: "draft",
+    payload: { ...scenPayload, title: "Tình huống thiếu", options: "Chỉ một phương án" } }),
+    "scenario incomplete draft").record;
+  scen2 = mustOk(upsert("po1", { id: "scen2", type: "scenario", status: "approved",
+    payload: scen2.payload }, 1), "scenario incomplete approve").record;
+  mustFail(upsert("po1", { id: "scen2", type: "scenario", status: "published",
+    payload: scen2.payload }, 2),
+    "SCENARIO_INCOMPLETE", "scenario incomplete publish rejected");
+
+  // --- register Yên Thế (stays open): aggregate, dedupe, adjust, RBAC ---
+  const regPayload = { learnerId: "learner1", sourceRef: "res-y1", period: "2026-12" };
+  mustFail(upsert("learner1", { id: "reg-x", type: "register", status: "open", payload: regPayload }),
+    "Chỉ cán bộ quản lý", "register learner create rejected (no dedupe bypass)");
+  mustFail(upsert("hcktPo", { id: "reg-y", type: "register", status: "open", payload: regPayload }),
+    "Chỉ cán bộ quản lý", "register cross-unit create rejected");
+  mustFail(upsert("po1", { id: "reg-mock", type: "register", status: "open",
+    payload: { learnerId: "learner2", sourceRef: "res-mock", period: "2026-12" } }),
+    "REGISTER_SOURCE_NOT_OFFICIAL", "register mock source rejected");
+  let reg = mustOk(upsert("po1", { id: "reg-y1", type: "register", status: "open", payload: regPayload }),
+    "register create").record;
+  ok(reg.payload.result === "Giỏi" && reg.payload.source === "backend:official_exam"
+    && JSON.parse(reg.payload.aggregate).count === 1, "register aggregates official result");
+  resultsSheet.appendRow(resultHeaders.map((h) => ({
+    ResultID: "res-y1b", AttemptID: "att-y1b", ExamID: "exam1", UserID: "learner1",
+    AssessmentType: "official", Score: 6, Classification: "Đạt",
+    SubmittedAt: "2026-12-20T08:00:00.000Z", GradedByBackend: true }[h] ?? "")));
+  const reagg = mustOk(upsert("po1", { id: "reg-y1-dup", type: "register", status: "open",
+    payload: { learnerId: "learner1", sourceRef: "res-y1b", period: "2026-12" } }),
+    "register reaggregate on duplicate create");
+  reg = reagg.record;
+  ok(reg.id === "reg-y1" && reg.version === 2 && reg.payload.result === "Khá"
+    && JSON.parse(reg.payload.aggregate).count === 2
+    && JSON.parse(reg.payload.history).length === 2,
+    "register dedupe reaggregates into existing row with history");
+  mustFail(upsert("inst1", { id: "reg-y1", type: "register", status: "open",
+    payload: { ...reg.payload, result: "Giỏi", adjustmentBasis: "Căn cứ điều chỉnh" } }, 2),
+    "FORBIDDEN", "register adjustment by instructor rejected");
+  mustFail(upsert("po1", { id: "reg-y1", type: "register", status: "open",
+    payload: { ...reg.payload, result: "Giỏi", adjustmentBasis: "Căn cứ điều chỉnh" } }, 1),
+    "VERSION_CONFLICT", "register stale version rejected");
+  reg = mustOk(upsert("po1", { id: "reg-y1", type: "register", status: "open",
+    payload: { ...reg.payload, result: "Giỏi", adjustmentBasis: "Căn cứ điều chỉnh" } }, 2),
+    "register manual adjustment while period open").record;
+  ok(reg.status === "open" && reg.version === 3 && reg.payload.manualAdjustment === "true"
+    && JSON.parse(reg.payload.adjustmentHistory).length === 1,
+    "Yên Thế register stays open and adjustable with adjustment history");
+
+  // --- register Phòng HC-KT: lock freezes the whole unit-period ---
+  let regH = mustOk(upsert("hcktPo", { id: "reg-h1", type: "register", status: "open",
+    payload: { learnerId: "hckt1", sourceRef: "res-h1", period: "2026-12" } }),
+    "HC-KT register create").record;
+  regH = mustOk(upsert("hcktPo", { id: "reg-h1", type: "register", status: "locked",
+    payload: regH.payload }, 1), "HC-KT register lock").record;
+  ok(regH.status === "locked" && regH.version === 2
+    && JSON.parse(regH.payload.history).some((h: any) => h.action === "locked"),
+    "HC-KT register locked with history");
+  mustFail(upsert("hcktPo", { id: "reg-h1", type: "register", status: "locked",
+    payload: { ...regH.payload, result: "Khá", adjustmentBasis: "Sửa sau khóa" } }, 2),
+    "REGISTER_LOCKED", "locked register adjustment rejected");
+  mustFail(upsert("hcktPo", { id: "reg-h2", type: "register", status: "open",
+    payload: { learnerId: "hckt2", sourceRef: "res-h2", period: "2026-12" } }),
+    "REGISTER_LOCKED", "new register in locked unit-period rejected");
+  mustFail(upsert("hcktPo", { id: "assess-h1", type: "assessment", status: "recorded",
+    payload: { learnerId: "hckt1", period: "2026-12", mission: 4, evidence: "Minh chứng" } }),
+    "REGISTER_LOCKED", "assessment write in locked unit-period rejected");
+  mustOk(upsert("po1", { id: "assess-y1", type: "assessment", status: "recorded",
+    payload: { learnerId: "learner1", period: "2026-12", mission: 4, evidence: "Minh chứng" } }),
+    "assessment write in open Yên Thế period allowed");
+  const mig = call("quality_records_migrate", "hcktPo", { confirmed: true, batchId: "batch-lock",
+    records: [{ id: "reg-mig", type: "register", status: "open",
+      payload: { learnerId: "hckt2", sourceRef: "res-h2", period: "2026-12" } }] });
+  ok(mig.ok === true && mig.created === 0 && String(mig.errors?.[0]?.error || "").includes("REGISTER_LOCKED"),
+    `migration into locked period rejected: ${JSON.stringify(mig)}`);
+
+  // --- inspection: appeal linked to official result, phúc tra, RBAC ---
+  const inspPayload = { kind: "appeal", period: "2026-12", basis: "Đơn phúc khảo",
+    learnerId: "learner1", linkedRef: "res-y1", dossierRef: "HS-01" };
+  mustFail(upsert("learner1", { id: "insp-x", type: "inspection", status: "prepared", payload: inspPayload }),
+    "Chỉ cán bộ quản lý", "inspection learner create rejected");
+  mustFail(upsert("po1", { id: "insp-bad", type: "inspection", status: "prepared",
+    payload: { ...inspPayload, learnerId: "learner2" } }),
+    "INSPECTION_SOURCE_MISMATCH", "inspection source of another learner rejected");
+  let insp = mustOk(upsert("po1", { id: "insp1", type: "inspection", status: "prepared", payload: inspPayload }),
+    "inspection create").record;
+  ok(insp.payload.linkedType === "official_result" && insp.payload.linkedPeriod === "2026-12",
+    "inspection links backend official result");
+  const phucTra = mustOk(upsert("po1", { id: "insp2", type: "inspection", status: "prepared",
+    payload: { kind: "inspection", period: "2026-12", basis: "Phúc tra kỳ", learnerId: "learner1" } }),
+    "phúc tra create").record;
+  ok(phucTra.learnerId === "" && phucTra.payload.learnerId === undefined,
+    "phúc tra carries no learner");
+  insp = mustOk(upsert("po1", { id: "insp1", type: "inspection", status: "submitted",
+    payload: { ...insp.payload, evidenceRef: "MC-01" } }, 1), "inspection submit").record;
+  ok(insp.version === 2 && JSON.parse(insp.payload.history).length === 2,
+    "inspection edit bumps version and history");
+  mustFail(upsert("po1", { id: "insp1", type: "inspection", status: "submitted",
+    payload: { ...insp.payload, outcome: "Giữ nguyên", decisionBasis: "Căn cứ" } }, 1),
+    "VERSION_CONFLICT", "inspection stale version rejected");
+  mustFail(upsert("inst1", { id: "insp1", type: "inspection", status: "closed",
+    payload: { ...insp.payload, outcome: "Giữ nguyên", decisionBasis: "Căn cứ" } }, 2),
+    "FORBIDDEN", "inspection close by instructor rejected");
+  insp = mustOk(upsert("po1", { id: "insp1", type: "inspection", status: "closed",
+    payload: { ...insp.payload, outcome: "Giữ nguyên kết quả", decisionBasis: "Căn cứ quyết định" } }, 2),
+    "inspection close").record;
+  ok(insp.status === "closed" && insp.version === 3, "inspection closed v3");
+  mustFail(upsert("po1", { id: "insp1", type: "inspection", status: "closed",
+    payload: { ...insp.payload, outcome: "Đổi kết luận" } }, 3),
+    "INSPECTION_CLOSED", "closed inspection immutable");
+  // Deliberate exception: appeal for the locked HC-KT period may be
+  // processed, without rewriting the locked register.
+  mustOk(upsert("hcktPo", { id: "insp-h1", type: "inspection", status: "prepared",
+    payload: { kind: "appeal", period: "2026-12", basis: "Đơn phúc khảo HC-KT",
+      learnerId: "hckt1", linkedRef: "res-h1", dossierRef: "HS-H1" } }),
+    "appeal for locked period allowed");
+  const hcktList = mustOk(call("quality_records_list", "hcktPo", { types: ["register"] }),
+    "HC-KT register list");
+  const regHAfter = hcktList.records.find((r: any) => r.id === "reg-h1");
+  ok(regHAfter?.status === "locked" && regHAfter?.payload?.result === "Giỏi",
+    "locked HC-KT register unchanged by appeal");
+
+  // --- resolution_task: audience, own-progress, review, RBAC, version ---
+  const taskPayload = { learnerId: "learner1", title: "Nhiệm vụ nghị quyết A",
+    basis: "Quy định 19", planId: "plan1", dueDate: "2027-06-30" };
+  mustFail(upsert("learner1", { id: "task-x", type: "resolution_task", status: "assigned", payload: taskPayload }),
+    "FORBIDDEN", "resolution learner self-assign rejected");
+  mustFail(upsert("hcktPo", { id: "task-y", type: "resolution_task", status: "assigned", payload: taskPayload }),
+    "FORBIDDEN", "resolution cross-unit assign rejected");
+  mustFail(upsert("po1", { id: "task-z", type: "resolution_task", status: "assigned",
+    payload: { ...taskPayload, learnerId: "learner2", title: "Nhiệm vụ ngoài diện" } }),
+    "RESOLUTION_SCOPE", "resolution ineligible audience rejected");
+  let task = mustOk(upsert("po1", { id: "task1", type: "resolution_task", status: "assigned", payload: taskPayload }),
+    "resolution create").record;
+  ok(JSON.parse(task.payload.audienceBasis).includes("party_member"),
+    "resolution audience basis recorded");
+  const taskDup = mustOk(upsert("po1", { id: "task1-dup", type: "resolution_task", status: "assigned", payload: taskPayload }),
+    "resolution duplicate create");
+  ok(taskDup.idempotent === true && taskDup.record.id === "task1",
+    "resolution duplicate returns existing task");
+  task = mustOk(upsert("learner1", { id: "task1", type: "resolution_task", status: "in_progress",
+    payload: { ...task.payload, actionPlan: "Kế hoạch hành động", evidence: "Minh chứng thực hiện" } }, 1),
+    "resolution learner progress").record;
+  ok(task.version === 2 && !!task.payload.submittedAt, "resolution progress recorded");
+  mustFail(upsert("learner1", { id: "task1", type: "resolution_task", status: "completed",
+    payload: { ...task.payload, reviewNote: "Tự xác nhận" } }, 2),
+    "FORBIDDEN", "resolution learner self-complete rejected");
+  mustFail(upsert("learner1", { id: "task1", type: "resolution_task", status: "in_progress",
+    payload: { ...task.payload, actionPlan: "Kế hoạch sửa" } }, 1),
+    "VERSION_CONFLICT", "resolution stale version rejected");
+  mustFail(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
+    payload: { ...task.payload } }, 2),
+    "RESOLUTION_REVIEW_REQUIRED", "resolution completion without review rejected");
+  task = mustOk(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
+    payload: { ...task.payload, reviewNote: "Minh chứng đủ" } }, 2),
+    "resolution completion by reviewer").record;
+  ok(task.status === "completed" && task.version === 3 && task.payload.reviewedBy === "po1",
+    "resolution completed with reviewer");
+  mustFail(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
+    payload: { ...task.payload, actionPlan: "Đổi sau hoàn thành" } }, 3),
+    "RESOLUTION_COMPLETED_IMMUTABLE", "completed resolution immutable");
+
+  // --- read scope + counts across the five types ---
+  const poList = mustOk(call("quality_records_list", "po1",
+    { types: ["library", "scenario", "register", "inspection", "resolution_task"] }), "manager list");
+  for (const t of ["library", "scenario", "register", "inspection", "resolution_task"])
+    ok((poList.counts?.byType?.[t] || 0) >= 1, `counts include ${t}`);
+  ok((poList.counts?.resolution?.completed || 0) >= 1, "counts include resolution stats");
+  const learner2List = mustOk(call("quality_records_list", "learner2", {}), "learner list");
+  const learner2Ids = learner2List.records.map((r: any) => r.id);
+  ok(learner2Ids.includes("lib1") && learner2Ids.includes("scen1"),
+    "learner reads published library/scenario in own unit");
+  ok(!learner2Ids.includes("reg-y1") && !learner2Ids.includes("task1"),
+    "learner cannot read another learner's register/resolution task");
+  const hcktAll = mustOk(call("quality_records_list", "hcktPo", {}), "HC-KT list");
+  ok(!hcktAll.records.some((r: any) => r.id === "lib1"),
+    "published library of another unit is not readable cross-unit");
 }
 
 // ---------- BE-02: Kiểm tra / Thi thử patches, missing originals ----------

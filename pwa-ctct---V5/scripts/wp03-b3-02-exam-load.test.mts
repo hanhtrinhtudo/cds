@@ -13,7 +13,9 @@ import {
 import {
   applySettledSources, beginSources, failedSourceKeys, successState, withLoadTimeout,
 } from "../src/utils/loadState.ts";
-import { VERIFIED_TEST_BACKEND_URL } from "../src/config/previewBackend.ts";
+// WP-06 FIX-07: real TEST pin literal exists only in a deploy-preview
+// bundle; this behavioral test uses a synthetic pinned endpoint.
+const VERIFIED_TEST_BACKEND_URL = "https://test-pin.example/exec";
 
 let passed = 0;
 const ok = (name: string) => { passed++; console.log(`PASS ${name}`); };

@@ -60,6 +60,7 @@ const { canAccessBusiness, LoginRateLimiter, isTokenPasswordVersionCurrent } =
 const {
   applySettledSources, successState, sourceLoadMessage, withLoadTimeout,
   isTransientLoadError, withBoundedRetry, LoadTimeoutError,
+  learningLoadDisplay, beginSources, errorState,
 } = await import("../src/utils/loadState");
 const { apiClient, ApiError, clearApiCache } = await import("../src/services/apiClient");
 const { authService } = await import("../src/services/authService");
@@ -405,11 +406,20 @@ await check("SEC-01 backend-local store: other learner/out-of-scope officer cann
 await check("SEC-02 preview isolation: missing/wrong config blocks or pins TEST, never Production", async () => {
   const prodValue = "https://prod.example/exec";
   const verified = { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test" };
+  // WP-06 FIX-07: exported pins are "" outside a deploy-preview bundle;
+  // expected pin values come from netlify.toml and are passed explicitly.
+  assert.equal(VERIFIED_TEST_BACKEND_URL, "", "TEST pin must not exist outside deploy-preview build");
+  assert.equal(VERIFIED_PREVIEW_CATALOG_URL, "", "catalog pin must not exist outside deploy-preview build");
+  const netlifyToml = readFileSync(new URL("../netlify.toml", import.meta.url), "utf8");
+  const expectedTestPin = netlifyToml.match(/CDS_PREVIEW_BACKEND_URL\s*=\s*"([^"]+)"/)?.[1] || "";
+  const expectedCatalogPin = netlifyToml.match(/VITE_LEARNING_API_URL\s*=\s*"([^"]+)"/)?.[1] || "";
+  assert.ok(expectedTestPin && expectedCatalogPin, "preview pins declared in netlify.toml");
+  const pins = { testBackendUrl: expectedTestPin, previewCatalogUrl: expectedCatalogPin };
   for (const [key, policy] of Object.entries(DATA_SOURCE_PREVIEW_POLICIES)) {
-    const resolved = resolvePreviewEnv({ ...verified, [key]: prodValue }, key);
+    const resolved = resolvePreviewEnv({ ...verified, [key]: prodValue }, key, pins);
     if (policy === "blocked") assert.equal(resolved, "", key);
-    if (policy === "pinned-test") assert.equal(resolved, VERIFIED_TEST_BACKEND_URL, key);
-    if (policy === "pinned-catalog") assert.equal(resolved, VERIFIED_PREVIEW_CATALOG_URL, key);
+    if (policy === "pinned-test") assert.equal(resolved, expectedTestPin, key);
+    if (policy === "pinned-catalog") assert.equal(resolved, expectedCatalogPin, key);
   }
   for (const env of [{}, { VITE_DEPLOY_CONTEXT: "deploy-preview" },
     { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "unverified" },
@@ -426,10 +436,10 @@ await check("SEC-02 preview isolation: missing/wrong config blocks or pins TEST,
   assert.equal(expectedLessonFileEnvironment({ VITE_DEPLOY_CONTEXT: "production" }), "production");
   // Preview function backend pin: missing -> TEST pin, wrong -> locked.
   const { resolvePreviewBackend } = await import("../netlify/preview-functions/api");
-  assert.equal(resolvePreviewBackend(undefined), VERIFIED_TEST_BACKEND_URL);
-  assert.equal(resolvePreviewBackend(""), VERIFIED_TEST_BACKEND_URL);
+  assert.equal(resolvePreviewBackend(undefined), expectedTestPin);
+  assert.equal(resolvePreviewBackend(""), expectedTestPin);
   assert.equal(resolvePreviewBackend(prodValue), null);
-  assert.equal(resolvePreviewBackend(`${VERIFIED_TEST_BACKEND_URL}x`), null);
+  assert.equal(resolvePreviewBackend(`${expectedTestPin}x`), null);
 });
 
 // ================= SEC-03: secret scan + AI guard =========================
@@ -559,7 +569,76 @@ await check("SEC-03 AI handler local: unauth 401, cross-origin 403, exam/injecti
     assert.deepEqual(noSource.data.warnings, ["NO_APPROVED_SOURCE"]);
     assert.equal(noSource.verified, false);
   } finally {
-    globalThis.fetch = realFetch;
+    // ================= FIX-03: Học tập không hiện 0/empty giả khi đang tải ====
+await check("FIX-03 initial/retry/timeout/stale/empty/success display states", async () => {
+  const topics23 = Array.from({ length: 23 }, (_, i) => ({ id: `t${i}`, required: i < 12 }));
+  // Initial: sources not begun yet (undefined) or loading, merged [] ->
+  // loading label, no counts, no empty state (the reported flash).
+  for (const states of [[undefined, undefined],
+    [{ status: "loading", error: "" }, undefined],
+    [successState([] as any[]), { status: "loading", error: "" }]]) {
+    const d = learningLoadDisplay(states as any, 0);
+    assert.equal(d.mode, "loading");
+    assert.equal(d.showCounts, false, "0 bài học must not render while loading");
+    assert.equal(d.showEmpty, false, "Chưa có bài bắt buộc/empty must not render while loading");
+    assert.match(d.countLabel!, /Đang tải/);
+  }
+  // Success: real counts render, incl. required progress basis 0/12.
+  const ok = learningLoadDisplay([successState(topics23), successState([] as any[])], 23);
+  assert.deepEqual([ok.mode, ok.showCounts, ok.notice], ["ready", true, null]);
+  // Empty thật: both sources settled successfully empty -> real 0/empty.
+  const empty = learningLoadDisplay([successState([] as any[]), successState([] as any[])], 0);
+  assert.deepEqual([empty.mode, empty.showCounts, empty.showEmpty], ["empty", true, true]);
+  // Timeout: rejects (never []), source lands error -> error display.
+  let timeoutReason: unknown;
+  try { await withLoadTimeout(new Promise(() => {}), 5, "bài học"); }
+  catch (e) { timeoutReason = e; }
+  assert.ok(timeoutReason instanceof LoadTimeoutError);
+  const timedOut = applySettledSources({}, {
+    topics: { status: "rejected", reason: timeoutReason },
+    publishedLessons: { status: "fulfilled", value: [] },
+  });
+  const err = learningLoadDisplay([timedOut.states.topics, timedOut.states.publishedLessons], 0);
+  assert.deepEqual([err.mode, err.showCounts, err.showEmpty], ["error", false, false]);
+  assert.match(err.notice!, /không phải chưa có bài học/);
+  // Retry after error: beginSources -> loading again, still no fake 0;
+  // retry success -> ready with real count.
+  const retrying = beginSources(timedOut.states, ["topics"]);
+  assert.equal(learningLoadDisplay([retrying.topics, retrying.publishedLessons], 0).mode, "loading");
+  const retried = applySettledSources(retrying, { topics: { status: "fulfilled", value: topics23 } });
+  assert.equal(learningLoadDisplay([retried.states.topics, retried.states.publishedLessons], 23).mode, "ready");
+  // Stale: reload with cache keeps counts + updating label; failure on
+  // reload keeps cache counts + stale label, never drops to 0/empty.
+  const loaded = { topics: successState(topics23), publishedLessons: successState([] as any[]) };
+  const reloading = beginSources(loaded, ["topics", "publishedLessons"]);
+  const updating = learningLoadDisplay([reloading.topics, reloading.publishedLessons], 23);
+  assert.deepEqual([updating.mode, updating.showCounts], ["updating", true]);
+  assert.match(updating.notice!, /Đang cập nhật/);
+  const staleFailed = { ...loaded, topics: errorState(loaded.topics, "Chưa tải được chuyên đề.") };
+  const stale = learningLoadDisplay([staleFailed.topics, staleFailed.publishedLessons], 23);
+  assert.deepEqual([stale.mode, stale.showCounts, stale.showEmpty], ["stale", true, false]);
+  assert.match(stale.notice!, /bản đã tải trước đó/);
+  // Partial: one source delivered topics, other still pending -> counts
+  // shown only with the updating label, not as a final total.
+  const partial = learningLoadDisplay([successState(topics23), { status: "loading", error: "" }], 23);
+  assert.equal(partial.mode, "updating");
+});
+
+await check("FIX-03 wiring: App passes both source states, LearningCenter gates counts/empty", () => {
+  const app = readFileSync("src/App.tsx", "utf8");
+  const learning = readFileSync("src/components/LearningCenter.tsx", "utf8");
+  assert.ok(app.includes("topicsLoadStates={[sourceStates.topics, sourceStates.publishedLessons]}"),
+    "App must pass topics+publishedLessons load states to LearningCenter");
+  assert.ok(learning.includes("learningLoadDisplay(topicsLoadStates ?? [], topics.length)"));
+  assert.ok(learning.includes('topicsDisplay.mode === "loading" ? "đang tải…"'),
+    "required progress shows loading, not Chưa có bài bắt buộc, while loading");
+  assert.ok(learning.includes("topicsDisplay.showCounts ? `${filteredTopics.length} bài học`"),
+    "count line gated by showCounts");
+  assert.ok(learning.includes('id="learning-loading-state"') && learning.includes('id="learning-load-error-state"'),
+    "loading skeleton + error state replace the empty state before settle");
+});
+
+globalThis.fetch = realFetch;
     process.env = savedEnv;
   }
 });

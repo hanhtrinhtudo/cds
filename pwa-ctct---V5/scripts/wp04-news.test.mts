@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { resolvePreviewEnv, VERIFIED_TEST_BACKEND_URL, DATA_SOURCE_PREVIEW_POLICIES } from "../src/config/previewBackend.ts";
+import { resolvePreviewEnv, DATA_SOURCE_PREVIEW_POLICIES } from "../src/config/previewBackend.ts";
+// WP-06 FIX-07: real pin only in deploy-preview bundle; synthetic pin here.
+const PREVIEW_PINS = { testBackendUrl: "https://test-pin.example/exec",
+  previewCatalogUrl: "https://catalog-pin.example/exec" };
 import { congbaoArchiveUrl, dedupeNews, extractNewsRows, filterPolicyDocs, filterPoliticalNews, filterTodayNews, isApprovedNewsSource, mapNewsRows, NEWS_REQUEST_TIMEOUT_MS } from "../src/services/newsService.ts";
 import { dedupePolicyDocs, normalizePolicyDoc } from "../src/utils/policyDoc.ts";
 import { isPoliticalNews, saigonDateKey } from "../src/utils/newsRelevance.ts";
@@ -21,7 +24,7 @@ const preview = {
   VITE_LEGACY_POLICY_API_URL: "https://prod.example/policy",
   VITE_LEGACY_CDS_API_URL: "https://prod.example/cds",
 };
-eq(resolvePreviewEnv(preview, "VITE_NEWS_API_URL"), VERIFIED_TEST_BACKEND_URL,
+eq(resolvePreviewEnv(preview, "VITE_NEWS_API_URL", PREVIEW_PINS), PREVIEW_PINS.testBackendUrl,
   "Preview news pinned to TEST Apps Script, not Production news deployment");
 eq(DATA_SOURCE_PREVIEW_POLICIES.VITE_NEWS_API_URL, "pinned-test", "news classified pinned-test");
 for (const key of ["VITE_LEGACY_NEWS_API_URL", "VITE_LEGACY_POLICY_API_URL", "VITE_LEGACY_CDS_API_URL"]) {

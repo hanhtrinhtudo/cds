@@ -13,10 +13,20 @@ Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
 Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "https://app.example" } });
 
 const { apiClient, ApiError, clearApiCache } = await import("../src/services/apiClient");
-const {
-  DATA_SOURCE_PREVIEW_POLICIES, resolvePreviewEnv,
-  VERIFIED_TEST_BACKEND_URL, VERIFIED_PREVIEW_CATALOG_URL
-} = await import("../src/config/previewBackend");
+const { DATA_SOURCE_PREVIEW_POLICIES, resolvePreviewEnv } =
+  await import("../src/config/previewBackend");
+// WP-06 FIX-07: pin literals exist only in a deploy-preview bundle, so
+// outside Vite the exported pins are "". Expected values come from
+// netlify.toml; resolvePreviewEnv receives them as explicit pins.
+const netlifyToml = readFileSync(new URL("../netlify.toml", import.meta.url), "utf8");
+const VERIFIED_TEST_BACKEND_URL =
+  netlifyToml.match(/CDS_PREVIEW_BACKEND_URL\s*=\s*"([^"]+)"/)?.[1] || "";
+const VERIFIED_PREVIEW_CATALOG_URL =
+  netlifyToml.match(/VITE_LEARNING_API_URL\s*=\s*"([^"]+)"/)?.[1] || "";
+assert.ok(VERIFIED_TEST_BACKEND_URL && VERIFIED_PREVIEW_CATALOG_URL,
+  "expected preview pins must be declared in netlify.toml");
+const PREVIEW_PINS = { testBackendUrl: VERIFIED_TEST_BACKEND_URL,
+  previewCatalogUrl: VERIFIED_PREVIEW_CATALOG_URL };
 
 const reset = () => { entries.clear(); clearApiCache(); apiClient.setAuthToken("token-a"); clearApiCache(); };
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -27,7 +37,7 @@ const codeOf = (error: unknown) => error instanceof ApiError ? error.code : `not
 {
   const preview = { VITE_DEPLOY_CONTEXT: "deploy-preview", VITE_BACKEND_ISOLATION: "verified-test" };
   for (const [key, policy] of Object.entries(DATA_SOURCE_PREVIEW_POLICIES)) {
-    const resolved = resolvePreviewEnv({ ...preview, [key]: "https://prod.example/exec" }, key);
+    const resolved = resolvePreviewEnv({ ...preview, [key]: "https://prod.example/exec" }, key, PREVIEW_PINS);
     if (policy === "blocked") assert.equal(resolved, "", `${key} must be blocked on verified preview`);
     if (policy === "pinned-test") assert.equal(resolved, VERIFIED_TEST_BACKEND_URL, `${key} must pin to TEST`);
     if (policy === "pinned-catalog") assert.equal(resolved, VERIFIED_PREVIEW_CATALOG_URL, `${key} must pin to preview catalog`);
@@ -48,7 +58,7 @@ const codeOf = (error: unknown) => error instanceof ApiError ? error.code : `not
     const production = context === "production" && !isolation;
     for (const [key, policy] of Object.entries(DATA_SOURCE_PREVIEW_POLICIES)) {
       if (policy === "non-source" && key !== "VITE_AUTH_MODE") continue;
-      const resolved = resolvePreviewEnv({ ...env, [key]: prodValue }, key);
+      const resolved = resolvePreviewEnv({ ...env, [key]: prodValue }, key, PREVIEW_PINS);
       const label = `${key} ctx=${String(context)} iso=${String(isolation)}`;
       if (production) assert.equal(resolved, prodValue, `${label}: explicit production passes configured value`);
       else if (verified && policy === "pinned-test") assert.equal(resolved, VERIFIED_TEST_BACKEND_URL, label);
