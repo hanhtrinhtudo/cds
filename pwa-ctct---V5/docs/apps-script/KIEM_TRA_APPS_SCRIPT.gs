@@ -1,0 +1,1376 @@
+/**
+ * KIỂM TRA CHÍNH THỨC — bản TEST/PR#4 (WP-06), KHÔNG phải bản Production.
+ * Nguồn: source gốc chủ sở hữu cấp (KIEM_TRA_APPS_SCRIPT_DA_SUA.gs, 1252 dòng)
+ * đã tích hợp patch nộp bài chính thức; bản này giữ nguyên nghiệp vụ
+ * listBanks/questions/submit/results/leaderboard và bổ sung bảo mật:
+ * xác thực phiên đăng nhập cho submit/results, chấm điểm phía máy chủ từ
+ * đáp án đã chọn, chống nộp trùng theo attemptId, không route admin scan
+ * qua HTTP, không trả folderId ngân hàng ra ngoài.
+ *
+ * CẤU HÌNH TEST BẮT BUỘC (chủ sở hữu xác nhận khi deploy, không hardcode ID):
+ * Project Settings > Script Properties đặt:
+ *   KIEM_TRA_SHEET_ID          = ID spreadsheet TEST (Banks/Results_SUM/Results_DET/Units)
+ *   KIEM_TRA_PARENT_FOLDER_ID  = ID thư mục Drive TEST chứa folder ngân hàng
+ *   KIEM_TRA_AUTH_SHEET_ID     = ID spreadsheet Auth TEST (sheet "Người dùng"
+ *                                + "Phiên đăng nhập" của cùng môi trường đăng nhập)
+ * Thiếu cấu hình: API trả lỗi *_not_configured (fail-closed), không ghi dữ liệu.
+ * Chỉ deploy vào project TEST riêng; sao lưu source + spreadsheet trước khi
+ * thay; deploy phiên bản mới giữ nguyên URL của project TEST đó.
+ */
+/* =================== CONFIG =================== */
+const CFG = {
+  SHEET_ID: scriptProperty_('KIEM_TRA_SHEET_ID'),
+  PARENT_FOLDER_ID: scriptProperty_('KIEM_TRA_PARENT_FOLDER_ID'),
+
+  SHEET_BANKS: 'Banks',
+  SHEET_SUM: 'Results_SUM',
+  SHEET_DET: 'Results_DET',
+
+  // ✅ NEW: sheet quân số đơn vị
+  SHEET_UNITS: 'Units',
+
+  DEFAULT_DURATION: 30 * 60,
+  CORS: '*',
+  TZ: 'Asia/Ho_Chi_Minh'
+};
+
+const DEFAULT_DURATION_SEC = CFG.DEFAULT_DURATION;
+
+// AUTH source để tra Họ&Tên/Tài khoản/Đơn vị
+const AUTH_SHEET_ID = scriptProperty_('KIEM_TRA_AUTH_SHEET_ID');
+const AUTH_SHEET_USERS = 'Người dùng';
+
+/* ===== Cấu hình TEST + xác thực phiên (WP-06) =====
+ * ID không hardcode: chủ sở hữu đặt Script Properties khi deploy TEST.
+ * Thiếu cấu hình -> lỗi *_not_configured, không đọc/ghi dữ liệu. */
+function scriptProperty_(name){
+  try { return String(PropertiesService.getScriptProperties().getProperty(name) || '').trim(); }
+  catch(e){ return ''; }
+}
+function openExamSpreadsheet_(){
+  if(!CFG.SHEET_ID) throw new Error('exam_sheet_not_configured');
+  return SpreadsheetApp.openById(CFG.SHEET_ID);
+}
+function examParentFolder_(){
+  if(!CFG.PARENT_FOLDER_ID) throw new Error('exam_bank_folder_not_configured');
+  return DriveApp.getFolderById(CFG.PARENT_FOLDER_ID);
+}
+function safeText_(value, maxLength){
+  var text = String(value == null ? '' : value).trim().slice(0, maxLength || 300);
+  if(/^[=+\-@]/.test(text)) text = "'" + text; // chống formula injection khi ghi Sheets
+  return text;
+}
+function intOrNaN_(value){
+  var n = Number(value);
+  return isFinite(n) && Math.floor(n) === n ? n : NaN;
+}
+function headerKey_(value){
+  return String(value || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
+}
+function headerIndex_(headers, aliases){
+  var keys = headers.map(headerKey_);
+  for(var i = 0; i < aliases.length; i++){
+    var j = keys.indexOf(aliases[i]);
+    if(j >= 0) return j;
+  }
+  return -1;
+}
+/**
+ * Xác thực token phiên đăng nhập (cùng spreadsheet Auth cấp token):
+ * sheet "Phiên đăng nhập" (Token/UserID/Hết hạn) + "Người dùng".
+ * Trả null khi token thiếu/sai/hết hạn/tài khoản không active;
+ * ném identity_not_configured khi chưa đặt KIEM_TRA_AUTH_SHEET_ID.
+ * Danh tính lấy từ máy chủ, không tin họ tên/đơn vị client gửi.
+ */
+function authUserFromToken_(token){
+  if(!AUTH_SHEET_ID) throw new Error('identity_not_configured');
+  token = String(token || '').trim();
+  if(!token) return null;
+  var ss = SpreadsheetApp.openById(AUTH_SHEET_ID);
+  var sessions = ss.getSheetByName('Phiên đăng nhập') || ss.getSheetByName('Sessions');
+  var users = ss.getSheetByName(AUTH_SHEET_USERS) || ss.getSheetByName('Users');
+  if(!sessions || !users) throw new Error('identity_not_configured');
+  var sVals = sessions.getDataRange().getValues();
+  if(sVals.length < 2) return null;
+  var sHead = sVals[0].map(String);
+  var iTok = headerIndex_(sHead, ['token','sessiontoken']);
+  var iUid = headerIndex_(sHead, ['userid','id']);
+  var iExp = headerIndex_(sHead, ['hethan','expire','expiresat','expiry']);
+  if(iTok < 0 || iUid < 0) throw new Error('identity_not_configured');
+  var userId = '';
+  for(var r = 1; r < sVals.length; r++){
+    if(String(sVals[r][iTok] || '') !== token) continue;
+    if(iExp >= 0){
+      var exp = parseTs_(sVals[r][iExp]) || new Date(sVals[r][iExp]);
+      if(exp && !isNaN(exp) && exp.getTime() < Date.now()) return null;
+    }
+    userId = String(sVals[r][iUid] || '');
+    break;
+  }
+  if(!userId) return null;
+  var uVals = users.getDataRange().getValues();
+  if(uVals.length < 2) return null;
+  var uHead = uVals[0].map(String);
+  var iId = headerIndex_(uHead, ['id','userid']);
+  var iUser = headerIndex_(uHead, ['taikhoan','username','account','email']);
+  var iName = headerIndex_(uHead, ['hovaten','hoten','fullname','name']);
+  var iUnit = headerIndex_(uHead, ['donvi','unit']);
+  var iRole = headerIndex_(uHead, ['vaitro','role']);
+  var iStatus = headerIndex_(uHead, ['trangthai','status']);
+  if(iId < 0) throw new Error('identity_not_configured');
+  for(var u = 1; u < uVals.length; u++){
+    if(String(uVals[u][iId] || '') !== userId) continue;
+    var status = iStatus >= 0 ? headerKey_(uVals[u][iStatus]) : 'active';
+    if(status && ['active','approved','daduyet','hoatdong'].indexOf(status) < 0) return null;
+    return {
+      userId: userId,
+      username: iUser >= 0 ? String(uVals[u][iUser] || '').trim() : '',
+      userName: iName >= 0 ? String(uVals[u][iName] || '').trim() : '',
+      userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
+      role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : ''
+    };
+  }
+  return null;
+}
+function requireAuth_(token){
+  var user = authUserFromToken_(token);
+  if(!user || !user.userName) throw new Error('auth_required');
+  return user;
+}
+var KNOWN_ERRORS_ = ['unknown_action','missing_bank','bank_not_found','bank_not_started',
+  'bank_ended','questions_file_not_found','invalid_submit_payload','attempt_id_conflict',
+  'auth_required','identity_not_configured','exam_sheet_not_configured',
+  'exam_bank_folder_not_configured','result_sheet_header_mismatch','forbidden'];
+function publicError_(err){
+  var msg = String(err && err.message || err || '');
+  for(var i = 0; i < KNOWN_ERRORS_.length; i++) if(msg.indexOf(KNOWN_ERRORS_[i]) >= 0) return KNOWN_ERRORS_[i];
+  return 'internal_error';
+}
+
+/* =================== UTILITIES =================== */
+function ok_(obj){ return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+function err_(msg){ return ok_({ ok:false, error:publicError_(msg) }); }
+function nowISO_(){ return Utilities.formatDate(new Date(), CFG.TZ, "yyyy-MM-dd'T'HH:mm:ssXXX"); }
+function uuidShort_(){ return Utilities.getUuid().replace(/-/g,'').slice(0,12); }
+
+function ensureSheet_(name, headers){
+  const ss = openExamSpreadsheet_();
+  let sh = ss.getSheetByName(name);
+  if(!sh){ sh = ss.insertSheet(name); }
+  if(headers && headers.length){
+    const have = sh.getLastRow() ? sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0] : [];
+    if(!have || have.filter(Boolean).length===0){
+      sh.getRange(1,1,1,headers.length).setValues([headers]);
+    }
+  }
+  return sh;
+}
+
+/** Ép ghi lại hàng tiêu đề (việt hoá) mỗi lần gọi */
+
+function parseTs_(v){
+  if (!v) return null;
+  if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v)) return v;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?([+-]\d{2}:?\d{2})?$/);
+  if (m){
+    const [_, Y, M, D, h, mi, se, off] = m;
+    if (off){
+      const norm = off.includes(':') ? off : (off.slice(0,3)+':'+off.slice(3));
+      return new Date(`${Y.padStart(4,'0')}-${String(M).padStart(2,'0')}-${String(D).padStart(2,'0')}T${String(h).padStart(2,'0')}:${mi}:${(se||'00')}${norm}`);
+    }
+    return new Date(Number(Y), Number(M)-1, Number(D), Number(h), Number(mi), Number(se||0));
+  }
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+  if (m) return new Date(+m[3], +m[2]-1, +m[1], +(m[4]||0), +(m[5]||0));
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function bool_(v){ const s=String(v||'').trim().toLowerCase(); return s==='1'||s==='true'||s==='yes'||s==='y'||s==='x'; }
+function shuffle_(arr, seed){
+  let a = arr.slice();
+  let rnd = Math.random;
+  if(seed){
+    let st = String(seed).split('').reduce((h,c)=>((h<<5)-h + c.charCodeAt(0))|0, 0) >>> 0;
+    rnd = ()=> (st = (1664525*st + 1013904223) >>> 0, (st & 0xfffffff)/0x10000000);
+  }
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+function slugIdFromName_(name){
+  const s=String(name||'').trim();
+  let m=s.match(/^[\[\(]{0,1}\s*([A-Za-z0-9\-_]+)\s*[\]\)]{0,1}(\s|—|-|:|$)/);
+  if(m) return m[1];
+  return s.replace(/[^\w\-]/g,'').slice(0,24) || 'BANK_' + Utilities.getUuid().slice(0,8);
+}
+
+/** Tính điểm thang 10 từ số câu đúng / tổng số câu */
+function calcScore10_(correct, total){
+  correct = Number(correct || 0);
+  total   = Number(total   || 0);
+  if (total <= 0) return 0;
+  var raw = 10 * correct / total;           // 0–10
+  return Math.round(raw * 10) / 10;         // làm tròn 1 chữ số thập phân
+}
+
+/* ===== Tra thông tin người dùng từ file AUTH ===== */
+function lookupUser_(userIdOrUsername){
+  try{
+    if(!AUTH_SHEET_ID) return {};
+    const ss = SpreadsheetApp.openById(AUTH_SHEET_ID);
+    const sh = ss.getSheetByName(AUTH_SHEET_USERS);
+    if(!sh) return {};
+    const vals = sh.getDataRange().getValues();
+    if(vals.length<2) return {};
+    const head = vals[0].map(String);
+    const iId   = headerIndex_(head, ['id','userid']);
+    const iUser = headerIndex_(head, ['taikhoan','username','account','email']);
+    const iName = headerIndex_(head, ['hovaten','hoten','fullname','name']);
+    const iUnit = headerIndex_(head, ['donvi','unit']);
+
+    for(let r=1;r<vals.length;r++){
+      const row = vals[r];
+      const hit = (iId>=0 && String(row[iId])===String(userIdOrUsername)) ||
+                  (iUser>=0 && String(row[iUser]).trim()===String(userIdOrUsername).trim());
+      if(hit){
+        return {
+          userId:   iId>=0? String(row[iId])   : '',
+          username: iUser>=0? String(row[iUser]): '',
+          userName: iName>=0? String(row[iName]): '',
+          userUnit: iUnit>=0? String(row[iUnit]): ''
+        };
+      }
+    }
+  }catch(e){}
+  return {};
+}
+
+/** Chuẩn hoá tên đơn vị về đúng 3 phòng để xếp hạng tập thể (bản hoàn chỉnh) */
+function normalizeUnitName_(u){
+  if (!u) return '(Không rõ đơn vị)';
+  var base = String(u).trim()
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'') // bỏ dấu
+    .replace(/[–—−]/g, '-')                         // các loại gạch ngang
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    base.indexOf('chinh tri') >= 0 ||
+    /\bpct\b/.test(base)
+  ) {
+    return 'Phòng Chính trị';
+  }
+  if (
+    base.indexOf('tham muu') >= 0 ||
+    /\bptm\b/.test(base)
+  ) {
+    return 'Phòng Tham mưu';
+  }
+  if (
+    base.indexOf('hc-kt')   >= 0 ||
+    base.indexOf('hc kt')   >= 0 ||
+    base.indexOf('hckt')    >= 0 ||
+    (base.indexOf('hau can') >= 0 && (base.indexOf('ky thuat') >= 0 || base.indexOf('kt') >= 0))
+  ) {
+    return 'Phòng Hậu cần - Kỹ thuật';
+  }
+  return String(u).trim();
+}
+// Chuẩn hoá text: bỏ dấu, thường hoá, gộp khoảng trắng
+function normText_(s){
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // bỏ dấu
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Đọc quân số từng đơn vị từ sheet Units
+function loadUnitSizes_(){
+  const ss = openExamSpreadsheet_();
+  const sh = ss.getSheetByName(CFG.SHEET_UNITS);
+  if (!sh) return {};
+
+  const vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return {};
+
+  const head = vals[0].map(h => String(h || '').trim());
+  const idx = function() {
+    const names = Array.prototype.slice.call(arguments);
+    for (var i = 0; i < names.length; i++) {
+      var j = head.indexOf(names[i]);
+      if (j >= 0) return j;
+    }
+    return -1;
+  };
+
+  const iUnit = idx('Đơn vị', 'Unit', 'Tên đơn vị');
+  const iSize = idx('Quân số', 'Quy mô', 'Size');
+
+  if (iUnit < 0 || iSize < 0) return {};
+
+  const map = {};
+  for (var r = 1; r < vals.length; r++) {
+    const row = vals[r];
+    const name = String(row[iUnit] || '').trim();
+    const size = Number(row[iSize] || 0);
+    if (!name || !size) continue;
+
+    const norm = normalizeUnitName_(name);
+    map[norm] = size;
+  }
+  return map;
+}
+
+/* =================== BANKS =================== */
+function scanParent_(){
+  const parent = examParentFolder_();
+  const it = parent.getFolders(); const list = [];
+  while(it.hasNext()){
+    const folder = it.next();
+    const bankId = slugIdFromName_(folder.getName());
+
+    let meta = {};
+    const bj = folder.getFilesByName('bank.json');
+    if(bj.hasNext()){
+      try{ meta = JSON.parse(bj.next().getBlob().getDataAsString('UTF-8')) || {}; }catch(e){}
+    }
+    list.push({ bankId, folderId: folder.getId(), folderName: folder.getName(), metaFromBankJson: meta });
+  }
+  return list;
+}
+
+function readBanksSheet_(){
+  const ss = openExamSpreadsheet_();
+  const sh = ss.getSheetByName(CFG.SHEET_BANKS);
+  if(!sh) return {};
+  const vals = sh.getDataRange().getValues();
+  if(vals.length<2) return {};
+  const head = vals[0].map(h=>String(h||'').trim());
+  const map = {};
+  for(let i=1;i<vals.length;i++){
+    const o={}; head.forEach((k,j)=>o[k]=vals[i][j]);
+    const id = String(o.bankId||'').trim(); if(id) map[id]=o;
+  }
+  return map;
+}
+
+function ensureBanks_(){
+  return ensureSheet_(CFG.SHEET_BANKS, [
+    'bankId','title','folderId','mode','startAt','endAt','durationSec','totalOverride','disabled','questionCount'
+  ]);
+}
+
+/* ======= HỖ TRỢ NHIỀU ĐỐI TƯỢNG — CSV/JSON ======= */
+
+// Đếm số câu hỏi trong 1 file JSON
+function countQuestionsInJsonFile_(file){
+  try{
+    const parsed = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+    const arr = Array.isArray(parsed) ? parsed
+              : (Array.isArray(parsed.questions) ? parsed.questions : []);
+    return arr.length;
+  }catch(e){
+    return 0;
+  }
+}
+// Đếm số câu hỏi trong 1 file CSV (trừ hàng tiêu đề)
+function countQuestionsInCsvFile_(file){
+  try{
+    const rows = Utilities.parseCsv(file.getBlob().getDataAsString('UTF-8'));
+    return Math.max(0, (rows || []).length - 1);
+  }catch(e){
+    return 0;
+  }
+}
+
+/**
+ * Quét folder ngân hàng câu hỏi để tìm các "đối tượng"
+ * - questions.csv                   -> Đối tượng chung "Cán bộ, QNCN"
+ * - questions_sq.csv                -> Đối tượng Sĩ quan  (key: SQ)
+ * - questions_qncn.csv              -> Đối tượng QNCN     (key: QNCN)
+ * - (tuỳ chọn) questions.json, questions_sq.json ... -> vẫn đọc được
+ */
+function detectTargetsInFolder_(fid){
+  const f = DriveApp.getFolderById(fid);
+  const targets = [];
+
+  const LABELS = {
+    sq:   'Sĩ quan',
+    qncn: 'QNCN'
+  };
+
+  const it = f.getFiles();
+  while(it.hasNext()){
+    const file = it.next();
+    const rawName = String(file.getName() || '');
+    const name = rawName.toLowerCase();
+
+    // 1) File chung: questions.csv / questions.json
+    if(name === 'questions.csv' || name === 'questions.json'){
+      const cnt = name.endsWith('.csv')
+        ? countQuestionsInCsvFile_(file)
+        : countQuestionsInJsonFile_(file);
+      targets.push({
+        key: '',
+        label: 'Cán bộ, QNCN',
+        questionCount: cnt
+      });
+      continue;
+    }
+
+    // 2) File theo đối tượng: questions_sq.csv/json, questions_qncn.csv/json,...
+    const m = name.match(/^questions_([a-z0-9]+)\.(csv|json)$/);
+    if(m){
+      const keyRaw  = m[1];          // sq / qncn / ...
+      const ext     = m[2];          // csv | json
+      const keyUpper = keyRaw.toUpperCase();
+      const label   = LABELS[keyRaw] || keyUpper;
+      const cnt = (ext === 'csv')
+        ? countQuestionsInCsvFile_(file)
+        : countQuestionsInJsonFile_(file);
+
+      targets.push({
+        key: keyUpper,
+        label: label,
+        questionCount: cnt
+      });
+    }
+  }
+
+  // Nếu vẫn không tìm thấy gì -> fallback: bất kỳ file CSV nào
+  if(!targets.length){
+    let csv = null;
+    const it2 = f.getFiles();
+    while(it2.hasNext()){
+      const ff = it2.next();
+      const name = String(ff.getName()||'').toLowerCase();
+      if(name.endsWith('.csv')){
+        csv = ff;
+        break;
+      }
+    }
+    if(csv){
+      const cnt = countQuestionsInCsvFile_(csv);
+      targets.push({
+        key: '',
+        label: 'Cán bộ, QNCN',
+        questionCount: cnt
+      });
+    }
+  }
+  return targets;
+}
+
+/** Tổng số câu trong folder (cộng của tất cả đối tượng) */
+function countQuestionsInFolder_(fid){
+  const targets = detectTargetsInFolder_(fid);
+  if(!targets.length) return 0;
+  return targets.reduce((s,t)=> s + Number(t.questionCount || 0), 0);
+}
+
+/* ================== ADMIN SCAN BANKS (tự đồng bộ SHEET) ================== */
+function admin_scanBanks() {
+  const driveBanks = scanParent_();        // danh sách folder trong Drive
+  const sh = ensureBanks_();
+  const range = sh.getDataRange();
+  const vals  = range.getValues();
+  const head  = vals.length ? vals[0].map(h => String(h || '').trim()) : [];
+  const idxBankId = head.indexOf('bankId');
+  const rowById = {};
+  if (idxBankId >= 0) {
+    for (let r = 1; r < vals.length; r++) {
+      const id = String(vals[r][idxBankId] || '').trim();
+      if (id) rowById[id] = r;
+    }
+  }
+  driveBanks.forEach(row => {
+    const bankId = row.bankId;
+    const bj     = row.metaFromBankJson || {};
+    let current = {};
+    const rowIdx = rowById[bankId];
+    if (rowIdx != null) {
+      head.forEach((name, c) => { current[name] = vals[rowIdx][c]; });
+    }
+    function pick(name, fallback) {
+      const vSheet = current[name];
+      const vJson  = bj[name];
+      if (vSheet !== undefined && String(vSheet).trim() !== '') return vSheet;
+      if (vJson  !== undefined && String(vJson ).trim() !== '') return vJson;
+      return (fallback !== undefined ? fallback : '');
+    }
+    const title        = pick('title', row.folderName || bankId);
+    const modeStr      = String(pick('mode','exam')).toLowerCase() === 'mock' ? 'mock' : 'exam';
+    const startAt      = pick('startAt','');
+    const endAt        = pick('endAt','');
+    const durationSec  = Number(pick('durationSec', CFG.DEFAULT_DURATION)) || CFG.DEFAULT_DURATION;
+    const totalOverride= pick('totalOverride','');
+    const disabled     = pick('disabled','');
+    const qCount = countQuestionsInFolder_(row.folderId);
+    const rowValues = [
+      bankId,
+      title,
+      row.folderId,
+      modeStr,
+      startAt,
+      endAt,
+      durationSec,
+      totalOverride,
+      disabled,
+      qCount
+    ];
+    if (rowIdx != null) {
+      sh.getRange(rowIdx + 1, 1, 1, rowValues.length).setValues([rowValues]);
+    } else {
+      sh.appendRow(rowValues);
+    }
+  });
+  return { ok:true, message:'scan_done', total: driveBanks.length };
+}
+
+/* =================== BANKS → API (đa đối tượng) =================== */
+function getBanks_() {
+  // listBanks chỉ đọc: không tự ghi sheet Banks khi GET. Chủ sở hữu chạy
+  // admin_scanBanks() trong editor sau khi thêm/sửa folder ngân hàng.
+  const driveBanks = scanParent_();
+  const sheetMap   = readBanksSheet_();
+  const merged = driveBanks.map(row => {
+    const sheet = sheetMap[row.bankId] || {};
+    const bjson = row.metaFromBankJson || {};
+    const title = String(
+      (sheet.title || '').toString().trim() ||
+      (bjson.title || '').toString().trim() ||
+      row.folderName ||
+      row.bankId
+    );
+    const modeRaw = (sheet.mode || bjson.mode || 'exam');
+    const mode    = String(modeRaw).toLowerCase()==='mock' ? 'mock' : 'exam';
+    const start = parseTs_(sheet.startAt || bjson.startAt);
+    const end   = parseTs_(sheet.endAt   || bjson.endAt);
+    const durationSec   = Number(sheet.durationSec || bjson.durationSec || CFG.DEFAULT_DURATION);
+    const totalOverride = Number(sheet.totalOverride || bjson.totalOverride || '') || null;
+    const disabled      = bool_(sheet.disabled || bjson.disabled);
+    let status = 'open';
+    let statusLabel = 'ĐANG DIỄN RA';
+    const now = new Date();
+    if (disabled) {
+      status = 'closed';
+      statusLabel = 'ĐÃ KẾT THÚC';
+    } else if (start && now < start) {
+      status = 'upcoming';
+      statusLabel = 'SẮP DIỄN RA';
+    } else if (end && now > end) {
+      status = 'closed';
+      statusLabel = 'ĐÃ KẾT THÚC';
+    }
+    const startAtLocal = start ? Utilities.formatDate(start, CFG.TZ, "HH:mm dd/MM/yyyy") : "";
+    const endAtLocal   = end   ? Utilities.formatDate(end,   CFG.TZ, "HH:mm dd/MM/yyyy") : "";
+    // Đối tượng: quét trực tiếp folder, không lưu trong Banks
+    const targets = detectTargetsInFolder_(row.folderId);
+    const questionCount = sheet.questionCount
+      ? Number(sheet.questionCount)
+      : countQuestionsInFolder_(row.folderId);
+    return {
+      bankId: row.bankId,
+      title,
+      folderId: row.folderId,
+      mode,
+      status,
+      statusLabel,
+      startAt: start ? start.toISOString() : "",
+      endAt:   end   ? end.toISOString()   : "",
+      startAtLocal,
+      endAtLocal,
+      durationSec,
+      totalOverride,
+      questionCount,
+      targets
+    };
+  });
+
+  merged.sort((a,b)=> (b.startAt||'').localeCompare(a.startAt||'') || a.title.localeCompare(b.title,'vi'));
+  return { ok:true, banks: merged };
+}
+
+/* =================== QUESTIONS =================== */
+function normalizeQs_(a){
+  return (a||[]).map((q,i)=>({
+    id: Number(q.id || (i+1)),
+    text: String(q.text||''),
+    opts: (q.opts || q.options || []).map(String),
+    correct: Number(q.correct||0),
+    topic: String(q.topic||'')
+  }));
+}
+
+/**
+ * Đọc câu hỏi trong folder
+ * - Ưu tiên file theo đối tượng: questions_sq.csv/json, questions_qncn.csv/json,...
+ * - Sau đó là questions.csv / questions.json
+ * - Cuối cùng fallback bất kỳ file .csv nào
+ */
+function loadQuestionsFromFolder_(fid, target){
+  const f = DriveApp.getFolderById(fid);
+  const tgt = String(target || '').toUpperCase();
+
+  let qFile = null;
+
+  // 1) file theo đối tượng
+  if (tgt){
+    const base = 'questions_' + tgt.toLowerCase();
+    const fCsv = f.getFilesByName(base + '.csv');
+    if(fCsv.hasNext()) qFile = { file:fCsv.next(), type:'csv' };
+    else{
+      const fJson = f.getFilesByName(base + '.json');
+      if(fJson.hasNext()) qFile = { file:fJson.next(), type:'json' };
+    }
+  }
+
+  // 2) file chung
+  if(!qFile){
+    let fCsv = f.getFilesByName('questions.csv');
+    if(fCsv.hasNext()) qFile = { file:fCsv.next(), type:'csv' };
+    else{
+      const fJson = f.getFilesByName('questions.json');
+      if(fJson.hasNext()) qFile = { file:fJson.next(), type:'json' };
+    }
+  }
+
+  // 3) fallback: bất kỳ CSV nào
+  if(!qFile){
+    const it = f.getFiles();
+    while(it.hasNext()){
+      const ff = it.next();
+      const name = String(ff.getName()||'').toLowerCase();
+      if(name.endsWith('.csv')){
+        qFile = { file:ff, type:'csv' };
+        break;
+      }
+    }
+  }
+
+  if(qFile){
+    if(qFile.type === 'json'){
+      try{
+        const parsed = JSON.parse(qFile.file.getBlob().getDataAsString('UTF-8'));
+        const arr = Array.isArray(parsed) ? parsed
+                  : (Array.isArray(parsed.questions) ? parsed.questions : []);
+        return normalizeQs_(arr);
+      }catch(e){}
+    }else{
+      const rows = Utilities.parseCsv(qFile.file.getBlob().getDataAsString('UTF-8'));
+      if(rows && rows.length>1){
+        const head = rows[0].map(s=>String(s||'').trim());
+        const arr=[];
+        for(let i=1;i<rows.length;i++){
+          const r=rows[i]; if(!r||!r.length) continue;
+          const o={}; head.forEach((k,idx)=>o[k]=r[idx]);
+          const id = Number(o.id || i);
+          const text = String(o.text||'').trim();
+          let opts = [];
+          if(o.opts){ try{ const tmp=JSON.parse(o.opts); if(Array.isArray(tmp)) opts=tmp.map(String);}catch(e){} }
+          if(!opts.length){
+            opts=[o.optA,o.optB,o.optC,o.optD, o.A,o.B,o.C,o.D]
+              .filter(v=>v!==undefined&&v!=='').map(String).slice(0,4);
+          }
+          const correct = Number(o.correct || 0);
+          const topic = String(o.topic||'').trim();
+          if(text && opts.length){ arr.push({ id, text, opts, correct, topic }); }
+        }
+        return normalizeQs_(arr);
+      }
+    }
+  }
+
+  throw new Error('questions_file_not_found');
+}
+
+function getQuestions_(bankId, target){
+  if(!bankId) throw new Error('missing_bank');
+
+  const meta = getBanks_().banks.find(b=>b.bankId===bankId);
+  if(!meta) throw new Error('bank_not_found');
+
+  if(meta.status==='upcoming') throw new Error('bank_not_started');
+  if(meta.status==='closed')   throw new Error('bank_ended');
+
+  const tgt = String(target || '').toUpperCase();
+
+  const all = loadQuestionsFromFolder_(meta.folderId, tgt);
+  const totalOverride = meta.totalOverride && Number(meta.totalOverride)>0 ? Number(meta.totalOverride) : null;
+  const durationSec = Number(meta.durationSec || DEFAULT_DURATION_SEC);
+
+  let qs = shuffle_(all, bankId + '_' + (tgt || 'bank'));
+  if(totalOverride && totalOverride<qs.length) qs = qs.slice(0,totalOverride);
+
+  qs = qs.map(q=>{
+    const idxs = q.opts.map((_,i)=>i);
+    const perm = shuffle_(idxs, bankId + '_' + (tgt || '') + '_' + q.id);
+    const opts = perm.map(i=>q.opts[i]);
+    const correct = perm.indexOf(q.correct);
+    return { ...q, opts, correct };
+  });
+
+  return {
+    ok:true,
+    bankId,
+    title: meta.title,
+    durationSec,
+    total: qs.length,
+    target: tgt || '',
+    questions: qs
+  };
+}
+
+/* ========== HELPERS: dựng lại text cho DET nếu client chưa gửi ========== */
+function buildAnswerTexts_(bankId, answers){
+  if(!answers || !answers.length) return [];
+  let bankMeta; try{ bankMeta = getBanks_().banks.find(b=>b.bankId===bankId); }catch(e){}
+  let qArr = [];
+  if(bankMeta){
+    try{ qArr = loadQuestionsFromFolder_(bankMeta.folderId); }catch(e){}
+  }
+  const byId = new Map(qArr.map(q=>[Number(q.id), q]));
+  return answers.map((a,i)=>{
+    const no = (a.no!=null)? Number(a.no) : (i+1);
+    let qtext = a.qtext, chosenText = a.chosenText, correctText = a.correctText;
+    if(!qtext || !chosenText || !correctText){
+      const q = byId.get(Number(a.qid));
+      if(q){
+        qtext = qtext || q.text || '';
+        if(typeof a.chosen === 'number'){
+          chosenText = chosenText || String(a.opts?.[a.chosen] ?? q.opts[a.chosen] ?? '');
+        }
+        if(typeof a.correctIndex === 'number'){
+          correctText = correctText || String(a.opts?.[a.correctIndex] ?? q.opts[a.correctIndex] ?? '');
+        }
+      }
+    }
+    return {
+      ...a,
+      no,
+      qtext: String(qtext||''),
+      chosenText: String(chosenText||''),
+      correctText: String(correctText||''),
+      ok: (a.ok === true || a.chosen === a.correctIndex)
+    };
+  });
+}
+
+/* =================== RESULTS – Việt hoá tiêu đề =================== */
+function ensureResultsSUM_(){
+  var headers = [
+    'Mã lần làm','Thời gian','Kỳ kiểm tra',
+    'Họ và Tên','Tài khoản','Đơn vị',
+    'Đúng','Sai','Bỏ qua','Tổng','Điểm',
+    'Thời gian (giây)','Thiết bị','Trình duyệt','Siêu dữ liệu'
+  ];
+  var sh = ensureSheet_(CFG.SHEET_SUM, headers);
+  assertResultHeaders_(sh, headers);
+  return sh;
+}
+function assertResultHeaders_(sh, headers){
+  if(sh.getLastRow() === 0) return;
+  var width = Math.max(sh.getLastColumn(), 1);
+  var cur = sh.getRange(1,1,1,width).getValues()[0].map(function(v){ return String(v||'').trim(); });
+  if(!cur.filter(Boolean).length) return;
+  for(var i = 0; i < headers.length; i++){
+    if(headerKey_(cur[i]) !== headerKey_(headers[i])) throw new Error('result_sheet_header_mismatch');
+  }
+}
+function ensureResultsDET_(){
+  var headers = [
+    'Mã lần làm','Thời gian','Kỳ kiểm tra',
+    'Họ và Tên','Tài khoản','Đơn vị',
+    'STT','Câu hỏi','Trả lời','Đáp án đúng','Kết quả'
+  ];
+  var sh = ensureSheet_(CFG.SHEET_DET, headers);
+  assertResultHeaders_(sh, headers);
+  return sh;
+}
+// Tạo (nếu chưa có) sheet Units với tiêu đề Đơn vị | Quân số
+function ensureUnits_(){
+  return ensureSheet_(CFG.SHEET_UNITS, ['Đơn vị','Quân số']);
+}
+
+/**
+ * Hàm admin – chạy 1 lần để khởi tạo sheet Units.
+ * Sau khi chạy xong, anh vào Sheets sửa lại quân số thật.
+ */
+function admin_createUnits(){
+  var sh = ensureUnits_();
+
+  // Nếu chưa có dữ liệu thì điền mẫu 3 phòng
+  if (sh.getLastRow() < 2){
+    sh.getRange(2,1,3,2).setValues([
+      ['Phòng Chính trị',          0],
+      ['Phòng Hậu cần - Kỹ thuật', 0],
+      ['Phòng Tham mưu',           0]
+    ]);
+  }
+}
+
+/* =================== RESULTS (ghi + tô màu) =================== */
+function submitResult_(b){
+  if(!b || !b.bankId) throw new Error('missing_bankId');
+  if(typeof b.total==='undefined') throw new Error('missing_total');
+
+  const attemptId = b.attemptId ? String(b.attemptId)
+                    : (b.userId ? `${b.userId}_${uuidShort_()}` : `A_${uuidShort_()}`);
+  const ts = nowISO_();
+
+  const bankId   = String(b.bankId);
+  const correct  = Number(b.correct||0);
+  const wrong    = Number(b.wrong||0);
+  const skip     = Number(b.skip||0);
+  const total    = Number(b.total||0);
+  const score10  = calcScore10_(correct, total);
+  const spentSec = Number(b.spentSec||0);
+  const ua       = safeText_(b.userAgent, 300);
+  const device   = safeText_(b.device, 50);
+  const answers  = Array.isArray(b.answers) ? b.answers : [];
+  const meta     = b.extra || {};
+
+  // Tên kỳ thi
+  let bankTitle=''; try{
+    const banks=getBanks_().banks||[]; const m=banks.find(x=>x.bankId===bankId); if(m) bankTitle=m.title||'';
+  }catch(e){}
+
+  // Tra thông tin người dùng (nếu payload thiếu)
+  let username = safeText_(b.username, 200);
+  let userName = safeText_(b.userName, 200);
+  let userUnit = safeText_(b.userUnit, 200);
+  if(!username || !userName || !userUnit){
+    const idOrUser = b.userId || b.username || '';
+    const fromAuth = lookupUser_(idOrUser);
+    username = username || fromAuth.username || '';
+    userName = userName || fromAuth.userName || '';
+    userUnit = userUnit || fromAuth.userUnit || '';
+  }
+
+  // SUM
+  const sum = ensureResultsSUM_();
+  sum.appendRow([
+    attemptId, ts, bankTitle,
+    userName, username, userUnit,
+    correct, wrong, skip, total, score10,
+    spentSec, device, ua, safeText_(JSON.stringify(meta), 5000)
+  ]);
+
+  // DET
+  const det = ensureResultsDET_();
+  if(answers.length){
+    const startRow = det.getLastRow() + 1;
+    const rows = answers.map((a,i)=>{
+      const isFirst = i===0;
+      const okLabel = (a.ok === true) ? 'ĐÚNG' : 'SAI';
+      return [
+        isFirst?attemptId:'',  // Mã lần làm
+        isFirst?ts:'',         // Thời gian
+        isFirst?bankTitle:'',  // Kỳ kiểm tra
+        isFirst?userName:'',   // Họ & Tên
+        isFirst?username:'',   // Tài khoản
+        isFirst?userUnit:'',   // Đơn vị
+        Number(a.no ?? (i+1)),             // STT
+        safeText_(a.qtext, 2000),          // Câu hỏi
+        safeText_(a.chosenText, 1000),     // Trả lời
+        safeText_(a.correctText, 1000),    // Đáp án đúng
+        okLabel                             // Kết quả
+      ];
+    });
+    det.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+
+    // Tô màu toàn dòng: đúng xanh, sai đỏ
+    const ROWS=answers.length, COLS=11;
+    const bg = Array.from({length:ROWS}, (_,i)=> Array(COLS).fill(answers[i].ok===true ? '#E6F4EA' : '#FDECEC'));
+    const fc = Array.from({length:ROWS}, (_,i)=> Array(COLS).fill(answers[i].ok===true ? '#0F5132' : '#7F1D1D'));
+    det.getRange(startRow, 1, ROWS, COLS).setBackgrounds(bg).setFontColors(fc);
+
+    // Cột "Kết quả" đậm
+    const bgk = Array.from({length:ROWS}, (_,i)=> [answers[i].ok===true ? '#198754' : '#DC2626']);
+    const fck = Array.from({length:ROWS}, ()=> ['#FFFFFF']);
+    det.getRange(startRow, 11, ROWS, 1).setBackgrounds(bgk).setFontColors(fck).setFontWeight('bold');
+  }
+
+  return { ok:true, attemptId, ts, pct: total ? Math.round(correct/total*100) : 0, score10: score10, correct: correct, wrong: wrong, skip: skip, total: total };
+}
+
+function admin_recalcOldScores(){
+  const sh = ensureResultsSUM_();
+  const vals = sh.getDataRange().getValues();
+  if (vals.length < 2) {
+    return { ok:true, updated:0, message:'no_data' };
+  }
+
+  const head = vals[0].map(h => String(h || '').trim());
+  const idx = function() {
+    const names = Array.prototype.slice.call(arguments);
+    for (var i = 0; i < names.length; i++) {
+      var j = head.indexOf(names[i]);
+      if (j >= 0) return j;
+    }
+    return -1;
+  };
+
+  const iCorrect = idx('Đúng', 'Correct', 'Right');
+  const iTotal   = idx('Tổng', 'Total', 'Questions', 'total');
+  let   iScore   = idx('Điểm', 'Tỷ lệ %', 'scorePercent', 'Pct', 'percent', 'Score', 'Score10');
+
+  if (iCorrect < 0 || iTotal < 0 || iScore < 0) {
+    throw new Error('Không tìm thấy đủ cột Đúng / Tổng / Điểm trong Results_SUM');
+  }
+
+  let updated = 0;
+  for (let r = 1; r < vals.length; r++) {
+    const row = vals[r];
+    const correct = Number(row[iCorrect] || 0);
+    const total   = Number(row[iTotal]   || 0);
+    if (total <= 0) continue;
+
+    const score10 = calcScore10_(correct, total);
+    row[iScore] = score10;
+    updated++;
+  }
+
+  sh.getRange(2, 1, vals.length - 1, vals[0].length).setValues(vals.slice(1));
+  sh.getRange(1, iScore + 1).setValue('Điểm');
+  sh.getRange(2, iScore + 1, vals.length - 1, 1).setNumberFormat('0.0');
+
+  return { ok:true, updated: updated, totalRows: vals.length - 1 };
+}
+
+/* ========== RESULTS: tra cứu (điểm TB 3 lần đầu) ========== */
+/* ========== RESULTS: tra cứu (điểm TB 3 lần đầu) ========== */
+function results_(p){
+  p = p || {};
+  // Chỉ kết quả của chính người đang đăng nhập: danh tính từ token phiên,
+  // không tra theo họ tên/đơn vị client gửi (định danh yếu, lộ người khác).
+  var actor = requireAuth_(p.token);
+  var bankParam = p.bank ? String(p.bank).trim() : '';
+  var bankFilterTitle = '';
+  if (bankParam) {
+    try {
+      var banks = getBanks_().banks || [];
+      var hit = banks.find(function(b){
+        return String(b.bankId) === bankParam || String(b.title) === bankParam;
+      });
+      bankFilterTitle = hit ? String(hit.title || '').trim() : bankParam;
+    } catch(e){ bankFilterTitle = bankParam; }
+  }
+  var sh = ensureResultsSUM_();
+  var vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return { ok:true, bank: bankFilterTitle, itemsUser: [], items: [] };
+  var head = vals[0].map(function(h){ return String(h || '').trim(); });
+  var idx = function() {
+    var names = Array.prototype.slice.call(arguments);
+    for (var i = 0; i < names.length; i++) {
+      var j = head.indexOf(names[i]);
+      if (j >= 0) return j;
+    }
+    return -1;
+  };
+  var iBankTitle = idx('Kỳ kiểm tra', 'bankTitle', 'Bank', 'Exam', 'Kỳ thi');
+  var iUserName  = idx('Họ và Tên', 'Họ tên', 'User', 'userName', 'Full name');
+  var iUsername  = idx('Tài khoản', 'username', 'Username');
+  var iUserUnit  = idx('Đơn vị', 'Unit', 'Phòng/Ban', 'userUnit');
+  var iTotal     = idx('Tổng', 'Total', 'Questions', 'total');
+  var iCorrect   = idx('Đúng', 'Correct', 'Right');
+  var iTs        = idx('Thời gian', 'Timestamp', 'createdAt', 'ts');
+  var attempts = [];
+  for (var r = 1; r < vals.length; r++) {
+    var row = vals[r];
+    var title = iBankTitle >= 0 ? String(row[iBankTitle] || '').trim() : '';
+    if (bankFilterTitle && title !== bankFilterTitle) continue;
+    var rowUsername = iUsername >= 0 ? String(row[iUsername] || '').trim() : '';
+    var rowName = iUserName >= 0 ? String(row[iUserName] || '').trim() : '';
+    var rowUnit = iUserUnit >= 0 ? String(row[iUserUnit] || '').trim() : '';
+    // Dòng mới khớp tài khoản máy chủ ghi; dòng cũ thiếu tài khoản chỉ khớp
+    // khi họ tên + đơn vị trùng khớp tuyệt đối với chính tài khoản đăng nhập.
+    var mine = (actor.username && rowUsername && rowUsername.toLowerCase() === actor.username.toLowerCase()) ||
+      (!rowUsername && normText_(rowName) === normText_(actor.userName) &&
+       normText_(normalizeUnitName_(rowUnit)) === normText_(normalizeUnitName_(actor.userUnit)));
+    if (!mine) continue;
+    var total = iTotal >= 0 ? Number(row[iTotal] || 0) : 0;
+    if (!(total > 0)) continue;
+    var correct = iCorrect >= 0 ? Number(row[iCorrect] || 0) : 0;
+    attempts.push({
+      pct: Math.round(100 * correct / total),
+      ts: iTs >= 0 ? String(row[iTs] || '') : '',
+      bankTitle: title, title: title, correct: correct, total: total
+    });
+  }
+  attempts.sort(function(a,b){ return a.ts.localeCompare(b.ts); });
+  var usedArr = attempts.slice(0, Math.min(3, attempts.length));
+  var percentAvg = usedArr.length
+    ? Math.round(usedArr.reduce(function(sum,a){ return sum + a.pct; }, 0) / usedArr.length) : 0;
+  var items = attempts.length ? [{
+    userId: actor.userId, username: actor.username,
+    userName: actor.userName, fullName: actor.userName,
+    userUnit: actor.userUnit, unit: actor.userUnit,
+    bankTitle: bankFilterTitle, title: bankFilterTitle,
+    percentAvg: percentAvg, pct: percentAvg, score10: percentAvg / 10,
+    attemptsUsed: usedArr.length, attemptsTotal: attempts.length,
+    ts: attempts[attempts.length - 1].ts
+  }] : [];
+  return { ok:true, bank: bankFilterTitle, itemsUser: items, items: items };
+}
+
+/* =================== ROUTERS =================== */
+function doGet(e){
+  const act = ((e && e.parameter && e.parameter.action) || '').toLowerCase();
+  try{
+    if (act === 'listbanks' || act==='banks'){
+      var payload = getBanks_();
+      payload.banks = (payload.banks || []).map(function(b){
+        var copy = Object.assign({}, b); delete copy.folderId; copy.folderId = ''; return copy;
+      });
+      return ok_(payload);
+    }
+    if (act === 'questions')  return ok_(getQuestions_(e.parameter.bank, e.parameter.target));
+    if (act === 'leaderboard')return ok_(leaderboard_(e.parameter));
+    // 'results' chỉ qua POST body để token phiên không nằm trên URL.
+    if (act === 'ping')       return ok_({ ok:true, time: nowISO_() });
+    // 'scan' (admin_scanBanks) chỉ chạy trong editor, không route qua HTTP.
+    return err_('unknown_action');
+  }catch(err){ return err_(err); }
+}
+
+function doPost(e){
+  try{
+    var body = {};
+    var rawBody = (e && e.postData && e.postData.contents) || '';
+    if (rawBody && rawBody.trim().charAt(0) === '{') {
+      body = JSON.parse(rawBody);
+    } else {
+      var p = (e && e.parameter) || {};
+      Object.keys(p).forEach(function(k){
+        if (k === 'answers' || k === 'extra') {
+          try { body[k] = JSON.parse(p[k] || 'null'); } catch(err){ body[k] = null; }
+        } else { body[k] = p[k]; }
+      });
+    }
+    if (!body.action && e && e.parameter && e.parameter.action) body.action = e.parameter.action;
+    if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
+    if (String(body.action || '').toLowerCase() === 'results') return ok_(results_(body));
+    return err_('unknown_action');
+  }catch(err){ return err_(err); }
+}
+
+/** Alias giữ lại tên cũ, nếu lỡ gọi results_query_ thì vẫn dùng logic mới */
+function results_query_(p){
+  return results_(p || {});
+}
+
+/**
+ * Lấy bảng xếp hạng: cá nhân / tập thể
+ * p.scope = 'user' | 'unit'
+ */
+function leaderboard_(p){
+  p = p || {};
+
+  // 1) Nhánh meta=exams: trả danh sách các kỳ thi
+  if (String(p.meta || '').toLowerCase() === 'exams') {
+    const sh   = ensureResultsSUM_();
+    const vals = sh.getDataRange().getValues();
+    if (vals.length < 2) return { ok: true, exams: [] };
+
+    const head = vals[0].map(h => String(h || '').trim());
+    const idx  = function() {
+      const names = Array.prototype.slice.call(arguments);
+      for (var i = 0; i < names.length; i++) {
+        var j = head.indexOf(names[i]);
+        if (j >= 0) return j;
+      }
+      return -1;
+    };
+
+    const iTitle = idx('Kỳ kiểm tra', 'bankTitle', 'Bank', 'Exam', 'Kỳ thi');
+
+    const map = new Map();
+    for (var r = 1; r < vals.length; r++) {
+      var row   = vals[r];
+      var title = iTitle >= 0 ? String(row[iTitle] || '').trim() : '';
+      if (!title) continue;
+      if (!map.has(title)) {
+        map.set(title, { id: title, title: title });
+      }
+    }
+    return { ok: true, exams: Array.from(map.values()) };
+  }
+
+  // 2) Nhánh chính: bảng xếp hạng
+  var bank   = p.bank ? String(p.bank) : '';
+  var scope  = (p.scope || 'user').toLowerCase() === 'unit' ? 'unit' : 'user';
+  var defaultLimit = (scope === 'user') ? 10 : 3;
+  var limit  = Math.min(500, Math.max(1, Number(p.limit || defaultLimit)));
+  var bestOf = (p.bestOf || 'best').toLowerCase() === 'latest' ? 'latest' : 'best';
+
+  var sh   = ensureResultsSUM_();
+  var vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return { ok: true, scope: scope, bank: bank, items: [] };
+
+  var head = vals[0].map(function(h){ return String(h || '').trim(); });
+  var idx  = function() {
+    var names = Array.prototype.slice.call(arguments);
+    for (var i = 0; i < names.length; i++) {
+      var j = head.indexOf(names[i]);
+      if (j >= 0) return j;
+    }
+    return -1;
+  };
+
+  var iBankTitle = idx('Kỳ kiểm tra', 'bankTitle', 'Bank', 'Exam', 'Kỳ thi');
+  var iPct       = idx('Tỷ lệ %', 'Tỉ lệ %', 'scorePercent', 'Pct', 'percent');
+  var iTotal     = idx('Tổng', 'Total', 'Questions', 'total');
+  var iCorrect   = idx('Đúng', 'Correct', 'Right');
+  var iSpent     = idx('Thời gian (giây)', 'timeSec', 'Duration', 'spentSec');
+  var iUserName  = idx('Họ và Tên', 'Họ tên', 'User', 'userName', 'Full name');
+  var iUserUnit  = idx('Đơn vị', 'Unit', 'Phòng/Ban', 'userUnit');
+  var iTs        = idx('Thời gian', 'Timestamp', 'createdAt', 'ts');
+
+  var rows = [];
+  for (var r = 1; r < vals.length; r++) {
+    var row   = vals[r];
+    var total = iTotal >= 0 ? Number(row[iTotal] || 0) : 0;
+    if (total <= 0) continue;
+
+    var title = iBankTitle >= 0 ? String(row[iBankTitle] || '').trim() : '';
+    if (bank && title !== bank) continue;
+
+    var correct = iCorrect >= 0 ? Number(row[iCorrect] || 0) : 0;
+
+    var pct;
+    if (total > 0 && iCorrect >= 0) {
+      pct = Math.round(100 * correct / total);
+    } else if (iPct >= 0) {
+      pct = Number(row[iPct] || 0);
+    } else {
+      pct = 0;
+    }
+
+    rows.push({
+      ts:        iTs       >= 0 ? String(row[iTs]       || '') : '',
+      bankTitle: title,
+      userName:  iUserName >= 0 ? String(row[iUserName] || '') : '',
+      userUnit:  iUserUnit >= 0 ? String(row[iUserUnit] || '') : '',
+      pct:       pct,
+      spentSec:  iSpent    >= 0 ? Number(row[iSpent]    || 0)   : 0
+    });
+  }
+
+  if (!rows.length) return { ok: true, scope: scope, bank: bank, items: [] };
+
+  var keyOf = function(r){ return r.userName + '|' + r.userUnit; };
+  var bestPerUser = new Map();
+
+  rows.forEach(function(r){
+    var k    = keyOf(r);
+    var prev = bestPerUser.get(k);
+    if (!prev) {
+      bestPerUser.set(k, Object.assign({}, r, { attempts: 1 }));
+    } else {
+      prev.attempts++;
+      if (bestOf === 'latest') {
+        if (r.ts > prev.ts) bestPerUser.set(k, Object.assign({}, r, { attempts: prev.attempts }));
+      } else {
+        if (r.pct > prev.pct ||
+            (r.pct === prev.pct && (r.spentSec < prev.spentSec ||
+            (r.spentSec === prev.spentSec && r.ts < prev.ts)))) {
+          bestPerUser.set(k, Object.assign({}, r, { attempts: prev.attempts }));
+        }
+      }
+    }
+  });
+
+  if (scope === 'user') {
+    var itemsUser = Array.from(bestPerUser.values())
+      .sort(function(a,b){
+        return (b.pct - a.pct) ||
+               (a.spentSec - b.spentSec) ||
+               a.ts.localeCompare(b.ts) ||
+               (a.userName || '').localeCompare(b.userName || '', 'vi');
+      })
+      .slice(0, limit)
+      .map(function(r, i){
+        return {
+          rank:      i + 1,
+          userName:  r.userName,
+          userUnit:  r.userUnit,
+          pct:       r.pct,
+          spentSec:  r.spentSec,
+          attempts:  r.attempts,
+
+          fullName:    r.userName,
+          unit:        r.userUnit,
+          percent:     r.pct,
+          durationSec: r.spentSec,
+          submittedAt: r.ts
+        };
+      });
+
+    return { ok: true, scope: 'user', bank: bank, bestOf: bestOf, items: itemsUser };
+  }
+
+   // ====== TẬP THỂ (gom theo đơn vị, dùng % TB + tỉ lệ hoàn thành) ======
+  var unitSizeMap = loadUnitSizes_();     // ✅ đọc quân số
+
+  var unitMap = new Map();
+  bestPerUser.forEach(function(r){
+    var normUnit = normalizeUnitName_(r.userUnit || '(Không rõ đơn vị)');
+    var cur = unitMap.get(normUnit) || {
+      unit: normUnit,
+      members: 0,
+      sumPct: 0,
+      users: [],
+      totalAttempts: 0
+    };
+
+    cur.members++;                             // số người đã thi
+    cur.sumPct += Number(r.pct || 0);
+    cur.users.push(r);
+    cur.totalAttempts += Number(r.attempts || 1);  // tổng lượt thi
+
+    unitMap.set(normUnit, cur);
+  });
+
+  var itemsUnit = Array.from(unitMap.values()).map(function(u){
+    u.avgPct = u.members ? Math.round(u.sumPct / u.members) : 0;
+
+    u.users.sort(function(a,b){
+      return (b.pct - a.pct) ||
+             (a.spentSec - b.spentSec) ||
+             a.ts.localeCompare(b.ts);
+    });
+
+    var size = unitSizeMap[u.unit] || 0;
+    var completionPct = (size > 0)
+      ? Math.round(100 * u.members / size)
+      : 0;
+
+    return {
+      unit:            u.unit,
+      avgPct:          u.avgPct,          // % đúng TB
+      members:         u.members,         // số người đã thi
+      attemptsTotal:   u.totalAttempts,   // tổng lượt thi
+      completionPct:   completionPct,     // % hoàn thành
+      topUser:         u.users[0] ? u.users[0].userName : '',
+
+      // alias cho giao diện cũ
+      percent:         u.avgPct,
+      count:           u.members,
+      completionRate:  completionPct
+    };
+  })
+  .sort(function(a,b){
+    return (b.avgPct - a.avgPct) ||
+           (b.members - a.members) ||
+           a.unit.localeCompare(b.unit, 'vi');
+  })
+  .slice(0, limit)
+  .map(function(u, i){
+    return Object.assign({ rank: i + 1 }, u);
+  });
+
+  return { ok: true, scope: 'unit', bank: bank, bestOf: bestOf, items: itemsUnit };
+}
+
+
+/* =================== SUBMIT CHÍNH THỨC (đã gắn đúng Results_SUM/DET) =================== */
+function submitOfficialExam_(body) {
+  body = body || {};
+  var actor;
+  try { actor = requireAuth_(body.token); }
+  catch(e){ return { ok:false, error:publicError_(e) }; }
+  var bankId = safeText_(body.bankId || body.bank || body.examCode, 200);
+  if (!bankId) return { ok:false, error:'bank_not_found' };
+  var spentSec = body.spentSec == null ? 0 : intOrNaN_(body.spentSec);
+  if (isNaN(spentSec) || spentSec < 0 || spentSec > 86400) {
+    return { ok:false, error:'invalid_submit_payload' };
+  }
+  var banks = (getBanks_().banks || []);
+  var bank = null;
+  for (var i = 0; i < banks.length; i++) if (banks[i].bankId === bankId) bank = banks[i];
+  if (!bank) return { ok:false, error:'bank_not_found' };
+  if (bank.status !== 'open') return { ok:false, error:'bank_ended', status:bank.status };
+
+  // Chấm phía máy chủ: đáp án đã chọn đối chiếu ngân hàng câu hỏi (cùng
+  // phép trộn phương án xác định mà action questions đã trả). Số câu đúng
+  // client gửi không được tin. answers nhận dạng map {qid:[chosen]} của
+  // frontend hiện tại hoặc mảng [{qid,chosen}] của bản cũ.
+  var target = safeText_(body.target || (body.extra && body.extra.target), 50).toUpperCase();
+  var graded;
+  try { graded = getQuestions_(bankId, target); }
+  catch(e){ return { ok:false, error:publicError_(e) }; }
+  var chosenByQid = {};
+  if (Array.isArray(body.answers)) {
+    if (body.answers.length > 1000) return { ok:false, error:'invalid_submit_payload' };
+    body.answers.forEach(function(a){
+      if (a && a.qid != null) chosenByQid[String(a.qid)] = a.chosen;
+    });
+  } else if (body.answers && typeof body.answers === 'object') {
+    Object.keys(body.answers).forEach(function(qid){
+      var v = body.answers[qid];
+      chosenByQid[String(qid)] = Array.isArray(v) ? (v.length ? v[0] : -1) : v;
+    });
+  } else {
+    return { ok:false, error:'invalid_submit_payload' };
+  }
+  var questions = graded.questions || [];
+  if (!questions.length || questions.length > 1000) return { ok:false, error:'invalid_submit_payload' };
+  if (body.total != null && intOrNaN_(body.total) !== questions.length) {
+    return { ok:false, error:'invalid_submit_payload' };
+  }
+  var correct = 0, wrong = 0, skip = 0;
+  var detail = questions.map(function(q, idx){
+    var chosen = intOrNaN_(chosenByQid[String(q.id)]);
+    if (isNaN(chosen)) chosen = -1;
+    if (chosen < -1 || chosen >= q.opts.length) chosen = -1;
+    var ok = chosen >= 0 && chosen === q.correct;
+    if (chosen < 0) skip++; else if (ok) correct++; else wrong++;
+    return {
+      no: idx + 1, qid: q.id, qtext: q.text, opts: q.opts,
+      chosen: chosen, chosenText: chosen >= 0 ? String(q.opts[chosen] || '') : '',
+      correctIndex: q.correct, correctText: String(q.opts[q.correct] || ''),
+      ok: ok, topic: q.topic || ''
+    };
+  });
+
+  var clientAttemptId = safeText_(body.attemptId, 200);
+  var attemptId = clientAttemptId || ('official_' + Utilities.getUuid());
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sum = ensureResultsSUM_();
+    if (clientAttemptId && sum.getLastRow() > 1) {
+      var rows = sum.getRange(2, 1, sum.getLastRow() - 1, 15).getValues();
+      for (var r = 0; r < rows.length; r++) {
+        if (String(rows[r][0]) !== attemptId) continue;
+        var sameBank = String(rows[r][2] || '') === String(bank.title || '');
+        var sameUser = actor.username
+          ? String(rows[r][4] || '').toLowerCase() === actor.username.toLowerCase()
+          : String(rows[r][3] || '') === actor.userName;
+        if (!sameBank || !sameUser) return { ok:false, error:'attempt_id_conflict' };
+        var storedTotal = Number(rows[r][9] || 0);
+        var storedCorrect = Number(rows[r][6] || 0);
+        return { ok:true, attemptId:attemptId, duplicate:true, ts:String(rows[r][1] || ''),
+          pct: storedTotal ? Math.round(storedCorrect / storedTotal * 100) : 0,
+          score10:Number(rows[r][10] || 0), correct:storedCorrect,
+          wrong:Number(rows[r][7] || 0), skip:Number(rows[r][8] || 0), total:storedTotal };
+      }
+    }
+    var saved = submitResult_({
+      attemptId: attemptId, bankId: bankId,
+      userId: actor.userId, username: actor.username,
+      userName: actor.userName, userUnit: actor.userUnit,
+      correct: correct, wrong: wrong, skip: skip, total: questions.length,
+      spentSec: spentSec, device: body.device, userAgent: body.userAgent,
+      answers: detail,
+      extra: { title: bank.title, target: target }
+    });
+    if (!clientAttemptId) saved.idempotent = false;
+    return saved;
+  } finally {
+    lock.releaseLock();
+  }
+}
