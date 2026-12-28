@@ -1571,6 +1571,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onClearTopicArg={clearNavArg}
                       previewAsLearner={previewAsLearner}
                       persistenceLoadError={persistenceLoadError}
+                      topicsLoadStates={[sourceStates.topics, sourceStates.publishedLessons]}
                     /><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-learning" previewAsLearner={previewAsLearner} /></>
                   );
                 }
