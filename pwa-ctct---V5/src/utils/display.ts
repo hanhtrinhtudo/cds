@@ -466,6 +466,57 @@ export const formatPercentVi = (value: number): string => {
   return `${rounded >= 100 ? 99 : rounded}%`;
 };
 
+/** Số hợp lệ từ dữ liệu hiển thị: nhận cả "8,5", "8.5", "85,5%"; rỗng/lạ trả null. */
+const toFiniteDisplayNumber = (value?: unknown): number | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const raw = String(value).trim().replace(/%$/, "").trim();
+  if (!raw) return null;
+  const numeric = Number(raw.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+const viNumberFormat = (maximumFractionDigits: number) =>
+  new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits });
+
+/**
+ * Điểm thang 10 kiểu Việt Nam: 8.5 -> "8,5/10", 0 -> "0/10".
+ * Thiếu/không hợp lệ -> "—" (không hiện NaN, null hay undefined).
+ */
+export const formatViScore = (value?: unknown, maxScore = 10): string => {
+  const score = toFiniteDisplayNumber(value);
+  if (score === null) return "—";
+  const max = toFiniteDisplayNumber(maxScore);
+  const formatted = viNumberFormat(2).format(score);
+  return max === null || max <= 0 ? formatted : `${formatted}/${viNumberFormat(2).format(max)}`;
+};
+
+/**
+ * Phần trăm chính xác kiểu Việt Nam: 85.5 -> "85,5%", 85 -> "85%".
+ * Khác formatPercentVi (nhãn tiến độ có làm tròn bảo vệ); thiếu -> "—".
+ */
+export const formatViPercent = (value?: unknown, maximumFractionDigits = 1): string => {
+  const percent = toFiniteDisplayNumber(value);
+  if (percent === null) return "—";
+  const digits = Number.isFinite(maximumFractionDigits)
+    ? Math.min(4, Math.max(0, Math.trunc(maximumFractionDigits)))
+    : 1;
+  return `${viNumberFormat(digits).format(percent)}%`;
+};
+
+/**
+ * Số kiểu Việt Nam, phân nhóm hàng nghìn bằng dấu chấm:
+ * 560 -> "560", 1234567 -> "1.234.567", 8.5 -> "8,5". Thiếu -> "—".
+ */
+export const formatViNumber = (value?: unknown, maximumFractionDigits = 2): string => {
+  const numeric = toFiniteDisplayNumber(value);
+  if (numeric === null) return "—";
+  const digits = Number.isFinite(maximumFractionDigits)
+    ? Math.min(6, Math.max(0, Math.trunc(maximumFractionDigits)))
+    : 2;
+  return viNumberFormat(digits).format(numeric);
+};
+
 export interface LearningObjectiveContext {
   title?: string;
   category?: string;
