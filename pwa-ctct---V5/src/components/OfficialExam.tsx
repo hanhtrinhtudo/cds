@@ -275,7 +275,7 @@ export default function OfficialExam({
     return () => window.clearTimeout(timer);
   }, [runnerAnswers, currentQIdx, examMode, selectedExam, activeAttempt, isOnline, user.id]);
 
-  const handleStartExam = async (exam: UiExam, confirmed = false, remediationAssignmentId?: string) => {
+  const handleStartExam = async (exam: UiExam, confirmed = false, remediationAssignmentId?: string, retakeAuthorized = false) => {
     const mode = examAssessmentType(exam);
     if (mode === "mock" && !confirmed) { setPendingStartExam(exam); return; }
     setPendingStartExam(null);
@@ -299,7 +299,7 @@ export default function OfficialExam({
     // Kiểm tra chính thức một lượt: đã có kết quả thì xem kết quả/lịch sử,
     // kiểm tra lại đi qua hồ sơ phúc tra, không tự mở lượt mới. Thi thử
     // được làm lại để ôn luyện.
-    if (mode === "official" && !remediationAssignmentId) {
+    if (mode === "official" && !remediationAssignmentId && !retakeAuthorized) {
       const done = dedupeAttempts(attempts).find(attempt => attempt.userId === user.id && examAliasIds(exam).includes(attempt.examId) && attempt.status !== "in_progress" && !attempt.remediationAssignmentId);
       if (done) { setSelectedExam(exam); setActiveAttempt(done); setExamQuestions([]); setReviewDetail(null); setExamMode("result"); scrollAppToTop(); return; }
     }
@@ -692,6 +692,12 @@ export default function OfficialExam({
           )}
           <div className="grid grid-cols-1 gap-2">
             {canReviewExamAnswers(selectedExam) && <button type="button" onClick={() => onNavigate("ranking", lastReviewPack)} className="w-full py-3 bg-red-700 text-white font-bold text-xs rounded-xl">Xem lại và giải thích</button>}
+            {examAssessmentType(selectedExam) === "official" && !selectedExam.backendExam && attempt && (
+              <button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(selectedExam, false, undefined, true)} className="w-full min-h-11 py-3 bg-white border border-red-700 text-red-800 font-bold text-xs rounded-xl disabled:opacity-50">
+                {startingExamKey ? "Đang kiểm tra phép…" : "Kiểm tra lại (chỉ khi đã được quản lý cấp phép)"}
+              </button>
+            )}
+            {startError && <Alert variant="danger" title="Chưa mở được lượt kiểm tra lại" description={startError} />}
             <button type="button" onClick={handleBackToList} className="w-full py-3 bg-slate-800 text-white font-bold text-xs rounded-xl">Trở lại danh sách</button>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={() => onNavigate("learning")} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ôn lại tài liệu</button>

@@ -185,6 +185,7 @@ export default function AdminPanel({
   const createExamBusyRef = useRef(false);
   const createExamAttemptRef = useRef<{ materialKey: string; examId: string; operationId: string; startDate: string; endDate: string } | null>(null);
   const [resultExamId, setResultExamId] = useState("");
+  const [retakeGrant, setRetakeGrant] = useState<{ attemptId: string; bankId: string; userId: string; learner: string; reason: string; busy: boolean; message: string } | null>(null);
 
   useEffect(() => {
     if (activeSection) setAdminTab(activeSection);
@@ -1628,12 +1629,44 @@ export default function AdminPanel({
               ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-caption font-bold text-amber-900">Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
               : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị 100/${results.length} lượt mới nhất (CSV đủ ${results.length} lượt)` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
             {!results.length && !examAttemptsLoadError && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
+            {retakeGrant && (
+              <form className="space-y-2 rounded-xl border border-[var(--app-color-border)] bg-white p-3" aria-label="Cấp phép kiểm tra lại"
+                onSubmit={async event => {
+                  event.preventDefault();
+                  if (!retakeGrant.reason.trim()) { setRetakeGrant({ ...retakeGrant, message: "Cần ghi căn cứ nhiệm vụ/quyết định." }); return; }
+                  setRetakeGrant({ ...retakeGrant, busy: true, message: "" });
+                  try {
+                    const granted = await examService.grantRetake({ bankId: retakeGrant.bankId, userId: retakeGrant.userId, reason: retakeGrant.reason });
+                    setRetakeGrant({ ...retakeGrant, busy: false, message: granted.duplicate ? "Đã có phép kiểm tra lại đang chờ sử dụng; không cấp trùng." : "Đã cấp phép kiểm tra lại một lượt. Kết quả gốc giữ nguyên; người học mở lại kỳ kiểm tra để làm lượt kiểm tra lại." });
+                  } catch (error) {
+                    setRetakeGrant({ ...retakeGrant, busy: false, message: error instanceof Error ? error.message : "Chưa cấp được phép kiểm tra lại." });
+                  }
+                }}>
+                <p className="text-xs font-extrabold">Cấp phép kiểm tra lại cho {retakeGrant.learner}</p>
+                <label className="block text-caption font-bold">Căn cứ nhiệm vụ/quyết định
+                  <input aria-label="Căn cứ nhiệm vụ hoặc quyết định cấp phép kiểm tra lại" className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] px-3 text-xs"
+                    value={retakeGrant.reason} onChange={event => setRetakeGrant({ ...retakeGrant, reason: event.target.value })}
+                    placeholder="Ví dụ: Nhiệm vụ khắc phục … / Quyết định …" />
+                </label>
+                {retakeGrant.message && <p role="status" className="text-caption font-bold">{retakeGrant.message}</p>}
+                <div className="flex gap-2">
+                  <button type="submit" disabled={retakeGrant.busy} className="min-h-11 px-4 rounded-lg bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption disabled:opacity-50">{retakeGrant.busy ? "Đang cấp…" : "Cấp phép một lượt"}</button>
+                  <button type="button" onClick={() => setRetakeGrant(null)} className="min-h-11 px-4 rounded-lg border bg-white font-extrabold text-caption">Đóng</button>
+                </div>
+              </form>
+            )}
             <div className="max-h-96 space-y-2 overflow-y-auto">
               {results.slice(0, 100).map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
                   <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {examTitleOf(a)}</span>
                   <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
                   <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
+                  {resolveAttemptKind(a, exams) !== "mock" && (
+                    <button type="button" className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption"
+                      onClick={() => setRetakeGrant({ attemptId: a.id, bankId: String(a.examId), userId: a.userId, learner: learnerName(a.userId), reason: "", busy: false, message: "" })}>
+                      Cấp phép kiểm tra lại
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
