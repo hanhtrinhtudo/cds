@@ -306,8 +306,15 @@ const postExamAction = async <T>(
     throw new ExamLoadError("Máy chủ kiểm tra trả về dữ liệu không đúng định dạng.", { code: "INVALID_RESPONSE", retryable: response.ok });
   }
   if (!response.ok || payload?.ok === false) {
-    throw new ExamLoadError(String(payload?.error || "Không thể mở bài kiểm tra."), {
-      code: String(payload?.error || `HTTP_${response.status}`),
+    const code = String(payload?.error || `HTTP_${response.status}`);
+    const messages: Record<string, string> = {
+      official_attempt_already_completed: "Đồng chí đã hoàn thành lượt kiểm tra chính thức của kỳ này. Kiểm tra lại chỉ mở khi quản lý cấp phép theo nhiệm vụ/quyết định; kết quả gốc được giữ nguyên.",
+      retake_not_authorized: "Chưa có phép kiểm tra lại hợp lệ cho kỳ này (cần nhiệm vụ/quyết định quản lý và kết quả gốc đã hoàn thành).",
+      forbidden: "Tài khoản không có quyền thực hiện thao tác này trong phạm vi đơn vị quản lý.",
+      user_not_found: "Không tìm thấy tài khoản người học đang hoạt động để cấp phép kiểm tra lại.",
+    };
+    throw new ExamLoadError(messages[code] || String(payload?.error || "Không thể mở bài kiểm tra."), {
+      code,
       retryable: response.status >= 500,
     });
   }
@@ -569,6 +576,14 @@ export const examService = {
 
   async getOfficialExams(): Promise<ExamBank[]> {
     return (await this.getBanks()).filter(bank => ["exam","official","kiem_tra","kiemtra",""].includes(String(bank.mode||"").toLowerCase()));
+  },
+
+  /** Quản lý cấp phép kiểm tra lại: backend ràng buộc vai trò, phạm vi
+   *  đơn vị, tài khoản tồn tại và căn cứ nhiệm vụ/quyết định. */
+  async grantRetake(input: { bankId: string; username?: string; userId?: string; reason: string; target?: string }) {
+    if (!input.reason.trim()) throw new Error("Cần ghi căn cứ nhiệm vụ/quyết định cấp phép kiểm tra lại.");
+    return postExamAction<{ ok: boolean; authorizationId: string; duplicate?: boolean }>(
+      "grantRetake", { ...input, reason: input.reason.trim() }, "official");
   },
 
   async getMockExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
