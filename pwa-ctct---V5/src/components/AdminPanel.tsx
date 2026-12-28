@@ -1476,7 +1476,7 @@ export default function AdminPanel({
           ứng dụng; sổ đăng ký/phúc tra ở khối tiếp theo, không thay thế. */}
       {adminTab === "exams" && canOpenExams && (() => {
         const lifecycleLabel: Record<string, string> = { draft: "Đang soạn thảo", approved: "Đã phê duyệt", scheduled: "Đã xếp lịch", published: "Đã công bố", archived: "Đã lưu trữ" };
-        const topicTitle = (id: string) => resolveTopicTitle({ topicId: id }, { topics });
+        const topicTitle = (id: string) => { const q = eligibleQuestions.find(item => item.topicId === id) || questions.find(item => item.topicId === id); return q ? resolveTopicTitle(q, { topics }) : resolveTopicTitle({ topicId: id }, { topics }); };
         const learnerName = (id: string) => users.find(u => u.id === id)?.fullName || id;
         const scopedAttempts = examAttempts.filter(a => attemptInReportScope(a, users));
         const resultFilter = { exams, examId: resultExamId || undefined };
