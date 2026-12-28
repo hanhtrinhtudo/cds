@@ -19,16 +19,14 @@ deploy bản TEST này lên Production khi chưa có phê duyệt phát hành ri
 | `KIEM_TRA_OFFICIAL_SUBMIT_PATCH.gs` | Kiểm tra chính thức (patch lịch sử) | `VITE_EXAM_API_URL` | Đã tích hợp vào `KIEM_TRA_APPS_SCRIPT.gs`; giữ để đối chiếu, không dán thêm |
 | `THI_THU_LEADERBOARD_LLTT_PATCH.gs` | Thi thử DQTV/LLTT (patch lịch sử) | `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL` | Đã tích hợp vào `THI_THU_APPS_SCRIPT.gs`; giữ để đối chiếu, không dán thêm |
 
-## BE-02: BLOCKED — deploy TEST thật cần chủ sở hữu xác nhận cấu hình
+## BE-02: ĐÃ DEPLOY TEST THẬT — chủ sở hữu đã triển khai hai project TEST riêng
 
 Lịch sử: trước đây **Thiếu source gốc** Kiểm tra và **Thiếu source gốc**
 Thi thử trong repo nên BE-02 bị chặn ở khâu đối chiếu. Chủ sở hữu đã cấp
 source gốc hai project (Kiểm tra 1252 dòng, Thi thử 491 dòng, kèm hai file
 patch); source đã được kiểm chứng đầy đủ `doGet`/`doPost`/actions đối chiếu
 frontend (`src/services/examService.ts`), tích hợp patch bảo mật còn thiếu
-và đưa vào repo thành bản TEST. BE-02 còn **BLOCKED** ở bước deploy TEST
-thật vì cấu hình/ID TEST và quyền sao lưu thuộc chủ sở hữu — repo không tự
-deploy và bản TEST không chứa ID Production.
+và đưa vào repo thành bản TEST. Chủ sở hữu đã tạo hai project TEST riêng, chạy setup tự động đặt Script Properties, deploy giữ URL; kiểm chứng live 2026-12-28: Kiểm tra listBanks trả ngân hàng synthetic 5 câu, Thi thử trả hai ngân hàng DQTV/LLTT synthetic, GET questions cả hai bị từ chối start_attempt_required. Bản TEST không chứa ID Production.
 
 Định danh hai project (chỉ ghi host/biến, không ghi mã deployment):
 
