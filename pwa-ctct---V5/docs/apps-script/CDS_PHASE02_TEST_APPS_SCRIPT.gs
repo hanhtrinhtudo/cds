@@ -5293,6 +5293,15 @@ function congbaoDetailLink_(htmlBefore, so) {
  * expectedType (Vietnamese label) fail-closes: blocks whose parsed
  * Loại văn bản differs are dropped, since the site routes by numeric
  * type id and ignores the slug. */
+/** Công báo dates are calendar dates (dd/mm/yyyy), not instants: keep
+ * the +07:00 wall date so the UI never shows the previous day. */
+function congbaoDateIso_(value) {
+  var m = String(value || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return '';
+  var iso = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) + 'T00:00:00+07:00';
+  return isFinite(Date.parse(iso)) ? iso : '';
+}
+
 function congbaoParseDocs_(html, expectedType) {
   var text = String(html || '');
   var starts = [];
@@ -5311,7 +5320,7 @@ function congbaoParseDocs_(html, expectedType) {
     var loai = m[1].trim();
     var so = m[2].trim();
     var coquan = m[3].trim();
-    var issued = newsParseDate_(m[4]);
+    var issued = congbaoDateIso_(m[4]);
     var rest = m[5].trim();
     var signer = '', effectiveDate = '';
     var signerMatch = rest.match(/^(.+?)\s+Người ký[,\s]+(.+)$/);
@@ -5321,7 +5330,7 @@ function congbaoParseDocs_(html, expectedType) {
       var effMatch = tail.match(/^(.*?)[,\s]*Ngày hiệu lực[,\s]*(\d{1,2}\/\d{1,2}\/\d{4})?\s*$/);
       if (effMatch) {
         signer = effMatch[1].replace(/[,\s]+$/, '').trim();
-        effectiveDate = effMatch[2] ? newsParseDate_(effMatch[2]) : '';
+        effectiveDate = effMatch[2] ? congbaoDateIso_(effMatch[2]) : '';
       } else {
         signer = tail.replace(/[,\s]+$/, '').trim();
       }
@@ -5329,7 +5338,7 @@ function congbaoParseDocs_(html, expectedType) {
       var effOnly = rest.match(/^(.+?)[,\s]*Ngày hiệu lực[,\s]*(\d{1,2}\/\d{1,2}\/\d{4})\s*$/);
       if (effOnly) {
         rest = effOnly[1].trim();
-        effectiveDate = newsParseDate_(effOnly[2]);
+        effectiveDate = congbaoDateIso_(effOnly[2]);
       }
     }
     if (!so || !loai || !coquan || !issued || !rest) return;
@@ -5349,7 +5358,7 @@ function congbaoParseDocs_(html, expectedType) {
 }
 
 function congbaoCacheKey_(url) {
-  return 'disc03_congbao_v1_' + newsHash_(url);
+  return 'disc03_congbao_v2_' + newsHash_(url);
 }
 
 /** Fetch listing pages (cache first; fetchAll with sequential fallback
