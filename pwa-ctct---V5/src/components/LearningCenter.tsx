@@ -18,6 +18,8 @@ import { persistenceService } from "../services/persistenceService";
 import { apiClient } from "../services/apiClient";
 import { lessonFileService } from "../services/lessonFileService";
 import { formatFileSize } from "../utils/lessonFile";
+import { learningLoadDisplay, LoadState } from "../utils/loadState";
+import { Skeleton } from "./ui/Skeleton";
 
 
 interface LearningCenterProps {
@@ -35,6 +37,8 @@ interface LearningCenterProps {
   onClearTopicArg: () => void;
   previewAsLearner?: boolean;
   persistenceLoadError?: string;
+  /** Load states of the merged lesson sources (topics + publishedLessons). */
+  topicsLoadStates?: Array<LoadState<any> | undefined>;
 }
 
 export default function LearningCenter({
@@ -51,10 +55,13 @@ export default function LearningCenter({
   activeTopicArg,
   onClearTopicArg,
   previewAsLearner = false,
-  persistenceLoadError = ""
+  persistenceLoadError = "",
+  topicsLoadStates
 }: LearningCenterProps) {
   // Khử trùng cũ/mới và không hiện bài đang soạn thảo cho người học.
   topics = dedupeTopics(topics.filter(topic => topic.editorialStatus === "published"));
+  // FIX-03: chưa tải xong thì không hiện 0 bài/Chưa có bài bắt buộc như kết quả thật.
+  const topicsDisplay = learningLoadDisplay(topicsLoadStates ?? [], topics.length);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -940,7 +947,8 @@ export default function LearningCenter({
 
       <header className="pt-1">
         <h2 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {(() => { const p = requiredTopicProgress(topics, new Map(topics.map(t => [t.id, { status: effectiveStatus(t) }]))); return p.total ? `${p.done}/${p.total} · ${formatPercentVi(p.percent ?? 0)}` : "Chưa có bài bắt buộc"; })()}</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topicsDisplay.mode === "loading" ? "đang tải…" : topicsDisplay.mode === "error" ? "chưa xác nhận (chưa tải được)" : (() => { const p = requiredTopicProgress(topics, new Map(topics.map(t => [t.id, { status: effectiveStatus(t) }]))); return p.total ? `${p.done}/${p.total} · ${formatPercentVi(p.percent ?? 0)}` : "Chưa có bài bắt buộc"; })()}</p>
+        {topicsDisplay.notice && <p role="status" className="mt-1 text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.notice}</p>}
       </header>
       {continueTopic && (
         <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
@@ -1022,7 +1030,7 @@ export default function LearningCenter({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
-        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{filteredTopics.length} bài học</p>
+        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.showCounts ? `${filteredTopics.length} bài học` : topicsDisplay.countLabel}</p>
         {hasActiveFilter && <button type="button" onClick={clearFilters} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm và bộ lọc</button>}
       </div>
 
@@ -1073,7 +1081,17 @@ export default function LearningCenter({
         return (
           <>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
-              {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : (
+              {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : topicsDisplay.mode === "loading" ? (
+                <div className="space-y-3 py-4" id="learning-loading-state" role="status" aria-busy="true" aria-label="Đang tải danh sách bài học">
+                  <Skeleton variant="card" /><Skeleton variant="card" /><Skeleton variant="card" />
+                </div>
+              ) : topicsDisplay.mode === "error" ? (
+                <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-load-error-state" role="alert">
+                  <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
+                  <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa tải được danh sách bài học</p>
+                  <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Đồng chí bấm “Thử lại phần chưa tải” ở thông báo phía trên hoặc tải lại trang khi có mạng.</p>
+                </div>
+              ) : (
                 <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
                   <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
                   <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">{topics.length ? "Chưa có bài học phù hợp với bộ lọc" : "Chưa có bài học đã phát hành"}</p>

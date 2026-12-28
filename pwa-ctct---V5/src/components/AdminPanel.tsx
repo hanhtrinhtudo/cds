@@ -837,7 +837,8 @@ export default function AdminPanel({
                   value={organizationSearch}
                   onChange={event => setOrganizationSearch(event.target.value)}
                   placeholder="Tìm đơn vị"
-                  className="min-w-0 flex-1 bg-transparent text-caption font-semibold outline-none"
+                  aria-label="Tìm kiếm đơn vị"
+                  className="min-w-0 flex-1 bg-transparent text-caption font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                 />
               </label>
 
@@ -984,7 +985,7 @@ export default function AdminPanel({
             <div className="grid gap-2 md:grid-cols-[1fr_170px_170px_190px]">
               <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--app-color-border)] px-3">
                 <Search size={16} aria-hidden="true" />
-                <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none" aria-label="Tìm kiếm tài khoản" />
+                <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]" aria-label="Tìm kiếm tài khoản" />
               </label>
               <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
                 <option value="all">Mọi trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
