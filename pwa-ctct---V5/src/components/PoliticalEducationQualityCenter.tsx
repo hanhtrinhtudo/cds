@@ -38,6 +38,9 @@ import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
 import { isReportUnitScopeUser } from "../services/reportService";
 import { Button, EmptyState } from "./ui";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+
+type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
 type QualityTab = "overview" | "remediation" | "discussion" | "assessment" | "effectiveness" | "recognition";
 
@@ -89,6 +92,7 @@ export default function PoliticalEducationQualityCenter({
   const [tab, setTab] = useState<QualityTab>("overview");
   const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
   const [message, setMessage] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [recordsLoading, setRecordsLoading] = useState(true);
   const [recordsError, setRecordsError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -744,10 +748,10 @@ export default function PoliticalEducationQualityCenter({
                   <div className="mt-3 flex flex-wrap gap-2">
                     {canManageRemediation && plan.status === "planned" && <Button type="button" size="sm" variant="secondary" onClick={() => updateRemediationStatus(plan.id, "in_progress")}>Bắt đầu bồi dưỡng</Button>}
                     {canManageRemediation && plan.status !== "completed" && plan.sourceAttemptId && !plan.reviewAssignmentId && <Button type="button" size="sm" variant="secondary" onClick={() => void assignLinkedReview(plan)}>Giao ôn tập liên kết</Button>}
-                    {canManageRemediation && (plan.status === "planned" || plan.status === "in_progress") && <Button type="button" size="sm" variant="secondary" onClick={() => updateRemediationStatus(plan.id, "retest")}>Chuyển kiểm tra lại</Button>}
+                    {canManageRemediation && (plan.status === "planned" || plan.status === "in_progress") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Chuyển sang kiểm tra lại?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang giai đoạn kiểm tra lại. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Chuyển kiểm tra lại", onConfirm: () => updateRemediationStatus(plan.id, "retest") })}>Chuyển kiểm tra lại</Button>}
                     {plan.status === "retest" && <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("exams")}>Kiểm tra lại</Button>}
                     <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("quiz")}>Ôn tập</Button>
-                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="primary" onClick={() => updateRemediationStatus(plan.id, "completed")}>Xác nhận hoàn thành</Button>}
+                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="primary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
                   </div>
                 </article>
               )) : <EmptyState title="Chưa có kế hoạch bồi dưỡng" description={canManageRemediation ? "Lập kế hoạch khi phát hiện học viên chưa học, quá hạn hoặc nội dung còn yếu." : "Khi chính trị viên lập kế hoạch bồi dưỡng cho đồng chí, nội dung sẽ hiển thị tại đây."} />}
@@ -1014,9 +1018,9 @@ export default function PoliticalEducationQualityCenter({
                   </div>
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
                   {canApproveRecognition && item.status !== "revoked" && <div className="mt-3 flex flex-wrap gap-2">
-                    {item.status === "proposed" && <Button type="button" size="sm" variant="secondary" onClick={() => updateRecognitionStatus(item.id, "approved")}>Phê duyệt</Button>}
-                    {item.status === "approved" && <Button type="button" size="sm" variant="primary" onClick={() => updateRecognitionStatus(item.id, "announced")}>Biểu dương</Button>}
-                    <Button type="button" size="sm" variant="secondary" onClick={() => updateRecognitionStatus(item.id, "revoked")}>{item.status === "announced" ? "Thu hồi" : "Không phê duyệt"}</Button>
+                    {item.status === "proposed" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Phê duyệt ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: `Đề xuất “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ chuyển sang đã phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Phê duyệt", onConfirm: () => updateRecognitionStatus(item.id, "approved") })}>Phê duyệt</Button>}
+                    {item.status === "approved" && <Button type="button" size="sm" variant="primary" onClick={() => setPendingConfirm({ title: `Biểu dương ${personName(item.nomineeId, item.nomineeName)}?`, description: `Ghi nhận “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ được công bố biểu dương. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Biểu dương", onConfirm: () => updateRecognitionStatus(item.id, "announced") })}>Biểu dương</Button>}
+                    <Button type="button" size="sm" variant="secondary" onClick={() => { const revoking = item.status === "announced"; const label = revoking ? "Thu hồi" : "Không phê duyệt"; setPendingConfirm({ title: `${label} ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: revoking ? `Ghi nhận “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} đã biểu dương sẽ bị thu hồi và không còn hiệu lực ghi nhận. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.` : `Đề xuất “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ bị ghi nhận là không phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: label, danger: true, onConfirm: () => updateRecognitionStatus(item.id, "revoked") }); }}>{item.status === "announced" ? "Thu hồi" : "Không phê duyệt"}</Button>
                   </div>}
                 </article>
               )) : <EmptyState title="Chưa có đề xuất thi đua" description="Đề xuất dựa trên tiến bộ và minh chứng thực tế, không chạy theo điểm số." />}
@@ -1036,6 +1040,19 @@ export default function PoliticalEducationQualityCenter({
           ))}
         </div>
       </section>}
+      {pendingConfirm && (
+        <ConfirmDialog
+          key={pendingConfirm.title}
+          open
+          title={pendingConfirm.title}
+          description={pendingConfirm.description}
+          confirmLabel={pendingConfirm.confirmLabel}
+          cancelLabel="Hủy"
+          danger={pendingConfirm.danger}
+          onCancel={() => setPendingConfirm(null)}
+          onConfirm={() => { const action = pendingConfirm.onConfirm; setPendingConfirm(null); action(); }}
+        />
+      )}
     </section>
   );
 }

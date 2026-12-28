@@ -137,7 +137,14 @@ export default function LearningCenter({
     const prog = progress.find(p => p.userId === user.id && topicIds.includes(p.topicId)
       && p.status === LearningStatus.COMPLETED)
       || progress.find(p => p.userId === user.id && topicIds.includes(p.topicId));
-    if (deriveLessonCompleted({ progressStatus: prog?.status, reflection: reflectionState(reflectionFor(topic.id)), bestQuizScore: bestQuizScoreForTopic(topic), hasQuiz: topicHasQuiz(topic), reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) return LearningStatus.COMPLETED;
+    const reflection = reflectionState(reflectionFor(topic.id));
+    const bestQuizScore = bestQuizScoreForTopic(topic);
+    if (deriveLessonCompleted({ progressStatus: prog?.status, reflection, bestQuizScore, hasQuiz: topicHasQuiz(topic), reflectionRequired: (topic as any).reflectionRequired, reflectionReviewRequired: (topic as any).reflectionReviewRequired })) return LearningStatus.COMPLETED;
+    if (prog?.status && prog.status !== LearningStatus.NOT_STARTED) return prog.status;
+    // Đã có điểm tự kiểm tra hoặc bài thu hoạch là đã bắt đầu học, kể cả khi
+    // hàng tiến độ còn ghi chưa học (chưa đồng bộ) — tránh bước sau đã xong
+    // mà nhãn vẫn "Chưa học/Chưa bắt đầu".
+    if (bestQuizScore !== null || reflection !== "none") return LearningStatus.IN_PROGRESS;
     return prog?.status || LearningStatus.NOT_STARTED;
   };
   // Minh chứng máy chủ đã đủ nhưng hàng tiến độ chưa ghi (lỗi đồng bộ cũ):
@@ -488,11 +495,15 @@ export default function LearningCenter({
     const reflectionRequired = (detailTopic as any).reflectionRequired !== false;
     const stepCheck = completionCheck({ reflection: reflectionState(reflectionFor(detailTopic.id)), hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreForTopic(detailTopic), reflectionRequired: (detailTopic as any).reflectionRequired, reflectionReviewRequired: (detailTopic as any).reflectionReviewRequired });
     const lessonCompleted = status === LearningStatus.COMPLETED;
-    const started = lessonCompleted || status !== LearningStatus.NOT_STARTED || progressPercent > 0;
-    const quizStepDone = lessonCompleted || stepCheck.quizPassed || (!detailHasQuiz && started);
+    const detailBestQuizScore = bestQuizScoreForTopic(detailTopic);
+    const detailReflectionState = reflectionState(reflectionFor(detailTopic.id));
+    const hasLearningEvidence = detailBestQuizScore !== null || detailReflectionState !== "none";
+    const started = lessonCompleted || status !== LearningStatus.NOT_STARTED || progressPercent > 0
+      || hasLearningEvidence || assignmentFor(detailTopic.id)?.participantStatus === "in_progress";
+    const quizStepDone = lessonCompleted || (detailHasQuiz ? stepCheck.quizPassed : started);
     const lessonSteps = [
       { label: "Mục tiêu", done: started },
-      { label: "Tài liệu/nội dung", done: lessonCompleted || quizStepDone || (reflectionRequired && stepCheck.reflectionDone) },
+      { label: "Tài liệu/nội dung", done: lessonCompleted || quizStepDone || hasLearningEvidence || (reflectionRequired && stepCheck.reflectionDone) },
       { label: "Tự kiểm tra", done: quizStepDone },
       ...(reflectionRequired ? [{ label: "Bài thu hoạch", done: lessonCompleted || stepCheck.reflectionDone }] : []),
       { label: "Hoàn thành", done: lessonCompleted },
@@ -576,7 +587,7 @@ export default function LearningCenter({
           })}
         </ol>
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? `Đang học ${progressPercent}%` : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${new Date(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${progressPercent}%` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${new Date(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
         </p>
         {(() => {
           const assignment = assignmentFor(detailTopic.id);
@@ -585,7 +596,7 @@ export default function LearningCenter({
           const check = completionCheck({ reflection: rState, hasQuiz: detailHasQuiz, bestQuizScore: bestQuizScoreForTopic(detailTopic), reflectionRequired:(detailTopic as any).reflectionRequired, reflectionReviewRequired:(detailTopic as any).reflectionReviewRequired });
           const participation = status === LearningStatus.COMPLETED ? "Đã hoàn thành"
             : assignment?.participantStatus === "overdue" ? "Tham gia: quá hạn, chưa hoàn thành"
-            : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" ? "Đang tham gia học"
+            : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" || rState !== "none" || bestQuizScoreForTopic(detailTopic) !== null ? "Đang tham gia học"
             : "Chưa bắt đầu";
           return (
             <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-base" aria-label="Nhiệm vụ và điều kiện hoàn thành">

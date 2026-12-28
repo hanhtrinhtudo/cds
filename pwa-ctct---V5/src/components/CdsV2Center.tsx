@@ -280,7 +280,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   };
   const transition = (r: any, status: string) => {
     const payload = { ...r.payload };
-    const recordName = String(payload.title || payload.questionText || payload.learnerName || BUSINESS[r.type as RecType]?.label || "bản ghi");
+    const recordName = r.type === "register"
+      ? `Sổ đăng ký ${learnerName(payload.learnerId || r.learnerId)} kỳ ${payload.period || "chưa ghi"}${registerUnitLabel(r) ? ` (${registerUnitLabel(r)})` : ""}`
+      : r.type === "inspection"
+        ? `${inspectionKind(payload.kind)} kỳ ${payload.period || "chưa ghi"}`
+        : String(payload.title || payload.questionText || payload.learnerName || BUSINESS[r.type as RecType]?.label || "bản ghi");
     if (r.type === "resolution_task" && status === "completed") {
       if (!String(payload.actionPlan || "").trim() || (!String(payload.evidence || "").trim() && !String(payload.evidenceRef || "").trim())) {
         setMsg("Chưa đủ minh chứng: cần kế hoạch hành động cá nhân và minh chứng thực hiện trước khi xác nhận."); return;
@@ -308,11 +312,21 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (r.type === "inspection" && status === "closed") {
       const askBasis = (outcome: string) => {
         const existingBasis = String(payload.decisionBasis || "").trim();
-        if (existingBasis) { void executeTransition(r, status, { ...payload, outcome, decisionBasis: existingBasis }); return; }
+        if (existingBasis) {
+          setPendingConfirm({
+            title: `Đóng hồ sơ “${recordName}”?`,
+            description: `Hồ sơ sẽ được đóng với kết luận “${outcome}”, căn cứ “${existingBasis}”; việc đóng hồ sơ không tự thay đổi kết quả gốc. Hủy bỏ sẽ không ghi dữ liệu.`,
+            confirmLabel: "Đóng hồ sơ",
+            danger: true,
+            onConfirm: () => void executeTransition(r, status, { ...payload, outcome, decisionBasis: existingBasis }),
+          });
+          return;
+        }
         setPendingConfirm({
           title: `Đóng hồ sơ “${recordName}” — căn cứ quyết định`,
           description: "Hồ sơ sẽ được đóng kèm căn cứ quyết định; việc đóng hồ sơ không tự thay đổi kết quả gốc. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.",
           confirmLabel: "Đóng hồ sơ",
+          danger: true,
           inputLabel: "Căn cứ quyết định xử lý (bắt buộc)",
           inputRequired: true,
           inputMultiline: true,
@@ -359,7 +373,24 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       });
       return;
     }
-    void executeTransition(r, status, payload);
+    const transitionLabel = BUSINESS[r.type as RecType]?.transitions.find(([from, to]) => from === r.status && to === status)?.[2] || statusVn(status);
+    const consequence: Record<string, string> = {
+      registered: "Kế hoạch sẽ được đăng ký làm căn cứ truy vết bài giảng, nhiệm vụ và buổi học.",
+      approved: "Bản ghi sẽ được ghi nhận đã phê duyệt; chưa phát hành/công bố cho người học ở bước này.",
+      active: "Kế hoạch sẽ chuyển sang đang thực hiện.",
+      closed: r.type === "interactive" ? "Câu hỏi sẽ đóng nhận trả lời; người học không trả lời thêm được và kết quả tổng hợp được công bố." : "Bản ghi sẽ chuyển sang đã đóng.",
+      submitted: r.type === "inspection" ? "Hồ sơ sẽ được trình để xử lý; việc trình hồ sơ không tự thay đổi kết quả gốc." : "Bản ghi sẽ được trình thông qua để cấp có thẩm quyền xem xét phê duyệt.",
+      published: "Nội dung sẽ được phát hành; người học thuộc diện sẽ thấy và học được nội dung này.",
+      retired: "Nội dung sẽ chuyển vào lưu trữ và không còn phát hành cho người học; bản ghi và lịch sử vẫn giữ nguyên.",
+      locked: "Sổ của đơn vị/kỳ này sẽ bị khóa: chỉ đọc và xuất, không ghi thêm hoặc điều chỉnh được nữa. Đơn vị khác cùng kỳ không bị ảnh hưởng."
+    };
+    setPendingConfirm({
+      title: `${transitionLabel} “${recordName}”?`,
+      description: `${consequence[status] || `Bản ghi sẽ chuyển sang trạng thái ${statusVn(status)}.`} Hủy bỏ sẽ không ghi dữ liệu.`,
+      confirmLabel: transitionLabel,
+      danger: ["retired", "closed", "locked"].includes(status),
+      onConfirm: () => void executeTransition(r, status, payload),
+    });
   };
   const answer = async (r: any, choice: number) => {
     if (busy) return;
@@ -548,10 +579,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             <p>{sessionTopicTitle(x)} · {fmtDate(x.startsAt)} · {x.place || "Địa điểm chưa ghi"} · {x.instructorName || "Người giảng chưa ghi"}</p>
             <p>Trạng thái: {statusVn(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${ATTENDANCE_VN[x.myParticipant.attendanceStatus] || "Chưa xác định"} / ${COMPLETION_VN[x.myParticipant.completionStatus] || "Chưa xác định"}` : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {manager && x.status === "draft" && <button type="button" className={`${btnCls} border bg-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); }}>Phê duyệt</button>}
-              {manager && x.status === "approved" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); }}>Công bố</button>}
+              {manager && x.status === "draft" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Phê duyệt buổi học “${x.title}”?`, description: "Buổi học sẽ chuyển sang đã phê duyệt; người học vẫn chưa thấy buổi này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); })() })}>Phê duyệt</button>}
+              {manager && x.status === "approved" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={() => setPendingConfirm({ title: `Công bố buổi học “${x.title}”?`, description: "Buổi học sẽ được công bố; người học thuộc diện sẽ thấy lịch buổi học và xác nhận tham dự được. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); })() })}>Công bố</button>}
               {!manager && x.status === "published" && x.myParticipant && x.myParticipant.registrationStatus !== "registered" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không đăng ký tham dự bằng tài khoản quản trị."); return; } await militiaService.registerCentralizedSession(x.id); await loadSessions(); }}>Xác nhận tham dự</button>}
-              {manager && x.status === "published" && <button type="button" className={`${btnCls} border bg-white`} onClick={async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); }}>Kết thúc buổi</button>}
+              {manager && x.status === "published" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Kết thúc buổi học “${x.title}”?`, description: "Buổi học sẽ chuyển sang đã kết thúc; không điểm danh trực tiếp trên buổi này nữa, lịch sử điểm danh và học bù vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Kết thúc buổi", danger: true, onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); })() })}>Kết thúc buổi</button>}
               {manager && ["draft", "approved", "published"].includes(x.status) && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Hủy buổi học “${x.title}”?`, description: "Buổi học sẽ bị hủy; lịch sử buổi học được giữ nguyên. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Hủy buổi học", danger: true, inputLabel: "Lý do hủy buổi học (bắt buộc, lịch sử được giữ nguyên)", inputRequired: true, inputMultiline: true, onConfirm: value => { const reason = value?.trim(); if (!reason) return; void (async () => { await militiaService.transitionCentralizedSession(x.id, "cancelled", x.version, reason); await loadSessions(); })(); } })}>Hủy buổi</button>}
             </div>
             {manager && x.participants?.map((pt: any) => (

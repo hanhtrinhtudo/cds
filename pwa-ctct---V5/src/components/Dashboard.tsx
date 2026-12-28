@@ -127,6 +127,16 @@ export default function Dashboard({
     else if (task.kind === "session") navigate("learning", context);
     else navigate("learning", context);
   };
+  // Nhãn hiển thị không lặp ý: badge "Bắt buộc" + detail "Bài bắt buộc · …"
+  // chỉ giữ badge và phần detail còn lại (không đổi dữ liệu/ưu tiên nhiệm vụ).
+  const taskMeta = (task: { badge: string; detail: string }) => {
+    const segments = task.detail.split(" · ").map(part => part.trim()).filter(Boolean);
+    const badge = task.badge.trim().toLocaleLowerCase("vi");
+    const first = (segments[0] || "").toLocaleLowerCase("vi");
+    const redundantFirst = Boolean(badge) && first.includes(badge) &&
+      /^(bài|nhiệm vụ|ôn tập)\b/.test(first) && segments[0].split(/\s+/).length <= 5;
+    return [task.badge, ...(redundantFirst ? segments.slice(1) : segments)].filter(Boolean).join(" · ");
+  };
   const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic, learner: user });
   const remainingRequired = Math.max(0, required.total - required.done);
   const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey));
@@ -164,17 +174,7 @@ export default function Dashboard({
           </header>
 
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
-          <figure className="dashboard-identity-banner order-1 lg:order-2" aria-hidden="true">
-            <img
-              src="/images/political-education-digital.webp"
-              srcSet="/images/political-education-digital-mobile.webp 900w, /images/political-education-digital.webp 1600w"
-              sizes="(max-width: 1023px) 100vw, 560px"
-              alt=""
-              loading="lazy"
-            />
-          </figure>
-
-          <section className="pixel-surface order-2 grid gap-5 p-4 sm:p-5 lg:order-1 lg:items-center lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
+          <section className="pixel-surface order-1 p-4 sm:p-5 lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
             {assignmentsLoading && !priorityTask && <p className="mt-2 text-sm font-semibold" role="status">Đang tải nhiệm vụ được giao…</p>}
@@ -183,12 +183,12 @@ export default function Dashboard({
               {priorityTask ? priorityTask.title : assignmentsLoading ? "Đang tải nhiệm vụ…" : assignmentsError ? "Chưa tải được nhiệm vụ" : "Đã hoàn thành các nhiệm vụ hiện có"}
             </h3>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--app-color-text-muted)]">
-              {priorityTask ? `${priorityTask.badge} · ${priorityTask.detail}` : assignmentsLoading||assignmentsError ? "Số liệu chưa được xác nhận từ máy chủ." : "Đồng chí có thể tự học thêm hoặc ôn lại nội dung đã học."}
+              {priorityTask ? taskMeta(priorityTask) : assignmentsLoading||assignmentsError ? "Số liệu chưa được xác nhận từ máy chủ." : "Đồng chí có thể tự học thêm hoặc ôn lại nội dung đã học."}
             </p>
             <div className="mt-4">
               <div className="flex items-center justify-between gap-3 text-sm font-semibold text-[var(--app-color-text-secondary)]">
-                <span>Nhiệm vụ được giao · Bài bắt buộc</span>
-                <span>{assignmentsLoading||assignmentsError ? "Chưa xác nhận" : `${assigned.total?`${assigned.done}/${assigned.total}`:"Chưa có nhiệm vụ"} · ${requiredTopics.total?`${requiredTopics.done}/${requiredTopics.total}`:"Chưa có bài bắt buộc"}`}</span>
+                <span>Tiến độ bắt buộc</span>
+                <span>{assignmentsLoading||assignmentsError ? "Chưa xác nhận" : `Được giao: ${assigned.total?`${assigned.done}/${assigned.total}`:"chưa có"} · Bài bắt buộc: ${requiredTopics.total?`${requiredTopics.done}/${requiredTopics.total}`:"chưa có"}`}</span>
               </div>
               {required.percent !== null && (
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(required.percent)} aria-label={`Tiến độ nhiệm vụ bắt buộc ${formatPercentVi(required.percent)}`}>
@@ -207,12 +207,14 @@ export default function Dashboard({
               {priorityTask && !priorityTask.actionable ? "Chưa đến giờ mở" : priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation"||priorityTask?.kind==="spaced" ? "Ôn tập củng cố ngay" : priorityTask?.kind==="session" ? "Mở buổi học" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
             </Button>
             </div>
-            <aside className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 lg:p-4" aria-label="Tổng quan học tập">
-              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bắt buộc còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
-              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{required.done}/{required.total}</p></div>
-              <div className="lg:flex lg:items-center lg:justify-between lg:py-2"><p className="text-[13px] text-[var(--app-color-text-muted)]">Kết quả gần nhất</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</p></div>
-            </aside>
           </section>
+
+          <aside className="order-2 grid grid-cols-3 content-center gap-2 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] p-4 lg:grid-cols-1 lg:gap-0 lg:p-5" aria-label="Tổng quan học tập">
+            <h3 className="col-span-3 text-sm font-extrabold lg:col-span-1 lg:pb-2">Tổng quan học tập</h3>
+            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bắt buộc còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
+            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{required.done}/{required.total}</p></div>
+            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Kết quả gần nhất</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</p></div>
+          </aside>
           </div>
 
           {reminders.length > 0 && (
@@ -221,7 +223,7 @@ export default function Dashboard({
               <div className="mt-2 divide-y divide-amber-200">
                 {reminders.map(task => (
                   <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span>{task.badge} · {task.detail}</span></span>
+                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span>{taskMeta(task)}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>
                 ))}
@@ -235,7 +237,7 @@ export default function Dashboard({
               <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
                 {nextAssigned.map(task => (
                   <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
+                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>
                 ))}
@@ -250,7 +252,7 @@ export default function Dashboard({
               <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
                 {nextSelfStudy.map(task => (
                   <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{task.badge} · {task.detail}</span></span>
+                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span>
                     <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
                   </button>
                 ))}

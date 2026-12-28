@@ -21,7 +21,7 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
+import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
 import { applyRankingPrivacy, normalizeLeaderboardRow, selectLeaderboardScope } from "../utils/leaderboard";
 import { permissionService } from "../services/permissionService";
 import { scrollAppToTop } from "../utils/scroll";
@@ -39,6 +39,38 @@ type ExamOption = {
   title: string;
   apiSource: "official" | "mock";
 };
+
+// Khử trùng dòng lịch sử khi HIỂN THỊ: cùng id, hoặc cùng loại + tiêu đề +
+// thời gian (đến phút) + điểm/số câu đúng thì chỉ hiện một dòng (giữ dòng
+// nhiều chi tiết xem lại hơn). Dữ liệu gốc và số liệu tổng hợp không đổi.
+const normalizeDisplayTitle = (value: unknown) =>
+  String(value || "").trim().toLocaleLowerCase("vi").replace(/\s+/g, " ");
+const displayTimeKey = (value: unknown) => {
+  const time = Date.parse(String(value || ""));
+  return Number.isFinite(time) ? String(Math.round(time / 60000)) : normalizeDisplayTitle(value);
+};
+function dedupeDisplayRows<T>(rows: T[], keysOf: (row: T) => string[], richness?: (row: T) => number): T[] {
+  const kept: T[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const row of rows || []) {
+    const keys = keysOf(row).filter(Boolean);
+    const duplicateIndex = keys.map(key => indexByKey.get(key)).find(index => index !== undefined);
+    if (duplicateIndex === undefined) {
+      keys.forEach(key => indexByKey.set(key, kept.length));
+      kept.push(row);
+    } else if (richness && richness(row) > richness(kept[duplicateIndex])) {
+      kept[duplicateIndex] = row;
+      keys.forEach(key => indexByKey.set(key, duplicateIndex));
+    }
+  }
+  return kept;
+}
+const historyEntryDisplayKeys = (entry: ProfileHistoryEntry) => [
+  entry.id ? `id:${entry.kind}:${entry.id}` : "",
+  entry.submittedAt
+    ? `biz:${entry.kind}:${normalizeDisplayTitle(entry.title)}:${normalizeDisplayTitle(entry.topicTitle)}:${displayTimeKey(entry.submittedAt)}:${entry.score ?? ""}:${entry.correct ?? ""}/${entry.total ?? ""}`
+    : ""
+];
 
 interface ResultsAndRankingProps {
   user: User;
@@ -280,6 +312,35 @@ export default function ResultsAndRanking({
     unavailable: profileLoading ? [] : ["hồ sơ máy chủ"]
   });
 
+  const displayTasks = dedupeDisplayRows(unifiedProfile.tasks, task => [
+    task.id ? `id:task:${task.id}` : "",
+    `biz:task:${normalizeDisplayTitle(task.title)}:${task.status}:${task.progressPercent}:${task.remediation ? "remediation" : "regular"}:${displayTimeKey(task.completedAt || task.deadline)}`
+  ]);
+  const historyRichness = (entry: ProfileHistoryEntry) => entry.wrongAnswers.length + (entry.reviewAllowed ? 1 : 0);
+  const displayPracticeHistory = dedupeDisplayRows(unifiedProfile.practiceHistory, historyEntryDisplayKeys, historyRichness);
+  const displayMockResults = dedupeDisplayRows(unifiedProfile.mockResults, historyEntryDisplayKeys, historyRichness);
+  const displayOfficialResults = dedupeDisplayRows(unifiedProfile.officialResults, historyEntryDisplayKeys, historyRichness);
+  const displayReflections = dedupeDisplayRows(unifiedProfile.reflections, item => [
+    item.id ? `id:reflection:${item.id}` : "",
+    item.submittedAt ? `biz:reflection:${normalizeDisplayTitle(item.topicTitle)}:${displayTimeKey(item.submittedAt)}:${item.status}` : ""
+  ]);
+  const displayRemediation = dedupeDisplayRows(unifiedProfile.remediation, item => [
+    item.id ? `id:remediation:${item.id}` : "",
+    `biz:remediation:${normalizeDisplayTitle(item.title)}:${item.status}:${displayTimeKey(item.deadline)}:${normalizeDisplayTitle(item.sourceTitle)}`
+  ]);
+  const displayRetests = dedupeDisplayRows(unifiedProfile.retests, item => [
+    item.id ? `id:retest:${item.id}` : "",
+    item.submittedAt ? `biz:retest:${normalizeDisplayTitle(item.title)}:${displayTimeKey(item.submittedAt)}:${item.score ?? ""}` : ""
+  ]);
+  const displayRemoteResults = dedupeDisplayRows(remoteResults, (result: any) => [
+    result.attemptId || result.id ? `id:remote:${result.attemptId || result.id}` : "",
+    `biz:remote:${normalizeDisplayTitle(cleanExamTitle(result.bankTitle || result.title))}:${displayTimeKey(result.ts || result.date || result.submittedAt)}:${result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? result.score ?? ""}`
+  ]);
+  const displayReviewHistory = dedupeDisplayRows(reviewHistory, pack => [
+    pack.attemptId ? `id:review:${pack.attemptId}` : "",
+    pack.submittedAt ? `biz:review:${pack.sourceType}:${normalizeDisplayTitle(pack.title)}:${displayTimeKey(pack.submittedAt)}:${pack.score}:${pack.correct}/${pack.total}` : ""
+  ]);
+
   // User metrics calculation
   const userProgress = progress.filter(p => p.userId === user.id);
   const userQuizAttempts = quizAttempts.filter(q => q.userId === user.id && q.status === "submitted" && Number.isFinite(q.score));
@@ -426,10 +487,10 @@ export default function ResultsAndRanking({
 
       {subTab === "profile" ? (
         <div className="profile-desktop-grid mx-auto flex w-full max-w-[1220px] flex-col gap-3 motion-fade-in" id="profile-subtab-container">
-          {remoteResults.length > 0 && (
+          {displayRemoteResults.length > 0 && (
             <div className="profile-area-results order-4 pixel-surface space-y-2 p-3 lg:p-4">
               <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi</h3>
-              {remoteResults.map((result, index) => (
+              {displayRemoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{cleanExamTitle(result.bankTitle || result.title) || "Kỳ kiểm tra"}</p>
@@ -438,7 +499,7 @@ export default function ResultsAndRanking({
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-extrabold text-red-800">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatPercentVi(normalizePercentValue(pct)); })()}</p>
+                    <p className="font-extrabold text-red-800">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatViPercent(normalizePercentValue(pct)); })()}</p>
                     {(result.attemptsUsed ?? result.attempts) != null && <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts} lượt</p>}
                   </div>
                 </div>
@@ -483,11 +544,11 @@ export default function ResultsAndRanking({
             <div className="grid gap-2 text-xs sm:grid-cols-2">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                 <p className="font-extrabold text-[var(--app-color-text-primary)]">Tự luyện gần nhất</p>
-                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestQuizAttempt ? `${latestQuizAttempt.score}/10 · ${latestQuizAttempt.correct ?? "—"}/${latestQuizAttempt.total ?? "—"} câu đúng · ${formatViDate(latestQuizAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có lượt tự luyện."}</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestQuizAttempt ? `${formatViScore(latestQuizAttempt.score)} · ${latestQuizAttempt.correct ?? "—"}/${latestQuizAttempt.total ?? "—"} câu đúng · ${formatViDate(latestQuizAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có lượt tự luyện."}</p>
               </div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                 <p className="font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra gần nhất</p>
-                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${latestExamAttempt.score}/10${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có kết quả kiểm tra chính thức."}</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${formatViScore(latestExamAttempt.score)}${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có kết quả kiểm tra chính thức."}</p>
               </div>
             </div>
           </section>
@@ -539,9 +600,9 @@ export default function ResultsAndRanking({
               <h3 className="text-sm font-extrabold">Nhiệm vụ học tập</h3>
               <span className="text-xs font-semibold text-[var(--app-color-text-muted)]">{unifiedProfile.progress.note}</span>
             </div>
-            {unifiedProfile.tasks.length ? (
+            {displayTasks.length ? (
               <div className="space-y-2">
-                {unifiedProfile.tasks.slice(0, 8).map(task => (
+                {displayTasks.slice(0, 8).map(task => (
                   <div key={task.id || task.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
                     <div className="min-w-0">
                       <p className="font-bold leading-snug">{task.title}</p>
@@ -551,7 +612,7 @@ export default function ResultsAndRanking({
                         {task.completedAt ? ` · Hoàn thành ${formatViDate(task.completedAt) || ""}` : ""}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-extrabold">{task.statusLabel} · {Math.round(task.progressPercent)}%</span>
+                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-extrabold">{task.statusLabel} · {formatViPercent(task.progressPercent, 0)}</span>
                   </div>
                 ))}
               </div>
@@ -559,9 +620,9 @@ export default function ResultsAndRanking({
               <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading ? "Đang tải nhiệm vụ…" : "Chưa có nhiệm vụ học tập được giao."}</p>
             )}
             <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${unifiedProfile.summary.practiceAverage}/10` : ""}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : unifiedProfile.summary.mockAverage !== null && unifiedProfile.summary.mockAverage !== undefined ? ` · TB ${unifiedProfile.summary.mockAverage}/10` : ""}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${official30.average}/10` : ""}${official30.passRate !== null ? ` · đạt ${formatPercentVi(official30.passRate)}` : ""} · Giỏi ${official30.classification["Giỏi"]} · Đạt ${official30.classification["Đạt"]} · Không đạt ${official30.classification["Không đạt"]}`}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${formatViScore(unifiedProfile.summary.practiceAverage)}` : ""}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : unifiedProfile.summary.mockAverage !== null && unifiedProfile.summary.mockAverage !== undefined ? ` · TB ${formatViScore(unifiedProfile.summary.mockAverage)}` : ""}</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${formatViScore(official30.average)}` : ""}${official30.passRate !== null ? ` · đạt ${formatViPercent(official30.passRate)}` : ""} · Giỏi ${official30.classification["Giỏi"]} · Đạt ${official30.classification["Đạt"]} · Không đạt ${official30.classification["Không đạt"]}`}</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.achievements.length}</p><p>Thành tích đã công bố</p></div>
             </div>
           </section>
@@ -570,7 +631,7 @@ export default function ResultsAndRanking({
             <h3 className="text-sm font-extrabold">Điểm danh học tập trung</h3>
             {unifiedProfile.attendance?.unavailable
               ? <p className="text-sm text-amber-900">Chưa tải được dữ liệu điểm danh; đây là lỗi tải, không phải 0 buổi.</p>
-              : <p className="text-sm">Có mặt {unifiedProfile.attendance?.present ?? 0}/{unifiedProfile.attendance?.total ?? 0} buổi{unifiedProfile.attendance?.rate !== null && unifiedProfile.attendance?.rate !== undefined ? ` (${unifiedProfile.attendance.rate}%)` : ""} · Vắng {unifiedProfile.attendance?.absent ?? 0} · Có phép {unifiedProfile.attendance?.excused ?? 0} · Học bù chưa hoàn thành {unifiedProfile.attendance?.makeupPending ?? 0}</p>}
+              : <p className="text-sm">Có mặt {unifiedProfile.attendance?.present ?? 0}/{unifiedProfile.attendance?.total ?? 0} buổi{unifiedProfile.attendance?.rate !== null && unifiedProfile.attendance?.rate !== undefined ? ` (${formatViPercent(unifiedProfile.attendance.rate)})` : ""} · Vắng {unifiedProfile.attendance?.absent ?? 0} · Có phép {unifiedProfile.attendance?.excused ?? 0} · Học bù chưa hoàn thành {unifiedProfile.attendance?.makeupPending ?? 0}</p>}
             {(unifiedProfile.suggestions || []).length > 1 && (
               <div className="space-y-2">
                 <p className="text-sm font-bold">Gợi ý cải thiện</p>
@@ -585,7 +646,7 @@ export default function ResultsAndRanking({
 
           <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Bài thu hoạch và nhận xét">
             <h3 className="text-sm font-extrabold">Bài thu hoạch và nhận xét</h3>
-            {unifiedProfile.reflections.length ? unifiedProfile.reflections.slice(0, 5).map(item => (
+            {displayReflections.length ? displayReflections.slice(0, 5).map(item => (
               <article key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
                 <p className="font-bold">{item.topicTitle}{item.topicVersion ? ` · Phiên bản ${item.topicVersion}` : ""}</p>
                 <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}</p>
@@ -600,20 +661,20 @@ export default function ResultsAndRanking({
 
           <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Ôn tập củng cố và kiểm tra lại">
             <h3 className="text-sm font-extrabold">Ôn tập củng cố và kiểm tra lại</h3>
-            {unifiedProfile.remediation.length || unifiedProfile.retests.length ? (
+            {displayRemediation.length || displayRetests.length ? (
               <div className="space-y-2 text-sm">
-                {unifiedProfile.remediation.map(item => (
+                {displayRemediation.map(item => (
                   <div key={item.id || item.title} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="font-bold">{item.title}</p>
                     <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${item.sourceTitle}` : ""}</p>
                   </div>
                 ))}
-                {unifiedProfile.retests.map(item => (
+                {displayRetests.map(item => (
                   <div key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="font-bold">Kiểm tra lại: {item.title}</p>
                     <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">
-                      {item.score !== null ? `${item.score}/10` : "Chưa có điểm"}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}
-                      {item.delta !== null ? ` · Thay đổi ${item.delta >= 0 ? "+" : ""}${item.delta} điểm so với lượt gốc` : ` · ${item.note}`}
+                      {item.score !== null ? formatViScore(item.score) : "Chưa có điểm"}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}
+                      {item.delta !== null ? ` · Thay đổi ${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)} điểm so với lượt gốc` : ` · ${item.note}`}
                     </p>
                   </div>
                 ))}
@@ -673,14 +734,14 @@ export default function ResultsAndRanking({
               <div className="space-y-2.5">
                 {weakTopics.map(item => {
                   const topicObject = topics.find(t => t.id === item.topicId);
-                  const wrongAnswers = [...unifiedProfile.practiceHistory, ...unifiedProfile.officialResults]
+                  const wrongAnswers = [...displayPracticeHistory, ...displayOfficialResults]
                     .flatMap(entry => entry.wrongAnswers)
                     .filter(w => !w.topicTitle || w.topicTitle === item.topicTitle).slice(0, 5);
                   return (
                   <div key={item.topicId || item.topicTitle} className="p-2.5 bg-red-50/50 rounded-2xl text-xs space-y-2">
                     <div>
                       <p className="font-bold text-[var(--app-color-text-primary)] leading-snug">{item.topicTitle}</p>
-                      <p className="text-caption text-red-700 font-bold mt-0.5">{item.evidence}{item.accuracyPercent !== null ? ` (${formatPercentVi(item.accuracyPercent)})` : ""}</p>
+                      <p className="text-caption text-red-700 font-bold mt-0.5">{item.evidence}{item.accuracyPercent !== null ? ` (${formatViPercent(item.accuracyPercent)})` : ""}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {topicObject && <button type="button" onClick={() => onNavigate("learning", topicObject)} className="min-h-11 rounded-full bg-white px-3 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)]">Ôn lại bài</button>}
@@ -715,9 +776,9 @@ export default function ResultsAndRanking({
           <div className="space-y-2.5">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-widest pl-1">Lịch sử bài đã nộp</h4>
             {([
-              { label: "Tự luyện", entries: unifiedProfile.practiceHistory, empty: "Chưa thực hiện tự luyện nào.", action: () => onNavigate("quiz"), actionLabel: "Bắt đầu tự luyện" },
-              { label: "Thi thử", entries: unifiedProfile.mockResults, empty: "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
-              { label: "Kiểm tra chính thức", entries: unifiedProfile.officialResults, empty: "Chưa có kết quả kiểm tra chính thức.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ kiểm tra" }
+              { label: "Tự luyện", entries: displayPracticeHistory, empty: "Chưa thực hiện tự luyện nào.", action: () => onNavigate("quiz"), actionLabel: "Bắt đầu tự luyện" },
+              { label: "Thi thử", entries: displayMockResults, empty: "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
+              { label: "Kiểm tra chính thức", entries: displayOfficialResults, empty: "Chưa có kết quả kiểm tra chính thức.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ kiểm tra" }
             ]).map(group => (
               <div key={group.label} className="pixel-surface space-y-2 p-3">
                 <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">
@@ -738,7 +799,7 @@ export default function ResultsAndRanking({
                           </span>
                         </span>
                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-caption font-extrabold ${entry.score !== null && entry.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
-                          {entry.score !== null ? `${entry.score}/10` : "Chưa có điểm"}{entry.passed === null ? "" : entry.passed ? " · Đạt" : " · Chưa đạt"}
+                          {entry.score !== null ? formatViScore(entry.score) : "Chưa có điểm"}{entry.passed === null ? "" : entry.passed ? " · Đạt" : " · Chưa đạt"}
                         </span>
                       </button>
                     ))}
@@ -753,7 +814,7 @@ export default function ResultsAndRanking({
             ))}
             {selectedEntry && (
               <div className="pixel-surface space-y-2 p-3" aria-label="Chi tiết bài đã chọn">
-                <p className="text-sm font-extrabold">{selectedEntry.title} · {selectedEntry.typeLabel} · {selectedEntry.score}/10</p>
+                <p className="text-sm font-extrabold">{selectedEntry.title} · {selectedEntry.typeLabel} · {formatViScore(selectedEntry.score)}</p>
                 <p className="text-xs text-[var(--app-color-text-muted)]">
                   {selectedEntry.submittedAt ? formatViDate(selectedEntry.submittedAt) : "Chưa ghi ngày"}
                   {selectedEntry.correct !== null ? ` · Đúng ${selectedEntry.correct}` : ""}
@@ -799,10 +860,10 @@ export default function ResultsAndRanking({
               </Button>
             </div>
 
-            {reviewHistory.length > 0 ? (
+            {displayReviewHistory.length > 0 ? (
               <div className="space-y-3">
                 <div className="flex gap-2 overflow-x-auto pb-1">
-                  {reviewHistory.map(pack => (
+                  {displayReviewHistory.map(pack => (
                     <button
                       key={pack.attemptId}
                       type="button"
@@ -819,7 +880,7 @@ export default function ResultsAndRanking({
                     >
                       <p className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">{reviewSourceLabel[pack.sourceType]}</p>
                       <p className="font-extrabold leading-snug line-clamp-2 mt-1">{pack.title}</p>
-                      <p className="text-caption mt-1">Điểm {pack.score}/10 • {pack.correct}/{pack.total} đúng</p>
+                      <p className="text-caption mt-1">Điểm {formatViScore(pack.score)} • {pack.correct}/{pack.total} đúng</p>
                       <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(pack.submittedAt) || "Chưa ghi thời gian"}</p>
                     </button>
                   ))}
@@ -831,7 +892,7 @@ export default function ResultsAndRanking({
                       <p className="text-caption font-extrabold uppercase text-yellow-300">{reviewSourceLabel[selectedReview.sourceType]}</p>
                       <h5 className="font-extrabold text-sm mt-1">{selectedReview.title}</h5>
                       <div className="grid grid-cols-4 gap-2 mt-3 text-center text-caption">
-                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.score}/10</p><p>Điểm</p></div>
+                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{formatViScore(selectedReview.score)}</p><p>Điểm</p></div>
                         <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.correct}</p><p>Đúng</p></div>
                         <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.wrong}</p><p>Sai</p></div>
                         <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.skip}</p><p>Bỏ qua</p></div>
@@ -968,7 +1029,7 @@ export default function ResultsAndRanking({
                 rank={entry.rank}
                 fullName={entry.fullName}
                 unit={entry.unitName}
-                score={formatPercentVi(entry.points)}
+                score={formatViPercent(entry.points)}
                 badge={entry.badge}
                 completionRate={entry.completionRate}
                 highlight={Boolean(entry.isSelf)}

@@ -68,11 +68,25 @@ export default function PracticeQuiz({
   // Câu backend bị ẩn đáp án đúng cho tới khi kiểm tra (máy chủ chấm từng câu);
   // câu tài liệu/legacy có đáp án tại thiết bị. Cả hai đều luyện được.
   const isServable = (question: Question) => isValidPracticeQuestion(question);
+  const servableCountByTopic = new Map<string, number>();
+  for (const question of audienceSortedQuestions) {
+    if (isServable(question)) servableCountByTopic.set(question.topicId, (servableCountByTopic.get(question.topicId) || 0) + 1);
+  }
+  const topicQuestionCount = (topicId: string) => servableCountByTopic.get(topicId) || 0;
+  // Mặc định chọn chuyên đề thật sự có câu hỏi dùng được (ưu tiên câu đã có
+  // sẵn, sau đó chuyên đề tài liệu tải câu khi bắt đầu), không mặc định vào
+  // chuyên đề trống khiến nút bắt đầu bị khóa ngay khi mở trang.
+  const firstTopicWithQuestions =
+    audienceSortedTopics.find(topic => topicQuestionCount(topic.id) > 0) ||
+    audienceSortedTopics.find(topic => isMaterialTopicId(topic.id)) ||
+    audienceSortedTopics[0];
+  const explicitTopicId = typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg?.topicId || activeTopicArg?.id;
 
   // Config state
   const [quizMode, setQuizMode] = useState<"setup" | "running" | "ended">("setup");
   const [quizType, setQuizType] = useState<"topic" | "random" | "weak" | "spaced" | "scenario" | "remediation">("topic");
-  const [selectedTopicId, setSelectedTopicId] = useState<string>((typeof activeTopicArg === "string" ? activeTopicArg : activeTopicArg?.topicId || activeTopicArg?.id) || audienceSortedTopics[0]?.id || "");
+  const [selectedTopicId, setSelectedTopicId] = useState<string>(explicitTopicId || firstTopicWithQuestions?.id || "");
+  const [topicManuallyChosen, setTopicManuallyChosen] = useState(false);
   
   // Running state
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -271,9 +285,15 @@ export default function PracticeQuiz({
   };
 
   useEffect(() => {
-    if ((!selectedTopicId || !topics.some(topic => topic.id === selectedTopicId)) && audienceSortedTopics[0]) setSelectedTopicId(audienceSortedTopics[0].id);
+    if (quizMode !== "setup" || !firstTopicWithQuestions) return;
+    const selectedTopic = topics.find(topic => topic.id === selectedTopicId);
+    const selectedHasQuestions = Boolean(selectedTopic) &&
+      (isMaterialTopicId(selectedTopicId) || topicQuestionCount(selectedTopicId) > 0);
+    if (!selectedTopic || (!topicManuallyChosen && !explicitTopicId && !selectedHasQuestions)) {
+      if (selectedTopicId !== firstTopicWithQuestions.id) setSelectedTopicId(firstTopicWithQuestions.id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topics.length]);
+  }, [topics.length, allQuestions.length, quizMode]);
 
   // Trigger topic-based setup from prop if activeTopicArg is set
   useEffect(() => {
@@ -691,7 +711,7 @@ export default function PracticeQuiz({
   // Mọi chuyên đề đều chọn được: chuyên đề tài liệu tải câu hỏi khi bắt đầu,
   // chuyên đề thường dùng bộ câu hỏi hiện có. Không thay câu của chuyên đề khác.
   const selectedIsMaterial = isMaterialTopicId(selectedTopicId);
-  const topicPoolCount = allQuestions.filter(question => question.topicId === selectedTopicId).length;
+  const topicPoolCount = topicQuestionCount(selectedTopicId);
   const canStart = !starting && (
     quizType === "topic"
       ? selectedIsMaterial || topicPoolCount > 0
@@ -822,12 +842,12 @@ export default function PracticeQuiz({
               <label className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Chuyên đề học tập</label>
               <select
                 value={selectedTopicId}
-                onChange={(e) => setSelectedTopicId(e.target.value)}
+                onChange={(e) => { setTopicManuallyChosen(true); setSelectedTopicId(e.target.value); }}
                 className="w-full p-2.5 bg-slate-50 border border-[var(--app-color-border)] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-red-800 transition"
               >
                 {audienceSortedTopics.map(t => (
                   <option key={t.id} value={t.id}>
-                    {t.title}
+                    {t.title}{isMaterialTopicId(t.id) ? " · tải câu hỏi khi bắt đầu" : topicQuestionCount(t.id) > 0 ? ` · ${topicQuestionCount(t.id)} câu` : " · chưa có câu hỏi"}
                   </option>
                 ))}
               </select>
@@ -971,6 +991,30 @@ export default function PracticeQuiz({
           )}
 
           <p className="text-sm text-[var(--app-color-text-secondary)]">{previewText}</p>
+
+          {quizType === "topic" && !selectedIsMaterial && topicPoolCount === 0 && (
+            <div className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900" role="status">
+              <p>{selectedTopic
+                ? `Chuyên đề “${selectedTopic.title}” chưa có câu hỏi ôn tập nên chưa bắt đầu luyện được.`
+                : "Chưa chọn được chuyên đề có câu hỏi ôn tập."}
+                {firstTopicWithQuestions && firstTopicWithQuestions.id !== selectedTopicId
+                  ? " Đồng chí chuyển sang chuyên đề đã có câu hỏi, hoặc chọn chuyên đề khác trong danh sách phía trên (dòng ghi số câu)."
+                  : " Đồng chí chọn chuyên đề khác trong danh sách phía trên (dòng ghi số câu), hoặc vào Học tập nghiên cứu tài liệu trước."}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {firstTopicWithQuestions && firstTopicWithQuestions.id !== selectedTopicId && (
+                  <button type="button"
+                    onClick={() => { setTopicManuallyChosen(true); setSelectedTopicId(firstTopicWithQuestions.id); setStartError(""); }}
+                    className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-xs font-extrabold text-white">
+                    Chuyển sang: {firstTopicWithQuestions.title}
+                  </button>
+                )}
+                <button type="button" onClick={() => onNavigate("learning", selectedTopic)}
+                  className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-primary)]">
+                  Vào Học tập
+                </button>
+              </div>
+            </div>
+          )}
 
           {startError && (
             <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">

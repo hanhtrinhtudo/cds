@@ -27,6 +27,7 @@ import {
   isDqtvTarget,
   isRegularForceTarget
 } from "../utils/audience";
+import { formatViScore } from "../utils/display";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, isOfficialPass, resolveAttemptKind, roundScore } from "../utils/assessment";
 import { learningService } from "../services/learningService";
 import {
@@ -615,8 +616,8 @@ export default function OfficialExam({
             {attempt && <p><span className="font-extrabold">Mã lượt:</span> {attempt.id} · {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
             {lastResult && <p>Đúng {lastResult.correct} · Sai {lastResult.wrong} · Bỏ trống {lastResult.skip} / {lastResult.total} câu</p>}
           </div>
-          <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? `${roundScore(attempt.score)}/10` : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
-          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : item.startedAt} · {roundScore(item.score)}/10 · {classifyOfficialScore(item.score)} · {item.id}</p>)}</div>}
+          <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? formatViScore(attempt.score) : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
+          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : item.startedAt} · {formatViScore(item.score)} · {classifyOfficialScore(item.score)}</p>)}</div>}
           {examAssessmentType(selectedExam) === "official" && attempt && <p className="text-caption text-[var(--app-color-text-muted)]">Kiểm tra chính thức chỉ làm một lượt. Kiểm tra lại/phúc khảo thực hiện qua hồ sơ của cán bộ quản lý, không tự mở lượt mới và không tự thay đổi kết quả gốc.</p>}
           {attempt && !passed && (
             <section className="rounded-2xl bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
@@ -760,7 +761,7 @@ export default function OfficialExam({
               {scopeBlocked && <span className="mr-auto text-caption font-bold text-red-700">Không thuộc diện đối tượng của đồng chí</span>}
               {attempt && (
                 <Button type="button" variant="secondary" size="sm" onClick={event => { event.stopPropagation(); setSelectedExam(exam); setActiveAttempt(attempt); setLastResult(null); setExamQuestions([]); setReviewDetail(null); setReviewError(""); setExamMode("result"); scrollAppToTop(); }}>
-                  Xem kết quả ({roundScore(attempt.score)}/10 · {classifyOfficialScore(attempt.score)})
+                  Xem kết quả ({formatViScore(attempt.score)} · {classifyOfficialScore(attempt.score)})
                 </Button>
               )}
               {cardStatus === "active" && !scopeBlocked && !startBlockReason && group.mode !== "mock" && attempt && exam.backendExam &&
@@ -852,7 +853,7 @@ export default function OfficialExam({
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
                 <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || item.examId}</span>
                 <span>{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm nộp"}</span>
-                <span className="font-extrabold">{roundScore(item.score)}/10 · {classifyOfficialScore(item.score)}</span>
+                <span className="font-extrabold">{formatViScore(item.score)} · {classifyOfficialScore(item.score)}</span>
               </div>
             ))}
           </div>

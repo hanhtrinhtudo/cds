@@ -1,4 +1,4 @@
-import { statusLabel } from "../utils/statusLabels";
+import { organizationScopeLevelLabel, organizationTypeLabel, statusLabel } from "../utils/statusLabels";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
@@ -614,6 +614,15 @@ export default function AdminPanel({
     } finally { setExamActionBusyId(""); }
   };
 
+  const confirmExamLifecycle = (exam: Exam, action: "approve" | "publish" | "archive") => {
+    const copy = {
+      approve: { title: `Phê duyệt kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ chuyển sang trạng thái đã phê duyệt; người học vẫn chưa thấy kỳ này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", danger: false },
+      publish: { title: `Công bố kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ được công bố cho đúng diện đối tượng; người học thuộc diện sẽ thấy kỳ này và làm bài theo thời gian mở đã đặt. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", danger: false },
+      archive: { title: `Đóng/lưu trữ kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ đóng và chuyển vào lưu trữ; người học không làm bài kỳ này được nữa, kết quả và lịch sử vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Đóng/lưu trữ", danger: true }
+    }[action];
+    setPendingConfirm({ ...copy, onConfirm: () => void runExamLifecycle(exam, action) });
+  };
+
   const flatOrganizations = flattenOrganizationTree(organizationTree);
   const selectedOrganization =
     flatOrganizations.find(item => item.organizationId === selectedOrganizationId) ||
@@ -678,7 +687,7 @@ export default function AdminPanel({
         >
           <span className="min-w-0">
             <span className="block truncate text-caption font-extrabold">{node.displayName}</span>
-            <span className="block truncate text-caption font-semibold text-[var(--app-color-text-muted)]">{node.shortName} • {node.scopeLevel}</span>
+            <span className="block truncate text-caption font-semibold text-[var(--app-color-text-muted)]">{node.shortName} • {organizationScopeLevelLabel(node.scopeLevel)}</span>
           </span>
           <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-caption font-extrabold text-[var(--app-color-text-secondary)]">
             {stats?.memberCount || 0}
@@ -844,10 +853,10 @@ export default function AdminPanel({
                 <>
                   <div className="rounded-2xl bg-red-50/70 p-3">
                     <p className="text-label font-extrabold text-[var(--app-color-text-primary)]">{selectedOrganization.canonicalName}</p>
-                    <p className="mt-1 text-caption font-semibold text-[var(--app-color-text-muted)]">{selectedOrganization.path}</p>
+                    <p className="mt-1 text-caption font-semibold text-[var(--app-color-text-muted)]">{organizationTypeLabel(selectedOrganization.organizationType)} · {organizationScopeLevelLabel(selectedOrganization.scopeLevel)}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">{selectedOrganization.organizationType}</span>
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-text-secondary)]">{selectedOrganization.scopeLevel}</span>
+                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">{organizationTypeLabel(selectedOrganization.organizationType)}</span>
+                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-text-secondary)]">{organizationScopeLevelLabel(selectedOrganization.scopeLevel)}</span>
                       <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-green-700">{statusLabel(selectedOrganization.status)}</span>
                     </div>
                   </div>
@@ -1588,9 +1597,9 @@ export default function AdminPanel({
                           Cho xem lại bài và đáp án
                         </label>
                       )}
-                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
-                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
-                      {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
+                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
                       {lifeStatus === "published" && <span className="text-caption font-semibold text-[var(--app-color-text-muted)]">Kỳ đã công bố không sửa nội dung tại chỗ; đóng kỳ rồi soạn kỳ mới nếu cần thay đổi.</span>}
                     </div>
                   )}
