@@ -175,3 +175,159 @@ export const classificationLabel = (value?: unknown): string =>
   statusLabel(value, "Chưa xếp loại");
 
 export const classificationBadgeVariant = statusBadgeVariant;
+
+/** Loại tổ chức (organizationType) -> nhãn tiếng Việt; mã lạ không lộ mã thô. */
+export const ORGANIZATION_TYPE_LABELS: Record<string, string> = {
+  military_region: "Quân khu",
+  provincial_command: "Bộ CHQS tỉnh/thành phố",
+  area_command: "Ban Chỉ huy PTKV",
+  commune_command: "Ban CHQS xã",
+  department: "Phòng",
+  company: "Đại đội",
+  platoon: "Trung đội",
+  squad: "Tiểu đội",
+  team: "Tổ/Đội",
+  custom: "Loại tổ chức khác"
+};
+
+export const organizationTypeLabel = (value?: unknown): string => {
+  const code = normalizeStatusCode(value);
+  if (ORGANIZATION_TYPE_LABELS[code]) return ORGANIZATION_TYPE_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return UNKNOWN_STATUS_LABEL;
+};
+
+/** Phạm vi/cấp tổ chức (scopeLevel) -> nhãn tiếng Việt; mã lạ không lộ mã thô. */
+export const ORGANIZATION_SCOPE_LABELS: Record<string, string> = {
+  global: "Toàn hệ thống",
+  military_region: "Quân khu",
+  province: "Tỉnh/thành phố",
+  provincial: "Tỉnh/thành phố",
+  area: "Khu vực phòng thủ",
+  commune: "Xã",
+  department: "Phòng",
+  unit: "Đơn vị",
+  team: "Tổ/Đội",
+  self: "Cá nhân"
+};
+
+export const organizationScopeLevelLabel = (value?: unknown): string => {
+  const code = normalizeStatusCode(value);
+  if (ORGANIZATION_SCOPE_LABELS[code]) return ORGANIZATION_SCOPE_LABELS[code];
+  if (ORGANIZATION_TYPE_LABELS[code]) return ORGANIZATION_TYPE_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return UNKNOWN_STATUS_LABEL;
+};
+
+/** Cấp tổ chức: số -> "Cấp n", mã phạm vi/loại -> nhãn tiếng Việt, mã lạ -> "Chưa xác định". */
+export const organizationLevelLabel = (value?: unknown): string => {
+  if (typeof value === "number" && Number.isFinite(value)) return `Cấp ${value}`;
+  const raw = String(value ?? "").trim();
+  if (/^\d+$/.test(raw)) return `Cấp ${raw}`;
+  return organizationScopeLevelLabel(value);
+};
+
+/** Loại hoạt động (eventType) -> nhãn tiếng Việt; mã lạ không lộ mã thô. */
+export const ACTIVITY_TYPE_LABELS: Record<string, string> = {
+  login: "Đăng nhập",
+  logout: "Đăng xuất",
+  app_open: "Mở ứng dụng",
+  tab_open: "Mở chuyên mục",
+  open_topic: "Mở chuyên đề",
+  open_document: "Mở tài liệu",
+  read_progress: "Cập nhật tiến độ",
+  mark_complete: "Hoàn thành bài học",
+  bookmark_add: "Lưu bài học",
+  bookmark_remove: "Bỏ lưu bài học",
+  quiz_start: "Bắt đầu ôn tập",
+  quiz_submit: "Nộp bài",
+  review_open: "Xem lại đáp án",
+  review_complete: "Hoàn thành xem lại",
+  news_view: "Xem tin",
+  ai_open: "Mở trợ lý học tập",
+  ai_prompt: "Hỏi trợ lý học tập",
+  ai_response: "Trợ lý học tập phản hồi",
+  profile_open: "Mở hồ sơ",
+  results_open: "Mở kết quả",
+  admin_open: "Mở quản trị",
+  admin_view_user: "Xem học viên",
+  admin_view_report: "Xem báo cáo"
+};
+
+export const activityTypeLabel = (value?: unknown, fallback = "Hoạt động học tập"): string => {
+  const code = normalizeStatusCode(value);
+  if (ACTIVITY_TYPE_LABELS[code]) return ACTIVITY_TYPE_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return fallback;
+};
+
+/**
+ * Metadata hoạt động (resourceTitle/resourceType/category, mã chuyên mục):
+ * mã chuyên mục/loại nội dung -> nhãn tiếng Việt, tiêu đề thật giữ nguyên,
+ * mã thô một token lạ -> nhãn dự phòng, không lộ mã thô.
+ */
+export const ACTIVITY_RESOURCE_LABELS: Record<string, string> = {
+  dashboard: "Trang chủ",
+  home: "Trang chủ",
+  trang_chu: "Trang chủ",
+  learning: "Học tập",
+  learn: "Học tập",
+  hoc_tap: "Học tập",
+  quiz: "Ôn tập",
+  on_tap: "Ôn tập",
+  luyen_tap: "Luyện tập",
+  exams: "Kiểm tra",
+  exam: "Kiểm tra",
+  kiem_tra: "Kiểm tra",
+  ranking: "Hồ sơ",
+  results: "Kết quả",
+  result: "Kết quả",
+  profile: "Hồ sơ",
+  ho_so: "Hồ sơ",
+  ca_nhan: "Hồ sơ",
+  admin: "Quản trị",
+  quan_tri: "Quản trị",
+  news: "Tin tức",
+  news_detail: "Chi tiết tin tức",
+  tin_tuc: "Tin tức",
+  legal: "Pháp luật",
+  phap_luat: "Pháp luật",
+  chinh_sach: "Chính sách",
+  aitutor: "Hỏi AI",
+  ai_tutor: "Hỏi AI",
+  ai: "Trợ lý học tập",
+  hoi_ai: "Hỏi AI",
+  quality: "Khám phá",
+  discover: "Khám phá",
+  kham_pha: "Khám phá",
+  chat_luong: "Chất lượng",
+  tab: "Chuyên mục",
+  topic: "Chuyên đề",
+  topics: "Chuyên đề",
+  document: "Tài liệu",
+  documents: "Tài liệu",
+  lesson: "Bài học",
+  lessons: "Bài học",
+  user: "Học viên",
+  unit: "Đơn vị",
+  report: "Báo cáo",
+  unknown: UNKNOWN_STATUS_LABEL
+};
+
+export const activityResourceLabel = (value?: unknown, fallback: string = UNKNOWN_STATUS_LABEL): string => {
+  const raw = String(value ?? "").trim();
+  if (!raw) return fallback;
+  const code = normalizeStatusCode(raw);
+  if (ACTIVITY_RESOURCE_LABELS[code]) return ACTIVITY_RESOURCE_LABELS[code];
+  if (ACTIVITY_TYPE_LABELS[code]) return ACTIVITY_TYPE_LABELS[code];
+  if (/[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  // Tiêu đề thật nhiều từ (kể cả không dấu) giữ nguyên; mã thô một token thì ẩn.
+  if (/\s/.test(raw)) return raw;
+  return fallback;
+};
+
+/** Alias cho metadata hoạt động nói chung (category/resourceType/resourceTitle). */
+export const activityMetadataLabel = activityResourceLabel;
