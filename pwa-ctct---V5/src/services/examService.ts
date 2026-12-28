@@ -7,6 +7,8 @@ import { cleanExamTitle, cleanExplanation } from "../utils/display";
 import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
 import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
 import { classifyOfficialScore, examAssessmentType, isOfficialPass, roundScore } from "../utils/assessment";
+import { legacyResultsToAttempts, mergeExamHistory } from "../utils/examHistoryRestore";
+import { authService } from "./authService";
 import {
   examWindowLabel, normalizeExamWindowValue, resolveExamQuestionCount,
 } from "../utils/examMeta";
@@ -885,7 +887,24 @@ export const examService = {
     // giữ dữ liệu cũ), không giả thành danh sách rỗng/0 lượt.
     const loadType = async (type:string) => { const all:any[]=[]; for(let page=1;page<=100;page++){ const rows:any=await apiClient.get<any>(`/api/exam-attempts/history?assessmentType=${type}&page=${page}&pageSize=100`); const items=Array.isArray(rows)?rows:rows?.history||rows?.items||[]; all.push(...items.map((row:any)=>({...row,assessmentType:type}))); const total=Number(rows?.total??rows?.pagination?.total??all.length); if(all.length>=total||items.length<100) break; } return all; };
     const [official, mock] = await Promise.all([loadType("official"), loadType("mock")]);
-    const seen = new Set<string>(); return [...official,...mock].filter((a:any)=>{const keys=[a?.id,a?.ResultID,a?.AttemptID,a?.resultId].filter(Boolean).map(String);if(!keys.length||keys.some(k=>seen.has(k)))return false;keys.forEach(k=>seen.add(k));return true;});
+    const seen = new Set<string>(); const backendHistory = [...official,...mock].filter((a:any)=>{const keys=[a?.id,a?.ResultID,a?.AttemptID,a?.resultId].filter(Boolean).map(String);if(!keys.length||keys.some(k=>seen.has(k)))return false;keys.forEach(k=>seen.add(k));return true;});
+    if (!isLegacyAppsScriptAuthMode()) return backendHistory;
+    // WP-06 P1: kỳ ngân hàng Apps Script ghi kết quả ở backend Kiểm
+    // tra/Thi thử, không ở lịch sử Auth. Khôi phục từ results/myResults
+    // (token phiên, chỉ lượt của chính tài khoản) sau mọi lần tải lại;
+    // lỗi nguồn là lỗi tải thật, không giả thành chưa có lịch sử.
+    const currentUserId = authService.getCurrentUser()?.id || "";
+    const loadLegacy = async (type: "official" | "mock") => {
+      try {
+        const payload = await this.getResultSummary({ apiSource: type });
+        return legacyResultsToAttempts(payload, type, currentUserId);
+      } catch (error: any) {
+        if (error?.code === "EXAM_SOURCE_NOT_CONFIGURED" || error?.code === "BACKEND_NOT_CONFIGURED") return [];
+        throw error;
+      }
+    };
+    const [legacyOfficial, legacyMock] = await Promise.all([loadLegacy("official"), loadLegacy("mock")]);
+    return mergeExamHistory(legacyOfficial, legacyMock, backendHistory);
   },
 
   async getExams(): Promise<Exam[]> {
