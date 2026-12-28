@@ -1,9 +1,14 @@
 # WP-06 — Acceptance Matrix (CI / RC / PERF / UI / Docs)
 
-Ngày lập: 2026-12-28 (Asia/Saigon). Phạm vi: PR #4/TEST — live Preview HEAD 5b8079c Actions #635 SUCCESS (test:ai+test:wp06 chạy thật), verifier 17/17, băng phiên đăng nhập không còn xuất hiện 3 lượt tải, Admin/người học sweep PASS sau sửa ẩn tổng hợp tương tác với người học; không merge,
-không Production, không secret. Baseline so sánh: `c748a86` (archive GitHub
-`hanhtrinhtudo/cds`, tải về `/tmp/cds-c748a86.zip`, build local cùng `node_modules`
-vì `dependencies`/`devDependencies`/`package-lock.json` giống hệt bản hiện tại).
+Ngày lập: 2026-12-28 (Asia/Saigon). Phạm vi: PR #4/TEST — **baseline bằng chứng
+bổ sung `8ad53fe`, CI #650** (HEAD cuối sau upload sẽ cập nhật vào runbook RC;
+không merge, không Production, không secret, giữ khóa Phòng HC-KT 2026-12 /
+mở Yên Thế 2026-12). Vòng bổ sung này chỉ thêm bằng chứng local/runtime cách
+ly tối đa; phần live Preview sau upload (Admin/Learner bấm thật, RBAC backend
+TEST đã deploy, Golden-25 live verifier, axe/screen reader trên DOM ghép) và
+**BE-02 source gốc đã tiếp nhận và tích hợp** (Kiểm tra 1.375 dòng, Thi thử 754 dòng bản TEST; exam-backends 116 checks PASS); còn BLOCKED bước deploy TEST thật cần chủ sở hữu đặt Script Properties/sao lưu/xác nhận Drive API
+ngoài vòng này — không kết luận DONE khi còn các phụ thuộc đó. Baseline so
+sánh hiệu năng: `c748a86` (số đo đã ghi ở PERF-01; archive local không còn).
 
 Liên kết các gói trước (không mở lại nhóm đã nghiệm thu, chỉ hồi quy):
 
@@ -25,14 +30,14 @@ không tuyên bố nghiệm thu thay anh.
 | ID | Nội dung | Bằng chứng | Trạng thái |
 |---|---|---|---|
 | BE-01 | Backend/API parity WP-06 (`scripts/wp06-backend.test.mts`, `test:wp06:backend`) | Chạy local 2026-12-28: **1156 checks PASS** (FE actions=101, routes TEST=104, PROD=104); FIX-01 port đủ 5 quality type + qualityAssertWrite_ guard, vm harness runtime bản sao cách ly 5/5, khóa HC-KT chặn/Yên Thế mở | **PASS (integration local, chờ live Apps Script)** |
-| BE-02 | Đối chiếu/khắc phục trên source gốc Kiểm tra/Thi thử | Project “Kiểm tra” (VITE_EXAM_API_URL) + “Thi thử” DQTV/LLTT (VITE_MOCK_EXAM_API_URL/VITE_TRY_EXAM_API_URL) chỉ có patch 194+312 dòng, thiếu source gốc; đầu vào cần chủ sở hữu ghi tại docs/apps-script/README.md | **BLOCKED** |
+| BE-02 | Source gốc Kiểm tra/Thi thử đã tích hợp patch bảo mật, chấm máy chủ, chống trùng, identity token, DQTV/LLTT tách; vm harness 116 checks PASS | runtime cách ly | **BLOCKED deploy TEST thật** (Script Properties, sao lưu, Drive API, deploy giữ URL do chủ sở hữu) |
 | BE-03 | Hồi quy WP-01–WP-05 không vỡ | Regression local 2026-12-28 PASS toàn bộ: `test:wp01`, `test:wp02`, `test:wp03-batch1..4`, `test:wp04`, `test:wp05` (chi tiết mục CI) | PASS (local, chờ live) |
 
 ## DATA — Dữ liệu
 
 | ID | Nội dung | Bằng chứng | Trạng thái |
 |---|---|---|---|
-| DATA-01 | Toàn vẹn dữ liệu synthetic: vai trò chuẩn, không trùng username/id, không orphan org/unit; cây tổ chức không vòng, alias phân giải đúng; vai trò lạ = quyền thấp nhất | `test:wp06:integration` local 2026-12-28: 3 checks DATA-01 PASS trong tổng 26/26 | PASS (local, chờ live) |
+| DATA-01 | Toàn vẹn dữ liệu synthetic: vai trò chuẩn, không trùng username/id, không orphan org/unit; cây tổ chức không vòng, alias phân giải đúng; vai trò lạ = quyền thấp nhất | `test:wp06:integration` local 2026-12-28: 3 checks DATA-01 PASS trong tổng 28/28 | PASS (local, chờ live) |
 | DATA-02 | Migration dry-run ×2 không trùng, giữ lịch sử; exam-create retry cùng payload/conflict khác payload, khóa theo actor | `test:wp06:integration`: 2 checks DATA-02 PASS | PASS (local, chờ live) |
 | DATA-03 | Báo cáo dedupe/đúng phạm vi đơn vị, thi thử/luyện tập tách riêng, điểm 0 được tính; khóa sổ HC-KT 2026-12, Yên Thế 2026-12 vẫn mở | `test:wp06:integration`: 2 checks DATA-03 PASS. Không ghi dữ liệu thật/Production trong WP-06 (phạm vi local; REC-02 chỉ trên bản sao `dist` ở `/tmp`) | PASS (local, chờ live) |
 
@@ -40,7 +45,7 @@ không tuyên bố nghiệm thu thay anh.
 
 | ID | Nội dung | Bằng chứng | Trạng thái |
 |---|---|---|---|
-| SEC-01 | RBAC 5 vai trò × quyền, guest/pending/suspended bị từ chối; vào/nộp kiểm tra + phạm vi dân quân đúng người/đơn vị; store local: người học khác/cán bộ ngoài phạm vi không đọc/ghi được | `test:wp06:integration` local 2026-12-28: 3 checks SEC-01 PASS | PASS (local, chờ live TEST RBAC) |
+| SEC-01 | RBAC 5 vai trò × quyền, guest/pending/suspended bị từ chối; vào/nộp kiểm tra + phạm vi dân quân đúng người/đơn vị; store local: người học khác/cán bộ ngoài phạm vi không đọc/ghi được; Admin/Learner/guest route+permission+report; **khóa kỳ: Admin ghi assessment vào HC-KT 2026-12 bị `REGISTER_LOCKED`, cùng kỳ Yên Thế ghi được, người học không khóa được sổ** | `test:wp06:integration` 3 checks SEC-01 PASS + `test:wp06:evidence` 3 checks RBAC PASS (2026-12-28); backend vm harness khóa kỳ ở `test:wp06:backend` 1156 checks | PASS (local/store+vm harness, chờ live TEST RBAC) |
 | SEC-02 | Cách ly Preview: thiếu/sai cấu hình thì chặn hoặc ghim TEST, không bao giờ trỏ Production | `test:wp06:integration`: SEC-02 PASS | PASS (local, chờ live) |
 | SEC-03 | Quét secret `src`/`dist` không có literal dạng credential (không in giá trị); AI guard từ chối thiếu nguồn/injection/đang thi/suy diễn tư tưởng; AI handler local 401 chưa đăng nhập, 403 cross-origin | `test:wp06:integration`: 3 checks SEC-03 PASS; runbook chỉ liệt kê **tên** biến môi trường, workflow không thêm secret/`continue-on-error` | PASS (local/tĩnh, chờ live) |
 
@@ -48,7 +53,8 @@ không tuyên bố nghiệm thu thay anh.
 
 | ID | Nội dung | Bằng chứng | Trạng thái |
 |---|---|---|---|
-| E2E-01 | Integration WP-06 (`scripts/wp06-integration.test.mts`, `test:wp06:integration`): điểm 0 thật tính đúng khác no-data; trùng attempt tính một lần mọi màn hình; ôn/thi thử/chính thức/kiểm tra lại tách riêng, giữ điểm gốc; chuyển đơn vị giữ lịch sử, đổi phạm vi, khóa sổ không đổi; ranh giới tháng `[from, toExclusive)`; lỗi tải không thành 0 giả | Chạy local 2026-12-28: **26/26 PASS** (gồm DATA/SEC/E2E/REC-01/PERF-02). Phần live còn lại theo chính script: phiên/banner Preview trên trình duyệt, thao tác Admin/người học, RBAC backend TEST đã deploy | PASS (local, chờ live) |
+| E2E-01 | Integration WP-06 (`scripts/wp06-integration.test.mts`, `test:wp06:integration`): điểm 0 thật tính đúng khác no-data; trùng attempt tính một lần mọi màn hình; ôn/thi thử/chính thức/kiểm tra lại tách riêng, giữ điểm gốc; chuyển đơn vị giữ lịch sử, đổi phạm vi, khóa sổ không đổi; ranh giới tháng `[from, toExclusive)`; lỗi tải không thành 0 giả | Chạy local 2026-12-28: **28/28 PASS** (gồm DATA/SEC/FIX-03/E2E/REC-01/PERF-02). Phần live còn lại theo chính script: phiên/banner Preview trên trình duyệt, thao tác Admin/người học, RBAC backend TEST đã deploy | PASS (local, chờ live) |
+| E2E-01..06 (bổ sung) | Chuỗi tường minh một dataset: điểm 0 thật, trùng attempt/event, tách ôn/thi thử/chính thức/kiểm tra lại, chuyển đơn vị, ranh giới tháng, lỗi tải không thành 0 — mỗi mục đối chiếu ≥2 đường suy ra độc lập (selector/profile/report) | `test:wp06:evidence` (`scripts/wp06-evidence.test.tsx`) local 2026-12-28: E2E-01..06 PASS trong tổng **12/12** (gồm RBAC/Golden-25/a11y DOM) | PASS (integration local, chờ live Preview) |
 | E2E-02 | Hồi quy giao diện WP-05 | `npm run test:wp05` local 2026-12-28 sau sửa typo script (`.mts`→`.mjs` cho responsive): 152 assertions PASS + responsive 11/11 widths PASS | PASS (local) |
 
 ## UI — UI-01 Audit accessibility tĩnh sâu (2026-12-28, local)
@@ -81,6 +87,20 @@ cùng phương pháp cho 0 phát hiện thật. Chưa chạy axe/screen reader/D
 tuyên bố "no Critical/Serious" theo chuẩn axe; kiểm chứng axe + trực quan trên Preview
 thuộc phần live chờ nghiệm thu.
 
+**Bổ sung rendered-DOM audit (SSR, 2026-12-28):** `test:wp06:evidence` render
+thật component dùng chung (Button/IconButton/Chip/Input/Select/Alert/
+EmptyState/Badge/link/img) bằng `react-dom/server` (5.970 byte markup) rồi
+audit DOM đã render theo phân loại axe-style: **Critical=0, Serious=0,
+Moderate=0** (tên nút/link, nhãn trường qua `label for=id`, `aria-describedby`
+không treo, không trùng id, không tabindex dương, không aria-hidden focusable,
+img có alt). Negative control cùng auditor trên markup lỗi cố ý: gắn cờ
+**Critical=4, Serious=4** — auditor không rỗng. Audit tĩnh toàn repo
+(`test:wp06:a11y`, 97 file): Critical=0, Serious=0, Moderate=6 (3 autoFocus
+OfficialExam, 3 duplicate-id nhánh loại trừ). **Giới hạn giữ nguyên:** đây là
+SSR markup component + audit tĩnh, **không phải axe-core** (không có trong
+node_modules) và không phải DOM ghép toàn ứng dụng/screen reader — phần đó
+vẫn live Preview.
+
 ## PERF — PERF-01 So hiệu năng với baseline c748a86 (2026-12-28, local)
 
 Phương pháp: build cả hai bản (`npm run build` PASS: baseline 13,0s, current 14,0s;
@@ -112,6 +132,21 @@ chưa đo mạng thật/Preview, chưa đo lazy chunk khi điều hướng.
 phân biệt lỗi tạm thời với auth/403/validation, số lần retry có giới hạn; chuỗi session
 `me()` chậm lần đầu tự phục hồi, cạn retry giữ dữ liệu cũ; `authService.me` lỗi tạm
 thời giữ phiên, verdict auth mới đăng xuất (kèm sửa session retry).
+
+**PERF bổ sung phân lớp (2026-12-28, `test:wp06:perf` =
+`scripts/wp06-perf-local.mts`, 5 run/lớp, median; FE-0 10 vòng sau 2 warmup):**
+
+| Lớp | Chỉ số | Median đo thật | Trước/sau |
+|---|---|---|---|
+| Frontend derive | FE-1 Học tập list 23 bài | 0,340–0,342 ms/iter | Trước vòng FIX-05: 7,71 ms → nay ~0,34 ms |
+| Frontend derive | FE-2 aggregate 574 người × 6 lượt | 0,81–1,19 ms | — |
+| Frontend tĩnh | FE-0 index+JS+CSS localhost | 6,46 / 7,80 / 11,89 ms (3 lượt, nhiễu localhost lớn) | Baseline c748a86 lượt 2: 7,569 ms — cùng bậc, không kết luận nhanh/chậm thật |
+| Frontend tĩnh | FE-0 bytes tải đầu raw/gzip9 | 868.248 / 255.581 | c748a86: 850.781 / 251.181 → raw +2,05%, gzip **+1,75%** (trong ngưỡng 10%) |
+| API client | API-1 overhead (tổng − upstream median) | 0,24–0,43 ms | Trước: 0,32 ms — cùng bậc |
+| Upstream (mock) | UP-1 latency tiêm 30 ms | 30,59–30,83 ms | Mock có chủ đích; **không phải** Apps Script/mạng thật |
+
+Giới hạn: synthetic + mock upstream + localhost; chưa đo Preview/mạng thật/
+Apps Script thật — phần live sau upload mới kết luận được độ trễ nghiệp vụ.
 
 ## REC — REC-01 Phục hồi lỗi local + REC-02 Diễn tập rollback local (2026-12-28)
 
@@ -149,11 +184,12 @@ vẫn thuộc Release Gate ORG-08/DI-10/DI-11.
 | `.github/workflows/phase01-integration.yml` | Giữ nguyên mọi bước cũ; thêm bước "WP-06 AI regression and WP-06 backend/integration": `npm run test:ai && npm run test:wp06`; không `continue-on-error` | DONE (cấu hình) |
 | `package.json` | Thêm `test:wp06:backend` = `tsx scripts/wp06-backend.test.mts`, `test:wp06:integration` = `tsx scripts/wp06-integration.test.mts`, `test:wp06` = chạy cả hai | DONE (cấu hình) |
 | `test:ai` local | PASS (kiểm tra giả lập provider: key/quota/model/rate-limit) | PASS (local) |
-| `test:wp06` local | PASS 2026-12-28: backend 1034 checks PASS (FE actions=101, routes TEST=104 PROD=104), integration 26/26 PASS (còn phần live Preview/Admin/người học theo ghi chú của script) | PASS (local) |
-| Regression toàn bộ local 2026-12-28 (sau sửa UI-01) | `test:wp01` PASS; `test:wp02` PASS (gồm API08 session 5/5); `test:wp03-batch1` PASS (10/10 + lesson upload + LIB); `test:wp03-batch2` PASS (attendance 14/14 + interactive); `test:wp03-batch3` PASS (B3-02 10/10 + B3-05); `test:wp03-batch4` PASS (FIX-01 16 + verifier); `test:wp04` PASS (responsive 11 widths, news 96, wp04 167, AI golden 166 assertions, learner R13–R20); `test:wp05` PASS (152 assertions + responsive 11/11) sau sửa typo script responsive `.mts`→`.mjs` trong `package.json` (trước sửa: MODULE_NOT_FOUND, wp05-ui vẫn 152 PASS); `test:ai` PASS (giả lập provider key/quota/model/rate-limit); `test:wp06` PASS (1034 + 26/26); `lint` PASS; `build` PASS (2 cảnh báo duplicate key `test:wp06*` có sẵn trong `package.json`, không ảnh hưởng lệnh hiệu lực) | PASS (local) |
+| `test:wp06` local | PASS 2026-12-28: backend **1156** checks (FE actions=101, routes TEST=104 PROD=104), integration **28/28**, evidence **12/12**, a11y tĩnh Critical=0/Serious=0/Moderate=6, release **10/10**, exam-backends **116** checks (BE-02 source tích hợp); còn phần live Preview/Admin/người học theo ghi chú của script | PASS (local) |
+| Regression toàn bộ local 2026-12-28 (vòng bổ sung baseline 8ad53fe) | `test:wp01` PASS; `test:wp02` PASS (gồm API08 session 5/5); `test:wp03-batch1` PASS (10/10 + lesson upload + LIB); `test:wp03-batch2` PASS (attendance 14/14 + interactive); `test:wp03-batch3` PASS (B3-02 10/10 + B3-05); `test:wp03-batch4` PASS (FIX-01 16 + verifier); `test:wp04` PASS (responsive 11 widths, news 96, wp04 167, AI golden 166 assertions, learner R13–R20); `test:wp05` PASS (152 assertions + responsive 11/11) sau sửa typo script responsive `.mts`→`.mjs` trong `package.json` (trước sửa: MODULE_NOT_FOUND, wp05-ui vẫn 152 PASS); `test:ai` PASS (giả lập provider key/quota/model/rate-limit); `test:wp06` PASS vòng bổ sung (backend 1156 + integration 28/28 + evidence 12/12 + a11y Critical/Serious=0 + release 10/10 + exam-backends 116); `lint` PASS; `build` PASS | PASS (local) |
 
-CI thật trên GitHub chưa chạy (không upload theo phạm vi) — CI-01 chỉ kết luận
-cấu hình đúng + lệnh chạy local tương đương, chưa kết luận Actions xanh.
+CI baseline vòng này: **#650 tại `8ad53fe`** (theo điều phối; vòng bổ sung không
+upload nên chưa có CI cho HEAD cuối — HEAD cuối + CI tương ứng cập nhật sau
+upload vào runbook). Lệnh local tương đương đã chạy PASS toàn bộ (mục dưới).
 
 ## GATE — 7 Release Gate bảo lưu từ WP-01
 
@@ -173,8 +209,8 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 ## Kết luận WP-06
 
 - BE-01 **PASS integration local**: parity 1156 checks, 5/5 quality type + guard runtime harness cách ly, không còn ngoại lệ.
-- BE-02 **BLOCKED**: thiếu source gốc Kiểm tra/Thi thử.
-- DATA/SEC/E2E/REC-01/PERF-02 **PASS local** (`test:wp06:integration` 26/26, gồm
+- BE-02 **BLOCKED deploy TEST thật**: source đã tích hợp + 116 checks PASS; chờ chủ sở hữu cấu hình Script Properties, sao lưu, xác nhận Drive API và deploy project TEST giữ URL.
+- DATA/SEC/E2E/REC-01/PERF-02 **PASS local** (`test:wp06:integration` 28/28, gồm
   sửa session retry), chờ kiểm chứng live Preview/Admin/người học + backend TEST đã deploy.
 - PERF-01 PASS trong ngưỡng 10% (số đo local); REC-02 PASS diễn tập rollback local
   (RTO 41,6/70,8 ms, RPO 0 phạm vi artifact, checksum khớp).
@@ -183,19 +219,39 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 - CI-01 cấu hình DONE, regression local toàn bộ WP-01–WP-06 + `test:ai` + lint + build
   PASS; chờ lần chạy Actions thật sau khi được phép upload.
 - 7 Release Gate: **PENDING PRODUCTION AUTHORIZATION**.
-- Kết luận FINAL FIX: **BLOCKED** đúng BE-02 (source gốc Kiểm tra/Thi thử) +
-  7 Release Gate **PENDING PRODUCTION AUTHORIZATION**; chưa READY FOR RELEASE
-  AUTHORIZATION. Phần live sau upload: Học tập load-state, Admin/Learner riêng,
-  RBAC backend TEST, Golden-25 live verifier.
+- Kết luận vòng bổ sung baseline `8ad53fe`: bằng chứng local/runtime cách ly
+  đã tối đa trong phạm vi (E2E-01..06 chuỗi 12/12 evidence, RBAC+khóa kỳ,
+  Golden-25 25 case 5×5 + pipeline sim 25/25/166 assertions, a11y tĩnh +
+  rendered-DOM SSR Critical/Serious=0, perf phân lớp frontend/API/upstream,
+  migration/backup/rollback bản sao TEST RTO ~1,6–2,3 ms/RPO 0/checksum/idempotent).
+  **Chưa DONE**: còn phụ thuộc (1) live Preview sau upload — Admin/Learner bấm
+  thật, RBAC backend TEST đã deploy, Golden-25 live verifier, axe/screen
+  reader DOM ghép, perf mạng thật; (2) **BE-02 source đã tích hợp, chờ deploy TEST thật**;
+  (3) 7 Release Gate **PENDING PRODUCTION AUTHORIZATION** riêng. Chưa READY
+  FOR RELEASE AUTHORIZATION.
 
 ## FINAL FIX & RELEASE READINESS (baseline 40f153e, local)
 | FIX | Bằng chứng | Mức | Trạng thái |
 |---|---|---|---|
 | FIX-01 | 5/5 quality type + guard, vm harness, 1156 checks | integration local | PASS, chờ live Apps Script |
-| FIX-02 | Định danh 2 project + đầu vào cần cấp tại README | static | BLOCKED source gốc |
+| FIX-02 | Source gốc tích hợp + harness 116 checks | runtime cách ly | BLOCKED deploy TEST thật |
 | FIX-03 | learningLoadDisplay initial/retry/timeout/stale/empty/success, integration 28/28 | unit/integration | PASS local, chờ live Preview |
 | FIX-04 | E2E-01..06 + RBAC local 28/28, Golden-25 166 assertions | integration local | PASS local, chờ live Admin/Learner riêng + Golden live |
 | FIX-05 | A11y audit tĩnh phân loại Critical=0 Serious=0 Moderate=6; perf nghiệp vụ local FE derive 7,71→0,41ms, API overhead 0,32ms | static/local | PASS phạm vi, không phải axe/DOM thật hay mạng thật |
 | FIX-06 | Migration dry-run idempotent, checksum, rollback 4 lớp RTO ~2,0ms RPO 0 trên bản sao synthetic, release 10/10 | integration local | PASS tiền phát hành, gate vẫn PENDING PRODUCTION AUTHORIZATION |
 | FIX-07 | Production bundle endpoint TEST 0 file, Preview ghim TEST, package trùng key 0, runbook/checksum cập nhật | integration/build | PASS local |
 | FIX-08 | Regression WP-01..06 + test:ai + lint + build PASS local | integration | PASS local, chờ CI HEAD cuối |
+
+## Bổ sung baseline 8ad53fe — phân mức bằng chứng (2026-12-28)
+
+| Hạng mục | Bằng chứng vòng này | Mức | Còn thiếu |
+|---|---|---|---|
+| E2E-01..06 | `test:wp06:evidence` 6/6 chuỗi một dataset + integration E2E-1..6 trong 28/28 | integration local (logic thật, synthetic) | Bấm Admin/Learner live Preview |
+| Golden-25 | 25 case/5 nhóm×5, evaluator PASS/FAIL/BLOCKED đúng; pipeline sim 25/25, 166 assertions (`test:wp04:ai-golden`) | unit/integration local | Live verifier `wp04_ai_golden=1` trên Preview TEST |
+| RBAC | Admin/Learner/guest/ngoài phạm vi + khóa kỳ HC-KT chặn/Yên Thế mở (evidence 3 checks, integration SEC-01, backend vm 1156) | store local + vm harness | RBAC backend TEST đã deploy (live) |
+| A11y | Tĩnh 97 file Critical=0/Serious=0/Moderate=6; rendered-DOM SSR component Critical=0/Serious=0 + negative control 4/4 | static + SSR markup | axe-core/screen reader/DOM ghép live |
+| Perf | Phân lớp FE derive ~0,34 ms, FE tĩnh gzip +1,75% vs c748a86, API overhead 0,24–0,43 ms, upstream mock 30,6 ms | local synthetic/mock/localhost | Preview/mạng/Apps Script thật |
+| Migration/backup/rollback | Dry-run không ghi, apply idempotent (re-run changes=0), checksum ổn định; rollback 4 lớp bản sao TEST RTO=1,6–2,3 ms (các lượt đo), RPO=0/0 giao dịch mất, journal replay idempotent, HC-KT khóa/Yên Thế mở sau rollback (`test:wp06:release` 10/10) | bản sao cách ly synthetic | Gate Production thật (ORG-08/DI-10/DI-11) |
+| Regression | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05, `test:ai`, `test:wp06` (1156+28/28+12/12+a11y+10/10+115), `lint`, `build` — PASS local 2026-12-28 | integration local | CI HEAD cuối sau upload |
+| BE-02 | Source gốc Kiểm tra/Thi thử đã tích hợp patch bảo mật, chấm máy chủ, chống trùng, identity token, DQTV/LLTT tách; vm harness 116 checks PASS | runtime cách ly | **BLOCKED deploy TEST thật** (Script Properties, sao lưu, Drive API, deploy giữ URL do chủ sở hữu) |
+| 7 Release Gate | ORG-05/06/08, BR-11, DI-07/10/11 | — | **PENDING PRODUCTION AUTHORIZATION** (riêng, không đóng bằng bằng chứng TEST) |

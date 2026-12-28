@@ -9,17 +9,17 @@ bởi chủ sở hữu.
 
 | Hạng mục | Giá trị |
 |---|---|
-| Baseline đối chiếu | `c748a86` (archive GitHub `hanhtrinhtudo/cds`) |
-| Bản current | Working tree local tại thời điểm lập runbook — **khi cắt RC phải chốt commit hash cụ thể**, không phát hành từ working tree chưa commit |
+| Baseline RC vòng này | **`8ad53fe`** (PR #4/TEST), **CI #650**; baseline so sánh hiệu năng `c748a86`. **HEAD cuối sau upload sẽ cập nhật tại đây** kèm CI tương ứng — không phát hành từ working tree chưa chốt HEAD |
+| Bản current / Preview | Deploy Preview của baseline `8ad53fe` (PR #4, cách ly TEST) theo điều phối vòng này; bằng chứng bổ sung local đo trên working tree tương ứng. Sau upload HEAD cuối: cập nhật SHA + CI + xác nhận Preview deploy của đúng HEAD đó trước nghiệm thu live |
 | Runtime | Node 24 (CI `setup-node` node-version 24; local đo bằng v24.22.1), npm 10.9.4 local |
 | Lệnh build | `npm run build` (vite build + esbuild `server.ts` → `dist/server.cjs`); Netlify `command = "npm run build"`, `publish = "dist"`, `functions = "netlify/functions"` |
-| Artifact local đo lại (2026-12-28, FIX-07) | `dist` 47 file; digest manifest SHA-256 (danh sách `path + sha256` từng file) `848966b72b149908bfc4fa5525ea72f7942dab3c26c431d0761bc2bb11386213`; JS chính `assets/index-CEqIew8Z.js` 736.120 byte. Đây là `dist` local hiện có, **không phải artifact RC** — `scripts/wp06-release-gates.test.mts` đo lại digest mỗi lần chạy; khi cắt RC phải build theo từng context (Preview/Production riêng, xem dưới) và ghi digest từng artifact |
+| Artifact local đo thật (2026-12-28 17:57 Asia/Saigon, sau `npm run build` PASS) | `dist` 47 file; digest manifest SHA-256 (danh sách `path + sha256` từng file) `50b9bc711f3d43f36f2cbb2b759028335b4417d58f058e97eac88f7ba28b2574`; JS chính `assets/index-BzG2D2Vf.js` 737.472 byte. `test:wp06:release` đo lại digest mỗi lần chạy — **khi chốt HEAD cuối sau upload phải build theo từng context (Preview/Production riêng) và ghi digest từng artifact của đúng HEAD đó**; hash trên là của working tree vòng bổ sung, không tự coi là artifact RC cuối |
 | Artifact baseline (rollback đích) | `dist` 45 file; digest `ddabd19f42a730e48f3131489a3e9c9be28d76b4b849c2c674502e0e55e8eb4e`; JS chính `assets/index-BSP5Yw_7.js` |
-| Kiểm thử kèm RC | `test:wp01…wp05`, `test:ai`, `test:wp06` (= `wp06-backend` + `wp06-integration` + `wp06-release`), `lint`, `build` — xem [ma trận WP-06](wp06-acceptance-matrix.md). `package.json`: 65 key script, trùng key = 0 (kiểm tra tự động trong `test:wp06:release`) |
+| Kiểm thử kèm RC | `test:wp01…wp05`, `test:ai`, `test:wp06` (= backend 1156 + integration 28/28 + evidence 12/12 + a11y + release 10/10 + exam-backends 116), `test:wp06:perf` (đo, không assert), `lint`, `build` — xem [ma trận WP-06](wp06-acceptance-matrix.md). `package.json`: 69 key script, trùng key = 0 (kiểm tra tự động trong `test:wp06:release`) |
 | Backend | Apps Script + Sheets là đường dữ liệu chính thức; TEST: project `V6_PRO_SHEET_API_REBUILT_STAGING`, spreadsheet `PTKV3_AUTH_PHASE01_TEST_20261224`; Production: project `auth` (chỉ chủ sở hữu deploy) |
 | Backend versions (đo 2026-12-28) | TEST và Production candidate giống nhau: `PERSISTENCE_BUILD_=7.1A-merged-auth-rc1`, `ANALYTICS_BUILD_=7.3-analytics-rc1`, `MILITIA_BUILD_=2026-12-23-phase01-remediation03-v5-role-leader` (trích tự động trong `test:wp06:release`; version deployment thật trên Apps Script do chủ sở hữu xác nhận khi deploy) |
-| Project Kiểm tra / Thi thử | Kiểm tra: `VITE_EXAM_API_URL`; Thi thử: `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL`; host `script.google.com`. Repo chỉ có patch, thiếu source gốc — BE-02 BLOCKED, chi tiết đầu vào chủ sở hữu tại [docs/apps-script/README.md](apps-script/README.md) |
-| Giới hạn đã biết | UI-01 PASS audit tĩnh local (28/28 nhãn, 17/17 type nút, 3/3 heading; axe/live chờ nghiệm thu); BE-01 PARTIAL — quality type `library`/`scenario`/`register`/`inspection`/`resolution_task` chưa port guard sang Production candidate; BE-02 BLOCKED thiếu source gốc Kiểm tra/Thi thử; DATA/SEC/E2E/REC/PERF PASS local chờ live; 7 Release Gate PENDING PRODUCTION AUTHORIZATION. Digest/asset ở trên đo trước vòng sửa UI-01 — **phải build và đo lại digest khi chốt RC** |
+| Project Kiểm tra / Thi thử | Kiểm tra: `VITE_EXAM_API_URL`; Thi thử: `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL`; host `script.google.com`. Source gốc đã tích hợp bản TEST (116 checks PASS); BE-02 BLOCKED deploy TEST thật, chi tiết cấu hình chủ sở hữu tại [docs/apps-script/README.md](apps-script/README.md) |
+| Giới hạn đã biết | A11y: tĩnh 97 file + rendered-DOM SSR component Critical/Serious=0, Moderate tĩnh=6; axe/screen reader/DOM ghép live chờ Preview. BE-01 PASS integration local (5/5 quality type + guard, vm harness; chờ live Apps Script). **BE-02 source đã tích hợp** (116 checks PASS), chờ deploy TEST thật do chủ sở hữu. DATA/SEC/E2E/Golden-25/PERF/REC PASS local phân mức trong ma trận, chờ live Preview sau upload. 7 Release Gate **PENDING PRODUCTION AUTHORIZATION** riêng. Chưa DONE/READY FOR RELEASE khi còn live + BE-02 + gate |
 
 Digest thay đổi mỗi lần build lại từ source khác — khi cắt RC, chốt một
 commit hash, build **riêng theo context** từ đúng commit đó (artifact
@@ -129,9 +129,10 @@ sau deploy. Nguyên tắc: quay về artifact trước đó nguyên vẹn, khôn
 - [ ] Artifact + digest + artifact rollback sẵn sàng; env đúng môi trường, không secret lộ.
 - [ ] 7 Release Gate: từng gate có kết quả đạt **hoặc** quyết định bảo lưu
       bằng văn bản của anh kèm rủi ro chấp nhận.
-- [ ] BE-02 hết BLOCKED hoặc được anh quyết định loại khỏi phạm vi phát hành;
-      ngoại lệ BE-01 (guard quality type) đã port xong hoặc được anh bảo lưu
-      bằng quyết định kèm rủi ro chấp nhận.
+- [ ] BE-02 hết BLOCKED deploy TEST thật (chủ sở hữu cấu hình/deploy; kết quả phải
+      được nghiệm thu riêng) hoặc được anh quyết định loại khỏi phạm vi
+      phát hành. BE-01 guard quality type đã port 5/5 (integration local);
+      còn kiểm chứng live Apps Script TEST sau deploy.
 
 **NO-GO** nếu bất kỳ điều nào: CI đỏ/bị bỏ bước; Preview trỏ nhầm Production;
 smoke fail; số liệu lệch giữa màn hình/backend; chưa có artifact rollback;
@@ -144,7 +145,7 @@ Chạy lại: `npm run test:wp06` (backend + integration + release; phần
 bundle build giả lập có thể bỏ qua bằng `WP06_SKIP_BUNDLE_CHECK=1` nhưng
 khi đó không tính là bằng chứng bundle).
 
-- **FIX-02 BLOCKED**: hai project Kiểm tra (`VITE_EXAM_API_URL`) và Thi
+- **FIX-02 BLOCKED deploy TEST thật**: hai project Kiểm tra (`VITE_EXAM_API_URL`) và Thi
   thử (`VITE_MOCK_EXAM_API_URL`/`VITE_TRY_EXAM_API_URL`), host
   `script.google.com`, repo chỉ có patch — đầu vào chủ sở hữu phải cấp và
   tiêu chí hết BLOCKED ghi tại [docs/apps-script/README.md](apps-script/README.md).
@@ -174,3 +175,20 @@ khi đó không tính là bằng chứng bundle).
   cấu hình Production trong env object nhúng sẵn, nhưng routing ghim TEST
   hoặc chặn — không gọi Production. Artifact/digest/backend versions đo
   lại ở mục 1; `package.json` không trùng key script.
+
+## 8. Bằng chứng bổ sung baseline 8ad53fe (2026-12-28, local cách ly)
+
+- Chạy lại: `npm run test:wp06` (backend + integration + evidence + a11y +
+  release + exam-backends), `npm run test:wp06:perf` (đo phân lớp),
+  regression `test:wp01…wp05` + `test:ai` + `lint` + `build` — PASS local.
+- E2E-01..06 chuỗi một dataset (`scripts/wp06-evidence.test.tsx`, 12/12 gồm
+  RBAC Admin/Learner/ngoài phạm vi/khóa kỳ HC-KT chặn–Yên Thế mở, Golden-25
+  25 case 5×5, rendered-DOM SSR a11y Critical/Serious=0 + negative control).
+- Perf phân lớp: FE derive ~0,34 ms, FE tĩnh gzip +1,75% vs c748a86, API
+  overhead 0,24–0,43 ms, upstream mock 30,6 ms — chưa phải Preview/mạng thật.
+- Migration/backup/rollback bản sao TEST: dry-run không ghi, idempotent,
+  checksum ổn định, RTO ~1,6–2,3 ms, RPO 0, journal replay idempotent.
+- **Còn live sau upload:** Admin/Learner bấm thật trên Preview của HEAD cuối,
+  RBAC backend TEST đã deploy, Golden-25 live verifier, axe/screen reader,
+  perf mạng thật, CI của HEAD cuối. **BE-02 source đã tích hợp, chờ deploy TEST thật.**
+  7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION**.
