@@ -4,6 +4,7 @@ import { AppCaption, AppHeading, AppText, Badge, Button, EmptyState } from "../.
 import { DrillDownPanelProps } from "./dashboardTypes";
 import { eventLabel, finiteMetric, formatTime, metricText, resourceTitleLabel } from "./dashboardUtils";
 import { canonicalUnitName } from "../../../utils/unitCatalog";
+import { formatViScore } from "../../../utils/display";
 
 const readString = (value: unknown, key: string): string => {
   if (!value || typeof value !== "object") return "";
@@ -41,8 +42,8 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
       <div className="mt-4 space-y-3">
         {selection.mode === "unit" && selection.unit && (
           <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
-            <AppText weight="black">{selection.unit.unit}</AppText>
-            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm luyện tập trung bình {metricText(selection.unit.averageScore)}</AppCaption>
+            <AppText weight="black">{canonicalUnitName(selection.unit.unit)}</AppText>
+            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm luyện tập trung bình {finiteMetric(selection.unit.averageScore) !== undefined ? formatViScore(selection.unit.averageScore) : "--"}</AppCaption>
           </div>
         )}
 
@@ -60,7 +61,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
               <Badge variant="info">{formatTime(selection.event.createdAt)}</Badge>
             </div>
             <AppCaption>{selection.event.fullName || selection.event.username || "Học viên"} • {canonicalUnitName(selection.event.unit)}</AppCaption>
-            {selection.event.resourceTitle && <AppCaption color="brand" className="mt-1 font-bold">{selection.event.resourceTitle}</AppCaption>}
+            {selection.event.resourceTitle && <AppCaption color="brand" className="mt-1 font-bold">{resourceTitleLabel(selection.event.resourceTitle)}</AppCaption>}
           </div>
         )}
 

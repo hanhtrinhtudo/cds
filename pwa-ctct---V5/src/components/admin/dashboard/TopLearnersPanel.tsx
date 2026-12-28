@@ -3,6 +3,8 @@ import { Medal } from "lucide-react";
 import { AppCaption, AppHeading, AppText, EmptyState, Skeleton } from "../../ui";
 import { LearnerSignal } from "./dashboardTypes";
 import { finiteMetric, formatTime, metricText } from "./dashboardUtils";
+import { formatViScore } from "../../../utils/display";
+import { canonicalUnitName } from "../../../utils/unitCatalog";
 
 interface TopLearnersPanelProps {
   loading: boolean;
@@ -38,7 +40,7 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{learner.fullName}</AppText>
-                <AppCaption truncate>{learner.unit || "Chưa xác định đơn vị"} • Điểm luyện tập trung bình {metricText(learner.averageScore)}{finiteMetric(learner.completedTopics) !== undefined ? ` • Hoàn thành ${metricText(learner.completedTopics)} bài` : ""}</AppCaption>
+                <AppCaption truncate>{canonicalUnitName(learner.unit)} • Điểm luyện tập trung bình {finiteMetric(learner.averageScore) !== undefined ? formatViScore(learner.averageScore) : "--"}{finiteMetric(learner.completedTopics) !== undefined ? ` • Hoàn thành ${metricText(learner.completedTopics)} bài` : ""}</AppCaption>
               </div>
               <AppCaption className="shrink-0 text-right">{formatTime(learner.latestActivity)}</AppCaption>
             </button>

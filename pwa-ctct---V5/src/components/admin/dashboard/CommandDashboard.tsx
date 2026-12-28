@@ -123,7 +123,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
 
   const openUnit = (unit: UnitProgressItem) => {
     setFilters(current => ({ ...current, unit: unit.unit || "all" }));
-    setSelection({ mode: "unit", title: `Đơn vị: ${unit.unit}`, unit });
+    setSelection({ mode: "unit", title: `Đơn vị: ${canonicalUnitName(unit.unit)}`, unit });
   };
 
   return (

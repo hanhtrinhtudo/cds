@@ -3,32 +3,13 @@ import { User } from "../../../types";
 import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone } from "./dashboardTypes";
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
 import { aggregatePracticeEvents } from "../../../utils/practiceStats";
+import { ACTIVITY_TYPE_LABELS, activityResourceLabel, activityTypeLabel } from "../../../utils/statusLabels";
+import { formatViNumber, formatViPercent } from "../../../utils/display";
 
-export const eventTypeLabel: Record<string, string> = {
-  LOGIN: "Đăng nhập",
-  LOGOUT: "Đăng xuất",
-  APP_OPEN: "Mở ứng dụng",
-  TAB_OPEN: "Mở chuyên mục",
-  OPEN_TOPIC: "Mở chuyên đề",
-  OPEN_DOCUMENT: "Mở tài liệu",
-  READ_PROGRESS: "Cập nhật tiến độ",
-  MARK_COMPLETE: "Hoàn thành bài học",
-  BOOKMARK_ADD: "Lưu bài học",
-  BOOKMARK_REMOVE: "Bỏ lưu bài học",
-  QUIZ_START: "Bắt đầu ôn tập",
-  QUIZ_SUBMIT: "Nộp bài",
-  REVIEW_OPEN: "Xem lại đáp án",
-  REVIEW_COMPLETE: "Hoàn thành xem lại",
-  NEWS_VIEW: "Xem tin",
-  AI_OPEN: "Mở trợ lý học tập",
-  AI_PROMPT: "Hỏi trợ lý học tập",
-  AI_RESPONSE: "Trợ lý học tập phản hồi",
-  PROFILE_OPEN: "Mở hồ sơ",
-  RESULTS_OPEN: "Mở kết quả",
-  ADMIN_OPEN: "Mở quản trị",
-  ADMIN_VIEW_USER: "Xem học viên",
-  ADMIN_VIEW_REPORT: "Xem báo cáo"
-};
+/** Nhãn loại hoạt động lấy từ ánh xạ tập trung; khóa giữ dạng mã gốc để tương thích nơi gọi cũ. */
+export const eventTypeLabel: Record<string, string> = Object.fromEntries(
+  Object.entries(ACTIVITY_TYPE_LABELS).map(([code, label]) => [code.toUpperCase(), label])
+);
 
 export const finiteMetric = (value: unknown): number | undefined => {
   if (value === null || value === undefined || value === "") return undefined;
@@ -37,13 +18,14 @@ export const finiteMetric = (value: unknown): number | undefined => {
 };
 export const metricText = (value: unknown, suffix = ""): string => {
   const number = finiteMetric(value);
-  if (number !== undefined) return `${Number.isInteger(number) ? number : number.toFixed(1)}${suffix}`;
-  if (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim())) return `${value}${suffix}`;
+  if (number !== undefined) return suffix === "%" ? formatViPercent(number, 1) : `${formatViNumber(number, 1)}${suffix}`;
+  if (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim())) return `${value.replace(/(\d)\.(\d)/g, "$1,$2")}${suffix}`;
   return "--";
 };
-export const eventLabel = (eventType?: string): string => eventTypeLabel[String(eventType || "")] || "Hoạt động học tập";
+export const eventLabel = (eventType?: string): string => activityTypeLabel(eventType);
 // Historical resourceTitle values are display-mapped only; stored history is unchanged.
-export const resourceTitleLabel = (value?: string): string => ({ ranking: "Xếp hạng", exams: "Kiểm tra" } as Record<string,string>)[String(value || "").trim().toLowerCase()] || String(value || "");
+// Mã chuyên mục/metadata thô (vd "news") ánh xạ tiếng Việt, mã lạ -> "Chưa xác định".
+export const resourceTitleLabel = (value?: string): string => activityResourceLabel(value);
 export const buildOverviewRequestFilters = (filters:{range:"today"|"7d"|"30d";unit:string;eventType?:string;search?:string}) => ({range:filters.range,unit:filters.unit==="all"?undefined:filters.unit,eventType:filters.eventType,query:filters.search,limit:100});
 
 export const formatTime = (value?: string): string => {
@@ -80,7 +62,7 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
   const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
   const loginEvents=finiteMetric(summary.loginEventsToday);
   return [
-    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
+    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${formatViPercent(rate, 1)})`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
     { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`${practice ? `${practice.count} lượt luyện tập hợp lệ duy nhất` : "Lượt luyện tập hợp lệ duy nhất"} ${rangeLabel} trong phạm vi đơn vị đã chọn, cùng định nghĩa với Báo cáo; không phải kết quả kiểm tra chính thức, tách riêng thi thử.`},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
@@ -176,7 +158,7 @@ export const deriveAlerts = (summary: AnalyticsSummary, units: UnitProgressItem[
       id: `slow-${unit.unit}`,
       severity: "warning",
       title: "Đơn vị chậm tiến độ",
-      description: `${unit.unit} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
+      description: `${canonicalUnitName(unit.unit)} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
       scope: "unit",
       recommendedAction: "Kiểm tra kế hoạch học tập và phân công đôn đốc."
     });

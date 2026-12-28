@@ -2,7 +2,8 @@ import React from "react";
 import { Activity, AlertTriangle, Award, BookOpenCheck, ClipboardCheck, Gauge, LogIn, TrendingDown } from "lucide-react";
 import { AppCaption, AppText, Badge, EmptyState, Skeleton } from "../../ui";
 import { CommandKpi } from "./dashboardTypes";
-import { metricText, toneBadgeVariant } from "./dashboardUtils";
+import { finiteMetric, metricText, toneBadgeVariant } from "./dashboardUtils";
+import { formatViScore } from "../../../utils/display";
 
 interface CommandKpiGridProps {
   loading: boolean;
@@ -62,7 +63,7 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
               {kpi.trend && <Badge variant={toneBadgeVariant(kpi.tone)}>{kpi.trend}</Badge>}
             </div>
             <AppText as="div" variant="headingM" weight="black" className="leading-none">
-              {metricText(kpi.value)}
+              {kpi.id === "averageScore" && finiteMetric(kpi.value) !== undefined ? formatViScore(kpi.value) : metricText(kpi.value)}
             </AppText>
             <AppCaption className="mt-1 font-bold leading-snug">{kpi.label}</AppCaption>
           </button>

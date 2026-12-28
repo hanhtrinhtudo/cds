@@ -2,6 +2,8 @@ import React from "react";
 import { AppCaption, AppHeading, AppText, Badge, EmptyState, Skeleton } from "../../ui";
 import { UnitProgressItem } from "./dashboardTypes";
 import { finiteMetric, metricText, toneBadgeVariant, unitStatus } from "./dashboardUtils";
+import { formatViScore } from "../../../utils/display";
+import { canonicalUnitName } from "../../../utils/unitCatalog";
 
 interface UnitProgressPanelProps {
   loading: boolean;
@@ -36,8 +38,8 @@ export default function UnitProgressPanel({ loading, available, units, onSelect 
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <AppText weight="black" truncate>{unit.unit}</AppText>
-                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động` : "Chưa có dữ liệu người tham gia"} • Điểm luyện tập trung bình {metricText(unit.averageScore)}</AppCaption>
+                    <AppText weight="black" truncate>{canonicalUnitName(unit.unit)}</AppText>
+                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động` : "Chưa có dữ liệu người tham gia"} • Điểm luyện tập trung bình {finiteMetric(unit.averageScore) !== undefined ? formatViScore(unit.averageScore) : "--"}</AppCaption>
                   </div>
                   <Badge variant={toneBadgeVariant(status.tone)}>{status.label}</Badge>
                 </div>
