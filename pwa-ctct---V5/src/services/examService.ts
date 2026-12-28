@@ -1,5 +1,5 @@
 import { apiClient } from "./apiClient";
-import { isVerifiedTestPreview, previewEnvValue, VERIFIED_TEST_BACKEND_URL } from "../config/previewBackend";
+import { isVerifiedTestPreview, previewEnvValue, VERIFIED_TEST_BACKEND_URL, VERIFIED_TEST_MOCK_EXAM_URL, VERIFIED_TEST_OFFICIAL_EXAM_URL } from "../config/previewBackend";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import { cdsLegacyService } from "./cdsLegacyService";
@@ -230,6 +230,13 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
 export const isTestExamBackend = (apiSource: "official" | "mock" = "official") =>
   VERIFIED_TEST_BACKEND_URL !== ""
   && (apiSource === "mock" ? getMockExamApiUrl() : getOfficialExamApiUrl()) === VERIFIED_TEST_BACKEND_URL;
+/** WP-06: Preview ghim đúng backend TEST độc lập Kiểm tra/Thi thử; luồng
+ *  startAttempt/submit đi qua postExamAction như Production nhưng tới
+ *  endpoint TEST, fail-closed ngoài deploy-preview build. */
+export const isPinnedTestExamBackend = (apiSource: "official" | "mock" = "official") =>
+  apiSource === "mock"
+    ? VERIFIED_TEST_MOCK_EXAM_URL !== "" && getMockExamApiUrl() === VERIFIED_TEST_MOCK_EXAM_URL
+    : VERIFIED_TEST_OFFICIAL_EXAM_URL !== "" && getOfficialExamApiUrl() === VERIFIED_TEST_OFFICIAL_EXAM_URL;
 
 const postTestJson = async <T>(
   action: string,
@@ -412,12 +419,17 @@ export const normalizeMockQuestions = (
 
 export const normalizeMockSubmitResponse = (payload: unknown, request: SubmitExamPayload): SubmitExamResponse => {
   const source = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-  const pct = request.total ? Math.round((request.correct / request.total) * 100) : 0;
-  const confirmed = source.ok === true || source.success === true || Boolean(source.attemptId || source.id);
+  const serverCorrect = Number(source.correct ?? source.score);
+  const serverTotal = Number(source.total ?? request.total);
+  const pct = serverTotal > 0 && Number.isFinite(serverCorrect)
+    ? Math.round((serverCorrect / serverTotal) * 100) : NaN;
+  const attemptId = String(source.attemptId || source.id || "");
+  const confirmed = (source.ok === true || source.success === true) && Boolean(attemptId)
+    && Number.isFinite(pct);
   return {
     ...source,
     ok: confirmed && source.ok !== false && source.success !== false,
-    attemptId: String(source.attemptId || source.id || request.attemptId || ""),
+    attemptId,
     ts: String(source.ts || source.timestamp || new Date().toISOString()),
     pct: Number(source.pct ?? source.percent ?? pct),
     apiSource: "mock"
@@ -522,6 +534,18 @@ export const examService = {
         mockApiError = false;
         return rows.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "mock" as const, mode: "mock" }));
       }
+      if (isPinnedTestExamBackend("mock")) {
+        const payload = await getJson<{ ok: boolean; banks: any[] }>("listBanks", {}, "mock", BANK_LIST_TIMEOUT_MS);
+        const banks = (payload.banks || []).flatMap((row: any) => {
+          const targetKey = String(row.target || "").toUpperCase();
+          if (targetKey !== "DQTV" && targetKey !== "LLTT") return [];
+          return normalizeMockBanks({ banks: [row] },
+            { key: targetKey, label: targetKey === "DQTV" ? "Dân quân tự vệ" : "Lực lượng thường trực",
+              folderId: String(row.folderId || "") });
+        });
+        mockApiError = false;
+        return banks;
+      }
       const folders = mockFolders();
       if (!folders.length) {
         throw new ExamLoadError("Chưa cấu hình nội dung thi thử.", { code: "EXAM_SOURCE_NOT_CONFIGURED" });
@@ -614,15 +638,18 @@ export const examService = {
   },
 
   async submitExamResultOnce(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
-    if (!(payload.total > 0) || payload.correct < 0 || payload.wrong < 0 || payload.skip < 0 || payload.correct + payload.wrong + payload.skip !== payload.total) throw new Error("Số câu đúng/sai/bỏ qua không khớp tổng số câu; chưa nộp bài.");
-    if (!payload.attemptId) payload = { ...payload, attemptId: newAttemptId() };
+    if (!(payload.total > 0) || payload.skip < 0 || payload.skip > payload.total
+      || payload.answers.length !== payload.total)
+      throw new Error("Bài làm chưa khớp tổng số câu của lượt máy chủ mở; chưa nộp bài.");
+    if (!payload.attemptId)
+      throw new Error("Thiếu mã lượt do máy chủ xác nhận; mở lại bài từ danh sách kỳ trước khi nộp.");
     const isMock = payload.extra?.apiSource === "mock" || payload.extra?.mode === "mock";
     const mockDetails = payload.answers.map(answer => ({
       index: answer.no,
       qid: answer.qid,
       question: answer.qtext,
       chosen: answer.chosen >= 0 ? String.fromCharCode(65 + answer.chosen) : "",
-      correct: answer.correctIndex >= 0 ? String.fromCharCode(65 + answer.correctIndex) : "",
+      correct: "", // đáp án đúng máy chủ giữ; không gửi/không lưu ở thiết bị
       explanation: ""
     }));
     const answersMap: Record<string, number[]> = {};
@@ -640,13 +667,14 @@ export const examService = {
       name: payload.userName,
       unit: payload.userUnit,
       position: String(payload.extra?.position || ""),
-      score: payload.correct,
       total: payload.total,
       details: mockDetails,
       topic: String(payload.extra?.target || ""),
       timestamp: new Date().toISOString()
     } : {
       ...payload,
+      correct: undefined, wrong: undefined,
+      answersDetail: undefined,
       token,
       action: "submit",
       attemptId: payload.attemptId || "",
@@ -658,11 +686,8 @@ export const examService = {
       target: String(payload.extra?.target || ""),
       name: payload.userName,
       unit: payload.userUnit,
-      score: payload.correct,
-      percent: payload.total ? Math.round((payload.correct / payload.total) * 100) : 0,
-      // Backend grading (EXAM-02): the server grades this answers map
-      // against its frozen snapshot; correct/score above are legacy
-      // compatibility fields and are never trusted by the TEST backend.
+      // Backend grading: máy chủ chấm answers map theo snapshot đóng băng;
+      // frontend không gửi điểm/đúng-sai tự tính từ đáp án chưa công bố.
       answers: answersMap
     };
     const submitSource = isMock ? "mock" : "official";
