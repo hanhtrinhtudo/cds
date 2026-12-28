@@ -24,8 +24,8 @@ không tuyên bố nghiệm thu thay anh.
 
 | ID | Nội dung | Bằng chứng | Trạng thái |
 |---|---|---|---|
-| BE-01 | Backend/API parity WP-06 (`scripts/wp06-backend.test.mts`, `test:wp06:backend`) | Chạy local 2026-12-28: **1034 checks PASS** (FE actions=101, routes TEST=104, PROD=104); Production candidate đã port 33 route. **Ngoại lệ còn mở:** quality type `library`/`scenario`/`register`/`inspection`/`resolution_task` chưa port guard sang Production candidate | **PARTIAL** (ngoại lệ quality type) |
-| BE-02 | Đối chiếu/khắc phục trên source gốc Kiểm tra/Thi thử | **Thiếu source gốc** Kiểm tra/Thi thử trong repo local — không có bản gốc để đối chiếu, không suy đoán nội dung | **BLOCKED** |
+| BE-01 | Backend/API parity WP-06 (`scripts/wp06-backend.test.mts`, `test:wp06:backend`) | Chạy local 2026-12-28: **1156 checks PASS** (FE actions=101, routes TEST=104, PROD=104); FIX-01 port đủ 5 quality type + qualityAssertWrite_ guard, vm harness runtime bản sao cách ly 5/5, khóa HC-KT chặn/Yên Thế mở | **PASS (integration local, chờ live Apps Script)** |
+| BE-02 | Đối chiếu/khắc phục trên source gốc Kiểm tra/Thi thử | Project “Kiểm tra” (VITE_EXAM_API_URL) + “Thi thử” DQTV/LLTT (VITE_MOCK_EXAM_API_URL/VITE_TRY_EXAM_API_URL) chỉ có patch 194+312 dòng, thiếu source gốc; đầu vào cần chủ sở hữu ghi tại docs/apps-script/README.md | **BLOCKED** |
 | BE-03 | Hồi quy WP-01–WP-05 không vỡ | Regression local 2026-12-28 PASS toàn bộ: `test:wp01`, `test:wp02`, `test:wp03-batch1..4`, `test:wp04`, `test:wp05` (chi tiết mục CI) | PASS (local, chờ live) |
 
 ## DATA — Dữ liệu
@@ -172,9 +172,7 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 
 ## Kết luận WP-06
 
-- BE-01 **PARTIAL**: parity 1034 checks PASS, Production candidate port 33 route;
-  ngoại lệ quality type `library`/`scenario`/`register`/`inspection`/`resolution_task`
-  chưa port guard.
+- BE-01 **PASS integration local**: parity 1156 checks, 5/5 quality type + guard runtime harness cách ly, không còn ngoại lệ.
 - BE-02 **BLOCKED**: thiếu source gốc Kiểm tra/Thi thử.
 - DATA/SEC/E2E/REC-01/PERF-02 **PASS local** (`test:wp06:integration` 26/26, gồm
   sửa session retry), chờ kiểm chứng live Preview/Admin/người học + backend TEST đã deploy.
@@ -185,8 +183,19 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 - CI-01 cấu hình DONE, regression local toàn bộ WP-01–WP-06 + `test:ai` + lint + build
   PASS; chờ lần chạy Actions thật sau khi được phép upload.
 - 7 Release Gate: **PENDING PRODUCTION AUTHORIZATION**.
-- Kết luận: **READY FOR INDEPENDENT ACCEPTANCE (TEST scope)** — không tự tuyên bố
-  nghiệm thu thay anh; **NO-GO Production** cho tới khi BE-02 hết BLOCKED (hoặc anh
-  quyết định loại khỏi phạm vi), ngoại lệ BE-01 được xử lý/bảo lưu có quyết định,
-  7 Release Gate có kết quả hoặc bảo lưu bằng văn bản, và anh cấp quyền phát hành
-  Production riêng.
+- Kết luận FINAL FIX: **BLOCKED** đúng BE-02 (source gốc Kiểm tra/Thi thử) +
+  7 Release Gate **PENDING PRODUCTION AUTHORIZATION**; chưa READY FOR RELEASE
+  AUTHORIZATION. Phần live sau upload: Học tập load-state, Admin/Learner riêng,
+  RBAC backend TEST, Golden-25 live verifier.
+
+## FINAL FIX & RELEASE READINESS (baseline 40f153e, local)
+| FIX | Bằng chứng | Mức | Trạng thái |
+|---|---|---|---|
+| FIX-01 | 5/5 quality type + guard, vm harness, 1156 checks | integration local | PASS, chờ live Apps Script |
+| FIX-02 | Định danh 2 project + đầu vào cần cấp tại README | static | BLOCKED source gốc |
+| FIX-03 | learningLoadDisplay initial/retry/timeout/stale/empty/success, integration 28/28 | unit/integration | PASS local, chờ live Preview |
+| FIX-04 | E2E-01..06 + RBAC local 28/28, Golden-25 166 assertions | integration local | PASS local, chờ live Admin/Learner riêng + Golden live |
+| FIX-05 | A11y audit tĩnh phân loại Critical=0 Serious=0 Moderate=6; perf nghiệp vụ local FE derive 7,71→0,41ms, API overhead 0,32ms | static/local | PASS phạm vi, không phải axe/DOM thật hay mạng thật |
+| FIX-06 | Migration dry-run idempotent, checksum, rollback 4 lớp RTO ~2,0ms RPO 0 trên bản sao synthetic, release 10/10 | integration local | PASS tiền phát hành, gate vẫn PENDING PRODUCTION AUTHORIZATION |
+| FIX-07 | Production bundle endpoint TEST 0 file, Preview ghim TEST, package trùng key 0, runbook/checksum cập nhật | integration/build | PASS local |
+| FIX-08 | Regression WP-01..06 + test:ai + lint + build PASS local | integration | PASS local, chờ CI HEAD cuối |

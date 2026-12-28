@@ -13,16 +13,19 @@ bởi chủ sở hữu.
 | Bản current | Working tree local tại thời điểm lập runbook — **khi cắt RC phải chốt commit hash cụ thể**, không phát hành từ working tree chưa commit |
 | Runtime | Node 24 (CI `setup-node` node-version 24; local đo bằng v24.22.1), npm 10.9.4 local |
 | Lệnh build | `npm run build` (vite build + esbuild `server.ts` → `dist/server.cjs`); Netlify `command = "npm run build"`, `publish = "dist"`, `functions = "netlify/functions"` |
-| Artifact current (đo 2026-12-28) | `dist` 47 file; digest manifest SHA-256 (danh sách `path + sha256` từng file) `6f9071bd3fdc60d1f956001a20fb4f851c83c190835de922db6115674a39eb28` |
-| Asset chính current | `assets/index-CxAO1g-A.js` 733.997 byte (gzip 230.576), `assets/index-BZM95N-E.css` 130.032 byte (gzip 23.247), tải đầu gzip 254.199 byte |
+| Artifact local đo lại (2026-12-28, FIX-07) | `dist` 47 file; digest manifest SHA-256 (danh sách `path + sha256` từng file) `848966b72b149908bfc4fa5525ea72f7942dab3c26c431d0761bc2bb11386213`; JS chính `assets/index-CEqIew8Z.js` 736.120 byte. Đây là `dist` local hiện có, **không phải artifact RC** — `scripts/wp06-release-gates.test.mts` đo lại digest mỗi lần chạy; khi cắt RC phải build theo từng context (Preview/Production riêng, xem dưới) và ghi digest từng artifact |
 | Artifact baseline (rollback đích) | `dist` 45 file; digest `ddabd19f42a730e48f3131489a3e9c9be28d76b4b849c2c674502e0e55e8eb4e`; JS chính `assets/index-BSP5Yw_7.js` |
-| Kiểm thử kèm RC | `test:wp01…wp05`, `test:ai`, `test:wp06` (= `wp06-backend` + `wp06-integration`), `lint`, `build` — xem [ma trận WP-06](wp06-acceptance-matrix.md) |
+| Kiểm thử kèm RC | `test:wp01…wp05`, `test:ai`, `test:wp06` (= `wp06-backend` + `wp06-integration` + `wp06-release`), `lint`, `build` — xem [ma trận WP-06](wp06-acceptance-matrix.md). `package.json`: 65 key script, trùng key = 0 (kiểm tra tự động trong `test:wp06:release`) |
 | Backend | Apps Script + Sheets là đường dữ liệu chính thức; TEST: project `V6_PRO_SHEET_API_REBUILT_STAGING`, spreadsheet `PTKV3_AUTH_PHASE01_TEST_20261224`; Production: project `auth` (chỉ chủ sở hữu deploy) |
+| Backend versions (đo 2026-12-28) | TEST và Production candidate giống nhau: `PERSISTENCE_BUILD_=7.1A-merged-auth-rc1`, `ANALYTICS_BUILD_=7.3-analytics-rc1`, `MILITIA_BUILD_=2026-12-23-phase01-remediation03-v5-role-leader` (trích tự động trong `test:wp06:release`; version deployment thật trên Apps Script do chủ sở hữu xác nhận khi deploy) |
+| Project Kiểm tra / Thi thử | Kiểm tra: `VITE_EXAM_API_URL`; Thi thử: `VITE_MOCK_EXAM_API_URL` / `VITE_TRY_EXAM_API_URL`; host `script.google.com`. Repo chỉ có patch, thiếu source gốc — BE-02 BLOCKED, chi tiết đầu vào chủ sở hữu tại [docs/apps-script/README.md](apps-script/README.md) |
 | Giới hạn đã biết | UI-01 PASS audit tĩnh local (28/28 nhãn, 17/17 type nút, 3/3 heading; axe/live chờ nghiệm thu); BE-01 PARTIAL — quality type `library`/`scenario`/`register`/`inspection`/`resolution_task` chưa port guard sang Production candidate; BE-02 BLOCKED thiếu source gốc Kiểm tra/Thi thử; DATA/SEC/E2E/REC/PERF PASS local chờ live; 7 Release Gate PENDING PRODUCTION AUTHORIZATION. Digest/asset ở trên đo trước vòng sửa UI-01 — **phải build và đo lại digest khi chốt RC** |
 
-Digest thay đổi mỗi lần build lại từ source khác — khi cắt RC, build một lần,
-ghi lại digest + commit hash vào phiếu phát hành, và dùng đúng artifact đó
-cho Preview lẫn Production (không build lại giữa chừng).
+Digest thay đổi mỗi lần build lại từ source khác — khi cắt RC, chốt một
+commit hash, build **riêng theo context** từ đúng commit đó (artifact
+Preview chứa pin backend TEST; artifact Production tuyệt đối không chứa
+endpoint TEST/catalog — FIX-07), ghi digest từng artifact vào phiếu phát
+hành, và không build lại giữa chừng trong cùng một context.
 
 ## 2. Biến môi trường (chỉ tên, không giá trị)
 
@@ -60,14 +63,16 @@ thiếu biến cách ly thì dừng (fail-closed), không deploy thử.
 3. **Apps Script TEST** (nếu RC có thay đổi backend): chủ sở hữu deploy project
    `V6_PRO_SHEET_API_REBUILT_STAGING` trong trình duyệt của mình; mèo con kiểm
    chứng từ bên ngoài (health + hành vi), không chiếm quyền trình duyệt.
-4. **Deploy Preview** từ đúng artifact RC; xác nhận Preview cách ly TEST.
+4. **Deploy Preview** từ artifact Preview của RC (cùng commit, build context deploy-preview); xác nhận Preview cách ly TEST.
 5. **Smoke Preview** (mục 4) + kiểm chứng trực tiếp Admin/người học trên
    desktop + 360/390px; đối chiếu số liệu giữa các màn hình.
 6. **Nghiệm thu độc lập** của anh trên Preview. Chưa đạt → sửa, quay lại bước 1
    với RC mới (không vá nóng trên artifact đã chốt).
 7. **Production — chỉ khi anh duyệt riêng** và 7 Release Gate có kế hoạch xử lý
    được duyệt: chủ sở hữu deploy Apps Script project `auth` (nếu có thay đổi
-   backend) **trước**, rồi mới deploy frontend Production từ artifact RC;
+   backend) **trước**, rồi mới deploy frontend Production từ artifact
+   Production của RC (build context production, đã kiểm tra không chứa
+   endpoint TEST);
    giữ sẵn artifact bản đang chạy + digest để rollback.
 8. **Smoke Production** (mục 4) ngay sau deploy; ghi bằng chứng vào phiếu
    phát hành (DI-11). Có dấu hiệu hỏng → rollback theo mục 5, không sửa trực
@@ -96,13 +101,21 @@ sau deploy. Nguyên tắc: quay về artifact trước đó nguyên vẹn, khôn
 2. Frontend: redeploy artifact bản trước (digest đã ghi ở phiếu phát hành);
    kiểm chứng digest khớp + smoke mục 4 (tiêu đề + asset + đăng nhập).
    Diễn tập local REC-02: rollback baseline 41,6 ms, khôi phục current 70,8 ms,
-   checksum khớp 100% — số local tham khảo, RTO Production đo thật khi diễn tập
-   tại Release Gate ORG-08.
+   checksum khớp 100%. Diễn tập FIX-06 (2026-12-28,
+   `scripts/wp06-release-gates.test.mts`): rollback đồng bộ
+   frontend/Apps Script/config/data trên bản sao cách ly + replay journal
+   giao dịch phát sinh sau backup (4 mục gồm 1 trùng lặp): RTO đo thật
+   ≈2,0 ms, RPO 0 ms / 0 giao dịch mất, checksum 4 lớp khớp backup, sổ
+   HC-KT 2026-12 vẫn khóa, Yên Thế 2026-12 vẫn mở. Số local tham khảo —
+   RTO/RPO Production đo thật khi diễn tập tại Release Gate ORG-08, và
+   RPO thật phụ thuộc journal/backup lưu tách khỏi hệ thống hỏng.
 3. Backend Apps Script: chủ sở hữu khôi phục phiên bản deployment trước của
    đúng project (`auth` cho Production, `V6_PRO_SHEET_API_REBUILT_STAGING` cho TEST).
-4. Dữ liệu: không xóa/sửa tay dữ liệu thật để "khớp" bản cũ; nếu RC đã ghi dữ
-   liệu theo định dạng mới, dừng và báo anh quyết định (RPO dữ liệu thật chưa
-   diễn tập — không tự suy RPO = 0 cho Production).
+4. Dữ liệu: không xóa/sửa tay dữ liệu thật để "khớp" bản cũ; giao dịch
+   phát sinh sau backup phải được bảo toàn bằng journal/replay idempotent
+   (đã diễn tập local FIX-06) hoặc đối chiếu thủ công có ghi nhận. Nếu RC
+   đã ghi dữ liệu theo định dạng không tương thích ngược, dừng và báo anh
+   quyết định — không tự suy RPO = 0 cho Production.
 5. Xác nhận sau rollback: smoke đạt, ghi RTO/RPO thật + nguyên nhân vào phiếu
    sự cố; RC hỏng bị loại, không tái sử dụng.
 
@@ -124,3 +137,40 @@ sau deploy. Nguyên tắc: quay về artifact trước đó nguyên vẹn, khôn
 smoke fail; số liệu lệch giữa màn hình/backend; chưa có artifact rollback;
 chưa có duyệt Production riêng của anh. NO-GO thì dừng ở Preview, không
 "deploy thử Production rồi sửa".
+
+## 7. Bằng chứng local FIX-02/04/06/07 (2026-12-28)
+
+Chạy lại: `npm run test:wp06` (backend + integration + release; phần
+bundle build giả lập có thể bỏ qua bằng `WP06_SKIP_BUNDLE_CHECK=1` nhưng
+khi đó không tính là bằng chứng bundle).
+
+- **FIX-02 BLOCKED**: hai project Kiểm tra (`VITE_EXAM_API_URL`) và Thi
+  thử (`VITE_MOCK_EXAM_API_URL`/`VITE_TRY_EXAM_API_URL`), host
+  `script.google.com`, repo chỉ có patch — đầu vào chủ sở hữu phải cấp và
+  tiêu chí hết BLOCKED ghi tại [docs/apps-script/README.md](apps-script/README.md).
+- **FIX-04 local PASS, chờ live**: E2E-1…E2E-6 (điểm 0 thật, trùng
+  attempt, tách ôn/thi thử/chính thức/kiểm tra lại, chuyển đơn vị, ranh
+  giới tháng, lỗi tải không thành 0) + SEC-01 RBAC (ma trận 5 vai trò,
+  phạm vi kiểm tra/dân quân, backend-local store) trong
+  `test:wp06:integration`; Golden-25 (25 case) trong
+  `test:wp04:ai-golden`. **Còn cần bấm live riêng**: Admin/người học trên
+  Deploy Preview (desktop + 360/390px), RBAC backend TEST đã deploy,
+  verifier trình duyệt (`wp03_verify=1`, `wp04_ai_golden=1`) — bằng chứng
+  local/verifier không thay thế bước này.
+- **FIX-06 tiền phát hành local PASS, gate vẫn chờ Production**: migration
+  dry-run không ghi, áp dụng idempotent (chạy lại 0 thay đổi), checksum
+  ổn định; rollback diễn tập đồng bộ 4 lớp + bảo toàn giao dịch phát sinh
+  (RTO/RPO đo ở mục 5). Cả 7 Release Gate (ORG-05/06/08, BR-11, DI-07/10/11)
+  vẫn **PENDING PRODUCTION AUTHORIZATION** — bằng chứng trên bản sao cách
+  ly synthetic không đóng gate trên dữ liệu/môi trường thật.
+- **FIX-07 bundle**: build giả lập env 2026-12-28 — Production
+  (`VITE_DEPLOY_CONTEXT=production`, endpoint Production giả lập): 45 file,
+  endpoint TEST xuất hiện 0 file, catalog Preview 0 file; Preview
+  (`deploy-preview` + `verified-test`): endpoint TEST 1 file, catalog
+  1 file (pin hoạt động). Cơ chế: pin TEST/catalog chỉ tồn tại trong build
+  deploy-preview (`src/config/previewBackend.ts`), production function
+  không chứa literal endpoint Apps Script mà kiểm chứng backend Preview
+  bằng fingerprint SHA-256. Lưu ý: bundle Preview có thể chứa giá trị
+  cấu hình Production trong env object nhúng sẵn, nhưng routing ghim TEST
+  hoặc chặn — không gọi Production. Artifact/digest/backend versions đo
+  lại ở mục 1; `package.json` không trùng key script.
