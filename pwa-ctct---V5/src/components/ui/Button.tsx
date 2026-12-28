@@ -40,6 +40,7 @@ export function Button({
   ref,
   type = "button",
   className = "",
+  style,
   children,
   ...props
 }: ButtonProps) {
@@ -49,6 +50,7 @@ export function Button({
       {...props}
       ref={ref}
       type={type}
+      style={{ minHeight: 52, ...style }}
       aria-busy={loading || undefined}
       disabled={isDisabled}
       className={[

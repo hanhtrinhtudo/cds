@@ -32,12 +32,14 @@ export function IconButton({
   icon,
   type = "button",
   className = "",
+  style,
   ...props
 }: IconButtonProps) {
   return (
     <button
       {...props}
       type={type}
+      style={{ minHeight: 52, ...style }}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={[
