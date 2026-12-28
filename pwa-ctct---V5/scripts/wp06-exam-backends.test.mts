@@ -241,11 +241,11 @@ function loadBackend(file: string, w: World) {
 
 const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   "Người dùng": [
-    ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái"],
-    ["u1", "Học Viên A", "learner.a", "Phòng Chính trị", "member", "active"],
-    ["u2", "Học Viên B", "learner.b", "Phòng Tham mưu", "member", "active"],
-    ["u3", "=HACK", "learner.c", "Phòng Chính trị", "member", "active"],
-    ["u-admin", "Quản Trị", "admin.test", "Ban CHQS", "admin", "active"],
+    ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái", "Đối tượng"],
+    ["u1", "Học Viên A", "learner.a", "Phòng Chính trị", "member", "active", "DQTV"],
+    ["u2", "Học Viên B", "learner.b", "Phòng Tham mưu", "member", "active", "LLTT"],
+    ["u3", "=HACK", "learner.c", "Phòng Chính trị", "member", "active", ""],
+    ["u-admin", "Quản Trị", "admin.test", "Ban CHQS", "admin", "active", ""],
   ],
   "Phiên đăng nhập": [
     ["Token", "UserID", "Hết hạn"],
@@ -299,15 +299,32 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(banks.banks.find((b: any) => b.bankId === "KT01").status, "open", "KT01 open");
   eq(banks.banks.find((b: any) => b.bankId === "KT02").status, "closed", "KT02 closed");
 
-  const questions = api.get({ action: "questions", bank: "KT01" });
-  eq(questions.ok, true, "KT questions ok");
-  eq(questions.questions.length, 3, "KT questions total");
-  eq(api.get({ action: "questions", bank: "KT02" }).error, "bank_ended", "KT closed bank questions refused");
-  eq(api.get({ action: "questions", bank: "NOPE" }).error, "bank_not_found", "KT unknown bank refused");
+  eq(api.get({ action: "questions", bank: "KT01" }).error, "start_attempt_required",
+    "KT GET questions closed (no unauthenticated answer leak)");
+  eq(api.post({ action: "startAttempt", bankId: "KT01", attemptId: "att-kt-1" }).error, "auth_required",
+    "KT startAttempt requires session");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "x" }).error,
+    "invalid_attempt_id", "KT startAttempt requires valid attemptId");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT02", attemptId: "att-kt-closed" }).error,
+    "bank_ended", "KT closed bank start refused");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "NOPE", attemptId: "att-kt-nope" }).error,
+    "bank_not_found", "KT unknown bank start refused");
+  const questions = api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-1" });
+  eq(questions.ok, true, "KT startAttempt ok");
+  eq(questions.questions.length, 3, "KT startAttempt total");
+  eq(questions.attemptId, "att-kt-1", "KT server attempt id");
+  ok(questions.questions.every((q: any) => q.correct === -1 && !("explanation" in q) && !("answer" in q)),
+    "KT startAttempt never returns correct answers/explanations");
+  const resumed = api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-other" });
+  eq(resumed.attemptId, "att-kt-1", "KT second start resumes the server-managed in-progress attempt");
+  eq(api.post({ action: "startAttempt", token: "tok-b", bankId: "KT01", attemptId: "att-kt-1" }).error,
+    "attempt_id_conflict", "KT attemptId bound to account (cross-account start conflicts)");
 
-  // Submit: forged name/count must be ignored; server grades the answers map.
+  // Server snapshot grading: known bank answers by qid (csv correct column,
+  // option permutation is server-side; snapshot in Attempts holds the key).
+  const snapshot = JSON.parse(examSs.getSheetByName("Attempts")!.data[1][6]);
   const answers: Record<string, number[]> = {};
-  questions.questions.forEach((q: any, i: number) => {
+  snapshot.forEach((q: any, i: number) => {
     answers[String(q.id)] = [i < 2 ? q.correct : (q.correct + 1) % q.opts.length];
   });
   const submitBody = {
@@ -331,21 +348,46 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(sum.getLastRow(), 2, "KT duplicate writes no second row");
   eq(api.post({ ...submitBody, token: "tok-b" }).error, "attempt_id_conflict",
     "KT same attemptId by another user conflicts");
+  const changedAnswers = { ...answers, [String(snapshot[0].id)]: [(snapshot[0].correct + 1) % snapshot[0].opts.length] };
+  eq(api.post({ ...submitBody, answers: changedAnswers }).error, "attempt_id_conflict",
+    "KT retry with different answers conflicts (fingerprint bound)");
   eq(api.post({ ...submitBody, token: "", attemptId: "att-kt-2" }).error, "auth_required",
     "KT submit without token refused");
   eq(api.post({ ...submitBody, token: "tok-expired", attemptId: "att-kt-2" }).error, "auth_required",
     "KT submit with expired token refused");
-  eq(api.post({ ...submitBody, attemptId: "att-kt-3", bankId: "KT02" }).error, "bank_ended",
-    "KT submit to closed bank refused");
-  eq(api.post({ ...submitBody, attemptId: "att-kt-4", total: 99 }).error, "invalid_submit_payload",
-    "KT total mismatch refused");
+  eq(api.post({ ...submitBody, attemptId: "" }).error, "invalid_attempt_id",
+    "KT submit without attemptId refused");
+  eq(api.post({ ...submitBody, attemptId: "att-kt-unknown" }).error, "attempt_not_found",
+    "KT submit without server attempt refused");
+  eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-1" }).error,
+    "attempt_already_submitted", "KT submitted attempt cannot restart");
+  // Fresh attempt for payload validation (learner B, own attempt).
+  const startB = api.post({ action: "startAttempt", token: "tok-b", bankId: "KT01", attemptId: "att-kt-b1" });
+  eq(startB.ok, true, "KT learner B own attempt");
+  const snapB = JSON.parse(examSs.getSheetByName("Attempts")!.data.find((r: any[]) => r[0] === "att-kt-b1")![6]);
+  const answersB: Record<string, number[]> = {};
+  snapB.forEach((q: any) => { answersB[String(q.id)] = [q.correct]; });
+  eq(api.post({ ...submitBody, token: "tok-b", attemptId: "att-kt-b1", answers: answersB, total: 99 }).error,
+    "invalid_submit_payload", "KT total mismatch refused");
+  eq(api.post({ ...submitBody, token: "tok-b", attemptId: "att-kt-b1",
+    answers: { ...answersB, "999": [0] } }).error, "question_not_in_attempt",
+    "KT question outside attempt refused");
+  eq(api.post({ ...submitBody, token: "tok-b", attemptId: "att-kt-b1",
+    answers: snapB.map((q: any) => ({ qid: q.id, chosen: q.correct })).concat([{ qid: snapB[0].id, chosen: 0 }]) }).error,
+    "duplicate_question", "KT duplicate question refused");
   const { answers: _drop, ...noAnswers } = submitBody;
-  eq(api.post({ ...noAnswers, attemptId: "att-kt-5" }).error, "invalid_submit_payload",
+  eq(api.post({ ...noAnswers, token: "tok-b", attemptId: "att-kt-b1" }).error, "invalid_submit_payload",
     "KT submit without answers refused (no client-trusted score)");
   eq(sum.getLastRow(), 2, "KT refused submits write nothing");
+  ok(!("review" in submitted), "KT submit does not publish answers without reveal policy");
 
   // Formula injection: authenticated name starting with '=' is escaped in Sheets.
-  const injected = api.post({ ...submitBody, token: "tok-c", attemptId: "att-kt-6" });
+  eq(api.post({ action: "startAttempt", token: "tok-c", bankId: "KT01", attemptId: "att-kt-6" }).ok, true,
+    "KT formula-name user starts own attempt");
+  const snapC = JSON.parse(examSs.getSheetByName("Attempts")!.data.find((r: any[]) => r[0] === "att-kt-6")![6]);
+  const answersC: Record<string, number[]> = {};
+  snapC.forEach((q: any) => { answersC[String(q.id)] = [q.correct]; });
+  const injected = api.post({ ...submitBody, token: "tok-c", attemptId: "att-kt-6", answers: answersC });
   eq(injected.ok, true, "KT submit for formula-name user ok");
   eq(sum.data[2][3], "'=HACK", "KT formula injection escaped");
 
@@ -442,18 +484,28 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "TT listBanks outside allowlist refused");
   ok(api.get({ action: "listBanks" }).banks.length >= 1, "TT listBanks defaults to configured DQTV/LLTT folders");
 
-  const questions = api.get({ action: "questions", sheetId: "file-dqtv", tab: "Câu hỏi" });
-  eq(questions.questions.length, 3, "TT questions DQTV");
-  eq(questions.questions[0].answer, "B", "TT question answer letter");
-  eq(api.get({ action: "questions", sheetId: "file-secret" }).error, "folder_not_allowed",
-    "TT questions outside allowlist refused (no arbitrary sheet read)");
-  const xlsx = api.get({ action: "questionsXlsx", fileId: "file-lltt", tab: "Câu hỏi" });
-  eq(xlsx.questions.length, 2, "TT questionsXlsx LLTT");
-  ok(w.trashed.length >= 1, "TT xlsx temp copy trashed");
-  eq(api.get({ action: "mixQuestions", folderId: "folder-dqtv", limit: "2" }).questions.length, 2,
-    "TT mixQuestions within allowlist");
-  eq(api.get({ action: "mixQuestions", folderId: "folder-other" }).error, "folder_not_allowed",
-    "TT mixQuestions outside allowlist refused");
+  eq(api.get({ action: "questions", sheetId: "file-dqtv", tab: "Câu hỏi" }).error, "start_attempt_required",
+    "TT GET questions closed (no unauthenticated answer leak)");
+  eq(api.get({ action: "questionsXlsx", fileId: "file-lltt" }).error, "start_attempt_required",
+    "TT GET questionsXlsx closed");
+  eq(api.get({ action: "mixQuestions", folderId: "folder-dqtv" }).error, "start_attempt_required",
+    "TT GET mixQuestions closed");
+  eq(api.post({ action: "startAttempt", examCode: "mock_DQTV_file-dqtv", attemptId: "att-tt-1", mode: "mock" }).error,
+    "auth_required", "TT startAttempt requires session");
+  eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-dqtv", attemptId: "x", mode: "mock" }).error,
+    "invalid_attempt_id", "TT startAttempt requires valid attemptId");
+  eq(api.post({ action: "startAttempt", token: "tok-b", examCode: "mock_DQTV_file-dqtv", attemptId: "att-tt-b-dqtv", mode: "mock" }).error,
+    "target_mismatch", "TT LLTT learner cannot start DQTV attempt (target bound)");
+  const questions = api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-dqtv", attemptId: "att-tt-1", mode: "mock" });
+  eq(questions.ok, true, "TT startAttempt mock ok");
+  eq(questions.questions.length, 3, "TT mock attempt total");
+  ok(questions.questions.every((q: any) => q.id && !("answer" in q) && !("explanation" in q) && q.correct === -1),
+    "TT mock attempt never returns answers/explanations");
+  eq(new Set(questions.questions.map((q: any) => q.id)).size, 3, "TT question ids unique in attempt");
+  const practice = api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-dqtv", attemptId: "att-tt-practice", mode: "practice" });
+  eq(practice.ok, true, "TT startAttempt practice ok");
+  ok(practice.questions.every((q: any) => ["A","B","C","D"].includes(q.answer)),
+    "TT practice (tự luyện) may view answers");
   eq(api.get({ action: "materials", folderId: "folder-dqtv" }).files.length, 1, "TT materials PDF");
   eq(api.get({ action: "materials", folderId: "folder-other" }).error, "folder_not_allowed",
     "TT materials outside allowlist refused");
@@ -464,9 +516,9 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     examCode: "mock_DQTV_file-dqtv", name: "Người Khác", unit: "Đơn vị khác",
     position: "", score: 3, total: 3, topic: "DQTV",
     details: [
-      { index: 1, question: "Câu DQTV một", chosen: "B", correct: "A" },
-      { index: 2, question: "Câu DQTV hai", chosen: "B", correct: "B" },
-      { index: 3, question: "Câu DQTV ba", chosen: "", correct: "A" },
+      { index: 1, qid: questions.questions.find((q: any) => q.question === "Câu DQTV một").id, question: "Câu DQTV một", chosen: "B", correct: "A" },
+      { index: 2, qid: questions.questions.find((q: any) => q.question === "Câu DQTV hai").id, question: "Câu DQTV hai", chosen: "B", correct: "B" },
+      { index: 3, qid: questions.questions.find((q: any) => q.question === "Câu DQTV ba").id, question: "Câu DQTV ba", chosen: "", correct: "A" },
     ],
   };
   const submitted = api.post(submitBody, { action: "submitResult" });
@@ -482,6 +534,14 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(sum.data[0][8], "attemptId", "TT legacy header order preserved");
 
   eq(api.post(submitBody, { action: "submitResult" }).duplicate, true, "TT duplicate attemptId");
+  eq(api.post({ ...submitBody, details: submitBody.details.map((d: any, i: number) => i === 0 ? { ...d, chosen: "A" } : d) },
+    { action: "submitResult" }).error, "attempt_id_conflict",
+    "TT retry with different answers conflicts (fingerprint bound)");
+  eq(api.post({ ...submitBody, attemptId: "" }, { action: "submitResult" }).error, "invalid_attempt_id",
+    "TT submit without attemptId refused");
+  eq(api.post({ ...submitBody, attemptId: "att-tt-unknown" }, { action: "submitResult" }).error, "attempt_not_found",
+    "TT submit without server attempt refused");
+  ok(!("review" in submitted), "TT mock submit does not publish answers");
   const rowsAfterDuplicate = sum.getLastRow();
   eq(api.post({ ...submitBody, token: "tok-b" }, { action: "submitResult" }).error,
     "attempt_id_conflict", "TT same attemptId by another user conflicts");
@@ -492,41 +552,67 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(api.post({ ...submitBody, attemptId: "att-tt-4", examCode: "mock_LLTT_file-dqtv", topic: "LLTT" },
     { action: "submitResult" }).error, "target_mismatch",
     "TT DQTV file submitted as LLTT refused (DQTV/LLTT separated)");
-  eq(api.post({ ...submitBody, attemptId: "att-tt-5", examCode: "mock_DQTV_file-secret" },
-    { action: "submitResult" }).error, "folder_not_allowed", "TT submit bank outside allowlist refused");
-  eq(api.post({ ...submitBody, attemptId: "att-tt-6", details: submitBody.details.slice(0, 2) },
+  eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-secret", attemptId: "att-tt-5", mode: "mock" }).error,
+    "folder_not_allowed", "TT start bank outside allowlist refused");
+  // Fresh mock attempt (practice attempt att-tt-practice is separate mode).
+  const start2 = api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-dqtv", attemptId: "att-tt-6", mode: "mock" });
+  eq(start2.attemptId, "att-tt-6", "TT new mock attempt after submitted one");
+  const details2 = start2.questions.map((q: any, i: number) => ({ index: i + 1, qid: q.id, question: q.question, chosen: "A" }));
+  eq(api.post({ ...submitBody, attemptId: "att-tt-6", details: details2.slice(0, 2) },
     { action: "submitResult" }).error, "invalid_submit_payload", "TT details/total mismatch refused");
-  eq(api.post({
-    ...submitBody, attemptId: "att-tt-7",
-    details: submitBody.details.map((d, i) => i === 0 ? { ...d, question: "Câu không có trong ngân hàng" } : d),
-  }, { action: "submitResult" }).error, "invalid_submit_payload", "TT unknown question refused");
+  eq(api.post({ ...submitBody, attemptId: "att-tt-6", total: 99, details: details2 },
+    { action: "submitResult" }).error, "invalid_submit_payload", "TT total mismatch refused");
+  eq(api.post({ ...submitBody, attemptId: "att-tt-6",
+    details: details2.map((d: any, i: number) => i === 0 ? { ...d, qid: "q_outside" } : d) },
+    { action: "submitResult" }).error, "question_not_in_attempt", "TT question outside attempt refused");
+  eq(api.post({ ...submitBody, attemptId: "att-tt-6",
+    details: details2.map((d: any, i: number) => i === 1 ? { ...d, qid: details2[0].qid } : d) },
+    { action: "submitResult" }).error, "duplicate_question", "TT duplicate question refused");
   eq(sum.getLastRow(), rowsAfterDuplicate, "TT refused submits write nothing");
 
-  // Submit LLTT (xlsx bank) for the same learner.
+  // Submit LLTT (xlsx bank) by LLTT learner B.
+  const llttStart = api.post({ action: "startAttempt", token: "tok-b", examCode: "mock_LLTT_file-lltt", attemptId: "att-tt-lltt", mode: "mock" });
+  eq(llttStart.ok, true, "TT LLTT startAttempt ok");
+  ok(w.trashed.length >= 1, "TT xlsx temp copy trashed");
   const llttSubmit = api.post({
-    action: "submitResult", token: "tok-a", attemptId: "att-tt-lltt",
+    action: "submitResult", token: "tok-b", attemptId: "att-tt-lltt",
     examCode: "mock_LLTT_file-lltt", score: 0, total: 2, topic: "LLTT",
-    details: [
-      { index: 1, question: "Câu LLTT một", chosen: "D", correct: "A" },
-      { index: 2, question: "Câu LLTT hai", chosen: "A", correct: "B" },
-    ],
+    details: llttStart.questions.map((q: any, i: number) => ({
+      index: i + 1, qid: q.id, question: q.question,
+      chosen: q.question === "Câu LLTT một" ? "D" : "A", correct: "B",
+    })),
   }, { action: "submitResult" });
   eq(llttSubmit.correct, 2, "TT LLTT xlsx bank graded server-side");
+
+  // Practice submit: recorded as practice, review published, not ranked.
+  const practiceSubmit = api.post({
+    action: "submitResult", token: "tok-a", attemptId: "att-tt-practice",
+    examCode: "mock_DQTV_file-dqtv", score: 0, total: 3, topic: "DQTV", mode: "practice",
+    details: practice.questions.map((q: any, i: number) => ({
+      index: i + 1, qid: q.id, question: q.question, chosen: q.answer,
+    })),
+  }, { action: "submitResult" });
+  eq(practiceSubmit.correct, 3, "TT practice graded");
+  eq(practiceSubmit.mode, "practice", "TT practice mode recorded");
+  ok(Array.isArray(practiceSubmit.review) && practiceSubmit.review.length === 3,
+    "TT practice submit publishes review answers");
 
   // myResults: session identity only.
   eq(api.get({ action: "myResults", bank: "mock_DQTV_file-dqtv", token: "tok-a" }).error, "unknown_action",
     "TT myResults is POST-only (token not in URL)");
   const mineDqtv = api.post({ action: "myResults", bank: "mock_DQTV_file-dqtv", token: "tok-a" });
-  eq(mineDqtv.rows.length, 1, "TT myResults DQTV own row only");
-  eq(mineDqtv.rows[0].userId, "u1", "TT myResults carries userId");
-  eq(mineDqtv.rows[0].pct, 33, "TT myResults pct");
+  eq(mineDqtv.rows.length, 2, "TT myResults DQTV own mock+practice rows only");
+  ok(mineDqtv.rows.every((r: any) => r.userId === "u1"), "TT myResults carries userId");
+  eq(mineDqtv.rows.find((r: any) => r.mode === "mock").pct, 33, "TT myResults mock pct");
   eq(api.post({ action: "myResults", name: "Học Viên A", unit: "Phòng Chính trị" }).error,
     "auth_required", "TT myResults by name+unit alone refused");
   const otherView = api.post({ action: "myResults", name: "Học Viên A", unit: "Phòng Chính trị", token: "tok-b" });
   ok(otherView.rows.every((r: any) => r.userId === "u2" && r.pct !== 33),
     "TT myResults cannot read another learner by name+unit (only own rows)");
   eq(api.post({ action: "myResults", token: "tok-a" }).rows.length, 2,
-    "TT myResults without bank returns own DQTV+LLTT rows");
+    "TT myResults without bank returns own mock+practice rows");
+  ok(api.post({ action: "myResults", token: "tok-a" }).rows.some((r: any) => r.mode === "practice"),
+    "TT myResults distinguishes practice mode");
 
   // Leaderboards stay separated by examCode/target.
   const boardDqtv = api.get({ action: "leaderboard", bank: "mock_DQTV_file-dqtv", scope: "user" });
@@ -536,11 +622,13 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   ok(!boardDqtv.items.some((i: any) => i.name === "Thường Trực Cũ"),
     "TT leaderboard DQTV excludes LLTT legacy row");
   const boardLltt = api.get({ action: "leaderboard", bank: "mock_LLTT_file-lltt", scope: "user" });
-  ok(boardLltt.items.some((i: any) => i.name === "Học Viên A" && i.pct === 100), "TT leaderboard LLTT A");
+  ok(boardLltt.items.some((i: any) => i.name === "Học Viên B" && i.pct === 100), "TT leaderboard LLTT B");
+  ok(!boardDqtv.items.some((i: any) => i.name === "Học Viên A" && i.pct === 100),
+    "TT leaderboard excludes practice 100% (mock 33% only)");
   ok(boardLltt.items.some((i: any) => i.name === "Thường Trực Cũ"),
     "TT leaderboard LLTT includes matching legacy row");
   eq(boardLltt.legacyRowsIncluded, 1, "TT legacy rows counted explicitly");
-  ok(!boardLltt.items.some((i: any) => i.name === "Học Viên B"),
+  ok(!boardLltt.items.some((i: any) => i.name === "Học Viên A"),
     "TT leaderboard LLTT excludes DQTV rows");
   eq(api.get({ action: "leaderboard", scope: "user" }).error, "bank_required",
     "TT leaderboard without bank refused (no DQTV/LLTT mixing)");
@@ -591,6 +679,11 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   ok((examService.match(/action: "submit(Result)?",\s*\n\s*token,/g) || []).length >= 1 &&
     examService.includes("token,\n      action: \"submit\""),
     "frontend submit/submitResult send session token");
+  ok(examService.includes('postExamAction<ExamQuestionsResponse>("startAttempt"') &&
+    examService.includes('postExamAction<unknown>("startAttempt"'),
+    "frontend opens official/mock attempts via POST startAttempt");
+  ok(!examService.includes('"questionsXlsx", { fileId: bank.mockFileId'),
+    "frontend no longer GETs mock questions with answers");
 }
 
 console.log(`wp06-exam-backends: ${n} checks PASS`);
