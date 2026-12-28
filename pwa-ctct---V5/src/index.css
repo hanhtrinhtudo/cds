@@ -2170,8 +2170,10 @@ table{font-size:14px}
     font-size: clamp(12.5px, 3.6vw, 16px) !important;
     line-height: 1.15 !important;
     letter-spacing: 0.01em;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
+  .app-top-unit-subtitle { white-space: normal; overflow-wrap: break-word; }
 }
 
 @media (max-width: 430px) {
@@ -2187,12 +2189,14 @@ table{font-size:14px}
     font-size: clamp(12.5px, 3.6vw, 15px) !important;
     line-height: 1.15 !important;
     letter-spacing: 0.01em;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .app-top-unit-subtitle {
     font-size: clamp(10px, 2.9vw, 11.5px);
     letter-spacing: 0;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .app-main-viewport { padding-inline: 10px !important; }
   .app-main-viewport :where(.grid, .flex) > * { min-width: 0; }
@@ -2234,3 +2238,7 @@ table{font-size:14px}
   line-height: 1.65;
   overflow-wrap: break-word;
 }
+
+/* WP-05: nav quản trị mobile cuộn ngang có dấu hiệu rõ (mờ cạnh phải + thanh cuộn mảnh). */
+.app-admin-nav-scroll { scrollbar-width: thin; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+@media (min-width: 768px) { .app-admin-nav-scroll { mask-image: none; } }

@@ -1179,7 +1179,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     logAnalyticsEvent("TAB_OPEN", {
       resourceType: "tab",
       resourceId: tab,
-      resourceTitle: tab,
+      resourceTitle: ({ dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra", ranking: "Hồ sơ", quality: "Khám phá", legal: "Pháp luật", news: "Tin tức", news_detail: "Tin tức", aitutor: "Trợ lý AI", admin: "Quản trị" } as Record<string, string>)[tab] || "Chuyên mục",
       metadata: arg?.id || arg?.title ? { targetId: arg.id, targetTitle: arg.title } : {}
     });
     if (tab === "admin") logAnalyticsEvent("ADMIN_OPEN", { resourceType: "admin" });
@@ -1272,15 +1272,15 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
-      && [360, 390].includes(wp04MobileWidth)) {
+      && [360, 375, 390, 414, 430, 768].includes(wp04MobileWidth)) {
     return (
       <main className="min-h-dvh bg-slate-200 p-3" aria-label={`Xem trước mobile ${wp04MobileWidth}px`}>
-        <p className="mx-auto mb-2 max-w-[390px] text-center text-sm font-bold">
+        <p className="mx-auto mb-2 text-center text-sm font-bold" style={{ maxWidth: wp04MobileWidth }}>
           Kiểm chứng mobile {wp04MobileWidth}px (TEST)
         </p>
         <iframe title={`CDS mobile ${wp04MobileWidth}px`}
           src={`${location.pathname}#/trang-chu`}
-          style={{ width: wp04MobileWidth, height: 844, maxWidth: "100%" }}
+          style={{ width: wp04MobileWidth, height: wp04MobileWidth >= 768 ? 1024 : 844, maxWidth: "100%" }}
           className="mx-auto block border border-slate-400 bg-white" />
       </main>
     );
@@ -1384,10 +1384,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               ★
             </div>
             <div className="app-top-brand-text min-w-0 lg:hidden">
-              <AppHeading level="h1" variant="title" color="inverse" truncate className="app-top-unit-title uppercase leading-none">
+              <AppHeading level="h1" variant="title" color="inverse" className="app-top-unit-title uppercase leading-tight break-words">
                 BAN CHQS XÃ YÊN THẾ
               </AppHeading>
-              <AppCaption as="p" color="inverse" truncate className="app-top-unit-subtitle mt-0.5 font-bold leading-tight text-[#f3dfae]">
+              <AppCaption as="p" color="inverse" className="app-top-unit-subtitle mt-0.5 font-bold leading-tight break-words text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
@@ -1402,7 +1402,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
           </div>
           
-          <div className="app-top-actions flex shrink-0 items-center gap-2.5">
+          <div className="app-top-actions flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {/* Admin toggle if instructor */}
             {isAdminRole && !previewAsLearner && (
               <button
@@ -1624,7 +1624,18 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter
+                    <><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {[
+                        { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news", { category: "Tra cứu văn bản chính sách" }) },
+                        { label: "Trợ lý AI", desc: "Hỏi đáp theo chuyên đề, có nguồn tham chiếu", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
+                        { label: "Pháp luật", desc: "Tình huống và kiến thức pháp luật", icon: Scale, go: () => handleNavigate("legal") }
+                      ].map(item => (
+                        <button key={item.label} type="button" onClick={item.go} className="flex min-h-[45px] items-start gap-3 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left shadow-[var(--app-shadow-low)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-red-800/30">
+                          <item.icon size={22} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
+                          <span className="min-w-0"><span className="block text-body font-extrabold text-[var(--app-color-text-primary)]">{item.label}</span><span className="mt-0.5 block text-body-s text-[var(--app-color-text-muted)]">{item.desc}</span></span>
+                        </button>
+                      ))}
+                    </section><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter
                       user={learnerUser}
                       users={previewAsLearner ? [] : users}
                       previewAsLearner={previewAsLearner}
