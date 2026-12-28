@@ -1,6 +1,6 @@
 # WP-06 — Acceptance Matrix (CI / RC / PERF / UI / Docs)
 
-Ngày lập: 2026-12-28 (Asia/Saigon). Phạm vi: **local only** — không upload, không merge,
+Ngày lập: 2026-12-28 (Asia/Saigon). Phạm vi: PR #4/TEST — live Preview HEAD 5b8079c Actions #635 SUCCESS (test:ai+test:wp06 chạy thật), verifier 17/17, băng phiên đăng nhập không còn xuất hiện 3 lượt tải, Admin/người học sweep PASS sau sửa ẩn tổng hợp tương tác với người học; không merge,
 không Production, không secret. Baseline so sánh: `c748a86` (archive GitHub
 `hanhtrinhtudo/cds`, tải về `/tmp/cds-c748a86.zip`, build local cùng `node_modules`
 vì `dependencies`/`devDependencies`/`package-lock.json` giống hệt bản hiện tại).
