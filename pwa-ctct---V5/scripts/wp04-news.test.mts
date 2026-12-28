@@ -395,8 +395,9 @@ eq([parsedNd[0].coquan, parsedNd[0].signer, parsedNd[0].documentKind, parsedNd[0
 ok(parsedNd[0].link === "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-434-2026-nd-cp-111.htm"
   && parsedNd[1].link.endsWith("nghi-dinh-so-72-2020-nd-cp-31579.htm"),
   "detail anchor associated with its own document block");
-ok(Number.isFinite(Date.parse(parsedNd[0].date)) && Number.isFinite(Date.parse(parsedNd[0].effectiveDate)),
-  "ban hành/hiệu lực parsed to ISO");
+eq([parsedNd[0].date, parsedNd[0].effectiveDate],
+  ["2026-12-04T00:00:00+07:00", "2026-12-04T00:00:00+07:00"],
+  "ban hành/hiệu lực keep Công báo calendar date (+07), never previous day");
 const parsedCv = backend.congbaoParseDocs_(
   feeds["https://congbao.chinhphu.vn/van-ban-dang-cong-bao/cong-van-l9.htm"].body, "Công văn");
 eq([parsedCv.length, parsedCv[0].effectiveDate], [1, ""],
