@@ -587,8 +587,13 @@ export const examService = {
     }));
     const answersMap: Record<string, number[]> = {};
     payload.answers.forEach(answer => { answersMap[String(answer.qid)] = answer.chosen >= 0 ? [answer.chosen] : []; });
+    // Token phiên để backend Kiểm tra/Thi thử xác thực danh tính và chấm
+    // bài cho đúng tài khoản; họ tên/đơn vị trong body chỉ là tương thích cũ.
+    let token: string | null = null;
+    try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
     const requestBody = isMock ? {
       action: "submitResult",
+      token,
       answers: answersMap,
       attemptId: payload.attemptId || "",
       examCode: payload.bankId,
@@ -602,6 +607,7 @@ export const examService = {
       timestamp: new Date().toISOString()
     } : {
       ...payload,
+      token,
       action: "submit",
       attemptId: payload.attemptId || "",
       // Alias tương thích các bản Apps Script Kiểm tra cũ/mới; giữ nguyên
@@ -620,8 +626,6 @@ export const examService = {
       answers: answersMap
     };
     const submitSource = isMock ? "mock" : "official";
-    let token: string | null = null;
-    try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
     const response = await fetch(
       isTestExamBackend(submitSource) ? (isMock ? getMockExamApiUrl() : getOfficialExamApiUrl()) : actionUrl(isMock ? "submitResult" : "submit", {}, submitSource),
       {
@@ -651,11 +655,35 @@ export const examService = {
   },
 
   async getResultSummary(params: ResultSummaryParams): Promise<any> {
-    if (params.apiSource === "mock") {
-      const payload = await getJson<unknown>("myResults", { name: params.user, unit: params.unit }, "mock");
-      return normalizeMockResults(payload);
+    // Kết quả cá nhân xác thực bằng token phiên trong POST body (không đặt
+    // token trên URL); backend không tra theo họ tên + đơn vị nữa (định
+    // danh yếu, lộ kết quả người khác).
+    let token: string | null = null;
+    try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+    const source = params.apiSource === "mock" ? "mock" : "official";
+    const action = source === "mock" ? "myResults" : "results";
+    if (isTestExamBackend(source)) {
+      const payload = await getJson<unknown>(action, { bank: params.bank, token }, source);
+      return source === "mock" ? normalizeMockResults(payload) : payload;
     }
-    return getJson<any>("results", { bank: params.bank, user: params.user, unit: params.unit });
+    const response = await fetchWithTimeout(actionUrl(action, {}, source), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, bank: params.bank || "", token }),
+      cache: "no-store",
+    });
+    const text = await response.text().catch(() => "");
+    let payload: any;
+    try { payload = JSON.parse(text); } catch {
+      throw new ExamLoadError("Máy chủ kiểm tra trả về dữ liệu không đúng định dạng.", { code: "INVALID_RESPONSE", retryable: response.ok });
+    }
+    if (!response.ok || payload?.ok === false) {
+      throw new ExamLoadError(String(payload?.error || "Không thể tải kết quả của đồng chí."), {
+        code: String(payload?.error || `HTTP_${response.status}`),
+        retryable: response.status >= 500,
+      });
+    }
+    return source === "mock" ? normalizeMockResults(payload) : payload;
   },
 
   async getLeaderboard(params: LeaderboardParams): Promise<LeaderboardResponse> {
