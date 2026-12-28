@@ -33,17 +33,26 @@ export const VERIFIED_TEST_BACKEND_URL = IS_DEPLOY_PREVIEW_BUILD
 export const VERIFIED_PREVIEW_CATALOG_URL = IS_DEPLOY_PREVIEW_BUILD
   ? "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec"
   : "";
+// WP-06: Preview gọi đúng hai backend TEST độc lập đã deploy (Kiểm tra /
+// Thi thử startAttempt phía máy chủ), không còn ghim luồng thi vào backend
+// Auth TEST và không bao giờ gọi Production. Literal chỉ tồn tại trong
+// build deploy-preview; Production dead-code-eliminate cả hai.
+export const VERIFIED_TEST_OFFICIAL_EXAM_URL = IS_DEPLOY_PREVIEW_BUILD
+  ? "https://script.google.com/macros/s/AKfycbw71CoTwRDRH19Rw8JEqj6sDMP_w9tlzLiLR6UrpVT_EE_ntZq5HZpAz0WFDLEyVRn7/exec"
+  : "";
+export const VERIFIED_TEST_MOCK_EXAM_URL = IS_DEPLOY_PREVIEW_BUILD
+  ? "https://script.google.com/macros/s/AKfycbyDFGlBYHZqlzhNDQltcr4khIVubici_DwLNSpLn5o5ittONoGVs-FmZQyef-GzTupfkA/exec"
+  : "";
 const CATALOG_KEYS = new Set(["VITE_LEARNING_API_URL", "VITE_MATERIALS_API_URL"]);
 
 const PINNED_KEYS = new Set([
   "VITE_LEGACY_AUTH_API_URL",
   "VITE_APPS_SCRIPT_API_URL",
   "VITE_PERSISTENCE_API_URL",
-  // WP-03 EXAM-01: official/mock exam sources route to the same pinned
-  // TEST Apps Script (it serves listBanks/questions/submit from the TEST
-  // assessment bank). They are never the Production exam/mock deployments,
-  // and the Drive bank folder ids below stay blocked so no Production
-  // bank file can be selected from a preview.
+  // WP-06: official/mock exam sources route to their own pinned TEST
+  // Apps Script deployments (startAttempt/submit server-graded). They are
+  // never the Production exam/mock deployments, and the Drive bank folder
+  // ids below stay blocked so no Production bank file can be selected.
   "VITE_EXAM_API_URL",
   "VITE_MOCK_EXAM_API_URL",
   "VITE_TRY_EXAM_API_URL",
@@ -83,7 +92,10 @@ export const DATA_SOURCE_PREVIEW_POLICIES: Readonly<Record<string, DataSourcePre
   VITE_AI_MODEL: "non-source",
 });
 
-export interface PreviewBackendPins { testBackendUrl: string; previewCatalogUrl: string; }
+export interface PreviewBackendPins {
+  testBackendUrl: string; previewCatalogUrl: string;
+  officialExamUrl?: string; mockExamUrl?: string;
+}
 
 export function resolvePreviewEnv(
   env: Record<string, string | undefined>,
@@ -91,6 +103,8 @@ export function resolvePreviewEnv(
   pins: PreviewBackendPins = {
     testBackendUrl: VERIFIED_TEST_BACKEND_URL,
     previewCatalogUrl: VERIFIED_PREVIEW_CATALOG_URL,
+    officialExamUrl: VERIFIED_TEST_OFFICIAL_EXAM_URL,
+    mockExamUrl: VERIFIED_TEST_MOCK_EXAM_URL,
   },
 ): string {
   const value = String(env[key] || "").trim();
@@ -98,6 +112,9 @@ export function resolvePreviewEnv(
   const isolation = String(env.VITE_BACKEND_ISOLATION || "").trim();
   if (context === "deploy-preview" && isolation === "verified-test") {
     if (key === "VITE_AUTH_MODE") return "legacy_apps_script";
+    if (key === "VITE_EXAM_API_URL") return pins.officialExamUrl ?? pins.testBackendUrl;
+    if (key === "VITE_MOCK_EXAM_API_URL" || key === "VITE_TRY_EXAM_API_URL")
+      return pins.mockExamUrl ?? pins.testBackendUrl;
     if (PINNED_KEYS.has(key)) return pins.testBackendUrl;
     if (CATALOG_KEYS.has(key)) return pins.previewCatalogUrl;
     if (BLOCKED_KEYS.has(key)) return "";
