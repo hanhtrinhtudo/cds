@@ -17,6 +17,9 @@ jobs:
       - name: WP-01 core business rules and security
         working-directory: pwa-ctct---V5
         run: npm run test:wp01 && npm run test:wp02 && npm run test:wp03-batch1 && npm run test:wp03-batch2 && npm run test:wp03-batch3 && npm run test:wp03-batch4 && npm run test:wp04 && npm run test:wp05 && npm run lint && npm run build
+      - name: WP-06 AI regression and WP-06 backend/integration
+        working-directory: pwa-ctct---V5
+        run: npm run test:ai && npm run test:wp06
       - working-directory: pwa-ctct---V5
         env:
           CDS_QUALITY_TEST_WORK_ROOT: ${{ runner.temp }}
