@@ -8,6 +8,9 @@ import { normalizeOfficialSubmitResponse } from "../utils/officialExamSubmit";
 import { normalizeMockLeaderboardPayload } from "../utils/leaderboard";
 import { classifyOfficialScore, examAssessmentType, isOfficialPass, roundScore } from "../utils/assessment";
 import {
+  examWindowLabel, normalizeExamWindowValue, resolveExamQuestionCount,
+} from "../utils/examMeta";
+import {
   dedupeExamsByBusinessKey,
   EXAM_ASSESSMENT_TIMEOUT_MS, EXAM_BANK_LIST_ATTEMPT_TIMEOUT_MS,
   ExamLoadError, combineExamSources, createSharedBankListLoader,
@@ -19,7 +22,7 @@ export { ExamLoadError };
 export interface ExamTarget {
   key: string;
   label: string;
-  questionCount?: number;
+  questionCount?: number | null;
 }
 
 export interface ExamBank {
@@ -34,9 +37,17 @@ export interface ExamBank {
   startAtLocal: string;
   endAtLocal: string;
   durationSec: number;
-  totalOverride: number;
-  questionCount: number;
+  /** Số câu cấu hình riêng; null = kỳ không cấu hình riêng. */
+  totalOverride: number | null;
+  /** Số câu thực tế backend đếm từ ngân hàng sẽ cấp; null = chưa xác định
+   *  (không mặc định 50), 0 = ngân hàng trống/không hợp lệ. */
+  questionCount: number | null;
+  configuredQuestionCount?: number | null;
+  actualQuestionCount?: number | null;
+  eligibleQuestionCount?: number | null;
+  questionCountValid?: boolean;
   targets: Array<string | ExamTarget>;
+  allowedUnits?: string[];
   apiSource: "official" | "mock";
   mockFileId?: string;
   allowReview?: boolean;
@@ -52,6 +63,7 @@ export interface ExamWithBank extends Exam {
   endAtLocal: string;
   durationSec: number;
   targets: ExamTarget[];
+  allowedUnits?: string[];
   folderId?: string;
   apiSource: "official" | "mock";
 }
@@ -325,7 +337,7 @@ const normalizeTargets = (value: unknown): ExamTarget[] => {
   if (Array.isArray(value)) return value.map(item => {
     if (item && typeof item === "object") {
       const row = item as Record<string, unknown>;
-      return { key: String(row.key || row.id || row.value || ""), label: String(row.label || row.name || row.key || ""), questionCount: row.questionCount === undefined ? undefined : Number(row.questionCount) };
+      return { key: String(row.key || row.id || row.value || ""), label: String(row.label || row.name || row.key || ""), questionCount: row.questionCount === undefined || row.questionCount === null || row.questionCount === "" ? null : Number(row.questionCount) };
     }
     return { key: String(item), label: String(item) };
   }).filter(item => item.key);
@@ -348,8 +360,14 @@ export const normalizeMockBanks = (
   return rows.filter(item => { const row = item && typeof item === "object" ? item as Record<string, unknown> : {}; const fid = String(row.id || row.fileId || row.bankId || ""); if (!fid || seenFiles.has(fid)) return false; seenFiles.add(fid); return true; }).map((item, index) => {
     const row = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const fileId = String(row.id || row.fileId || row.bankId || "");
-    const declaredCount = Number(row.questionCount ?? row.totalQuestions ?? row.total ?? row.count);
-    const questionCount = Number.isFinite(declaredCount) && declaredCount > 0 ? Math.floor(declaredCount) : 50;
+    // R01: số câu thực tế do backend đếm từ sheet ngân hàng. Backend cũ
+    // không trả số câu -> null (chưa xác định, khóa mở), không mặc định 50.
+    const rawCount = row.questionCount ?? row.totalQuestions ?? row.total ?? row.count;
+    const questionCount = rawCount === undefined || rawCount === null || rawCount === ""
+      ? null : Number(rawCount);
+    const rawConfigured = row.totalOverride ?? row.configuredQuestionCount;
+    const totalOverride = rawConfigured === undefined || rawConfigured === null || rawConfigured === ""
+      ? questionCount : Number(rawConfigured);
     const declaredDuration = Number(row.durationSec ?? row.durationSeconds);
     const durationSec = Number.isFinite(declaredDuration) && declaredDuration > 0 ? declaredDuration : 30 * 60;
     const title = cleanExamTitle(row.title || row.name, `Thi thử ${target.label}`);
@@ -365,8 +383,13 @@ export const normalizeMockBanks = (
       startAtLocal: "Không giới hạn",
       endAtLocal: "Không giới hạn",
       durationSec,
-      totalOverride: questionCount,
+      totalOverride,
       questionCount,
+      actualQuestionCount: questionCount,
+      configuredQuestionCount: totalOverride,
+      eligibleQuestionCount: row.eligibleQuestionCount === undefined || row.eligibleQuestionCount === null
+        ? undefined : Number(row.eligibleQuestionCount),
+      questionCountValid: typeof row.questionCountValid === "boolean" ? row.questionCountValid : undefined,
       targets: [{ key: target.key, label: target.label, questionCount }],
       apiSource: "mock",
       mockFileId: fileId,
@@ -390,7 +413,7 @@ export const normalizeMockQuestions = (
     const optionSource = row.options;
     const opts = Array.isArray(optionSource)
       ? optionSource.map(String)
-      : letters.map(letter => String(optionSource && typeof optionSource === "object" ? (optionSource as Record<string, unknown>)[letter] || "" : "")).filter(Boolean);
+      : letters.map(letter => String(optionSource && typeof optionSource === "object" ? (optionSource as Record<string, unknown>)[letter] || "" : "")); // giữ vị trí A-D, không dịch chỉ số đáp án
     const rawAnswer = row.answer ?? row.correct ?? -1;
     const correct = typeof rawAnswer === "string" && letters.includes(rawAnswer.toUpperCase())
       ? letters.indexOf(rawAnswer.toUpperCase())
@@ -409,7 +432,7 @@ export const normalizeMockQuestions = (
       questionType: String(row.questionType || row.type || "single"),
       explanation: String(row.explanation || "")
     };
-  }).filter(question => question.text && question.opts.filter(Boolean).length >= 2 && Number.isInteger(question.correct) && (question.correct === -1 || (question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]))); // correct=-1: đáp án máy chủ giữ (thi thử tính điểm)
+  }).filter(question => question.text && question.opts.length >= 2 && question.opts.every(Boolean) && Number.isInteger(question.correct) && (question.correct === -1 || (question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]))); // correct=-1: đáp án máy chủ giữ (thi thử tính điểm)
   const seenQ = new Set<string>(); const uniqueQuestions = questions.filter(q=>{const k=String(q.id);if(seenQ.has(k))return false;seenQ.add(k);return true;});
   return {
     ok: uniqueQuestions.length > 0,
@@ -459,16 +482,49 @@ export const normalizeMockResults = (payload: unknown) => {
 export const normalizeMockLeaderboard = (payload: unknown, params: LeaderboardParams): LeaderboardResponse =>
   normalizeMockLeaderboardPayload(payload, params);
 
-const bankToExam = (bank: ExamBank): ExamWithBank => ({
+/** Chuẩn hóa một dòng listBanks (Kiểm tra/Thi thử): giữ nguyên số câu
+ *  thực tế/cấu hình để phân giải nhất quán, cửa sổ không giới hạn/không
+ *  hợp lệ/sentinel -> "" + nhãn "Không giới hạn" (R01/R03). */
+export const normalizeExamBankRow = (bank: ExamBank, apiSource: "official" | "mock"): ExamBank => {
+  const raw = bank as unknown as Record<string, unknown>;
+  const numOrNull = (v: unknown) => v === undefined || v === null || v === "" ? null : Number(v);
+  const startAt = normalizeExamWindowValue(bank.startAt);
+  const endAt = normalizeExamWindowValue(bank.endAt);
+  return {
+    ...bank,
+    title: cleanExamTitle(bank.title),
+    apiSource,
+    mode: apiSource === "mock" ? "mock" : bank.mode,
+    startAt, endAt,
+    startAtLocal: examWindowLabel(startAt, bank.startAtLocal),
+    endAtLocal: examWindowLabel(endAt, bank.endAtLocal),
+    questionCount: numOrNull(raw.questionCount),
+    totalOverride: numOrNull(raw.totalOverride),
+    configuredQuestionCount: numOrNull(raw.configuredQuestionCount ?? raw.totalOverride),
+    actualQuestionCount: numOrNull(raw.actualQuestionCount ?? raw.questionCount),
+    eligibleQuestionCount: raw.eligibleQuestionCount === undefined || raw.eligibleQuestionCount === null
+      ? undefined : Number(raw.eligibleQuestionCount),
+    questionCountValid: typeof raw.questionCountValid === "boolean" ? raw.questionCountValid : undefined,
+    targets: normalizeTargets(bank.targets),
+  };
+};
+
+export const bankToExam = (bank: ExamBank): ExamWithBank => ({
   id: bank.bankId,
   bankId: bank.bankId,
   title: cleanExamTitle(bank.title),
   description: bank.mode === "mock" ? "Bài thi thử để tự đánh giá kết quả ôn luyện." : "Bài kiểm tra nhận thức theo kế hoạch của đơn vị.",
   topicIds: [],
   durationMinutes: Number(bank.durationSec) > 0 ? Math.ceil(Number(bank.durationSec) / 60) : 0,
-  questionCount: Number(bank.totalOverride || bank.questionCount || 0),
-  startDate: bank.startAt || new Date(0).toISOString(),
-  endDate: bank.endAt || new Date(8640000000000000).toISOString(),
+  // 0 = chưa xác định/không hợp lệ; nhãn + khóa mở do resolveExamQuestionCount.
+  questionCount: resolveExamQuestionCount(bank).count ?? 0,
+  totalOverride: bank.totalOverride ?? null,
+  configuredQuestionCount: bank.configuredQuestionCount ?? bank.totalOverride ?? null,
+  actualQuestionCount: bank.actualQuestionCount ?? bank.questionCount ?? null,
+  eligibleQuestionCount: bank.eligibleQuestionCount,
+  questionCountValid: bank.questionCountValid,
+  startDate: normalizeExamWindowValue(bank.startAt),
+  endDate: normalizeExamWindowValue(bank.endAt),
   passingScore: 5,
   allowReview: bank.allowReview !== false,
   status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
@@ -478,10 +534,11 @@ const bankToExam = (bank: ExamBank): ExamWithBank => ({
   bankMode: bank.mode,
   bankStatus: bank.status,
   statusLabel: bank.statusLabel,
-  startAtLocal: bank.startAtLocal,
-  endAtLocal: bank.endAtLocal,
+  startAtLocal: examWindowLabel(bank.startAt, bank.startAtLocal),
+  endAtLocal: examWindowLabel(bank.endAt, bank.endAtLocal),
   durationSec: Number(bank.durationSec || 0),
   targets: normalizeTargets(bank.targets),
+  allowedUnits: Array.isArray(bank.allowedUnits) ? bank.allowedUnits.map(String).filter(Boolean) : [],
   folderId: bank.folderId,
   apiSource: bank.apiSource
 });
@@ -515,7 +572,7 @@ export const examService = {
       const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "official", BANK_LIST_TIMEOUT_MS);
       const rows = examBanksFromPayload<ExamBank>(payload);
       const seenBanks = new Set<string>();
-      const banks = rows.filter(bank => bank?.bankId && !seenBanks.has(String(bank.bankId)) && seenBanks.add(String(bank.bankId))).map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "official" as const }));
+      const banks = rows.filter(bank => bank?.bankId && !seenBanks.has(String(bank.bankId)) && seenBanks.add(String(bank.bankId))).map(bank => normalizeExamBankRow(bank, "official"));
       fallbackUsed = false;
       return banks;
     } catch (error) {
@@ -539,7 +596,7 @@ export const examService = {
         const payload = await getJson<{ ok: boolean; banks: ExamBank[] }>("listBanks", {}, "mock", BANK_LIST_TIMEOUT_MS);
         const rows = examBanksFromPayload<ExamBank>(payload);
         mockApiError = false;
-        return rows.map(bank => ({ ...bank, title: cleanExamTitle(bank.title), apiSource: "mock" as const, mode: "mock" }));
+        return rows.map(bank => normalizeExamBankRow(bank, "mock"));
       }
       if (isPinnedTestExamBackend("mock")) {
         const payload = await getJson<{ ok: boolean; banks: any[] }>("listBanks", {}, "mock", BANK_LIST_TIMEOUT_MS);
@@ -586,12 +643,14 @@ export const examService = {
       "grantRetake", { ...input, reason: input.reason.trim() }, "official");
   },
 
-  async getMockExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
+  async getMockExamQuestions(bankId: string, target?: string, expectedQuestionCount?: number): Promise<ExamQuestionsResponse> {
     if (isTestExamBackend("mock")) {
-      const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target }, "mock");
+      const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target, expectedQuestionCount }, "mock");
       if (!Array.isArray(payload.questions) || !payload.questions.length) throw new Error("Ngân hàng Thi thử không có câu hỏi");
+      if (expectedQuestionCount && payload.questions.length !== expectedQuestionCount)
+        throw new Error(`Số câu máy chủ cấp (${payload.questions.length} câu) không khớp số câu của kỳ (${expectedQuestionCount} câu); chưa mở bài.`);
       mockApiError = false;
-      return payload;
+      return { ...payload, total: payload.questions.length };
     }
     let bank = mockBankRegistry.get(bankId);
     if (!bank) {
@@ -599,24 +658,32 @@ export const examService = {
       bank = mockBankRegistry.get(bankId);
     }
     if (!bank?.mockFileId) throw new Error("Không tìm thấy nội dung thi thử.");
-    // Máy chủ mở lượt thi thử (mock): đóng băng bộ đề, không trả đáp án.
+    const resolved = resolveExamQuestionCount(bank, target);
+    if (!resolved.valid || resolved.count === null) throw new Error(resolved.blockReason || "Chưa xác định được số câu của kỳ thi thử.");
+    const expected = expectedQuestionCount ?? resolved.count;
+    if (expected !== resolved.count) throw new Error("Số câu của kỳ đã thay đổi; đồng chí tải lại danh sách trước khi bắt đầu.");
+    // Máy chủ mở lượt thi thử (mock): đóng băng bộ đề, không trả đáp án;
+    // expectedQuestionCount để máy chủ từ chối nếu ngân hàng đã đổi số câu.
     const payload = await postExamAction<unknown>("startAttempt", {
       attemptId: newAttemptId(), examCode: bank.bankId, mode: "mock",
       topic: target || normalizeTargets(bank.targets)[0]?.key || "",
+      expectedQuestionCount: expected,
     }, "mock");
     const normalized = normalizeMockQuestions(payload, bank, target || normalizeTargets(bank.targets)[0]?.key);
     if (!normalized.questions.length) throw new Error("Ngân hàng Thi thử không có câu hỏi");
+    if (normalized.questions.length !== expected)
+      throw new Error(`Số câu máy chủ cấp (${normalized.questions.length} câu) không khớp số câu của kỳ (${expected} câu); chưa mở bài.`);
     mockApiError = false;
     return normalized;
   },
 
-  async getExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
+  async getExamQuestions(bankId: string, target?: string, expectedQuestionCount?: number): Promise<ExamQuestionsResponse> {
     if (bankId.startsWith("fallback_")) throw new Error("Nguồn đề dự phòng không được phép dùng cho kiểm tra chính thức.");
     try {
       const payload = isTestExamBackend("official")
-        ? await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target })
+        ? await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target, expectedQuestionCount })
         : await postExamAction<ExamQuestionsResponse>("startAttempt", {
-            attemptId: newAttemptId(), bankId, target: target || "",
+            attemptId: newAttemptId(), bankId, target: target || "", expectedQuestionCount,
           }, "official");
       if (!Array.isArray(payload.questions) || payload.questions.length === 0) throw new Error("Ngân hàng đề không có câu hỏi");
       const seenQ = new Set<string>();
@@ -632,9 +699,11 @@ export const examService = {
         versionLabel: String(row.versionLabel || row.version || ""),
         questionType: String(row.questionType || row.type || "single"),
         explanation: String(row.explanation || "")
-      })).filter(q => q.text && q.opts.filter(Boolean).length >= 2 && Number.isInteger(q.correct) && (q.correct === -1 || (q.correct >= 0 && q.correct < q.opts.length))) // correct=-1: đáp án máy chủ giữ
+      })).filter(q => q.text && q.opts.length >= 2 && q.opts.every(Boolean) && Number.isInteger(q.correct) && (q.correct === -1 || (q.correct >= 0 && q.correct < q.opts.length))) // correct=-1: đáp án máy chủ giữ
         .filter(q => { const k = String(q.id); if (seenQ.has(k)) return false; seenQ.add(k); return true; });
       if (!questions.length) throw new Error("Ngân hàng đề không có câu hỏi hợp lệ");
+      if (expectedQuestionCount && questions.length !== expectedQuestionCount)
+        throw new Error(`Số câu máy chủ cấp (${questions.length} câu) không khớp số câu của kỳ (${expectedQuestionCount} câu); chưa mở bài.`);
       fallbackUsed = false;
       return { ...payload, questions, total: questions.length };
     } catch (error) {
@@ -855,7 +924,9 @@ export const examService = {
         const byId = new Map(banks.map(e => [e.id, e]));
         for (const raw of assessmentResult.value) {
           const prev: any = byId.get(raw.id);
-          byId.set(raw.id, { ...(prev || {}), ...raw, bankId: prev?.bankId || raw.id, apiSource: prev?.apiSource || raw.assessmentType || "official", targets: prev?.targets, bankStatus: prev?.bankStatus || raw.bankStatus, statusLabel: prev?.statusLabel || raw.statusLabel, startAtLocal: prev?.startAtLocal || raw.startDate || "", endAtLocal: prev?.endAtLocal || raw.endDate || "", status: prev?.bankStatus === "open" ? "active" : prev?.bankStatus === "closed" ? "expired" : prev ? "inactive" : raw.status });
+          const startDate = normalizeExamWindowValue(prev?.startDate || raw.startDate);
+          const endDate = normalizeExamWindowValue(prev?.endDate || raw.endDate);
+          byId.set(raw.id, { ...(prev || {}), ...raw, bankId: prev?.bankId || raw.id, apiSource: prev?.apiSource || raw.assessmentType || "official", targets: prev?.targets, allowedUnits: prev?.allowedUnits, bankStatus: prev?.bankStatus || raw.bankStatus, statusLabel: prev?.statusLabel || raw.statusLabel, startDate, endDate, startAtLocal: examWindowLabel(startDate, prev?.startAtLocal), endAtLocal: examWindowLabel(endDate, prev?.endAtLocal), questionCount: prev?.questionCount ?? raw.questionCount, totalOverride: prev?.totalOverride ?? raw.totalOverride ?? null, configuredQuestionCount: prev?.configuredQuestionCount ?? raw.configuredQuestionCount ?? raw.questionCount, actualQuestionCount: prev?.actualQuestionCount ?? raw.actualQuestionCount ?? null, eligibleQuestionCount: prev?.eligibleQuestionCount ?? raw.eligibleQuestionCount, questionCountValid: prev?.questionCountValid ?? raw.questionCountValid, status: prev?.bankStatus === "open" ? "active" : prev?.bankStatus === "closed" ? "expired" : prev ? "inactive" : raw.status });
         }
         exams = [...byId.values()] as Exam[];
       }
@@ -863,7 +934,8 @@ export const examService = {
       // different ids with the same title/window: one business kỳ out.
       return combineExamSources({ exams: dedupeExamsByBusinessKey(exams), failures });
     }
-    return dedupeExamsByBusinessKey(await apiClient.get<Exam[]>("/api/exams") || []);
+    return dedupeExamsByBusinessKey((await apiClient.get<Exam[]>("/api/exams") || [])
+      .map(exam => ({ ...exam, startDate: normalizeExamWindowValue(exam.startDate), endDate: normalizeExamWindowValue(exam.endDate) })));
   },
 
   async getExamById(id: string): Promise<Exam & { questions: Question[] }> {
@@ -891,8 +963,8 @@ export const examService = {
     finally { clearExamBankListCache(); }
   },
 
-  async startExam(examId: string, remediationAssignmentId?: string): Promise<ExamAttempt> {
-    return apiClient.post<ExamAttempt>("/api/exam-attempts/start", { examId, remediationAssignmentId });
+  async startExam(examId: string, remediationAssignmentId?: string, expectedQuestionCount?: number): Promise<ExamAttempt> {
+    return apiClient.post<ExamAttempt>("/api/exam-attempts/start", { examId, remediationAssignmentId, expectedQuestionCount });
   },
 
   /** Lưu tạm bài đang làm lên máy chủ (chưa nộp, chưa chấm) để đổi thiết bị

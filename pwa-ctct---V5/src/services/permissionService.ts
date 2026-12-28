@@ -1,6 +1,7 @@
 import { User, UserRole, AccountStatus, LearningTopic, Exam, ExamAttempt } from "../types";
 import { canManageMilitiaForce as canManageMilitiaForceByScope, canViewMilitiaPerson } from "../utils/militiaCatalog";
 import { canonicalRole } from "../utils/roleCatalog";
+import { examWindowTime, resolveExamQuestionCount } from "../utils/examMeta";
 
 export type AppRole = "learner" | "instructor" | "political_officer" | "leader" | "admin" | "guest";
 
@@ -130,10 +131,13 @@ export const permissionService = {
     if (!this.isLearner(user)) return false;
     const isPublished = exam.lifecycleStatus === "published" || exam.status === "active";
     if (!isPublished) return false;
-    const now = new Date();
-    const start = new Date(exam.startDate);
-    const end = new Date(exam.endDate);
-    if (now < start || now > end) return false;
+    // R01/R03: số câu chưa xác định/không hợp lệ thì không mở được;
+    // mốc không giới hạn/không hợp lệ/sentinel không chặn theo năm năm tối đa JS.
+    if (!resolveExamQuestionCount(exam as any).valid) return false;
+    const now = Date.now();
+    const start = examWindowTime(exam.startDate);
+    const end = examWindowTime(exam.endDate);
+    if ((start !== null && now < start) || (end !== null && now > end)) return false;
     return true;
   },
 
