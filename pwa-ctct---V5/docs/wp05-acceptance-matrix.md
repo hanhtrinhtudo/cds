@@ -40,3 +40,17 @@ Status: PARTIAL = implemented + unit evidence, live Preview verification pending
 | RWD-08 | Kiểm thử trực quan H01–H12 | Wp05BrowserVerifier ?wp05_verify=1 gated Preview+quản trị, JSON evidence | Live Preview Admin+người học | Chưa chạy live (chưa upload) | UNVERIFIED — chờ upload + live |
 
 Live verification plan: upload to PR #4, Actions + Deploy Preview ready, run `?wp05_verify=1` (management) at desktop + 360/390/768 widths, walk H01–H12 Admin + learner, screenshots representative, then update Evidence/Status per criterion.
+
+## Live round 2026-12-28 (HEAD `02c3f9a`) + fix round
+
+Live verifier **11/12 PASS**; direct-observation FAILs and fixes (local, awaiting upload + live re-verify, no fake PASS):
+- UI03-TOUCH-TARGET probe 43px (interaction scale 0.985 on 44px) → Button/IconButton/Chip min-height 45px.
+- Sensitive actions without confirm (lesson “Lưu trữ”, plan “Đóng kế hoạch” executed immediately; synthetic TEST lesson archived during verification) → all CdsV2Center transitions, centralized-session approve/publish/complete, exam approve/publish/archive, recognition approve/announce/revoke, remediation retest/complete, account lock/unlock now ConfirmDialog with object+consequence; cancel/Escape writes nothing, handler/payload unchanged.
+- Raw codes/English (“Mở chuyên mục • news”, “No analytics available”, MILITARY_REGION/DEPARTMENT/COMMUNE_COMMAND, org path) → central Vietnamese mappings in statusLabels (organization/activity), AdminPanel org detail mapped, education panels Vietnamese.
+- Dot-decimal scores in learner profile → formatViScore/Percent across Dashboard/Admin/Quality/Report/Profile/Practice/Exam/force profile.
+- Learner home duplicate “Bắt buộc · Bài bắt buộc” + empty dark hero panel; contradictory lesson steps; duplicate profile history rows → label dedupe, overview fills column, effectiveStatus from real evidence, display dedupe by business key (source data untouched).
+- Explore had no visible entry to policy lookup / AI tutor → entry cards Tin tức & tra cứu văn bản chính sách / Trợ lý AI / Pháp luật on Khám phá (learner route; admin Khám phá unchanged).
+- `?wp04_mobile=768` rendered desktop → frame widths 360/375/390/414/430/768; mobile unit title wraps (no truncation), admin nav horizontal-scroll affordance.
+- Practice default empty topic → defaults to first topic with usable questions + explicit empty guidance.
+
+Evidence after fix (local): test:wp05 79 assertions PASS + responsive PASS; test:wp04 PASS (news 96, wp04 167, golden 166, learner R13–R20); test:wp01/wp02/wp03-batch1–4/test:ai PASS; lint PASS; build PASS. Status remains PARTIAL/UNVERIFIED per criterion until live re-verify on Preview after upload. Archived synthetic lesson: backend lesson transition `retired` is terminal (no restore transition); recovery = recreate synthetic lesson/version on TEST, do not edit data directly.
