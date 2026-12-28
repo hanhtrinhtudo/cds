@@ -523,7 +523,7 @@ export default function AdminPanel({
     setAssignUserId("all");
   };
 
-  useEffect(()=>{if(!showAddExamForm||examReadOnly)return;let live=true;(async()=>{const first=await quizService.getQuestionBankPage({page:1,pageSize:100,bankStatus:"published",assessmentType:newExamType});const pages=Math.min(100,Math.ceil(first.total/100));const rest=pages>1?await Promise.all(Array.from({length:pages-1},(_,i)=>quizService.getQuestionBankPage({page:i+2,pageSize:100,bankStatus:"published",assessmentType:newExamType}))):[];if(live)setEligibleQuestions([...first.items,...rest.flatMap(r=>r.items)]);})().catch(()=>{if(live)setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");});return()=>{live=false;};},[showAddExamForm,examReadOnly,newExamType]);
+  useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;let live=true;(async()=>{const first=await quizService.getQuestionBankPage({page:1,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined});const pages=Math.min(100,Math.ceil(first.total/100));const rest=pages>1?await Promise.all(Array.from({length:pages-1},(_,i)=>quizService.getQuestionBankPage({page:i+2,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined}))):[];if(live)setEligibleQuestions([...first.items,...rest.flatMap(r=>r.items)]);})().catch(()=>{if(live)setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");});return()=>{live=false;};},[showAddExamForm,adminTab,examReadOnly,newExamType]);
   const handleCreateExamSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (createExamBusyRef.current) return;
