@@ -612,25 +612,31 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
         && String(learnerLibrary.payload?.content || "").includes("TEST WP04"),
       "learner reads published library material with source/version/scope/content");
 
-      // ---- Live policy access through the same service the UI uses
-      // (preview-pinned TEST searchDocs; no mock/Production fallback).
+      // ---- DISC-03 live policy lookup through the same service the UI
+      // uses (preview-pinned TEST searchDocs over Công báo Chính phủ;
+      // official documents only, no related news, no mock/Production).
       let policyDocs: any[] = [];
+      let decreeDocs: any[] = [];
       let policyError = "";
       try {
         policyDocs = await newsService.getPolicyDocs({ q: "", type: "all", range: "all", limit: 20 });
+        decreeDocs = await newsService.getPolicyDocs({ q: "", type: "NGHI_DINH", range: "all", limit: 10 });
       } catch (error: any) {
         policyError = clean(error?.message || error);
       }
       const policyLinks = policyDocs.map((doc: any) => String(doc.link || doc.pdf || ""))
         .filter(Boolean);
+      const isOfficialCongbao = (doc: any) => doc.documentKind === "official"
+        && doc.so && doc.coquan && doc.date && doc.sourceLabel
+        && /^https:\/\/congbao\.chinhphu\.vn\//i.test(String(doc.link || ""));
       check("DISC-POLICY-LIVE-ACCESS", !policyError && policyDocs.length >= 1
-        && policyDocs.every((doc: any) => doc.title && doc.sourceLabel && doc.date
-          && (doc.so || doc.link || doc.pdf))
-        && policyLinks.every((link: string) => /^https:\/\//i.test(link))
-        && new Set(policyLinks).size === policyLinks.length,
+        && policyDocs.every(isOfficialCongbao)
+        && new Set(policyLinks).size === policyLinks.length
+        && decreeDocs.length >= 1
+        && decreeDocs.every((doc: any) => isOfficialCongbao(doc) && doc.loai === "Nghị định"),
       policyError
         ? `policy searchDocs failed live: ${policyError}`
-        : `policy docs=${policyDocs.length} with title/source/date, https links=${policyLinks.length}, deduped`);
+        : `official congbao docs=${policyDocs.length}, nghi-dinh=${decreeDocs.length}, all so/coquan/date/congbao-link, deduped`);
 
       // ---- UAT-02 step 5: official exam with draft reload/resume.
       const examPayload = {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { News } from "../types";
 import { ArrowLeft, Calendar, ExternalLink, FileText, Share2, Sparkles, User } from "lucide-react";
-import { AppsScriptNews, dedupeNews, dedupePolicyDocs, filterPoliticalNews, filterRelevantNews, filterTodayNews, isNewsSourceUnavailable, NEWS_UNAVAILABLE_MESSAGE, newsService, PolicyDoc } from "../services/newsService";
+import { AppsScriptNews, congbaoArchiveUrl, dedupeNews, dedupePolicyDocs, filterPoliticalNews, filterRelevantNews, filterTodayNews, isNewsSourceUnavailable, NEWS_UNAVAILABLE_MESSAGE, newsService, PolicyDoc } from "../services/newsService";
 import { cleanNewsText, formatViDate, formatViDateTime, formatViDateTimeSaigon, friendlySourceName, normalizeSearchText, parseDisplayDateTime } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import { AppContainer, AppPage, AppStack } from "./layout";
@@ -79,6 +79,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   const [range, setRange] = useState("all");
   const [limit, setLimit] = useState(20);
   const [policyDocs, setPolicyDocs] = useState<PolicyDoc[]>([]);
+  const [policyArchiveUrl, setPolicyArchiveUrl] = useState("");
   const [lastPolicySearchKey, setLastPolicySearchKey] = useState("");
   const [policyLoading, setPolicyLoading] = useState(false);
   const [newsQuery, setNewsQuery] = useState("");
@@ -174,8 +175,9 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     event?.preventDefault();
     setPolicyLoading(true);
     try {
-      const docs = await newsService.getPolicyDocs({ q, type, range, limit });
+      const { docs, archiveSearchUrl } = await newsService.searchPolicyDocs({ q, type, range, limit });
       setPolicyDocs(docs);
+      setPolicyArchiveUrl(archiveSearchUrl);
       setLastPolicySearchKey(JSON.stringify({ q, type, range, limit }));
       setPolicyStaleAt(newsService.wasFallbackUsed() ? new Date() : null);
       setPolicyLoadError("");
@@ -221,10 +223,15 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     [onlineNews, newsQuery, newsCategory]
   );
 
-  const displayedPolicyDocs = useMemo(
-    () => sortPolicyDocsByDateDesc(dedupePolicyDocs(policyDocs)),
-    [policyDocs]
-  );
+  const displayedPolicyDocs = useMemo(() => {
+    const official = dedupePolicyDocs(policyDocs)
+      .filter(doc => doc.documentKind === "official");
+    // Khi tra theo số hiệu/từ khóa, giữ thứ tự backend (số hiệu khớp
+    // chính xác trước); không từ khóa thì mới ban hành xếp trước.
+    let searchedQ = "";
+    try { searchedQ = String(JSON.parse(lastPolicySearchKey || "{}").q || ""); } catch { searchedQ = ""; }
+    return searchedQ.trim() ? official : sortPolicyDocsByDateDesc(official);
+  }, [policyDocs, lastPolicySearchKey]);
 
   const latestNewsTimestamp = displayedNews.reduce<number | null>((latest, item) => {
     const timestamp = parseDisplayDateTime(item.publishedAt);
@@ -236,6 +243,9 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
   const policyCriteriaChanged =
     policyDocs.length > 0 && lastPolicySearchKey !== "" &&
     lastPolicySearchKey !== JSON.stringify({ q, type, range, limit });
+  const archiveUrl = policyCriteriaChanged || !policyArchiveUrl
+    ? congbaoArchiveUrl(q, type)
+    : policyArchiveUrl;
 
   const handleBackToList = () => {
     setSelectedNews(null);
@@ -365,6 +375,10 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               <button disabled={policyLoading} type="submit" className="flex-1 min-h-11 rounded-xl bg-red-800 text-white text-xs font-extrabold disabled:opacity-60">{policyLoading ? "Đang tìm..." : "Tìm kiếm"}</button>
               {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); }} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
             </div>
+            <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">
+              Văn bản chính thức mới đăng Công báo Chính phủ.{" "}
+              <a href={archiveUrl} target="_blank" rel="noopener noreferrer" className="font-extrabold text-red-800 underline">Tra cứu toàn bộ kho Công báo</a>
+            </p>
           </form>
 
           {policyCriteriaChanged && (
@@ -379,76 +393,57 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             </div>
           )}
 
-          {([
-            { kind: "official" as const, title: "Văn bản chính thức", description: "Văn bản có số hiệu hoặc tệp văn bản để đối chiếu. Mới ban hành xếp trước." },
-            { kind: "related" as const, title: "Tin liên quan", description: "Bài viết, tin tức liên quan đến chính sách; không phải văn bản chính thức và không thay thế văn bản gốc. Mới đăng xếp trước." }
-          ]).map(group => {
-            const groupDocs = displayedPolicyDocs.filter(doc => doc.documentKind === group.kind);
-            if (!groupDocs.length) return null;
-            return (
-              <div key={group.kind} className="space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-2 px-1">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[var(--app-color-text-primary)]">{group.title} ({groupDocs.length})</h3>
-                    <p className="mt-0.5 text-[13px] font-medium text-[var(--app-color-text-muted)]">{group.description}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {groupDocs.map((doc, index) => {
-                    const isOfficial = group.kind === "official";
-                    const issuedDate = formatViDate(doc.date) || (isOfficial ? "Chưa ghi ngày ban hành" : "Chưa ghi ngày đăng");
-                    const sourceLabel = doc.sourceLabel || (isOfficial ? doc.coquan : "") || "Chưa ghi nguồn trong dữ liệu đã lưu";
-                    // Bài liên quan không mang siêu dữ liệu văn bản suy từ
-                    // tiêu đề (số hiệu/loại/cơ quan ban hành/ngày ban hành).
-                    const metaRows = (isOfficial ? [
-                      ["Số hiệu", doc.so],
-                      ["Loại", doc.loai],
-                      ["Cơ quan", doc.coquan],
-                      ["Ngày ban hành", issuedDate],
-                      ["Lĩnh vực", doc.linhvuc],
-                      ["Nguồn dữ liệu", sourceLabel]
-                    ] : [
-                      ["Ngày đăng", issuedDate],
-                      ["Lĩnh vực", doc.linhvuc],
-                      ["Nguồn dữ liệu", sourceLabel]
-                    ]).filter(([, value]) => Boolean(value));
-                    return (
-                      <article key={`${doc.so}-${doc.link}-${index}`} className="pixel-surface-flat flex flex-col space-y-2.5 p-3.5">
-                        <div className="flex items-start gap-2">
-                          <FileText size={16} className="mt-0.5 shrink-0 text-red-800" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
-                          </div>
+          {displayedPolicyDocs.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="px-1 text-sm font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức ({displayedPolicyDocs.length})</h3>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {displayedPolicyDocs.map((doc, index) => {
+                  const issuedDate = formatViDate(doc.date) || "Chưa ghi ngày ban hành";
+                  const metaRows = ([
+                    ["Số hiệu", doc.so],
+                    ["Loại", doc.loai],
+                    ["Cơ quan", doc.coquan],
+                    ["Ngày ban hành", issuedDate],
+                    ["Ngày hiệu lực", formatViDate(doc.effectiveDate)],
+                    ["Người ký", doc.signer],
+                    ["Tình trạng", doc.statusLabel],
+                    ["Lĩnh vực", doc.linhvuc],
+                    ["Nguồn", doc.sourceLabel || "Công báo Chính phủ"]
+                  ] as Array<[string, string]>).filter(([, value]) => Boolean(value));
+                  return (
+                    <article key={`${doc.so}-${doc.coquan}-${doc.link}-${index}`} className="pixel-surface-flat flex flex-col space-y-2.5 p-3.5">
+                      <div className="flex items-start gap-2">
+                        <FileText size={16} className="mt-0.5 shrink-0 text-red-800" aria-hidden="true" />
+                        <h4 className="min-w-0 text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
+                      </div>
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">
+                        {metaRows.map(([label, value]) => (
+                          <React.Fragment key={label}>
+                            <dt className="font-extrabold text-[var(--app-color-text-muted)]">{label}:</dt>
+                            <dd className="min-w-0 font-semibold text-[var(--app-color-text-secondary)]">{value}</dd>
+                          </React.Fragment>
+                        ))}
+                      </dl>
+                      {(doc.link || doc.pdf) && (
+                        <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                          {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> Mở văn bản</a>}
+                          {doc.pdf && <a href={doc.pdf} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><FileText size={12} /> Mở PDF</a>}
                         </div>
-                        <p className="text-[13px] font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                          Nguồn: {sourceLabel} · {isOfficial ? "Ngày ban hành" : "Ngày đăng"}: {issuedDate}
-                        </p>
-                        {metaRows.length > 0 && (
-                          <details><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{isOfficial ? "Thông tin văn bản" : "Thông tin bài viết"}</summary>
-                          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">
-                            {metaRows.map(([label, value]) => (
-                              <React.Fragment key={label}>
-                                <dt className="font-extrabold text-[var(--app-color-text-muted)]">{label}:</dt>
-                                <dd className="min-w-0 font-semibold text-[var(--app-color-text-secondary)]">{value}</dd>
-                              </React.Fragment>
-                            ))}
-                          </dl></details>
-                        )}
-                        {doc.summary && normalizeSearchText(doc.summary) !== normalizeSearchText(doc.title) && <p className="text-body-s leading-relaxed text-[var(--app-color-text-secondary)] line-clamp-3">{cleanNewsText(doc.summary, doc.sourceLabel)}</p>}
-                        {(doc.link || doc.pdf) && (
-                          <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                            {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> {group.kind === "official" ? "Mở văn bản" : "Mở bài viết"}</a>}
-                            {doc.pdf && <a href={doc.pdf} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><FileText size={12} /> Mở PDF</a>}
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
-            );
-          })}
-          {!policyLoading && policyDocs.length === 0 && !policyLoadError && <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">Không tìm thấy văn bản hoặc tin liên quan phù hợp. Đồng chí thử từ khóa ngắn hơn, bỏ dấu hoặc chọn “Tất cả loại”.</div>}
+            </div>
+          )}
+          {!policyLoading && displayedPolicyDocs.length === 0 && !policyLoadError && (
+            <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">
+              <p>{q.trim()
+                ? "Chưa thấy văn bản phù hợp trong danh sách Công báo mới đăng. Văn bản cũ hơn có thể vẫn có trong kho Công báo."
+                : "Chưa có văn bản phù hợp trong danh sách Công báo mới đăng."}</p>
+              <a href={archiveUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> Tra cứu toàn bộ kho Công báo</a>
+            </div>
+          )}
         </section>
       ) : (
         <>
