@@ -275,6 +275,38 @@ const getText = async (action: string, params: Record<string, unknown>, apiSourc
   return response.text();
 };
 
+const newAttemptId = () =>
+  `attempt_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}`;
+
+/** POST action tới backend Kiểm tra/Thi thử độc lập (token trong body). */
+const postExamAction = async <T>(
+  action: string,
+  body: Record<string, unknown>,
+  apiSource: "official" | "mock",
+  timeoutMs = 60_000,
+): Promise<T> => {
+  let token: string | null = null;
+  try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+  const response = await fetchWithTimeout(actionUrl(action, {}, apiSource), {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...body, action, token }),
+    cache: "no-store",
+  }, timeoutMs);
+  const text = await response.text().catch(() => "");
+  let payload: any;
+  try { payload = JSON.parse(text); } catch {
+    throw new ExamLoadError("Máy chủ kiểm tra trả về dữ liệu không đúng định dạng.", { code: "INVALID_RESPONSE", retryable: response.ok });
+  }
+  if (!response.ok || payload?.ok === false) {
+    throw new ExamLoadError(String(payload?.error || "Không thể mở bài kiểm tra."), {
+      code: String(payload?.error || `HTTP_${response.status}`),
+      retryable: response.status >= 500,
+    });
+  }
+  return payload as T;
+};
+
 const normalizeTargets = (value: unknown): ExamTarget[] => {
   if (Array.isArray(value)) return value.map(item => {
     if (item && typeof item === "object") {
@@ -363,7 +395,7 @@ export const normalizeMockQuestions = (
       questionType: String(row.questionType || row.type || "single"),
       explanation: String(row.explanation || "")
     };
-  }).filter(question => question.text && question.opts.filter(Boolean).length >= 2 && Number.isInteger(question.correct) && question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]);
+  }).filter(question => question.text && question.opts.filter(Boolean).length >= 2 && Number.isInteger(question.correct) && (question.correct === -1 || (question.correct >= 0 && question.correct < question.opts.length && question.opts[question.correct]))); // correct=-1: đáp án máy chủ giữ (thi thử tính điểm)
   const seenQ = new Set<string>(); const uniqueQuestions = questions.filter(q=>{const k=String(q.id);if(seenQ.has(k))return false;seenQ.add(k);return true;});
   return {
     ok: uniqueQuestions.length > 0,
@@ -372,6 +404,8 @@ export const normalizeMockQuestions = (
     durationSec: bank.durationSec,
     total: uniqueQuestions.length,
     target,
+    attemptId: String(source.attemptId || "") || undefined,
+    startedAt: String(source.startedAt || "") || undefined,
     questions: uniqueQuestions
   };
 };
@@ -526,10 +560,11 @@ export const examService = {
       bank = mockBankRegistry.get(bankId);
     }
     if (!bank?.mockFileId) throw new Error("Không tìm thấy nội dung thi thử.");
-    const isXlsx = bank.mockFileType === "xlsx" || /spreadsheetml|xlsx/i.test(bank.mockFileType);
-    const payload = isXlsx
-      ? await getJson<unknown>("questionsXlsx", { fileId: bank.mockFileId, tab: "Câu hỏi" }, "mock")
-      : await getJson<unknown>("questions", { sheetId: bank.mockFileId, tab: "Câu hỏi" }, "mock");
+    // Máy chủ mở lượt thi thử (mock): đóng băng bộ đề, không trả đáp án.
+    const payload = await postExamAction<unknown>("startAttempt", {
+      attemptId: newAttemptId(), examCode: bank.bankId, mode: "mock",
+      topic: target || normalizeTargets(bank.targets)[0]?.key || "",
+    }, "mock");
     const normalized = normalizeMockQuestions(payload, bank, target || normalizeTargets(bank.targets)[0]?.key);
     if (!normalized.questions.length) throw new Error("Ngân hàng Thi thử không có câu hỏi");
     mockApiError = false;
@@ -539,7 +574,11 @@ export const examService = {
   async getExamQuestions(bankId: string, target?: string): Promise<ExamQuestionsResponse> {
     if (bankId.startsWith("fallback_")) throw new Error("Nguồn đề dự phòng không được phép dùng cho kiểm tra chính thức.");
     try {
-      const payload = await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target });
+      const payload = isTestExamBackend("official")
+        ? await getJson<ExamQuestionsResponse>("questions", { bank: bankId, target })
+        : await postExamAction<ExamQuestionsResponse>("startAttempt", {
+            attemptId: newAttemptId(), bankId, target: target || "",
+          }, "official");
       if (!Array.isArray(payload.questions) || payload.questions.length === 0) throw new Error("Ngân hàng đề không có câu hỏi");
       const seenQ = new Set<string>();
       const questions = payload.questions.map((row: any, index: number) => ({
@@ -576,10 +615,11 @@ export const examService = {
 
   async submitExamResultOnce(payload: SubmitExamPayload): Promise<SubmitExamResponse> {
     if (!(payload.total > 0) || payload.correct < 0 || payload.wrong < 0 || payload.skip < 0 || payload.correct + payload.wrong + payload.skip !== payload.total) throw new Error("Số câu đúng/sai/bỏ qua không khớp tổng số câu; chưa nộp bài.");
-    if (!payload.attemptId) payload = { ...payload, attemptId: `attempt_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`}` };
+    if (!payload.attemptId) payload = { ...payload, attemptId: newAttemptId() };
     const isMock = payload.extra?.apiSource === "mock" || payload.extra?.mode === "mock";
     const mockDetails = payload.answers.map(answer => ({
       index: answer.no,
+      qid: answer.qid,
       question: answer.qtext,
       chosen: answer.chosen >= 0 ? String.fromCharCode(65 + answer.chosen) : "",
       correct: answer.correctIndex >= 0 ? String.fromCharCode(65 + answer.correctIndex) : "",
