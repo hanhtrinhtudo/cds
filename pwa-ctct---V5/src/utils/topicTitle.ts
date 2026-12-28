@@ -51,20 +51,35 @@ const idList = (...values: unknown[]): string[] => {
 /**
  * Chuỗi có phải mã kỹ thuật (không phải tên hiển thị) không?
  * - Trùng một ID đã biết, rỗng: mã.
- * - Một token không khoảng trắng dạng snake_case / tiền tố hệ thống
- *   (cds_material_*, lesson_*, session_*…), UUID, token dài lẫn chữ+số: mã.
- * - Cụm từ có khoảng trắng hoặc từ tiếng Việt ngắn: tên thật.
+ * - Token snake_case/tiền tố hệ thống (cds_material_*, exam_*…), UUID,
+ *   token đơn dài lẫn chữ+số ngẫu nhiên: mã máy.
+ * - Cụm từ có khoảng trắng, hoặc tên chữ-số-gạch nối do người đặt
+ *   (TEST-WP03-B2-…, GDCT-2026-BAI-01): tên thật, phải hiển thị.
  */
 export const isTechnicalTitle = (value: unknown, knownIds: Iterable<unknown> = []): boolean => {
   const raw = text(value);
   if (!raw) return true;
   for (const id of knownIds) if (raw === text(id) && raw) return true;
   if (/\s/.test(raw)) return false;
-  if (/^(cds_material|cds|lesson|topic|material|library|session|exam|assignment|makeup|reflection|plan|register|inspection|scenario|interactive|spaced_review|user|learner|question|operation|att|op|q|sp)[_-]/i.test(raw)) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return true;
+  // Mã máy: tiền tố hệ thống + gạch dưới (cds_material_*, exam_1798…),
+  // mọi token snake_case, UUID, khóa dạng prefix:rest.
   if (raw.includes("_")) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return true;
   if (/^[A-Za-z0-9]+:[A-Za-z0-9:_-]+$/.test(raw) && /\d|_/.test(raw)) return true;
-  if (/^[A-Za-z0-9-]{20,}$/.test(raw) && /\d/.test(raw) && /[A-Za-z]/.test(raw)) return true;
+  // Tên hợp lệ dạng chữ-số-gạch nối do người đặt (TEST-WP03-B2-20261227,
+  // GDCT-2026-BAI-01…): các đoạn là từ chữ, mã ngắn chữ+số (≤8) hoặc
+  // dãy số thuần (ngày/mốc thời gian) → KHÔNG phải mã kỹ thuật, dù dài.
+  if (raw.includes("-")) {
+    const segments = raw.split("-").filter(Boolean);
+    const humanSegments = segments.every(seg =>
+      /^[A-Za-zÀ-ỹ]+$/.test(seg) || /^\d+$/.test(seg) ||
+      (/^[A-Za-z0-9]{1,8}$/.test(seg) && /[A-Za-z]/.test(seg)));
+    if (humanSegments) return false;
+    // Đoạn dài lẫn chữ+số ngẫu nhiên (khóa máy ghép gạch nối) → kỹ thuật.
+    return segments.some(seg => seg.length >= 10 && /[A-Za-z]/.test(seg) && /\d/.test(seg));
+  }
+  // Token đơn dài lẫn chữ+số ngẫu nhiên không gạch nối → mã máy.
+  if (/^[A-Za-z0-9]{20,}$/.test(raw) && /\d/.test(raw) && /[A-Za-z]/.test(raw)) return true;
   return false;
 };
 
