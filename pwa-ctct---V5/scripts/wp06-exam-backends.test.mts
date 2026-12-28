@@ -723,4 +723,33 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "timeout auto-submit uses same server attempt (retry-safe)");
 }
 
+// ---- Live-shaped listBanks -> start routing (EXAM_NOT_FOUND regression) ----
+// Preview list showed synthetic banks but Start answered EXAM_NOT_FOUND:
+// bank rows merged into exams prop were reclassified backendExam and
+// started via app-backend exam-attempts/start. Bank rows must stay on
+// bank startAttempt with bankId (official) / mock_<target>_<fileId>.
+{
+  const { isBackendExamRow, dedupeExamsByBusinessKey } = await import("../src/utils/examBankLoad.ts");
+  const { normalizeMockBanks } = await import("../src/services/examService.ts");
+  const officialBankRow = { id: "TEST-WP06", bankId: "TEST-WP06",
+    title: "TEST WP06 - Kiem tra synthetic", createdBy: "legacy_apps_script",
+    bankMode: "exam", bankStatus: "open", apiSource: "official" };
+  ok(!isBackendExamRow(officialBankRow), "live official bank row is not backendExam");
+  for (const target of ["DQTV", "LLTT"]) {
+    const banks = normalizeMockBanks({ banks: [{ id: `file-${target.toLowerCase()}`,
+      title: `TEST WP06 - Thi thu ${target} synthetic`, type: "gsheet",
+      folderId: `folder-${target.toLowerCase()}`, target }] },
+      { key: target, label: target, folderId: `folder-${target.toLowerCase()}` });
+    eq(banks[0].bankId, `mock_${target}_file-${target.toLowerCase()}`,
+      `live ${target} listBanks maps to startAttempt examCode`);
+    const propRow = { id: banks[0].bankId, bankId: banks[0].bankId, title: banks[0].title,
+      createdBy: "legacy_apps_script", bankMode: "mock", bankStatus: "open", apiSource: "mock" };
+    ok(!isBackendExamRow(propRow), `live ${target} bank row is not backendExam`);
+    const merged = dedupeExamsByBusinessKey([{ ...propRow }, propRow]);
+    ok(!(merged[0] as any).backendExam, `live ${target} merged card starts via bank`);
+  }
+  ok(isBackendExamRow({ id: "exam_1", createdBy: "admin-1", assessmentType: "official" }),
+    "assessment exam row remains backendExam");
+}
+
 console.log(`wp06-exam-backends: ${n} checks PASS`);
