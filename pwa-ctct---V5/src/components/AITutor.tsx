@@ -20,6 +20,7 @@ import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { parseTutorTextBlocks } from "../utils/aiTutorText";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { formatViScore } from "../utils/display";
 
 interface AITutorProps {
   user: User;
@@ -190,7 +191,7 @@ export default function AITutor({
       label: "Giải thích câu sai",
       mode: "EXPLAIN", task: "explain_wrong",
       prompt: ownWrongAnswers.length
-        ? `Giải thích ${ownWrongAnswers.length} câu sai gần nhất của tôi${recentPractice ? ` trong “${recentPractice.title}” (${recentPractice.score}/10)` : ""}: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào.`
+        ? `Giải thích ${ownWrongAnswers.length} câu sai gần nhất của tôi${recentPractice ? ` trong “${recentPractice.title}” (${formatViScore(recentPractice.score)})` : ""}: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào.`
         : "Giải thích câu sai gần nhất của tôi: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào."
     },
     {

@@ -24,6 +24,8 @@ import {
   formatOptionText,
   formatPercentVi,
   formatQuestionText,
+  formatViDateTime,
+  formatViNumber,
   progressPercent,
   stripLeadingQuestionNumber
 } from "../utils/display";
@@ -637,7 +639,7 @@ export default function PracticeQuiz({
           <p className={`text-sm font-bold ${passed ? "text-green-700" : "text-orange-700"}`}>{passed ? "Đạt yêu cầu luyện tập" : "Cần ôn lại"}</p>
           <p className="text-sm text-[var(--app-color-text-secondary)]">
             {progress.comparable
-              ? `${progress.reason} Điểm ${progress.scoreDelta! > 0 ? "tăng" : progress.scoreDelta! < 0 ? "giảm" : "không đổi"} ${String(Math.abs(progress.scoreDelta!)).replace(".", ",")} (${progress.correctDelta! >= 0 ? "+" : ""}${progress.correctDelta} câu đúng).`
+              ? `${progress.reason} Điểm ${progress.scoreDelta! > 0 ? "tăng" : progress.scoreDelta! < 0 ? "giảm" : "không đổi"} ${formatViNumber(Math.abs(progress.scoreDelta!), 1)} (${progress.correctDelta! >= 0 ? "+" : ""}${progress.correctDelta} câu đúng).`
               : progress.reason}
           </p>
           {startError && <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{startError}</p>}
@@ -741,7 +743,7 @@ export default function PracticeQuiz({
         ? schedule.due.length
           ? `${schedule.due.length} câu đến hạn ôn hôm nay · Lịch 1–3–7–21 ngày, đồng bộ giữa các thiết bị`
           : schedule.nextDueAt
-            ? `Chưa có câu đến hạn. Mốc ôn tiếp theo: ${new Date(schedule.nextDueAt).toLocaleString("vi-VN")}.`
+            ? `Chưa có câu đến hạn. Mốc ôn tiếp theo: ${formatViDateTime(schedule.nextDueAt, "Chưa ghi mốc")}.`
             : "Chưa có lịch ôn ngắt quãng; lịch tự sinh từ câu trả lời chưa đúng trong bài luyện đã nộp."
         : quizType === "scenario"
           ? scenarioQuestions.length
@@ -895,7 +897,7 @@ export default function PracticeQuiz({
                 try { options = JSON.parse(String(record.payload?.optionsJson || "[]")); } catch { options = []; }
                 return (
                   <article key={record.id} className="space-y-2 rounded-xl bg-slate-50 p-3">
-                    <p className="text-xs font-bold text-[var(--app-color-text-muted)]">Đến hạn {record.payload?.dueAt ? new Date(String(record.payload.dueAt)).toLocaleString("vi-VN") : ""} · {spacedStageLabel(record)}</p>
+                    <p className="text-xs font-bold text-[var(--app-color-text-muted)]">Đến hạn {record.payload?.dueAt ? formatViDateTime(String(record.payload.dueAt), "") : ""} · {spacedStageLabel(record)}</p>
                     <p className="text-sm font-bold">{String(record.payload?.questionText || "Câu hỏi ôn tập")}</p>
                     <div className="flex flex-wrap gap-2">
                       {options.map((option, index) => (
@@ -904,7 +906,7 @@ export default function PracticeQuiz({
                             setSpacedBusy(record.id);
                             try {
                               const result = await educationQualityService.answerSpacedReview(record.id, index, `spaced_${record.id}_${String(record.payload?.dueAt || "")}_${index}`);
-                              const feedback = `${result.correct ? "Đúng." : "Chưa đúng."}${result.explanation ? ` ${result.explanation}` : " Chưa có giải thích đã xác nhận cho câu này."} ${result.completed ? "Đã hoàn thành lịch ôn câu này." : `Mốc ôn tiếp theo: ${new Date(result.dueAt).toLocaleString("vi-VN")}.`}`;
+                              const feedback = `${result.correct ? "Đúng." : "Chưa đúng."}${result.explanation ? ` ${result.explanation}` : " Chưa có giải thích đã xác nhận cho câu này."} ${result.completed ? "Đã hoàn thành lịch ôn câu này." : `Mốc ôn tiếp theo: ${formatViDateTime(result.dueAt, "Chưa ghi mốc")}.`}`;
                               setSpacedFeedback(previous => ({ ...previous, [record.id]: feedback }));
                               setLastSpacedFeedback(feedback);
                               await loadLearnerReviewData();
@@ -923,7 +925,7 @@ export default function PracticeQuiz({
               })}
               {!schedule.due.length && !recordsError && (
                 <p className="text-sm font-semibold">{schedule.nextDueAt
-                  ? `Chưa có câu đến hạn. Mốc ôn tiếp theo: ${new Date(schedule.nextDueAt).toLocaleString("vi-VN")} (${schedule.upcoming.length} câu đang trong lịch).`
+                  ? `Chưa có câu đến hạn. Mốc ôn tiếp theo: ${formatViDateTime(schedule.nextDueAt, "Chưa ghi mốc")} (${schedule.upcoming.length} câu đang trong lịch).`
                   : "Chưa có câu trong lịch ôn. Câu chưa đúng trong bài luyện đã nộp sẽ tự vào lịch."}</p>
               )}
               {schedule.upcoming.length > 0 && (
@@ -931,7 +933,7 @@ export default function PracticeQuiz({
                   <p className="text-sm font-extrabold">Sắp tới ({schedule.upcoming.length})</p>
                   {schedule.upcoming.slice(0, 5).map(record => (
                     <p key={record.id} className="text-xs text-[var(--app-color-text-secondary)]">
-                      {record.payload?.dueAt ? new Date(String(record.payload.dueAt)).toLocaleString("vi-VN") : "Chưa ghi mốc"} · {spacedStageLabel(record)} · {String(record.payload?.questionText || "").slice(0, 90)}
+                      {record.payload?.dueAt ? formatViDateTime(String(record.payload.dueAt), "Chưa ghi mốc") : "Chưa ghi mốc"} · {spacedStageLabel(record)} · {String(record.payload?.questionText || "").slice(0, 90)}
                     </p>
                   ))}
                 </div>
@@ -966,7 +968,7 @@ export default function PracticeQuiz({
                 <article key={task.id} className="space-y-2 rounded-xl bg-slate-50 p-3">
                   <p className="text-sm font-extrabold">{task.topicTitle || topics.find(topic => topic.id === task.topicId)?.title || "Chuyên đề khắc phục"}</p>
                   <p className="text-sm"><span className="font-bold">Căn cứ:</span> {remediationBasis(task)}</p>
-                  <p className="text-sm"><span className="font-bold">Hạn hoàn thành:</span> {task.effectiveDeadline || task.deadline ? new Date(task.effectiveDeadline || task.deadline!).toLocaleString("vi-VN") : "Chưa ghi hạn; đồng chí hỏi cán bộ quản lý."}
+                  <p className="text-sm"><span className="font-bold">Hạn hoàn thành:</span> {task.effectiveDeadline || task.deadline ? formatViDateTime(task.effectiveDeadline || task.deadline!, "Chưa ghi hạn; đồng chí hỏi cán bộ quản lý.") : "Chưa ghi hạn; đồng chí hỏi cán bộ quản lý."}
                     {" "}· <span className="font-bold">Trạng thái:</span> {task.participantStatus === "overdue" ? "Quá hạn" : task.participantStatus === "in_progress" ? "Đang thực hiện" : "Chưa bắt đầu"}</p>
                   <p className="text-sm"><span className="font-bold">Hướng dẫn:</span> {(task as LearningAssignment & { guidance?: string }).guidance || "Nghiên cứu lại tài liệu của chuyên đề, luyện câu hỏi ôn tập, sau đó báo cán bộ quản lý để được kiểm tra lại."}</p>
                   <p className="text-xs text-[var(--app-color-text-muted)]">Kết quả luyện tập đồng bộ về hồ sơ của đồng chí để cán bộ quản lý theo dõi; kiểm tra lại thực hiện theo kỳ/hồ sơ cán bộ mở, không tự thay đổi kết quả gốc.</p>

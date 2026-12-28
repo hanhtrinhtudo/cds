@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, ConfirmDialog, EmptyState, Input } from "./ui";
-import { formatViNumber, formatViPercent, formatViScore } from "../utils/display";
+import { formatViDateTime, formatViDateTimePrecise, formatViNumber, formatViPercent, formatViScore, formatViTime } from "../utils/display";
 import { statusBadgeVariant, statusLabel } from "../utils/statusLabels";
 
 type Check = { id: string; status: "PASS" | "FAIL"; detail: string };
@@ -45,13 +45,13 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
       const root = document.getElementById("wp05-probes");
       check("UI01-CONTRAST", contrast("#5f6b7d", "#ffffff") >= 4.5 && contrast("#15803d", "#ecfdf3") >= 4.5
         && contrast("#b45309", "#fff7ed") >= 4.5 && contrast("#b91c1c", "#fef2f2") >= 4.5,
-        `muted ${contrast("#5f6b7d", "#ffffff").toFixed(2)}, success ${contrast("#15803d", "#ecfdf3").toFixed(2)}, warning ${contrast("#b45309", "#fff7ed").toFixed(2)}, danger ${contrast("#b91c1c", "#fef2f2").toFixed(2)}`);
+        `muted ${formatViNumber(contrast("#5f6b7d", "#ffffff"), 2)}, success ${formatViNumber(contrast("#15803d", "#ecfdf3"), 2)}, warning ${formatViNumber(contrast("#b45309", "#fff7ed"), 2)}, danger ${formatViNumber(contrast("#b91c1c", "#fef2f2"), 2)}`);
       const lesson = root?.querySelector(".app-lesson-text") as HTMLElement | null;
       check("UI02-TYPOGRAPHY", lesson && parseFloat(getComputedStyle(lesson).fontSize) >= 16,
         `lesson font-size ${lesson ? getComputedStyle(lesson).fontSize : "missing"}`);
       const buttons = [...(root?.querySelectorAll("button") || [])] as HTMLElement[];
       check("UI03-TOUCH-TARGET", buttons.length > 0 && buttons.every(b => b.getBoundingClientRect().height >= 44),
-        `${buttons.length} probe buttons, heights ${buttons.map(b => b.getBoundingClientRect().height.toFixed(1)).join("/")}px`);
+        `${buttons.length} probe buttons, heights ${buttons.map(b => formatViNumber(b.getBoundingClientRect().height, 1)).join("/")}px`);
       check("UI03-BUTTON-TYPE", buttons.every(b => (b as HTMLButtonElement).type === "button"),
         "probe buttons default type=button");
       check("UI05-STATUS-LABELS", statusLabel("published") === "Đã phát hành" && statusLabel("submitted") === "Đã nộp"
@@ -59,8 +59,12 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         && statusBadgeVariant("overdue") === "danger",
         "central labels, unknown code never raw");
       check("UI08-FORMAT", formatViScore(8.5) === "8,5/10" && formatViScore(0) === "0/10" && formatViScore(null) === "—"
-        && formatViPercent(85.5) === "85,5%" && formatViNumber(560) === "560",
-        `${formatViScore(8.5)} ${formatViScore(0)} ${formatViScore(null)} ${formatViPercent(85.5)}`);
+        && formatViPercent(85.5) === "85,5%" && formatViPercent(200 / 3) === "66,7%" && formatViNumber(560) === "560"
+        && formatViDateTime("2026-12-25T01:00:00.000Z") === "08:00 25/12/2026"
+        && formatViDateTime("2027-01-02T12:11:00.000Z") === "19:11 02/01/2027"
+        && formatViTime("2026-12-25T01:00:00.000Z") === "08:00"
+        && formatViDateTimePrecise("2026-12-25T01:00:05.000Z") === "08:00:05 25/12/2026",
+        `${formatViScore(8.5)} ${formatViScore(0)} ${formatViScore(null)} ${formatViPercent(200 / 3)} ${formatViDateTime("2026-12-25T01:00:00.000Z")}`);
       const doc = document.documentElement;
       check("RWD02-NO-PAGE-OVERFLOW", doc.scrollWidth <= doc.clientWidth + 1,
         `viewport ${doc.clientWidth}px scrollWidth ${doc.scrollWidth}px`);
@@ -85,6 +89,30 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
       check("UI07-DIALOG-ESCAPE-CANCEL", !document.querySelector('[role="alertdialog"]') && dialogResult.current === "",
         "Escape closed, onConfirm not fired");
       check("RWD03-FOCUS-RETURN", document.activeElement === opener, "focus returned to opener");
+      // Real-screen scan (whole document, not only probes): technical ids,
+      // seconds-first datetime, dot-decimal percent, tiny main buttons,
+      // images without alt, inputs without an accessible label.
+      const bodyText = document.body?.innerText || "";
+      check("FIX01-NO-TECHNICAL-ID", !/cds_material_[A-Za-z0-9_-]+/.test(bodyText),
+        "no cds_material_* id visible on screen");
+      check("FIX02-DATETIME-FORMAT", !/\b\d{2}:\d{2}:\d{2}\s+\d{1,2}\/\d{1,2}\/\d{4}\b/.test(bodyText)
+        && !/\b\d+\.\d+%/.test(bodyText),
+        "no HH:mm:ss date or dot-decimal percent visible");
+      const mainButtons = [...document.querySelectorAll("main button, nav button")] as HTMLElement[];
+      const tiny = mainButtons.filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44; });
+      check("RWD-TOUCH-REAL-SCREEN", tiny.length === 0,
+        `${mainButtons.length} visible buttons, ${tiny.length} under 44px`);
+      const imgsNoAlt = [...document.images].filter(img => !img.hasAttribute("alt"));
+      const inputsNoLabel = [...document.querySelectorAll("input, select, textarea")].filter(el => {
+        const id = el.getAttribute("id");
+        return !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")
+          && !(id && document.querySelector(`label[for="${id}"]`)) && !el.closest("label");
+      });
+      check("A11Y-REAL-SCREEN", imgsNoAlt.length === 0 && inputsNoLabel.length === 0,
+        `${imgsNoAlt.length} img without alt, ${inputsNoLabel.length} fields without label`);
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      check("PERF-NAV-TIMING", Boolean(nav),
+        nav ? `domContentLoaded ${Math.round(nav.domContentLoadedEventEnd)}ms, load ${Math.round(nav.loadEventEnd)}ms, viewport ${innerWidth}x${innerHeight}` : "no navigation timing");
     } catch (error: any) {
       check("WP05-VERIFIER-ERROR", false, String(error?.message || error));
     } finally {

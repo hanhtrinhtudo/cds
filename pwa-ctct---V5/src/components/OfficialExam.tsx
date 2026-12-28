@@ -27,7 +27,7 @@ import {
   isDqtvTarget,
   isRegularForceTarget
 } from "../utils/audience";
-import { formatViScore } from "../utils/display";
+import { formatViDateTime, formatViScore } from "../utils/display";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, isOfficialPass, resolveAttemptKind, roundScore } from "../utils/assessment";
 import { learningService } from "../services/learningService";
 import {
@@ -612,12 +612,12 @@ export default function OfficialExam({
           <Award size={42} className={passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
           <div><h2 className="text-base font-extrabold">Kết quả {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: examAssessmentType(selectedExam), remediationAssignmentId: attempt?.remediationAssignmentId, baselineAttemptId: attempt?.baselineAttemptId })]}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
           <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
-            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "Chưa ghi nhận"}</p>
+            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? formatViDateTime(attempt.submittedAt, "Chưa ghi nhận") : "Chưa ghi nhận"}</p>
             {attempt && <p><span className="font-extrabold">Mã lượt:</span> {attempt.id} · {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
             {lastResult && <p>Đúng {lastResult.correct} · Sai {lastResult.wrong} · Bỏ trống {lastResult.skip} / {lastResult.total} câu</p>}
           </div>
           <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? formatViScore(attempt.score) : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
-          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : item.startedAt} · {formatViScore(item.score)} · {classifyOfficialScore(item.score)}</p>)}</div>}
+          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : formatViDateTime(item.startedAt, "Chưa ghi thời điểm")} · {formatViScore(item.score)} · {classifyOfficialScore(item.score)}</p>)}</div>}
           {examAssessmentType(selectedExam) === "official" && attempt && <p className="text-caption text-[var(--app-color-text-muted)]">Kiểm tra chính thức chỉ làm một lượt. Kiểm tra lại/phúc khảo thực hiện qua hồ sơ của cán bộ quản lý, không tự mở lượt mới và không tự thay đổi kết quả gốc.</p>}
           {attempt && !passed && (
             <section className="rounded-2xl bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
@@ -790,7 +790,7 @@ export default function OfficialExam({
               statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
               durationMinutes={Math.ceil(exam.durationSec / 60)}
               questionCount={exam.questionCount}
-              timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
+              timeWindowLabel={`${exam.startAtLocal || formatViDateTime(exam.startDate, "Chưa ghi")} — ${exam.endAtLocal || formatViDateTime(exam.endDate, "Chưa ghi")}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
               loading={startingExamKey === examKey}
               footer={footer}
             />
@@ -852,7 +852,7 @@ export default function OfficialExam({
             {myHistory.map(item => (
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
                 <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || item.examId}</span>
-                <span>{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm nộp"}</span>
+                <span>{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : "Chưa ghi thời điểm nộp"}</span>
                 <span className="font-extrabold">{formatViScore(item.score)} · {classifyOfficialScore(item.score)}</span>
               </div>
             ))}

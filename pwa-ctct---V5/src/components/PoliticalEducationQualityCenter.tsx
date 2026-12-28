@@ -32,13 +32,14 @@ import { militiaService } from "../services/militiaService";
 import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
-import { displayPersonName, formatPercentVi, formatViScore } from "../utils/display";
+import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
 import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
 import { isReportUnitScopeUser } from "../services/reportService";
 import { Button, EmptyState } from "./ui";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { resolveTopicTitle } from "../utils/topicTitle";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -225,8 +226,7 @@ export default function PoliticalEducationQualityCenter({
   }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length);
 
   const remediationTopicTitle = (plan: RemediationPlan) =>
-    topics.find(topic => topic.id === plan.topicId)?.title ||
-    (plan.topicTitle && plan.topicTitle !== plan.topicId ? plan.topicTitle : "Chuyên đề bồi dưỡng");
+    resolveTopicTitle(plan, { topics }, { fallback: "Chuyên đề bồi dưỡng" });
   const remediationLearnerName = (plan: RemediationPlan) =>
     displayPersonName(users.find(item => item.id === plan.learnerId)?.fullName || plan.learnerName || "Người học");
   const remediationStatusVn = (status: string) => REMEDIATION_STATUS_VN[status] || "Chưa xác định";
@@ -284,7 +284,7 @@ export default function PoliticalEducationQualityCenter({
   const followUp = [...records.effectiveness].reverse().find(item => item.phase === "follow_up");
   const effectivenessRows: Array<[string, keyof EffectivenessSnapshot, string, (item: EffectivenessSnapshot) => string]> = [
     ["Hoàn thành nhiệm vụ bắt buộc đến hạn", "completionRate", "%", item => item.completionDenominator ? `${item.completionNumerator}/${item.completionDenominator} nhiệm vụ` : "Chưa ghi tử/mẫu số"],
-    ["Điểm kiểm tra chính thức trung bình", "knowledgeScore", "điểm", item => item.knowledgeCount ? `Tổng ${item.knowledgeScoreSum} điểm / ${item.knowledgeCount} lượt chính thức` : "Chưa ghi số lượt"],
+    ["Điểm kiểm tra chính thức trung bình", "knowledgeScore", "điểm", item => item.knowledgeCount ? `Tổng ${formatViNumber(item.knowledgeScoreSum, 1)} điểm / ${item.knowledgeCount} lượt chính thức` : "Chưa ghi số lượt"],
     ["Hoàn thành bồi dưỡng", "remediationRate", "%", item => item.remediationDenominator ? `${item.remediationNumerator}/${item.remediationDenominator} kế hoạch` : "Chưa ghi tử/mẫu số"]
   ];
 
@@ -297,7 +297,7 @@ export default function PoliticalEducationQualityCenter({
   const exportReport = () => {
     const rows: Array<Array<string | number>> = [
       ["Báo cáo chất lượng giáo dục chính trị", "BAN CHQS XÃ YÊN THẾ"],
-      ["Ngày xuất", new Date().toLocaleString("vi-VN")],
+      ["Ngày xuất", formatViDateTime(new Date())],
       ["Phạm vi", canManageQuality ? "Toàn đơn vị" : `Cá nhân: ${displayPersonName(user.fullName)}`],
       [],
       ["Chỉ tiêu", "Kết quả"],
@@ -336,7 +336,7 @@ export default function PoliticalEducationQualityCenter({
       ...visibleAssessments.map(item => ["", personName(item.learnerId, item.learnerName), item.period, item.result || item.evidence]),
       [],
       ["Đo hiệu quả", "Nhóm", "Mốc", "Kỳ đo", "Nguồn", "Hoàn thành (tử/mẫu)", "Điểm chính thức (tổng/lượt)", "Bồi dưỡng (tử/mẫu)"],
-      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", `${dateLabel(item.periodStart)} – ${dateLabel(item.periodEnd)}`, item.source || "Chưa ghi nguồn", item.completionDenominator ? `${item.completionNumerator}/${item.completionDenominator} (${item.completionRate}%)` : "", item.knowledgeCount ? `${item.knowledgeScoreSum}/${item.knowledgeCount} (${item.knowledgeScore} điểm)` : "", item.remediationDenominator ? `${item.remediationNumerator}/${item.remediationDenominator} (${item.remediationRate}%)` : ""]),
+      ...(canManageQuality ? records.effectiveness : []).map(item => ["", item.cohort, item.phase === "baseline" ? "Đầu vào" : "Đầu ra", `${dateLabel(item.periodStart)} – ${dateLabel(item.periodEnd)}`, item.source || "Chưa ghi nguồn", item.completionDenominator ? `${item.completionNumerator}/${item.completionDenominator} (${formatViPercent(item.completionRate, 1)})` : "", item.knowledgeCount ? `${item.knowledgeScoreSum}/${item.knowledgeCount} (${formatViNumber(item.knowledgeScore, 1)} điểm)` : "", item.remediationDenominator ? `${item.remediationNumerator}/${item.remediationDenominator} (${formatViPercent(item.remediationRate, 1)})` : ""]),
       [],
       ["Thi đua", "Cá nhân, tập thể", "Nội dung", "Trạng thái"],
       ...visibleRecognitions.map(item => ["", personName(item.nomineeId, item.nomineeName), item.category, recognitionStatusVn(item.status)])
@@ -715,7 +715,7 @@ export default function PoliticalEducationQualityCenter({
                 .map((a:any)=>{const base=attemptMap.get(String(a.baselineAttemptId));
                   const validBase=base&&String(base.id)!==String(a.id)&&Number.isFinite(Number(base.score))?base:undefined;
                   const delta=validBase?Math.round((Number(a.score)-Number(validBase.score))*10)/10:null;
-                  return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {validBase?formatViScore(Number(validBase.score)):"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {formatViScore(Number(a.score))}{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1).replace(".", ",")})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
+                  return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {validBase?formatViScore(Number(validBase.score)):"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {formatViScore(Number(a.score))}{delta!==null?` (${delta>=0?"+":""}${formatViNumber(delta, 1)})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
               {visibleRemediationPlans.length ? visibleRemediationPlans.map(plan => (
                 <article key={plan.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -734,7 +734,7 @@ export default function PoliticalEducationQualityCenter({
                     return <p className="mt-1 text-[var(--app-color-text-muted)]">
                     <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : `{formatViScore(Number(cmp.beforeScore))}`}
                     {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `{formatViScore(Number(cmp.afterScore))}`}
-                    {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")})` : ""}
+                    {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${formatViNumber(delta, 1)})` : ""}
                   </p>; })()}
                   {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {plan.completionEvidence}</p>}
                   {canManageRemediation && plan.status !== "completed" && (
@@ -788,7 +788,7 @@ export default function PoliticalEducationQualityCenter({
               {visibleReflections.length ? visibleReflections.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <strong>{topics.find(topic => topic.id === item.topicId)?.title || (item.topicTitle && item.topicTitle !== item.topicId ? item.topicTitle : "Bài học")}</strong>
+                    <strong>{resolveTopicTitle(item, { topics }, { fallback: "Bài học" })}</strong>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">{REFLECTION_STATUS_VN[item.status || "submitted"] || "Đã nộp, chờ duyệt"}</span>
                   </div>
                   <p className="mt-1 text-[var(--app-color-text-muted)]">{personName(item.userId, item.userName)} · {qualityDateLabel(item.createdAt, true)}{item.topicVersion ? ` · Phiên bản bài: ${item.topicVersion}` : ""}</p>
@@ -875,7 +875,7 @@ export default function PoliticalEducationQualityCenter({
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm space-y-1">
               <p><strong>Chỉ số thật trong kỳ (hệ thống tự tính, không nhập tay):</strong></p>
               <p>Hoàn thành nhiệm vụ đến hạn: {liveMetrics.completionDenominator ? `${liveMetrics.completionNumerator}/${liveMetrics.completionDenominator} (${formatPercentVi(liveMetrics.completionRate || 0)})` : "Chưa có nhiệm vụ bắt buộc đến hạn"}</p>
-              <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${liveMetrics.knowledgeScoreSum} điểm / ${liveMetrics.knowledgeCount} lượt = ${liveMetrics.knowledgeScore} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"}</p>
+              <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${formatViNumber(liveMetrics.knowledgeScoreSum, 1)} điểm / ${liveMetrics.knowledgeCount} lượt = ${formatViNumber(liveMetrics.knowledgeScore, 1)} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"}</p>
               <p>Hoàn thành bồi dưỡng: {liveMetrics.remediationDenominator ? `${liveMetrics.remediationNumerator}/${liveMetrics.remediationDenominator} kế hoạch (${formatPercentVi(liveMetrics.remediationRate || 0)})` : "Chưa có kế hoạch bồi dưỡng"}</p>
               <p className="text-[var(--app-color-text-muted)]">Nguồn: {liveMetrics.source}. Không dùng thang điểm tự đặt và không kết luận hiệu quả khi chưa đủ mốc đầu vào/đầu ra cùng kỳ đo, cùng nguồn.</p>
             </div>
@@ -901,7 +901,7 @@ export default function PoliticalEducationQualityCenter({
                         <td className="py-3 font-bold">{label}</td>
                         <td>{before === undefined ? "Chưa đo" : `${before} ${unit}`}<span className="block text-xs text-[var(--app-color-text-muted)]">{detail(baseline)}</span></td>
                         <td>{after === undefined ? "Chưa đo" : `${after} ${unit}`}<span className="block text-xs text-[var(--app-color-text-muted)]">{detail(followUp)}</span></td>
-                        <td className={delta === undefined ? "" : delta >= 0 ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{delta === undefined ? "--" : `${delta > 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")}`}</td>
+                        <td className={delta === undefined ? "" : delta >= 0 ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{delta === undefined ? "--" : `${delta > 0 ? "+" : ""}${formatViNumber(delta, 1)}`}</td>
                       </tr>;
                     })}
                   </tbody>

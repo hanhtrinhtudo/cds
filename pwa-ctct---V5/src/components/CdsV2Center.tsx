@@ -10,6 +10,9 @@ import { lessonFileService } from "../services/lessonFileService";
 import { LESSON_FILE_ACCEPT, formatFileSize, validateLessonFile } from "../utils/lessonFile";
 import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { resolveSessionTitle, resolveTopicTitle } from "../utils/topicTitle";
+import { attendanceStatusLabel, completionStatusLabel, sessionStatusLabel } from "../utils/statusLabels";
+import { formatViPercent, formatViScore } from "../utils/display";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -83,8 +86,6 @@ const BUSINESS: Record<RecType, Business> = {
 
 const STATUS_VN: Record<string, string> = { cancelled: "Đã hủy", reviewed: "Đã duyệt", returned: "Trả lại bổ sung", proposed: "Đang đề xuất", announced: "Đã biểu dương", revoked: "Không phê duyệt/thu hồi", draft: "Đang soạn thảo", registered: "Đã đăng ký", approved: "Đã phê duyệt", active: "Đang thực hiện", closed: "Đã đóng", submitted: "Đã trình thông qua", published: "Đã phát hành", retired: "Đã lưu trữ", open: "Đang mở", question: "Đang nhận trả lời", answered: "Đã trả lời", scheduled: "Đã xếp lịch ôn", due: "Đến hạn ôn", completed: "Đã hoàn thành", locked: "Đã khóa kỳ", prepared: "Đã chuẩn bị", assigned: "Đã giao", in_progress: "Đang thực hiện" };
 const PHASE_VN: Record<string, string> = { pre: "Đầu buổi", mid: "Giữa buổi", post: "Cuối buổi" };
-const ATTENDANCE_VN: Record<string, string> = { present: "Có mặt", absent: "Vắng", excused: "Có phép", registered: "Đã đăng ký", not_registered: "Chưa đăng ký" };
-const COMPLETION_VN: Record<string, string> = { completed: "Đã hoàn thành", in_progress: "Đang thực hiện", not_started: "Chưa bắt đầu", pending: "Chờ xác nhận" };
 const statusVn = (v?: string) => STATUS_VN[String(v || "")] || "Chưa xác định";
 const normKey = (v?: string) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const dedupeRows = (rows: any[]) => {
@@ -199,7 +200,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   }), [rows, type, manager, currentUser?.id]);
   const learnerName = (id?: string) => users.find(u => u.id === id)?.fullName || (id === currentUser?.id ? currentUser.fullName : "Người học");
   const planTitle = (id?: string) => plans.find(p => p.id === id)?.payload?.title || rows.find(r => r.id === id)?.payload?.title || "—";
-  const sessionTitle = (id?: string) => sessions.find(t => t.id === id)?.title || "Buổi học tập trung";
+  const sessionTitle = (id?: string) => { const found = sessions.find(t => t.id === id); return found ? resolveSessionTitle(found, { topics, rows }) : "Buổi học tập trung"; };
 
   const startCreate = () => {
     setEditing(null); setFormOpen(true); setSelectedLessonFile(null); setFileStatus(""); setLessonMethod(type === "lesson" ? "upload" : "direct");
@@ -471,7 +472,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (type === "register") {
       let aggregate: any = null; try { aggregate = JSON.parse(p.aggregate || "null"); } catch { /* sổ cũ chưa có tổng hợp */ }
       let adjustments: any[] = []; try { adjustments = JSON.parse(p.adjustmentHistory || "[]"); } catch { /* lịch sử cũ */ }
-      return `${registerUnitLabel(r) ? `${registerUnitLabel(r)} · ` : ""}Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${aggregate.averageScore}/10` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${adjustments[adjustments.length - 1].from} → ${adjustments[adjustments.length - 1].to}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
+      return `${registerUnitLabel(r) ? `${registerUnitLabel(r)} · ` : ""}Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${formatViScore(aggregate.averageScore)}` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${formatViScore(adjustments[adjustments.length - 1].from, 0)} → ${formatViScore(adjustments[adjustments.length - 1].to, 0)}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
     }
     if (type === "inspection") {
       let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
@@ -521,12 +522,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               <p className="font-bold">Tổng hợp ẩn danh{closed ? "" : " (đang nhận trả lời; đúng/sai công bố sau khi đóng)"}</p>
               {agg ? <>
               <p>Quân số đăng ký: {agg.registered ?? "chưa xác định"} · Đủ điều kiện trả lời: {agg.eligible ?? "chưa xác định"} · Đã trả lời: {agg.answered ?? "chưa xác định"} · Chưa trả lời: {agg.unanswered ?? "chưa xác định"}</p>
-              <p>Tỷ lệ tham gia tương tác: {agg.participationRate == null ? "chưa xác định" : `${Math.round(agg.participationRate * 1000) / 10}%`}</p>
+              <p>Tỷ lệ tham gia tương tác: {agg.participationRate == null ? "chưa xác định" : formatViPercent(agg.participationRate * 100, 1)}</p>
               {agg.revealed
-                ? <p>Trả lời đúng: {agg.correct ?? "—"}/{agg.answered ?? "—"}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${Math.round(agg.correctRate * 1000) / 10}%)`}{agg.answered > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
+                ? <p>Trả lời đúng: {agg.correct ?? "—"}/{agg.answered ?? "—"}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${formatViPercent(agg.correctRate * 100, 1)})`}{agg.answered > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
                 : <p>Chưa công bố số trả lời đúng khi câu hỏi còn mở.</p>}
               <ul className="mt-1 list-disc pl-5">
-                {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{o}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${Math.round(n / agg.answered * 1000) / 10}% số đã trả lời)` : ""}`}</li>; })}
+                {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{o}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${formatViPercent(n / agg.answered * 100, 1)} số đã trả lời)` : ""}`}</li>; })}
               </ul></> : <p>Chưa tải được tổng hợp chính thức từ máy chủ; không tự tính từ danh sách tham dự.</p>}
             </div>
           )}
@@ -538,7 +539,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
 
   const showCentralized = effectiveArea === "admin-education" || effectiveArea === "learner-learning";
   const visibleSessions = sessions.filter((x: any) => manager || ["published", "completed"].includes(x.status));
-  const sessionTopicTitle = (x: any) => x.topicTitle || topics.find((t: any) => t.id === x.topicId)?.title || rows.find(r => r.id === x.topicId)?.payload?.title || "Chuyên đề học tập";
+  const sessionTopicTitle = (x: any) => resolveTopicTitle(x, { topics, rows });
+  const sessionDisplayTitle = (x: any) => resolveSessionTitle(x, { topics, rows });
   const centralizedSection = showCentralized && (
     <section className="rounded-xl border bg-white p-4" aria-label="Học tập trung">
       <h3 className="text-lg font-extrabold">Học tập trung</h3>
@@ -575,26 +577,26 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       <div className="mt-4 space-y-3">
         {visibleSessions.map((x: any) => (
           <article key={x.id} className="rounded-lg border p-3 text-sm">
-            <strong>{x.title}</strong>
+            <strong>{sessionDisplayTitle(x)}</strong>
             <p>{sessionTopicTitle(x)} · {fmtDate(x.startsAt)} · {x.place || "Địa điểm chưa ghi"} · {x.instructorName || "Người giảng chưa ghi"}</p>
-            <p>Trạng thái: {statusVn(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${ATTENDANCE_VN[x.myParticipant.attendanceStatus] || "Chưa xác định"} / ${COMPLETION_VN[x.myParticipant.completionStatus] || "Chưa xác định"}` : ""}</p>
+            <p>Trạng thái: {sessionStatusLabel(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${attendanceStatusLabel(x.myParticipant.attendanceStatus)} / ${completionStatusLabel(x.myParticipant.completionStatus)}` : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {manager && x.status === "draft" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Phê duyệt buổi học “${x.title}”?`, description: "Buổi học sẽ chuyển sang đã phê duyệt; người học vẫn chưa thấy buổi này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); })() })}>Phê duyệt</button>}
-              {manager && x.status === "approved" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={() => setPendingConfirm({ title: `Công bố buổi học “${x.title}”?`, description: "Buổi học sẽ được công bố; người học thuộc diện sẽ thấy lịch buổi học và xác nhận tham dự được. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); })() })}>Công bố</button>}
+              {manager && x.status === "draft" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Phê duyệt buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã phê duyệt; người học vẫn chưa thấy buổi này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); })() })}>Phê duyệt</button>}
+              {manager && x.status === "approved" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={() => setPendingConfirm({ title: `Công bố buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ được công bố; người học thuộc diện sẽ thấy lịch buổi học và xác nhận tham dự được. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); })() })}>Công bố</button>}
               {!manager && x.status === "published" && x.myParticipant && x.myParticipant.registrationStatus !== "registered" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không đăng ký tham dự bằng tài khoản quản trị."); return; } await militiaService.registerCentralizedSession(x.id); await loadSessions(); }}>Xác nhận tham dự</button>}
-              {manager && x.status === "published" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Kết thúc buổi học “${x.title}”?`, description: "Buổi học sẽ chuyển sang đã kết thúc; không điểm danh trực tiếp trên buổi này nữa, lịch sử điểm danh và học bù vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Kết thúc buổi", danger: true, onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); })() })}>Kết thúc buổi</button>}
-              {manager && ["draft", "approved", "published"].includes(x.status) && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Hủy buổi học “${x.title}”?`, description: "Buổi học sẽ bị hủy; lịch sử buổi học được giữ nguyên. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Hủy buổi học", danger: true, inputLabel: "Lý do hủy buổi học (bắt buộc, lịch sử được giữ nguyên)", inputRequired: true, inputMultiline: true, onConfirm: value => { const reason = value?.trim(); if (!reason) return; void (async () => { await militiaService.transitionCentralizedSession(x.id, "cancelled", x.version, reason); await loadSessions(); })(); } })}>Hủy buổi</button>}
+              {manager && x.status === "published" && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Kết thúc buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã kết thúc; không điểm danh trực tiếp trên buổi này nữa, lịch sử điểm danh và học bù vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Kết thúc buổi", danger: true, onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); })() })}>Kết thúc buổi</button>}
+              {manager && ["draft", "approved", "published"].includes(x.status) && <button type="button" className={`${btnCls} border bg-white`} onClick={() => setPendingConfirm({ title: `Hủy buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ bị hủy; lịch sử buổi học được giữ nguyên. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Hủy buổi học", danger: true, inputLabel: "Lý do hủy buổi học (bắt buộc, lịch sử được giữ nguyên)", inputRequired: true, inputMultiline: true, onConfirm: value => { const reason = value?.trim(); if (!reason) return; void (async () => { await militiaService.transitionCentralizedSession(x.id, "cancelled", x.version, reason); await loadSessions(); })(); } })}>Hủy buổi</button>}
             </div>
             {manager && x.participants?.map((pt: any) => (
               <div key={pt.id || pt.userId} className="mt-2 flex flex-wrap items-center gap-2">
-                <span>{pt.learnerName || "Người học"}: {ATTENDANCE_VN[pt.attendanceStatus] || "Chưa xác định"} / {COMPLETION_VN[pt.completionStatus] || "Chưa xác định"}</span>
+                <span>{pt.learnerName || "Người học"}: {attendanceStatusLabel(pt.attendanceStatus)} / {completionStatusLabel(pt.completionStatus)}</span>
                 {["present", "absent", "excused"].map(a => <button key={a} type="button" disabled={busy || pt.attendanceStatus === a || x.status !== "published" || pt.completionStatus === "completed"} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => {
                   if (busy || pt.attendanceStatus === a) return;
                   setBusy(true);
-                  try { await militiaService.attendanceCentralizedSession(x.id, pt.userId, a, pt.version); setMsg(`Đã điểm danh ${pt.learnerName || "người học"}: ${ATTENDANCE_VN[a]}.`); await loadSessions(); }
+                  try { await militiaService.attendanceCentralizedSession(x.id, pt.userId, a, pt.version); setMsg(`Đã điểm danh ${pt.learnerName || "người học"}: ${attendanceStatusLabel(a)}.`); await loadSessions(); }
                   catch (e: any) { setMsg(e.message || "Chưa điểm danh được; tải lại danh sách rồi thử lại để tránh ghi trùng."); await loadSessions(); }
                   finally { setBusy(false); }
-                }}>{ATTENDANCE_VN[a]}</button>)}
+                }}>{attendanceStatusLabel(a)}</button>)}
                 {["absent", "excused"].includes(pt.attendanceStatus) && pt.completionStatus !== "completed" && !pt.makeupAssignmentId && ["published", "completed"].includes(x.status) && (() => { const k = `${x.id}:${pt.userId}`; const mf = makeupForm[k] || {}; return (
                   <span className="flex flex-wrap items-center gap-2">
                     <input aria-label="Lý do học bù" placeholder="Lý do học bù *" className={inputCls} value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
@@ -620,18 +622,18 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         return (
           <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Khai thác kết quả học tập trung">
             <h4 className="font-extrabold">Khai thác kết quả buổi học</h4>
-            <p className="mt-1">Điểm danh buổi thực tế: {report.attendanceDenominator ? `${report.present}/${report.attendanceDenominator} có mặt (${report.attendanceRate}%)` : "Chưa có mẫu số điểm danh"} · danh sách {report.participants} · vắng {report.absent} · có phép {report.excused} · chưa điểm danh {report.pending}</p>
-            <p className="mt-1">Học bù: {report.makeupCompleted}/{report.makeupRequired} đã hoàn thành{report.makeupRate == null ? " (chưa có trường hợp phải học bù)" : ` (${report.makeupRate}%)`} · đã giao {report.makeupAssigned} · còn chờ {report.makeupPending}</p>
+            <p className="mt-1">Điểm danh buổi thực tế: {report.attendanceDenominator ? `${report.present}/${report.attendanceDenominator} có mặt (${formatViPercent(report.attendanceRate, 1)})` : "Chưa có mẫu số điểm danh"} · danh sách {report.participants} · vắng {report.absent} · có phép {report.excused} · chưa điểm danh {report.pending}</p>
+            <p className="mt-1">Học bù: {report.makeupCompleted}/{report.makeupRequired} đã hoàn thành{report.makeupRate == null ? " (chưa có trường hợp phải học bù)" : ` (${formatViPercent(report.makeupRate, 1)})`} · đã giao {report.makeupAssigned} · còn chờ {report.makeupPending}</p>
             {actualBySession.length > 0 && (
               <ul className="mt-1 list-disc pl-5" aria-label="Học bù theo buổi">
-                {actualBySession.map((x: any) => <li key={x.sessionId}>{visibleSessions.find((s: any) => s.id === x.sessionId)?.title || "Buổi học"}: điểm danh {x.present}/{x.attendanceDenominator}{x.attendanceRate == null ? "" : ` (${x.attendanceRate}%)`} · học bù {x.makeupCompleted}/{x.makeupRequired}{x.makeupRate == null ? "" : ` (${x.makeupRate}%)`} · đã giao {x.makeupAssigned} · còn chờ {x.makeupPending}</li>)}
+                {actualBySession.map((x: any) => <li key={x.sessionId}>{(() => { const s = visibleSessions.find((v: any) => v.id === x.sessionId); return s ? sessionDisplayTitle(s) : "Buổi học"; })()}: điểm danh {x.present}/{x.attendanceDenominator}{x.attendanceRate == null ? "" : ` (${formatViPercent(x.attendanceRate, 1)})`} · học bù {x.makeupCompleted}/{x.makeupRequired}{x.makeupRate == null ? "" : ` (${formatViPercent(x.makeupRate, 1)})`} · đã giao {x.makeupAssigned} · còn chờ {x.makeupPending}</li>)}
               </ul>
             )}
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               {agg.phases.map(phase => (
                 <div key={phase.phase} className="rounded-lg border bg-white p-2">
                   <strong>{PHASE_VN[phase.phase]}</strong>
-                  <p>{phase.correctRate != null ? `${phase.correct}/${phase.revealedAnswers} trả lời đúng (${phase.correctRate}%)` : phase.answers ? `${phase.answers} trả lời, chờ đóng để công bố kết quả` : "Chưa có trả lời"} · {phase.prompts} câu hỏi</p>
+                  <p>{phase.correctRate != null ? `${phase.correct}/${phase.revealedAnswers} trả lời đúng (${formatViPercent(phase.correctRate, 1)})` : phase.answers ? `${phase.answers} trả lời, chờ đóng để công bố kết quả` : "Chưa có trả lời"} · {phase.prompts} câu hỏi</p>
                 </div>
               ))}
             </div>
@@ -781,7 +783,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </article>
       )}
       {type === "resolution_task" && (() => { const st = resolutionStats(rows); return (
-        <p className="rounded-xl border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${st.completionRate}%)`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
+        <p className="rounded-xl border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${formatViPercent(st.completionRate, 1)})`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
       <div className="space-y-2">
         {pagedRows.map(r => (
           <article key={r.id} className="rounded-xl border bg-white p-4">

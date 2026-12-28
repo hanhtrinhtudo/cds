@@ -13,7 +13,7 @@ import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { displayPersonName, formatPercentVi, formatViDateTimeSaigon, formatViScore, friendlySourceName } from "../utils/display";
+import { displayPersonName, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViScore, friendlySourceName } from "../utils/display";
 import { assignedProgress, bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
@@ -164,7 +164,7 @@ export default function Dashboard({
         <AppStack gap="md" className="mx-auto max-w-[1220px] pb-4">
           <header className="pt-1 lg:pt-2">
             <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-              {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" })}
+              {`${new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Saigon", weekday: "long" }).format(new Date())}, ${formatViDate(new Date())}`}
             </p>
             <h2 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
               Chào đồng chí {displayPersonName(user.fullName)}

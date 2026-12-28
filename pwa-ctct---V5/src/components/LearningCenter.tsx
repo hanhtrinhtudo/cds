@@ -7,7 +7,7 @@ import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { cleanLessonSummary, cleanReference, formatPercentVi, learningObjectiveItems, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
+import { cleanLessonSummary, cleanReference, formatPercentVi, formatViDate, formatViDateTime, formatViPercent, learningObjectiveItems, normalizeSearchText, overallLearningPercent, stripFileNames } from "../utils/display";
 import { scrollAppToTop } from "../utils/scroll";
 import {
   classifyAudienceFit,
@@ -587,7 +587,7 @@ export default function LearningCenter({
           })}
         </ol>
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${progressPercent}%` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${new Date(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string).toLocaleDateString("vi-VN")}` : ""].filter(Boolean).join(" · ")}
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${formatViPercent(progressPercent, 1)}` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${formatViDate(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string) || "Chưa ghi"}` : ""].filter(Boolean).join(" · ")}
         </p>
         {(() => {
           const assignment = assignmentFor(detailTopic.id);
@@ -615,7 +615,7 @@ export default function LearningCenter({
                 <p className="mt-2 rounded-[8px] bg-amber-50 p-3"><strong>Nhận xét của cán bộ:</strong> {reflection.payload.reviewNote}</p>
               )}
               {Array.isArray(reflection?.payload?.history) && reflection.payload.history.length > 0 && (
-                <p className="mt-2 text-[var(--app-color-text-muted)]">Lịch sử nộp: {reflection.payload.history.map((h: any) => `${h.action === "resubmitted" ? "Nộp lại" : "Đã nộp"} ${h.at ? new Date(h.at).toLocaleString("vi-VN") : ""}`).join(" · ")}</p>
+                <p className="mt-2 text-[var(--app-color-text-muted)]">Lịch sử nộp: {reflection.payload.history.map((h: any) => `${h.action === "resubmitted" ? "Nộp lại" : "Đã nộp"} ${h.at ? formatViDateTime(h.at, "") : ""}`).join(" · ")}</p>
               )}
             </section>
           );
@@ -1061,7 +1061,7 @@ export default function LearningCenter({
             />
             <p className="px-1 text-[13px] font-semibold text-[var(--app-color-text-muted)]">
               {[assignment ? (assignment.remediation ? "Ôn tập củng cố được giao" : assignment.required ? "Được giao · Bắt buộc" : "Được giao") : topic.required ? "Bắt buộc" : "Tự học",
-                (assignment?.effectiveDeadline || assignment?.deadline || topic.deadline) ? `Hạn ${new Date(assignment?.effectiveDeadline || assignment?.deadline || topic.deadline as string).toLocaleDateString("vi-VN")}` : "",
+                (assignment?.effectiveDeadline || assignment?.deadline || topic.deadline) ? `Hạn ${formatViDate(assignment?.effectiveDeadline || assignment?.deadline || topic.deadline as string) || "Chưa ghi"}` : "",
                 topic.version ? `Phiên bản ${topic.version}` : "",
                 rState !== "none" ? REFLECTION_LABELS[rState] : ""].filter(Boolean).join(" · ")}
             </p>

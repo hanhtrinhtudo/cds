@@ -1,4 +1,5 @@
 import { organizationScopeLevelLabel, organizationTypeLabel, statusLabel } from "../utils/statusLabels";
+import { formatViDate, formatViDateTime, formatViNumber, formatViPercent } from "../utils/display";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
@@ -28,6 +29,7 @@ import { quizService } from "../services/quizService";
 import { examLoadDisplay } from "../utils/examBankLoad";
 import type { LoadState } from "../utils/loadState";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { resolveTopicTitle } from "../utils/topicTitle";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -1348,7 +1350,7 @@ export default function AdminPanel({
                       {topic.deadline && (
                         <p className="text-caption text-red-600 font-bold flex items-center gap-1 mt-1">
                           <Calendar size={10} />
-                          <span>Hạn chót hoàn thành: {new Date(topic.deadline).toLocaleDateString("vi-VN")}</span>
+                          <span>Hạn chót hoàn thành: {formatViDate(topic.deadline) || "Chưa ghi"}</span>
                         </p>
                       )}
                     </div>
@@ -1474,7 +1476,7 @@ export default function AdminPanel({
           ứng dụng; sổ đăng ký/phúc tra ở khối tiếp theo, không thay thế. */}
       {adminTab === "exams" && canOpenExams && (() => {
         const lifecycleLabel: Record<string, string> = { draft: "Đang soạn thảo", approved: "Đã phê duyệt", scheduled: "Đã xếp lịch", published: "Đã công bố", archived: "Đã lưu trữ" };
-        const topicTitle = (id: string) => topics.find(t => t.id === id)?.title || id;
+        const topicTitle = (id: string) => resolveTopicTitle({ topicId: id }, { topics });
         const learnerName = (id: string) => users.find(u => u.id === id)?.fullName || id;
         const scopedAttempts = examAttempts.filter(a => attemptInReportScope(a, users));
         const resultFilter = { exams, examId: resultExamId || undefined };
@@ -1485,7 +1487,7 @@ export default function AdminPanel({
           ...mockAttempts(scopedAttempts, undefined, resultFilter)])
           .sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
         const examTitleOf = (a: any) => exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examId;
-        const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : summary30.average.toFixed(1).replace(".", ",")} · đạt ${summary30.passRate === null ? "chưa có" : `${(Math.round(summary30.passRate * 10) / 10).toLocaleString("vi-VN")}%`} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
+        const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : formatViNumber(summary30.average, 1)} · đạt ${summary30.passRate === null ? "chưa có" : formatViPercent(summary30.passRate, 1)} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
         const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
         const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
           ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (exams.find(e => e.id === resultExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
@@ -1544,7 +1546,7 @@ export default function AdminPanel({
               <div className="space-y-1.5">
                 <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng đã công bố hiện có {eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
                 <div className="space-y-1 bg-slate-50 p-3 rounded-xl max-h-36 overflow-y-auto">
-                  {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:q.topicTitle||topics.find(t=>t.id===q.topicId)?.title||q.topicId}])).values()).map(t => (
+                  {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:resolveTopicTitle(q,{topics})}])).values()).map(t => (
                     <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
                       <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
                       <span className="truncate">{t.title} · {eligibleQuestions.filter(q => q.topicId === t.id).length} câu đã công bố</span>
@@ -1582,7 +1584,7 @@ export default function AdminPanel({
                     <div className="min-w-0">
                       <p className="font-extrabold leading-snug">{exam.title}</p>
                       <p className="text-caption text-[var(--app-color-text-muted)] font-semibold mt-1">{exam.description}</p>
-                      <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {exam.questionCount} câu · {exam.startDate ? new Date(exam.startDate).toLocaleString("vi-VN") : "—"} — {exam.endDate ? new Date(exam.endDate).toLocaleString("vi-VN") : "—"}</p>
+                      <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {exam.questionCount} câu · {exam.startDate ? formatViDateTime(exam.startDate, "—") : "—"} — {exam.endDate ? formatViDateTime(exam.endDate, "—") : "—"}</p>
                       <p className="text-caption text-[var(--app-color-text-muted)]">Chuyên đề: {(exam.topicIds || []).map(topicTitle).join(", ") || "theo ngân hàng của kỳ"} · Phạm vi: {exam.assignmentScope === "category" ? `nhóm ${(exam.assignedMilitiaCategories || []).join(", ")}` : exam.assignedUserIds?.length ? `${exam.assignedUserIds.length} người được giao` : "toàn bộ người học thuộc diện"}</p>
                     </div>
                     <span className="shrink-0 px-2 py-0.5 rounded-full font-extrabold text-caption uppercase border bg-slate-50">
@@ -1628,7 +1630,7 @@ export default function AdminPanel({
               {results.slice(0, 100).map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
                   <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {examTitleOf(a)}</span>
-                  <span>{a.submittedAt ? new Date(a.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm"}</span>
+                  <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
                   <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
                 </div>
               ))}
