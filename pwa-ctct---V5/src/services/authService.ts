@@ -1,6 +1,7 @@
 import { AccountStatus, User, UserRole } from "../types";
 import { previewEnvValue } from "../config/previewBackend";
-import { apiClient } from "./apiClient";
+import { apiClient, ApiError } from "./apiClient";
+import { isTransientLoadError } from "../utils/loadState";
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 import { foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { normalizeUserRole, roleFromPayload } from "../utils/roleCatalog";
@@ -151,25 +152,40 @@ const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, a
   const url = new URL(LEGACY_AUTH_API_URL);
   url.searchParams.set("action", action);
 
-  const response = await fetch(url.toString(), {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // PERF-02: a network drop is transient (bounded retry upstream), not
+    // an auth verdict; carry status/code so callers can tell them apart.
+    throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0,
+      { code: "NETWORK_ERROR", retryable: true, action });
+  }
   const text = await response.text();
   let json: any = {};
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error("Không thể kết nối hệ thống đăng nhập.");
+    throw new ApiError("Không thể kết nối hệ thống đăng nhập.", response.status || 502,
+      { code: "INVALID_RESPONSE", retryable: response.ok || response.status >= 500, action });
   }
-  if (json?.ok === false || json?.success === false || json?.error) {
+  if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
     const detail = String(json.error || json.message || "Yêu cầu chưa được xử lý. Vui lòng thử lại.");
     const code = String(json.code || json.errorCode || "");
     if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
-      throw new Error(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`);
+      throw new ApiError(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`,
+        501, { code: "APPS_SCRIPT_OUTDATED", retryable: false, action });
     }
-    throw new Error(code ? `[${code}] ${detail}` : detail);
+    const payloadStatus = Number(json.status ?? json.statusCode);
+    const status = Number.isInteger(payloadStatus) && payloadStatus >= 400 && payloadStatus <= 599
+      ? payloadStatus
+      : response.ok ? 400 : response.status;
+    throw new ApiError(code ? `[${code}] ${detail}` : detail, status,
+      { code: code || `HTTP_${status}`, retryable: json.retryable, action });
   }
   return json;
 };
@@ -266,8 +282,15 @@ export const authService = {
       if (!apiClient.isSessionCurrent(binding)) return null;
       localStorage.setItem("current_user", JSON.stringify(user));
       return user;
-    } catch {
-      if (apiClient.isSessionCurrent(binding)) await this.logout();
+    } catch (error) {
+      if (!apiClient.isSessionCurrent(binding)) return null;
+      // PERF-02: a transient failure (network/timeout/429/5xx) says
+      // nothing about the session's validity. Keep the token and the
+      // cached user (previous data) and surface a load error so the
+      // caller can bounded-retry, instead of logging the user out.
+      // Only an auth verdict (401/403/expired/inactive) ends the session.
+      if (isTransientLoadError(error)) throw error;
+      await this.logout();
       return null;
     }
   },

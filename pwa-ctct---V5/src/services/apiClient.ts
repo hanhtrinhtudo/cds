@@ -14,7 +14,7 @@ export class ApiError extends Error {
     this.status = status;
     this.details = details;
     this.code = String(details?.code || details?.errorCode || (status ? `HTTP_${status}` : "NETWORK_ERROR"));
-    this.retryable = typeof details?.retryable === "boolean" ? details.retryable : [0, 408, 429, 502, 503, 504].includes(status);
+    this.retryable = typeof details?.retryable === "boolean" ? details.retryable : [0, 408, 429, 500, 502, 503, 504].includes(status);
   }
 }
 
@@ -299,7 +299,7 @@ const envelopeFailure = (data: any, httpStatus: number, action?: string): ApiErr
   ).trim();
   return new ApiError(detail, status, {
     ...(data && typeof data === "object" ? data : {}), action, code,
-    retryable: typeof data?.retryable === "boolean" ? data.retryable : [408, 429, 502, 503, 504].includes(status),
+    retryable: typeof data?.retryable === "boolean" ? data.retryable : [408, 429, 500, 502, 503, 504].includes(status),
   });
 };
 
