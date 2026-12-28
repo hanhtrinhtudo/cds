@@ -2,7 +2,7 @@
 
 Baseline: PR #4 HEAD `c748a86`. Scope: PR #4 / TEST only. No merge main, no Production, no WP-06. Phòng HC-KT 2026-12 stays locked; Yên Thế 2026-12 stays open.
 
-Status: FINAL ACCEPTANCE EVIDENCE round from HEAD `7e8c67a` (Actions #616) — FIX-01/02/03 live PASS confirmed by independent acceptance; human hyphen titles (TEST-WP03-B2…) fixed locally (152 assertions); responsive frame expanded to 11 widths, a11y scan extended (unnamed controls + lang), local static perf measured; PARTIAL until live: 11-width real screens, a11y scan Admin+Learner, perf 5-run median vs pre-WP-05 baseline c748a86, H08 mock-exam timer/submit, H12 AI send. No fake PASS.
+Status: FINAL ACCEPTANCE EVIDENCE live at HEAD `4d1727c` (Actions #621) — TEST-WP03-B2 human titles display correctly; responsive 11/11 widths real Admin screen no overflow; a11y verifier PASS + visible Tab focus Admin/Learner, no Critical/Serious found in available scan; H08 synthetic mock exam PASS (timer, answers, submit confirm, 10/10); H12 AI sent, grounded refusal no fabrication/no quota error; regression wp01–wp05 (152 assertions)/ai/Golden/lint/build PASS. BLOCKED: performance 5-run median vs pre-WP-05 baseline c748a86 (baseline commit/deploy not available in local repo or pinned deploy; probe loadEventEnd=1281ms only). Exam-card topic name resolve via question bank added after live check, pending re-verify. WP-05 not DONE until perf baseline evidence + exam-card re-verify. No fake PASS.
 
 | ID | Before | Change | Test | Evidence | Status |
 |---|---|---|---|---|---|
