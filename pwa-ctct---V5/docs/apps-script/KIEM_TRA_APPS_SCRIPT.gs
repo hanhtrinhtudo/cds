@@ -2,10 +2,14 @@
  * KIỂM TRA CHÍNH THỨC — bản TEST/PR#4 (WP-06), KHÔNG phải bản Production.
  * Nguồn: source gốc chủ sở hữu cấp (KIEM_TRA_APPS_SCRIPT_DA_SUA.gs, 1252 dòng)
  * đã tích hợp patch nộp bài chính thức; bản này giữ nguyên nghiệp vụ
- * listBanks/questions/submit/results/leaderboard và bổ sung bảo mật:
- * xác thực phiên đăng nhập cho submit/results, chấm điểm phía máy chủ từ
- * đáp án đã chọn, chống nộp trùng theo attemptId, không route admin scan
- * qua HTTP, không trả folderId ngân hàng ra ngoài.
+ * listBanks/startAttempt/submit/results/leaderboard và bổ sung bảo mật:
+ * cấp đề chỉ qua POST startAttempt có xác thực phiên/đối tượng/phạm vi,
+ * KHÔNG trả đáp án đúng/giải thích về frontend, máy chủ quản lý lượt làm
+ * bài (sheet Attempts, snapshot bộ đề đóng băng) và chấm điểm, attemptId
+ * bắt buộc hợp lệ ràng buộc tài khoản/bankId/bộ đề, đáp án chỉ công bố
+ * sau nộp khi chính sách kỳ (revealAnswers) cho phép, không route admin
+ * scan qua HTTP, không trả folderId ngân hàng ra ngoài. GET questions bị
+ * đóng (start_attempt_required) để đáp án không lộ qua URL không xác thực.
  *
  * CẤU HÌNH TEST BẮT BUỘC (chủ sở hữu xác nhận khi deploy, không hardcode ID):
  * Project Settings > Script Properties đặt:
@@ -118,6 +122,7 @@ function authUserFromToken_(token){
   var iUnit = headerIndex_(uHead, ['donvi','unit']);
   var iRole = headerIndex_(uHead, ['vaitro','role']);
   var iStatus = headerIndex_(uHead, ['trangthai','status']);
+  var iTarget = headerIndex_(uHead, ['doituong','target','audience','nhomdoituong']);
   if(iId < 0) throw new Error('identity_not_configured');
   for(var u = 1; u < uVals.length; u++){
     if(String(uVals[u][iId] || '') !== userId) continue;
@@ -128,7 +133,8 @@ function authUserFromToken_(token){
       username: iUser >= 0 ? String(uVals[u][iUser] || '').trim() : '',
       userName: iName >= 0 ? String(uVals[u][iName] || '').trim() : '',
       userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
-      role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : ''
+      role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : '',
+      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : ''
     };
   }
   return null;
@@ -141,7 +147,25 @@ function requireAuth_(token){
 var KNOWN_ERRORS_ = ['unknown_action','missing_bank','bank_not_found','bank_not_started',
   'bank_ended','questions_file_not_found','invalid_submit_payload','attempt_id_conflict',
   'auth_required','identity_not_configured','exam_sheet_not_configured',
-  'exam_bank_folder_not_configured','result_sheet_header_mismatch','forbidden'];
+  'exam_bank_folder_not_configured','result_sheet_header_mismatch','forbidden',
+  'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_expired',
+  'attempt_already_submitted','target_not_allowed','unit_not_allowed','invalid_bank',
+  'question_not_in_attempt','duplicate_question'];
+function validAttemptId_(value){
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
+}
+function requireAttemptId_(value){
+  var id = String(value || '').trim();
+  if(!validAttemptId_(id)) throw new Error('invalid_attempt_id');
+  return id;
+}
+function answersFingerprint_(chosenByQid){
+  var keys = Object.keys(chosenByQid).sort();
+  var raw = keys.map(function(k){ return k + '=' + chosenByQid[k]; }).join('|');
+  var h = 5381;
+  for(var i = 0; i < raw.length; i++) h = ((h << 5) + h + raw.charCodeAt(i)) >>> 0;
+  return 'fp' + h.toString(36) + '_' + raw.length;
+}
 function publicError_(err){
   var msg = String(err && err.message || err || '');
   for(var i = 0; i < KNOWN_ERRORS_.length; i++) if(msg.indexOf(KNOWN_ERRORS_[i]) >= 0) return KNOWN_ERRORS_[i];
@@ -551,6 +575,10 @@ function getBanks_() {
     const durationSec   = Number(sheet.durationSec || bjson.durationSec || CFG.DEFAULT_DURATION);
     const totalOverride = Number(sheet.totalOverride || bjson.totalOverride || '') || null;
     const disabled      = bool_(sheet.disabled || bjson.disabled);
+    const allowedUnitsRaw = sheet.allowedUnits || sheet.units || bjson.allowedUnits || bjson.units || '';
+    const allowedUnits = (Array.isArray(allowedUnitsRaw) ? allowedUnitsRaw : String(allowedUnitsRaw).split(/[,;|]/))
+      .map(x => String(x || '').trim()).filter(Boolean);
+    const revealAnswers = bool_(sheet.revealAnswers || sheet.allowReview || bjson.revealAnswers || bjson.allowReview);
     let status = 'open';
     let statusLabel = 'ĐANG DIỄN RA';
     const now = new Date();
@@ -585,7 +613,9 @@ function getBanks_() {
       durationSec,
       totalOverride,
       questionCount,
-      targets
+      targets,
+      allowedUnits,
+      revealAnswers
     };
   });
 
@@ -686,41 +716,111 @@ function loadQuestionsFromFolder_(fid, target){
   throw new Error('questions_file_not_found');
 }
 
-function getQuestions_(bankId, target){
-  if(!bankId) throw new Error('missing_bank');
-
-  const meta = getBanks_().banks.find(b=>b.bankId===bankId);
-  if(!meta) throw new Error('bank_not_found');
-
-  if(meta.status==='upcoming') throw new Error('bank_not_started');
-  if(meta.status==='closed')   throw new Error('bank_ended');
-
+function buildAttemptSnapshot_(bank, target, attemptId){
   const tgt = String(target || '').toUpperCase();
-
-  const all = loadQuestionsFromFolder_(meta.folderId, tgt);
-  const totalOverride = meta.totalOverride && Number(meta.totalOverride)>0 ? Number(meta.totalOverride) : null;
-  const durationSec = Number(meta.durationSec || DEFAULT_DURATION_SEC);
-
-  let qs = shuffle_(all, bankId + '_' + (tgt || 'bank'));
-  if(totalOverride && totalOverride<qs.length) qs = qs.slice(0,totalOverride);
-
-  qs = qs.map(q=>{
-    const idxs = q.opts.map((_,i)=>i);
-    const perm = shuffle_(idxs, bankId + '_' + (tgt || '') + '_' + q.id);
-    const opts = perm.map(i=>q.opts[i]);
-    const correct = perm.indexOf(q.correct);
-    return { ...q, opts, correct };
+  const all = loadQuestionsFromFolder_(bank.folderId, tgt);
+  const seen = {};
+  all.forEach(q => {
+    const key = String(q.id);
+    if(seen[key]) throw new Error('invalid_bank');
+    seen[key] = true;
+    if(!q.text || !Array.isArray(q.opts) || q.opts.length < 2 ||
+       !(q.correct >= 0 && q.correct < q.opts.length)) throw new Error('invalid_bank');
   });
-
-  return {
-    ok:true,
-    bankId,
-    title: meta.title,
-    durationSec,
-    total: qs.length,
-    target: tgt || '',
-    questions: qs
-  };
+  const totalOverride = bank.totalOverride && Number(bank.totalOverride) > 0 ? Number(bank.totalOverride) : null;
+  let qs = shuffle_(all, bank.bankId + '_' + (tgt || 'bank') + '_' + attemptId);
+  if(totalOverride && totalOverride < qs.length) qs = qs.slice(0, totalOverride);
+  if(!qs.length || qs.length > 1000) throw new Error('invalid_bank');
+  return qs.map(q => {
+    const idxs = q.opts.map((_, i) => i);
+    const perm = shuffle_(idxs, bank.bankId + '_' + attemptId + '_' + q.id);
+    const opts = perm.map(i => q.opts[i]);
+    return { id: q.id, text: q.text, opts: opts, correct: perm.indexOf(q.correct), topic: q.topic || '' };
+  });
+}
+function publicQuestions_(snapshot){
+  // Không đáp án đúng, không giải thích: correct=-1 là dấu hiệu máy chủ giữ đáp án.
+  return snapshot.map(q => ({ id: q.id, text: q.text, opts: q.opts, correct: -1, topic: q.topic || '' }));
+}
+function checkEligibility_(actor, bank, target){
+  const tgt = String(target || '').toUpperCase();
+  const targets = (bank.targets || []).map(t => String(t.key || '').toUpperCase()).filter(Boolean);
+  if(targets.length && targets.indexOf(tgt) < 0) throw new Error('target_not_allowed');
+  const actorTarget = String(actor.target || '').trim().toUpperCase();
+  if(actorTarget && tgt && actorTarget !== tgt) throw new Error('target_not_allowed');
+  if(actorTarget && targets.length && targets.indexOf(actorTarget) < 0) throw new Error('target_not_allowed');
+  const allowedUnits = bank.allowedUnits || [];
+  if(allowedUnits.length){
+    const mine = normText_(normalizeUnitName_(actor.userUnit));
+    const okUnit = allowedUnits.some(u => normText_(normalizeUnitName_(u)) === mine);
+    if(!okUnit) throw new Error('unit_not_allowed');
+  }
+}
+var ATTEMPT_HEADERS_ = ['attemptId','username','userId','bankId','target','questionIds',
+  'snapshot','startedAt','expiresAt','status','submittedAt','fingerprint'];
+function ensureAttempts_(){
+  var sh = ensureSheet_('Attempts', ATTEMPT_HEADERS_);
+  assertResultHeaders_(sh, ATTEMPT_HEADERS_);
+  return sh;
+}
+function readAttempts_(sh){
+  if(sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, ATTEMPT_HEADERS_.length).getValues()
+    .map(function(row, i){ return { rowIndex: i + 2, attemptId: String(row[0] || ''),
+      username: String(row[1] || ''), userId: String(row[2] || ''), bankId: String(row[3] || ''),
+      target: String(row[4] || ''), snapshotJson: String(row[6] || ''),
+      startedAt: String(row[7] || ''), expiresAt: String(row[8] || ''),
+      status: String(row[9] || ''), fingerprint: String(row[11] || '') }; });
+}
+function attemptResponse_(bank, attempt, snapshot){
+  return { ok:true, bankId: bank.bankId, title: bank.title,
+    durationSec: Number(bank.durationSec || DEFAULT_DURATION_SEC),
+    total: snapshot.length, target: attempt.target, attemptId: attempt.attemptId,
+    startedAt: attempt.startedAt, expiresAt: attempt.expiresAt,
+    revealAnswers: Boolean(bank.revealAnswers), questions: publicQuestions_(snapshot) };
+}
+/** Mở/tiếp tục lượt làm bài: máy chủ đóng băng bộ đề, giữ đáp án. */
+function startAttempt_(body){
+  body = body || {};
+  var actor = requireAuth_(body.token);
+  var attemptId = requireAttemptId_(body.attemptId);
+  var bankId = safeText_(body.bankId || body.bank || body.examCode, 200);
+  if(!bankId) throw new Error('missing_bank');
+  var bank = (getBanks_().banks || []).filter(function(b){ return b.bankId === bankId; })[0];
+  if(!bank) throw new Error('bank_not_found');
+  if(bank.status === 'upcoming') throw new Error('bank_not_started');
+  if(bank.status !== 'open') throw new Error('bank_ended');
+  var target = safeText_(body.target || (body.extra && body.extra.target), 50).toUpperCase();
+  if(!target && (bank.targets || []).length === 1) target = String(bank.targets[0].key || '').toUpperCase();
+  checkEligibility_(actor, bank, target);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sh = ensureAttempts_();
+    var attempts = readAttempts_(sh);
+    var byId = attempts.filter(function(a){ return a.attemptId === attemptId; })[0];
+    if(byId){
+      if(byId.username.toLowerCase() !== String(actor.username || '').toLowerCase() ||
+         byId.bankId !== bankId || byId.target !== target) throw new Error('attempt_id_conflict');
+      if(byId.status === 'submitted') throw new Error('attempt_already_submitted');
+      if(byId.expiresAt && new Date(byId.expiresAt).getTime() < Date.now()) throw new Error('attempt_expired');
+      return attemptResponse_(bank, byId, JSON.parse(byId.snapshotJson));
+    }
+    var inProgress = attempts.filter(function(a){
+      return a.username.toLowerCase() === String(actor.username || '').toLowerCase() &&
+        a.bankId === bankId && a.target === target && a.status === 'in_progress' &&
+        !(a.expiresAt && new Date(a.expiresAt).getTime() < Date.now());
+    })[0];
+    if(inProgress) return attemptResponse_(bank, inProgress, JSON.parse(inProgress.snapshotJson));
+    var snapshot = buildAttemptSnapshot_(bank, target, attemptId);
+    var startedAt = nowISO_();
+    var expiresAt = new Date(Date.now() + (Number(bank.durationSec || DEFAULT_DURATION_SEC) + 120) * 1000).toISOString();
+    sh.appendRow([attemptId, actor.username, actor.userId, bankId, target,
+      snapshot.map(function(q){ return q.id; }).join(','),
+      JSON.stringify(snapshot), startedAt, expiresAt, 'in_progress', '', '']);
+    return attemptResponse_(bank,
+      { attemptId: attemptId, target: target, startedAt: startedAt, expiresAt: expiresAt }, snapshot);
+  } finally { lock.releaseLock(); }
 }
 
 /* ========== HELPERS: dựng lại text cho DET nếu client chưa gửi ========== */
@@ -981,7 +1081,10 @@ function results_(p){
   for (var r = 1; r < vals.length; r++) {
     var row = vals[r];
     var title = iBankTitle >= 0 ? String(row[iBankTitle] || '').trim() : '';
-    if (bankFilterTitle && title !== bankFilterTitle) continue;
+    var rowMeta = {};
+    try { rowMeta = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
+    if (bankParam && rowMeta.bankId) { if (String(rowMeta.bankId) !== bankParam && title !== bankFilterTitle) continue; }
+    else if (bankFilterTitle && title !== bankFilterTitle) continue;
     var rowUsername = iUsername >= 0 ? String(row[iUsername] || '').trim() : '';
     var rowName = iUserName >= 0 ? String(row[iUserName] || '').trim() : '';
     var rowUnit = iUserUnit >= 0 ? String(row[iUserUnit] || '').trim() : '';
@@ -1027,7 +1130,7 @@ function doGet(e){
       });
       return ok_(payload);
     }
-    if (act === 'questions')  return ok_(getQuestions_(e.parameter.bank, e.parameter.target));
+    if (act === 'questions')  return err_('start_attempt_required');
     if (act === 'leaderboard')return ok_(leaderboard_(e.parameter));
     // 'results' chỉ qua POST body để token phiên không nằm trên URL.
     if (act === 'ping')       return ok_({ ok:true, time: nowISO_() });
@@ -1051,6 +1154,7 @@ function doPost(e){
       });
     }
     if (!body.action && e && e.parameter && e.parameter.action) body.action = e.parameter.action;
+    if (String(body.action || '').toLowerCase() === 'startattempt') return ok_(startAttempt_(body));
     if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
     if (String(body.action || '').toLowerCase() === 'results') return ok_(results_(body));
     return err_('unknown_action');
@@ -1092,8 +1196,11 @@ function leaderboard_(p){
       var row   = vals[r];
       var title = iTitle >= 0 ? String(row[iTitle] || '').trim() : '';
       if (!title) continue;
-      if (!map.has(title)) {
-        map.set(title, { id: title, title: title });
+      {
+        var metaRow = {};
+        try { metaRow = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
+        var examKey = metaRow.bankId ? String(metaRow.bankId) : title;
+        if (!map.has(examKey)) map.set(examKey, { id: examKey, title: title });
       }
     }
     return { ok: true, exams: Array.from(map.values()) };
@@ -1136,7 +1243,10 @@ function leaderboard_(p){
     if (total <= 0) continue;
 
     var title = iBankTitle >= 0 ? String(row[iBankTitle] || '').trim() : '';
-    if (bank && title !== bank) continue;
+    var lbMeta = {};
+    try { lbMeta = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
+    if (bank && lbMeta.bankId) { if (String(lbMeta.bankId) !== bank && title !== bank) continue; }
+    else if (bank && title !== bank) continue;
 
     var correct = iCorrect >= 0 ? Number(row[iCorrect] || 0) : 0;
 
@@ -1153,6 +1263,7 @@ function leaderboard_(p){
       ts:        iTs       >= 0 ? String(row[iTs]       || '') : '',
       bankTitle: title,
       userName:  iUserName >= 0 ? String(row[iUserName] || '') : '',
+      username:  String(row[4] || ''),
       userUnit:  iUserUnit >= 0 ? String(row[iUserUnit] || '') : '',
       pct:       pct,
       spentSec:  iSpent    >= 0 ? Number(row[iSpent]    || 0)   : 0
@@ -1161,7 +1272,7 @@ function leaderboard_(p){
 
   if (!rows.length) return { ok: true, scope: scope, bank: bank, items: [] };
 
-  var keyOf = function(r){ return r.userName + '|' + r.userUnit; };
+  var keyOf = function(r){ return r.username ? 'u:' + r.username.toLowerCase() : r.userName + '|' + r.userUnit; };
   var bestPerUser = new Map();
 
   rows.forEach(function(r){
@@ -1282,6 +1393,9 @@ function submitOfficialExam_(body) {
   var actor;
   try { actor = requireAuth_(body.token); }
   catch(e){ return { ok:false, error:publicError_(e) }; }
+  var attemptId;
+  try { attemptId = requireAttemptId_(body.attemptId); }
+  catch(e){ return { ok:false, error:publicError_(e) }; }
   var bankId = safeText_(body.bankId || body.bank || body.examCode, 200);
   if (!bankId) return { ok:false, error:'bank_not_found' };
   var spentSec = body.spentSec == null ? 0 : intOrNaN_(body.spentSec);
@@ -1292,65 +1406,82 @@ function submitOfficialExam_(body) {
   var bank = null;
   for (var i = 0; i < banks.length; i++) if (banks[i].bankId === bankId) bank = banks[i];
   if (!bank) return { ok:false, error:'bank_not_found' };
-  if (bank.status !== 'open') return { ok:false, error:'bank_ended', status:bank.status };
 
-  // Chấm phía máy chủ: đáp án đã chọn đối chiếu ngân hàng câu hỏi (cùng
-  // phép trộn phương án xác định mà action questions đã trả). Số câu đúng
-  // client gửi không được tin. answers nhận dạng map {qid:[chosen]} của
-  // frontend hiện tại hoặc mảng [{qid,chosen}] của bản cũ.
-  var target = safeText_(body.target || (body.extra && body.extra.target), 50).toUpperCase();
-  var graded;
-  try { graded = getQuestions_(bankId, target); }
-  catch(e){ return { ok:false, error:publicError_(e) }; }
+  // Đáp án đã chọn: map {qid:[chosen]} hoặc mảng [{qid,chosen}]; trùng qid bị từ chối.
   var chosenByQid = {};
+  var duplicateQid = false;
   if (Array.isArray(body.answers)) {
     if (body.answers.length > 1000) return { ok:false, error:'invalid_submit_payload' };
     body.answers.forEach(function(a){
-      if (a && a.qid != null) chosenByQid[String(a.qid)] = a.chosen;
+      if (!a || a.qid == null) { duplicateQid = true; return; }
+      var k = String(a.qid);
+      if (Object.prototype.hasOwnProperty.call(chosenByQid, k)) duplicateQid = true;
+      chosenByQid[k] = a.chosen;
     });
   } else if (body.answers && typeof body.answers === 'object') {
     Object.keys(body.answers).forEach(function(qid){
       var v = body.answers[qid];
+      if (Array.isArray(v) && v.length > 1) duplicateQid = true;
       chosenByQid[String(qid)] = Array.isArray(v) ? (v.length ? v[0] : -1) : v;
     });
   } else {
     return { ok:false, error:'invalid_submit_payload' };
   }
-  var questions = graded.questions || [];
-  if (!questions.length || questions.length > 1000) return { ok:false, error:'invalid_submit_payload' };
-  if (body.total != null && intOrNaN_(body.total) !== questions.length) {
-    return { ok:false, error:'invalid_submit_payload' };
-  }
-  var correct = 0, wrong = 0, skip = 0;
-  var detail = questions.map(function(q, idx){
-    var chosen = intOrNaN_(chosenByQid[String(q.id)]);
-    if (isNaN(chosen)) chosen = -1;
-    if (chosen < -1 || chosen >= q.opts.length) chosen = -1;
-    var ok = chosen >= 0 && chosen === q.correct;
-    if (chosen < 0) skip++; else if (ok) correct++; else wrong++;
-    return {
-      no: idx + 1, qid: q.id, qtext: q.text, opts: q.opts,
-      chosen: chosen, chosenText: chosen >= 0 ? String(q.opts[chosen] || '') : '',
-      correctIndex: q.correct, correctText: String(q.opts[q.correct] || ''),
-      ok: ok, topic: q.topic || ''
-    };
-  });
+  if (duplicateQid) return { ok:false, error:'duplicate_question' };
+  var fingerprint = answersFingerprint_(chosenByQid);
 
-  var clientAttemptId = safeText_(body.attemptId, 200);
-  var attemptId = clientAttemptId || ('official_' + Utilities.getUuid());
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    var attemptSheet = ensureAttempts_();
+    var attempt = readAttempts_(attemptSheet).filter(function(a){ return a.attemptId === attemptId; })[0];
+    if (!attempt) return { ok:false, error:'attempt_not_found' };
+    if (attempt.username.toLowerCase() !== String(actor.username || '').toLowerCase() ||
+        attempt.bankId !== bankId) return { ok:false, error:'attempt_id_conflict' };
+    var target = safeText_(body.target || (body.extra && body.extra.target), 50).toUpperCase();
+    if (target && target !== attempt.target) return { ok:false, error:'attempt_id_conflict' };
+    target = attempt.target;
+    try { checkEligibility_(actor, bank, target); }
+    catch(e){ return { ok:false, error:publicError_(e) }; }
+    var snapshot;
+    try { snapshot = JSON.parse(attempt.snapshotJson); }
+    catch(e){ return { ok:false, error:'invalid_bank' }; }
+    if (!Array.isArray(snapshot) || !snapshot.length) return { ok:false, error:'invalid_bank' };
+    if (body.total != null && intOrNaN_(body.total) !== snapshot.length) {
+      return { ok:false, error:'invalid_submit_payload' };
+    }
+    var snapshotIds = {};
+    snapshot.forEach(function(q){ snapshotIds[String(q.id)] = q; });
+    var answerKeys = Object.keys(chosenByQid);
+    for (var k = 0; k < answerKeys.length; k++) {
+      if (!snapshotIds[answerKeys[k]]) return { ok:false, error:'question_not_in_attempt' };
+      var chosenVal = intOrNaN_(chosenByQid[answerKeys[k]]);
+      if (isNaN(chosenVal) || chosenVal < -1 || chosenVal >= snapshotIds[answerKeys[k]].opts.length) {
+        return { ok:false, error:'invalid_submit_payload' };
+      }
+      chosenByQid[answerKeys[k]] = chosenVal;
+    }
+    fingerprint = answersFingerprint_(chosenByQid);
+
+    // Idempotency: đã ghi kết quả thì cùng tài khoản/bankId/bộ đáp án mới
+    // là duplicate; khác đáp án hoặc khác tài khoản là xung đột. Khóa là
+    // attemptId + bankId trong siêu dữ liệu, không dùng tên kỳ kiểm tra.
     var sum = ensureResultsSUM_();
-    if (clientAttemptId && sum.getLastRow() > 1) {
+    if (sum.getLastRow() > 1) {
       var rows = sum.getRange(2, 1, sum.getLastRow() - 1, 15).getValues();
       for (var r = 0; r < rows.length; r++) {
         if (String(rows[r][0]) !== attemptId) continue;
-        var sameBank = String(rows[r][2] || '') === String(bank.title || '');
+        var meta = {};
+        try { meta = JSON.parse(String(rows[r][14] || '{}')) || {}; } catch(e){}
         var sameUser = actor.username
           ? String(rows[r][4] || '').toLowerCase() === actor.username.toLowerCase()
           : String(rows[r][3] || '') === actor.userName;
-        if (!sameBank || !sameUser) return { ok:false, error:'attempt_id_conflict' };
+        var sameBank = meta.bankId ? String(meta.bankId) === bankId
+          : String(rows[r][2] || '') === String(bank.title || '');
+        if (!sameUser || !sameBank) return { ok:false, error:'attempt_id_conflict' };
+        if (meta.fingerprint && meta.fingerprint !== fingerprint) {
+          return { ok:false, error:'attempt_id_conflict' };
+        }
         var storedTotal = Number(rows[r][9] || 0);
         var storedCorrect = Number(rows[r][6] || 0);
         return { ok:true, attemptId:attemptId, duplicate:true, ts:String(rows[r][1] || ''),
@@ -1359,16 +1490,42 @@ function submitOfficialExam_(body) {
           wrong:Number(rows[r][7] || 0), skip:Number(rows[r][8] || 0), total:storedTotal };
       }
     }
+    if (attempt.status === 'submitted') return { ok:false, error:'attempt_id_conflict' };
+    if (bank.status !== 'open') return { ok:false, error:'bank_ended', status:bank.status };
+    if (attempt.expiresAt && new Date(attempt.expiresAt).getTime() < Date.now()) {
+      return { ok:false, error:'attempt_expired' };
+    }
+    var correct = 0, wrong = 0, skip = 0;
+    var detail = snapshot.map(function(q, idx){
+      var chosen = Object.prototype.hasOwnProperty.call(chosenByQid, String(q.id))
+        ? chosenByQid[String(q.id)] : -1;
+      var ok = chosen >= 0 && chosen === q.correct;
+      if (chosen < 0) skip++; else if (ok) correct++; else wrong++;
+      return {
+        no: idx + 1, qid: q.id, qtext: q.text, opts: q.opts,
+        chosen: chosen, chosenText: chosen >= 0 ? String(q.opts[chosen] || '') : '',
+        correctIndex: q.correct, correctText: String(q.opts[q.correct] || ''),
+        ok: ok, topic: q.topic || ''
+      };
+    });
     var saved = submitResult_({
       attemptId: attemptId, bankId: bankId,
       userId: actor.userId, username: actor.username,
       userName: actor.userName, userUnit: actor.userUnit,
-      correct: correct, wrong: wrong, skip: skip, total: questions.length,
+      correct: correct, wrong: wrong, skip: skip, total: snapshot.length,
       spentSec: spentSec, device: body.device, userAgent: body.userAgent,
       answers: detail,
-      extra: { title: bank.title, target: target }
+      extra: { bankId: bankId, title: bank.title, target: target, fingerprint: fingerprint }
     });
-    if (!clientAttemptId) saved.idempotent = false;
+    attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)
+      .setValues([['submitted', nowISO_(), fingerprint]]);
+    saved.idempotent = true;
+    // Chỉ công bố đáp án đúng khi chính sách kỳ cho phép xem lại.
+    if (bank.revealAnswers) {
+      saved.review = detail.map(function(d){
+        return { qid: d.qid, chosen: d.chosen, correctIndex: d.correctIndex, ok: d.ok };
+      });
+    }
     return saved;
   } finally {
     lock.releaseLock();

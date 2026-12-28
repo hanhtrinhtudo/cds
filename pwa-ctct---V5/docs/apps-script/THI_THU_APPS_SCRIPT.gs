@@ -2,11 +2,15 @@
  * THI THỬ DQTV/LLTT — bản TEST/PR#4 (WP-06), KHÔNG phải bản Production.
  * Nguồn: source gốc chủ sở hữu cấp (THI_THU_APPS_SCRIPT_DA_SUA.gs, 491 dòng)
  * đã tích hợp patch leaderboard LLTT; bản này giữ nguyên nghiệp vụ
- * listBanks/questions/questionsXlsx/mixQuestions/materials/topWrong/
- * submitResult/myResults/leaderboard và bổ sung bảo mật: xác thực phiên
- * đăng nhập cho submitResult/myResults/topWrong (không tra kết quả người
- * khác chỉ bằng họ tên + đơn vị), allowlist thư mục ngân hàng DQTV/LLTT,
- * chấm lại từ ngân hàng câu hỏi, chống nộp trùng theo attemptId.
+ * listBanks/startAttempt/submitResult/myResults/leaderboard/materials/
+ * topWrong và bổ sung bảo mật: cấp đề chỉ qua POST startAttempt có xác
+ * thực phiên, máy chủ đóng băng bộ câu hỏi của từng lượt (sheet Attempts)
+ * với định danh câu hỏi duy nhất; chế độ thi thử (mock, tính điểm/xếp
+ * hạng) không trả đáp án/giải thích, chế độ tự luyện (practice) được xem
+ * đáp án nhưng không vào xếp hạng; nộp bài phải khớp đúng bộ đề của lượt,
+ * từ chối câu ngoài đề/trùng/tổng số sai; attemptId bắt buộc hợp lệ ràng
+ * buộc tài khoản/examCode/bộ đề; DQTV/LLTT thống kê riêng; GET
+ * questions/questionsXlsx/mixQuestions bị đóng (start_attempt_required).
  *
  * CẤU HÌNH TEST BẮT BUỘC (chủ sở hữu xác nhận khi deploy, không hardcode ID):
  * Project Settings > Script Properties đặt:
@@ -38,7 +42,7 @@ const SHEET_QUESTIONS = 'Câu hỏi';
 // Bảng điểm
 const SUM_SHEET_NAME = 'Tổng hợp';
 const DET_SHEET_NAME = 'Chi tiết';
-const SUM_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Điểm','Tổng số câu','attemptId','examCode','username'];
+const SUM_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Điểm','Tổng số câu','attemptId','examCode','username','mode'];
 const DET_HEADERS = ['Thời gian','Mã đề','Họ và tên','Đơn vị','Chức vụ','Đối tượng','Số thứ tự','Câu hỏi','Đáp án đã chọn','Đáp án đúng','Kết quả'];
 
 /* =================== Helpers =================== */
@@ -149,6 +153,7 @@ function authUserFromToken_(token){
   var iUnit = headerIndex_(uHead, ['donvi','unit']);
   var iRole = headerIndex_(uHead, ['vaitro','role']);
   var iStatus = headerIndex_(uHead, ['trangthai','status']);
+  var iTarget = headerIndex_(uHead, ['doituong','target','audience','nhomdoituong']);
   if(iId < 0) throw new Error('identity_not_configured');
   for(var u = 1; u < uVals.length; u++){
     if(String(uVals[u][iId] || '') !== userId) continue;
@@ -159,7 +164,8 @@ function authUserFromToken_(token){
       username: iUser >= 0 ? String(uVals[u][iUser] || '').trim() : '',
       userName: iName >= 0 ? String(uVals[u][iName] || '').trim() : '',
       userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
-      role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : ''
+      role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : '',
+      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : ''
     };
   }
   return null;
@@ -172,7 +178,27 @@ function requireAuth_(token){
 var KNOWN_ERRORS_ = ['unknown_action','missing_folderId','missing_fileId','missing_sheetId',
   'bank_not_found','folder_not_allowed','bank_folder_not_configured','identity_not_configured',
   'auth_required','forbidden','invalid_submit_payload','attempt_id_conflict','target_mismatch',
-  'bank_required','result_sheet_not_configured','result_sheet_header_mismatch','drive_copy_failed'];
+  'bank_required','result_sheet_not_configured','result_sheet_header_mismatch','drive_copy_failed',
+  'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_already_submitted',
+  'invalid_bank','question_not_in_attempt','duplicate_question','invalid_mode'];
+function validAttemptId_(value){
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
+}
+function requireAttemptId_(value){
+  var id = String(value || '').trim();
+  if(!validAttemptId_(id)) throw new Error('invalid_attempt_id');
+  return id;
+}
+function hashText_(raw){
+  var h = 5381;
+  raw = String(raw || '');
+  for(var i = 0; i < raw.length; i++) h = ((h << 5) + h + raw.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function answersFingerprint_(pairs){
+  var raw = pairs.slice().sort().join('|');
+  return 'fp' + hashText_(raw) + '_' + raw.length;
+}
 function publicError_(err){
   var msg = String(err && err.message || err || '');
   for(var i = 0; i < KNOWN_ERRORS_.length; i++) if(msg.indexOf(KNOWN_ERRORS_[i]) >= 0) return KNOWN_ERRORS_[i];
@@ -233,6 +259,7 @@ function readQuestionsFromSpreadsheet_(ss, tabName){
   const iD   = colIndexBy_(header, ['D','PA D','Đáp án D','Phương án D','Phuong an D']) - 1;
   const iAns = colIndexBy_(header, ['Đáp án','Dap an','Answer','Correct','Đáp án đúng']) - 1;
   const iExp = colIndexBy_(header, ['Giải thích','Giai thich','Explanation','Explain']) - 1;
+  const iId  = colIndexBy_(header, ['ID','Mã câu','Ma cau','QuestionId','qid']) - 1;
 
   const startRow = 1; // có header ở hàng 1
   const out = [];
@@ -246,7 +273,9 @@ function readQuestionsFromSpreadsheet_(ss, tabName){
     const D = String((iD>=0?row[iD]:row[4]) || '');
     const ans = String((iAns>=0?row[iAns]:row[5]) || '').replace(/\./g,'').trim().toUpperCase();
     if (!['A','B','C','D'].includes(ans)) continue;
+    const declaredId = iId >= 0 ? String(row[iId] || '').trim() : '';
     out.push({
+      id: declaredId || ('q_' + hashText_(foldText_(q) + '|' + A + '|' + B + '|' + C + '|' + D)),
       question: q,
       options: { A,B,C,D },
       answer: ans,
@@ -298,7 +327,7 @@ function genExamCode4_(){
 /* ============== Ghi kết quả + bôi màu ĐÚNG/SAI ============== */
 function appendResultBlock_(sum, det, ts, code, data) {
   // Tổng hợp
-  sum.appendRow([ ts, code, safeText_(data.name,200), safeText_(data.unit,200), safeText_(data.position,200), safeText_(data.topic,50), data.score||0, data.total||0, safeText_(data.attemptId,200), safeText_(data.examCode,300), safeText_(data.username,200) ]);
+  sum.appendRow([ ts, code, safeText_(data.name,200), safeText_(data.unit,200), safeText_(data.position,200), safeText_(data.topic,50), data.score||0, data.total||0, safeText_(data.attemptId,200), safeText_(data.examCode,300), safeText_(data.username,200), safeText_(data.mode || 'mock',20) ]);
 
   // Chi tiết
   const details = Array.isArray(data.details) ? data.details : [];
@@ -399,65 +428,10 @@ function doGet(e){
       return json_({ ok:true, banks });
     }
 
-    // 2) Câu hỏi từ một Google Sheet trong thư mục ngân hàng
-    if (action === 'questions') {
-      const sheetId = (p.sheetId || '').trim();
-      if (!sheetId) return json_({ ok:false, questions: [], error:'missing_sheetId' });
-      requireBankFile_(sheetId);
-      const tab = (p.tab || SHEET_QUESTIONS).trim();
-      return json_({ ok:true, questions: readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(sheetId), tab) });
-    }
-
-    // 3) Câu hỏi từ một Excel .xlsx trong thư mục ngân hàng
-    if (action === 'questionsXlsx') {
-      const fileId = (p.fileId || '').trim();
-      if (!fileId) return json_({ ok:false, questions: [], error:'missing_fileId' });
-      requireBankFile_(fileId);
-      const tab = (p.tab || SHEET_QUESTIONS).trim();
-      try {
-        const tmpId = copyXlsxToTempSheet_(fileId);
-        try {
-          return json_({ ok:true, questions: readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(tmpId), tab) });
-        } finally {
-          try { Drive.Files.trash(tmpId, { supportsAllDrives:true }); } catch(_){}
-        }
-      } catch(err) {
-        return json_({ ok:false, questions: [], error:'drive_copy_failed' });
-      }
-    }
-
-    // 4) Trộn đề từ thư mục ngân hàng đã cấu hình
-    if (action === 'mixQuestions') {
-      const folderId = (p.folderId || '').trim();
-      if (!folderId) return json_({ ok:false, questions: [], error:'missing_folderId' });
-      requireBankFolder_(folderId);
-      const limit = Math.min(500, Math.max(1, parseInt(p.limit || '50', 10) || 50));
-      const perFile = Math.max(0, parseInt(p.perFile || '0', 10) || 0);
-      const tab = (p.tab || SHEET_QUESTIONS).trim();
-      const folder = DriveApp.getFolderById(folderId);
-      const pool = [];
-      function pushSome(arr){
-        if (!arr || !arr.length) return;
-        shuffle_(arr);
-        const take = perFile > 0 ? Math.min(perFile, arr.length) : arr.length;
-        for (let i = 0; i < take; i++) pool.push(arr[i]);
-      }
-      const itSheets = folder.getFilesByType(MimeType.GOOGLE_SHEETS);
-      while (itSheets.hasNext()){
-        const f = itSheets.next();
-        try { pushSome(readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(f.getId()), tab)); } catch(_){}
-      }
-      const itXlsx = folder.getFilesByType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      while (itXlsx.hasNext()){
-        const f = itXlsx.next();
-        try {
-          const tmpId = copyXlsxToTempSheet_(f.getId());
-          try { pushSome(readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(tmpId), tab)); }
-          finally { try { Drive.Files.trash(tmpId, { supportsAllDrives:true }); } catch(_){} }
-        } catch(_){}
-      }
-      shuffle_(pool);
-      return json_({ ok:true, questions: pool.slice(0, Math.min(limit, pool.length)), totalPool: pool.length });
+    // 2) Cấp đề chỉ qua POST startAttempt có xác thực; GET câu hỏi bị đóng
+    // để đáp án không lộ qua URL không xác thực.
+    if (action === 'questions' || action === 'questionsXlsx' || action === 'mixQuestions') {
+      return json_({ ok:false, questions: [], error:'start_attempt_required' });
     }
 
     // 5) Câu sai nhiều nhất: chỉ vai trò quản lý/giảng dạy đã đăng nhập
@@ -554,6 +528,7 @@ function myResults_(p){
   const iAttempt = H.indexOf(normHeader_('attemptId'));
   const iExamCode = H.indexOf(normHeader_('examCode'));
   const iUsername = H.indexOf(normHeader_('username'));
+  const iMode = H.indexOf(normHeader_('mode'));
   if ([iTime,iName,iUnit,iScore,iTotal].some(i => i < 0)) {
     return { ok:false, rows: [], items: [], error:'result_sheet_header_mismatch' };
   }
@@ -578,6 +553,7 @@ function myResults_(p){
       attemptId: iAttempt >= 0 ? String(row[iAttempt] || '') : '',
       examCode: examCode,
       target: iTopic >= 0 ? String(row[iTopic] || '') : '',
+      mode: iMode >= 0 ? String(row[iMode] || 'mock') : 'mock',
       name: actor.userName, unit: actor.userUnit,
       score: score, total: total,
       pct: total ? Math.round(score / total * 100) : 0
@@ -587,11 +563,117 @@ function myResults_(p){
   return { ok:true, rows: out.slice(0, 100), items: out.slice(0, 100) };
 }
 
+/* ===== Lượt thi thử/tự luyện phía máy chủ (WP-06) ===== */
+var TT_ATTEMPT_HEADERS_ = ['attemptId','username','userId','examCode','target','mode',
+  'questionIds','snapshot','startedAt','status','submittedAt','fingerprint'];
+function ensureTtAttempts_(){
+  var ss = resultSpreadsheet_();
+  var sh = getOrCreateSheet(ss, 'Attempts');
+  ensureHeaders(sh, TT_ATTEMPT_HEADERS_);
+  return sh;
+}
+function readTtAttempts_(sh){
+  if(sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, TT_ATTEMPT_HEADERS_.length).getValues()
+    .map(function(row, i){ return { rowIndex: i + 2, attemptId: String(row[0] || ''),
+      username: String(row[1] || ''), userId: String(row[2] || ''), examCode: String(row[3] || ''),
+      target: String(row[4] || ''), mode: String(row[5] || ''), snapshotJson: String(row[7] || ''),
+      startedAt: String(row[8] || ''), status: String(row[9] || ''), fingerprint: String(row[11] || '') }; });
+}
+function loadBankQuestions_(fileId, bankFile){
+  var mime = bankFile.file.getMimeType();
+  if (/spreadsheetml|xlsx/i.test(mime)) {
+    var tmpId = copyXlsxToTempSheet_(fileId);
+    try { return readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(tmpId), SHEET_QUESTIONS); }
+    finally { try { Drive.Files.trash(tmpId, { supportsAllDrives:true }); } catch(_){} }
+  }
+  return readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(fileId), SHEET_QUESTIONS);
+}
+function seededShuffle_(arr, seed){
+  var a = arr.slice();
+  var st = 0;
+  String(seed).split('').forEach(function(c){ st = ((st << 5) - st + c.charCodeAt(0)) | 0; });
+  st = st >>> 0;
+  function rnd(){ st = (1664525 * st + 1013904223) >>> 0; return (st & 0xfffffff) / 0x10000000; }
+  for(var i = a.length - 1; i > 0; i--){ var j = Math.floor(rnd() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+function ttAttemptResponse_(attempt, snapshot){
+  var practice = attempt.mode === 'practice';
+  return { ok:true, attemptId: attempt.attemptId, examCode: attempt.examCode,
+    bankId: attempt.examCode, target: attempt.target, mode: attempt.mode,
+    startedAt: attempt.startedAt, total: snapshot.length,
+    questions: snapshot.map(function(q){
+      var out = { id: q.id, question: q.question, options: q.options };
+      if(practice){ out.answer = q.answer; out.explanation = q.explanation || ''; }
+      else { out.correct = -1; }
+      return out;
+    }) };
+}
+/** Mở/tiếp tục lượt: mock không trả đáp án; practice được xem đáp án, không xếp hạng. */
+function startTtAttempt_(payload){
+  payload = payload || {};
+  var actor = requireAuth_(payload.token);
+  var attemptId = requireAttemptId_(payload.attemptId);
+  var mode = String(payload.mode || 'mock').trim().toLowerCase();
+  if(mode !== 'mock' && mode !== 'practice') throw new Error('invalid_mode');
+  var examCode = safeText_(payload.examCode || payload.bankId || payload.bank, 300);
+  var match = examCode.match(/^mock_(DQTV|LLTT)_(.+)$/);
+  if(!match) throw new Error('bank_not_found');
+  var target = match[1], fileId = match[2];
+  var topic = String(payload.topic || payload.target || '').trim().toUpperCase();
+  if(topic && topic !== target) throw new Error('target_mismatch');
+  var actorTarget = String(actor.target || '').trim().toUpperCase();
+  if(actorTarget && actorTarget !== target) throw new Error('target_mismatch');
+  var bankFile = requireBankFile_(fileId);
+  if(bankFile.target !== target) throw new Error('target_mismatch');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var sh = ensureTtAttempts_();
+    var attempts = readTtAttempts_(sh);
+    var byId = attempts.filter(function(a){ return a.attemptId === attemptId; })[0];
+    if(byId){
+      if(byId.username.toLowerCase() !== String(actor.username || '').toLowerCase() ||
+         byId.examCode !== examCode || byId.mode !== mode) throw new Error('attempt_id_conflict');
+      if(byId.status === 'submitted') throw new Error('attempt_already_submitted');
+      return ttAttemptResponse_(byId, JSON.parse(byId.snapshotJson));
+    }
+    var inProgress = attempts.filter(function(a){
+      return a.username.toLowerCase() === String(actor.username || '').toLowerCase() &&
+        a.examCode === examCode && a.mode === mode && a.status === 'in_progress';
+    })[0];
+    if(inProgress) return ttAttemptResponse_(inProgress, JSON.parse(inProgress.snapshotJson));
+    var bankQuestions = loadBankQuestions_(fileId, bankFile) || [];
+    var seen = {}, unique = [];
+    bankQuestions.forEach(function(q){
+      if(seen[q.id]){
+        if(seen[q.id].answer !== q.answer || foldText_(seen[q.id].question) !== foldText_(q.question)) {
+          throw new Error('invalid_bank');
+        }
+        return;
+      }
+      seen[q.id] = q; unique.push(q);
+    });
+    if(!unique.length || unique.length > 1000) throw new Error('invalid_bank');
+    var limit = intOrNaN_(payload.limit);
+    var snapshot = seededShuffle_(unique, examCode + '_' + attemptId);
+    if(limit > 0 && limit < snapshot.length) snapshot = snapshot.slice(0, limit);
+    var startedAt = nowVN();
+    sh.appendRow([attemptId, actor.username, actor.userId, examCode, target, mode,
+      snapshot.map(function(q){ return q.id; }).join(','), JSON.stringify(snapshot),
+      startedAt, 'in_progress', '', '']);
+    return ttAttemptResponse_({ attemptId: attemptId, examCode: examCode, target: target,
+      mode: mode, startedAt: startedAt }, snapshot);
+  } finally { lock.releaseLock(); }
+}
+
 function doPost(e){
   try {
     const payload = (e && e.postData && e.postData.contents) ? JSON.parse(e.postData.contents) : {};
     const p = (e && e.parameter) || {};
     const action = String(p.action || payload.action || '').trim();
+    if (action === 'startAttempt') return json_(startTtAttempt_(payload));
     if (action === 'submitResult') return json_(submitMockResult_(payload));
     if (action === 'myResults') return json_(myResults_(payload));
     return json_({ ok:false, error:'unknown_action' });
@@ -610,74 +692,78 @@ function submitMockResult_(payload){
   let actor;
   try { actor = requireAuth_(payload.token); }
   catch(e){ return { ok:false, error:publicError_(e) }; }
+  let attemptId;
+  try { attemptId = requireAttemptId_(payload.attemptId); }
+  catch(e){ return { ok:false, error:publicError_(e) }; }
   const examCode = safeText_(payload.examCode || payload.bankId || payload.bank, 300);
   const match = examCode.match(/^mock_(DQTV|LLTT)_(.+)$/);
   if (!match) return { ok:false, error:'bank_not_found' };
   const target = match[1];
-  const fileId = match[2];
   const topic = String(payload.topic || payload.target || '').trim().toUpperCase();
   if (topic && topic !== target) return { ok:false, error:'target_mismatch' };
-  let bankFile;
-  try { bankFile = requireBankFile_(fileId); }
-  catch(e){ return { ok:false, error:publicError_(e) }; }
-  if (bankFile.target !== target) return { ok:false, error:'target_mismatch' };
-
-  const total = intOrNaN_(payload.total);
+  try {
+    const bankFile = requireBankFile_(match[2]);
+    if (bankFile.target !== target) return { ok:false, error:'target_mismatch' };
+  } catch(e){ return { ok:false, error:publicError_(e) }; }
   const details = Array.isArray(payload.details) ? payload.details : null;
-  if (!(total > 0) || total > 1000 || !details || details.length !== total) {
-    return { ok:false, error:'invalid_submit_payload' };
-  }
+  if (!details || details.length > 1000) return { ok:false, error:'invalid_submit_payload' };
   if (JSON.stringify(details).length > 45000) return { ok:false, error:'invalid_submit_payload' };
 
-  // Đọc ngân hàng để chấm lại: khớp theo nội dung câu hỏi duy nhất.
-  let bankQuestions;
-  const mime = bankFile.file.getMimeType();
-  if (/spreadsheetml|xlsx/i.test(mime)) {
-    const tmpId = copyXlsxToTempSheet_(fileId);
-    try { bankQuestions = readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(tmpId), SHEET_QUESTIONS); }
-    finally { try { Drive.Files.trash(tmpId, { supportsAllDrives:true }); } catch(_){} }
-  } else {
-    bankQuestions = readQuestionsFromSpreadsheet_(SpreadsheetApp.openById(fileId), SHEET_QUESTIONS);
-  }
-  const answerByQuestion = {};
-  const duplicateQuestion = {};
-  (bankQuestions || []).forEach(q => {
-    const key = foldText_(q.question);
-    var answer = String(q.answer || '').toUpperCase();
-    // Câu trùng nội dung nhưng cùng đáp án vẫn chấm xác định được; khác đáp án
-    // thì không xác định được câu nào nên từ chối thay vì chấm sai.
-    if (answerByQuestion[key] && answerByQuestion[key] !== answer) duplicateQuestion[key] = true;
-    answerByQuestion[key] = answer;
-  });
-  let score = 0;
-  const gradedDetails = [];
-  for (let i = 0; i < details.length; i++){
-    const d = details[i] || {};
-    const key = foldText_(d.question);
-    const correct = answerByQuestion[key];
-    if (!key || !correct || duplicateQuestion[key]) return { ok:false, error:'invalid_submit_payload' };
-    const chosen = String(d.chosen || '').trim().toUpperCase();
-    if (chosen && ['A','B','C','D'].indexOf(chosen) < 0) return { ok:false, error:'invalid_submit_payload' };
-    if (chosen && chosen === correct) score++;
-    gradedDetails.push({
-      index: intOrNaN_(d.index) || (i + 1),
-      question: safeText_(d.question, 2000),
-      chosen: chosen, correct: correct,
-      explanation: safeText_(d.explanation, 1000)
-    });
-  }
-
-  const clientAttemptId = safeText_(payload.attemptId, 200);
-  const attemptId = clientAttemptId || ('mock_' + Utilities.getUuid());
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    const attemptSheet = ensureTtAttempts_();
+    const attempt = readTtAttempts_(attemptSheet).filter(a => a.attemptId === attemptId)[0];
+    if (!attempt) return { ok:false, error:'attempt_not_found' };
+    if (attempt.username.toLowerCase() !== String(actor.username || '').toLowerCase() ||
+        attempt.examCode !== examCode || attempt.target !== target) {
+      return { ok:false, error:'attempt_id_conflict' };
+    }
+    const mode = attempt.mode === 'practice' ? 'practice' : 'mock';
+    if (payload.mode && String(payload.mode).toLowerCase() !== mode) {
+      return { ok:false, error:'attempt_id_conflict' };
+    }
+    let snapshot;
+    try { snapshot = JSON.parse(attempt.snapshotJson); }
+    catch(e){ return { ok:false, error:'invalid_bank' }; }
+    if (!Array.isArray(snapshot) || !snapshot.length) return { ok:false, error:'invalid_bank' };
+    const total = intOrNaN_(payload.total);
+    if (total !== snapshot.length || details.length !== snapshot.length) {
+      return { ok:false, error:'invalid_submit_payload' };
+    }
+    const byId = {}, byQuestion = {};
+    snapshot.forEach(q => { byId[String(q.id)] = q; byQuestion[foldText_(q.question)] = q; });
+    const seenQid = {};
+    const pairs = [];
+    let score = 0;
+    const gradedDetails = [];
+    for (let i = 0; i < details.length; i++){
+      const d = details[i] || {};
+      const q = (d.qid != null && byId[String(d.qid)]) ||
+        (!d.qid && d.question ? byQuestion[foldText_(d.question)] : null);
+      if (!q) return { ok:false, error:'question_not_in_attempt' };
+      if (seenQid[String(q.id)]) return { ok:false, error:'duplicate_question' };
+      seenQid[String(q.id)] = true;
+      const chosen = String(d.chosen || '').trim().toUpperCase();
+      if (chosen && ['A','B','C','D'].indexOf(chosen) < 0) return { ok:false, error:'invalid_submit_payload' };
+      if (chosen && chosen === q.answer) score++;
+      pairs.push(String(q.id) + '=' + chosen);
+      gradedDetails.push({
+        index: i + 1, qid: q.id, question: q.question,
+        chosen: chosen, correct: q.answer, explanation: q.explanation || ''
+      });
+    }
+    if (Object.keys(seenQid).length !== snapshot.length) {
+      return { ok:false, error:'invalid_submit_payload' };
+    }
+    const fingerprint = answersFingerprint_(pairs);
+
     const ss = resultSpreadsheet_();
     const sum = getOrCreateSheet(ss, SUM_SHEET_NAME);
     const det = getOrCreateSheet(ss, DET_SHEET_NAME);
     ensureHeaders(sum, SUM_HEADERS);
     ensureHeaders(det, DET_HEADERS);
-    if (clientAttemptId && sum.getLastRow() > 1) {
+    if (sum.getLastRow() > 1) {
       const rows = sum.getRange(2, 1, sum.getLastRow() - 1, SUM_HEADERS.length).getValues();
       for (let r = 0; r < rows.length; r++) {
         if (String(rows[r][8] || '') !== attemptId) continue;
@@ -687,24 +773,33 @@ function submitMockResult_(payload){
           ? rowUsername.toLowerCase() === String(actor.username || '').toLowerCase()
           : String(rows[r][2] || '') === actor.userName;
         if (!sameBank || !sameUser) return { ok:false, error:'attempt_id_conflict' };
+        if (attempt.fingerprint && attempt.fingerprint !== fingerprint) {
+          return { ok:false, error:'attempt_id_conflict' };
+        }
         const storedScore = Number(rows[r][6] || 0);
         const storedTotal = Number(rows[r][7] || 0);
         return { ok:true, attemptId:attemptId, duplicate:true, ts:String(rows[r][0] || ''),
-          correct:storedScore, total:storedTotal,
+          correct:storedScore, total:storedTotal, mode:mode,
           pct: storedTotal ? Math.round(storedScore / storedTotal * 100) : 0, target:target };
       }
     }
+    if (attempt.status === 'submitted') return { ok:false, error:'attempt_id_conflict' };
     const code = genExamCode4_();
     const ts = nowVN();
     appendResultBlock_(sum, det, ts, code, {
       name: actor.userName, unit: actor.userUnit, username: actor.username,
-      position: safeText_(payload.position, 200), topic: target,
-      score: score, total: total, attemptId: attemptId, examCode: examCode,
+      position: safeText_(payload.position, 200), topic: target, mode: mode,
+      score: score, total: snapshot.length, attemptId: attemptId, examCode: examCode,
       details: gradedDetails
     });
-    const result = { ok:true, attemptId:attemptId, ts:ts, correct:score, total:total,
-      pct: Math.round(score / total * 100), target:target };
-    if (!clientAttemptId) result.idempotent = false;
+    attemptSheet.getRange(attempt.rowIndex, 10, 1, 3)
+      .setValues([['submitted', ts, fingerprint]]);
+    const result = { ok:true, attemptId:attemptId, ts:ts, correct:score, total:snapshot.length,
+      pct: Math.round(score / snapshot.length * 100), target:target, mode:mode, idempotent:true };
+    if (mode === 'practice') {
+      result.review = gradedDetails.map(d => ({ qid:d.qid, chosen:d.chosen, correct:d.correct,
+        explanation:d.explanation }));
+    }
     return result;
   } finally {
     lock.releaseLock();
@@ -734,13 +829,16 @@ function mockLeaderboard_(p) {
     var score = Number(row[6] || 0);
     var total = Number(row[7] || 0);
     var examCode = String(row[9] || '').trim();
+    var rowMode = String(row[11] || '').trim().toLowerCase();
+    if (rowMode === 'practice') return; // tự luyện không vào xếp hạng thi thử
     if (!name || !(total > 0)) return;
     if (bank && examCode !== bank) {
       if (!examCode && target && rowTarget === target) legacyRowsIncluded++;
       else return;
     }
     var pct = Math.round(score / total * 100);
-    var key = name.toLowerCase() + '|' + unit.toLowerCase();
+    var rowUsername = String(row[10] || '').trim();
+    var key = rowUsername ? 'u:' + rowUsername.toLowerCase() : name.toLowerCase() + '|' + unit.toLowerCase();
     if (!best[key]) best[key] = { name:name, unit:unit, pct:pct, attempts:1 };
     else { best[key].attempts++; if (pct > best[key].pct) best[key].pct = pct; }
   });

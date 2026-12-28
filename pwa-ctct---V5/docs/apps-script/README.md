@@ -34,26 +34,33 @@ deploy và bản TEST không chứa ID Production.
 
 | Project Apps Script | Biến frontend | Host endpoint | Action frontend gọi | Trên Deploy Preview |
 | --- | --- | --- | --- | --- |
-| **Kiểm tra** (kiểm tra chính thức) | `VITE_EXAM_API_URL` (fallback cũ `VITE_LEGACY_CDS_API_URL`) | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, `questions`, `submit`, `results`, `leaderboard` (+ `ping`) | Ghim backend TEST cách ly, không gọi project Kiểm tra Production |
-| **Thi thử** (DQTV/LLTT) | `VITE_MOCK_EXAM_API_URL`, fallback `VITE_TRY_EXAM_API_URL`; thư mục ngân hàng `VITE_BANK_DQTV` / `VITE_BANK_LLTT` | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, `questions`, `questionsXlsx`, `submitResult`, `myResults`, `leaderboard` | Ghim backend TEST cách ly; thư mục ngân hàng Production bị chặn |
+| **Kiểm tra** (kiểm tra chính thức) | `VITE_EXAM_API_URL` (fallback cũ `VITE_LEGACY_CDS_API_URL`) | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, POST `startAttempt`, `submit`, `results`, `leaderboard` (+ `ping`) | Ghim backend TEST cách ly, không gọi project Kiểm tra Production |
+| **Thi thử** (DQTV/LLTT) | `VITE_MOCK_EXAM_API_URL`, fallback `VITE_TRY_EXAM_API_URL`; thư mục ngân hàng `VITE_BANK_DQTV` / `VITE_BANK_LLTT` | `script.google.com` (`/macros/s/…/exec`) | `listBanks`, POST `startAttempt`, `submitResult`, `myResults`, `leaderboard`, `materials`, `topWrong` | Ghim backend TEST cách ly; thư mục ngân hàng Production bị chặn |
 
 ### Hợp đồng actions đã kiểm chứng (bản TEST trong repo)
 
 - **Kiểm tra** `KIEM_TRA_APPS_SCRIPT.gs`: GET `listBanks`/`banks` (chỉ đọc,
   không trả `folderId`, không route `scan` qua HTTP — `admin_scanBanks()`
-  chỉ chạy trong editor), `questions?bank=&target=` (chặn bank
-  `bank_not_found`/`bank_not_started`/`bank_ended`), `leaderboard`
+  chỉ chạy trong editor), `leaderboard`
   (`scope=user|unit`, `meta=exams`), `ping`;
-  POST `results` (`{bank, token}` trong body, token không nằm trên URL) và `submit` (token phiên bắt buộc, chấm phía máy chủ từ đáp án đã chọn
-  dạng map `{qid:[chosen]}` hoặc mảng cũ, không tin số câu đúng client gửi).
+  POST `startAttempt` (`{token, attemptId, bankId, target}`: xác thực
+  phiên/đối tượng/phạm vi/điều kiện kỳ, máy chủ đóng băng snapshot lượt ở
+  sheet `Attempts`, KHÔNG trả đáp án đúng/giải thích; GET `questions` đóng
+  `start_attempt_required`), `results` (`{bank, token}` trong body) và
+  `submit` (attemptId bắt buộc, chấm theo snapshot lượt, từ chối câu ngoài
+  đề/trùng/tổng số sai, đáp án chỉ công bố khi `revealAnswers` của kỳ).
 - **Thi thử** `THI_THU_APPS_SCRIPT.gs`: GET `listBanks`/`banks?folderId=`,
-  `questions?sheetId=`, `questionsXlsx?fileId=`, `mixQuestions`,
   `materials` (chỉ thư mục/file trong allowlist DQTV/LLTT), `topWrong`
+  (GET `questions`/`questionsXlsx`/`mixQuestions` đóng
+  `start_attempt_required`),
   (token + vai trò quản lý/giảng dạy),
   `leaderboard?bank=mock_DQTV_…|mock_LLTT_…` (thiếu bank:
-  `bank_required`, không trộn DQTV/LLTT), `ping`; POST `myResults` (`{bank, token}` trong body) và `submitResult`
-  (token phiên, `examCode` đúng đối tượng/thư mục, chấm lại từ ngân hàng
-  câu hỏi, không tin `score`/`correct` client gửi).
+  `bank_required`, không trộn DQTV/LLTT, loại `mode=practice`), `ping`;
+  POST `startAttempt` (`{token, attemptId, examCode, mode}`: `mock` không
+  trả đáp án, `practice` tự luyện được xem đáp án nhưng không xếp hạng;
+  snapshot lượt ở sheet `Attempts`), `myResults` (`{bank, token}`) và
+  `submitResult` (attemptId bắt buộc, khớp đúng bộ đề của lượt, từ chối
+  câu ngoài đề/trùng/tổng số sai, chấm theo snapshot).
 - **Identity**: `submit`/`results`/`submitResult`/`myResults` xác thực
   token phiên đăng nhập qua spreadsheet Auth cùng môi trường (sheet
   `Người dùng` + `Phiên đăng nhập`); danh tính lấy từ máy chủ. Không còn
@@ -138,21 +145,20 @@ nhất (`src/utils/roleCatalog.ts`, `normalizeRole_()` trong auth v5).
   (`result_sheet_header_mismatch` / `mock_result_sheet_not_configured`)
   thay vì ghi bừa. Trước khi gắn: sao lưu spreadsheet + ghi lại version
   Apps Script đang chạy.
-- **Idempotency**: submit chính thức và thi thử dùng `attemptId` ổn định qua
-  thử lại; trùng attemptId cùng bank/người trả `duplicate:true`, khác
-  bank/người trả `attempt_id_conflict`. Thiếu attemptId vẫn ghi nhưng trả
-  `idempotent:false`. Nhập dân quân chống trùng theo username/điện
+- **Idempotency**: `attemptId` bắt buộc hợp lệ, ràng buộc tài khoản/
+  bankId/examCode/bộ đề + fingerprint đáp án; retry cùng đáp án trả
+  `duplicate:true` không ghi thêm, khác đáp án/chéo tài khoản trả
+  `attempt_id_conflict`; thiếu/sai định dạng trả `invalid_attempt_id`,
+  chưa mở lượt trả `attempt_not_found`. Khóa không dùng tên kỳ. Nhập dân quân chống trùng theo username/điện
   thoại/email và hỗ trợ `admin_militia_import_preview` (dry-run).
 - **Privacy**: sheet kết quả chứa đáp án/chi tiết bài làm và định danh người
   làm — chỉ chia sẻ cho đầu mối quản trị. Leaderboard chỉ trả tóm tắt
   (rank/tên/đơn vị/%/số lượt), không trả đáp án, `userId`, `username`,
   chức vụ hay số điện thoại. `myResults`/`results` bắt buộc token phiên và
-  chỉ trả kết quả của chính tài khoản đăng nhập. Giới hạn còn lại của
-  kiến trúc cũ: action `questions` vẫn trả đáp án đúng cho giao diện chấm/
-  xem lại tại thiết bị (điểm chính thức/thi thử nay do máy chủ chấm lại,
-  nhưng người dùng quyết tâm vẫn xem được đáp án trong payload câu hỏi);
-  muốn bỏ hẳn phải chuyển sang ngân hàng câu hỏi phía máy chủ như backend
-  TEST chính, ngoài phạm vi BE-02.
+  chỉ trả kết quả của chính tài khoản đăng nhập. Cấp đề chính thức/thi thử
+  tính điểm không còn trả đáp án đúng về frontend; chỉ tự luyện
+  (`mode=practice`) và kỳ có `revealAnswers` mới công bố đáp án theo chính
+  sách.
 - **LLTT/DQTV**: bank thi thử chứa tiền tố `mock_LLTT_` / `mock_DQTV_`;
   leaderboard lọc đúng `examCode`. Dòng cũ thiếu `examCode` chỉ tính khi
   `topic/target` khớp đối tượng và được đếm ở `legacyRowsIncluded` để đối
