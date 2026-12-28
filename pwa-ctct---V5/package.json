@@ -67,7 +67,8 @@
     "test:wp05": "tsx scripts/wp05-ui.test.mts && node scripts/responsive-mobile-lock.test.mjs",
     "test:wp06:backend": "tsx scripts/wp06-backend.test.mts",
     "test:wp06:integration": "tsx scripts/wp06-integration.test.mts",
-    "test:wp06": "npm run test:wp06:backend && npm run test:wp06:integration"
+    "test:wp06:release": "tsx scripts/wp06-release-gates.test.mts",
+    "test:wp06": "npm run test:wp06:backend && npm run test:wp06:integration && npm run test:wp06:release"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
