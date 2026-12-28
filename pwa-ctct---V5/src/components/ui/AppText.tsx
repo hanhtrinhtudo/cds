@@ -10,10 +10,10 @@ const colorClass: Record<TextColor, string> = {
   secondary: "text-[var(--app-color-text-secondary)]",
   muted: "text-[var(--app-color-text-muted)]",
   inverse: "text-white",
-  brand: "text-[var(--app-color-brand-primary)]",
-  danger: "text-[var(--app-color-danger)]",
-  success: "text-[var(--app-color-success)]",
-  warning: "text-[var(--app-color-warning)]"
+  brand: "text-[var(--app-color-brand-primary-text)]",
+  danger: "text-[var(--app-color-danger-text)]",
+  success: "text-[var(--app-color-success-text)]",
+  warning: "text-[var(--app-color-warning-text)]"
 };
 
 const alignClass: Record<TextAlign, string> = {

@@ -12,16 +12,16 @@ export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLBut
 }
 
 const variantClass: Record<IconButtonVariant, string> = {
-  default: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] focus:ring-slate-400/30",
-  ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus:ring-slate-400/30",
-  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus:ring-red-800/25",
-  danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger)] hover:bg-red-100 focus:ring-red-700/25"
+  default: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] focus-visible:ring-slate-400/40",
+  ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-slate-400/40",
+  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-red-800/30",
+  danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] hover:brightness-95 focus-visible:ring-red-700/30"
 };
 
 const sizeClass: Record<IconButtonSize, string> = {
-  sm: "h-11 w-11 rounded-xl",
-  md: "h-11 w-11 rounded-2xl",
-  lg: "h-12 w-12 rounded-2xl"
+  sm: "h-11 w-11 min-h-11 min-w-11 rounded-xl",
+  md: "h-11 w-11 min-h-11 min-w-11 rounded-2xl",
+  lg: "h-12 w-12 min-h-11 min-w-11 rounded-2xl"
 };
 
 export function IconButton({
@@ -30,16 +30,18 @@ export function IconButton({
   loading = false,
   disabled,
   icon,
+  type = "button",
   className = "",
   ...props
 }: IconButtonProps) {
   return (
     <button
       {...props}
+      type={type}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={[
-        "motion-interactive inline-flex items-center justify-center focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "motion-interactive inline-flex shrink-0 items-center justify-center focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
         variantClass[variant],
         sizeClass[size],
         className

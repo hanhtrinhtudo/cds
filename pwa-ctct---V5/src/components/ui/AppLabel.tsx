@@ -15,7 +15,7 @@ const colorClass = {
   default: "text-[var(--app-color-text-secondary)]",
   muted: "text-[var(--app-color-text-muted)]",
   inverse: "text-white",
-  brand: "text-[var(--app-color-brand-primary)]"
+  brand: "text-[var(--app-color-brand-primary-text)]"
 } as const;
 
 export function AppLabel({
