@@ -4,17 +4,14 @@ import { attemptIdentityKeys, officialAttempts } from "../../../utils/assessment
 import { buildLearnerProfile } from "../../../utils/learnerProfile";
 import type { LoadState } from "../../../utils/loadState";
 import { Alert, AppCaption, AppHeading, Badge, Button, EmptyState, Skeleton } from "../../ui";
-import { formatViNumber, formatViPercent, formatViScore } from "../../../utils/display";
+import { formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../../../utils/display";
 import { classificationLabel } from "../../../utils/statusLabels";
 
 const fmtScore = (value: number | null | undefined) =>
   value === null || value === undefined ? "--" : formatViScore(value);
 const fmtDelta = (value: number | null | undefined) =>
   value === null || value === undefined ? "--" : formatViNumber(value, 1);
-const fmtDate = (value: string) => {
-  const time = Date.parse(value || "");
-  return Number.isFinite(time) ? new Date(time).toLocaleString("vi-VN") : "Chưa ghi thời gian";
-};
+const fmtDate = (value: string) => formatViDateTime(value, "Chưa ghi thời gian");
 
 /**
  * BUG-B3-05: lịch sử chính thức trong Hồ sơ học tập điện tử v2 lấy từ

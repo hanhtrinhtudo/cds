@@ -52,7 +52,8 @@ import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "
 import { canonicalRole } from "../../../utils/roleCatalog";
 import { educationQualityService } from "../../../services/educationQualityService";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { formatViPercent, formatViScore } from "../../../utils/display";
+import { formatViDate, formatViDateTime, formatViPercent, formatViScore } from "../../../utils/display";
+import { resolveTopicTitle } from "../../../utils/topicTitle";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -102,8 +103,7 @@ const accountLabel = (user: User): string => {
 
 const formatDate = (value?: string): string => {
   if (!value) return "Chưa ghi";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("vi-VN");
+  return formatViDate(value) || value;
 };
 
 const percent = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : formatViPercent(Math.round(value), 0);
@@ -617,7 +617,7 @@ export default function MilitiaManagement({
       : (exams.find(exam => exam.id === targetId)?.title || "bài kiểm tra đã chọn");
     setPendingConfirm({
       title: `Giao “${contentName}” cho ${recipientsSnapshot.length} đồng chí?`,
-      description: `Nội dung sẽ được giao cho dự kiến ${recipientsSnapshot.length} đồng chí đang phục vụ thuộc phạm vi đã chọn${assignmentDeadline ? `, hạn hoàn thành ${new Date(assignmentDeadline).toLocaleString("vi-VN")}` : ""}.`,
+      description: `Nội dung sẽ được giao cho dự kiến ${recipientsSnapshot.length} đồng chí đang phục vụ thuộc phạm vi đã chọn${assignmentDeadline ? `, hạn hoàn thành ${formatViDateTime(assignmentDeadline, "Chưa ghi hạn")}` : ""}.`,
       confirmLabel: "Giao nội dung",
       onConfirm: () => executeCreateAssignment(targetId, recipientsSnapshot, opKeySnapshot),
     });
@@ -1316,14 +1316,13 @@ export default function MilitiaManagement({
               {(assignmentReport.items || []).map((a: any) => {
                 const person = people.find(x => x.id === a.assignedToUserId);
                 const plan = assignmentRecords.find(r => r.id === a.planId);
-                const lesson = assignmentRecords.find(r => r.id === a.lessonId);
                 const statusLabel = ({ not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành", overdue: "Quá hạn", exempt: "Được miễn", deferred: "Được hoãn", equivalent: "Hoàn thành tương đương" } as any)[a.participantStatus] || "Đang cập nhật";
                 return (
                   <div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2">
                     <span className="min-w-48 flex-1">
                       <strong>{a.learnerName || person?.fullName || a.assignedToUserId}</strong>
                       {` · ${person?.village || a.assignedVillageId || "Chưa ghi thôn/bản"} · ${militiaCategoryDisplayLabel(a.assignedMilitiaCategory || person?.militiaCategory)}`}
-                      {` · ${a.topicTitle || lesson?.payload?.title || a.topicId || "Nội dung học tập"}`}
+                      {` · ${resolveTopicTitle(a, { topics, rows: assignmentRecords }, { fallback: "Nội dung học tập" })}`}
                       {plan ? ` · Kế hoạch: ${plan.payload?.title}` : ""}{a.lessonVersion ? ` · Bài giảng ${a.lessonVersion}` : ""}
                       {` · ${a.required ? "Bắt buộc" : "Tự học"} · Trạng thái: ${statusLabel} · Tiến độ: ${a.progressPercent == null ? "--" : formatViPercent(a.progressPercent, 1)}`}
                       {a.deadline ? ` · Hạn: ${formatDate(a.effectiveDeadline || a.deadline)}` : " · Chưa ghi hạn"}
