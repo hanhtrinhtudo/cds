@@ -108,8 +108,16 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         return !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")
           && !(id && document.querySelector(`label[for="${id}"]`)) && !el.closest("label");
       });
-      check("A11Y-REAL-SCREEN", imgsNoAlt.length === 0 && inputsNoLabel.length === 0,
-        `${imgsNoAlt.length} img without alt, ${inputsNoLabel.length} fields without label`);
+      const unnamedButtons = [...document.querySelectorAll("button, a[href]")].filter(el => {
+        const name = (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby")
+          || (el as HTMLElement).innerText || el.getAttribute("title") || "").trim();
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && !name;
+      });
+      const langOk = Boolean(document.documentElement.lang);
+      check("A11Y-REAL-SCREEN", imgsNoAlt.length === 0 && inputsNoLabel.length === 0
+        && unnamedButtons.length === 0 && langOk,
+        `${imgsNoAlt.length} img without alt, ${inputsNoLabel.length} fields without label, ${unnamedButtons.length} unnamed buttons/links, lang=${document.documentElement.lang || "missing"}`);
       const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
       check("PERF-NAV-TIMING", Boolean(nav),
         nav ? `domContentLoaded ${Math.round(nav.domContentLoadedEventEnd)}ms, load ${Math.round(nav.loadEventEnd)}ms, viewport ${innerWidth}x${innerHeight}` : "no navigation timing");
