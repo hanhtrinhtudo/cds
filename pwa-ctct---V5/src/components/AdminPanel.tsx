@@ -1,3 +1,4 @@
+import { statusLabel } from "../utils/statusLabels";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, GitBranch, Search, Link2 } from "lucide-react";
@@ -26,6 +27,9 @@ import { isVerifiedTestPreview } from "../config/previewBackend";
 import { quizService } from "../services/quizService";
 import { examLoadDisplay } from "../utils/examBankLoad";
 import type { LoadState } from "../utils/loadState";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+
+type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
 export type AdminPanelSection = "organizations" | "users" | "topics" | "exams" | "reports";
 
@@ -131,6 +135,7 @@ export default function AdminPanel({
   const [userUnitFilter, setUserUnitFilter] = useState<string>("all");
   const [userActionBusyId, setUserActionBusyId] = useState("");
   const [userActionMessage, setUserActionMessage] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   // Topic form states
   const [showAddTopicForm, setShowAddTopicForm] = useState(false);
@@ -349,8 +354,22 @@ export default function AdminPanel({
   const roleLabel = (role: UserRole | string) => roleLabelOf(role);
   const isSystemAdmin = canonicalRole(currentUser.role) === UserRole.ADMIN;
   const runUserStatusAction = async (user: User, status: AccountStatus) => {
+    if (status !== AccountStatus.ACTIVE) {
+      setPendingConfirm({
+        title: `${status === AccountStatus.REJECTED ? "Từ chối" : "Tạm khóa"} tài khoản ${user.fullName}?`,
+        description: status === AccountStatus.REJECTED
+          ? `Tài khoản của ${user.fullName} sẽ bị từ chối và không đăng nhập được.`
+          : `Tài khoản của ${user.fullName} sẽ bị tạm khóa và không đăng nhập được cho đến khi được mở khóa.`,
+        confirmLabel: status === AccountStatus.REJECTED ? "Từ chối tài khoản" : "Tạm khóa tài khoản",
+        danger: true,
+        onConfirm: () => void executeUserStatusAction(user, status),
+      });
+      return;
+    }
+    await executeUserStatusAction(user, status);
+  };
+  const executeUserStatusAction = async (user: User, status: AccountStatus) => {
     const actionLabel = status === AccountStatus.ACTIVE ? "phê duyệt/kích hoạt" : status === AccountStatus.REJECTED ? "từ chối" : "tạm khóa";
-    if (status !== AccountStatus.ACTIVE && !window.confirm(`Đồng chí xác nhận ${actionLabel} tài khoản ${user.fullName}?`)) return;
     setUserActionBusyId(user.id);
     setUserActionMessage("");
     try {
@@ -364,7 +383,15 @@ export default function AdminPanel({
   };
   const runUserRoleAction = async (user: User, role: UserRole) => {
     if (role === user.role || !onChangeUserRole) return;
-    if (!window.confirm(`Đồng chí xác nhận đổi vai trò ${user.fullName} thành ${roleLabel(role)}?`)) return;
+    setPendingConfirm({
+      title: `Đổi vai trò ${user.fullName} thành ${roleLabel(role)}?`,
+      description: `Quyền truy cập của ${user.fullName} sẽ thay đổi theo vai trò ${roleLabel(role)} ngay sau khi xác nhận.`,
+      confirmLabel: "Đổi vai trò",
+      onConfirm: () => void executeUserRoleAction(user, role),
+    });
+  };
+  const executeUserRoleAction = async (user: User, role: UserRole) => {
+    if (!onChangeUserRole) return;
     setUserActionBusyId(user.id);
     setUserActionMessage("");
     try {
@@ -379,7 +406,15 @@ export default function AdminPanel({
   const runUserUnitAction = async (user: User, unit: string) => {
     const currentUnit = resolveUserUnitName(user, units);
     if (unit === currentUnit || !onChangeUserUnit) return;
-    if (!window.confirm(`Đồng chí xác nhận chuyển tài khoản ${user.fullName} từ ${currentUnit} sang ${unit}?`)) return;
+    setPendingConfirm({
+      title: `Chuyển ${user.fullName} sang ${unit}?`,
+      description: `Tài khoản của ${user.fullName} sẽ chuyển từ ${currentUnit} sang ${unit}; phạm vi quản lý và báo cáo theo đơn vị sẽ thay đổi tương ứng.`,
+      confirmLabel: "Chuyển đơn vị",
+      onConfirm: () => void executeUserUnitAction(user, unit),
+    });
+  };
+  const executeUserUnitAction = async (user: User, unit: string) => {
+    if (!onChangeUserUnit) return;
     setUserActionBusyId(user.id);
     setUserActionMessage("");
     try {
@@ -409,9 +444,17 @@ export default function AdminPanel({
     setShowAddUserForm(false);
   };
 
-  const requestPasswordReset = async (user: User) => {
-    const temporaryPassword = window.prompt(`Nhập mật khẩu khởi tạo mới cho ${user.fullName}:`);
-    if (temporaryPassword && onResetUserPassword) await onResetUserPassword(user.id, temporaryPassword);
+  const requestPasswordReset = (user: User) => {
+    if (!onResetUserPassword) return;
+    setPendingConfirm({
+      title: `Đặt mật khẩu khởi tạo mới cho ${user.fullName}`,
+      description: `Mật khẩu hiện tại của ${user.fullName} sẽ không còn dùng được sau khi đặt lại.`,
+      confirmLabel: "Đặt lại mật khẩu",
+      danger: true,
+      inputLabel: "Mật khẩu khởi tạo mới",
+      inputRequired: true,
+      onConfirm: value => { if (value) void onResetUserPassword(user.id, value); },
+    });
   };
 
   const handleCreateTopicSubmit = (e: React.FormEvent) => {
@@ -679,7 +722,7 @@ export default function AdminPanel({
 
         {/* Dynamic Admin Sub-tabs */}
         <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-caption font-extrabold uppercase tracking-wider text-center">
-          <button
+          <button type="button"
             onClick={() => setAdminTab("organizations")}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "organizations" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
@@ -688,7 +731,7 @@ export default function AdminPanel({
             Tổ chức
           </button>
 
-          <button
+          <button type="button"
             onClick={() => setAdminTab("users")}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "users" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
@@ -721,7 +764,7 @@ export default function AdminPanel({
             Kỳ thi
           </button>
 
-          <button
+          <button type="button"
             onClick={() => setAdminTab("reports")}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
               adminTab === "reports" ? "bg-white text-[var(--app-color-brand-primary-dark)] app-shadow-low" : "text-[var(--app-color-text-muted)]"
@@ -805,7 +848,7 @@ export default function AdminPanel({
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">{selectedOrganization.organizationType}</span>
                       <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-text-secondary)]">{selectedOrganization.scopeLevel}</span>
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-green-700">{selectedOrganization.status}</span>
+                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-green-700">{statusLabel(selectedOrganization.status)}</span>
                     </div>
                   </div>
 
@@ -1031,14 +1074,14 @@ export default function AdminPanel({
                       </label>
                     )}
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
-                      <button
+                      <button type="button"
                         onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-xl transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <CheckCircle size={12} />
                         <span>{userActionBusyId === u.id ? "Đang xử lý..." : "Phê duyệt"}</span>
                       </button>
-                      <button
+                      <button type="button"
                         onClick={() => void runUserStatusAction(u, AccountStatus.REJECTED)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 bg-white hover:bg-red-50 text-red-700 font-extrabold text-caption uppercase rounded-xl border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
@@ -1103,7 +1146,7 @@ export default function AdminPanel({
                           </select>
                         )}
                         {!isStaticLegacyMode && (
-                          <button
+                          <button type="button"
                             onClick={() => requestPasswordReset(u)}
                             className="min-h-11 py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-caption uppercase rounded-lg border border-amber-100"
                           >
@@ -1111,14 +1154,14 @@ export default function AdminPanel({
                           </button>
                         )}
                         {u.accountStatus === "active" ? (
-                          <button
+                          <button type="button"
                             onClick={() => void runUserStatusAction(u, AccountStatus.SUSPENDED)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-caption uppercase rounded-lg transition border border-red-100 cursor-pointer"
                           >
                             Tạm khóa tài khoản
                           </button>
                         ) : (
-                          <button
+                          <button type="button"
                             onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-bold text-caption uppercase rounded-lg transition border border-[var(--app-color-border)] cursor-pointer"
                           >
@@ -1145,7 +1188,7 @@ export default function AdminPanel({
         <div className="space-y-4 motion-fade-in" id="admin-topics-subpanel">
           <div className="flex justify-between items-center px-1">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Giáo trình & Biên soạn chuyên đề</h3>
-            <button
+            <button type="button"
               onClick={() => setShowAddTopicForm(!showAddTopicForm)}
               className="py-1.5 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption rounded-lg transition flex items-center gap-1 cursor-pointer"
             >
@@ -1315,7 +1358,7 @@ export default function AdminPanel({
                   {/* Assignment distribution button */}
                   {onUpdateTopicAssignment && (
                     <div className="pt-2 border-t border-[var(--app-color-divider)] flex justify-end">
-                      <button
+                      <button type="button"
                         onClick={() => {
                           setActiveAssignTopic(topic);
                           setAssignDeadline(topic.deadline || "");
@@ -1433,7 +1476,7 @@ export default function AdminPanel({
           ...mockAttempts(scopedAttempts, undefined, resultFilter)])
           .sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
         const examTitleOf = (a: any) => exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examId;
-        const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : summary30.average.toFixed(1)} · đạt ${summary30.passRate === null ? "chưa có" : `${(Math.round(summary30.passRate * 10) / 10).toLocaleString("vi-VN")}%`} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
+        const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : summary30.average.toFixed(1).replace(".", ",")} · đạt ${summary30.passRate === null ? "chưa có" : `${(Math.round(summary30.passRate * 10) / 10).toLocaleString("vi-VN")}%`} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
         const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
         const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
           ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (exams.find(e => e.id === resultExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
@@ -1448,7 +1491,7 @@ export default function AdminPanel({
           <div className="flex flex-wrap justify-between items-center gap-2 px-1">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Kiểm tra nhận thức</h3>
             {onAddExam && !examReadOnly && canEditExams && (
-              <button onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
+              <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
                 <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
@@ -1545,9 +1588,9 @@ export default function AdminPanel({
                           Cho xem lại bài và đáp án
                         </label>
                       )}
-                      {lifeStatus === "draft" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
-                      {lifeStatus === "approved" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
-                      {lifeStatus === "published" && exam.status === "active" && <button disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
+                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-slate-800 disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => void runExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
                       {lifeStatus === "published" && <span className="text-caption font-semibold text-[var(--app-color-text-muted)]">Kỳ đã công bố không sửa nội dung tại chỗ; đóng kỳ rồi soạn kỳ mới nếu cần thay đổi.</span>}
                     </div>
                   )}
@@ -1756,7 +1799,7 @@ export default function AdminPanel({
                 <div className="max-h-80 overflow-auto rounded-xl border border-[var(--app-color-divider)]">
                   <table className="w-full min-w-[560px] text-left text-caption">
                     <thead><tr>{section.headers.map(header => (
-                      <th key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
+                      <th scope="col" key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
                     ))}</tr></thead>
                     <tbody>{section.rows.map((row, rowIndex) => (
                       <tr key={rowIndex} className="border-t border-[var(--app-color-divider)]">
@@ -1798,6 +1841,20 @@ export default function AdminPanel({
             </div>
           </div>
         </div>
+      )}
+      {pendingConfirm && (
+        <ConfirmDialog
+          key={`${pendingConfirm.title}|${pendingConfirm.inputLabel || ""}`}
+          open
+          title={pendingConfirm.title}
+          description={pendingConfirm.description}
+          confirmLabel={pendingConfirm.confirmLabel}
+          cancelLabel="Hủy"
+          danger={pendingConfirm.danger}
+          input={pendingConfirm.inputLabel ? { label: pendingConfirm.inputLabel, required: pendingConfirm.inputRequired, multiline: pendingConfirm.inputMultiline, initialValue: pendingConfirm.inputInitialValue } : undefined}
+          onCancel={() => { const cancel = pendingConfirm.onCancel; setPendingConfirm(null); cancel?.(); }}
+          onConfirm={value => { const action = pendingConfirm.onConfirm; setPendingConfirm(null); action(value); }}
+        />
       )}
     </div>
   );

@@ -19,6 +19,7 @@ import { classifyAudienceFit, sortByAudiencePriority } from "../utils/audience";
 import { editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { parseTutorTextBlocks } from "../utils/aiTutorText";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 
 interface AITutorProps {
   user: User;
@@ -90,6 +91,7 @@ export default function AITutor({
   }, [user.id]);
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const conversationRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -416,9 +418,9 @@ export default function AITutor({
     }
   };
 
-  const clearHistory = () => {
-    if (!window.confirm("Đồng chí có muốn xóa lịch sử trò chuyện trên màn hình này?")) return;
-
+  const clearHistory = () => setConfirmClearHistory(true);
+  const executeClearHistory = () => {
+    setConfirmClearHistory(false);
     setMessages([]);
     setErrorMsg("");
     forceScrollRef.current = true;
@@ -608,6 +610,16 @@ export default function AITutor({
           <div ref={messagesEndRef} />
         </AppScrollable>
       </AppWorkspace>
+      <ConfirmDialog
+        open={confirmClearHistory}
+        title="Xóa lịch sử trò chuyện?"
+        description="Toàn bộ lịch sử trò chuyện đang hiển thị trên màn hình này sẽ bị xóa và không khôi phục được."
+        confirmLabel="Xóa lịch sử"
+        cancelLabel="Hủy"
+        danger
+        onCancel={() => setConfirmClearHistory(false)}
+        onConfirm={executeClearHistory}
+      />
     </AppPage>
   );
 }

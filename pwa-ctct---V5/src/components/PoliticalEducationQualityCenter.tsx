@@ -32,7 +32,7 @@ import { militiaService } from "../services/militiaService";
 import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
-import { displayPersonName, formatPercentVi } from "../utils/display";
+import { displayPersonName, formatPercentVi, formatViScore } from "../utils/display";
 import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
@@ -306,7 +306,7 @@ export default function PoliticalEducationQualityCenter({
       ...(examAttemptsLoadError && !(canManageQuality ? unitSummary : ownSummary).count
         ? [["Kết quả kiểm tra chính thức", "Chưa tải được dữ liệu máy chủ (lỗi tải, không phải số liệu bằng 0)"]]
         : (() => { const summary = canManageQuality ? unitSummary : ownSummary; return [
-          ["Điểm kiểm tra chính thức trung bình (30 ngày)", summary.average === null ? "Chưa có dữ liệu" : summary.average.toFixed(1)],
+          ["Điểm kiểm tra chính thức trung bình (30 ngày)", summary.average === null ? "Chưa có dữ liệu" : formatViScore(summary.average)],
           ["Số lượt kiểm tra chính thức (30 ngày)", summary.count],
           ["Số người kiểm tra chính thức (30 ngày)", summary.people],
           ["Tỷ lệ đạt kiểm tra chính thức (30 ngày)", summary.passRate === null ? "Chưa có dữ liệu" : formatPercentVi(Math.round(summary.passRate * 10) / 10)],
@@ -587,12 +587,12 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · ${completionSource}`],
-              ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : unitAverageScore.toFixed(1), officialSummaryText(unitSummary)],
+              ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : formatViScore(unitAverageScore), officialSummaryText(unitSummary)],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
-              ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : averageScore.toFixed(1), officialSummaryText(ownSummary)],
+              ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : formatViScore(averageScore), officialSummaryText(ownSummary)],
               ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"],
               ["Nội dung cần ôn", String(weakTopicIds.size), "Theo tiến độ và kết quả của chính đồng chí"]
             ]).map(([label, value, helper]) => (
@@ -667,7 +667,7 @@ export default function PoliticalEducationQualityCenter({
                 <option value="">{formEvidence.candidates.length ? "Chọn lượt kiểm tra chính thức làm căn cứ" : "Chưa có lượt kiểm tra chính thức đủ điều kiện"}</option>
                 {formEvidence.candidates.map(c => (
                   <option key={c.attemptId} value={c.attemptId}>
-                    {c.examTitle} — {c.score.toFixed(1)}/10{c.submittedAt ? ` — ${dateLabel(c.submittedAt)}` : ""}{c.classification ? ` — ${c.classification}` : ""}
+                    {c.examTitle} — {formatViScore(c.score)}{c.submittedAt ? ` — ${dateLabel(c.submittedAt)}` : ""}{c.classification ? ` — ${c.classification}` : ""}
                   </option>
                 ))}
               </select></div>
@@ -711,7 +711,7 @@ export default function PoliticalEducationQualityCenter({
                 .map((a:any)=>{const base=attemptMap.get(String(a.baselineAttemptId));
                   const validBase=base&&String(base.id)!==String(a.id)&&Number.isFinite(Number(base.score))?base:undefined;
                   const delta=validBase?Math.round((Number(a.score)-Number(validBase.score))*10)/10:null;
-                  return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {validBase?`${Number(validBase.score).toFixed(1)}/10`:"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {Number(a.score).toFixed(1)}/10{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1)})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
+                  return <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm"><strong>{displayPersonName(users.find(u=>u.id===a.userId)?.fullName||a.userId)}</strong><p className="mt-1"><strong>Điểm trước:</strong> {validBase?formatViScore(Number(validBase.score)):"Chưa có"} · <strong>Điểm kiểm tra lại:</strong> {formatViScore(Number(a.score))}{delta!==null?` (${delta>=0?"+":""}${delta.toFixed(1).replace(".", ",")})`:""}</p><p className="mt-1 text-[var(--app-color-text-muted)]">Lượt kiểm tra lại riêng biệt; kết quả gốc giữ nguyên.</p></article>;})}
               {visibleRemediationPlans.length ? visibleRemediationPlans.map(plan => (
                 <article key={plan.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -728,9 +728,9 @@ export default function PoliticalEducationQualityCenter({
                   <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Biện pháp:</strong> {plan.action} · Hạn {dateLabel(plan.dueDate)}</p>
                   {(() => { const cmp = planComparison(plan); const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
                     return <p className="mt-1 text-[var(--app-color-text-muted)]">
-                    <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : `${Number(cmp.beforeScore).toFixed(1)}/10`}
-                    {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `${Number(cmp.afterScore).toFixed(1)}/10`}
-                    {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1)})` : ""}
+                    <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : `{formatViScore(Number(cmp.beforeScore))}`}
+                    {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `{formatViScore(Number(cmp.afterScore))}`}
+                    {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")})` : ""}
                   </p>; })()}
                   {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {plan.completionEvidence}</p>}
                   {canManageRemediation && plan.status !== "completed" && (
@@ -887,7 +887,7 @@ export default function PoliticalEducationQualityCenter({
             ) : (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-sm">
-                  <thead><tr className="border-b border-[var(--app-color-divider)]"><th className="py-2">Chỉ tiêu</th><th>Đầu vào</th><th>Đầu ra</th><th>Chênh lệch</th></tr></thead>
+                  <thead><tr className="border-b border-[var(--app-color-divider)]"><th scope="col" className="py-2">Chỉ tiêu</th><th scope="col">Đầu vào</th><th scope="col">Đầu ra</th><th scope="col">Chênh lệch</th></tr></thead>
                   <tbody>
                     {effectivenessRows.map(([label, field, unit, detail]) => {
                       const before = baseline[field] as number | undefined;
@@ -897,7 +897,7 @@ export default function PoliticalEducationQualityCenter({
                         <td className="py-3 font-bold">{label}</td>
                         <td>{before === undefined ? "Chưa đo" : `${before} ${unit}`}<span className="block text-xs text-[var(--app-color-text-muted)]">{detail(baseline)}</span></td>
                         <td>{after === undefined ? "Chưa đo" : `${after} ${unit}`}<span className="block text-xs text-[var(--app-color-text-muted)]">{detail(followUp)}</span></td>
-                        <td className={delta === undefined ? "" : delta >= 0 ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{delta === undefined ? "--" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)}`}</td>
+                        <td className={delta === undefined ? "" : delta >= 0 ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{delta === undefined ? "--" : `${delta > 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")}`}</td>
                       </tr>;
                     })}
                   </tbody>

@@ -500,7 +500,7 @@ export default function PracticeQuiz({
                   aria-pressed={isSelected}
                   onClick={() => handleOptionClick(idx, currentQuestion.type)}
                   disabled={checkedAnswer}
-                  className={`flex min-h-[52px] w-full cursor-pointer items-start gap-3 rounded-[10px] border p-4 text-left text-sm transition ${optionStyle}`}
+                  className={`flex min-h-[52px] w-full cursor-pointer items-start gap-3 rounded-[10px] border p-4 text-left text-base leading-relaxed transition ${optionStyle}`}
                 >
                   <span className={`w-5 h-5 rounded-full flex items-center justify-center font-extrabold text-caption shrink-0 ${
                     isSelected ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-white border text-[var(--app-color-text-muted)]"
@@ -669,11 +669,11 @@ export default function PracticeQuiz({
           <h3 className="text-base font-extrabold">Xem lại từng câu ({summary.detail.length})</h3>
           {summary.detail.map((item, index) => (
             <article key={item.question.id} className="space-y-1 rounded-xl bg-slate-50 p-3 text-left">
-              <p className="text-sm font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(item.question.questionText)}</p>
+              <p className="text-base font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(item.question.questionText)}</p>
               <p className={`text-sm font-semibold ${item.status === "correct" ? "text-green-700" : "text-red-700"}`}>
                 {item.status === "correct" ? "Đúng" : item.status === "skip" ? "Bỏ qua" : "Chưa đúng"} · Đã chọn: {optionLabel(item.question, item.selected)}
               </p>
-              <p className="text-sm">Đáp án đúng: {optionLabel(item.question, item.correctAnswers)}</p>
+              <p className="text-base">Đáp án đúng: {optionLabel(item.question, item.correctAnswers)}</p>
               <p className="text-sm text-[var(--app-color-text-secondary)]">{item.explanation || "Chưa có giải thích đã xác nhận cho câu này."}</p>
               {topics.some(topic => topic.id === item.topicId) && (
                 <button type="button" onClick={() => onNavigate("learning", topics.find(topic => topic.id === item.topicId))}
