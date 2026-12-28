@@ -19,9 +19,9 @@ const variantClass: Record<IconButtonVariant, string> = {
 };
 
 const sizeClass: Record<IconButtonSize, string> = {
-  sm: "h-11 w-11 min-h-11 min-w-11 rounded-xl",
-  md: "h-11 w-11 min-h-11 min-w-11 rounded-2xl",
-  lg: "h-12 w-12 min-h-11 min-w-11 rounded-2xl"
+  sm: "h-[45px] w-11 min-h-[45px] min-w-11 rounded-xl",
+  md: "h-[45px] w-11 min-h-[45px] min-w-11 rounded-2xl",
+  lg: "h-12 w-12 min-h-[45px] min-w-11 rounded-2xl"
 };
 
 export function IconButton({
