@@ -360,7 +360,18 @@ function doGet(e){
   const p = (e && e.parameter) || {};
   const action = (p.action || '').trim();
   try {
-    if (!action || action === 'ping') return text_('UP');
+    if (!action || action === 'ping') {
+      var diag = { ok: true, up: true };
+      try {
+        diag.dqtvConfigured = Boolean(scriptProperty_('THI_THU_BANK_FOLDER_DQTV'));
+        diag.llttConfigured = Boolean(scriptProperty_('THI_THU_BANK_FOLDER_LLTT'));
+        diag.resultConfigured = Boolean(scriptProperty_('THI_THU_RESULT_SHEET_ID'));
+        diag.authConfigured = Boolean(scriptProperty_('THI_THU_AUTH_SHEET_ID'));
+        diag.dqtvFiles = diag.dqtvConfigured ? DriveApp.getFolderById(scriptProperty_('THI_THU_BANK_FOLDER_DQTV')).getFiles().hasNext() : false;
+        diag.llttFiles = diag.llttConfigured ? DriveApp.getFolderById(scriptProperty_('THI_THU_BANK_FOLDER_LLTT')).getFiles().hasNext() : false;
+      } catch (e3) { diag.diagError = String(e3 && e3.message || e3); }
+      return json_(diag);
+    }
 
     // 1) Ngân hàng trong thư mục DQTV/LLTT đã cấu hình (allowlist)
     if (action === 'listBanks' || action === 'banks') {
@@ -374,24 +385,17 @@ function doGet(e){
         return json_({ ok: true, banks: merged });
       }
       requireBankFolder_(folderId);
-      const resp = Drive.Files.list({
-        q: "'" + folderId + "' in parents and trashed=false and (" +
-          "mimeType = 'application/vnd.google-apps.spreadsheet' or " +
-          "mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or " +
-          "mimeType = 'application/vnd.google-apps.shortcut')",
-        maxResults: 200,
-        fields: 'items(id,title,mimeType,shortcutDetails(targetId,targetMimeType))',
-        includeTeamDriveItems: true,
-        supportsTeamDrives: true
-      });
-      const banks = (resp.items || []).map(it => {
-        const isShortcut = /google-apps\.shortcut/i.test(it.mimeType);
-        const realMime = isShortcut ? (it.shortcutDetails?.targetMimeType || '') : it.mimeType;
-        const realId = isShortcut ? (it.shortcutDetails?.targetId || it.id) : it.id;
-        const type = /google-apps\.spreadsheet/i.test(realMime) ? 'gsheet'
-          : /spreadsheetml\.sheet/i.test(realMime) ? 'xlsx' : 'other';
-        return { id: realId, title: it.title, type, origId: it.id, isShortcut };
-      });
+      const banks = [];
+      const fileIt = DriveApp.getFolderById(folderId).getFiles();
+      while (fileIt.hasNext()) {
+        const f = fileIt.next();
+        if (f.isTrashed()) continue;
+        const mime = f.getMimeType();
+        const type = mime === MimeType.GOOGLE_SHEETS ? 'gsheet'
+          : /spreadsheetml\.sheet/i.test(mime) ? 'xlsx' : 'other';
+        if (type === 'other') continue;
+        banks.push({ id: f.getId(), title: f.getName(), type, origId: f.getId(), isShortcut: false, folderId });
+      }
       return json_({ ok:true, banks });
     }
 
