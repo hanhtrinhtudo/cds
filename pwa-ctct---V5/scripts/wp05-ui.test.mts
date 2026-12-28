@@ -2,7 +2,7 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { formatViDate, formatViDateTimeSaigon, formatViNumber, formatViPercent, formatViScore } from "../src/utils/display.ts";
+import { formatViDate, formatViDateTime, formatViDateTimePrecise, formatViDateTimeSaigon, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime } from "../src/utils/display.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 
 let n = 0;
@@ -21,7 +21,19 @@ eq(formatViPercent(null), "—", "missing percent dash");
 eq(formatViNumber(560), "560", "strength plain");
 eq(formatViNumber(1234567), "1.234.567", "vi grouping");
 eq(formatViDate("2026-12-28T00:00:00+07:00"), "28/12/2026", "pure date no tz shift");
-eq(formatViDateTimeSaigon("2026-12-28T01:30:00.000Z"), "28/12/2026 08:30", "datetime Asia/Saigon");
+eq(formatViDate("2026-12-25"), "25/12/2026", "date-only dd/MM/yyyy no shift");
+eq(formatViDateTimeSaigon("2026-12-28T01:30:00.000Z"), "08:30 28/12/2026", "datetime HH:mm dd/MM/yyyy Asia/Saigon");
+eq(formatViDateTime("2026-12-25T01:00:00.000Z"), "08:00 25/12/2026", "08:00 25/12/2026 from ISO");
+eq(formatViDateTime("2027-01-02T12:11:00.000Z"), "19:11 02/01/2027", "19:11 02/01/2027 zero-padded");
+eq(formatViDateTime("2026-12-25T08:00:00"), "08:00 25/12/2026", "naive ISO is Vietnam wall time");
+eq(formatViDateTime("25/12/2026 08:00"), "08:00 25/12/2026", "naive vi datetime is Vietnam wall time");
+eq(parseDisplayDateTime("2026-12-25T08:00:00"), parseDisplayDateTime("2026-12-25T01:00:00.000Z"), "naive equals +07 instant");
+eq(formatViTime("2026-12-25T01:00:00.000Z"), "08:00", "time HH:mm Asia/Saigon");
+eq(formatViTime("2027-01-02T12:11:00.000Z"), "19:11", "time zero-padded");
+eq(formatViDateTimePrecise("2026-12-25T01:00:05.000Z"), "08:00:05 25/12/2026", "precise keeps seconds for technical log");
+eq(formatViPercent(200 / 3), "66,7%", "percent 66,7 comma decimal");
+eq(formatViScore(0), "0/10", "score zero is real, not missing");
+eq(formatViScore(null), "—", "missing score dash, distinct from zero");
 ok(!/NaN|undefined|null|Invalid/.test([formatViScore("x" as any), formatViPercent(""), formatViNumber(null)].join(" ")), "no technical leaks");
 
 // UI-05 status labels behavior
@@ -145,5 +157,66 @@ ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title
 ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
 // Practice default topic with questions.
 ok(/có câu hỏi|chưa có câu hỏi/.test(read("src/components/PracticeQuiz.tsx")), "practice empty-topic guidance");
+
+
+// --- WP-05 FINAL FIX-01/FIX-03: topic title + centralized labels ---
+import { UNKNOWN_TOPIC_TITLE, isTechnicalTitle, resolveSessionTitle, resolveTopicTitle } from "../src/utils/topicTitle.ts";
+import { attendanceStatusLabel, completionStatusLabel, sessionStatusLabel } from "../src/utils/statusLabels.ts";
+const fixTopics = [
+  { id: "cds_material_1T3_abcXYZ", title: "Xây dựng đội ngũ cán bộ trong tình hình mới" },
+  { id: "topic_1", title: "Chuyên đề một" },
+];
+// topicTitle thật được ưu tiên; topicTitle = mã kỹ thuật thì tra topics.
+eq(resolveTopicTitle({ topicId: "topic_1", topicTitle: "Tên chuyên đề đã lưu" }, { topics: fixTopics }), "Tên chuyên đề đã lưu", "real topicTitle wins");
+eq(resolveTopicTitle({ topicId: "cds_material_1T3_abcXYZ", topicTitle: "cds_material_1T3_abcXYZ" }, { topics: fixTopics }),
+  "Xây dựng đội ngũ cán bộ trong tình hình mới", "cds_material code resolves from topics, never shown");
+eq(resolveTopicTitle({ topicId: "topic_1" }, { topics: fixTopics }), "Chuyên đề một", "topics.find(id).title");
+// Bài giảng/thư viện đã lưu trữ vẫn tra được tên và ghi rõ đã lưu trữ.
+eq(resolveTopicTitle({ topicId: "lesson_old", topicTitle: "lesson_old" },
+  { rows: [{ id: "lesson_old", type: "lesson", status: "retired", payload: { title: "Bài giảng cũ" } }] }),
+  "Bài giảng cũ (đã lưu trữ)", "retired lesson title with archived mark");
+eq(resolveTopicTitle({ topicId: "cds_material_x", topicTitle: "cds_material_x", materialIds: ["lib_1"] },
+  { rows: [{ id: "lib_1", type: "library", status: "archived", payload: { title: "Tài liệu thư viện" } }] }),
+  "Tài liệu thư viện (đã lưu trữ)", "materialIds matches archived library row");
+eq(resolveTopicTitle({ topicId: "unknown_topic", lessonId: "lesson_9" },
+  { rows: [{ id: "lesson_9", type: "lesson", status: "published", payload: { title: "Bài giảng liên kết" } }] }),
+  "Bài giảng liên kết", "lessonId matches lesson row");
+// Thiếu/không truy cập được: nhãn an toàn, không chứa mã kỹ thuật.
+eq(resolveTopicTitle({ topicId: "cds_material_secret", topicTitle: "cds_material_secret" }, {}), UNKNOWN_TOPIC_TITLE, "missing topic safe label");
+eq(resolveTopicTitle({ topicId: "cds_material_secret", topicTitle: "cds_material_secret" }, { topics: fixTopics, rows: [] }), UNKNOWN_TOPIC_TITLE, "inaccessible topic safe label");
+ok(!resolveTopicTitle({ topicId: "cds_material_secret", topicTitle: "cds_material_secret" }, {}).includes("cds_material"), "safe label has no technical code");
+eq(resolveTopicTitle(null, { topics: fixTopics }), UNKNOWN_TOPIC_TITLE, "null source safe label");
+ok(isTechnicalTitle("cds_material_1T3_abcXYZ") && !isTechnicalTitle("Xây dựng đội ngũ cán bộ"), "technical title detection");
+// Tiêu đề buổi: tên thật giữ nguyên, mã/thiếu thì theo chuyên đề/nhãn an toàn.
+eq(resolveSessionTitle({ title: "Buổi sinh hoạt tháng 12", topicId: "topic_1" }, { topics: fixTopics }), "Buổi sinh hoạt tháng 12", "real session title kept");
+eq(resolveSessionTitle({ title: "cds_material_1T3_abcXYZ", topicId: "cds_material_1T3_abcXYZ", topicTitle: "cds_material_1T3_abcXYZ" }, { topics: fixTopics }),
+  "Xây dựng đội ngũ cán bộ trong tình hình mới", "code session title resolves to topic");
+eq(resolveSessionTitle({ title: "session_abc123", topicId: "cds_material_secret", topicTitle: "cds_material_secret" }, {}), "Buổi học tập trung", "unknown session safe label");
+// FIX-03 labels: pending của người tham dự không phải Chưa xác định/Chờ duyệt.
+eq(attendanceStatusLabel("present"), "Có mặt", "attendance present");
+eq(attendanceStatusLabel("absent"), "Vắng", "attendance absent");
+eq(attendanceStatusLabel("excused"), "Có phép", "attendance excused");
+eq(attendanceStatusLabel("pending"), "Chưa điểm danh", "attendance pending");
+eq(attendanceStatusLabel("registered"), "Đã đăng ký", "attendance registered");
+eq(attendanceStatusLabel("not_registered"), "Chưa đăng ký", "attendance not_registered");
+eq(attendanceStatusLabel("some_raw_code"), "Chưa xác định", "attendance unknown code");
+eq(attendanceStatusLabel(""), "Chưa xác định", "attendance empty");
+eq(completionStatusLabel("completed"), "Đã hoàn thành", "completion completed");
+eq(completionStatusLabel("in_progress"), "Đang thực hiện", "completion in_progress");
+eq(completionStatusLabel("not_started"), "Chưa bắt đầu", "completion not_started");
+eq(completionStatusLabel("pending"), "Chờ xác nhận", "completion pending");
+eq(completionStatusLabel("some_raw_code"), "Chưa xác định", "completion unknown code");
+eq(sessionStatusLabel("draft"), "Đang soạn thảo", "session draft");
+eq(sessionStatusLabel("approved"), "Đã phê duyệt", "session approved");
+eq(sessionStatusLabel("published"), "Đã phát hành", "session published");
+eq(sessionStatusLabel("completed"), "Đã hoàn thành", "session completed");
+eq(sessionStatusLabel("cancelled"), "Đã hủy", "session cancelled");
+eq(sessionStatusLabel("some_raw_code"), "Chưa xác định", "session unknown code");
+// Source guards: các điểm hiển thị đã dùng util chung, không fallback ID.
+ok(cds.includes("resolveTopicTitle(x, { topics, rows })") && cds.includes("attendanceStatusLabel(") && cds.includes("completionStatusLabel("), "CdsV2Center uses shared title/label utils");
+ok(!cds.includes("ATTENDANCE_VN") && !cds.includes("COMPLETION_VN") && !cds.includes("${x.title}"), "CdsV2Center no local maps / raw session title");
+ok(read("src/utils/learnerHome.ts").includes("resolveSessionTitle(s,{topics})"), "learnerHome session task title resolved");
+ok(!read("src/components/admin/force/MilitiaManagement.tsx").includes("|| a.topicId"), "assignment topic no id fallback");
+ok(!read("src/components/AdminPanel.tsx").includes("||q.topicId") && !read("src/components/AdminPanel.tsx").includes("?.title || id"), "exam topic no id fallback");
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

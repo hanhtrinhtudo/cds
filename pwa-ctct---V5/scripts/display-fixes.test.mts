@@ -602,7 +602,7 @@ assert.deepEqual(
   ["Mới nhất", "Giữa", "Cũ nhưng liên quan cao", "Không rõ ngày"]
 );
 assert.equal(formatViDateTime("không rõ"), "Chưa ghi thời gian đăng");
-assert.equal(formatViDateTime("2026-12-23T09:05:00"), "23/12/2026 09:05");
+assert.equal(formatViDateTime("2026-12-23T09:05:00"), "09:05 23/12/2026");
 assert.equal(getNewsImageUrl({ title: "Tin thiếu ảnh" }), NEWS_IMAGE_FALLBACK_URL);
 assert.equal(getNewsImageUrl({ image: "không có ảnh", thumbnailUrl: "https://example.invalid/a.webp" }), "https://example.invalid/a.webp");
 assert.equal(hasOwnNewsImage({ cover: "/images/local.webp" }), true);

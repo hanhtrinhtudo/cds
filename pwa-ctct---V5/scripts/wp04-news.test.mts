@@ -132,7 +132,7 @@ const saigonNow = new Date("2026-12-27T17:30:00.000Z"); // 28/12 00:30 Asia/Saig
 eq(saigonDateKey(saigonNow), "2026-12-28", "today is the Asia/Saigon date, not UTC");
 eq(saigonDateKey("2026-12-27T17:30:00.000Z"), "2026-12-28", "publishedAt converted to Asia/Saigon date");
 eq(saigonDateKey("27/12/2026 23:30"), "2026-12-27", "Vietnamese wall time keeps its recorded date");
-eq(formatViDateTimeSaigon("2026-12-27T17:30:00.000Z"), "28/12/2026 00:30", "news time displayed in Asia/Saigon");
+eq(formatViDateTimeSaigon("2026-12-27T17:30:00.000Z"), "00:30 28/12/2026", "news time HH:mm dd/MM/yyyy Asia/Saigon");
 const todayRows = mapNewsRows([
   row({ title: "Tin Chính phủ hôm nay", source: "chinhphu", link: "https://baochinhphu.vn/hom-nay.htm", publishedAt: "2026-12-27T18:00:00.000Z" }),
   row({ title: "Tin Nhân Dân hôm nay", source: "nhandan", link: "https://nhandan.vn/hom-nay.html", publishedAt: "2026-12-28T01:00:00+07:00" }),
