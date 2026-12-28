@@ -52,6 +52,7 @@ import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "
 import { canonicalRole } from "../../../utils/roleCatalog";
 import { educationQualityService } from "../../../services/educationQualityService";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { formatViPercent, formatViScore } from "../../../utils/display";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -105,8 +106,8 @@ const formatDate = (value?: string): string => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("vi-VN");
 };
 
-const percent = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : `${Math.round(value)}%`;
-const scoreText = (value: number | null): string => value === null ? "--" : value.toFixed(1).replace(".", ",");
+const percent = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : formatViPercent(Math.round(value), 0);
+const scoreText = (value: number | null): string => value === null || !Number.isFinite(value) ? "--" : formatViScore(value);
 
 export default function MilitiaManagement({
   currentUser,
@@ -858,7 +859,7 @@ export default function MilitiaManagement({
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Hoàn thành TB</AppCaption><p className="text-xl font-extrabold">{percent(overallLearning.completion)}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Điểm TB</AppCaption><p className="text-xl font-extrabold">{scoreText(overallLearning.averageScore)}/10</p></div>
+              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Điểm TB</AppCaption><p className="text-xl font-extrabold">{scoreText(overallLearning.averageScore)}</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Cần bồi dưỡng</AppCaption><p className="text-xl font-extrabold">{overallLearning.needsSupport}</p></div>
             </div>
             <div className="grid min-w-0 gap-3 xl:grid-cols-2">
@@ -1054,7 +1055,7 @@ export default function MilitiaManagement({
                       <div><AppCaption>Thôn/bản</AppCaption><p className="font-semibold">{village?.name || person.village || "Chưa xác định"}</p></div>
                       <div><AppCaption>Đối tượng</AppCaption><p className="font-semibold">{militiaCategoryDisplayLabel(person.militiaCategory)}</p></div>
                       <div><AppCaption>Lực lượng</AppCaption><p className="font-semibold">{forceStatusDisplayLabel(person.forceStatus)}</p></div>
-                      <div><AppCaption>Học tập</AppCaption><p className="font-semibold">{learning ? `${percent(learning.completion)} · ${scoreText(learning.averageScore)}/10` : "--"}</p></div>
+                      <div><AppCaption>Học tập</AppCaption><p className="font-semibold">{learning ? `${percent(learning.completion)} · ${scoreText(learning.averageScore)}` : "--"}</p></div>
                     </div>
                     {(person.position || person.joinedForceAt) && <AppCaption className="mt-2 block">{person.position || "Chưa ghi chức vụ"} · Vào lực lượng: {formatDate(person.joinedForceAt)}</AppCaption>}
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -1311,7 +1312,7 @@ export default function MilitiaManagement({
           <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReportError && <Alert variant="warning" description={assignmentReportError} />}
           {assignmentReport && (
             <div className="mt-4 space-y-2 text-sm" aria-label="Theo dõi giao học tập">
-              <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${assignmentReport.participation.rate.toFixed(1)}%`} · đang hiển thị {(assignmentReport.items || []).length}/{assignmentReport.total ?? "--"} lượt</p>
+              <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${formatViPercent(assignmentReport.participation.rate, 1)}`} · đang hiển thị {(assignmentReport.items || []).length}/{assignmentReport.total ?? "--"} lượt</p>
               {(assignmentReport.items || []).map((a: any) => {
                 const person = people.find(x => x.id === a.assignedToUserId);
                 const plan = assignmentRecords.find(r => r.id === a.planId);
@@ -1324,7 +1325,7 @@ export default function MilitiaManagement({
                       {` · ${person?.village || a.assignedVillageId || "Chưa ghi thôn/bản"} · ${militiaCategoryDisplayLabel(a.assignedMilitiaCategory || person?.militiaCategory)}`}
                       {` · ${a.topicTitle || lesson?.payload?.title || a.topicId || "Nội dung học tập"}`}
                       {plan ? ` · Kế hoạch: ${plan.payload?.title}` : ""}{a.lessonVersion ? ` · Bài giảng ${a.lessonVersion}` : ""}
-                      {` · ${a.required ? "Bắt buộc" : "Tự học"} · Trạng thái: ${statusLabel} · Tiến độ: ${a.progressPercent ?? "--"}%`}
+                      {` · ${a.required ? "Bắt buộc" : "Tự học"} · Trạng thái: ${statusLabel} · Tiến độ: ${a.progressPercent == null ? "--" : formatViPercent(a.progressPercent, 1)}`}
                       {a.deadline ? ` · Hạn: ${formatDate(a.effectiveDeadline || a.deadline)}` : " · Chưa ghi hạn"}
                       {a.deferredUntil ? ` · Hoãn đến: ${formatDate(a.deferredUntil)}` : ""}
                       {a.createdAt ? ` · Giao ngày: ${formatDate(a.createdAt)}` : ""}

@@ -4,9 +4,13 @@ import { attemptIdentityKeys, officialAttempts } from "../../../utils/assessment
 import { buildLearnerProfile } from "../../../utils/learnerProfile";
 import type { LoadState } from "../../../utils/loadState";
 import { Alert, AppCaption, AppHeading, Badge, Button, EmptyState, Skeleton } from "../../ui";
+import { formatViNumber, formatViPercent, formatViScore } from "../../../utils/display";
+import { classificationLabel } from "../../../utils/statusLabels";
 
 const fmtScore = (value: number | null | undefined) =>
-  value === null || value === undefined ? "--" : Number(value).toFixed(1).replace(".", ",");
+  value === null || value === undefined ? "--" : formatViScore(value);
+const fmtDelta = (value: number | null | undefined) =>
+  value === null || value === undefined ? "--" : formatViNumber(value, 1);
 const fmtDate = (value: string) => {
   const time = Date.parse(value || "");
   return Number.isFinite(time) ? new Date(time).toLocaleString("vi-VN") : "Chưa ghi thời gian";
@@ -79,8 +83,8 @@ export default function ProfileOfficialHistory({ user, exams = [], examAttempts 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[["Lượt kiểm tra", String(profile.summary.officialCount)],
             ["Điểm trung bình", fmtScore(profile.summary.officialAverage)],
-            ["Tỷ lệ đạt", profile.summary.officialPassRate === null ? "--" : `${fmtScore(profile.summary.officialPassRate)}%`],
-            ["Chênh lệch sau bồi dưỡng", latestRetest?.delta === null || latestRetest?.delta === undefined ? "--" : `${latestRetest.delta > 0 ? "+" : ""}${fmtScore(latestRetest.delta)}`]
+            ["Tỷ lệ đạt", profile.summary.officialPassRate === null ? "--" : formatViPercent(profile.summary.officialPassRate, 1)],
+            ["Chênh lệch sau bồi dưỡng", latestRetest?.delta === null || latestRetest?.delta === undefined ? "--" : `${latestRetest.delta > 0 ? "+" : ""}${fmtDelta(latestRetest.delta)}`]
           ].map(([label, value]) => <div key={label} className="rounded-xl bg-[var(--app-color-surface-soft)] p-2">
             <AppCaption>{label}</AppCaption><p className="mt-1 font-extrabold">{value}</p>
           </div>)}
@@ -95,12 +99,12 @@ export default function ProfileOfficialHistory({ user, exams = [], examAttempts 
                   <p className="font-extrabold">{label} · {entry.title}</p>
                   <AppCaption>{fmtDate(entry.submittedAt)}{entry.topicTitle ? ` · ${entry.topicTitle}` : ""}</AppCaption>
                 </div>
-                <Badge variant={entry.passed ? "success" : "danger"}>{entry.classification || (entry.passed ? "Đạt" : "Không đạt")}</Badge>
+                <Badge variant={entry.passed ? "success" : "danger"}>{entry.classification ? classificationLabel(entry.classification) : entry.passed ? "Đạt" : "Không đạt"}</Badge>
               </div>
-              <p className="mt-2 font-extrabold">{entry.score === null ? "--" : `${fmtScore(entry.score)}/10`}</p>
+              <p className="mt-2 font-extrabold">{fmtScore(entry.score)}</p>
               {entry.isRetest && <AppCaption className="mt-1 block">
                 {retest?.comparable
-                  ? `Liên kết lượt gốc ${fmtScore(retest.baselineScore)}/10 · Chênh lệch ${retest.delta !== null && retest.delta > 0 ? "+" : ""}${fmtScore(retest.delta)} · Kết quả gốc giữ nguyên.`
+                  ? `Liên kết lượt gốc ${fmtScore(retest.baselineScore)} · Chênh lệch ${retest.delta !== null && retest.delta > 0 ? "+" : ""}${fmtDelta(retest.delta)} · Kết quả gốc giữ nguyên.`
                   : "Đã liên kết nhiệm vụ bồi dưỡng; chưa đủ dữ liệu để tính chênh lệch."}
               </AppCaption>}
             </article>;

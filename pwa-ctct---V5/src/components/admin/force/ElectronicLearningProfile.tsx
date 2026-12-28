@@ -5,6 +5,8 @@ import { apiClient } from "../../../services/apiClient";
 import { Alert, AppCaption, AppHeading, Badge, Button, EmptyState, Skeleton } from "../../ui";
 import { LearnerProfileData, ProfileLoadState } from "./forceTypes";
 import { roleLabel, statusLabel } from "./forceUtils";
+import { formatViNumber } from "../../../utils/display";
+const RISK_FLAG_LABELS: Record<string, string> = { LOW_SCORE: "Điểm thấp", OVERDUE: "Quá hạn", INACTIVE: "Chưa hoạt động", NO_REFLECTION: "Chưa có thu hoạch", WEAK_TOPIC: "Nội dung còn yếu" };
 import LearnerTimeline from "./LearnerTimeline";
 import ProfileAIUsage from "./ProfileAIUsage";
 import ProfileLearningProgress from "./ProfileLearningProgress";
@@ -52,7 +54,7 @@ export default function ElectronicLearningProfile({ user, progress, topics, unit
       <ProfileReviewHistory events={data.events} />
       <ProfileAIUsage events={data.events} />
       <ProfileNewsViews events={data.events} />
-      <section className="pixel-surface-flat p-3"><AppHeading level="h3" variant="title">Chỉ số theo dõi học tập</AppHeading>{state === "live" && data.peqi ? <div className="mt-2"><p className="text-2xl font-extrabold">{data.peqi.score}</p><p className="font-semibold">{data.peqi.level}</p><AppCaption className="mt-1 block">{data.peqi.recommendation || "Chưa có khuyến nghị"}</AppCaption>{data.peqi.riskFlags?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{data.peqi.riskFlags.map(flag => <Badge key={flag} variant="warning">{flag}</Badge>)}</div>}</div> : <EmptyState className="mt-2" title="Chưa đủ dữ liệu" description="Chỉ số chỉ hiển thị khi có dữ liệu phân tích hợp lệ và cần đối chiếu với đánh giá trực tiếp." />}</section>
+      <section className="pixel-surface-flat p-3"><AppHeading level="h3" variant="title">Chỉ số theo dõi học tập</AppHeading>{state === "live" && data.peqi ? <div className="mt-2"><p className="text-2xl font-extrabold">{formatViNumber(data.peqi.score, 1)}</p><p className="font-semibold">{{ high: "Cao", medium: "Trung bình", low: "Thấp", good: "Tốt", warning: "Cần theo dõi", danger: "Cần xem xét" }[String(data.peqi.level).toLowerCase()] || "Chưa xác định"}</p><AppCaption className="mt-1 block">{data.peqi.recommendation || "Chưa có khuyến nghị"}</AppCaption>{data.peqi.riskFlags?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{data.peqi.riskFlags.map(flag => <Badge key={flag} variant="warning">{RISK_FLAG_LABELS[flag] || "Tín hiệu cần xem xét"}</Badge>)}</div>}</div> : <EmptyState className="mt-2" title="Chưa đủ dữ liệu" description="Chỉ số chỉ hiển thị khi có dữ liệu phân tích hợp lệ và cần đối chiếu với đánh giá trực tiếp." />}</section>
       <LearnerTimeline events={data.events} />
       <ProfileRecommendations peqi={data.peqi} events={data.events} />
     </div>
