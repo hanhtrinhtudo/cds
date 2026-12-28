@@ -115,6 +115,7 @@ class FakeFile {
   getLastUpdated() { return new Date("2026-12-28T00:00:00Z"); }
   getBlob() { return { getDataAsString: () => this.content }; }
   getParents() { return iterator(this.parents); }
+  isTrashed() { return false; }
 }
 class FakeFolder {
   files: FakeFile[] = [];
@@ -431,7 +432,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "file-secret", "Ngoài allowlist", "application/vnd.google-apps.spreadsheet")));
 
   const api = loadBackend("docs/apps-script/THI_THU_APPS_SCRIPT.gs", w);
-  eq(api.get({}), "UP", "TT ping/root");
+  ok(api.get({}).up === true, "TT ping/root diagnostics");
   eq(api.get({ action: "nope" }).error, "unknown_action", "TT unknown action is an error, not UP");
 
   const banks = api.get({ action: "listBanks", folderId: "folder-dqtv" });
