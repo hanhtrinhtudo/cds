@@ -174,3 +174,56 @@ export const withLoadTimeout = async <T>(request: Promise<T>, timeoutMs: number,
     if (timer !== undefined) clearTimeout(timer);
   }
 };
+
+// FIX-03 (WP-06): the Học tập list merges two sources (topics +
+// publishedLessons). Before either settles the merged array is still []
+// and the screen flashed "0 bài học / Chưa có bài bắt buộc" as if that
+// were a real result, then jumped to the real list. This decides how
+// the list may present itself: counts/empty only after every source
+// settled successfully; while any source is pending the screen is
+// loading (nothing yet) or updating (cache kept, labelled); a failed
+// source with nothing loaded is an error, never a fabricated empty.
+export type LearningLoadMode = "loading" | "updating" | "stale" | "error" | "empty" | "ready";
+export interface LearningLoadDisplay {
+  mode: LearningLoadMode;
+  /** Real counts (incl. a real 0) may be shown. */
+  showCounts: boolean;
+  /** The "chưa có bài" empty state may be shown. */
+  showEmpty: boolean;
+  /** Label for the count line when counts must not render. */
+  countLabel: string | null;
+  /** Banner/notice under the header; null when fully settled. */
+  notice: string | null;
+}
+
+export const learningLoadDisplay = (
+  states: Array<{ status?: string; error?: string } | undefined>,
+  topicCount: number,
+): LearningLoadDisplay => {
+  const list = states || [];
+  const pending = list.some(state =>
+    !state || state.status === "loading" || (state.status === "stale" && !state.error));
+  const failed = list.some(state =>
+    state?.status === "error" || (state?.status === "stale" && Boolean(state.error)));
+  if (topicCount > 0) {
+    if (failed) return {
+      mode: "stale", showCounts: true, showEmpty: false, countLabel: null,
+      notice: "Chưa tải lại được đầy đủ danh sách bài học; phần dưới đây là bản đã tải trước đó và có thể chưa đầy đủ.",
+    };
+    if (pending) return {
+      mode: "updating", showCounts: true, showEmpty: false, countLabel: null,
+      notice: "Đang cập nhật danh sách bài học…",
+    };
+    return { mode: "ready", showCounts: true, showEmpty: false, countLabel: null, notice: null };
+  }
+  if (pending) return {
+    mode: "loading", showCounts: false, showEmpty: false,
+    countLabel: "Đang tải bài học…", notice: "Đang tải danh sách bài học từ máy chủ…",
+  };
+  if (failed) return {
+    mode: "error", showCounts: false, showEmpty: false,
+    countLabel: "Chưa tải được bài học",
+    notice: "Chưa tải được danh sách bài học từ máy chủ. Đây là lỗi tải, không phải chưa có bài học nào.",
+  };
+  return { mode: "empty", showCounts: true, showEmpty: true, countLabel: null, notice: null };
+};

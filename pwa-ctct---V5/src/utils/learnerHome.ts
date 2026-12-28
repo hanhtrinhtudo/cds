@@ -186,21 +186,26 @@ export function dedupeAssignments(rows:any[]):any[]{
  * id still counts once. Same title in a different category/plan stays. */
 export function dedupeTopics(rows:any[]):any[]{
  const out:any[]=[];
+ // FIX-05 perf: normalize each title once per row. Re-normalizing both
+ // titles for every pair cost ~3.5ms for 23 topics and this runs on
+ // every Học tập render (App merge + LearningCenter + progress).
+ const outTitles:string[]=[];
  const published=(t:any)=>String(t?.editorialStatus||"published").toLowerCase()==="published";
  for(const t of rows||[]){if(!t?.id&&!t?.title)continue;
-  const idx=out.findIndex(prev=>{
+  const title=normalizeBusinessTitle(t?.title);
+  const idx=out.findIndex((prev,prevIdx)=>{
    if(t?.id&&aliasIdsOf(prev).includes(String(t.id)))return true;
-   const title=normalizeBusinessTitle(t?.title);
-   if(!title||title!==normalizeBusinessTitle(prev?.title))return false;
+   if(!title||title!==outTitles[prevIdx])return false;
    if(t?.category&&prev?.category&&String(t.category)!==String(prev.category))return false;
    if(t?.planId&&prev?.planId&&String(t.planId)!==String(prev.planId))return false;
    return true;});
-  if(idx<0){out.push(t);continue;}
+  if(idx<0){out.push(t);outTitles.push(title);continue;}
   const prev=out[idx];
   const winner=published(t)&&!published(prev)?t:prev;
   const other=winner===t?prev:t;
   out[idx]={...other,...winner,required:Boolean(prev.required||t.required),
    aliasIds:[...new Set([...aliasIdsOf(prev),...aliasIdsOf(t)])].filter(id=>id!==String(winner.id||""))};
+  outTitles[idx]=normalizeBusinessTitle(out[idx]?.title);
  }
  return out;
 }
