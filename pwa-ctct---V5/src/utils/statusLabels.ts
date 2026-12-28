@@ -176,6 +176,65 @@ export const classificationLabel = (value?: unknown): string =>
 
 export const classificationBadgeVariant = statusBadgeVariant;
 
+/**
+ * Học tập trung (WP-05 FIX-03): backend tạo người tham dự với
+ * attendanceStatus="pending" / completionStatus="pending" trước khi
+ * điểm danh/xác nhận, nên "pending" ở đây không phải "Chờ duyệt".
+ * Mã lạ/rỗng -> "Chưa xác định", không lộ mã thô.
+ */
+export const ATTENDANCE_STATUS_LABELS: Record<string, string> = {
+  present: "Có mặt",
+  absent: "Vắng",
+  excused: "Có phép",
+  pending: "Chưa điểm danh",
+  registered: "Đã đăng ký",
+  not_registered: "Chưa đăng ký"
+};
+
+export const attendanceStatusLabel = (value?: unknown): string => {
+  const code = normalizeStatusCode(value);
+  if (ATTENDANCE_STATUS_LABELS[code]) return ATTENDANCE_STATUS_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return UNKNOWN_STATUS_LABEL;
+};
+
+export const COMPLETION_STATUS_LABELS: Record<string, string> = {
+  completed: "Đã hoàn thành",
+  in_progress: "Đang thực hiện",
+  not_started: "Chưa bắt đầu",
+  pending: "Chờ xác nhận"
+};
+
+export const completionStatusLabel = (value?: unknown): string => {
+  const code = normalizeStatusCode(value);
+  if (COMPLETION_STATUS_LABELS[code]) return COMPLETION_STATUS_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return UNKNOWN_STATUS_LABEL;
+};
+
+/** Trạng thái buổi học tập trung: đủ draft/approved/published/completed/cancelled. */
+export const SESSION_STATUS_LABELS: Record<string, string> = {
+  draft: "Đang soạn thảo",
+  approved: "Đã phê duyệt",
+  published: "Đã phát hành",
+  completed: "Đã hoàn thành",
+  cancelled: "Đã hủy",
+  canceled: "Đã hủy",
+  scheduled: "Đã xếp lịch",
+  active: "Đang thực hiện",
+  closed: "Đã đóng"
+};
+
+export const sessionStatusLabel = (value?: unknown): string => {
+  const code = normalizeStatusCode(value);
+  if (SESSION_STATUS_LABELS[code]) return SESSION_STATUS_LABELS[code];
+  const raw = String(value ?? "").trim();
+  if (raw && /[à-ỹÀ-Ỹ]/.test(raw)) return raw;
+  return UNKNOWN_STATUS_LABEL;
+};
+
 /** Loại tổ chức (organizationType) -> nhãn tiếng Việt; mã lạ không lộ mã thô. */
 export const ORGANIZATION_TYPE_LABELS: Record<string, string> = {
   military_region: "Quân khu",

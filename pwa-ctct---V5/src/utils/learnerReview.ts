@@ -1,5 +1,5 @@
 import { LearningAssignment, LearningTopic, Question } from "../types";
-import { cleanExplanation } from "./display";
+import { cleanExplanation, formatViDate } from "./display";
 
 /**
  * Logic thuần phía người học cho R15 (Ôn tập) + R16 (Kiểm tra).
@@ -139,7 +139,7 @@ export const comparableProgress = (
   }
   return {
     comparable: true,
-    reason: `So với lượt trước cùng chuyên đề, cùng ${current.totalQuestions} câu${match.submittedAt ? ` (${new Date(match.submittedAt).toLocaleDateString("vi-VN")})` : ""}.`,
+    reason: `So với lượt trước cùng chuyên đề, cùng ${current.totalQuestions} câu${match.submittedAt && formatViDate(match.submittedAt) ? ` (${formatViDate(match.submittedAt)})` : ""}.`,
     previous: match,
     scoreDelta: Math.round((current.score - Number(match.score)) * 10) / 10,
     correctDelta: current.correctCount - Number(match.correctCount || 0)

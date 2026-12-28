@@ -209,10 +209,101 @@ export const displayPersonName = (value?: unknown, username?: unknown): string =
 };
 
 /**
- * Ngày hiển thị dd/mm/yyyy từ ISO (yyyy-mm-dd, có thể kèm giờ), dd/mm/yyyy hoặc dd-mm-yyyy.
- * Không suy đoán: giá trị rỗng/không phải ngày hợp lệ trả "" để nơi hiển thị ẩn trường.
+ * Chuẩn hiển thị ngày/giờ (WP-05 FINAL FIX-02): ngày dd/MM/yyyy, giờ HH:mm,
+ * ngày giờ "HH:mm dd/MM/yyyy", luôn theo Asia/Ho_Chi_Minh bất kể múi giờ
+ * thiết bị. Chuỗi datetime không có offset (ISO naive, dd/mm/yyyy HH:mm)
+ * được hiểu là giờ tường Việt Nam đã ghi sẵn; chuỗi chỉ có ngày giữ nguyên
+ * ngày đã ghi, không dịch qua múi giờ. Chỉ định dạng hiển thị — không đổi
+ * timestamp/điểm/thống kê gốc.
+ */
+const SAIGON_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Ho_Chi_Minh = UTC+7, không DST.
+
+const saigonParts = (timestamp: number) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Saigon", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+  }).formatToParts(new Date(timestamp));
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+  return {
+    day: part("day"), month: part("month"), year: part("year"),
+    hour: part("hour") === "24" ? "00" : part("hour"),
+    minute: part("minute"), second: part("second")
+  };
+};
+
+/**
+ * Mốc thời gian từ dữ liệu hiển thị: ISO (có offset/Z hoặc naive),
+ * dd/mm/yyyy (có thể kèm giờ), dd-mm-yyyy hoặc yyyy/mm/dd.
+ * Datetime naive là giờ tường Việt Nam: mốc = UTC của giờ đã ghi trừ 7 giờ,
+ * để thiết bị ở múi giờ khác vẫn hiển thị đúng giờ đã ghi.
+ * Giá trị không đọc được trả null để nơi hiển thị ghi rõ "chưa ghi thời
+ * gian" và xếp xuống cuối, không suy đoán ngày.
+ */
+export const parseDisplayDateTime = (value?: unknown): number | null => {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+
+  const wallTime = (
+    year: number, month: number, day: number,
+    hour: number, minute: number, second: number, millisecond = 0
+  ): number | null => {
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+    const utc = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+    const check = new Date(utc);
+    const valid =
+      check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 &&
+      check.getUTCDate() === day && check.getUTCHours() === hour &&
+      check.getUTCMinutes() === minute && check.getUTCSeconds() === second;
+    return valid ? utc - SAIGON_OFFSET_MS : null;
+  };
+
+  const vi = raw.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+  if (vi) {
+    const [, day, month, year, hour = "0", minute = "0", second = "0", fraction = "0"] = vi;
+    return wallTime(
+      Number(year), Number(month), Number(day),
+      Number(hour), Number(minute), Number(second),
+      Number(fraction.padEnd(3, "0"))
+    );
+  }
+
+  const ymd = raw.match(
+    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+  if (ymd) {
+    const [, year, month, day, hour = "0", minute = "0", second = "0", fraction = "0"] = ymd;
+    return wallTime(
+      Number(year), Number(month), Number(day),
+      Number(hour), Number(minute), Number(second),
+      Number(fraction.padEnd(3, "0"))
+    );
+  }
+
+  // Còn lại: ISO có offset/Z hoặc định dạng Date.parse đọc được (mốc tuyệt đối).
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+/**
+ * Ngày hiển thị dd/MM/yyyy. Chuỗi ngày/datetime giữ nguyên ngày đã ghi
+ * (ngày thuần không lệch múi giờ; ngày ban hành văn bản ghi dạng timestamp
+ * vẫn là ngày đã ghi, không dịch). Mốc tuyệt đối (Date/timestamp) quy đổi
+ * sang ngày Asia/Ho_Chi_Minh. Cần ngày giờ của một mốc thì dùng
+ * formatViDateTime (HH:mm dd/MM/yyyy Asia/Ho_Chi_Minh).
+ * Không suy đoán: giá trị rỗng/không phải ngày hợp lệ trả "" để nơi hiển
+ * thị ẩn trường.
  */
 export const formatViDate = (value?: unknown): string => {
+  if (value instanceof Date || typeof value === "number") {
+    const timestamp = parseDisplayDateTime(value);
+    if (timestamp === null) return "";
+    const parts = saigonParts(timestamp);
+    return `${parts.day}/${parts.month}/${parts.year}`;
+  }
   const raw = String(value || "").trim();
   if (!raw) return "";
   const pad = (part: string | number) => String(part).padStart(2, "0");
@@ -229,70 +320,32 @@ export const formatViDate = (value?: unknown): string => {
   return "";
 };
 
-/**
- * Mốc thời gian từ dữ liệu tin/văn bản: ISO, dd/mm/yyyy (có thể kèm giờ),
- * dd-mm-yyyy hoặc yyyy/mm/dd. Giá trị không đọc được trả null để nơi hiển thị
- * ghi rõ "chưa ghi thời gian" và xếp xuống cuối, không suy đoán ngày.
- */
-export const parseDisplayDateTime = (value?: unknown): number | null => {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
-  const raw = String(value || "").trim();
-  if (!raw) return null;
-
-  const vi = raw.match(
-    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
-  );
-  if (vi) {
-    const [, day, month, year, hour = "0", minute = "0", second = "0"] = vi;
-    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
-    const valid =
-      date.getFullYear() === Number(year) &&
-      date.getMonth() === Number(month) - 1 &&
-      date.getDate() === Number(day) &&
-      date.getHours() === Number(hour) &&
-      date.getMinutes() === Number(minute);
-    return valid ? date.getTime() : null;
-  }
-
-  const ymd = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (ymd && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) {
-    const [, year, month, day, hour = "0", minute = "0", second = "0"] = ymd;
-    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
-    const valid =
-      date.getFullYear() === Number(year) &&
-      date.getMonth() === Number(month) - 1 &&
-      date.getDate() === Number(day);
-    return valid ? date.getTime() : null;
-  }
-
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-/**
- * Ngày giờ tin tức theo Asia/Saigon bất kể múi giờ thiết bị: tin đăng
- * 00:30 giờ Việt Nam không được hiển thị thành ngày hôm trước chỉ vì
- * trình duyệt đang ở múi giờ khác.
- */
+/** Ngày giờ "HH:mm dd/MM/yyyy" theo Asia/Ho_Chi_Minh bất kể múi giờ thiết bị. */
 export const formatViDateTimeSaigon = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
   const timestamp = parseDisplayDateTime(value);
   if (timestamp === null) return fallback;
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Saigon", day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: false
-  }).formatToParts(new Date(timestamp));
-  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
-  const hour = part("hour") === "24" ? "00" : part("hour");
-  return `${part("day")}/${part("month")}/${part("year")} ${hour}:${part("minute")}`;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}/${parts.year}`;
 };
 
-/** Ngày giờ hiển thị dd/mm/yyyy hh:mm; thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
-export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
+/** Ngày giờ hiển thị "HH:mm dd/MM/yyyy" (Asia/Ho_Chi_Minh); thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
+export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string =>
+  formatViDateTimeSaigon(value, fallback);
+
+/** Giờ hiển thị "HH:mm" theo Asia/Ho_Chi_Minh. */
+export const formatViTime = (value?: unknown, fallback = "Chưa ghi thời gian"): string => {
   const timestamp = parseDisplayDateTime(value);
   if (timestamp === null) return fallback;
-  const date = new Date(timestamp);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute}`;
+};
+
+/** Ngày giờ kèm giây "HH:mm:ss dd/MM/yyyy" cho nhật ký kỹ thuật cần độ chính xác giây. */
+export const formatViDateTimePrecise = (value?: unknown, fallback = "Chưa ghi thời gian"): string => {
+  const timestamp = parseDisplayDateTime(value);
+  if (timestamp === null) return fallback;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute}:${parts.second} ${parts.day}/${parts.month}/${parts.year}`;
 };
 
 const FILE_EXTENSION = "(?:pdf|docx?|pptx?|xlsx?|zip|rar|txt|mp3|mp4)";

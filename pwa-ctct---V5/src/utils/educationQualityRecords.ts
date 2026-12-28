@@ -2,6 +2,7 @@ import { attendanceStats, isActualSession } from "./centralizedSessions";
 import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
 import { dedupeAttemptsByIdentity, remediationSourceCandidates, selectRemediationComparison } from "./remediation.ts";
 import { officialSummary } from "./assessment.ts";
+import { formatViDate, formatViDateTime, formatViScore } from "./display.ts";
 export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
 export type QualityRecordType = "reflection" | "remediation" | "assessment" | "effectiveness" | "recognition" | "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 export interface QualitySubject { id:string; fullName?:string; unit?:string; organizationName?:string; villageId?:string; militiaCategory?:string; role?:string; position?:string; forceStatus?:string; accountStatus?:string; status?:string; isPartyMember?:boolean|string; partyMember?:boolean|string; }
@@ -1091,9 +1092,7 @@ export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:
 /** Vietnamese date label that never renders "Invalid Date". */
 export function qualityDateLabel(value?: string, withTime = false): string {
   if (!value) return "Chưa ghi";
-  const d = new Date(value);
-  if (!Number.isFinite(d.getTime())) return "Chưa ghi";
-  return withTime ? d.toLocaleString("vi-VN") : d.toLocaleDateString("vi-VN");
+  return (withTime ? formatViDateTime(value, "") : formatViDate(value)) || "Chưa ghi";
 }
 export const REFLECTION_STATUS_VN: Record<string, string> = { submitted: "Đã nộp, chờ duyệt", reviewed: "Đã duyệt", returned: "Trả lại bổ sung" };
 export const REMEDIATION_STATUS_VN: Record<string, string> = { planned: "Đã lập kế hoạch", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
@@ -1193,7 +1192,7 @@ export function remediationEvidenceFor(input: {
   const doneTopics = new Set(input.progress.filter(p => p.userId === input.learnerId && String(p.status || "").toUpperCase() === "COMPLETED").map(p => p.topicId));
   const overdue = input.topics.filter(t => t.required && t.deadline && Date.parse(t.deadline) < now.getTime() && !doneTopics.has(t.id));
   const parts: string[] = [];
-  if (selected) parts.push(`lượt nguồn ${selected.examTitle} ${selected.score.toFixed(1)}/10${selected.submittedAt ? ` ngày ${selected.submittedAt.slice(0, 10)}` : ""}`);
+  if (selected) parts.push(`lượt nguồn ${selected.examTitle} ${formatViScore(selected.score)}${selected.submittedAt && formatViDate(selected.submittedAt) ? ` ngày ${formatViDate(selected.submittedAt)}` : ""}`);
   if (lowQuizzes.length) parts.push(`${lowQuizzes.length} lượt luyện tập điểm dưới 6`);
   if (weak.size) parts.push(`nội dung yếu: ${[...weak.values()].map(w => w.topicTitle).join("; ")}`);
   if (overdue.length) parts.push(`${overdue.length} bài bắt buộc quá hạn`);

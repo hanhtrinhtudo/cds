@@ -1,3 +1,5 @@
+import { formatViNumber } from "./display";
+
 export const LESSON_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const LESSON_FILE_ACCEPT = ".doc,.docx,.pdf,.ppt,.pptx";
 const TYPES: Record<string, string[]> = {
@@ -52,5 +54,5 @@ export function validateLessonFileBytes(name: string, bytes: Uint8Array): string
 }
 export const formatFileSize = (bytes: unknown) => {
   const n = Number(bytes || 0);
-  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  return n >= 1048576 ? `${formatViNumber(n / 1048576, 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 };

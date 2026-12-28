@@ -6,6 +6,7 @@
 
 import { attemptByIdentity, attemptKeys, dedupeAttemptsByIdentity, remediationLinkKeys } from "./remediation.ts";
 import { attemptIdentityKeys, attemptScore, classifyOfficialScore, isOfficialPass, last30DaysWindow, normalizeAttemptKind, resolveAttemptKind } from "./assessment.ts";
+import { formatViDate, formatViScore } from "./display.ts";
 
 export interface ProfileWrongAnswer {
   questionText: string;
@@ -521,14 +522,14 @@ const comparable = Boolean(baseline && score !== null && baselineScore !== null)
   };
   const suggestions: LearnerProfile["suggestions"] = [];
   const overdueTask = tasks.find(t => t.required && t.deadline && Date.parse(t.deadline) < now && !["completed","equivalent","exempt"].includes(t.status));
-  if (overdueTask) suggestions.push({ id: `overdue:${overdueTask.id}`, title: `Hoàn thành nhiệm vụ quá hạn: ${overdueTask.title}`, evidence: `Hạn ${overdueTask.deadline.slice(0,10)}`, action: "learning", assignmentId: overdueTask.id });
+  if (overdueTask) suggestions.push({ id: `overdue:${overdueTask.id}`, title: `Hoàn thành nhiệm vụ quá hạn: ${overdueTask.title}`, evidence: `Hạn ${formatViDate(overdueTask.deadline) || "Chưa ghi"}`, action: "learning", assignmentId: overdueTask.id });
   const openRemediation = remediation.find(r => !["completed","equivalent","exempt"].includes(r.status));
-  if (openRemediation) suggestions.push({ id: `remediation:${openRemediation.id}`, title: `Ôn tập khắc phục: ${openRemediation.title}`, evidence: openRemediation.deadline ? `Hạn ${openRemediation.deadline.slice(0,10)}` : "Nhiệm vụ đang mở", action: "quiz", assignmentId: openRemediation.id });
+  if (openRemediation) suggestions.push({ id: `remediation:${openRemediation.id}`, title: `Ôn tập khắc phục: ${openRemediation.title}`, evidence: openRemediation.deadline ? `Hạn ${formatViDate(openRemediation.deadline) || "Chưa ghi"}` : "Nhiệm vụ đang mở", action: "quiz", assignmentId: openRemediation.id });
   if (attendance.makeupPending > 0) suggestions.push({ id: "makeup", title: "Hoàn thành học bù buổi tập trung", evidence: `${attendance.makeupPending} buổi vắng/có phép chưa hoàn thành học bù`, action: "learning" });
   const returnedReflection = reflections.find(r => r.status === "returned");
   if (returnedReflection) suggestions.push({ id: `reflection:${returnedReflection.id}`, title: `Bổ sung bài thu hoạch: ${returnedReflection.topicTitle}`, evidence: returnedReflection.instructorComment || "Bài thu hoạch được trả lại bổ sung", action: "learning" });
   if (weakTopics[0]) suggestions.push({ id: `weak:${weakTopics[0].topicId || weakTopics[0].topicTitle}`, title: `Ôn lại: ${weakTopics[0].topicTitle}`, evidence: weakTopics[0].evidence, action: "quiz", topicId: weakTopics[0].topicId || undefined });
-  if (officialResults[0] && officialResults[0].passed === false && !openRemediation) suggestions.push({ id: "official-fail", title: "Ôn nội dung còn yếu và chờ nhiệm vụ khắc phục", evidence: `Kết quả chính thức gần nhất ${officialResults[0].score}/10`, action: "quiz" });
+  if (officialResults[0] && officialResults[0].passed === false && !openRemediation) suggestions.push({ id: "official-fail", title: "Ôn nội dung còn yếu và chờ nhiệm vụ khắc phục", evidence: `Kết quả chính thức gần nhất ${formatViScore(officialResults[0].score)}`, action: "quiz" });
   return {
     generatedAt: input.generatedAt || new Date().toISOString(),
     source: input.source || "backend",

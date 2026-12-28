@@ -1,6 +1,8 @@
 // WP-04 learner home logic. Pure helpers; backend records remain SSOT.
 import { dedupeExamsByBusinessKey, examAliasIds, normalizeExamTitleKey } from "./examBankLoad";
 import { isDqtvTarget, isRegularForceTarget } from "./audience";
+import { resolveSessionTitle, resolveTopicTitle } from "./topicTitle";
+import { formatViDateTime, formatViPercent } from "./display";
 export { dedupeExamsByBusinessKey };
 export type ReflectionState="none"|"submitted"|"reviewed"|"returned";
 export const REFLECTION_LABELS:Record<ReflectionState,string>={none:"Chưa nộp bài thu hoạch",submitted:"Đã nộp — chờ cán bộ duyệt",reviewed:"Đã được duyệt",returned:"Cần bổ sung theo nhận xét"};
@@ -241,7 +243,7 @@ export interface TodayTask{
  lessonVersion?:string;planId?:string;sessionId?:string;reviewRecordId?:string;sourceAttemptId?:string;
  dueAt?:string;startsAt?:string;actionable:boolean;overdue:boolean;reminderKey:string;businessKey?:string;
 }
-const dateLabel=(v?:string)=>{const d=v?new Date(v):null;return d&&Number.isFinite(d.getTime())?d.toLocaleString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"";};
+const dateLabel=(v?:string)=>v?formatViDateTime(v,""):"";
 const timeOf=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)?t:Number.POSITIVE_INFINITY;};
 const deadlineTime=(a:any)=>timeOf(a?.effectiveDeadline||a?.deadline||a?.deferredUntil);
 export function rankTodayTasks(input:{
@@ -279,7 +281,7 @@ export function rankTodayTasks(input:{
   const due=deadlineTime(a);const overdue=due<now||a.participantStatus==="overdue";
   const dueToday=Number.isFinite(due)&&due>=now&&due-now<=86400000;
   const rank=overdue&&a.required?0:overdue&&a.remediation?1:overdue?2:dueToday&&(a.required||a.remediation)?3:a.remediation?5:a.required?6:9;
-  push({kind:a.remediation?"remediation":"assignment",title:a.topicTitle||topic?.title||"Bài học được giao",
+  push({kind:a.remediation?"remediation":"assignment",title:resolveTopicTitle(a,{topics:topic?[topic,...topics]:topics},{fallback:"Bài học được giao"}),
    detail:[a.remediation?"Ôn tập củng cố":a.required?"Nhiệm vụ bắt buộc được giao":"Nhiệm vụ được giao",
     Number.isFinite(due)?`Hạn ${dateLabel(new Date(due).toISOString())}`:"",
     a.participantStatus==="in_progress"?"Đang thực hiện":"Chưa bắt đầu"].filter(Boolean).join(" · "),
@@ -319,7 +321,7 @@ export function rankTodayTasks(input:{
   if(Number.isFinite(ends)&&ends<now)continue;
   if(Number.isFinite(starts)&&starts-now>7*86400000)continue;
   const ongoing=Number.isFinite(starts)&&starts<=now&&(!Number.isFinite(ends)||ends>=now);
-  push({kind:"session",title:s.title||"Buổi học tập trung",
+  push({kind:"session",title:resolveSessionTitle(s,{topics}),
    detail:[ongoing?"Đang diễn ra":"Buổi học tập trung",Number.isFinite(starts)?dateLabel(new Date(starts).toISOString()):"",s.place||s.location||""].filter(Boolean).join(" · "),
    badge:ongoing?"Đang học":"Lịch học",sessionId:s.id,topicId:s.topicId,
    lessonVersion:String(s.lessonVersion||"")||undefined,
@@ -372,7 +374,7 @@ export function rankTodayTasks(input:{
   push({kind:statusOf(topic)==="NEED_REVIEW"?"review":"topic",title:topic.title,
    detail:[topic.required?"Bài bắt buộc":"Bài tự học",topic.estimatedMinutes?`${topic.estimatedMinutes} phút`:"",
     topic.deadline?`Hạn ${dateLabel(topic.deadline)}`:"",
-    statusOf(topic)==="IN_PROGRESS"&&typeof progressOf(topic.id)?.progressPercent==="number"?`Tiến độ ${progressOf(topic.id).progressPercent}%`:""].filter(Boolean).join(" · "),
+    statusOf(topic)==="IN_PROGRESS"&&typeof progressOf(topic.id)?.progressPercent==="number"?`Tiến độ ${formatViPercent(progressOf(topic.id).progressPercent,1)}`:""].filter(Boolean).join(" · "),
    badge,topicId:topic.id,lessonVersion:String(topic.version||topic.versionLabel||"")||undefined,planId:topic.planId,
    dueAt:topic.deadline,actionable:true,overdue,reminderKey:topicBusinessKey(topic)},
    overdue&&topic.required?0:topic.required?6:10,timeOf(topic.deadline));
