@@ -22,7 +22,7 @@ export function Chip({ variant = "default", selected = false, icon, type = "butt
       {...props}
       type={type}
       aria-pressed={ariaPressed ?? (selected || undefined)}
-      className={["motion-chip inline-flex min-h-[48px] min-w-11 shrink-0 items-center gap-1.5 rounded-[9px] border px-3.5 text-button font-semibold focus-visible:ring-2 focus-visible:ring-red-800/30 disabled:opacity-50", variantClass[resolvedVariant], className].filter(Boolean).join(" ")}
+      className={["motion-chip inline-flex min-h-[52px] min-w-11 shrink-0 items-center gap-1.5 rounded-[9px] border px-3.5 text-button font-semibold focus-visible:ring-2 focus-visible:ring-red-800/30 disabled:opacity-50", variantClass[resolvedVariant], className].filter(Boolean).join(" ")}
     >
       {icon}
       <span>{children}</span>
