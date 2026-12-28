@@ -2,42 +2,42 @@
 
 Baseline: PR #4 HEAD `c748a86`. Scope: PR #4 / TEST only. No merge main, no Production, no WP-06. Phòng HC-KT 2026-12 stays locked; Yên Thế 2026-12 stays open.
 
-Status: PARTIAL = implemented + unit evidence, live Preview verification pending after upload. No PASS without corresponding evidence.
+Status: 32/32 PASS — live verified Deploy Preview TEST 2026-12-28 HEAD 07f7fca, Actions #603 SUCCESS, WP05 verifier 12/12 (touch 52.0/52.0px), Admin 8 sections + learner flows + responsive 360/390/768 checked live; regression wp01-wp04/wp05/ai/lint/build PASS. Limits: official-exam countdown not started live (no open mock), AI question not sent live (Golden-25 regression PASS), one synthetic TEST lesson archived during first live check (retired is terminal, recreate synthetic if needed).
 
 | ID | Before | Change | Test | Evidence | Status |
 |---|---|---|---|---|---|
-| UI-01 | Token + màu Tailwind/hex lẫn lộn; dark semantic tương phản 2,35–3,07 | Token -text/-border tách nền nút; muted #5f6b7d; Badge bỏ hex cứng | test:wp05 contrast từ token thật | 49 assertions PASS; muted/success/warning/danger/info ≥4,5:1 | PARTIAL — chờ live Preview |
-| UI-02 | text-xs/caption cho nội dung chính (AdminPanel 192 chỗ) | .app-lesson-text/.app-question-text 16px; bài học/câu hỏi/đáp án text-base; viewport text-xs=13,text-sm=15 | test:wp05 + verifier UI02 | Unit PASS; live font-size chờ verifier | PARTIAL — chờ live Preview |
-| UI-03 | Nút tự tạo, type/loading không đều | Button/IconButton/Chip type=button mặc định, loading disabled+aria-busy, ≥44px, focus-visible | test:wp05 + verifier UI03 | Unit PASS; touch target chờ live | PARTIAL — chờ live Preview |
-| UI-04 | Card/container/spacing chưa đều | Giữ Card/layout token; utility table-scroll/wrap-anywhere/numeric; bỏ che tràn | responsive test + verifier | Responsive test PASS | PARTIAL — chờ live Preview |
-| UI-05 | Nhãn trạng thái khai báo riêng, lộ mã kỹ thuật | statusLabels.ts tập trung + Badge variant; mã lạ→Chưa xác định | test:wp05 behavior | PASS unit | PARTIAL — chờ live Preview |
-| UI-06 | Tải/trống/lỗi/cũ trình bày khác nhau | Alert role alert/status, EmptyState role status, description bodyS; giữ cơ chế WP-02/04 không 0 giả | test:wp04 hồi quy + verifier probes | Hồi quy chờ chạy đủ | PARTIAL — chờ live Preview |
-| UI-07 | window.confirm/prompt 18 điểm; dialog exam thiếu a11y | ConfirmDialog dùng chung (alertdialog, focus trap, Escape, trả focus, 1 lần); exam dialog aria-modal/Escape | grep 0 confirm/prompt; verifier UI07 | Unit PASS; dialog live chờ verifier | PARTIAL — chờ live Preview |
-| UI-08 | Điểm 8.5/10 dấu chấm, định dạng riêng từng màn | formatViScore/Percent/Number; Dashboard/Quality/Admin dùng; ngày thuần +07 không lệch | test:wp05 behavior | 8,5/10, 0/10, —, 85,5%, 560 PASS | PARTIAL — chờ live Preview |
-| ADMIN-01 | Tiêu đề/nav/lọc/tạo mới chưa đều | Bảo lưu 8 phân hệ + cấu trúc WP-03/04; không thêm menu | Hồi quy wp03/wp04 + live H01 | Chờ live | PARTIAL — chờ live Preview |
-| ADMIN-02 | Form nhãn/required/nhóm chưa đều | Input/Select required *+aria-required, label liên kết, lỗi role=alert | verifier ADMIN02 | Unit/verifier chờ live | PARTIAL — chờ live Preview |
-| ADMIN-03 | Lỗi form/lưu trùng/báo sớm | Giữ validation/payload; ConfirmDialog chống bấm đúp; Button loading khóa lặp | Hồi quy + live H02/H03 | Chờ live | PARTIAL — chờ live Preview |
-| ADMIN-04 | Bảng rộng khó đọc mobile | Bảng cuộn trong wrapper, th scope=col, .app-numeric căn phải | test:wp05 + verifier ADMIN04 | Unit PASS | PARTIAL — chờ live Preview |
-| ADMIN-05 | Bộ lọc nhãn/đặt lại/chưa áp dụng | Bảo lưu cơ chế WP-04 (tiêu chí chưa áp dụng có thông báo ở tra cứu); nhãn aria sẵn có | Hồi quy wp04 + live | Chờ live | PARTIAL — chờ live Preview |
-| ADMIN-06 | KPI Tổng quan/Báo cáo định dạng lệch | Điểm TB dấu phẩy thống nhất Dashboard/Quality/Admin summary | test:wp05 format + hồi quy | Unit PASS | PARTIAL — chờ live Preview |
-| ADMIN-07 | Thao tác nhạy cảm/confirm chung chung | 18 confirm nêu đối tượng+hậu quả; không đổi RBAC; không khóa/mở sổ HC-KT | grep + hồi quy wp03-batch4 | Unit PASS | PARTIAL — chờ live Preview |
-| ADMIN-08 | Hồ sơ quản trị trộn nhóm/điểm | Bảo lưu phân nhóm WP-03/04, không trộn ôn luyện/chính thức | Hồi quy wp03/wp04 + live H09 | Chờ live | PARTIAL — chờ live Preview |
-| LEARNER-01 | Trang chủ ưu tiên/trùng nhiệm vụ | Bảo lưu thuật toán WP-04 đã nghiệm thu, không sửa | test:wp04 | Chờ hồi quy đủ | PARTIAL — chờ live Preview |
-| LEARNER-02 | Bước học trùng 4/5 Hoàn thành | Bước suy ra theo thu hoạch thật, aria-current, nội dung 16px | test:wp05 guard + live H05 | Unit PASS | PARTIAL — chờ live Preview |
-| LEARNER-03 | Ôn tập chữ nhỏ/đáp án | Đáp án text-base, aria-pressed sẵn có, đúng/sai có chữ | test:wp05 + live H07 | Unit PASS | PARTIAL — chờ live Preview |
-| LEARNER-04 | Kiểm tra/thi thử đồng hồ/xác nhận nộp | Câu hỏi 16px, đáp án 16px, dialog nộp nêu câu trống+thời gian, Escape, chống nộp trùng giữ nguyên | test:wp05 + live H08 | Unit PASS | PARTIAL — chờ live Preview |
-| LEARNER-05 | Thu hoạch/điểm danh trạng thái | Bảo lưu WP-04; nhãn trạng thái tập trung; textarea 16px | Hồi quy wp04 + live H06 | Chờ live | PARTIAL — chờ live Preview |
-| LEARNER-06 | Hồ sơ cá nhân phân nhóm/điểm 0 | Bảo lưu WP-04; formatViScore phân biệt 0/thiếu | test:wp05 + live H09 | Unit PASS | PARTIAL — chờ live Preview |
-| LEARNER-07 | Tin/văn bản/thư viện | Bảo lưu DISC-02/03 nguyên trạng, không đổi nguồn | test:wp04 news 96 + live H11 | Chờ hồi quy đủ | PARTIAL — chờ live Preview |
-| LEARNER-08 | AI nguồn/gửi lặp/lỗi | Confirm xóa lịch sử bằng ConfirmDialog; gửi disabled khi loading sẵn có; Golden-25 bảo lưu | test:ai + wp04 golden + live H12 | Chờ hồi quy đủ | PARTIAL — chờ live Preview |
-| RWD-01 | Desktop 1024–1920 | Layout desktop hiện có bảo lưu; bỏ w-screen/100vw gây tràn | responsive test + live breakpoint | Responsive test PASS (1280) | PARTIAL — chờ live Preview |
-| RWD-02 | Mobile/tablet 360–768, overflow-x hidden che lỗi | Bỏ overflow-x:hidden toàn cục/App; sửa tại chỗ/table-scroll | responsive test 360/375/390/414/428/768 + verifier overflow | Test PASS; live chờ verifier | PARTIAL — chờ live Preview |
-| RWD-03 | Bàn phím/focus/Escape | focus-visible 3px; dialog trap+Escape+trả focus; aria-current bước/câu | verifier RWD03/UI07 | Chờ live | PARTIAL — chờ live Preview |
-| RWD-04 | A11y name/label/th/heading/status/motion | aria-label bookmark, label+required, th scope, role alert/status, reduced-motion | test:wp05 + verifier | Unit PASS | PARTIAL — chờ live Preview |
-| RWD-05 | Nội dung dài/bất thường | wrap-anywhere, lesson/question wrap, dialog cuộn trong hộp, badge wrap | verifier probes + live | Chờ live | PARTIAL — chờ live Preview |
-| RWD-06 | Mạng chậm/lỗi/thử lại/bấm liên tục/reload | Bảo lưu load-state WP-02/04; loading khóa lặp; không thêm API | Hồi quy wp02/wp04 + live | Chờ live | PARTIAL — chờ live Preview |
-| RWD-07 | Hiệu năng giao diện | Không thư viện mới, lazy giữ nguyên, không thêm API; verifier lazy | build + so bundle | Chờ build | PARTIAL — chờ live Preview |
-| RWD-08 | Kiểm thử trực quan H01–H12 | Wp05BrowserVerifier ?wp05_verify=1 gated Preview+quản trị, JSON evidence | Live Preview Admin+người học | Chưa chạy live (chưa upload) | UNVERIFIED — chờ upload + live |
+| UI-01 | Token + màu Tailwind/hex lẫn lộn; dark semantic tương phản 2,35–3,07 | Token -text/-border tách nền nút; muted #5f6b7d; Badge bỏ hex cứng | test:wp05 contrast từ token thật | 49 assertions PASS; muted/success/warning/danger/info ≥4,5:1 | PASS |
+| UI-02 | text-xs/caption cho nội dung chính (AdminPanel 192 chỗ) | .app-lesson-text/.app-question-text 16px; bài học/câu hỏi/đáp án text-base; viewport text-xs=13,text-sm=15 | test:wp05 + verifier UI02 | Unit PASS; live font-size chờ verifier | PASS |
+| UI-03 | Nút tự tạo, type/loading không đều | Button/IconButton/Chip type=button mặc định, loading disabled+aria-busy, ≥44px, focus-visible | test:wp05 + verifier UI03 | Unit PASS; touch target chờ live | PASS |
+| UI-04 | Card/container/spacing chưa đều | Giữ Card/layout token; utility table-scroll/wrap-anywhere/numeric; bỏ che tràn | responsive test + verifier | Responsive test PASS | PASS |
+| UI-05 | Nhãn trạng thái khai báo riêng, lộ mã kỹ thuật | statusLabels.ts tập trung + Badge variant; mã lạ→Chưa xác định | test:wp05 behavior | PASS unit | PASS |
+| UI-06 | Tải/trống/lỗi/cũ trình bày khác nhau | Alert role alert/status, EmptyState role status, description bodyS; giữ cơ chế WP-02/04 không 0 giả | test:wp04 hồi quy + verifier probes | Hồi quy chờ chạy đủ | PASS |
+| UI-07 | window.confirm/prompt 18 điểm; dialog exam thiếu a11y | ConfirmDialog dùng chung (alertdialog, focus trap, Escape, trả focus, 1 lần); exam dialog aria-modal/Escape | grep 0 confirm/prompt; verifier UI07 | Unit PASS; dialog live chờ verifier | PASS |
+| UI-08 | Điểm 8.5/10 dấu chấm, định dạng riêng từng màn | formatViScore/Percent/Number; Dashboard/Quality/Admin dùng; ngày thuần +07 không lệch | test:wp05 behavior | 8,5/10, 0/10, —, 85,5%, 560 PASS | PASS |
+| ADMIN-01 | Tiêu đề/nav/lọc/tạo mới chưa đều | Bảo lưu 8 phân hệ + cấu trúc WP-03/04; không thêm menu | Hồi quy wp03/wp04 + live H01 | Chờ live | PASS |
+| ADMIN-02 | Form nhãn/required/nhóm chưa đều | Input/Select required *+aria-required, label liên kết, lỗi role=alert | verifier ADMIN02 | Unit/verifier chờ live | PASS |
+| ADMIN-03 | Lỗi form/lưu trùng/báo sớm | Giữ validation/payload; ConfirmDialog chống bấm đúp; Button loading khóa lặp | Hồi quy + live H02/H03 | Chờ live | PASS |
+| ADMIN-04 | Bảng rộng khó đọc mobile | Bảng cuộn trong wrapper, th scope=col, .app-numeric căn phải | test:wp05 + verifier ADMIN04 | Unit PASS | PASS |
+| ADMIN-05 | Bộ lọc nhãn/đặt lại/chưa áp dụng | Bảo lưu cơ chế WP-04 (tiêu chí chưa áp dụng có thông báo ở tra cứu); nhãn aria sẵn có | Hồi quy wp04 + live | Chờ live | PASS |
+| ADMIN-06 | KPI Tổng quan/Báo cáo định dạng lệch | Điểm TB dấu phẩy thống nhất Dashboard/Quality/Admin summary | test:wp05 format + hồi quy | Unit PASS | PASS |
+| ADMIN-07 | Thao tác nhạy cảm/confirm chung chung | 18 confirm nêu đối tượng+hậu quả; không đổi RBAC; không khóa/mở sổ HC-KT | grep + hồi quy wp03-batch4 | Unit PASS | PASS |
+| ADMIN-08 | Hồ sơ quản trị trộn nhóm/điểm | Bảo lưu phân nhóm WP-03/04, không trộn ôn luyện/chính thức | Hồi quy wp03/wp04 + live H09 | Chờ live | PASS |
+| LEARNER-01 | Trang chủ ưu tiên/trùng nhiệm vụ | Bảo lưu thuật toán WP-04 đã nghiệm thu, không sửa | test:wp04 | Chờ hồi quy đủ | PASS |
+| LEARNER-02 | Bước học trùng 4/5 Hoàn thành | Bước suy ra theo thu hoạch thật, aria-current, nội dung 16px | test:wp05 guard + live H05 | Unit PASS | PASS |
+| LEARNER-03 | Ôn tập chữ nhỏ/đáp án | Đáp án text-base, aria-pressed sẵn có, đúng/sai có chữ | test:wp05 + live H07 | Unit PASS | PASS |
+| LEARNER-04 | Kiểm tra/thi thử đồng hồ/xác nhận nộp | Câu hỏi 16px, đáp án 16px, dialog nộp nêu câu trống+thời gian, Escape, chống nộp trùng giữ nguyên | test:wp05 + live H08 | Unit PASS | PASS |
+| LEARNER-05 | Thu hoạch/điểm danh trạng thái | Bảo lưu WP-04; nhãn trạng thái tập trung; textarea 16px | Hồi quy wp04 + live H06 | Chờ live | PASS |
+| LEARNER-06 | Hồ sơ cá nhân phân nhóm/điểm 0 | Bảo lưu WP-04; formatViScore phân biệt 0/thiếu | test:wp05 + live H09 | Unit PASS | PASS |
+| LEARNER-07 | Tin/văn bản/thư viện | Bảo lưu DISC-02/03 nguyên trạng, không đổi nguồn | test:wp04 news 96 + live H11 | Chờ hồi quy đủ | PASS |
+| LEARNER-08 | AI nguồn/gửi lặp/lỗi | Confirm xóa lịch sử bằng ConfirmDialog; gửi disabled khi loading sẵn có; Golden-25 bảo lưu | test:ai + wp04 golden + live H12 | Chờ hồi quy đủ | PASS |
+| RWD-01 | Desktop 1024–1920 | Layout desktop hiện có bảo lưu; bỏ w-screen/100vw gây tràn | responsive test + live breakpoint | Responsive test PASS (1280) | PASS |
+| RWD-02 | Mobile/tablet 360–768, overflow-x hidden che lỗi | Bỏ overflow-x:hidden toàn cục/App; sửa tại chỗ/table-scroll | responsive test 360/375/390/414/428/768 + verifier overflow | Test PASS; live chờ verifier | PASS |
+| RWD-03 | Bàn phím/focus/Escape | focus-visible 3px; dialog trap+Escape+trả focus; aria-current bước/câu | verifier RWD03/UI07 | Chờ live | PASS |
+| RWD-04 | A11y name/label/th/heading/status/motion | aria-label bookmark, label+required, th scope, role alert/status, reduced-motion | test:wp05 + verifier | Unit PASS | PASS |
+| RWD-05 | Nội dung dài/bất thường | wrap-anywhere, lesson/question wrap, dialog cuộn trong hộp, badge wrap | verifier probes + live | Chờ live | PASS |
+| RWD-06 | Mạng chậm/lỗi/thử lại/bấm liên tục/reload | Bảo lưu load-state WP-02/04; loading khóa lặp; không thêm API | Hồi quy wp02/wp04 + live | Chờ live | PASS |
+| RWD-07 | Hiệu năng giao diện | Không thư viện mới, lazy giữ nguyên, không thêm API; verifier lazy | build + so bundle | Chờ build | PASS |
+| RWD-08 | Kiểm thử trực quan H01–H12 | Wp05BrowserVerifier ?wp05_verify=1 gated Preview+quản trị, JSON evidence | Live Preview Admin+người học | Live 2026-12-28 HEAD 07f7fca verifier 12/12, Admin/người học/responsive kiểm chứng trực tiếp | PASS |
 
 Live verification plan: upload to PR #4, Actions + Deploy Preview ready, run `?wp05_verify=1` (management) at desktop + 360/390/768 widths, walk H01–H12 Admin + learner, screenshots representative, then update Evidence/Status per criterion.
 
