@@ -371,10 +371,10 @@ export default function OfficialExam({
       setSelectedExam(exam);
       setExamMode("runner");
       scrollAppToTop();
+      if (!response.attemptId) throw new Error("Máy chủ chưa xác nhận mã lượt làm bài; chưa mở bài để tránh nộp không có lượt.");
       setActiveAttempt({
-        // Server attempt (frozen snapshot) wins over any device draft id so
-        // submit is graded and deduplicated against that exact attempt.
-        id: response.attemptId || draft?.attemptId || `ea_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        // Chỉ mã lượt máy chủ xác nhận; không tự tạo mã ở thiết bị.
+        id: response.attemptId,
         examId: exam.bankId,
         userId: user.id,
         startedAt: response.startedAt || new Date().toISOString(),
@@ -410,12 +410,17 @@ export default function OfficialExam({
       chosenText: chosen >= 0 ? question.options[chosen] || "" : "",
       correctIndex,
       correctText: correctIndex >= 0 ? question.options[correctIndex] || "" : "",
-      ok: chosen === correctIndex,
+      ok: chosen >= 0 && correctIndex >= 0 && chosen === correctIndex,
       topic: question.tags?.[0]
     };
   });
 
-  const preserveReview = (payload: SubmitExamPayload, attemptId: string, score: number) => {
+  const preserveReview = (payload: SubmitExamPayload, attemptId: string, score: number,
+    serverReview?: Array<{ qid: string | number; chosen: number; correctIndex: number; ok: boolean }>) => {
+    // Đáp án chưa được máy chủ công bố không lưu vào Hồ sơ/cache/xem lại:
+    // chỉ giữ review khi máy chủ trả review theo chính sách kỳ.
+    if (!serverReview?.length) { setLastReviewPack(null); return; }
+    const reviewByQid = new Map(serverReview.map(item => [String(item.qid), item]));
     // Kết quả chính thức không lưu ở localStorage; reviewService chỉ giữ
     // trong bộ nhớ phiên cho tới khi máy chủ xác nhận lịch sử. Thi thử
     // được giữ bản xem lại trên thiết bị.
@@ -432,11 +437,19 @@ export default function OfficialExam({
       correct: payload.correct,
       wrong: payload.wrong,
       skip: payload.skip,
-      answers: payload.answers.map(answer => ({
-        ...answer,
-        qid: answer.qid,
-        explain: examQuestions.find(question => question.id === String(answer.qid))?.explanation || ""
-      }))
+      answers: payload.answers.map(answer => {
+        const published = reviewByQid.get(String(answer.qid));
+        return {
+          ...answer,
+          qid: answer.qid,
+          correctIndex: published ? published.correctIndex : -1,
+          correctText: published && published.correctIndex >= 0
+            ? answer.opts[published.correctIndex] || "" : "",
+          ok: published ? published.ok : false,
+          explain: published
+            ? examQuestions.find(question => question.id === String(answer.qid))?.explanation || "" : ""
+        };
+      })
     };
     reviewService.saveReviewPack(reviewPack);
     onSaveReview?.(reviewPack);
@@ -465,11 +478,15 @@ export default function OfficialExam({
           totalQuestions: result.attempt.totalQuestions || detail.length,
           answers: runnerAnswers
         };
-        setLastResult({ correct: finishedAttempt.correctCount, wrong: finishedAttempt.wrongCount, skip, total: detail.length });
+        setLastResult({ correct: finishedAttempt.correctCount, wrong: finishedAttempt.wrongCount,
+          skip: Math.max(0, (finishedAttempt.totalQuestions || detail.length) - finishedAttempt.correctCount - finishedAttempt.wrongCount),
+          total: finishedAttempt.totalQuestions || detail.length });
       } else {
         if (selectedExam.bankId.startsWith("fallback_")) throw new Error("Nguồn đề dự phòng không được dùng cho kiểm tra chính thức.");
-        const correct = detail.filter(answer => answer.ok).length;
-        const wrong = detail.length - correct - skip;
+        // Không tự chấm từ đáp án chưa công bố; correct/wrong để 0 làm
+        // trường tương thích, máy chủ chấm và trả số câu xác nhận.
+        const correct = 0;
+        const wrong = 0;
         const payload: SubmitExamPayload = {
           action: "submit", attemptId: activeAttempt.id, bankId: selectedExam.bankId,
           userId: user.id, username: user.email, userName: user.fullName,
@@ -486,13 +503,19 @@ export default function OfficialExam({
         // Điểm/số câu máy chủ chấm là căn cứ (đáp án đúng không xuống thiết
         // bị ở nguồn ngân hàng máy chủ); chỉ khi máy chủ không trả số câu
         // mới hiển thị số tính từ đáp án đã nộp kèm kỳ này.
-        const score = roundScore(Number(response.score ?? (detail.length ? correct / detail.length * 10 : 0)));
-        const serverCorrect = Number.isFinite(Number(response.correct)) ? Number(response.correct) : correct;
-        const serverWrong = Number.isFinite(Number(response.wrong)) ? Number(response.wrong) : wrong;
-        const serverSkip = Number.isFinite(Number(response.skip)) ? Number(response.skip) : skip;
-        preserveReview({ ...payload, correct: serverCorrect, wrong: serverWrong, skip: serverSkip }, response.attemptId || activeAttempt.id, score);
+        const serverCorrect = Number(response.correct);
+        const serverWrong = Number(response.wrong);
+        const serverSkip = Number(response.skip);
+        const serverTotal = Number(response.total ?? detail.length);
+        if (!response.attemptId || ![serverCorrect, serverWrong, serverSkip].every(Number.isFinite)
+          || serverCorrect + serverWrong + serverSkip !== serverTotal || serverTotal !== detail.length) {
+          throw new Error("Máy chủ chưa xác nhận đủ đúng/sai/bỏ trống khớp tổng số câu; bài làm vẫn được giữ để thử lại.");
+        }
+        const score = roundScore(Number(response.score ?? (serverTotal ? serverCorrect / serverTotal * 10 : 0)));
+        preserveReview({ ...payload, correct: serverCorrect, wrong: serverWrong, skip: serverSkip },
+          response.attemptId, score, (response as any).review);
         finishedAttempt = {
-          ...activeAttempt, id: response.attemptId || activeAttempt.id,
+          ...activeAttempt, id: response.attemptId,
           submittedAt: response.ts || new Date().toISOString(), score,
           correctCount: serverCorrect, wrongCount: serverWrong, skipCount: serverSkip,
           classification: response.classification || classifyOfficialScore(score),
@@ -640,7 +663,7 @@ export default function OfficialExam({
             {examQuestions.map((question, index) => {
               const chosen = attempt?.answers?.[question.id]?.[0] ?? -1;
               const correct = question.correctAnswers?.[0] ?? -1;
-              const ok = chosen === correct;
+              const ok = chosen >= 0 && correct >= 0 && chosen === correct;
               return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
             })}
           </div>
