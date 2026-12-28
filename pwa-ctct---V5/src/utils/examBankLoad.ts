@@ -340,6 +340,11 @@ const mergeExamDuplicate = (prev: any, exam: any, preferFirst: boolean): any => 
     const values = union(winner[field], other[field]);
     if (values.length) merged[field] = values;
   }
+  // allowedUnits: empty means open, so an open copy wins over a
+  // restricted duplicate; two restricted copies union (never narrow).
+  const winnerUnits = Array.isArray(winner.allowedUnits) ? winner.allowedUnits : [];
+  const otherUnits = Array.isArray(other.allowedUnits) ? other.allowedUnits : [];
+  merged.allowedUnits = (!winnerUnits.length || !otherUnits.length) ? [] : union(winnerUnits, otherUnits);
   const targets = [...(Array.isArray(winner.targets) ? winner.targets : []),
     ...(Array.isArray(other.targets) ? other.targets : [])];
   merged.targets = targets.filter((t: any, i: number) =>

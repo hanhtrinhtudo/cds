@@ -25,7 +25,7 @@ export function examAvailability(exam:any,now=Date.now()):{status:ExamAvailabili
   const lifecycle=String(exam?.lifecycleStatus||"").toLowerCase();
   const bankStatus=String(exam?.bankStatus||"").toLowerCase();
   const status=String(exam?.status||"").toLowerCase();
-  const parseWhen=(v:any)=>{const s=String(v||"").trim();if(!s||/khong gioi han|không giới hạn/i.test(s))return NaN;const iso=Date.parse(s);if(Number.isFinite(iso))return iso;const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);return m?new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]||0),Number(m[5]||0)).getTime():NaN;};
+  const parseWhen=(v:any)=>{const s=String(v||"").trim();if(!s||/khong gioi han|không giới hạn/i.test(s))return NaN;const iso=Date.parse(s);if(Number.isFinite(iso)&&iso>0&&new Date(iso).getUTCFullYear()<=2100)return iso;if(Number.isFinite(iso))return NaN;const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);return m?new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]||0),Number(m[5]||0)).getTime():NaN;};
   const start=parseWhen(exam?.startDate||exam?.startAt||exam?.startAtLocal),end=parseWhen(exam?.endDate||exam?.endAt||exam?.endAtLocal);
   const label=String(exam?.statusLabel||"").toLowerCase();
   if(lifecycle==="draft")return{status:"unavailable",reason:"Kỳ kiểm tra đang soạn thảo, chưa phê duyệt/công bố."};

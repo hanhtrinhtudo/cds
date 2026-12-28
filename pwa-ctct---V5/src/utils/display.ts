@@ -240,8 +240,13 @@ const saigonParts = (timestamp: number) => {
  * gian" và xếp xuống cuối, không suy đoán ngày.
  */
 export const parseDisplayDateTime = (value?: unknown): number | null => {
-  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  // R03: mốc sentinel (epoch 0, ngày tối đa JS năm năm tối đa JS, năm > 2100)
+  // không phải ngày thật — trả null để nơi hiển thị ghi "Không giới hạn"/
+  // fallback, không bao giờ hiện năm năm tối đa JS.
+  const sane = (t: number) => Number.isFinite(t) && t !== 0
+    && new Date(t).getUTCFullYear() <= 2100 ? t : null;
+  if (value instanceof Date) return sane(value.getTime());
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return sane(value);
   const raw = String(value || "").trim();
   if (!raw) return null;
 
@@ -249,7 +254,7 @@ export const parseDisplayDateTime = (value?: unknown): number | null => {
     year: number, month: number, day: number,
     hour: number, minute: number, second: number, millisecond = 0
   ): number | null => {
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+    if (year > 2100 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
     const utc = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
     const check = new Date(utc);
     const valid =
@@ -284,8 +289,7 @@ export const parseDisplayDateTime = (value?: unknown): number | null => {
   }
 
   // Còn lại: ISO có offset/Z hoặc định dạng Date.parse đọc được (mốc tuyệt đối).
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : null;
+  return sane(Date.parse(raw));
 };
 
 /**

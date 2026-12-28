@@ -1,6 +1,6 @@
 // WP-04 learner home logic. Pure helpers; backend records remain SSOT.
 import { dedupeExamsByBusinessKey, examAliasIds, normalizeExamTitleKey } from "./examBankLoad";
-import { isDqtvTarget, isRegularForceTarget } from "./audience";
+import { examEligibleForLearner } from "./examEligibility";
 import { resolveSessionTitle, resolveTopicTitle } from "./topicTitle";
 import { formatViDateTime, formatViPercent } from "./display";
 export { dedupeExamsByBusinessKey };
@@ -59,7 +59,7 @@ export const isAssignmentDone=(a:any)=>DONE_STATUSES.includes(String(a?.particip
  * Dashboard always passes the signed-in learner, so an entity that names
  * another user/village/category/unit/organization never reaches Home,
  * reminders, or a progress denominator. Empty audience lists mean open. */
-export interface LearnerScope{id?:string;userId?:string;unitId?:string;organizationId?:string;organizationPath?:string;villageId?:string;militiaCategory?:string}
+export interface LearnerScope{id?:string;userId?:string;unitId?:string;unitName?:string;organizationId?:string;organizationName?:string;organizationPath?:string;villageId?:string;militiaCategory?:string}
 const scopeUserId=(s?:LearnerScope)=>String(s?.id||s?.userId||"");
 const asList=(v:any):string[]=>Array.isArray(v)?v.map(x=>String(x??"")).filter(Boolean):v===undefined||v===null||v===""?[]:[String(v)];
 const listMatches=(values:any,mine:string)=>{const list=asList(values);return !list.length||(Boolean(mine)&&list.includes(mine));};
@@ -94,18 +94,13 @@ export const topicInLearnerScope=(t:any,scope?:LearnerScope)=>Boolean(t)
  &&(!t?.editorialStatus||String(t.editorialStatus).toLowerCase()==="published")&&audienceInScope(t,scope);
 export const examInLearnerScope=(e:any,scope?:LearnerScope)=>{
  if(!e||!audienceInScope(e,scope))return false;
- // Bank targets name the force group: a regular-force-only kỳ never
- // reaches a DQTV learner's Home (and vice versa), matching the
- // eligible-target gate on the exam screen. Neutral targets stay open.
- const category=String(scope?.militiaCategory||"").toLowerCase();
- const targets=Array.isArray(e.targets)?e.targets:[];
- if(!category||!targets.length)return true;
- const kind=category==="ban_chqs_standing"?"regular"
-  :["first_year","mobile","on_site","specialist","standing_militia"].includes(category)?"dqtv":"";
- if(!kind)return true;
- return targets.some((t:any)=>{const text=typeof t==="string"?t:`${t?.key||""} ${t?.label||""}`;
-  const targetKind=isDqtvTarget(text)?"dqtv":isRegularForceTarget(text)?"regular":"";
-  return !targetKind||targetKind===kind;});
+ // R02: one eligibility rule with the Kiểm tra screen/backend
+ // (examEligibility): common-file target {key:""} is open, keyed
+ // diện targets and allowedUnits restrict, and a learner with no
+ // militiaCategory never gets a start reminder for a restricted kỳ.
+ // No scope keeps the legacy unscoped fixture behaviour.
+ if(!scope)return true;
+ return examEligibleForLearner(e,scope);
 };
 export function sessionInLearnerScope(s:any,scope?:LearnerScope):boolean{
  if(!s)return false;
@@ -249,7 +244,7 @@ export interface TodayTask{
  dueAt?:string;startsAt?:string;actionable:boolean;overdue:boolean;reminderKey:string;businessKey?:string;
 }
 const dateLabel=(v?:string)=>v?formatViDateTime(v,""):"";
-const timeOf=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)?t:Number.POSITIVE_INFINITY;};
+const timeOf=(v:any)=>{const t=Date.parse(String(v||""));return Number.isFinite(t)&&t>0&&new Date(t).getUTCFullYear()<=2100?t:Number.POSITIVE_INFINITY;};
 const deadlineTime=(a:any)=>timeOf(a?.effectiveDeadline||a?.deadline||a?.deferredUntil);
 export function rankTodayTasks(input:{
  assignments:any[];topics:any[];progressByTopic:Map<string,any>|Record<string,any>;
