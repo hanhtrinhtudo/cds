@@ -16,6 +16,7 @@ const AdminPanel = lazy(() => import("./components/AdminPanel"));
 const Wp03BrowserVerifier = lazy(() => import("./components/Wp03BrowserVerifier"));
 const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"));
 const Wp04AiGoldenVerifier = lazy(() => import("./components/Wp04AiGoldenVerifier"));
+const Wp05BrowserVerifier = lazy(() => import("./components/Wp05BrowserVerifier"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -1265,6 +1266,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       && new URLSearchParams(location.search).get("wp04_ai_golden") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp04AiGoldenVerifier currentUser={currentUser} /></Suspense>;
   }
+  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && new URLSearchParams(location.search).get("wp05_verify") === "1") {
+    return <Suspense fallback={<RouteFallback />}><Wp05BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && [360, 390].includes(wp04MobileWidth)) {
@@ -1346,7 +1351,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   return (
-    <div className="w-screen min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)] overflow-x-hidden" id="app-root-shell">
+    <div className="w-full max-w-full min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)]" id="app-root-shell">
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
         <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
           <div className="app-desktop-brand">
@@ -1492,7 +1497,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         )}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${activeTab}-${navigationSequence}`}
