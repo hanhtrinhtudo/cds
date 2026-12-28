@@ -205,3 +205,15 @@ khi đó không tính là bằng chứng bundle).
   mới vào đúng hai project TEST, deploy giữ URL, ghi deployment version;
   sau đó live verify mở lượt/nộp/nộp trùng/kiểm tra lại/đối chiếu số dòng.
 - 7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION** riêng.
+
+## 10. Bổ sung baseline 5465540 (2026-12-28)
+
+- Chunk recovery: `src/utils/lazyRoute.ts` reload có giới hạn 1 lần/5 phút
+  khi chunk lazy cũ 404 sau deploy; `public/_headers` index no-cache,
+  assets immutable. Kiểm chứng live: giữ tab mở qua deploy rồi vào Kiểm tra.
+- grantRetake: phạm vi đơn vị + tài khoản tồn tại/hoạt động + không tự cấp
+  + căn cứ nhiệm vụ/quyết định + đã có kết quả gốc. Chủ sở hữu dán bản full
+  Kiểm tra mới vào project TEST, deploy giữ URL, ghi deployment version.
+- Live còn thiếu: Admin cấp phép -> người học kiểm tra lại, đối chiếu số
+  dòng Attempts/Results_SUM/RetakeAuthorizations, Golden-25 live HEAD cuối.
+- 7 Release Gate vẫn **PENDING PRODUCTION AUTHORIZATION** riêng.

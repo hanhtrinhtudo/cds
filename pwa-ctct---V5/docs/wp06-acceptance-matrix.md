@@ -286,3 +286,15 @@ Kết luận vòng ce4bd30: **BLOCKED deploy bản full mới lên hai project T
 live verify — chưa DONE**; chủ sở hữu dán hai bản full (giữ setup), deploy
 giữ URL, sau đó kiểm chứng live mở lượt/nộp/nộp trùng/kiểm tra lại cấp phép/
 đối chiếu sheet trên Preview đúng HEAD cuối. 7 Release Gate báo riêng.
+
+## Bổ sung baseline 5465540 — chunk recovery + grantRetake scope (2026-12-28)
+
+| Hạng mục | Bằng chứng vòng này | Mức | Còn thiếu |
+|---|---|---|---|
+| Lỗi dynamically imported module | Nguyên nhân: không Service Worker; tab mở giữ chunk hash cũ, deploy mới đổi hash nên chunk lazy 404. `lazyRoute` bọc mọi lazy route: lỗi chunk -> reload tối đa 1 lần/5 phút (sessionStorage), lần hai lên ErrorBoundary, không reload vô hạn; nháp bài localStorage + attemptId máy chủ giữ nguyên qua reload. `public/_headers`: index no-cache, /assets/* immutable. `test:wp06:chunk` 16 checks PASS | unit + static | Live: mở app, deploy bản mới, chuyển phân hệ Kiểm tra không lỗi/mất nháp |
+| grantRetake phạm vi | Backend: vai trò quản lý; tài khoản đích phải tồn tại + đang hoạt động (`user_not_found`); không tự cấp kể cả admin; quản lý thường chỉ cấp cùng đơn vị (admin toàn phạm vi), thiếu đơn vị fail-closed `forbidden`; căn cứ nhiệm vụ/quyết định bắt buộc; chỉ cấp khi đã có kết quả gốc; target khớp bank/người học; nhật ký RetakeAuthorizations, mỗi phép một lượt, kết quả gốc giữ nguyên. Harness giữ **176 checks PASS** | runtime cách ly vm harness | Deploy bản full Kiểm tra mới lên project TEST + live grant/retake |
+| Giao diện cấp phép/kiểm tra lại | Admin: nút "Cấp phép kiểm tra lại" trên dòng kết quả chính thức + form căn cứ nhiệm vụ/quyết định (examService.grantRetake). Người học: nút "Kiểm tra lại (chỉ khi đã được quản lý cấp phép)" ở màn kết quả, backend quyết định phép, lỗi hiển thị tiếng Việt | static + lint | Live Admin cấp phép -> người học kiểm tra lại trên Preview |
+| 7 Release Gate | ORG-05/06/08, BR-11, DI-07/10/11 | — | **PENDING PRODUCTION AUTHORIZATION** (riêng) |
+
+Kết luận vòng 5465540: **BLOCKED deploy bản full Kiểm tra mới + live verify
+chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live.
