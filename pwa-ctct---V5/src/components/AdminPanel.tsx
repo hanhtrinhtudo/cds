@@ -186,7 +186,7 @@ export default function AdminPanel({
   const createExamBusyRef = useRef(false);
   const createExamAttemptRef = useRef<{ materialKey: string; examId: string; operationId: string; startDate: string; endDate: string } | null>(null);
   const [resultExamId, setResultExamId] = useState("");
-  const [retakeGrant, setRetakeGrant] = useState<{ attemptId: string; bankId: string; userId: string; learner: string; reason: string; busy: boolean; message: string } | null>(null);
+  const [retakeGrant, setRetakeGrant] = useState<{ attemptId: string; bankId: string; userId: string; learner: string; reason: string; busy: boolean; message: string; remediationDone?: boolean } | null>(null);
 
   useEffect(() => {
     if (activeSection) setAdminTab(activeSection);
@@ -1637,6 +1637,7 @@ export default function AdminPanel({
                 onSubmit={async event => {
                   event.preventDefault();
                   if (!retakeGrant.reason.trim()) { setRetakeGrant({ ...retakeGrant, message: "Cần ghi căn cứ nhiệm vụ/quyết định." }); return; }
+                  if (!retakeGrant.remediationDone) { setRetakeGrant({ ...retakeGrant, message: "Chưa xác nhận người học đã hoàn thành nhiệm vụ khắc phục; chưa cấp phép kiểm tra lại." }); return; }
                   setRetakeGrant({ ...retakeGrant, busy: true, message: "" });
                   try {
                     const granted = await examService.grantRetake({ bankId: retakeGrant.bankId, userId: retakeGrant.userId, reason: retakeGrant.reason });
@@ -1650,6 +1651,11 @@ export default function AdminPanel({
                   <input aria-label="Căn cứ nhiệm vụ hoặc quyết định cấp phép kiểm tra lại" className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] px-3 text-xs"
                     value={retakeGrant.reason} onChange={event => setRetakeGrant({ ...retakeGrant, reason: event.target.value })}
                     placeholder="Ví dụ: Nhiệm vụ khắc phục … / Quyết định …" />
+                </label>
+                <label className="flex min-h-11 items-center gap-2 text-caption font-bold">
+                  <input type="checkbox" checked={Boolean(retakeGrant.remediationDone)}
+                    onChange={event => setRetakeGrant({ ...retakeGrant, remediationDone: event.target.checked })} />
+                  Người học đã hoàn thành nhiệm vụ khắc phục và đã được xác nhận
                 </label>
                 {retakeGrant.message && <p role="status" className="text-caption font-bold">{retakeGrant.message}</p>}
                 <div className="flex gap-2">

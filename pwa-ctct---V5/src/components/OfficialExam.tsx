@@ -809,7 +809,16 @@ export default function OfficialExam({
                     Kiểm tra lại sau khắc phục
                   </Button>
                 ))}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && (group.mode === "mock" || !attempt) && (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && !exam.backendExam && completedRemediation.length > 0 && (
+                <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
+                  onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, completedRemediation[0].id, true); }}>
+                  Kiểm tra lại (chỉ khi đã được quản lý cấp phép)
+                </Button>
+              )}
+              {cardStatus === "active" && group.mode !== "mock" && !attempt && attemptsLoadError && (
+                <span className="mr-auto text-caption font-bold text-amber-900">Chưa tải được lịch sử kết quả — chưa xác định đã kiểm tra hay chưa, tải lại trước khi bắt đầu.</span>
+              )}
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && (group.mode === "mock" || (!attempt && !attemptsLoadError)) && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey} onClick={event => { event.stopPropagation(); void handleStartExam(exam); }}>
                   {group.mode === "mock" ? (attempt ? "Thi thử lại" : "Bắt đầu thi thử") : "Bắt đầu kiểm tra chính thức"}
                 </Button>
