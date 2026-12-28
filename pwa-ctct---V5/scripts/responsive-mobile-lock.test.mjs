@@ -19,7 +19,7 @@ const requiredViewports = [
 ];
 
 assert.match(app, /id="app-root-shell"/);
-assert.match(app, /w-screen min-h-dvh/);
+assert.match(app, /w-full max-w-full min-h-dvh/);
 assert.match(app, /app-desktop-sidebar hidden lg:flex/);
 assert.match(app, /desktopNavItems/);
 assert.match(app, /max-w-\[1220px\]/);
@@ -41,7 +41,7 @@ for (const forbidden of [
 }
 
 assert.match(app, /id="app-main-viewport"/);
-assert.match(app, /overflow-x-hidden/);
+assert.doesNotMatch(app, /overflow-x-hidden/, "WP-05 RWD-02: no overflow masking in App shell");
 assert.match(app, /id="bottom-navigation-dock"/);
 assert.match(app, /app-bottom-nav lg:hidden sticky bottom-0/);
 assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
@@ -54,9 +54,10 @@ assert.match(dashboard, /grid-cols-3/);
 assert.match(app, /wp04_mobile/);
 assert.match(app, /Khám phá/);
 
-assert.match(css, /width:\s*100vw/);
+assert.match(css, /width:\s*100%;\s*\n\s*max-width:\s*100%;/);
 assert.match(css, /min-height:\s*100dvh/);
-assert.match(css, /overflow-x:\s*hidden/);
+assert.doesNotMatch(css, /overflow-x:\s*hidden/, "WP-05 RWD-02: no overflow-x hidden masking");
+assert.match(css, /\.app-table-scroll\s*\{[^}]*overflow-x:\s*auto/);
 // Chế độ tối thật + breakpoint máy chiếu.
 assert.match(css, /html\.dark-mode/);
 assert.match(css, /@media \(min-width: 1024px\)/);
@@ -86,7 +87,7 @@ assert.match(app, /app-top-action app-top-logout flex h-11 shrink-0/);
 assert.equal(app.includes("max-w-[150px]"), false, "subtitle no longer capped at 150px");
 assert.equal(app.includes("tracking-wider"), false, "unit title tracking no longer widens header");
 assert.match(app, /max-w-\[calc\(100vw-20px\)\]/, "notification panel fits 360px");
-assert.match(css, /#app-root-shell \{ width: 100%; max-width: 100vw; \}/);
+assert.match(css, /#app-root-shell \{ width: 100%; max-width: 100%; \}/);
 assert.match(css, /\.app-top-logout \{ min-width: 44px; \}/);
 assert.match(css, /\.app-top-actions \{ flex: 0 0 auto; \}/);
 
@@ -130,7 +131,7 @@ assert.match(css, /\.app-bottom-nav \{ flex: 0 0 auto; \}/);
 assert.match(uat03, /\.app-bottom-nav-label \{ font-size: 10\.5px; \}/);
 // Thanh dưới là anh em flex của vùng cuộn (không phủ lên nội dung) và vùng
 // cuộn giữ đệm cuối + scroll-padding để nút cuối trang không bị che.
-assert.match(app, /app-main-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden/);
+assert.match(app, /app-main-viewport flex-1 min-h-0 min-w-0 max-w-full/);
 assert.match(css, /\.app-main-viewport \{ scroll-padding-bottom: calc\(var\(--app-bottom-nav-height\) \+ 16px\); \}/);
 
 // Chống tràn ngang trong sáu mục ở 360/390.
