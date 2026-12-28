@@ -96,9 +96,21 @@ ok(read("src/App.tsx").includes("wp05_verify"), "verifier wired in App");
 
 // --- Live-fix round 2026-12-28 (verifier 11/12 + direct FAILs) ---
 import { activityResourceLabel, activityTypeLabel, organizationScopeLevelLabel, organizationTypeLabel } from "../src/utils/statusLabels.ts";
-// Touch target: 45px min so interaction scale never drops below 44px.
+// Touch target: live probe measured 43px at 45px min, so 48px min and
+// no shrink scale on interactive elements in any state.
 for (const f of ["src/components/ui/Button.tsx", "src/components/ui/IconButton.tsx", "src/components/ui/Chip.tsx"])
-  ok(read(f).includes("min-h-[45px]"), `${f} min height 45px (>=44 after scale)`);
+  ok(read(f).includes("min-h-[48px]"), `${f} min height 48px (measured >=44)`);
+ok(!/\.motion-interactive:active[^}]*scale\(0\./.test(css), "button active state no shrink scale");
+ok(!/\.motion-chip:active[^}]*scale\(0\./.test(css), "chip active state no shrink scale");
+ok(!/\.app-interactive-item:active[^}]*scale\(0\./.test(css), "interactive item no shrink scale");
+// Profile history: same-day attempts distinguishable by time / turn label.
+const results = read("src/components/ResultsAndRanking.tsx");
+ok(results.includes("formatViDateTimeSaigon(entry.submittedAt"), "history rows show submit time");
+ok(results.includes("Lượt ${sameMinute.indexOf(entry) + 1}"), "same-minute attempts get turn label");
+// Admin header 360px: unit title wraps in full, never truncated.
+const shell = read("src/components/admin/AdminCommandShell.tsx");
+ok(!/BAN CHQS XÃ YÊN THẾ[\s\S]{0,200}truncate/.test(shell) && !shell.includes('truncate className="uppercase'), "admin unit title not truncated");
+ok(shell.includes("break-words"), "admin header text wraps at 360px");
 // Sensitive actions confirm before write.
 const cds = read("src/components/CdsV2Center.tsx");
 ok(cds.includes("ConfirmDialog") && /danger: \["retired", "closed", "locked"\]/.test(cds), "lesson archive/plan close/register lock confirm danger");
