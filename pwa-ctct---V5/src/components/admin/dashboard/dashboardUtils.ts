@@ -4,7 +4,7 @@ import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone }
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
 import { aggregatePracticeEvents } from "../../../utils/practiceStats";
 import { ACTIVITY_TYPE_LABELS, activityResourceLabel, activityTypeLabel } from "../../../utils/statusLabels";
-import { formatViNumber, formatViPercent } from "../../../utils/display";
+import { formatViDateTime, formatViNumber, formatViPercent } from "../../../utils/display";
 
 /** Nhãn loại hoạt động lấy từ ánh xạ tập trung; khóa giữ dạng mã gốc để tương thích nơi gọi cũ. */
 export const eventTypeLabel: Record<string, string> = Object.fromEntries(
@@ -30,9 +30,7 @@ export const buildOverviewRequestFilters = (filters:{range:"today"|"7d"|"30d";un
 
 export const formatTime = (value?: string): string => {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return formatViDateTime(value, "");
 };
 
 export const unitStatus = (unit: UnitProgressItem): { label: string; tone: WidgetTone } => {
