@@ -196,7 +196,15 @@ export interface Exam {
   description: string;
   topicIds: string[];
   durationMinutes: number;
+  /** Số câu sẽ cấp; 0 = chưa xác định/không hợp lệ (không mặc định 50). */
   questionCount: number;
+  /** Số câu cấu hình riêng của kỳ (totalOverride ngân hàng), nếu có. */
+  totalOverride?: number | null;
+  configuredQuestionCount?: number | null;
+  actualQuestionCount?: number | null;
+  eligibleQuestionCount?: number | null;
+  questionCountValid?: boolean;
+  targets?: Array<{ key: string; label: string; questionCount?: number | null }>;
   startDate: string;
   endDate: string;
   passingScore: number; // e.g., 5.0 or 7.0 or 8.0 (scale of 10)

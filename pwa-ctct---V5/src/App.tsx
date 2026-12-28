@@ -558,9 +558,15 @@ export default function App() {
   const loadPublishedLessonTopics = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) =>
     runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["publishedLessons"]), binding);
 
-  const loadOptionalLegacyData = async (sessionUser: User | null, binding: SessionBinding = bindSession(sessionUser?.id ?? null)) =>
+  // R04: rankings (leaderboard action on the Kiểm tra backend) is only
+  // rendered on the Xếp hạng screen, yet it loaded with every Home
+  // bootstrap/refresh — a slow/failing leaderboard pinned the
+  // "Chưa tải được: xếp hạng" banner on Trang chủ for TEST learners
+  // who never opened Xếp hạng. Load it when that screen opens; its
+  // failure still surfaces there (and on retry), never hidden.
+  const loadOptionalLegacyData = async (sessionUser: User | null, binding: SessionBinding = bindSession(sessionUser?.id ?? null), tab?: string) =>
     runSources(pickLoaders(sourceLoaders(sessionUser, binding),
-      ["questions", "quizHistory", "examHistory", "rankings", "users", "auditLogs"]), binding);
+      ["questions", "quizHistory", "examHistory", ...(tab === "ranking" ? ["rankings"] : []), "users", "auditLogs"]), binding);
 
   const loadNewsInBackground = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
     if (!isSessionCurrent(binding)) return;
@@ -604,7 +610,7 @@ export default function App() {
       await runSources(pickLoaders(sourceLoaders(sessionUser, bound), ["topics"]), bound);
       if (!isSessionCurrent(bound)) return;
       deferNonCritical(() => { if (isSessionCurrent(bound)) void loadPublishedLessonTopics(bound); }, 900);
-      deferNonCritical(() => { if (isSessionCurrent(bound)) void loadOptionalLegacyData(sessionUser, bound); }, 500);
+      deferNonCritical(() => { if (isSessionCurrent(bound)) void loadOptionalLegacyData(sessionUser, bound, tabFromHash()); }, 500);
       if (sessionUser) deferNonCritical(() => { if (isSessionCurrent(bound)) void hydratePersistenceData(sessionUser, undefined, bound); }, 1400);
       // Tin tải hoãn vẫn là "đang tải" ngay từ đầu: Dashboard không
       // được hiện "Chưa có tin mới" trong lúc chờ lượt tải hoãn.
@@ -1150,14 +1156,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   // Làm mới dữ liệu hiển thị mỗi lần chuyển màn hình để bài/kỳ/kết quả vừa
   // tạo hiện ngay, không cần tải lại trang (F5).
-  const refreshVisibleData = () => {
+  const refreshVisibleData = (tab?: string) => {
     if (!currentUser || currentUser.mustChangePassword) return;
     const binding = bindSession(currentUser.id);
     if (!isSessionCurrent(binding)) return;
     void loadPublishedLessonTopics(binding);
     if (isLegacyAppsScriptAuthMode()) {
       void runSources(pickLoaders(sourceLoaders(currentUser, binding), ["topics", "exams"]), binding);
-      void loadOptionalLegacyData(currentUser, binding);
+      void loadOptionalLegacyData(currentUser, binding, tab);
     } else {
       void loadAllData(binding);
     }
@@ -1176,7 +1182,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       return;
     }
     setAccessDeniedTab(null);
-    refreshVisibleData();
+    refreshVisibleData(tab);
     if (tab === "admin") setPreviewAsLearner(false);
     setActiveTab(tab);
     setNavArg(arg || null);
