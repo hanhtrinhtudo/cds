@@ -150,7 +150,7 @@ var KNOWN_ERRORS_ = ['unknown_action','missing_bank','bank_not_found','bank_not_
   'exam_bank_folder_not_configured','result_sheet_header_mismatch','forbidden',
   'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_expired',
   'attempt_already_submitted','official_attempt_already_completed','retake_not_authorized',
-  'target_not_allowed','unit_not_allowed','invalid_bank',
+  'target_not_allowed','unit_not_allowed','invalid_bank','user_not_found',
   'question_not_in_attempt','duplicate_question'];
 function validAttemptId_(value){
   return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
@@ -253,6 +253,9 @@ function lookupUser_(userIdOrUsername){
     const iUser = headerIndex_(head, ['taikhoan','username','account','email']);
     const iName = headerIndex_(head, ['hovaten','hoten','fullname','name']);
     const iUnit = headerIndex_(head, ['donvi','unit']);
+    const iRole = headerIndex_(head, ['vaitro','role']);
+    const iStatus = headerIndex_(head, ['trangthai','status']);
+    const iTarget = headerIndex_(head, ['doituong','target','audience','nhomdoituong']);
 
     for(let r=1;r<vals.length;r++){
       const row = vals[r];
@@ -263,7 +266,10 @@ function lookupUser_(userIdOrUsername){
           userId:   iId>=0? String(row[iId])   : '',
           username: iUser>=0? String(row[iUser]): '',
           userName: iName>=0? String(row[iName]): '',
-          userUnit: iUnit>=0? String(row[iUnit]): ''
+          userUnit: iUnit>=0? String(row[iUnit]): '',
+          role: iRole>=0? String(row[iRole]||'').trim(): '',
+          status: iStatus>=0? String(row[iStatus]||'').trim(): '',
+          target: iTarget>=0? String(row[iTarget]||'').trim(): ''
         };
       }
     }
@@ -802,20 +808,50 @@ function grantRetake_(body){
   if(!bankId) throw new Error('missing_bank');
   var bank = (getBanks_().banks || []).filter(function(b){ return b.bankId === bankId; })[0];
   if(!bank) throw new Error('bank_not_found');
+  // Nhiệm vụ/quyết định hợp lệ: bắt buộc ghi căn cứ, không cấp phép trống.
   var reason = safeText_(body.reason || body.taskId || body.decisionRef, 500);
   if(!reason) throw new Error('retake_not_authorized');
   var username = safeText_(body.username, 200);
   var userId = safeText_(body.userId, 200);
   if(!username && !userId) throw new Error('retake_not_authorized');
   var found = lookupUser_(userId || username);
-  if(found && found.username) username = found.username;
-  if(found && found.userId) userId = found.userId;
-  if(username && username.toLowerCase() === String(actor.username || '').toLowerCase() &&
-     String(actor.role || '').toLowerCase() !== 'admin') throw new Error('forbidden');
+  // Tài khoản không tồn tại/không hoạt động: không cấp phép ma.
+  if(!found || (!found.username && !found.userId)) throw new Error('user_not_found');
+  if(found.status){
+    var st = headerKey_(found.status);
+    if(['active','approved','daduyet','hoatdong'].indexOf(st) < 0) throw new Error('user_not_found');
+  }
+  username = found.username || username;
+  userId = found.userId || userId;
+  // Không tự cấp phép, kể cả admin.
+  if((userId && String(userId) === String(actor.userId)) ||
+     (username && username.toLowerCase() === String(actor.username || '').toLowerCase()))
+    throw new Error('forbidden');
+  // Phạm vi đơn vị: quản lý thường chỉ cấp cho người học cùng đơn vị;
+  // admin cấp toàn phạm vi. Thiếu đơn vị hai phía = ngoài phạm vi (fail-closed).
+  var actorRole = String(actor.role || '').trim().toLowerCase();
+  if(actorRole !== 'admin'){
+    var actorUnit = normText_(normalizeUnitName_(actor.userUnit));
+    var learnerUnit = normText_(normalizeUnitName_(found.userUnit));
+    if(!actor.userUnit || !found.userUnit || actorUnit !== learnerUnit)
+      throw new Error('forbidden');
+  }
   var target = safeText_(body.target, 50).toUpperCase();
+  if(target){
+    var bankTargets = (bank.targets || []).map(function(t){ return String(t.key || '').toUpperCase(); }).filter(Boolean);
+    if(bankTargets.length && bankTargets.indexOf(target) < 0) throw new Error('target_not_allowed');
+    var learnerTarget = String(found.target || '').trim().toUpperCase();
+    if(learnerTarget && learnerTarget !== target) throw new Error('target_not_allowed');
+  }
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
+    // Chỉ cấp kiểm tra lại khi đã có kết quả gốc hoàn thành; kết quả gốc
+    // giữ nguyên, phép cấp ghi nhật ký RetakeAuthorizations dùng một lượt.
+    var attempts = readAttempts_(ensureAttempts_());
+    var completed = completedOfficialAttempts_(
+      { userId: userId, username: username }, bankId, attempts);
+    if(!completed.length) throw new Error('retake_not_authorized');
     var sh = ensureRetakeAuthorizations_();
     var existing = readRetakeAuthorizations_(sh).filter(function(a){
       return a.bankId === bankId && a.status === 'approved' &&
