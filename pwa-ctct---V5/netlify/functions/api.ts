@@ -1,5 +1,6 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
+import { createHash } from "node:crypto";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION } from "../../src/utils/aiGuard";
 
@@ -295,12 +296,22 @@ const normalizeConversation = (
 };
 
 
-const VERIFIED_TEST_BACKEND_URL="https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
+// WP-06 FIX-07: this is the Production function, so it must not carry the
+// TEST endpoint literal. The deploy-preview wrapper
+// (netlify/preview-functions/api.ts) pins the verified TEST backend and
+// passes it via CDS_PREVIEW_BACKEND_URL with CONTEXT=deploy-preview; here
+// that value is accepted only if its SHA-256 fingerprint matches the
+// verified TEST deployment, otherwise the AI backend locks (""). A leaked
+// CDS_PREVIEW_BACKEND_URL in Production (CONTEXT!=deploy-preview) is
+// ignored entirely and can never redirect Production AI traffic to TEST.
+const VERIFIED_TEST_BACKEND_SHA256="32881675d489093e4c657336b9ec4c3abda90a3a8cc07079c8c3e59db80ff435";
+function isVerifiedTestBackendUrl(value:string){
+  return value!==""&&createHash("sha256").update(value).digest("hex")===VERIFIED_TEST_BACKEND_SHA256;
+}
 function aiBackendUrl(){
-  const preview=process.env.CONTEXT==="deploy-preview"||Boolean(process.env.CDS_PREVIEW_BACKEND_URL);
-  if(preview){
+  if(process.env.CONTEXT==="deploy-preview"){
     const configured=String(process.env.CDS_PREVIEW_BACKEND_URL||"").trim();
-    return !configured||configured===VERIFIED_TEST_BACKEND_URL?VERIFIED_TEST_BACKEND_URL:"";
+    return isVerifiedTestBackendUrl(configured)?configured:"";
   }
   return process.env.CDS_APPS_SCRIPT_API_URL||process.env.VITE_APPS_SCRIPT_API_URL||process.env.VITE_LEGACY_AUTH_API_URL||"";
 }
@@ -347,7 +358,7 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
   }catch{return null;}
 }
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
-  const allowTestSources=aiBackendUrl()===VERIFIED_TEST_BACKEND_URL;
+  const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
   const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,4,aiScopeForContext(ctx),{allowTestSources});
   return relevantSourcesForContext(found,ctx);
 }
