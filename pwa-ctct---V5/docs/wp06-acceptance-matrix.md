@@ -255,3 +255,19 @@ chỉ thực hiện khi anh duyệt riêng; không tự mở trong WP-06:
 | Regression | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05, `test:ai`, `test:wp06` (1156+28/28+12/12+a11y+10/10+115), `lint`, `build` — PASS local 2026-12-28 | integration local | CI HEAD cuối sau upload |
 | BE-02 | Source gốc Kiểm tra/Thi thử đã tích hợp patch bảo mật, chấm máy chủ, chống trùng, identity token, DQTV/LLTT tách; vm harness 116 checks PASS | runtime cách ly | **BLOCKED deploy TEST thật** (Script Properties, sao lưu, Drive API, deploy giữ URL do chủ sở hữu) |
 | 7 Release Gate | ORG-05/06/08, BR-11, DI-07/10/11 | — | **PENDING PRODUCTION AUTHORIZATION** (riêng, không đóng bằng bằng chứng TEST) |
+
+## Bổ sung baseline e54c636 — bảo mật Kiểm tra/Thi thử (2026-12-28)
+
+| Hạng mục | Bằng chứng vòng này | Mức | Còn thiếu |
+|---|---|---|---|
+| Kiểm tra chính thức | Cấp đề chỉ POST `startAttempt` xác thực phiên/đối tượng/phạm vi đơn vị/điều kiện kỳ; GET `questions` đóng (`start_attempt_required`); response không đáp án đúng/giải thích (`correct=-1`); máy chủ quản lý lượt sheet `Attempts` snapshot đóng băng + chấm điểm; đáp án chỉ công bố sau nộp khi `revealAnswers` của kỳ cho phép | runtime cách ly vm harness | Deploy bản mới lên project TEST Kiểm tra + kiểm chứng live Preview |
+| Thi thử | Lượt phía máy chủ ràng buộc bộ câu hỏi (định danh duy nhất, snapshot); nộp từ chối câu ngoài đề (`question_not_in_attempt`)/trùng (`duplicate_question`)/tổng số sai; `mock` không trả đáp án, tính điểm/xếp hạng; `practice` (tự luyện) xem đáp án + review, ghi `mode=practice`, loại khỏi xếp hạng; DQTV/LLTT tách theo examCode/đối tượng, thống kê riêng | runtime cách ly vm harness | Deploy bản mới lên project TEST Thi thử + kiểm chứng live |
+| Idempotency | `attemptId` bắt buộc hợp lệ (8–128 ký tự), ràng buộc tài khoản/bankId/examCode/bộ đề + fingerprint đáp án; retry cùng đáp án = duplicate không ghi thêm, khác đáp án/chéo tài khoản = `attempt_id_conflict`; khóa không dùng tên kỳ (bankId/examCode trong siêu dữ liệu); nộp đồng thời serialize bằng LockService | runtime cách ly vm harness (nộp trùng/xung đột/chéo tài khoản; đồng thời thật chưa đo live) | Kiểm chứng nộp đồng thời/retry mạng thật trên TEST đã deploy |
+| Harness | `test:wp06:exam-backends` **152 checks PASS** (trước 116) | runtime cách ly | — |
+| Regression | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05, `test:ai`, `test:wp06`, `lint`, `build` PASS local 2026-12-28 | integration local | CI/Preview HEAD cuối sau upload |
+| BE-02 | Source + frontend `startAttempt` đã sẵn sàng; hai project TEST đã được chủ sở hữu tạo/setup ở vòng trước, bản code vòng này chưa deploy | runtime cách ly | **BLOCKED deploy bản mới TEST + live verify** (chủ sở hữu dán bản full, deploy giữ URL) |
+| 7 Release Gate | ORG-05/06/08, BR-11, DI-07/10/11 | — | **PENDING PRODUCTION AUTHORIZATION** (riêng) |
+
+Kết luận vòng e54c636: **BLOCKED — chưa DONE** cho tới khi bản Kiểm tra/Thi thử
+mới được deploy lên hai project TEST và kiểm chứng live (mở lượt, nộp, nộp
+trùng, đối chiếu sheet) trên Preview đúng HEAD cuối; 7 Release Gate báo riêng.
