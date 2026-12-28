@@ -506,7 +506,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         // Single derived state label: never "đang nhận" once closed/not yet open.
         const stateLabel = type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
         const myCorrectKnown = myAnswer && ["true", "false", true, false].includes(myAnswer.payload?.correct);
-        const showAggregate = type === "interactive";
+        const showAggregate = type === "interactive" && manager;
         return <article key={r.id} className="rounded-xl border bg-white p-4">
           <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
