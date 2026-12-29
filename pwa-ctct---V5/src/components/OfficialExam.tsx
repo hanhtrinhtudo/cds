@@ -38,13 +38,17 @@ import { LearningAssignment } from "../types";
 import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, isBackendExamRow, mergeExamLists } from "../utils/examBankLoad";
 import { examWindowLabel, examWindowRangeLabel, examWindowTime, normalizeExamWindowValue, resolveExamQuestionCount } from "../utils/examMeta";
 import { eligibleExamTargets, examEligibleForLearner } from "../utils/examEligibility";
+import type { LoadState } from "../utils/loadState";
+import { canStartOfficialExam, examHistoryDisplay } from "../utils/examHistoryLoad";
 
 interface OfficialExamProps {
   user: User;
   userUnitName?: string;
   exams: Exam[];
   attempts: ExamAttempt[];
-  attemptsLoadError?: boolean;
+  /** Full per-source state (R05B): undefined=chưa tải, loading, success/empty=đã xác minh, error/stale=chưa xác minh. */
+  examHistoryLoadState?: LoadState<ExamAttempt[]>;
+  onRetryExamHistory?: () => void;
   allQuestions: Question[];
   onSaveExamAttempt: (attempt: ExamAttempt) => void;
   onSaveReview?: (review: ReviewPack) => void;
@@ -76,7 +80,8 @@ export default function OfficialExam({
   userUnitName,
   exams: examsProp,
   attempts: attemptsProp,
-  attemptsLoadError = false,
+  examHistoryLoadState,
+  onRetryExamHistory,
   onSaveExamAttempt,
   onSaveReview,
   activeExamArg,
@@ -85,6 +90,7 @@ export default function OfficialExam({
 }: OfficialExamProps) {
   const exams = Array.isArray(examsProp) ? examsProp.filter(Boolean) : [];
   const attempts = Array.isArray(attemptsProp) ? attemptsProp.filter(Boolean) : [];
+  const historyDisplay = examHistoryDisplay(examHistoryLoadState);
   const [examMode, setExamMode] = useState<"list" | "runner" | "result">("list");
   const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg?.title ? activeExamArg as UiExam : null);
   const [activeAttempt, setActiveAttempt] = useState<ExamAttempt | null>(null);
@@ -215,6 +221,8 @@ export default function OfficialExam({
 
   useEffect(() => {
     if (!activeExamArg || examsLoading || autoStartArgRef.current === activeExamArg) return;
+    // R05B: deep-link không tự mở kỳ chính thức trước khi lịch sử được máy chủ xác minh.
+    if (!historyDisplay.verified && examAssessmentType(activeExamArg) !== "mock") return;
     autoStartArgRef.current = activeExamArg;
     // Deep-link context is only an id: the startable exam must be the row
     // from the freshly loaded, audience-filtered list, never the stale
@@ -241,7 +249,7 @@ export default function OfficialExam({
     } else {
       void handleStartExam(exam);
     }
-  }, [activeExamArg, availableExams, examsLoading]);
+  }, [activeExamArg, availableExams, examsLoading, historyDisplay.verified]);
 
   useEffect(() => {
     if (examMode !== "runner" || timeLeft <= 0) {
@@ -276,6 +284,12 @@ export default function OfficialExam({
     const mode = examAssessmentType(exam);
     if (mode === "mock" && !confirmed) { setPendingStartExam(exam); return; }
     setPendingStartExam(null);
+    if (mode === "official" && !historyDisplay.verified) {
+      setStartError(historyDisplay.canRetry
+        ? "Chưa xác minh được lịch sử kiểm tra từ máy chủ; đồng chí thử lại tải lịch sử trước khi bắt đầu."
+        : "Đang xác minh lịch sử kiểm tra…");
+      return;
+    }
     if (!permissionService.canTakeExams(user)) {
       setStartError("Chế độ xem trước hoặc tài khoản quản lý không làm bài kiểm tra. Chỉ tài khoản người học mới được bắt đầu và nộp bài.");
       return;
@@ -698,7 +712,7 @@ export default function OfficialExam({
           )}
           <div className="grid grid-cols-1 gap-2">
             {canReviewExamAnswers(selectedExam) && <button type="button" onClick={() => onNavigate("ranking", lastReviewPack)} className="w-full py-3 bg-red-700 text-white font-bold text-xs rounded-xl">Xem lại và giải thích</button>}
-            {examAssessmentType(selectedExam) === "official" && !selectedExam.backendExam && attempt && (
+            {examAssessmentType(selectedExam) === "official" && !selectedExam.backendExam && attempt && historyDisplay.verified && (
               <button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(selectedExam, false, undefined, true)} className="w-full min-h-11 py-3 bg-white border border-red-700 text-red-800 font-bold text-xs rounded-xl disabled:opacity-50">
                 {startingExamKey ? "Đang kiểm tra phép…" : "Kiểm tra lại (chỉ khi đã được quản lý cấp phép)"}
               </button>
@@ -735,9 +749,12 @@ export default function OfficialExam({
           <Button type="button" variant="secondary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại</Button>
         </div>
       )}
-      {attemptsLoadError && (
-        <div className="pixel-surface-flat p-3" role="alert">
-          <p className="text-xs font-bold text-amber-900">Chưa tải được lịch sử kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải chưa có kết quả; kết quả đã hiển thị (nếu có) là bản tải trước đó.</p>
+      {!historyDisplay.verified && historyDisplay.notice && (
+        <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role={historyDisplay.canRetry ? "alert" : "status"}>
+          <p className="text-xs font-bold text-amber-900">{historyDisplay.notice}</p>
+          {historyDisplay.canRetry && onRetryExamHistory && (
+            <Button type="button" variant="secondary" size="sm" onClick={onRetryExamHistory}>Thử lại tải lịch sử</Button>
+          )}
         </div>
       )}
       <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập ở khu vực Ôn tập · Thi thử để ôn luyện, không vào sổ kết quả chính thức · Kiểm tra chính thức một lượt · Kiểm tra lại sau nhiệm vụ khắc phục đã hoàn thành. Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</p>
@@ -802,23 +819,25 @@ export default function OfficialExam({
                   Xem kết quả ({formatViScore(attempt.score)} · {classifyOfficialScore(attempt.score)})
                 </Button>
               )}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && exam.backendExam &&
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && historyDisplay.verified && exam.backendExam &&
                 completedRemediation.filter(task => (exam.topicIds || []).includes(task.topicId)).map(task => (
                   <Button key={task.id} type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                     onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, task.id); }}>
                     Kiểm tra lại sau khắc phục
                   </Button>
                 ))}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && !exam.backendExam && completedRemediation.length > 0 && (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && historyDisplay.verified && !exam.backendExam && completedRemediation.length > 0 && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                   onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, completedRemediation[0].id, true); }}>
                   Kiểm tra lại (chỉ khi đã được quản lý cấp phép)
                 </Button>
               )}
-              {cardStatus === "active" && group.mode !== "mock" && !attempt && attemptsLoadError && (
-                <span className="mr-auto text-caption font-bold text-amber-900">Chưa tải được lịch sử kết quả — chưa xác định đã kiểm tra hay chưa, tải lại trước khi bắt đầu.</span>
+              {cardStatus === "active" && group.mode !== "mock" && !attempt && !historyDisplay.verified && (
+                <span className="mr-auto text-caption font-bold text-amber-900">{historyDisplay.canRetry ? "Chưa xác minh được lịch sử kiểm tra — thử lại tải lịch sử trước khi bắt đầu." : "Đang xác minh lịch sử kiểm tra…"}</span>
               )}
-              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && (group.mode === "mock" || (!attempt && !attemptsLoadError)) && (
+              {cardStatus === "active" && !startBlockReason && countResolution.valid && (group.mode === "mock"
+                ? !scopeBlocked
+                : canStartOfficialExam({ history: historyDisplay, hasOfficialAttempt: Boolean(attempt), eligible: !scopeBlocked })) && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey} onClick={event => { event.stopPropagation(); void handleStartExam(exam); }}>
                   {group.mode === "mock" ? (attempt ? "Thi thử lại" : "Bắt đầu thi thử") : "Bắt đầu kiểm tra chính thức"}
                 </Button>
