@@ -312,7 +312,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   }
   const api = loadBackend("docs/apps-script/KIEM_TRA_APPS_SCRIPT.gs", w);
 
-  eq(api.get({ action: "ping" }).ok, true, "KT ping");
+  const ktPing = api.get({ action: "ping" });
+  eq(ktPing.ok, true, "KT ping");
+  ok(ktPing.environment === "test" && ktPing.service === "kiem_tra"
+    && ktPing.build === "WP06-57f8f81-live-evidence-v1"
+    && ktPing.version === ktPing.build && ktPing.actions.includes("grantRetake"),
+    `KT ping reports test/service/build/actions: ${JSON.stringify(ktPing)}`);
+  eq(api.get({ action: "health" }).build, ktPing.build, "KT GET health build");
+  eq(api.post({ action: "ping" }).build, ktPing.build, "KT POST ping build");
+  eq(api.post({ action: "health" }).service, "kiem_tra", "KT POST health service");
   eq(api.get({ action: "scan" }).error, "unknown_action", "KT admin scan is not routed over HTTP");
   const banks = api.get({ action: "listBanks" });
   eq(banks.ok, true, `KT listBanks ok ${JSON.stringify(banks)}`);
@@ -589,7 +597,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "file-secret", "Ngoài allowlist", "application/vnd.google-apps.spreadsheet")));
 
   const api = loadBackend("docs/apps-script/THI_THU_APPS_SCRIPT.gs", w);
+  const ttPing = api.get({ action: "ping" });
   ok(api.get({}).up === true, "TT ping/root diagnostics");
+  ok(ttPing.ok === true && ttPing.environment === "test" && ttPing.service === "thi_thu"
+    && ttPing.build === "WP06-57f8f81-live-evidence-v1"
+    && ttPing.version === ttPing.build && ttPing.actions.includes("submitResult"),
+    `TT ping reports test/service/build/actions: ${JSON.stringify(ttPing)}`);
+  eq(api.get({ action: "health" }).build, ttPing.build, "TT GET health build");
+  eq(api.post({ action: "ping" }).build, ttPing.build, "TT POST ping build");
+  eq(api.post({ action: "health" }).service, "thi_thu", "TT POST health service");
   eq(api.get({ action: "nope" }).error, "unknown_action", "TT unknown action is an error, not UP");
 
   const banks = api.get({ action: "listBanks", folderId: "folder-dqtv" });

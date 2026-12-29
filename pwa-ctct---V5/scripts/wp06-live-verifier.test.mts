@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  aggregateAnalyticsEvents, contrastRatio, endpointPinned, extractBackupEvidence,
+  findRemediationPair, isWp06VerifierGate, probeRejectedNoLeak, redactWp06Text,
+  summarizeWp06Checks, WP06_PREVIEW_HOST,
+} from "../src/utils/wp06LiveVerifier.ts";
+
+// WP-06 live-evidence verifier: static gate/secret/endpoint contract +
+// pure-helper units. Live evidence itself only comes from clicking the
+// verifier on Deploy Preview TEST; this test never calls a backend.
+let n = 0;
+const ok = (c: any, m: string) => { assert.ok(c, m); n++; };
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const component = read("src/components/Wp06BrowserVerifier.tsx");
+const util = read("src/utils/wp06LiveVerifier.ts");
+const app = read("src/App.tsx");
+const pkg = JSON.parse(read("package.json"));
+
+// --- Gate: exact host + wp06_verify=1 + verified preview + management ---
+const gate = (over: any = {}) => isWp06VerifierGate({
+  hostname: WP06_PREVIEW_HOST, search: "?wp06_verify=1",
+  verifiedTestPreview: true, role: "admin", ...over,
+});
+ok(gate(), "gate opens on exact preview host + wp06_verify=1 + verified + admin");
+ok(gate({ role: "political_officer" }), "gate opens for political_officer");
+ok(!gate({ hostname: "cdspct.netlify.app" }), "gate closed on Production host");
+ok(!gate({ hostname: "deploy-preview-5--cdspct.netlify.app" }), "gate closed on other preview");
+ok(!gate({ search: "?wp06_verify=0" }) && !gate({ search: "" }), "gate closed without wp06_verify=1");
+ok(!gate({ verifiedTestPreview: false }), "gate closed when build markers unverified");
+ok(!gate({ role: "member" }) && !gate({ role: "" }) && !gate({ role: null }),
+  "gate closed for learner/unknown role");
+ok(app.includes('get("wp06_verify") === "1"') && app.includes("isVerifiedTestPreview()")
+  && app.includes("Wp06BrowserVerifier") && app.includes("isAdminRole"),
+  "App gate mirrors wp05 + isVerifiedTestPreview");
+ok(component.includes("isWp06VerifierGate") && component.includes("Chỉ dùng trên Deploy Preview TEST"),
+  "component re-checks the gate and fails closed");
+
+// --- Pinned endpoints, no Production literal, no secret handling -------
+ok(endpointPinned("https://x/exec", "https://x/exec"), "pinned endpoint matches exactly");
+ok(!endpointPinned("https://y/exec", "https://x/exec"), "unpinned endpoint rejected");
+ok(!endpointPinned("", "") && !endpointPinned("https://x/exec", ""),
+  "empty pin fails closed");
+for (const name of ["VERIFIED_TEST_BACKEND_URL", "VERIFIED_TEST_OFFICIAL_EXAM_URL",
+  "VERIFIED_TEST_MOCK_EXAM_URL"]) {
+  ok(component.includes(name), `component pins ${name}`);
+}
+ok(!/script\.google\.com\/macros/.test(component) && !/script\.google\.com\/macros/.test(util),
+  "no Apps Script endpoint literal (TEST or Production) in verifier code");
+ok(!/cdspct\.netlify\.app/.test(component.replaceAll(WP06_PREVIEW_HOST, "")),
+  "no Production host reference besides the exact preview host");
+ok(component.includes("apiClient.getAuthToken()"), "token comes from apiClient.getAuthToken");
+ok(!/console\.(log|debug|info|warn|error)/.test(component), "verifier never console-logs");
+ok(component.includes("redactWp06Text"), "log/evidence text is redacted");
+const redacted = redactWp06Text(
+  "token=abc123 https://script.google.com/macros/s/XYZ/exec secret: hunter2",
+  ["abc123"]);
+ok(!redacted.includes("abc123") && !redacted.includes("XYZ") && !redacted.includes("hunter2"),
+  "redaction strips token, endpoint URL and secret values");
+
+// --- Live probe contract is present, click-only -------------------------
+for (const needle of ["wp06.verify.seedPagination", "WP06_VERIFY_PAGINATION", "adminListEventsAll", "adminListEventsPage",
+  "getMyEventsAll", "pageSize: 500", 'range: "all"', "wp06-invalid-cursor",
+  "analytics.events.adminlist", "adminResults", "wp06.verify.backupRestoreRollback", "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", "wp06-57f8f81-live-v1",
+  "quality_records_list", "admin_assignment_report", "buildUnifiedReport",
+  "buildReportExportRows", "resolveRemediationOutcome", "wp04_ai_golden=1",
+  "wp04_mobile", "UNVERIFIED", "BLOCKED", "wp06-live-evidence.json"]) {
+  ok(component.includes(needle), `verifier covers ${needle}`);
+}
+ok(!/useEffect/.test(component), "no auto-run on mount: live probes run only on click");
+ok(component.includes("không giả lập learner") || component.includes("không có token learner"),
+  "learner RBAC limit is stated, not simulated");
+ok(component.includes("không hardcode attempt ID"), "remediation pair is found, not hardcoded");
+
+// --- Pure helpers --------------------------------------------------------
+const agg = aggregateAnalyticsEvents([
+  { eventId: "e1", score: 8, status: "submitted", eventType: "QUIZ_SUBMIT" },
+  { eventId: "e2", score: 0, status: "submitted", eventType: "QUIZ_SUBMIT" },
+  { eventId: "e2", status: "viewed", eventType: "TAB_OPEN" },
+  { eventId: "e3", score: "", status: "viewed", eventType: "TAB_OPEN" },
+]);
+ok(agg.count === 4 && agg.uniqueIds === 3 && agg.duplicateIds === 1, "aggregate ids/dupes");
+ok(agg.scored === 2 && agg.scoreSum === 8 && agg.scoreAvg === 4, "aggregate scores (0 counts, empty does not)");
+ok(agg.byStatus.submitted === 2 && agg.byType.TAB_OPEN === 2, "aggregate status/type histograms");
+
+const pair = findRemediationPair([
+  { attemptId: "a1", userId: "u1", score10: 0 },
+  { attemptId: "a2", userId: "u1", score10: 10, baselineAttemptId: "a1" },
+  { attemptId: "a3", userId: "u2", score10: 10, baselineAttemptId: "missing" },
+]);
+ok(pair?.baseline.attemptId === "a1" && pair?.retake.attemptId === "a2", "finds 0 -> 10 baseline-linked pair");
+ok(findRemediationPair([{ attemptId: "a1", score: 0 },
+  { attemptId: "a2", score: 10, baselineAttemptId: "a2" }]) === null,
+  "self-linked retake is not a pair");
+ok(findRemediationPair([{ attemptId: "a1", userId: "u1", score: 0 },
+  { attemptId: "a2", userId: "u2", score: 10, baselineAttemptId: "a1" }]) === null,
+  "cross-learner retake is not a pair");
+ok(findRemediationPair([]) === null, "no attempts, no pair (no fabrication)");
+
+ok(probeRejectedNoLeak({ ok: false, error: "forbidden" }), "rejected probe, no rows");
+ok(!probeRejectedNoLeak({ ok: false, attempts: [{ attemptId: "x" }] }), "leaked attempts fail the probe");
+ok(!probeRejectedNoLeak({ ok: true, items: [] }), "ok=true is not a rejection");
+ok(!probeRejectedNoLeak(null), "missing payload is not a rejection proof");
+
+ok(contrastRatio("#111827", "#ffffff") >= 4.5, "contrast helper: body text on surface");
+ok(contrastRatio("#5f6b7d", "#ffffff") >= 4.5, "contrast helper: muted token on surface");
+
+const backup = extractBackupEvidence({
+  ok: true, data: { checksum: "abc123", rtoMs: 1200, rpoMs: 0, restored: true },
+});
+ok(backup.checksum === "abc123" && backup.rtoMs === 1200 && backup.rpoMs === 0
+  && backup.restored === true, "backup evidence extraction (nested, RPO 0 kept)");
+ok(extractBackupEvidence({ ok: true }).checksum === undefined,
+  "missing checksum stays missing (FAIL upstream, not invented)");
+
+const summary = summarizeWp06Checks([
+  { group: "a", id: "1", status: "PASS", detail: "" },
+  { group: "a", id: "2", status: "BLOCKED", detail: "" },
+  { group: "b", id: "3", status: "PASS", detail: "" },
+]);
+ok(summary.verdict === "BLOCKED" && summary.pass === 2 && summary.blocked === 1,
+  "summary never DONE/PASS while BLOCKED remains");
+ok(summarizeWp06Checks([{ group: "a", id: "1", status: "FAIL", detail: "" }]).verdict === "FAIL",
+  "summary FAIL beats BLOCKED");
+ok(summarizeWp06Checks([{ group: "a", id: "1", status: "PASS", detail: "" }]).verdict === "PASS",
+  "summary PASS only when everything passed");
+
+// --- Package wiring ------------------------------------------------------
+ok(pkg.scripts["test:wp06:live-verifier"] === "tsx scripts/wp06-live-verifier.test.mts",
+  "package script test:wp06:live-verifier");
+ok(pkg.scripts["test:wp06"].includes("test:wp06:live-verifier"),
+  "test:wp06 includes the live-verifier test");
+
+console.log(`wp06-live-verifier: ${n} checks PASS`);

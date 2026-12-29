@@ -93,8 +93,16 @@ for (const file of [TEST_GS, PROD_GS]) {
 // Route parity TEST <-> Production candidate (BE-01).
 const testRoutes = routeMap(read(TEST_GS));
 const prodRoutes = routeMap(read(PROD_GS));
-for (const a of testRoutes.keys())
+// TEST-only WP-06 live-evidence verify actions must NOT be ported to the
+// Production candidate (fail-closed TEST tooling); parity applies to all
+// other routes.
+const TEST_ONLY_ROUTES = new Set([
+  "wp06.verify.seedpagination", "wp06.verify.backuprestorerollback",
+]);
+for (const a of testRoutes.keys()) {
+  if (TEST_ONLY_ROUTES.has(a)) continue;
   ok(prodRoutes.has(a), `Production candidate missing TEST route ${a}`);
+}
 for (const a of prodRoutes.keys())
   ok(testRoutes.has(a), `Production candidate has route ${a} absent from TEST`);
 
@@ -640,6 +648,318 @@ for (const marker of ["fixture", "staging"])
   const hcktAll = mustOk(call("quality_records_list", "hcktPo", {}), "HC-KT list");
   ok(!hcktAll.records.some((r: any) => r.id === "lib1"),
     "published library of another unit is not readable cross-unit");
+}
+
+
+// ---------- WP-06 live evidence: TEST-only verify actions (vm harness) ----------
+// Exercises the real doPost/doGet of the TEST Apps Script against an
+// isolated in-memory spreadsheet: ping/health build marker, fail-closed
+// guards (confirm marker, admin-only, spreadsheet name contains TEST),
+// idempotent 650-event pagination seed (incl. partial re-seed), cursor
+// pagination >500 admin / >100 personal, and isolated backup/restore/
+// rollback on a hidden per-runId sheet with checksum/RTO/RPO evidence.
+// No live calls, no Production data, locked registers untouched.
+{
+  const WP06_BUILD = "WP06-57f8f81-live-evidence-v1";
+  // Route parity exception: verify actions exist ONLY in TEST, never in the
+  // Production candidate.
+  for (const a of ["wp06.verify.seedpagination", "wp06.verify.backuprestorerollback"]) {
+    ok(testRoutes.has(a), `TEST routes ${a}`);
+    ok(!prodRoutes.has(a), `Production candidate must not route TEST-only ${a}`);
+  }
+  ok(!prod.includes("wp06.verify") && !prod.includes("WP06_VERIFY"),
+    "Production candidate contains no WP-06 verify code");
+
+  class VRange {
+    constructor(private sheet: any, private row: number, private col: number,
+      private numRows: number, private numCols: number) {}
+    getValues() {
+      return Array.from({ length: this.numRows }, (_, r) =>
+        Array.from({ length: this.numCols }, (_, c) =>
+          this.sheet.values[this.row - 1 + r]?.[this.col - 1 + c] ?? ""));
+    }
+    getDisplayValues() { return this.getValues().map((row: any[]) => row.map((v: any) => String(v ?? ""))); }
+    setValues(values: any[][]) {
+      values.forEach((row, r) => row.forEach((value, c) => {
+        const ri = this.row - 1 + r, ci = this.col - 1 + c;
+        while (this.sheet.values.length <= ri) this.sheet.values.push([]);
+        this.sheet.values[ri][ci] = value;
+      }));
+      return this;
+    }
+    setValue(value: any) { return this.setValues([[value]]); }
+    createTextFinder(text: string) {
+      const sheet = this.sheet, col = this.col, startRow = this.row;
+      return {
+        matchEntireCell() { return this; },
+        findNext() {
+          for (let r = startRow - 1; r < sheet.values.length; r++)
+            if (String(sheet.values[r]?.[col - 1] ?? "") === text)
+              return { getRow: () => r + 1 };
+          return null;
+        },
+      };
+    }
+  }
+  class VSheet {
+    values: any[][] = [];
+    hidden = false;
+    constructor(public name: string) {}
+    getName() { return this.name; }
+    hideSheet() { this.hidden = true; return this; }
+    isSheetHidden() { return this.hidden; }
+    getLastRow() {
+      let last = this.values.length;
+      while (last > 0 && !(this.values[last - 1] || []).some((v: any) => v !== "" && v != null)) last--;
+      return last;
+    }
+    getLastColumn() {
+      return this.values.reduce((max, row) => {
+        let last = row.length;
+        while (last > 0 && (row[last - 1] === "" || row[last - 1] == null)) last--;
+        return Math.max(max, last);
+      }, 0);
+    }
+    getRange(row: number, col: number, numRows = 1, numCols = 1) {
+      return new VRange(this, row, col, numRows, numCols);
+    }
+    getDataRange() {
+      return this.getRange(1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1));
+    }
+    appendRow(row: any[]) { this.values.push([...row]); return this; }
+    setFrozenRows() { return this; }
+  }
+  const loadAuthTest = async (spreadsheetName: string) => {
+    const sheets = new Map<string, VSheet>();
+    const ss: any = {
+      getName: () => spreadsheetName,
+      getSheetByName: (name: string) => sheets.get(name) || null,
+      insertSheet: (name: string) => { const s = new VSheet(name); sheets.set(name, s); return s; },
+      getSheets: () => [...sheets.values()],
+      getId: () => "wp06-verify-isolated", rename: () => {},
+    };
+    const seedSheet = (name: string, headers: string[], rows: Record<string, any>[] = []) => {
+      const sheet = ss.insertSheet(name);
+      sheet.appendRow(headers);
+      for (const row of rows) sheet.appendRow(headers.map((h) => row[h] ?? ""));
+      return sheet;
+    };
+    const YT = "Ban CHQS xã Yên Thế";
+    const userHeaders = ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái",
+      "Mật khẩu (băm)", "Muối", "Ngày tạo", "Cập nhật", "email", "phone", "birthYear",
+      "villageId", "villageName", "militiaCategory", "forceStatus", "position",
+      "joinedForceAt", "note", "mustChangePassword", "passwordChangedAt",
+      "managementScopes", "forceHistory", "activationStatus", "handoverConfirmedAt",
+      "handoverConfirmedBy", "activationExpiresAt", "activationCodeHash",
+      "activationCodeSalt", "isPartyMember"];
+    const mkUser = (id: string, role: string) => ({
+      ID: id, "Họ và tên": `Synthetic ${id}`, "Tài khoản": id, "Đơn vị": YT,
+      "Vai trò": role, "Trạng thái": "active", "Ngày tạo": "2026-12-01T00:00:00.000Z",
+      "Cập nhật": "2026-12-01T00:00:00.000Z", mustChangePassword: false,
+      managementScopes: "[]", forceHistory: "[]",
+    });
+    seedSheet("Người dùng", userHeaders, [
+      mkUser("wp06admin", "admin"), mkUser("wp06po", "political_officer"),
+      mkUser("wp06learner", "member"),
+    ]);
+    seedSheet("Phiên đăng nhập", ["Token", "UserID", "Hết hạn", "IP", "UA", "Tạo lúc"],
+      ["wp06admin", "wp06po", "wp06learner"].map((id) =>
+        ({ Token: `tok-${id}`, UserID: id, "Hết hạn": "2999-01-01T00:00:00.000Z" })));
+    seedSheet("Nhật ký hành vi", ["Thời điểm", "UserID", "Tài khoản", "Sự kiện", "Chi tiết JSON", "IP", "UA"]);
+    const properties = new Map([["SS_ID", "wp06-verify-isolated"]]);
+    const { createHash, randomUUID } = await import("node:crypto");
+    const context: any = {
+      console,
+      PropertiesService: { getScriptProperties: () => ({
+        getProperty: (k: string) => properties.get(k) || null,
+        setProperty: (k: string, v: string) => properties.set(k, v),
+      }) },
+      SpreadsheetApp: { openById: () => ss, open: () => ss, create: () => ss, flush: () => {} },
+      DriveApp: {
+        getFilesByName: () => ({ hasNext: () => false, next: () => null }),
+        getFileById: () => { throw new Error("not used"); },
+        getFolderById: () => { throw new Error("not used"); },
+        createFolder: () => { throw new Error("not used"); },
+      },
+      LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+      CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+      ContentService: {
+        MimeType: { JSON: "application/json" },
+        createTextOutput: (text: string) => ({
+          text, setMimeType() { return this; }, getContent() { return this.text; },
+        }),
+      },
+      Utilities: {
+        DigestAlgorithm: { SHA_256: "SHA_256" }, Charset: { UTF_8: "UTF_8" },
+        computeDigest: (_algo: string, text: string) =>
+          [...createHash("sha256").update(String(text)).digest()],
+        getUuid: () => randomUUID(),
+        formatDate: () => "20261229-000000",
+        base64Decode: (s: string) => [...Buffer.from(s, "base64")],
+        base64Encode: (bytes: number[]) => Buffer.from(bytes).toString("base64"),
+        newBlob: () => ({}),
+      },
+      Session: { getScriptTimeZone: () => "Asia/Ho_Chi_Minh" },
+      Logger: { log: () => {} },
+    };
+    vm.createContext(context);
+    vm.runInContext(read(TEST_GS), context, { filename: TEST_GS });
+    const call = (action: string, user: string, payload: any = {}) => {
+      const out = context.doPost({ parameter: {},
+        postData: { contents: JSON.stringify({ action, token: `tok-${user}`, ...payload }) } });
+      return JSON.parse(out.getContent());
+    };
+    const get = (parameter: Record<string, string>) =>
+      JSON.parse(context.doGet({ parameter }).getContent());
+    return { context, sheets, ss, call, get };
+  };
+
+  const w = await loadAuthTest("PTKV3_AUTH_PHASE01_TEST_20261224");
+  // Ping/health: environment/service/build/version + verify actions.
+  for (const [label, res] of [
+    ["POST ping", w.call("ping", "wp06admin")],
+    ["GET ping", w.get({ action: "ping" })],
+    ["GET ?ping=1", w.get({ ping: "1" })],
+    ["system.health", w.call("system.health", "wp06admin")],
+    ["analytics.health", w.call("analytics.health", "wp06admin")],
+    ["persistence.health", w.call("persistence.health", "wp06admin")],
+  ] as const) {
+    ok(res.ok === true && res.environment === "test" && res.build === WP06_BUILD
+      && res.version === WP06_BUILD && typeof res.service === "string" && res.service.length > 0,
+      `Auth ${label} reports test/build/service: ${JSON.stringify(res).slice(0, 200)}`);
+  }
+  ok(w.call("ping", "wp06admin").actions.includes("wp06.verify.seedPagination"),
+    "Auth ping advertises verify actions");
+
+  const seed = (user: string, payload: any = {}) =>
+    w.call("wp06.verify.seedPagination", user, { confirm: "WP06_VERIFY_PAGINATION", ...payload });
+  // Guards: wrong confirm, non-admin (learner + political_officer).
+  ok(seed("wp06admin", { confirm: "WRONG" }).error?.includes("WP06_VERIFY_CONFIRM_REQUIRED"),
+    "seed wrong confirm rejected");
+  ok(seed("wp06learner").error?.includes("WP06_VERIFY_FORBIDDEN"), "seed learner rejected");
+  ok(seed("wp06po").error?.includes("WP06_VERIFY_FORBIDDEN"), "seed non-admin management rejected");
+  ok(!w.sheets.has("learning_events") || w.sheets.get("learning_events")!.getLastRow() <= 1,
+    "rejected seed wrote no analytics events");
+
+  const first = seed("wp06admin");
+  ok(first.ok === true && first.created === 650 && first.existing === 0 && first.total === 650,
+    `seed creates 650: ${JSON.stringify(first)}`);
+  ok(/^[0-9a-f]{64}$/.test(first.checksum), "seed checksum is sha256 of IDs");
+  ok(first.within30d === true && first.unit === "Ban CHQS xã Yên Thế", "seed unit/within30d");
+  const events = w.sheets.get("learning_events")!;
+  const headers = events.values[0].map(String);
+  const col = (h: string) => headers.indexOf(h);
+  const markerRows = () => events.values.slice(1)
+    .filter((r) => String(r[col("ResourceTitle")]) === "WP06_VERIFY_PAGINATION");
+  ok(markerRows().length === 650, "650 marker rows in learning_events");
+  ok(markerRows().every((r) => r[col("EventType")] === "REVIEW_COMPLETE"
+    && r[col("Score")] === "" && r[col("UserID")] === "wp06admin"
+    && String(r[col("EventID")]).startsWith("wp06_verify_pagination_")),
+    "marker rows REVIEW_COMPLETE/no score/actor user/deterministic IDs");
+  const stamps = markerRows().map((r) => Date.parse(String(r[col("CreatedAt")])));
+  ok(new Set(stamps).size === 650
+    && Math.min(...stamps) >= Date.now() - 30 * 24 * 3600 * 1000
+    && Math.max(...stamps) <= Date.now() + 60 * 1000,
+    "marker timestamps unique and within 30d");
+  // Idempotent re-run: nothing created, checksum identical.
+  const second = seed("wp06admin");
+  ok(second.ok === true && second.created === 0 && second.existing === 650
+    && second.total === 650 && second.checksum === first.checksum && markerRows().length === 650,
+    "seed re-run idempotent");
+  // Partial re-seed: simulate 7 missing rows, only those are recreated with
+  // the same deterministic timestamps as the first seed.
+  const removed = markerRows().slice(100, 107)
+    .map((r) => [String(r[col("EventID")]), String(r[col("CreatedAt")])]);
+  const removedIds = new Set(removed.map(([id]) => id));
+  events.values = events.values.filter((r, i) =>
+    i === 0 || !removedIds.has(String(r[col("EventID")])));
+  const third = seed("wp06admin");
+  ok(third.created === 7 && third.existing === 643 && third.total === 650
+    && third.checksum === first.checksum, `partial re-seed fills missing only: ${JSON.stringify(third)}`);
+  ok(removed.every(([id, ts]) => markerRows().some((r) =>
+    String(r[col("EventID")]) === id && String(r[col("CreatedAt")]) === ts)),
+    "partial re-seed restores deterministic timestamps");
+
+  // Duplicate/conflicting marker ID: fail-closed, never overwrite/delete.
+  events.values.push([...markerRows()[0]]);
+  ok(seed("wp06admin").error?.includes("WP06_VERIFY_SEED_CONFLICT"),
+    "seed duplicate marker ID rejected");
+  events.values.pop();
+  const victim = markerRows()[0];
+  const victimUser = victim[col("UserID")];
+  victim[col("UserID")] = "someone-else";
+  ok(seed("wp06admin").error?.includes("WP06_VERIFY_SEED_CONFLICT"),
+    "seed marker ID owned by another user rejected");
+  victim[col("UserID")] = victimUser;
+
+  // Cursor pagination over the seeded marker set: admin >500, personal >100.
+  const collect = (action: string, pageSize: number) => {
+    const ids: string[] = []; let cursor: string | null = null; let total = 0;
+    for (let guard = 0; guard < 20; guard++) {
+      const page = w.call(action, "wp06admin",
+        { range: "30d", query: "WP06_VERIFY_PAGINATION", pageSize, cursor });
+      ok(page.ok === true, `${action} page ok`);
+      total = page.total;
+      ids.push(...page.items.map((i: any) => i.eventId));
+      if (!page.hasNext) break;
+      cursor = page.nextCursor;
+    }
+    return { ids, total };
+  };
+  const adminPages = collect("analytics.events.adminList", 500);
+  ok(adminPages.total === 650 && adminPages.ids.length === 650
+    && new Set(adminPages.ids).size === 650, "admin pagination collects 650 unique (>500)");
+  const minePages = collect("analytics.events.mine", 200);
+  ok(minePages.total === 650 && minePages.ids.length === 650
+    && new Set(minePages.ids).size === 650, "personal pagination collects 650 unique (>100)");
+
+  // Backup/restore/rollback drill on isolated hidden sheet.
+  const backup = (user: string, payload: any = {}) =>
+    w.call("wp06.verify.backupRestoreRollback", user,
+      { confirm: "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", runId: "wp06-live-0001", ...payload });
+  ok(backup("wp06admin", { confirm: "WRONG" }).error?.includes("WP06_VERIFY_CONFIRM_REQUIRED"),
+    "backup wrong confirm rejected");
+  ok(backup("wp06learner").error?.includes("WP06_VERIFY_FORBIDDEN"), "backup learner rejected");
+  ok(backup("wp06admin", { runId: "bad run!" }).error?.includes("WP06_VERIFY_RUN_ID_INVALID"),
+    "backup invalid runId rejected");
+  const drill = backup("wp06admin");
+  ok(drill.ok === true && drill.existing === false && drill.rowCount === 650
+    && drill.sheetName === "WP06_VERIFY_BACKUP_wp06-live-0001" && drill.hidden === true,
+    `backup drill created isolated sheet: ${JSON.stringify(drill).slice(0, 300)}`);
+  ok(/^[0-9a-f]{64}$/.test(drill.checksum) && drill.mutatedChecksum !== drill.checksum
+    && drill.restoredChecksum === drill.checksum && drill.rolledBackChecksum === drill.checksum,
+    "backup mutate/restore/rollback checksums");
+  ok(drill.sourceUnchanged === true && drill.sourceChecksumBefore === drill.sourceChecksumAfter
+    && markerRows().length === 650, "source learning_events untouched by drill");
+  ok(typeof drill.rtoMs === "number" && drill.rtoMs >= 0
+    && typeof drill.rpoSeconds === "number" && drill.rpoSeconds >= 0,
+    "drill reports RTO/RPO");
+  ok(w.sheets.get(drill.sheetName)!.hidden === true, "backup sheet is hidden");
+  const replay = backup("wp06admin");
+  ok(replay.ok === true && replay.existing === true && replay.checksum === drill.checksum
+    && replay.completedAt === drill.completedAt, "backup replay idempotent by runId");
+
+  // Non-TEST spreadsheet: fail-closed before any marker write.
+  const prodLike = await loadAuthTest("PTKV3_AUTH");
+  const blocked = prodLike.call("wp06.verify.seedPagination", "wp06admin",
+    { confirm: "WP06_VERIFY_PAGINATION" });
+  ok(blocked.ok === false && blocked.error?.includes("WP06_VERIFY_TEST_SPREADSHEET_REQUIRED"),
+    `non-TEST spreadsheet seed rejected: ${JSON.stringify(blocked)}`);
+  ok(!prodLike.sheets.has("learning_events"), "non-TEST guard wrote no learning_events sheet");
+  const blockedBackup = prodLike.call("wp06.verify.backupRestoreRollback", "wp06admin",
+    { confirm: "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", runId: "wp06-live-0001" });
+  ok(blockedBackup.ok === false
+    && blockedBackup.error?.includes("WP06_VERIFY_TEST_SPREADSHEET_REQUIRED"),
+    "non-TEST spreadsheet backup rejected");
+
+  // Backup before seed: marker rows required, nothing created.
+  const fresh = await loadAuthTest("PTKV3_AUTH_PHASE01_TEST_20261224");
+  const tooEarly = fresh.call("wp06.verify.backupRestoreRollback", "wp06admin",
+    { confirm: "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", runId: "wp06-live-0002" });
+  ok(tooEarly.ok === false && tooEarly.error?.includes("WP06_VERIFY_MARKER_ROWS_REQUIRED"),
+    `backup before seed rejected: ${JSON.stringify(tooEarly)}`);
+  ok(!fresh.sheets.has("WP06_VERIFY_BACKUP_wp06-live-0002"),
+    "backup before seed created no backup sheet");
 }
 
 // ---------- BE-02: Kiểm tra / Thi thử patches, missing originals ----------
