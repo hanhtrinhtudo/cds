@@ -220,7 +220,9 @@ export default function ResultsAndRanking({
         };
       }).filter((row: ExamOption) => row.bank);
       setExamOptions(options.filter((option, index) => options.findIndex(item => item.key === option.key) === index));
-      if (options.length) setSelectedBank(previous => previous || options[0].key);
+      // Mặc định kỳ kiểm tra chính thức; thi thử chỉ khi người học chọn
+      // rõ, tránh thẻ Kết quả hiện phần trăm thi thử như kết quả chính thức.
+      if (options.length) setSelectedBank(previous => previous || (options.find(option => option.apiSource === "official") || options[0]).key);
     }).catch(error => {
       if (!active) return;
       if ((import.meta as any).env?.DEV) console.warn("[ResultsAndRanking] Không tải được danh sách kỳ thi:", error);
@@ -333,8 +335,8 @@ export default function ResultsAndRanking({
     item.submittedAt ? `biz:retest:${normalizeDisplayTitle(item.title)}:${displayTimeKey(item.submittedAt)}:${item.score ?? ""}` : ""
   ]);
   const displayRemoteResults = dedupeDisplayRows(remoteResults, (result: any) => [
-    result.attemptId || result.id ? `id:remote:${result.attemptId || result.id}` : "",
-    `biz:remote:${normalizeDisplayTitle(cleanExamTitle(result.bankTitle || result.title))}:${displayTimeKey(result.ts || result.date || result.submittedAt)}:${result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? result.score ?? ""}`
+    result.attemptId || result.id ? `id:remote:${result.apiSource === "mock" ? "mock" : "official"}:${result.attemptId || result.id}` : "",
+    `biz:remote:${result.apiSource === "mock" ? "mock" : "official"}:${normalizeDisplayTitle(cleanExamTitle(result.bankTitle || result.title))}:${displayTimeKey(result.ts || result.date || result.submittedAt)}:${result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? result.score ?? ""}`
   ]);
   const displayReviewHistory = dedupeDisplayRows(reviewHistory, pack => [
     pack.attemptId ? `id:review:${pack.attemptId}` : "",
@@ -490,11 +492,11 @@ export default function ResultsAndRanking({
         <div className="profile-desktop-grid mx-auto flex w-full max-w-[1220px] flex-col gap-3 motion-fade-in" id="profile-subtab-container">
           {displayRemoteResults.length > 0 && (
             <div className="profile-area-results order-4 pixel-surface space-y-2 p-3 lg:p-4">
-              <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi</h3>
+              <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi — {displayRemoteResults[0]?.apiSource === "mock" ? "thi thử" : "kiểm tra chính thức"}</h3>
               {displayRemoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{cleanExamTitle(result.bankTitle || result.title) || "Kỳ kiểm tra"}</p>
+                    <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{result.apiSource === "mock" ? "Thi thử" : "Kiểm tra chính thức"} — {cleanExamTitle(result.bankTitle || result.title) || (result.apiSource === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")}</p>
                     {formatViDate(result.ts || result.date || result.submittedAt) && (
                       <p className="text-caption text-[var(--app-color-text-muted)] mt-1">{formatViDate(result.ts || result.date || result.submittedAt)}</p>
                     )}

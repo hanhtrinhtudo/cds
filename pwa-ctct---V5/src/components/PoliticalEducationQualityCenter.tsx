@@ -33,7 +33,7 @@ import { educationQualityService, editorialStatusLabel } from "../services/educa
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
-import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
+import { dueMandatoryCompletion, qualityDateLabel, resolveAssignmentCompletion, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
 import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "../services/reportService";
@@ -134,6 +134,7 @@ export default function PoliticalEducationQualityCenter({
   const [completionEvidence, setCompletionEvidence] = useState<Record<string, string>>({});
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [assignmentReport, setAssignmentReport] = useState<any>(null);
+  const [assignmentReportState, setAssignmentReportState] = useState<"loading" | "ok" | "error">("loading");
   const [candidateUnit, setCandidateUnit] = useState("");
   const [effectiveness, setEffectiveness] = useState({
     cohort: "Ban CHQS xã Yên Thế",
@@ -153,9 +154,13 @@ export default function PoliticalEducationQualityCenter({
       .then(remote => { if (!cancelled) { setRecords(remote); setRecordsError(false); } })
       .catch(() => { if (!cancelled) { setRecordsError(true); setMessage("Chưa tải được hồ sơ từ máy chủ. Đây là lỗi tải, không phải hồ sơ trống."); } })
       .finally(() => { if (!cancelled) setRecordsLoading(false); });
-    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),canManageQuality?Promise.resolve({items:[]}):militiaService.myAchievements(),canManageQuality?militiaService.getAssignmentReport(1,50):Promise.resolve(null)]).then(([c,p,m,ar]:any[])=>{if(!cancelled&&ar?.status==="fulfilled")setAssignmentReport(ar.value);if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
+    if (canManageQuality) setAssignmentReportState("loading");
+    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),canManageQuality?Promise.resolve({items:[]}):militiaService.myAchievements(),canManageQuality?militiaService.getAssignmentReport(1,50):Promise.resolve(null)]).then(([c,p,m,ar]:any[])=>{if(!cancelled&&canManageQuality){if(ar?.status==="fulfilled"&&ar.value?.participation){setAssignmentReport(ar.value);setAssignmentReportState("ok");}else setAssignmentReportState("error");}if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
     return () => { cancelled = true; };
-  }, [reloadKey]);
+    // canManageQuality đổi (xem trước người học -> quản trị) phải tải lại
+    // báo cáo nhiệm vụ; bản rỗng của phạm vi cũ không được giữ thành 0/0.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadKey, canManageQuality]);
   useEffect(() => {
     setRemediation(current => ({ ...current, topicId: topics.some(t => t.id === current.topicId) ? current.topicId : topics[0]?.id || "", learnerId: learners.some(l => l.id === current.learnerId) ? current.learnerId : learners[0]?.id || user.id }));
     setReflection(current => ({ ...current, topicId: topics.some(t => t.id === current.topicId) ? current.topicId : topics[0]?.id || "" }));
@@ -262,14 +267,20 @@ export default function PoliticalEducationQualityCenter({
   // Unified with admin Overview: due mandatory tasks only, numerator/denominator.
   // Prefer the backend assignment report (same source as Overview); fall back
   // to the identical formula over topics/progress when it is unavailable.
-  const localUnitCompletion = dueMandatoryCompletion(topics, progress, learners.map(l => l.id));
-  const backendParticipation = assignmentReport?.participation;
-  const unitCompletedSlots = backendParticipation ? Number(backendParticipation.numerator || 0) : localUnitCompletion.numerator;
-  const unitRequiredSlots = backendParticipation ? Number(backendParticipation.denominator || 0) : localUnitCompletion.denominator;
-  const unitCompletionPercent = unitRequiredSlots ? Math.round(unitCompletedSlots / unitRequiredSlots * 1000) / 10 : null;
-  const completionSource = backendParticipation
-    ? "Nguồn: nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan quản trị"
-    : localUnitCompletion.source;
+  // Một nguồn duy nhất với Tổng quan/Báo cáo: participation của báo cáo
+  // nhiệm vụ máy chủ. Đang tải/lỗi hiện trạng thái tải, không thay bằng
+  // định nghĩa bài bắt buộc topics/progress (gây 0/0 lệch 2/4).
+  const unitCompletion = resolveAssignmentCompletion(assignmentReport?.participation, assignmentReportState);
+  const unitCompletedSlots = unitCompletion.numerator;
+  const unitRequiredSlots = unitCompletion.denominator;
+  const unitCompletionPercent = unitCompletion.rate;
+  const unitCompletionValue = unitCompletion.state === "loading" ? "Đang tải…"
+    : unitCompletion.state === "error" ? "Chưa tải được"
+    : unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent);
+  const unitCompletionDetail = unitCompletion.state === "loading" ? "Đang tải báo cáo nhiệm vụ bắt buộc từ máy chủ…"
+    : unitCompletion.state === "error" ? "Chưa tải được báo cáo nhiệm vụ từ máy chủ. Đây là lỗi tải, không phải 0 nhiệm vụ."
+    : `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · Nguồn: báo cáo nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan và Báo cáo`;
+  const completionSource = "Nguồn: báo cáo nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan và Báo cáo";
   const ownCompletion = dueMandatoryCompletion(topics, progress, [user.id]);
   // Phạm vi đơn vị khớp Báo cáo/mục Kiểm tra (không chỉ MEMBER): lịch sử
   // chính thức gồm người thuộc phạm vi Yên Thế + lịch sử người đã ra
@@ -291,7 +302,10 @@ export default function PoliticalEducationQualityCenter({
     learnerIds: currentForceIds.length ? currentForceIds : learners.map(l => l.id),
     officialLearnerIds: officialScopeIds.length ? officialScopeIds : learners.map(l => l.id),
     examAttempts, exams,
-    remediationPlans: records.remediationPlans, periodStart: effectiveness.periodStart, periodEnd: effectiveness.periodEnd });
+    remediationPlans: records.remediationPlans,
+    completionOverride: canManageQuality && unitCompletion.state === "ok"
+      ? { numerator: unitCompletion.numerator!, denominator: unitCompletion.denominator! } : null,
+    periodStart: effectiveness.periodStart, periodEnd: effectiveness.periodEnd });
 
   const baseline = [...records.effectiveness].reverse().find(item => item.phase === "baseline");
   const followUp = [...records.effectiveness].reverse().find(item => item.phase === "follow_up");
@@ -314,10 +328,10 @@ export default function PoliticalEducationQualityCenter({
       ["Phạm vi", canManageQuality ? "Toàn đơn vị" : `Cá nhân: ${displayPersonName(user.fullName)}`],
       [],
       ["Chỉ tiêu", "Kết quả"],
-      ["Nhiệm vụ bắt buộc đến hạn đã hoàn thành", canManageQuality ? `${unitCompletedSlots}/${unitRequiredSlots}` : `${ownCompletion.numerator}/${ownCompletion.denominator}`],
+      ["Nhiệm vụ bắt buộc đến hạn đã hoàn thành", canManageQuality ? (unitCompletion.state === "ok" ? `${unitCompletedSlots}/${unitRequiredSlots}` : unitCompletion.state === "loading" ? "Đang tải" : "Chưa tải được (lỗi tải, không phải 0)") : `${ownCompletion.numerator}/${ownCompletion.denominator}`],
       ["Công thức", "Nhiệm vụ bắt buộc đã hoàn thành hợp lệ / nhiệm vụ bắt buộc đã đến hạn × 100"],
       ["Nguồn", canManageQuality ? completionSource : ownCompletion.source],
-      ["Tỷ lệ hoàn thành nhiệm vụ đến hạn", canManageQuality ? (unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent)) : (ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate))],
+      ["Tỷ lệ hoàn thành nhiệm vụ đến hạn", canManageQuality ? unitCompletionValue : (ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate))],
       ["Kỳ kiểm tra chính thức (bộ lọc)", officialExamId ? (exams.find(e => e.id === officialExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
       ["Khoảng thời gian kết quả chính thức", "30 ngày gần nhất"],
       ...(examAttemptsLoadError && !(canManageQuality ? unitSummary : ownSummary).count
@@ -603,7 +617,7 @@ export default function PoliticalEducationQualityCenter({
           {officialLoadNote && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">{officialLoadNote}{(canManageQuality ? unitSummary : ownSummary).count ? " Số liệu chính thức bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</div>}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {(canManageQuality ? [
-              ["Hoàn thành nhiệm vụ đến hạn", unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent), `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · ${completionSource}`],
+              ["Hoàn thành nhiệm vụ đến hạn", unitCompletionValue, unitCompletionDetail],
               ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : formatViScore(unitAverageScore), officialSummaryText(unitSummary)],
               ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
@@ -887,7 +901,7 @@ export default function PoliticalEducationQualityCenter({
             </div>
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm space-y-1">
               <p><strong>Chỉ số thật trong kỳ (hệ thống tự tính, không nhập tay):</strong></p>
-              <p>Hoàn thành nhiệm vụ đến hạn: {liveMetrics.completionDenominator ? `${liveMetrics.completionNumerator}/${liveMetrics.completionDenominator} (${formatPercentVi(liveMetrics.completionRate || 0)})` : "Chưa có nhiệm vụ bắt buộc đến hạn"}</p>
+              <p>Hoàn thành nhiệm vụ đến hạn: {canManageQuality && unitCompletion.state !== "ok" ? unitCompletionValue : liveMetrics.completionDenominator ? `${liveMetrics.completionNumerator}/${liveMetrics.completionDenominator} (${formatPercentVi(liveMetrics.completionRate || 0)})` : "Chưa có nhiệm vụ bắt buộc đến hạn"}</p>
               <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${formatViNumber(liveMetrics.knowledgeScoreSum, 1)} điểm / ${liveMetrics.knowledgeCount} lượt = ${formatViNumber(liveMetrics.knowledgeScore, 1)} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"} (kỳ đo {dateLabel(effectiveness.periodStart)} – {dateLabel(effectiveness.periodEnd)}, phạm vi Ban CHQS xã Yên Thế gồm lịch sử người đã ra khỏi lực lượng; kỳ khóa sổ ngoài phạm vi không cộng)</p>
               <p>Hoàn thành bồi dưỡng: {liveMetrics.remediationDenominator ? `${liveMetrics.remediationNumerator}/${liveMetrics.remediationDenominator} kế hoạch (${formatPercentVi(liveMetrics.remediationRate || 0)})` : "Chưa có kế hoạch bồi dưỡng"}</p>
               <p className="text-[var(--app-color-text-muted)]">Nguồn: {liveMetrics.source}. Không dùng thang điểm tự đặt và không kết luận hiệu quả khi chưa đủ mốc đầu vào/đầu ra cùng kỳ đo, cùng nguồn.</p>
