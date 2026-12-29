@@ -1407,6 +1407,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
         {renderSyncBanners()}
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          Màn hình hiện tại: {breadcrumbLabels[activeTab] || "Trang chủ"}
+        </p>
         {/* 1. TOP APP BAR */}
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="app-top-brand flex min-w-0 flex-1 items-center gap-2">
@@ -1415,9 +1418,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               ★
             </div>
             <div className="app-top-brand-text min-w-0 lg:hidden">
-              <AppHeading level="h1" variant="title" color="inverse" className="app-top-unit-title uppercase leading-tight break-words">
+              <p className="app-top-unit-title text-title font-extrabold uppercase leading-tight break-words">
                 BAN CHQS XÃ YÊN THẾ
-              </AppHeading>
+              </p>
               <AppCaption as="p" color="inverse" className="app-top-unit-subtitle mt-0.5 font-bold leading-tight break-words text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
@@ -1657,7 +1660,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <><h1 className="sr-only">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                       {[
                         { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news", { category: "Tra cứu văn bản chính sách" }) },
                         { label: "Trợ lý AI", desc: "Hỏi đáp theo chuyên đề, có nguồn tham chiếu", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
