@@ -1,7 +1,7 @@
 import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "../utils/unitCatalog";
 import { formatViDate, formatViDateTime, formatViNumber, formatViPercent } from "../utils/display";
 import { lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
-import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, militiaCategoryLabel, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
+import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, isMilitiaPerson, militiaCategoryLabel, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, isOfficialPass, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows, isRemediationAssignment, remediationLinkKeys, selectRemediationComparison } from "../utils/remediation";
 import { apiClient } from "./apiClient";
@@ -277,9 +277,23 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   // Phạm vi báo cáo là Ban CHQS xã Yên Thế: người có thôn/bản hoặc đối tượng
   // lực lượng thuộc phạm vi; cán bộ các phòng cấp trên không đưa vào báo cáo.
   const inUnitScope = isReportUnitScopeUser;
-  // Quân số hiện tại: loại người đã ra khỏi lực lượng; lịch sử kết quả
-  // của họ vẫn tính ở các mục kiểm tra/thi thử bên dưới.
-  const scopeUsers = users.filter(u => inUnitScope(u) && !isLeftForceRecord(u));
+  // Quân số hiện tại: một định nghĩa duy nhất với màn hình Người học/
+  // Quản lý lực lượng — hồ sơ lực lượng thuộc Ban CHQS xã Yên Thế
+  // (isMilitiaPerson: có thôn/bản hoặc nhóm lực lượng + đúng đơn vị),
+  // khử trùng theo tài khoản, gồm đang phục vụ + tạm vắng, loại đã ra
+  // khỏi lực lượng. Tài khoản quản lý/không có hồ sơ lực lượng không
+  // cộng vào quân số; lịch sử kết quả người ra khỏi lực lượng vẫn tính
+  // ở các mục kiểm tra/thi thử bên dưới.
+  const militiaPeople = (() => {
+    const seen = new Set<string>();
+    return users.filter(u => {
+      const key = String(u?.username || u?.id || "").toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return isMilitiaPerson(u);
+    });
+  })();
+  const scopeUsers = militiaPeople.filter(u => normalizeForceStatus(u.forceStatus) !== "left_force");
   const matchVillageCategory = (villageId: string, category: string): boolean =>
     (!filters.villageId || villageId === filters.villageId) &&
     (!filters.category || category === filters.category);
@@ -384,7 +398,8 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     { label: "Người đã đăng nhập", value: activityState === "ok" ? distinctPeople(loginEvents) : activityState === "empty" ? 0 : null, detail: `${loginEvents.length} lượt đăng nhập` },
     { label: "Người có hoạt động học", value: activityState === "ok" ? distinctPeople(learningEvents) : activityState === "empty" ? 0 : null },
     { label: "Bài học đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận` },
-    { label: "Quân số thuộc phạm vi lọc", value: scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u))).length }
+    { label: "Quân số hiện tại thuộc phạm vi lọc", value: scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u))).length,
+      detail: `Đang phục vụ ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "active").length} · tạm vắng ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "temporarily_absent").length}; đã ra khỏi lực lượng ${militiaPeople.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "left_force").length} không tính vào quân số hiện tại (lịch sử kết quả vẫn giữ)` }
   ];
 
   // --- Kế hoạch ---
@@ -441,6 +456,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   // --- Ôn tập / thi thử (tách khỏi kiểm tra chính thức) ---
   const practiceAgg = aggregatePracticeEvents(events.filter(e => matchLesson(e.resourceId) && matchPlan(e.planId) && !filters.examId));
   const practiceEvents = practiceAgg.events;
+  const practiceSubmitted = practiceAgg.submittedEvents;
   const practiceScores = practiceEvents.map(e => Number(e.score));
   const attempts = dedupeAttempts(input.assessmentAttempts || [])
     .filter(a => inPeriod(a.submittedAt || a.startedAt || a.createdAt))
@@ -456,7 +472,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const examTypeOf = (a: any): string => resolveAttemptKind(a, input.exams || []) || "unknown";
   const mockAttempts = attempts.filter(({ item }) => examTypeOf(item) === "mock" && matchExam(item.examId) && matchLesson(item.topicId, ...(examById.get(String(item.examId))?.topicIds || [])) && matchPlan(item.planId));
   const practiceGroups = new Map<string, { village: string; turns: number; people: Set<string>; scores: number[] }>();
-  practiceEvents.forEach(e => {
+  practiceSubmitted.forEach(e => {
     const user = learnerInScope(e.userId || e.username);
     const village = villageNameOf(user);
     const g = practiceGroups.get(village) || { village, turns: 0, people: new Set<string>(), scores: [] };
@@ -465,13 +481,14 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     practiceGroups.set(village, g);
   });
   const practiceSection = section("practice", REPORT_KIND_LABELS.practice, "analytics",
-    practiceEvents.length > 0 || mockAttempts.length > 0, [
-      { label: "Lượt nộp ôn tập", value: practiceEvents.length },
-      { label: "Người tham gia ôn tập", value: distinctPeople(practiceEvents) },
+    practiceSubmitted.length > 0 || mockAttempts.length > 0, [
+      { label: "Lượt nộp ôn tập", value: practiceAgg.submittedCount, detail: `Trong đó ${practiceAgg.scoredCount} lượt có điểm, ${practiceAgg.submittedCount - practiceAgg.scoredCount} lượt chưa/không có điểm` },
+      { label: "Lượt ôn tập có điểm", value: practiceAgg.scoredCount },
+      { label: "Người tham gia ôn tập", value: distinctPeople(practiceSubmitted) },
       { label: "Điểm ôn tập trung bình", value: practiceAgg.average, detail: practiceScores.length ? `Từ ${practiceScores.length} lượt có điểm` : "Chưa có lượt ôn tập có điểm" },
       { label: "Lượt thi thử", value: mockAttempts.length },
       { label: "Điểm thi thử trung bình", value: avg(mockAttempts.map(x => x.score as number)) }
-    ], ["Thôn/bản", "Lượt ôn tập", "Số người", "Điểm ôn tập TB"],
+    ], ["Thôn/bản", "Lượt nộp ôn tập", "Số người", "Điểm ôn tập TB (lượt có điểm)"],
     Array.from(practiceGroups.values()).sort((a, b) => a.village.localeCompare(b.village, "vi"))
       .map(g => [g.village, String(g.turns), String(g.people.size), formatReportValue(avg(g.scores))]),
     "Ôn tập và thi thử chỉ để luyện tập, không cộng vào kết quả kiểm tra chính thức.");
@@ -481,7 +498,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     practiceSection.metrics = practiceSection.metrics.map(m =>
       m.label.includes("thi thử") ? { ...m, value: null, detail: "Chưa tải được kết quả kiểm tra từ máy chủ" } : m);
     if (sourceState("analytics") === "ok") {
-      practiceSection.state = practiceEvents.length ? "ok" : "error";
+      practiceSection.state = practiceSubmitted.length ? "ok" : "error";
       practiceSection.note = "Chưa tải được kết quả thi thử từ máy chủ. Đây là lỗi tải, không phải 0 lượt thi thử.";
     }
   } else if (sourceState("analytics") !== "ok") {
