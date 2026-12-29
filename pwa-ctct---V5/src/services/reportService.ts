@@ -153,12 +153,38 @@ export function isReportUnitScopeUser(u: any): boolean {
 /** Lượt làm bài có thuộc phạm vi báo cáo không (người đã biết theo đơn vị;
  *  người chưa có trong danh bạ chỉ khi chính bản ghi chứng minh thôn/đối
  *  tượng thuộc phạm vi). */
+/** Người đã ra khỏi lực lượng: lịch sử kết quả được bảo toàn trong
+ *  Kiểm tra/Hồ sơ/Chất lượng/Báo cáo, nhưng không tính vào quân số
+ *  hiện tại. Nhận diện từ chính bản ghi lượt (backend Admin trả
+ *  forceStatus) hoặc hồ sơ người dùng. */
+export function isLeftForceRecord(record: any): boolean {
+  const v = String(record?.forceStatus || "").trim().toLowerCase();
+  return v === "left_force" || v.includes("ra khỏi lực lượng") || v.includes("ra khoi luc luong");
+}
 export function attemptInReportScope(attempt: any, users: any[] = []): boolean {
   const user = (users || []).find(u => [u?.id, u?.username, u?.email]
     .some(k => k && String(k) === String(attempt?.userId || attempt?.learnerId || "")));
-  if (user) return isReportUnitScopeUser(user);
-  return Boolean(resolveVillage(attempt?.villageId || attempt?.village).village?.id)
-    || Boolean(normalizeMilitiaCategory(attempt?.militiaCategory || attempt?.category));
+  if (user) {
+    if (isReportUnitScopeUser(user)) return true;
+    // Đã ra khỏi lực lượng (đơn vị hiện tại có thể đã đổi/trống): lượt
+    // lịch sử thuộc phạm vi quản lý backend đã trả vẫn được giữ, trừ khi
+    // bản ghi chứng minh thuộc đơn vị khác rõ ràng.
+    if (isLeftForceRecord(attempt) || isLeftForceRecord(user)) {
+      const unit = canonicalUnitName(attempt?.unit || attempt?.userUnit);
+      return !unit || unit === REPORT_UNIT_NAME;
+    }
+    return false;
+  }
+  if (Boolean(resolveVillage(attempt?.villageId || attempt?.village).village?.id)
+    || Boolean(normalizeMilitiaCategory(attempt?.militiaCategory || attempt?.category))) return true;
+  // Người đã ra khỏi lực lượng không còn trong danh bạ: bản ghi lượt từ
+  // API Admin (backend đã giới hạn phạm vi quản lý) là bằng chứng lịch
+  // sử; giữ lại trừ khi đơn vị trên bản ghi khác phạm vi báo cáo.
+  if (isLeftForceRecord(attempt)) {
+    const unit = canonicalUnitName(attempt?.unit || attempt?.userUnit);
+    return !unit || unit === REPORT_UNIT_NAME;
+  }
+  return false;
 }
 
 const DAY = 86400000;
@@ -251,22 +277,44 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   // Phạm vi báo cáo là Ban CHQS xã Yên Thế: người có thôn/bản hoặc đối tượng
   // lực lượng thuộc phạm vi; cán bộ các phòng cấp trên không đưa vào báo cáo.
   const inUnitScope = isReportUnitScopeUser;
-  const scopeUsers = users.filter(inUnitScope);
+  // Quân số hiện tại: loại người đã ra khỏi lực lượng; lịch sử kết quả
+  // của họ vẫn tính ở các mục kiểm tra/thi thử bên dưới.
+  const scopeUsers = users.filter(u => inUnitScope(u) && !isLeftForceRecord(u));
   const matchVillageCategory = (villageId: string, category: string): boolean =>
     (!filters.villageId || villageId === filters.villageId) &&
     (!filters.category || category === filters.category);
   /** Người học có thuộc bộ lọc thôn/đối tượng không; không rõ người => không tính vào báo cáo đơn vị. */
-  const learnerInScope = (learnerId: unknown, recordVillage?: unknown, recordCategory?: unknown): any | null => {
+  const learnerInScope = (learnerId: unknown, recordVillage?: unknown, recordCategory?: unknown, record?: any): any | null => {
     const user = directory.get(String(learnerId || ""));
+    const leftForce = isLeftForceRecord(record) || isLeftForceRecord(user);
     if (user) {
-      if (!inUnitScope(user)) return null;
-      return matchVillageCategory(userVillageId(user), userCategory(user)) ? user : null;
+      if (!inUnitScope(user) && !leftForce) return null;
+      if (leftForce && !inUnitScope(user)) {
+        const unit = canonicalUnitName(record?.unit || record?.userUnit);
+        if (unit && unit !== REPORT_UNIT_NAME) return null;
+      }
+      // Lọc thôn/đối tượng: dùng thông tin lịch sử trên hồ sơ/bản ghi;
+      // không xác định được thì không gán vào thôn/đối tượng nào.
+      const villageId = userVillageId(user) || resolveVillage(recordVillage).village?.id || "";
+      const category = userCategory(user) || normalizeMilitiaCategory(recordCategory) || "";
+      if ((filters.villageId && !villageId) || (filters.category && !category)) return null;
+      return matchVillageCategory(villageId, category) ? user : null;
     }
     const villageId = resolveVillage(recordVillage).village?.id || "";
     const category = normalizeMilitiaCategory(recordCategory) || "";
     if ((filters.villageId && !villageId) || (filters.category && !category)) return null;
-    if (!villageId && !category) return null;
-    return matchVillageCategory(villageId, category) ? { id: String(learnerId || ""), villageId, militiaCategory: category } : null;
+    if (!villageId && !category) {
+      // Lịch sử người đã ra khỏi lực lượng không còn trong danh bạ và
+      // bản ghi không ghi thôn/đối tượng: vẫn giữ trong tổng kỳ/phạm vi
+      // (backend Admin đã giới hạn phạm vi), không tính quân số hiện tại.
+      if (!leftForce) return null;
+      const unit = canonicalUnitName(record?.unit || record?.userUnit);
+      if (unit && unit !== REPORT_UNIT_NAME) return null;
+      return { id: String(learnerId || ""), villageId: "", militiaCategory: "", forceStatus: "left_force" };
+    }
+    return matchVillageCategory(villageId, category)
+      ? { id: String(learnerId || ""), villageId, militiaCategory: category, ...(leftForce ? { forceStatus: "left_force" } : {}) }
+      : null;
   };
   const villageNameOf = (user: any, fallback?: unknown): string =>
     resolveVillage(user?.villageId || user?.village || fallback).village?.name || "Chưa xác định thôn/bản";
@@ -399,7 +447,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     .filter(a => ["submitted", "graded", "reviewed"].includes(String(a.status || "submitted")))
     // Chờ máy chủ xác nhận (gradedByBackend=false) không vào số chính thức.
     .filter(a => a.gradedByBackend !== false)
-    .map(a => ({ item: a, user: learnerInScope(a.userId || a.learnerId, a.villageId, a.militiaCategory), score: attemptScore(a) }))
+    .map(a => ({ item: a, user: learnerInScope(a.userId || a.learnerId, a.villageId, a.militiaCategory, a), score: attemptScore(a) }))
     .filter(x => x.user && x.score !== null);
   // Cùng bộ chọn loại với Kiểm tra/Chất lượng/Hồ sơ: kỳ đã biết quyết định,
   // không rõ loại thì không tính vào sổ chính thức hay thi thử.
@@ -455,8 +503,12 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     if (isOfficialPass(score as number)) g.passed++;
     officialByExam.set(title, g);
   });
+  const retakeAttempts = officialAttempts.filter(({ item }) =>
+    item.kind === "retake" || item.baselineAttemptId);
+  const leftForceOfficial = officialAttempts.filter(({ item, user }) =>
+    isLeftForceRecord(item) || isLeftForceRecord(user));
   const officialSection = section("official", REPORT_KIND_LABELS.official, "official", officialAttempts.length > 0, [
-    { label: "Lượt kiểm tra chính thức", value: officialAttempts.length },
+    { label: "Lượt kiểm tra chính thức", value: officialAttempts.length, detail: `Trong đó kiểm tra lại ${retakeAttempts.length} lượt (kết quả gốc giữ nguyên); lịch sử người đã ra khỏi lực lượng ${leftForceOfficial.length} lượt, không tính vào quân số hiện tại` },
     { label: "Số người kiểm tra", value: new Set(officialAttempts.map(({ item }) => String(item.userId || item.learnerId))).size },
     { label: "Điểm chính thức trung bình", value: avg(officialAttempts.map(x => x.score as number)) },
     { label: "Tỷ lệ đạt", value: rate(officialPassed, officialAttempts.length), suffix: "%", detail: `${officialPassed}/${officialAttempts.length} lượt đạt từ 5 điểm` }
