@@ -395,3 +395,17 @@ chốt, không nghiệm thu live thay bằng baseline cũ.
   HEAD/CI/Deploy ID mới, version + SHA-256 backend giữ nguyên vòng
   trước, evidence JSON FAIL=0/BLOCKED=0 mới xét DONE TEST. Production
   NO-GO, không merge, không mở khóa sổ HC-KT, không xóa dữ liệu.
+
+## Khắc phục VIEWPORT-MATRIX / SCREEN-READER (baseline 6e86a78)
+
+- Sửa thật, không nới tiêu chí: iframe viewport bỏ border (outline
+  thay thế) để `innerWidth` đúng bề rộng danh nghĩa; sàn touch target
+  44×44px cho control shell Admin/Người học/Auth; thương hiệu shell
+  không còn h1 thứ hai, tiêu đề trang/phân hệ là h1 duy nhất; live
+  region thường trực trong hai shell. Evidence verifier ghi chi tiết
+  control nhỏ/h1/live region để đối chiếu khi còn FAIL.
+- Chỉ frontend, không deploy lại 3 Apps Script TEST. Sau upload PR #4
+  ghi HEAD/CI/Deploy ID mới vào RC manifest (version + SHA-256 backend
+  giữ nguyên), chạy lại cùng tab: learner probe → Golden →
+  `?wp06_verify=1`, verdict FAIL=0/BLOCKED=0 mới xét DONE TEST.
+  Production NO-GO, không merge, không mở khóa sổ HC-KT.

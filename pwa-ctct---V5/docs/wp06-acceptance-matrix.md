@@ -590,3 +590,37 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   learner-RBAC + viewport matrix + accessibility tree PASS, FAIL=0,
   BLOCKED=0. Chưa đủ thì không DONE; 7 Release Gate PENDING PRODUCTION
   AUTHORIZATION, Production NO-GO, không merge, không mở khóa HC-KT.
+
+## Khắc phục 2 FAIL live tại 6e86a78 — VIEWPORT-MATRIX / SCREEN-READER
+
+- Live HEAD `6e86a78`: learner-RBAC/Golden/manifest/pagination/
+  remediation/backup PASS; còn 2 FAIL: VIEWPORT-MATRIX (mọi bề rộng
+  `innerWidth` kém 2px, `smallTouch=8`) và SCREEN-READER (`h1=2`,
+  `live-region-missing`). Không nới assertion.
+- Nguyên nhân + sửa thật: (1) iframe viewport có `border:1px` ăn 2px
+  bề rộng — bỏ border, dùng `outline`; verifier chờ shell đã đăng nhập
+  ổn định (nav/main/h1, không Auth/loading) mới đo, evidence ghi tên +
+  kích thước control nhỏ, text h1 và live region. (2) Touch target:
+  sàn 44×44px cho mọi control tương tác trong shell Admin/Người học/
+  Auth (button/link/tab/switch/select/input/textarea/[tabindex]);
+  checkbox/radio giữ hình vẽ 20px căn giữa trong vùng chạm 44px;
+  bỏ rule cũ `button{min-height:40px}` và auth tab/remember 36–40px.
+  (3) Một h1: thương hiệu shell Admin/Người học không còn là heading,
+  tiêu đề trang/phân hệ là h1 duy nhất (Tổng quan/Kế hoạch/Tổ chức
+  giáo dục/Kiểm tra/Người học/Chất lượng/Báo cáo/Quản trị; Trang chủ/
+  Học tập/Ôn tập/Kiểm tra/Khám phá/Hồ sơ/Pháp luật/Tin tức/Hỏi AI);
+  heading con Trang chủ hạ h3→h2 tránh nhảy cấp. (4) Live region
+  thường trực `role=status aria-live=polite` trong shell Admin (phân
+  hệ hiện tại) và Người học (màn hình hiện tại).
+- Bằng chứng local: `test:wp06:live-verifier` 130 checks PASS (gồm
+  kiểm chứng innerWidth hụt 2px/h1 thứ hai/thiếu live region vẫn FAIL);
+  regression WP-01..06/Golden/security/a11y/lint/build ghi ở báo cáo
+  bàn giao. Chỉ frontend, không deploy lại Apps Script.
+- BLOCKED live: upload PR #4 ghi HEAD/CI/Deploy ID mới vào RC
+  manifest; cùng một tab Preview đúng HEAD: Người học synthetic chạy
+  learner probe → Admin synthetic chạy Golden riêng → `?wp06_verify=1`
+  xác nhận VIEWPORT-MATRIX (innerWidth đúng 360/390/430/768/1024/
+  1366/1920, small=0) + SCREEN-READER (h1=1, live≥1) PASS, verdict
+  FAIL=0/BLOCKED=0. Chưa đủ thì không DONE; 7 Release Gate
+  ORG-05/06/08, BR-11, DI-07/10/11 PENDING PRODUCTION AUTHORIZATION,
+  Production NO-GO, không merge, không mở khóa HC-KT, không xóa dữ liệu.
