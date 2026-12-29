@@ -771,6 +771,15 @@ export default function App() {
     await runSources(pickLoaders(sourceLoaders(sessionUser, binding), ["exams"]), binding);
   };
 
+  // R05B: retry only the exam-history source from the Kiểm tra screen;
+  // official start stays blocked until this settles successfully.
+  const retryExamHistory = async () => {
+    const sessionUser = authService.getCurrentUser() || currentUser;
+    const binding = bindSession(sessionUser?.id ?? null);
+    if (!isSessionCurrent(binding)) return;
+    await runSources(pickLoaders(sourceLoaders(sessionUser, binding), ["examHistory"]), binding);
+  };
+
   const initApp = async () => {
     const binding = bindSession(authService.getCurrentUser()?.id ?? null);
     try {
@@ -1616,7 +1625,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       exams={exams}
                       allQuestions={allQuestions}
                       attempts={examAttempts}
-                      attemptsLoadError={examAttemptsLoadError}
+                      examHistoryLoadState={sourceStates.examHistory}
+                      onRetryExamHistory={() => void retryExamHistory()}
                       onSaveExamAttempt={handleSaveExamAttempt}
                       onSaveReview={handleSaveReview}
                       activeExamArg={navArg}
