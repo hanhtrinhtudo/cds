@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  aggregateAnalyticsEvents, contrastRatio, endpointPinned, extractBackupEvidence,
-  findRemediationPair, isWp06VerifierGate, probeRejectedNoLeak, redactWp06Text,
-  summarizeWp06Checks, WP06_PREVIEW_HOST,
+  aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
+  extractBackupEvidence, findRemediationPair, isWp06VerifierGate,
+  probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
+  WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID, WP06_PREVIEW_HOST,
 } from "../src/utils/wp06LiveVerifier.ts";
 
 // WP-06 live-evidence verifier: static gate/secret/endpoint contract +
@@ -16,6 +17,8 @@ const component = read("src/components/Wp06BrowserVerifier.tsx");
 const util = read("src/utils/wp06LiveVerifier.ts");
 const app = read("src/App.tsx");
 const pkg = JSON.parse(read("package.json"));
+const viteConfig = read("vite.config.ts");
+const buildInfo = read("src/config/buildInfo.ts");
 
 // --- Gate: exact host + wp06_verify=1 + verified preview + management ---
 const gate = (over: any = {}) => isWp06VerifierGate({
@@ -61,7 +64,7 @@ ok(!redacted.includes("abc123") && !redacted.includes("XYZ") && !redacted.includ
 // --- Live probe contract is present, click-only -------------------------
 for (const needle of ["wp06.verify.seedPagination", "WP06_VERIFY_PAGINATION", "adminListEventsAll", "adminListEventsPage",
   "getMyEventsAll", "pageSize: 500", 'range: "all"', "wp06-invalid-cursor",
-  "analytics.events.adminlist", "adminResults", "wp06.verify.backupRestoreRollback", "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", "wp06-57f8f81-live-v1",
+  "analytics.events.adminlist", "adminResults", "wp06.verify.backupRestoreRollback", "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", "WP06_BACKUP_RUN_ID", "WP06_BACKEND_BUILD", "BUILD_INFO", "commitRef",
   "quality_records_list", "admin_assignment_report", "buildUnifiedReport",
   "buildReportExportRows", "resolveRemediationOutcome", "wp04_ai_golden=1",
   "wp04_mobile", "UNVERIFIED", "BLOCKED", "wp06-live-evidence.json"]) {
@@ -124,6 +127,42 @@ ok(summarizeWp06Checks([{ group: "a", id: "1", status: "FAIL", detail: "" }]).ve
   "summary FAIL beats BLOCKED");
 ok(summarizeWp06Checks([{ group: "a", id: "1", status: "PASS", detail: "" }]).verdict === "PASS",
   "summary PASS only when everything passed");
+
+// --- Build stamp: bundle/manifest match the exact HEAD built -----------
+// Root cause of the 996295a live FAIL: no COMMIT_REF/appVersion was ever
+// injected (appVersion missing) and the backend stamp hardcoded the old
+// baseline 57f8f81, so the manifest could never match the final HEAD.
+ok(buildStampProblems({
+  commitRef: "996295a3bdd347cd3b4264775b0774088533d437",
+  appVersion: "0.0.0+996295a",
+  deployContext: "deploy-preview", backendIsolation: "verified-test",
+}).length === 0, "valid stamp (full SHA + appVersion + verified-test) passes");
+ok(buildStampProblems({
+  commitRef: "", appVersion: "",
+  deployContext: "deploy-preview", backendIsolation: "verified-test",
+}).length === 2, "missing commitRef + appVersion are the two stamp problems");
+ok(buildStampProblems({
+  commitRef: "not-a-sha", appVersion: "1.0.0",
+  deployContext: "production", backendIsolation: "",
+}).length === 3, "bad SHA + production context + no isolation fail the stamp");
+ok(WP06_BACKEND_BUILD === "WP06-live-evidence-v2" && WP06_BACKUP_RUN_ID === "wp06-live-evidence-v2",
+  "backend stamp is a protocol version, not a commit SHA");
+ok(!component.includes("57f8f81") && !util.includes("57f8f81"),
+  "no stale baseline SHA hardcoded in verifier");
+for (const gs of ["docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs",
+  "docs/apps-script/KIEM_TRA_APPS_SCRIPT.gs", "docs/apps-script/THI_THU_APPS_SCRIPT.gs"]) {
+  const src = read(gs);
+  ok(src.includes("WP06-live-evidence-v2") && !src.includes("57f8f81-live-evidence"),
+    `${gs} reports the protocol stamp, not the old baseline`);
+}
+ok(viteConfig.includes("COMMIT_REF") && viteConfig.includes("GITHUB_SHA")
+  && viteConfig.includes("__CDS_COMMIT_REF__") && viteConfig.includes("__CDS_APP_VERSION__")
+  && viteConfig.includes("__CDS_DEPLOY_ID__"),
+  "vite injects COMMIT_REF/GITHUB_SHA + appVersion + DEPLOY_ID at build time");
+ok(buildInfo.includes("__CDS_COMMIT_REF__") && buildInfo.includes("BUILD_INFO"),
+  "buildInfo exposes the injected stamp");
+ok(component.includes("buildStampProblems") && component.includes("expectedBuild="),
+  "verifier checks stamp + backend protocol build explicitly");
 
 // --- Package wiring ------------------------------------------------------
 ok(pkg.scripts["test:wp06:live-verifier"] === "tsx scripts/wp06-live-verifier.test.mts",

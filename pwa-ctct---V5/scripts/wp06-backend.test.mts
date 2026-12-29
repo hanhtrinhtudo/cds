@@ -660,7 +660,7 @@ for (const marker of ["fixture", "staging"])
 // rollback on a hidden per-runId sheet with checksum/RTO/RPO evidence.
 // No live calls, no Production data, locked registers untouched.
 {
-  const WP06_BUILD = "WP06-57f8f81-live-evidence-v1";
+  const WP06_BUILD = "WP06-live-evidence-v2";
   // Route parity exception: verify actions exist ONLY in TEST, never in the
   // Production candidate.
   for (const a of ["wp06.verify.seedpagination", "wp06.verify.backuprestorerollback"]) {

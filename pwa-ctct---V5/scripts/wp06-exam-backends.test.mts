@@ -315,7 +315,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   const ktPing = api.get({ action: "ping" });
   eq(ktPing.ok, true, "KT ping");
   ok(ktPing.environment === "test" && ktPing.service === "kiem_tra"
-    && ktPing.build === "WP06-57f8f81-live-evidence-v1"
+    && ktPing.build === "WP06-live-evidence-v2"
     && ktPing.version === ktPing.build && ktPing.actions.includes("grantRetake"),
     `KT ping reports test/service/build/actions: ${JSON.stringify(ktPing)}`);
   eq(api.get({ action: "health" }).build, ktPing.build, "KT GET health build");
@@ -600,7 +600,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   const ttPing = api.get({ action: "ping" });
   ok(api.get({}).up === true, "TT ping/root diagnostics");
   ok(ttPing.ok === true && ttPing.environment === "test" && ttPing.service === "thi_thu"
-    && ttPing.build === "WP06-57f8f81-live-evidence-v1"
+    && ttPing.build === "WP06-live-evidence-v2"
     && ttPing.version === ttPing.build && ttPing.actions.includes("submitResult"),
     `TT ping reports test/service/build/actions: ${JSON.stringify(ttPing)}`);
   eq(api.get({ action: "health" }).build, ttPing.build, "TT GET health build");
