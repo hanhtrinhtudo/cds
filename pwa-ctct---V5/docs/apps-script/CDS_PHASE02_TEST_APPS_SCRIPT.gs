@@ -1262,10 +1262,28 @@ function actionAssessmentSubmit_(body){
 function actionAssessmentResults_(body){
   var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
   var type=body.assessmentType?String(body.assessmentType):'';
+  // Phạm vi quản lý: admin toàn phạm vi; quản lý khác chỉ người học cùng
+  // đơn vị hoặc thuộc phạm vi dân quân được cấp. Lịch sử người đã ra khỏi
+  // lực lượng giữ nguyên (không lọc theo forceStatus), chỉ ghi chú trạng
+  // thái + retakeEligible để điều kiện thi lại kiểm tra riêng.
+  var usersById={};listAllUsers_().forEach(function(u){usersById[u.id]=u;});
+  var inScope=function(r){
+    if(String(r.UserID)===actor.id)return true;
+    if(!manager)return false;
+    if(actor.role==='admin')return true;
+    var learner=usersById[String(r.UserID)];
+    if(!learner)return false;
+    if(canManageMilitiaForce_(actor)&&isMilitiaUser_(learner))return true;
+    return !!actor.unit&&canonicalUnitName_(learner.organizationName||learner.unit)===canonicalUnitName_(actor.unit);
+  };
+  var seenAttempt={};
   var items=qbResultRows_().filter(function(r){
-    return(!type||(r.AssessmentType||'official')===type)&&
-      (!body.examId||String(r.ExamID)===String(body.examId))&&
-      (manager||String(r.UserID)===actor.id);
+    var key=String(r.AttemptID||r.ResultID||'');
+    if(key&&seenAttempt[key])return false;
+    var keep=(!type||(r.AssessmentType||'official')===type)&&
+      (!body.examId||String(r.ExamID)===String(body.examId))&&inScope(r);
+    if(keep&&key)seenAttempt[key]=true;
+    return keep;
   }).map(function(r){
     var copy=publicRow_(r);delete copy.SnapshotJSON;
     copy.id=String(r.AttemptID||r.ResultID);copy.examId=String(r.ExamID);copy.userId=String(r.UserID);
@@ -1277,6 +1295,12 @@ function actionAssessmentResults_(body){
     copy.questionIds=qbParse_(r.QuestionIDsJSON,[]);copy.answers=qbParse_(r.AnswersJSON,{});
     copy.remediationAssignmentId=r.RemediationAssignmentID||'';
     copy.baselineAttemptId=r.BaselineAttemptID||'';
+    var learner=usersById[String(r.UserID)]||{};
+    copy.username=learner.username||'';copy.userName=learner.fullName||'';
+    copy.unit=learner.organizationName||learner.unit||'';
+    copy.forceStatus=learner.forceStatus||'';
+    copy.retakeEligible=learner.forceStatus!=='left_force';
+    copy.kind=r.BaselineAttemptID?'retake':'original';
     return copy;
   }).sort(function(a,b){return String(b.submittedAt).localeCompare(String(a.submittedAt));});
   var scores=items.map(function(r){return r.score;});

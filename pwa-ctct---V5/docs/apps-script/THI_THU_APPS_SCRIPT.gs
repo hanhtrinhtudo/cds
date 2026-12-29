@@ -154,6 +154,7 @@ function authUserFromToken_(token){
   var iRole = headerIndex_(uHead, ['vaitro','role']);
   var iStatus = headerIndex_(uHead, ['trangthai','status']);
   var iTarget = headerIndex_(uHead, ['doituong','target','audience','nhomdoituong']);
+  var iForce = headerIndex_(uHead, ['forcestatus','trangthailucluong']);
   if(iId < 0) throw new Error('identity_not_configured');
   for(var u = 1; u < uVals.length; u++){
     if(String(uVals[u][iId] || '') !== userId) continue;
@@ -165,7 +166,8 @@ function authUserFromToken_(token){
       userName: iName >= 0 ? String(uVals[u][iName] || '').trim() : '',
       userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
       role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : '',
-      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : ''
+      target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : '',
+      forceStatus: iForce >= 0 ? String(uVals[u][iForce] || '').trim() : ''
     };
   }
   return null;
@@ -180,7 +182,7 @@ var KNOWN_ERRORS_ = ['unknown_action','missing_folderId','missing_fileId','missi
   'auth_required','forbidden','invalid_submit_payload','attempt_id_conflict','target_mismatch',
   'bank_required','result_sheet_not_configured','result_sheet_header_mismatch','drive_copy_failed',
   'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_already_submitted',
-  'invalid_bank','question_not_in_attempt','duplicate_question','invalid_mode'];
+  'invalid_bank','question_not_in_attempt','duplicate_question','invalid_mode','learner_left_force'];
 function validAttemptId_(value){
   return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
 }
@@ -524,6 +526,109 @@ function doGet(e){
   }
 }
 
+function lookupUser_(userIdOrUsername){
+  try{
+    if(!AUTH_SHEET_ID) return {};
+    var ss = SpreadsheetApp.openById(AUTH_SHEET_ID);
+    var sh = ss.getSheetByName('Người dùng') || ss.getSheetByName('Users');
+    if(!sh) return {};
+    var vals = sh.getDataRange().getValues();
+    if(vals.length < 2) return {};
+    var head = vals[0].map(String);
+    var iId = headerIndex_(head, ['id','userid']);
+    var iUser = headerIndex_(head, ['taikhoan','username','account','email']);
+    var iName = headerIndex_(head, ['hovaten','hoten','fullname','name']);
+    var iUnit = headerIndex_(head, ['donvi','unit']);
+    var iForce = headerIndex_(head, ['forcestatus','trangthailucluong']);
+    for(var r = 1; r < vals.length; r++){
+      var row = vals[r];
+      var hit = (iId >= 0 && String(row[iId]) === String(userIdOrUsername)) ||
+        (iUser >= 0 && String(row[iUser]).trim() === String(userIdOrUsername).trim());
+      if(hit) return { userId: iId >= 0 ? String(row[iId]) : '',
+        username: iUser >= 0 ? String(row[iUser]).trim() : '',
+        userName: iName >= 0 ? String(row[iName]).trim() : '',
+        userUnit: iUnit >= 0 ? String(row[iUnit]).trim() : '',
+        forceStatus: iForce >= 0 ? String(row[iForce] || '').trim() : '' };
+    }
+  }catch(e){}
+  return {};
+}
+function isManagerRole_(role){
+  var r = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return ['admin','political_officer','instructor','leader','chi_huy','commander','manager'].indexOf(r) >= 0;
+}
+function isLeftForce_(user){
+  var f = foldText_(user && user.forceStatus || '');
+  return f === 'left_force' || f.indexOf('ra khoi') >= 0;
+}
+/** API Admin truy vấn kết quả thi thử/tự luyện theo đúng phạm vi quản
+ *  lý (admin toàn phạm vi, quản lý khác chỉ đơn vị mình), dedupe theo
+ *  attemptId, mode rõ mock/practice, lịch sử người đã ra khỏi lực lượng
+ *  giữ nguyên kèm forceStatus. Thi thử không vào sổ chính thức. */
+function adminResults_(p){
+  p = p || {};
+  var actor = requireAuth_(p.token);
+  if(!isManagerRole_(actor.role)) throw new Error('forbidden');
+  var bank = String(p.bank || p.bankId || p.examCode || '').trim();
+  var wantUser = String(p.userId || p.username || '').trim().toLowerCase();
+  var ss = resultSpreadsheet_();
+  var sum = ss.getSheetByName(SUM_SHEET_NAME);
+  if(!sum) return { ok:true, attempts: [], rows: [], total: 0 };
+  var data = sum.getDataRange().getValues();
+  if(data.length < 2) return { ok:true, attempts: [], rows: [], total: 0 };
+  var H = data[0].map(normHeader_);
+  var ix = function(label){ return H.indexOf(normHeader_(label)); };
+  var iTime = ix('Thời gian'), iCode = ix('Mã đề'), iName = ix('Họ và tên'),
+    iUnit = ix('Đơn vị'), iTopic = ix('Đối tượng'), iScore = ix('Điểm'),
+    iTotal = ix('Tổng số câu'), iAttempt = ix('attemptId'),
+    iExamCode = ix('examCode'), iUsername = ix('username'), iMode = ix('mode'),
+    iWrong = ix('Sai'), iSkip = ix('Bỏ trống');
+  if([iTime,iName,iUnit,iScore,iTotal].some(function(i){ return i < 0; }))
+    throw new Error('result_sheet_header_mismatch');
+  var isAdmin = String(actor.role || '').trim().toLowerCase() === 'admin';
+  var out = [], seen = {};
+  for(var r = 1; r < data.length; r++){
+    var row = data[r];
+    var examCode = iExamCode >= 0 ? String(row[iExamCode] || '').trim() : '';
+    if(bank && examCode !== bank) continue;
+    var username = iUsername >= 0 ? String(row[iUsername] || '').trim() : '';
+    var learner = username ? lookupUser_(username) : {};
+    var unit = String(row[iUnit] || '').trim() || learner.userUnit || '';
+    if(!isAdmin && (!actor.userUnit || !unit ||
+       foldText_(actor.userUnit) !== foldText_(unit))) continue;
+    if(wantUser && wantUser !== username.toLowerCase() &&
+       wantUser !== String(learner.userId || '').toLowerCase()) continue;
+    var attemptId = iAttempt >= 0 ? String(row[iAttempt] || '').trim() : '';
+    var key = attemptId || ('legacy_tt_' + r);
+    if(seen[key]) continue;
+    var total = Number(row[iTotal] || 0);
+    if(!(total > 0)) continue;
+    seen[key] = true;
+    var correct = Number(row[iScore] || 0);
+    out.push({
+      attemptId: attemptId || key, examCode: examCode, bankId: examCode,
+      code: iCode >= 0 ? row[iCode] : '',
+      userId: learner.userId || '', username: username,
+      userName: String(row[iName] || '').trim(), name: String(row[iName] || '').trim(),
+      unit: unit, userUnit: unit,
+      target: iTopic >= 0 ? String(row[iTopic] || '') : '',
+      mode: iMode >= 0 ? String(row[iMode] || 'mock') : 'mock',
+      assessmentType: 'mock',
+      correct: correct, total: total,
+      wrong: iWrong >= 0 && row[iWrong] !== '' ? Number(row[iWrong] || 0) : null,
+      skip: iSkip >= 0 && row[iSkip] !== '' ? Number(row[iSkip] || 0) : null,
+      score: total ? Math.round(correct / total * 100) / 10 : 0,
+      score10: total ? Math.round(correct / total * 100) / 10 : 0,
+      ts: row[iTime], submittedAt: row[iTime],
+      forceStatus: learner.forceStatus || '',
+      retakeEligible: !isLeftForce_(learner)
+    });
+  }
+  out.sort(function(a,b){ return String(b.ts).localeCompare(String(a.ts)); });
+  return { ok:true, scope: isAdmin ? 'all' : 'unit', unit: actor.userUnit || '',
+    attempts: out.slice(0, 500), rows: out.slice(0, 500), total: out.length };
+}
+
 /** myResults: chỉ lượt của tài khoản trong token; name/unit client gửi bị bỏ qua. */
 function myResults_(p){
   const actor = requireAuth_(p.token);
@@ -734,6 +839,7 @@ function doPost(e){
     if (action === 'startAttempt') return json_(startTtAttempt_(payload));
     if (action === 'submitResult') return json_(submitMockResult_(payload));
     if (action === 'myResults') return json_(myResults_(payload));
+    if (action === 'adminResults') return json_(adminResults_(payload));
     return json_({ ok:false, error:'unknown_action' });
   } catch(err) {
     return errorJson_(err);

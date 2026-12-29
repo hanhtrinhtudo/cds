@@ -124,6 +124,7 @@ function authUserFromToken_(token){
   var iStatus = headerIndex_(uHead, ['trangthai','status']);
   var iTarget = headerIndex_(uHead, ['doituong','target','audience','nhomdoituong']);
   var iCategory = headerIndex_(uHead, ['militiacategory','nhomluc luong','nhomlaucluong','category']);
+  var iForce = headerIndex_(uHead, ['forcestatus','trangthailucluong']);
   if(iId < 0) throw new Error('identity_not_configured');
   for(var u = 1; u < uVals.length; u++){
     if(String(uVals[u][iId] || '') !== userId) continue;
@@ -136,7 +137,8 @@ function authUserFromToken_(token){
       userUnit: iUnit >= 0 ? String(uVals[u][iUnit] || '').trim() : '',
       role: iRole >= 0 ? String(uVals[u][iRole] || '').trim() : '',
       target: iTarget >= 0 ? String(uVals[u][iTarget] || '').trim() : '',
-      militiaCategory: iCategory >= 0 ? String(uVals[u][iCategory] || '').trim() : ''
+      militiaCategory: iCategory >= 0 ? String(uVals[u][iCategory] || '').trim() : '',
+      forceStatus: iForce >= 0 ? String(uVals[u][iForce] || '').trim() : ''
     };
   }
   return null;
@@ -153,7 +155,7 @@ var KNOWN_ERRORS_ = ['unknown_action','missing_bank','bank_not_found','bank_not_
   'start_attempt_required','invalid_attempt_id','attempt_not_found','attempt_expired',
   'attempt_already_submitted','official_attempt_already_completed','retake_not_authorized',
   'target_not_allowed','unit_not_allowed','invalid_bank','user_not_found',
-  'question_not_in_attempt','duplicate_question'];
+  'question_not_in_attempt','duplicate_question','learner_left_force'];
 function validAttemptId_(value){
   return /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(String(value || ''));
 }
@@ -272,6 +274,7 @@ function lookupUser_(userIdOrUsername){
     const iStatus = headerIndex_(head, ['trangthai','status']);
     const iTarget = headerIndex_(head, ['doituong','target','audience','nhomdoituong']);
     const iCategory = headerIndex_(head, ['militiacategory','category']);
+    const iForce = headerIndex_(head, ['forcestatus','trangthailucluong']);
 
     for(let r=1;r<vals.length;r++){
       const row = vals[r];
@@ -286,7 +289,8 @@ function lookupUser_(userIdOrUsername){
           role: iRole>=0? String(row[iRole]||'').trim(): '',
           status: iStatus>=0? String(row[iStatus]||'').trim(): '',
           target: iTarget>=0? String(row[iTarget]||'').trim(): '',
-          militiaCategory: iCategory>=0? String(row[iCategory]||'').trim(): ''
+          militiaCategory: iCategory>=0? String(row[iCategory]||'').trim(): '',
+          forceStatus: iForce>=0? String(row[iForce]||'').trim(): ''
         };
       }
     }
@@ -902,6 +906,70 @@ function isManagerRole_(role){
   var r = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   return ['admin','political_officer','instructor','leader','chi_huy','commander','manager'].indexOf(r) >= 0;
 }
+/** Đã ra khỏi lực lượng: lịch sử kết quả giữ nguyên để tra cứu, nhưng
+ *  điều kiện thi lại kiểm tra riêng — không cấp phép, không mở lượt lại. */
+function isLeftForce_(user){
+  var f = normText_(user && user.forceStatus || '');
+  return f === 'left_force' || f.indexOf('ra khoi') >= 0;
+}
+function managerScopeAllows_(actor, learnerUnit){
+  if(String(actor.role || '').trim().toLowerCase() === 'admin') return true;
+  if(!actor.userUnit || !learnerUnit) return false;
+  return normText_(normalizeUnitName_(actor.userUnit)) ===
+    normText_(normalizeUnitName_(learnerUnit));
+}
+/** API Admin truy vấn kết quả kiểm tra chính thức + kiểm tra lại theo
+ *  đúng phạm vi quản lý: admin toàn phạm vi, quản lý khác chỉ đơn vị
+ *  mình; ngoài phạm vi không lộ dòng nào. Dedupe theo attemptId, loại
+ *  lượt rõ (original/retake), người đã ra khỏi lực lượng vẫn hiện lịch
+ *  sử kèm forceStatus và retakeEligible=false. */
+function adminResults_(p){
+  p = p || {};
+  var actor = requireAuth_(p.token);
+  if(!isManagerRole_(actor.role)) throw new Error('forbidden');
+  var bankParam = safeText_(p.bank || p.bankId || '', 200);
+  var wantUser = safeText_(p.userId || p.username || '', 200).toLowerCase();
+  var sh = ensureResultsSUM_();
+  var vals = sh.getDataRange().getValues();
+  var attempts = [], seen = {};
+  for(var r = 1; r < vals.length; r++){
+    var row = vals[r];
+    var attemptId = String(row[0] || '').trim();
+    if(!attemptId || seen[attemptId]) continue;
+    var meta = {};
+    try { meta = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
+    if(bankParam && String(meta.bankId || '') !== bankParam &&
+       String(row[2] || '').trim() !== bankParam) continue;
+    var username = String(row[4] || '').trim();
+    var learner = lookupUser_(meta.userId || username);
+    var unit = String(row[5] || '').trim() || learner.userUnit || '';
+    if(!managerScopeAllows_(actor, unit)) continue;
+    if(wantUser && wantUser !== username.toLowerCase() &&
+       wantUser !== String(meta.userId || learner.userId || '').toLowerCase()) continue;
+    var total = Number(row[9] || 0);
+    if(!(total > 0)) continue;
+    seen[attemptId] = true;
+    var left = isLeftForce_(learner);
+    attempts.push({
+      attemptId: attemptId, bankId: String(meta.bankId || ''),
+      bankTitle: String(row[2] || ''), title: String(row[2] || ''),
+      userId: String(meta.userId || learner.userId || ''), username: username,
+      userName: String(row[3] || '').trim(), unit: unit, userUnit: unit,
+      kind: String(meta.kind || 'original'), assessmentType: 'official',
+      authorizationId: String(meta.authorizationId || ''),
+      baselineAttemptId: String(meta.baselineAttemptId || ''),
+      correct: Number(row[6] || 0), wrong: Number(row[7] || 0),
+      skip: Number(row[8] || 0), total: total,
+      score: Number(row[10] || 0), score10: Number(row[10] || 0),
+      ts: String(row[1] || ''), submittedAt: String(row[1] || ''),
+      forceStatus: learner.forceStatus || '',
+      retakeEligible: !left
+    });
+  }
+  attempts.sort(function(a,b){ return b.ts.localeCompare(a.ts); });
+  return { ok:true, scope: String(actor.role).toLowerCase() === 'admin' ? 'all' : 'unit',
+    unit: actor.userUnit || '', attempts: attempts.slice(0, 500), total: attempts.length };
+}
 /** Quản lý cấp phép kiểm tra lại: nhiệm vụ/quyết định ghi ở backend, người
  *  học không tự cấp cho mình; mỗi phép chỉ dùng cho đúng một lượt kiểm tra lại. */
 function grantRetake_(body){
@@ -925,6 +993,7 @@ function grantRetake_(body){
     var st = headerKey_(found.status);
     if(['active','approved','daduyet','hoatdong'].indexOf(st) < 0) throw new Error('user_not_found');
   }
+  if(isLeftForce_(found)) throw new Error('learner_left_force');
   username = found.username || username;
   userId = found.userId || userId;
   // Không tự cấp phép, kể cả admin.
@@ -1056,6 +1125,7 @@ function startAttempt_(body){
     // kết quả gốc giữ nguyên không ghi đè.
     var completed = completedOfficialAttempts_(actor, bankId, attempts);
     var authorization = null;
+    if(completed.length && isLeftForce_(actor)) throw new Error('learner_left_force');
     if(completed.length){
       var retakeSheet = ensureRetakeAuthorizations_();
       authorization = readRetakeAuthorizations_(retakeSheet).filter(function(a){
@@ -1431,6 +1501,7 @@ function doPost(e){
     if (String(body.action || '').toLowerCase() === 'grantretake') return ok_(grantRetake_(body));
     if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
     if (String(body.action || '').toLowerCase() === 'results') return ok_(results_(body));
+    if (String(body.action || '').toLowerCase() === 'adminresults') return ok_(adminResults_(body));
     return err_('unknown_action');
   }catch(err){ return err_(err); }
 }
