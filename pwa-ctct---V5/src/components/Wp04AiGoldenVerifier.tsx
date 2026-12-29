@@ -4,6 +4,7 @@ import {
   GOLDEN_CASES, GOLDEN_LESSON, GOLDEN_LESSON_CONTENT, GOLDEN_QUESTIONS,
   evaluateGoldenCase, summarizeGolden, type GoldenCase, type GoldenResponse,
 } from "../utils/aiGolden25";
+import { BUILD_INFO } from "../config/buildInfo";
 
 // WP-04 AI-04 golden-25 live harness. Deploy Preview TEST only: seeds a
 // synthetic TEST lesson + 5 published questions + one synthetic learner with
@@ -268,6 +269,10 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
           : "WP04 AI GOLDEN25 FAIL — AI-04 remains PARTIAL";
       const result = {
         result: verdict, generatedAt: new Date().toISOString(),
+        // Build stamp so WP-06 can accept this evidence only for the
+        // exact HEAD it was produced on (never a stale/other build).
+        commitRef: BUILD_INFO.commitRef, appVersion: BUILD_INFO.appVersion,
+        deployId: BUILD_INFO.deployId,
         environment: "Deploy Preview TEST / V6_PRO_SHEET_API_REBUILT_STAGING",
         viewport: { width: window.innerWidth, height: window.innerHeight },
         runId, aiStatus, setupChecks, summary, cases: results,
@@ -281,6 +286,8 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
       const result = {
         result: "WP04 AI GOLDEN25 SETUP FAIL — AI-04 remains PARTIAL",
         generatedAt: new Date().toISOString(),
+        commitRef: BUILD_INFO.commitRef, appVersion: BUILD_INFO.appVersion,
+        deployId: BUILD_INFO.deployId,
         environment: "Deploy Preview TEST / V6_PRO_SHEET_API_REBUILT_STAGING",
         viewport: { width: window.innerWidth, height: window.innerHeight },
         setupChecks, error: clean(error?.message || error),

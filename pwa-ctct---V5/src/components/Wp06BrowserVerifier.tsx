@@ -13,7 +13,8 @@ import { legacyResultsToAttempts } from "../utils/examHistoryRestore";
 import { resolveRemediationOutcome } from "../utils/remediation";
 import {
   aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
-  extractBackupEvidence, findRemediationPair, isWp06VerifierGate,
+  extractBackupEvidence, findRemediationPair, focusOrderProblems,
+  goldenEvidenceProblems, isWp06VerifierGate,
   probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
   WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID,
   type Wp06Check, type Wp06CheckStatus,
@@ -26,9 +27,11 @@ import { BUILD_INFO } from "../config/buildInfo";
  * VERIFIED TEST endpoints (Auth / Kiểm tra / Thi thử); fail-closed
  * anywhere else. The current session token is read via
  * apiClient.getAuthToken() and is never displayed, logged or exported.
- * Golden-25, the viewport matrix and screen-reader checks stay
- * BLOCKED/UNVERIFIED here — this verifier never substitutes for them,
- * and the summary is never DONE while anything is FAIL/BLOCKED.
+ * Golden-25 joins the verdict only from the separate live verifier's
+ * own session evidence for this exact build (commitRef + freshness +
+ * 25/25 + security 5/5); otherwise BLOCKED with the exact route.
+ * Learner-RBAC, viewport matrix and screen-reader stay BLOCKED here.
+ * The summary is never DONE while anything is FAIL/BLOCKED.
  */
 export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any }) {
   const [running, setRunning] = useState(false);
@@ -36,6 +39,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
   const [evidence, setEvidence] = useState<any>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const dialogResult = useRef<string>("");
+  const runningRef = useRef(false);
   const allowed = useMemo(() => isWp06VerifierGate({
     hostname: location.hostname, search: location.search,
     verifiedTestPreview: isVerifiedTestPreview(), role: currentUser?.role,
@@ -50,8 +54,31 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
   }
 
   const run = async () => {
-    if (running) return;
-    setRunning(true); setLog([]); setEvidence(null);
+    if (runningRef.current) return;
+    runningRef.current = true;
+    // Focus-order probe FIRST, while wp06-run is still enabled: probing
+    // mid-run excluded the disabled run button and reported the false
+    // FAIL tabbables=3 first=(none) at c0e022f. Clear stale evidence,
+    // let the download button unmount, then traverse focus for real in
+    // natural DOM order and restore focus to the run button.
+    setLog([]); setEvidence(null);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const focusRoot = document.getElementById("wp06-verifier");
+    const focusTabbables = [...(focusRoot?.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])') || [])]
+      .filter(el => (el as HTMLElement).getBoundingClientRect().height > 0) as HTMLElement[];
+    const focusDescriptors = focusTabbables.map(el => ({
+      id: el.id || "(none)", tabIndex: el.tabIndex,
+      disabled: (el as HTMLButtonElement).disabled === true, visible: true,
+    }));
+    const traversedIds: string[] = [];
+    for (const el of focusTabbables) {
+      el.focus();
+      traversedIds.push(document.activeElement === el ? (el.id || "(none)") : `(not-focused:${el.id || "none"})`);
+    }
+    document.getElementById("wp06-run")?.focus();
+    const focusProblems = focusOrderProblems(focusDescriptors, traversedIds);
+    setRunning(true);
     const checks: Wp06Check[] = [];
     const token = apiClient.getAuthToken();
     const authUrl = previewEnvValue("VITE_LEGACY_AUTH_API_URL") || getPersistenceApiUrl();
@@ -281,7 +308,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       // denial is NOT simulated; only no/invalid-token + valid-admin
       // probes run, and that limit is recorded explicitly.
       check("rbac", "LEARNER-PROBE-SCOPE", "BLOCKED",
-        "không có token learner trong phiên này: chỉ probe no-token/invalid-token + valid admin, không giả lập learner");
+        "không có token learner trong phiên Admin này: chỉ probe no-token/invalid-token + valid admin, không giả lập learner. Đường chạy riêng: đăng nhập Người học synthetic đang phục vụ trên cùng Preview, gọi API quản trị (adminResults/analytics adminlist) phải bị từ chối không lộ dữ liệu, ghi kết quả kèm HEAD; hoặc cấp token learner TEST qua kho bảo mật cho phiên probe riêng");
       const rbacValid = async (id: string, runProbe: () => Promise<{ httpStatus: number; json: any }>,
         rowsOf: (json: any) => number) => {
         try {
@@ -415,9 +442,27 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         check("remediation", "REMEDIATION-SURFACES", "FAIL", errText(e));
       }
 
-      // ---- 5. Golden-25: separate verifier, UNVERIFIED here ----------
-      check("golden", "GOLDEN-25", "BLOCKED",
-        "UNVERIFIED trong verifier này: chạy riêng ?wp04_ai_golden=1 (link bên dưới); kết quả Golden không được thay thế bằng verifier WP-06");
+      // ---- 5. Golden-25: separate live evidence, same build only -----
+      // Accepted into this verdict ONLY from ?wp04_ai_golden=1 session
+      // evidence stamped with this exact commitRef, fresh, 25/25,
+      // security 5/5, setup PASS. Absent/stale/other-build = BLOCKED
+      // with the exact route; never inferred from WP-06 probes.
+      let goldenEvidence: any = null;
+      try { goldenEvidence = JSON.parse(sessionStorage.getItem("wp04-ai-golden-evidence") || "null"); }
+      catch { goldenEvidence = null; }
+      const goldenProblems = goldenEvidenceProblems(goldenEvidence, BUILD_INFO.commitRef);
+      (manifest as any).golden = goldenEvidence ? {
+        result: String(goldenEvidence.result || ""), generatedAt: String(goldenEvidence.generatedAt || ""),
+        commitRef: String(goldenEvidence.commitRef || ""),
+        pass: goldenEvidence.summary?.pass, securityPass: goldenEvidence.summary?.groups?.security?.pass,
+      } : null;
+      if (goldenProblems.length === 0) {
+        passFail("golden", "GOLDEN-25", true,
+          `evidence riêng ?wp04_ai_golden=1 cùng HEAD commitRef=${BUILD_INFO.commitRef} generatedAt=${goldenEvidence.generatedAt} 25/25 PASS security 5/5 setup PASS`);
+      } else {
+        check("golden", "GOLDEN-25", "BLOCKED",
+          `chưa có bằng chứng Golden hợp lệ cho HEAD này: ${goldenProblems.join("; ")}. Đường chạy riêng: mở link Golden-25 bên dưới (cùng tab, Admin synthetic), chạy xong quay lại ?wp06_verify=1 chạy lại`);
+      }
 
       // ---- 6. Accessibility on the real DOM --------------------------
       try {
@@ -438,14 +483,13 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           Boolean(document.documentElement.lang) && imgsNoAlt.length === 0
             && fieldsNoLabel.length === 0 && unnamed.length === 0,
           `lang=${document.documentElement.lang || "(missing)"} imgNoAlt=${imgsNoAlt.length} fieldsNoLabel=${fieldsNoLabel.length} unnamedControls=${unnamed.length}`);
-        const tabbables = [...(root?.querySelectorAll(
-          'button:not([disabled]), a[href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])') || [])]
-          .filter(el => (el as HTMLElement).getBoundingClientRect().height > 0) as HTMLElement[];
-        const positiveTabindex = tabbables.filter(el => el.tabIndex > 0).length;
-        passFail("a11y", "FOCUS-ORDER",
-          tabbables.length > 0 && positiveTabindex === 0
-            && tabbables[0]?.id === "wp06-run",
-          `tabbables=${tabbables.length} first=${tabbables[0]?.id || "(none)"} positiveTabindex=${positiveTabindex} (thứ tự DOM tự nhiên)`);
+        // Focus order was probed before wp06-run was disabled (see run());
+        // assertion is stricter than before: exact sequence + real focus
+        // traversal + no positive tabindex + none disabled/hidden.
+        const tabbables = focusTabbables;
+        const positiveTabindex = focusDescriptors.filter(d => d.tabIndex > 0).length;
+        passFail("a11y", "FOCUS-ORDER", focusProblems.length === 0,
+          `tabbables=${tabbables.length} first=${focusDescriptors[0]?.id || "(none)"} sequence=${focusDescriptors.map(d => d.id).join(">")} traversed=${traversedIds.join(">")} positiveTabindex=${positiveTabindex}${focusProblems.length ? ` problems=${focusProblems.join("; ")}` : " (thứ tự DOM tự nhiên, focus thật từng control)"}`);
         const smallTouch = tabbables.filter(el => {
           const r = el.getBoundingClientRect();
           return r.height < 44 || r.width < 44;
@@ -486,9 +530,9 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
             && document.activeElement === opener,
           `Escape đóng dialog, onConfirm không chạy, focus trả về nút mở=${document.activeElement === opener}`);
         check("a11y", "VIEWPORT-MATRIX", "BLOCKED",
-          "cần chạy riêng 360/390/430/768/1024/1366/1920 bằng ?wp04_mobile=<width> hoặc DevTools; lượt này chỉ chứng minh viewport hiện tại");
+          "đường chạy riêng: ?wp05_verify=1 tại từng viewport 360/390/430/768/1024/1366/1920 (DevTools device toolbar hoặc ?wp04_mobile=<width>), ghi PASS từng kích thước; lượt này chỉ chứng minh viewport hiện tại");
         check("a11y", "SCREEN-READER", "BLOCKED",
-          "screen reader manual UNVERIFIED: cần kiểm chứng thủ công (NVDA/VoiceOver), không suy từ DOM probes");
+          "screen reader manual UNVERIFIED: đường chạy riêng thủ công NVDA/VoiceOver trên Admin + Người học (heading/landmark, tên nút/trường, thứ tự Tab, thông báo lỗi tải), ghi người kiểm/công cụ/kết quả; không suy từ DOM probes");
       } catch (e: any) {
         check("a11y", "A11Y-DOM", "FAIL", errText(e));
       }
@@ -526,9 +570,10 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       setEvidence({
         generatedAt: new Date().toISOString(),
         manifest, summary, checks,
-        note: "Token/secret/full endpoint URL không nằm trong evidence. Golden/viewport-matrix/screen-reader/learner-RBAC là BLOCKED/UNVERIFIED cho đến khi chạy riêng.",
+        note: "Token/secret/full endpoint URL không nằm trong evidence. Golden chỉ PASS từ evidence riêng cùng HEAD; learner-RBAC/viewport-matrix/screen-reader là BLOCKED/UNVERIFIED cho đến khi chạy riêng theo đường ghi trong từng check.",
       });
       setRunning(false);
+      runningRef.current = false;
     }
   };
 
@@ -545,6 +590,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           Chạy kiểm chứng live WP-06
         </Button>
         <a
+          id="wp06-golden-link"
           className="inline-flex min-h-11 min-w-11 items-center rounded-xl border px-4 text-sm font-bold underline"
           href={`${location.pathname}?wp04_ai_golden=1`}
         >
@@ -561,7 +607,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           height={44}
           src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Crect width='44' height='44' fill='%23a41919'/%3E%3C/svg%3E"
         />
-        <Input label="Trường mẫu có nhãn" placeholder="Nhập thử để kiểm tra nhãn" />
+        <Input id="wp06-sample-input" label="Trường mẫu có nhãn" placeholder="Nhập thử để kiểm tra nhãn" />
       </section>
       <ConfirmDialog
         open={dialogOpen}
@@ -578,6 +624,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       )}
       {evidence && (
         <Button
+          id="wp06-download-evidence"
           variant="secondary"
           onClick={() => {
             const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
