@@ -277,3 +277,6 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## Lệch Hồ sơ/Kiểm tra sau kiểm tra lại (baseline effb78b)
 - Chỉ frontend, không deploy lại Apps Script TEST. Sau upload PR #4 ghi HEAD/CI/Preview/Deploy ID.
 - Live: Hồ sơ TEST-WP03-B1 đúng 2 lượt (gốc 0/10 nhãn Kiểm tra chính thức, kiểm tra lại 10/10 nhãn Kiểm tra lại), không dòng 5/10; kế hoạch liên kết Đã hoàn thành; Chất lượng trước 0/10 sau 10/10. Chưa live thì BLOCKED, Production NO-GO, 7 Release Gate bảo lưu.
+
+## Final Closure 2840ab8 — RC chờ chốt live
+Baseline PR #4 2840ab8, CI #764, Preview deploy 6b339778948ff81f096c97c0. Sau upload bản Final Closure phải ghi HEAD cuối, Actions, Netlify Deploy ID, version Auth/Kiểm tra/Thi thử TEST, SHA-256 backend/artifact Preview-Production riêng, Golden-25/a11y/RBAC/phân trang/backup-restore live. Chưa đủ thì BLOCKED, không DONE; Production NO-GO, không merge.
