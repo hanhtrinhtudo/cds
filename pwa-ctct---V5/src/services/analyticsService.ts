@@ -67,7 +67,10 @@ export interface AnalyticsFilters {
   userId?: string;
   query?: string;
   limit?: number;
+  pageSize?: number;
+  cursor?: string;
 }
+export interface AnalyticsEventsPage { items: AnalyticsEventRecord[]; total?: number; pageSize?: number; hasNext?: boolean; nextCursor?: string | null; complete?: boolean }
 
 export interface AnalyticsSummary {
   totalUsers?: number;
@@ -256,6 +259,32 @@ export const normalizeAnalyticsEvents = (events:any[]=[]):AnalyticsEventRecord[]
     .sort((a,b)=>(Date.parse(b.createdAt||"")||0)-(Date.parse(a.createdAt||"")||0));
 };
 
+export async function collectAnalyticsPages(
+  fetchPage: (cursor?: string) => Promise<AnalyticsEventsPage>, maxPages = 200
+): Promise<AnalyticsEventRecord[]> {
+  const all: AnalyticsEventRecord[] = []; const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const result = await fetchPage(cursor);
+    const items = result.items || [];
+    items.forEach(item => { const k = String(item.eventId || ""); if (!k || !seen.has(k)) { if (k) seen.add(k); all.push(item); } });
+    if (result.hasNext === undefined && result.total === undefined) {
+      // Backend chưa phân trang: trang đầy giới hạn nghĩa là có thể còn
+      // dữ liệu bị cắt — báo lỗi rõ, không coi là đầy đủ.
+      if (items.length >= 500) throw new AnalyticsError("ANALYTICS_PAGINATION_UNSUPPORTED", true);
+      return normalizeAnalyticsEvents(all);
+    }
+    if (!result.hasNext) {
+      if (result.total !== undefined && all.length < result.total)
+        throw new AnalyticsError("ANALYTICS_INCOMPLETE", true);
+      return normalizeAnalyticsEvents(all);
+    }
+    if (!result.nextCursor || result.nextCursor === cursor)
+      throw new AnalyticsError("ANALYTICS_CURSOR_INVALID", true);
+    cursor = result.nextCursor;
+  }
+  throw new AnalyticsError("ANALYTICS_TOO_MANY_PAGES", true);
+}
 export const analyticsService = {
   async health(token?: string): Promise<AnalyticsHealth> {
     return request<AnalyticsHealth>("analytics.health", token);
@@ -275,13 +304,28 @@ export const analyticsService = {
   },
 
   async getMyEvents(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
-    const result = await request<{ ok: true; items?: AnalyticsEventRecord[] }>("analytics.events.mine", token, filters as Record<string, unknown>);
-    return normalizeAnalyticsEvents(result.items || []);
+    return (await this.getMyEventsPage(token, filters)).items;
+  },
+  async getMyEventsPage(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventsPage> {
+    const result = await request<any>("analytics.events.mine", token, filters as Record<string, unknown>);
+    return { ...result, items: normalizeAnalyticsEvents(result.items || []) };
+  },
+  /** Lấy ĐỦ mọi trang theo cursor máy chủ; không cắt âm thầm ở giới hạn
+   * trang. Backend cũ không trả hasNext/total mà trả đúng giới hạn trang
+   * thì ném lỗi chưa đầy đủ thay vì công bố số tối thiểu như số cuối. */
+  async getMyEventsAll(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
+    return collectAnalyticsPages(cursor => this.getMyEventsPage(token, { ...filters, cursor, pageSize: filters.pageSize || 200 }));
   },
 
   async adminListEvents(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
-    const result = await request<{ ok: true; items?: AnalyticsEventRecord[] }>("analytics.events.adminlist", token, filters as Record<string, unknown>);
-    return normalizeAnalyticsEvents(result.items || []);
+    return (await this.adminListEventsPage(token, filters)).items;
+  },
+  async adminListEventsPage(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventsPage> {
+    const result = await request<any>("analytics.events.adminlist", token, filters as Record<string, unknown>);
+    return { ...result, items: normalizeAnalyticsEvents(result.items || []) };
+  },
+  async adminListEventsAll(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
+    return collectAnalyticsPages(cursor => this.adminListEventsPage(token, { ...filters, cursor, pageSize: filters.pageSize || 500 }));
   },
 
   async getAdminSummary(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsSummary> {
