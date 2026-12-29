@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { buildUnifiedReport, attemptInReportScope } from "../src/services/reportService.ts";
 import { mergeExamHistory } from "../src/utils/examHistoryRestore.ts";
 import { officialSummary, mockAttempts, officialAttempts, last30DaysWindow } from "../src/utils/assessment.ts";
+import { realEffectivenessMetrics } from "../src/utils/educationQualityRecords.ts";
+import { buildLearnerProfile } from "../src/utils/learnerProfile.ts";
+import { aggregatePracticeEvents } from "../src/utils/practiceStats.ts";
 
 // WP-06: Báo cáo phải dùng cùng nguồn kết quả Admin với Kiểm tra/Hồ sơ/
 // Chất lượng (examAttempts = getExamHistory gồm getAdminExamResults),
@@ -64,7 +67,7 @@ const practice = report.sections.find(s => s.id === "practice")!;
 assert.equal(official.metrics[0].value, kiemTraOfficial.count, "Báo cáo = Kiểm tra: lượt chính thức cùng kỳ/phạm vi");
 assert.equal(official.metrics[0].value, 5, "gốc + kiểm tra lại + 2 lịch sử ra khỏi lực lượng + kỳ khóa sổ; thi thử/phòng ngoài phạm vi không cộng");
 assert.equal(official.metrics[1].value, kiemTraOfficial.people, "Báo cáo = Kiểm tra: số người");
-assert.equal(practice.metrics[3].value, kiemTraMock.length, "Báo cáo = Kiểm tra: lượt thi thử tách riêng");
+assert.equal(practice.metrics.find(m => m.label === "Lượt thi thử")?.value, kiemTraMock.length, "Báo cáo = Kiểm tra: lượt thi thử tách riêng");
 assert.match(official.metrics[0].detail || "", /kiểm tra lại 1 lượt/, "Báo cáo nêu kiểm tra lại, gốc giữ nguyên");
 assert.match(official.metrics[0].detail || "", /ra khỏi lực lượng 2 lượt/, "lịch sử ra khỏi lực lượng được bảo toàn trong Báo cáo");
 const quality = officialSummary(merged, ["u1", "u2", "gone"], { exams, ...window30 });
@@ -73,7 +76,7 @@ assert.equal(officialAttempts(merged, ["u1"], { exams, ...window30 }).length, 3,
 assert.equal(officialAttempts(merged, ["u2"], { exams, ...window30 }).length, 1, "Hồ sơ người ra khỏi lực lượng còn lịch sử");
 
 // Quân số hiện tại loại người ra khỏi lực lượng, lịch sử vẫn tính ở trên.
-const strength = report.activity.find(m => m.label === "Quân số thuộc phạm vi lọc")!;
+const strength = report.activity.find(m => m.label === "Quân số hiện tại thuộc phạm vi lọc")!;
 assert.equal(strength.value, 1, "quân số hiện tại chỉ u1; u2 ra khỏi lực lượng không tính, dept ngoài phạm vi");
 
 // Lọc theo kỳ khóa sổ: số liệu kỳ khóa không sai lệch, không nhân bản.
@@ -91,5 +94,69 @@ const village = buildUnifiedReport({
   sources: { official: { state: "ok" } },
 } as any);
 assert.equal(village.sections[0].metrics[0].value, 3, "thôn YT01: gốc + kiểm tra lại + kỳ khóa của u1");
+
+// --- Lệch live HEAD 46c277a: Hiệu quả / quân số / Hồ sơ / practice ---
+// Kỳ khóa HC-KT của người ngoài phạm vi (MEMBER Phòng HC-KT) không vào
+// Hiệu quả/Chất lượng/Báo cáo; kỳ khóa trong phạm vi giữ nguyên ở trên.
+const deptLocked = at("hckt-dept", "hckt", "dept", 2);
+const withDeptLocked = [...merged, deptLocked];
+const eff = realEffectivenessMetrics({
+  topics: [], progress: [], learnerIds: ["u1"],
+  officialLearnerIds: ["u1", "u2", "gone"],
+  examAttempts: withDeptLocked, exams,
+  periodStart: "2026-12-01", periodEnd: "2026-12-29",
+});
+assert.equal(eff.knowledgeCount, kiemTraOfficial.count, "Hiệu quả = Kiểm tra/Báo cáo: kỳ khóa HC-KT ngoài phạm vi không cộng");
+const qualityCenter = readFileSync(new URL("../src/components/PoliticalEducationQualityCenter.tsx", import.meta.url), "utf8");
+assert.ok(qualityCenter.includes("officialLearnerIds"), "Hiệu quả dùng phạm vi lịch sử chính thức riêng, không phải mọi MEMBER");
+assert.ok(qualityCenter.includes("attemptInReportScope"), "Chất lượng/Hiệu quả cùng phạm vi Báo cáo/Kiểm tra");
+
+// Quân số hiện tại một định nghĩa với Người học: hồ sơ lực lượng Yên Thế
+// đang phục vụ + tạm vắng; quản lý không hồ sơ lực lượng và trùng tài
+// khoản không cộng; ra khỏi lực lượng loại khỏi quân số, giữ lịch sử.
+const strengthReport = buildUnifiedReport({
+  users: [
+    ...users,
+    { id: "u3", username: "u3", fullName: "Tạm vắng", organizationName: "Ban CHQS xã Yên Thế", villageId: "YT03", militiaCategory: "mobile", forceStatus: "temporarily_absent" },
+    { id: "mgr", username: "mgr", fullName: "Cán bộ quản lý", organizationName: "Ban CHQS xã Yên Thế", role: "political_officer" },
+    { id: "u1dup", username: "u1", fullName: "Trùng tài khoản", organizationName: "Ban CHQS xã Yên Thế", villageId: "YT01", militiaCategory: "mobile", forceStatus: "active" },
+    { id: "u1", username: "u1", fullName: "Người học A", organizationName: "Ban CHQS xã Yên Thế", villageId: "YT01", militiaCategory: "mobile", forceStatus: "active" },
+  ],
+  exams, assessmentAttempts: merged, now,
+  filters: { period: "30d", kind: "all" },
+  sources: { official: { state: "ok" }, analytics: { state: "ok" } },
+} as any);
+const strength2 = strengthReport.activity.find(m => m.label === "Quân số hiện tại thuộc phạm vi lọc")!;
+assert.equal(strength2.value, 2, "quân số hiện tại = đang phục vụ u1 + tạm vắng u3; quản lý/trùng/ra khỏi lực lượng không cộng");
+assert.match(strength2.detail || "", /ra khỏi lực lượng 1/, "chi tiết quân số nêu người ra khỏi lực lượng không tính");
+
+// Practice: lượt nộp gồm lượt không điểm, điểm TB chỉ từ lượt có điểm.
+const practiceEvents = [
+  { id: "p1", eventType: "QUIZ_SUBMIT", userId: "u1", resourceId: "t1", score: 6, createdAt: "2026-12-28T08:00:00+07:00" },
+  { id: "p2", eventType: "QUIZ_SUBMIT", userId: "u1", resourceId: "t1", score: null, createdAt: "2026-12-28T09:00:00+07:00" },
+  { id: "p1", eventType: "QUIZ_SUBMIT", userId: "u1", resourceId: "t1", score: 6, createdAt: "2026-12-28T08:00:00+07:00" },
+];
+const agg = aggregatePracticeEvents(practiceEvents as any);
+assert.equal(agg.submittedCount, 2, "practice lượt nộp gồm lượt không điểm, dedupe");
+assert.equal(agg.scoredCount, 1, "practice lượt có điểm tách riêng");
+assert.equal(agg.average, 6, "practice TB chỉ từ lượt có điểm");
+const practiceReport = buildUnifiedReport({
+  users, exams, assessmentAttempts: merged, analyticsEvents: practiceEvents, now,
+  filters: { period: "30d", kind: "practice" },
+  sources: { official: { state: "ok" }, analytics: { state: "ok" } },
+} as any);
+const practiceSection2 = practiceReport.sections.find(s => s.id === "practice")!;
+assert.equal(practiceSection2.metrics.find(m => m.label === "Lượt nộp ôn tập")?.value, 2, "Báo cáo lượt nộp ôn tập = lịch sử 2 lượt");
+assert.equal(practiceSection2.metrics.find(m => m.label === "Lượt ôn tập có điểm")?.value, 1, "Báo cáo nhãn rõ lượt có điểm");
+assert.equal(practiceSection2.metrics.find(m => m.label === "Điểm ôn tập trung bình")?.value, 6, "Báo cáo TB ôn tập từ lượt có điểm");
+
+// Hồ sơ: tóm tắt dùng cùng lịch sử chính thức/thi thử đã hiển thị.
+const profile = buildLearnerProfile({ userId: "u1", exams, examAttempts: merged });
+assert.equal(profile.summary.officialCount, 3, "Hồ sơ tóm tắt chính thức khớp lịch sử (gốc+kiểm tra lại+kỳ khóa)");
+assert.equal(profile.summary.mockCount, 1, "Hồ sơ tóm tắt thi thử khớp lịch sử");
+assert.notEqual(profile.summary.officialAverage, null, "Hồ sơ điểm TB không còn -- khi lịch sử có lượt");
+const profileV2 = readFileSync(new URL("../src/components/admin/force/ElectronicLearningProfileV2.tsx", import.meta.url), "utf8");
+assert.ok(profileV2.includes("buildLearnerProfile"), "Tóm tắt/rủi ro Hồ sơ đọc cùng lịch sử kiểm tra");
+assert.ok(profileV2.includes("deriveRisks(peqi, summary, events, examHistory)"), "Rủi ro Hồ sơ xét lịch sử kiểm tra/thi thử");
 
 console.log("wp06-report-unified: PASS (Báo cáo=Kiểm tra=Hồ sơ=Chất lượng cùng kỳ/phạm vi, dedupe, gốc+kiểm tra lại, ra khỏi lực lượng giữ lịch sử ngoài quân số hiện tại, kỳ khóa không sai lệch)");

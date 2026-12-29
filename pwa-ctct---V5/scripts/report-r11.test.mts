@@ -82,7 +82,7 @@ assert.match(report.activity[0].detail || "", /1 lượt/);
 assert.equal(section("task").metrics[1].value, 50); // 1/2 nhiệm vụ bắt buộc đến hạn, miễn không vào mẫu số
 assert.equal(section("task").metrics[1].detail, "1/2 nhiệm vụ");
 assert.equal(section("practice").metrics[0].value, 1); // không tính cán bộ phòng cấp trên
-assert.equal(section("practice").metrics[3].value, 1); // thi thử tách riêng
+assert.equal(section("practice").metrics.find((m:any)=>m.label==="Lượt thi thử")?.value, 1); // thi thử tách riêng
 assert.equal(section("official").metrics[0].value, 2); // khử trùng + không cộng thi thử/phòng
 assert.equal(section("official").metrics[2].value, 6.3);
 assert.equal(section("classification").metrics[0].value, 1); // Giỏi

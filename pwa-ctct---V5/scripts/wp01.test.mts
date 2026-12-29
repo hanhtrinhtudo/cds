@@ -287,13 +287,13 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   assert.equal(deNam.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
   assert.match(String(deNam.activity.find(m=>m.label.includes("duy nhất"))?.detail),/5 sự kiện/);
   const practice=deNam.sections.find(s=>s.id==="practice")!;
-  assert.deepEqual([practice.metrics[0].value,practice.metrics[2].value],[2,5.5]);
+  assert.deepEqual([practice.metrics.find(m=>m.label==="Lượt nộp ôn tập")?.value,practice.metrics.find(m=>m.label==="Điểm ôn tập trung bình")?.value],[2,5.5]);
   const official=deNam.sections.find(s=>s.id==="official")!;
   assert.deepEqual([official.metrics[0].value,official.metrics[2].value],[0,null]);
   const byLesson=buildUnifiedReport({...base,filters:{period:"30d",kind:"all",villageId:"YT01",lessonId:"lesson_pub"}});
   assert.equal(byLesson.activity.find(m=>m.label.includes("duy nhất"))?.value,1);
-  assert.deepEqual([byLesson.sections.find(s=>s.id==="practice")!.metrics[0].value,
-    byLesson.sections.find(s=>s.id==="practice")!.metrics[2].value],[2,5.5]);
+  assert.deepEqual([byLesson.sections.find(s=>s.id==="practice")!.metrics.find(m=>m.label==="Lượt nộp ôn tập")?.value,
+    byLesson.sections.find(s=>s.id==="practice")!.metrics.find(m=>m.label==="Điểm ôn tập trung bình")?.value],[2,5.5]);
   const { resolvePreviewEnv } = await import("../src/config/previewBackend.ts");
   const pins = { testBackendUrl: "https://test-pin.example/exec",
     previewCatalogUrl: "https://catalog-pin.example/exec",

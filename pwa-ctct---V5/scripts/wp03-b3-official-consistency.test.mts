@@ -107,8 +107,8 @@ const section = (r: any, id: string) => r.sections.find((s: any) => s.id === id)
 assert.deepEqual(section(report, "official").metrics.map((m: any) => m.value), [3, 2, 5, 66.7]);
 assert.deepEqual(section(report, "classification").metrics.map((m: any) => m.value), [1, 0, 1, 1]);
 // Thi thử tách riêng ở mục ôn tập/thi thử, không cộng vào chính thức.
-assert.equal(section(report, "practice").metrics[3].value, 2);
-assert.equal(section(report, "practice").metrics[4].value, 10);
+assert.equal(section(report, "practice").metrics.find((m:any)=>m.label==="Lượt thi thử")?.value, 2);
+assert.equal(section(report, "practice").metrics.find((m:any)=>m.label==="Điểm thi thử trung bình")?.value, 10);
 
 // Lọc kỳ trong Báo cáo khớp bộ chọn dùng chung.
 const reportE1 = buildUnifiedReport({ ...reportInput, filters: { period: "30d", kind: "all", examId: "e1" } } as any);
@@ -137,8 +137,8 @@ assert.equal(section(failed, "official").state, "error");
 assert.ok(section(failed, "official").metrics.every((m: any) => m.value === null));
 assert.ok(section(failed, "classification").metrics.every((m: any) => m.value === null));
 // Số thi thử lấy từ cùng nguồn kết quả: lỗi nguồn => null, không phải 0.
-assert.equal(section(failed, "practice").metrics[3].value, null);
-assert.equal(section(failed, "practice").metrics[4].value, null);
+assert.equal(section(failed, "practice").metrics.find((m:any)=>m.label==="Lượt thi thử")?.value, null);
+assert.equal(section(failed, "practice").metrics.find((m:any)=>m.label==="Điểm thi thử trung bình")?.value, null);
 const failedCsv = buildReportExportRows(failed, { period: "30d", kind: "all" } as any, now);
 assert.ok(failedCsv.some(row => row[0] === "Lượt kiểm tra chính thức" && row[1] === "Chưa có dữ liệu"));
 assert.ok(!failedCsv.some(row => row[0] === "Lượt kiểm tra chính thức" && row[1] === "0"));
@@ -149,7 +149,7 @@ const analyticsFailed = buildUnifiedReport({
   sources: { analytics: { state: "error" } }
 } as any);
 assert.equal(section(analyticsFailed, "practice").metrics[0].value, null);
-assert.equal(section(analyticsFailed, "practice").metrics[3].value, 2);
+assert.equal(section(analyticsFailed, "practice").metrics.find((m:any)=>m.label==="Lượt thi thử")?.value, 2);
 assert.deepEqual(section(analyticsFailed, "official").metrics.map((m: any) => m.value), [3, 2, 5, 66.7]);
 
 // --- Nguồn tải: đóng dấu loại, lỗi một phần là lỗi tải, không nuốt thành [] ---
