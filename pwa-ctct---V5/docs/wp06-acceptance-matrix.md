@@ -557,3 +557,36 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   PASS trong verdict; learner/viewport/screen-reader chạy riêng.
   Chưa đủ thì không DONE; 7 Release Gate PENDING PRODUCTION
   AUTHORIZATION, Production NO-GO, không merge, không mở khóa HC-KT.
+
+## Đóng 3 BLOCKED còn lại — learner-RBAC / viewport matrix / screen reader (baseline dd74f9d)
+
+- Learner-RBAC: cổng riêng `?wp06_verify=1&wp06_learner_probe=1` chỉ mở
+  cho role `member` trên exact Deploy Preview TEST đã xác minh. Người học
+  synthetic gọi trực tiếp 5 API quản trị: Auth
+  `analytics.events.adminlist`, `admin_assignment_report`,
+  `wp06.verify.seedPagination`; Kiểm tra `adminResults`; Thi thử
+  `adminResults`. Chỉ PASS khi cả 5 bị backend từ chối, `leakedRows=0`;
+  evidence session cùng tab ghi `commitRef`/thời gian/role/môi trường
+  TEST, không token/endpoint. Admin verifier chỉ nhận evidence cùng
+  HEAD, tươi ≤2h; thiếu/cũ/khác build/lộ dữ liệu = BLOCKED/FAIL.
+- Viewport matrix: Admin verifier render app thật cùng build/phiên trong
+  iframe same-origin đúng bề rộng 360/390/430/768/1024/1366/1920, đo
+  `innerWidth`, tràn ngang, controls, touch <44px, tên truy cập, nhãn
+  trường, focus thật và nội dung đã render. Thiếu một bề rộng hoặc bất
+  kỳ lỗi nào = FAIL, không suy từ viewport hiện tại.
+- Screen reader: audit accessibility tree từ app thật ở iframe 1366px:
+  landmark banner/navigation/main, đúng một h1, thứ tự heading, roles/
+  accessible names của controls, alt, nhãn trường, aria-hidden focusable,
+  tabindex dương, trùng id và live region; dialog Escape/focus return
+  kiểm riêng. Đây là bằng chứng semantic tương đương thông tin screen
+  reader tiêu thụ, **không phải** NVDA/VoiceOver thật; spot-check
+  NVDA/VoiceOver vẫn ghi là giới hạn thủ công, không suy thành PASS.
+- Bằng chứng local vòng này: `test:wp06:live-verifier` 121 checks PASS;
+  regression WP-01..06/Golden/security/a11y/lint/build ghi ở báo cáo.
+  Chỉ frontend, backend không đổi — không deploy lại Apps Script.
+- BLOCKED live: upload PR #4 ghi HEAD/CI/Deploy ID mới; cùng một tab
+  Preview đúng HEAD: Người học synthetic chạy learner probe → đăng xuất
+  → Admin synthetic chạy Golden riêng → `?wp06_verify=1` xác nhận
+  learner-RBAC + viewport matrix + accessibility tree PASS, FAIL=0,
+  BLOCKED=0. Chưa đủ thì không DONE; 7 Release Gate PENDING PRODUCTION
+  AUTHORIZATION, Production NO-GO, không merge, không mở khóa HC-KT.

@@ -378,3 +378,20 @@ chốt, không nghiệm thu live thay bằng baseline cũ.
   SHA-256 3 Apps Script giữ nguyên vòng stamp trước (không deploy lại);
   evidence JSON FAIL=0 mới xét DONE TEST; còn BLOCKED thì BLOCKED.
   Production NO-GO, không merge, không mở khóa sổ HC-KT.
+
+## Đóng learner-RBAC / viewport / screen reader (baseline dd74f9d)
+
+- Thứ tự live cùng một tab, Preview đúng HEAD cuối: (1) Người học
+  synthetic đang phục vụ mở `?wp06_verify=1&wp06_learner_probe=1`, chạy
+  5 probe API quản trị Auth/Kiểm tra/Thi thử, cả 5 phải denied +
+  leakedRows=0; (2) đăng xuất, Admin synthetic chạy Golden
+  `?wp04_ai_golden=1`; (3) chạy `?wp06_verify=1`. Evidence learner và
+  Golden chỉ được nhận khi cùng `commitRef`, tươi ≤2h, môi trường TEST.
+- Viewport matrix tự render app thật trong iframe đúng
+  360/390/430/768/1024/1366/1920 và đo overflow/touch/label/name/focus;
+  accessibility tree lấy từ app thật 1366px. Giới hạn ghi rõ: chưa chạy
+  NVDA/VoiceOver thật, spot-check thủ công vẫn là giới hạn còn lại.
+- Chỉ frontend, không deploy lại 3 Apps Script TEST. RC manifest ghi
+  HEAD/CI/Deploy ID mới, version + SHA-256 backend giữ nguyên vòng
+  trước, evidence JSON FAIL=0/BLOCKED=0 mới xét DONE TEST. Production
+  NO-GO, không merge, không mở khóa sổ HC-KT, không xóa dữ liệu.
