@@ -294,7 +294,7 @@ export default function ResultsAndRanking({
     let active = true;
     setProfileLoading(true);
     learnerProfileService.load(user.id, {
-      topics, progress, quizAttempts, examAttempts, remoteResults
+      topics, progress, quizAttempts, examAttempts, remoteResults: remoteResults.filter((r: any) => r?.attemptId)
     }).then(loaded => {
       if (!active) return;
       setProfile(loaded);
@@ -310,7 +310,7 @@ export default function ResultsAndRanking({
   // Một nguồn số liệu duy nhất cho mọi mục trong hồ sơ.
   const unifiedProfile = profile || buildLearnerProfile({
     userId: user.id, topics, progress, quizAttempts, examAttempts,
-    reviews: reviewHistory, remoteResults, source: "dang-dong-bo",
+    reviews: reviewHistory, remoteResults: remoteResults.filter((r: any) => r?.attemptId), source: "dang-dong-bo",
     unavailable: profileLoading ? [] : ["hồ sơ máy chủ"]
   });
 

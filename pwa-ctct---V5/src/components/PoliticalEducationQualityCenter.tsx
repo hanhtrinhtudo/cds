@@ -34,7 +34,7 @@ import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
 import { dueMandatoryCompletion, qualityDateLabel, resolveAssignmentCompletion, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
-import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
+import { isOfficialPass, last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
 import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "../services/reportService";
 import { Button, EmptyState } from "./ui";
@@ -238,7 +238,7 @@ export default function PoliticalEducationQualityCenter({
   const recognitionStatusVn = (status: string) => RECOGNITION_STATUS_VN[status] || "Chưa xác định";
   const personName = (id?: string, fallback?: string) => displayPersonName(users.find(item => item.id === id)?.fullName || (id === user.id ? user.fullName : fallback) || "Người học");
   const unitLabelOf = (person?: User) => person?.organizationName || person?.village || person?.unitId || "Đơn vị chưa ghi";
-  const visibleRemediationPlans = dedupeRemediationRows(
+  const rawRemediationPlans = dedupeRemediationRows(
     canManageQuality ? records.remediationPlans : records.remediationPlans.filter(item => item.learnerId === user.id));
   // Before/after derived from the linked attempts themselves (first row wins
   // on alias duplicates); stored plan scores are only a fallback.
@@ -254,6 +254,15 @@ export default function PoliticalEducationQualityCenter({
       delta: ev.delta
     };
   };
+  // Kiểm tra lại liên kết đã đạt = minh chứng hoàn thành từ máy chủ: kế
+  // hoạch hiển thị Đã hoàn thành, không treo "Chờ kiểm tra lại".
+  const visibleRemediationPlans = rawRemediationPlans.map(plan => {
+    if (plan.status === "completed") return plan;
+    const cmp = planComparison(plan);
+    return cmp.afterScore !== undefined && isOfficialPass(cmp.afterScore)
+      ? { ...plan, status: "completed" as const, afterScore: cmp.afterScore, retestAttemptId: cmp.retestAttemptId }
+      : plan;
+  });
   const formEvidence = remediationEvidenceFor({ learnerId: remediation.learnerId, topics, progress, quizAttempts, examAttempts,
     topicId: remediation.topicId, sourceAttemptId: remediation.sourceAttemptId || undefined });
   const visibleReflections = (canManageQuality ? records.reflections : records.reflections.filter(item => item.userId === user.id))
