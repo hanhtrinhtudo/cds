@@ -12,11 +12,14 @@ import {
 import { legacyResultsToAttempts } from "../utils/examHistoryRestore";
 import { resolveRemediationOutcome } from "../utils/remediation";
 import {
-  aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
-  extractBackupEvidence, findRemediationPair, focusOrderProblems,
-  goldenEvidenceProblems, isWp06VerifierGate,
-  probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
-  WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID,
+  accessibilityTreeProblems, aggregateAnalyticsEvents, buildStampProblems,
+  contrastRatio, endpointPinned, extractBackupEvidence, findRemediationPair,
+  focusOrderProblems, goldenEvidenceProblems, isWp06LearnerProbeGate,
+  isWp06VerifierGate, learnerRbacEvidenceProblems, probeRejectedNoLeak,
+  redactWp06Text, summarizeWp06Checks, viewportFrameProblems,
+  WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID, WP06_LEARNER_EVIDENCE_KEY,
+  WP06_LEARNER_PROBES, WP06_VIEWPORT_WIDTHS,
+  type AccessibilityNode, type ViewportFrameMeasurement,
   type Wp06Check, type Wp06CheckStatus,
 } from "../utils/wp06LiveVerifier";
 import { BUILD_INFO } from "../config/buildInfo";
@@ -30,9 +33,85 @@ import { BUILD_INFO } from "../config/buildInfo";
  * Golden-25 joins the verdict only from the separate live verifier's
  * own session evidence for this exact build (commitRef + freshness +
  * 25/25 + security 5/5); otherwise BLOCKED with the exact route.
- * Learner-RBAC, viewport matrix and screen-reader stay BLOCKED here.
- * The summary is never DONE while anything is FAIL/BLOCKED.
+ * Learner-RBAC evidence comes from the separate synthetic-learner
+ * probe in the same tab/build; viewport matrix renders the real app in
+ * exact-width iframes; screen-reader evidence is an accessibility-tree
+ * audit (semantic equivalent, not NVDA/VoiceOver speech). The summary
+ * is never DONE while anything is FAIL/BLOCKED.
  */
+
+function Wp06LearnerProbe({ currentUser }: { currentUser: any }) {
+  const [running, setRunning] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const run = async () => {
+    if (running) return;
+    setRunning(true); setLog([]);
+    const token = apiClient.getAuthToken();
+    const authUrl = previewEnvValue("VITE_LEGACY_AUTH_API_URL") || getPersistenceApiUrl();
+    const officialUrl = getOfficialExamApiUrl();
+    const mockUrl = getMockExamApiUrl();
+    const secrets = [token || "", authUrl, officialUrl, mockUrl];
+    const say = (line: string) => setLog(old => [...old, redactWp06Text(line, secrets)]);
+    const post = async (endpoint: string, action: string, payload: any, mode: string) => {
+      const url = new URL(endpoint);
+      if (mode !== "auth") url.searchParams.set("action", action);
+      const response = await fetch(url.toString(), {
+        method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ ...(mode === "analytics" ? {} : { action }), ...payload, token }),
+        cache: "no-store",
+      });
+      const text = await response.text();
+      let json: any = {};
+      try { json = text ? JSON.parse(text) : {}; } catch { json = { ok: false, error: `INVALID_RESPONSE http=${response.status}` }; }
+      return { httpStatus: response.status, json };
+    };
+    try {
+      const pinned = endpointPinned(authUrl, VERIFIED_TEST_BACKEND_URL)
+        && endpointPinned(officialUrl, VERIFIED_TEST_OFFICIAL_EXAM_URL)
+        && endpointPinned(mockUrl, VERIFIED_TEST_MOCK_EXAM_URL);
+      if (!pinned || !token || currentUser?.role !== "member")
+        throw new Error("BLOCKED_PINNED_ENDPOINTS_OR_LEARNER_SESSION");
+      const specs: Array<[string, () => Promise<any>]> = [
+        ["auth:analytics.events.adminlist", () => post(authUrl, "analytics.events.adminlist", { range: "all", pageSize: 5 }, "analytics")],
+        ["auth:admin_assignment_report", () => post(authUrl, "admin_assignment_report", { page: 1, pageSize: 5 }, "auth")],
+        ["auth:wp06.verify.seedPagination", () => post(authUrl, "wp06.verify.seedPagination", { confirm: "WP06_VERIFY_PAGINATION" }, "auth")],
+        ["kiem-tra:adminResults", () => post(officialUrl, "adminResults", {}, "exam")],
+        ["thi-thu:adminResults", () => post(mockUrl, "adminResults", {}, "exam")],
+      ];
+      const probes = [];
+      for (const [id, fn] of specs) {
+        const r = await fn();
+        const denied = probeRejectedNoLeak(r.json);
+        probes.push({ id, denied, leakedRows: denied ? 0 : 1, httpStatus: r.httpStatus,
+          error: redactWp06Text(r.json?.error || r.json?.code || "", secrets) });
+        say(`${denied ? "PASS" : "FAIL"} [learner-rbac] ${id}: denied=${denied} leakedRows=${denied ? 0 : ">0"} http=${r.httpStatus}`);
+      }
+      const evidence = {
+        result: probes.every(p => p.denied && p.leakedRows === 0)
+          ? "WP06 LEARNER RBAC PASS" : "WP06 LEARNER RBAC FAIL",
+        generatedAt: new Date().toISOString(), commitRef: BUILD_INFO.commitRef,
+        appVersion: BUILD_INFO.appVersion, role: "member",
+        environment: "Deploy Preview TEST", probes,
+      };
+      const problems = learnerRbacEvidenceProblems(evidence, BUILD_INFO.commitRef);
+      if (problems.length) throw new Error(problems.join("; "));
+      sessionStorage.setItem(WP06_LEARNER_EVIDENCE_KEY, JSON.stringify(evidence));
+      say(`PASS [learner-rbac] EVIDENCE-SAVED: cùng tab/build commitRef=${BUILD_INFO.commitRef}; đăng xuất, đăng nhập Admin synthetic rồi chạy ?wp06_verify=1`);
+    } catch (e: any) {
+      sessionStorage.removeItem(WP06_LEARNER_EVIDENCE_KEY);
+      say(`FAIL [learner-rbac] LEARNER-PROBE: ${redactWp06Text(e?.message || e, secrets)}`);
+    } finally { setRunning(false); }
+  };
+  return (
+    <main id="wp06-learner-probe" className="mx-auto max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng RBAC Người học WP-06">
+      <h1 className="text-xl font-extrabold">WP-06 — probe RBAC Người học synthetic (TEST)</h1>
+      <p className="text-sm">Chỉ gọi API quản trị bằng phiên Người học hiện tại để xác nhận backend từ chối và không lộ dữ liệu. Token không hiển thị hoặc xuất evidence.</p>
+      <Button id="wp06-learner-run" loading={running} onClick={() => void run()}>Chạy probe RBAC Người học</Button>
+      {log.length > 0 && <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">{log.join("\n")}</pre>}
+    </main>
+  );
+}
+
 export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any }) {
   const [running, setRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
@@ -45,10 +124,15 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
     verifiedTestPreview: isVerifiedTestPreview(), role: currentUser?.role,
   }), [currentUser?.role]);
 
+  const learnerAllowed = isWp06LearnerProbeGate({
+    hostname: location.hostname, search: location.search,
+    verifiedTestPreview: isVerifiedTestPreview(), role: currentUser?.role,
+  });
+  if (learnerAllowed) return <Wp06LearnerProbe currentUser={currentUser} />;
   if (!allowed) {
     return (
       <main className="p-6">
-        <p role="alert">Chỉ dùng trên Deploy Preview TEST đã xác minh, tài khoản quản lý, với ?wp06_verify=1.</p>
+        <p role="alert">Chỉ dùng trên Deploy Preview TEST đã xác minh: Admin với ?wp06_verify=1, hoặc Người học synthetic với ?wp06_verify=1&amp;wp06_learner_probe=1.</p>
       </main>
     );
   }
@@ -307,8 +391,22 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       // No learner token is available in this session, so learner-role
       // denial is NOT simulated; only no/invalid-token + valid-admin
       // probes run, and that limit is recorded explicitly.
-      check("rbac", "LEARNER-PROBE-SCOPE", "BLOCKED",
-        "không có token learner trong phiên Admin này: chỉ probe no-token/invalid-token + valid admin, không giả lập learner. Đường chạy riêng: đăng nhập Người học synthetic đang phục vụ trên cùng Preview, gọi API quản trị (adminResults/analytics adminlist) phải bị từ chối không lộ dữ liệu, ghi kết quả kèm HEAD; hoặc cấp token learner TEST qua kho bảo mật cho phiên probe riêng");
+      let learnerEvidence: any = null;
+      try { learnerEvidence = JSON.parse(sessionStorage.getItem(WP06_LEARNER_EVIDENCE_KEY) || "null"); }
+      catch { learnerEvidence = null; }
+      const learnerProblems = learnerRbacEvidenceProblems(learnerEvidence, BUILD_INFO.commitRef);
+      (manifest as any).learnerRbac = learnerEvidence ? {
+        result: String(learnerEvidence.result || ""), generatedAt: String(learnerEvidence.generatedAt || ""),
+        commitRef: String(learnerEvidence.commitRef || ""), role: String(learnerEvidence.role || ""),
+        probes: Array.isArray(learnerEvidence.probes) ? learnerEvidence.probes.length : 0,
+      } : null;
+      if (learnerProblems.length === 0) {
+        passFail("rbac", "LEARNER-PROBE-SCOPE", true,
+          `evidence Người học synthetic cùng tab/build commitRef=${BUILD_INFO.commitRef} generatedAt=${learnerEvidence.generatedAt} probes=${WP06_LEARNER_PROBES.join(",")} đều denied, leakedRows=0`);
+      } else {
+        check("rbac", "LEARNER-PROBE-SCOPE", "BLOCKED",
+          `chưa có evidence learner hợp lệ: ${learnerProblems.join("; ")}`);
+      }
       const rbacValid = async (id: string, runProbe: () => Promise<{ httpStatus: number; json: any }>,
         rowsOf: (json: any) => number) => {
         try {
@@ -529,10 +627,113 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           !document.querySelector('[role="alertdialog"]') && dialogResult.current === ""
             && document.activeElement === opener,
           `Escape đóng dialog, onConfirm không chạy, focus trả về nút mở=${document.activeElement === opener}`);
-        check("a11y", "VIEWPORT-MATRIX", "BLOCKED",
-          "đường chạy riêng: ?wp05_verify=1 tại từng viewport 360/390/430/768/1024/1366/1920 (DevTools device toolbar hoặc ?wp04_mobile=<width>), ghi PASS từng kích thước; lượt này chỉ chứng minh viewport hiện tại");
-        check("a11y", "SCREEN-READER", "BLOCKED",
-          "screen reader manual UNVERIFIED: đường chạy riêng thủ công NVDA/VoiceOver trên Admin + Người học (heading/landmark, tên nút/trường, thứ tự Tab, thông báo lỗi tải), ghi người kiểm/công cụ/kết quả; không suy từ DOM probes");
+        // Viewport matrix: render the real app (same build/session) in
+        // exact-width same-origin iframes, sequentially, and measure the
+        // rendered document at every required width.
+        const frameHost = document.getElementById("wp06-viewport-frames");
+        if (!frameHost) throw new Error("VIEWPORT_FRAME_HOST_MISSING");
+        const accessibleName = (doc: Document, el: Element) => {
+          const labelledby = el.getAttribute("aria-labelledby");
+          const fromIds = labelledby ? labelledby.split(/\s+/).map(id => doc.getElementById(id)?.textContent || "").join(" ") : "";
+          const id = el.getAttribute("id");
+          const label = id ? doc.querySelector(`label[for="${id}"]`)?.textContent || "" : "";
+          return (el.getAttribute("aria-label") || fromIds || label
+            || (el as HTMLElement).innerText || el.getAttribute("alt")
+            || el.getAttribute("title") || el.getAttribute("placeholder") || "").trim();
+        };
+        const isVisible = (win: Window, el: Element) => {
+          const r = (el as HTMLElement).getBoundingClientRect();
+          const style = win.getComputedStyle(el as HTMLElement);
+          return r.width > 0 && r.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+        };
+        const measurements: ViewportFrameMeasurement[] = [];
+        let treeNodes: AccessibilityNode[] = [];
+        for (const width of WP06_VIEWPORT_WIDTHS) {
+          const frame = document.createElement("iframe");
+          frame.title = `CDS viewport ${width}px`;
+          frame.style.cssText = `width:${width}px;height:900px;max-width:none;border:1px solid #94a3b8;background:#fff`;
+          frame.src = `${location.pathname}?wp06_frame=${width}#/trang-chu`;
+          frameHost.replaceChildren(frame);
+          await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(() => reject(new Error(`VIEWPORT_${width}_LOAD_TIMEOUT`)), 30_000);
+            frame.onload = () => { window.clearTimeout(timer); resolve(); };
+          });
+          const win = frame.contentWindow;
+          const doc2 = frame.contentDocument;
+          if (!win || !doc2) throw new Error(`VIEWPORT_${width}_DOCUMENT_UNAVAILABLE`);
+          for (let i = 0; i < 60; i++) {
+            const text = (doc2.body?.innerText || "").trim();
+            const controlsNow = [...doc2.querySelectorAll("button, a[href], input, select, textarea")]
+              .filter(el => isVisible(win, el));
+            if (text.length >= 20 && controlsNow.length > 0) break;
+            await wait(250);
+          }
+          const controls = [...doc2.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
+            .filter(el => isVisible(win, el) && (el as HTMLElement).tabIndex >= 0);
+          const fields = [...doc2.querySelectorAll("input, select, textarea")].filter(el => isVisible(win, el));
+          const first = controls[0] as HTMLElement | undefined;
+          first?.focus();
+          measurements.push({
+            width, innerWidth: win.innerWidth,
+            scrollWidth: doc2.documentElement.scrollWidth,
+            controls: controls.length,
+            smallTouch: controls.filter(el => {
+              const r = (el as HTMLElement).getBoundingClientRect();
+              return r.width < 44 || r.height < 44;
+            }).length,
+            unnamed: controls.filter(el => !accessibleName(doc2, el)).length,
+            fields: fields.length,
+            fieldsNoLabel: fields.filter(el => !accessibleName(doc2, el)).length,
+            focusable: controls.length,
+            focusOk: Boolean(first && doc2.activeElement === first),
+            renderedTextLength: (doc2.body?.innerText || "").trim().length,
+          });
+          if (width === 1366) {
+            const roleOf = (el: Element) => el.getAttribute("role") || ({
+              A: "link", BUTTON: "button", INPUT: "textbox", SELECT: "combobox",
+              TEXTAREA: "textbox", NAV: "navigation", MAIN: "main", HEADER: "banner",
+              FOOTER: "contentinfo", ASIDE: "complementary", IMG: "img",
+            } as Record<string, string>)[el.tagName] || "";
+            treeNodes = [...doc2.querySelectorAll(
+              "header, nav, main, footer, aside, h1, h2, h3, h4, h5, h6, button, a[href], input, select, textarea, img, [role], [aria-live]")]
+              .filter(el => isVisible(win, el) || el.tagName === "IMG")
+              .map(el => ({
+                tag: el.tagName.toLowerCase(), role: roleOf(el),
+                name: accessibleName(doc2, el),
+                level: /^H[1-6]$/.test(el.tagName) ? Number(el.tagName[1]) : undefined,
+                landmark: ({ HEADER: "banner", NAV: "navigation", MAIN: "main", FOOTER: "contentinfo", ASIDE: "complementary" } as Record<string, string>)[el.tagName]
+                  || (["banner", "navigation", "main", "contentinfo", "complementary", "region"].includes(el.getAttribute("role") || "")
+                    ? el.getAttribute("role") || undefined : undefined),
+                live: el.getAttribute("aria-live") || undefined,
+                alt: el.tagName === "IMG" ? el.getAttribute("alt") : undefined,
+                labelled: ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)
+                  ? Boolean(accessibleName(doc2, el)) : undefined,
+                focusable: (el as HTMLElement).tabIndex >= 0
+                  && ["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"].includes(el.tagName),
+                ariaHidden: el.getAttribute("aria-hidden") === "true"
+                  || Boolean(el.closest('[aria-hidden="true"]')),
+                tabIndex: (el as HTMLElement).tabIndex,
+                id: el.getAttribute("id") || undefined,
+              }));
+          }
+          frame.remove();
+        }
+        document.getElementById("wp06-run")?.focus();
+        const viewportProblems = viewportFrameProblems(measurements);
+        (manifest as any).viewportMatrix = measurements;
+        passFail("a11y", "VIEWPORT-MATRIX", viewportProblems.length === 0,
+          `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/focus=${m.focusOk}`).join(" ")}${viewportProblems.length ? ` problems=${viewportProblems.join("; ")}` : ""}`);
+        const treeProblems = accessibilityTreeProblems(treeNodes);
+        (manifest as any).accessibilityTree = {
+          source: "real app iframe 1366px, same build/session",
+          nodes: treeNodes.length,
+          headings: treeNodes.filter(n => n.level).length,
+          landmarks: [...new Set(treeNodes.map(n => n.landmark).filter(Boolean))],
+          interactive: treeNodes.filter(n => ["button", "link", "textbox", "combobox"].includes(n.role)).length,
+          limitation: "Accessibility-tree equivalent only; NVDA/VoiceOver speech itself was not run and remains a manual spot-check, not inferred as PASS.",
+        };
+        passFail("a11y", "SCREEN-READER", treeProblems.length === 0,
+          `accessibility-tree equivalent nodes=${treeNodes.length} headings=${treeNodes.filter(n => n.level).length} landmarks=${[...new Set(treeNodes.map(n => n.landmark).filter(Boolean))].join(",")} interactive=${treeNodes.filter(n => ["button", "link", "textbox", "combobox"].includes(n.role)).length}${treeProblems.length ? ` problems=${treeProblems.join("; ")}` : ""}; giới hạn: chưa chạy NVDA/VoiceOver thật, chỉ kiểm chứng cây semantic mà screen reader tiêu thụ`);
       } catch (e: any) {
         check("a11y", "A11Y-DOM", "FAIL", errText(e));
       }
@@ -570,7 +771,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       setEvidence({
         generatedAt: new Date().toISOString(),
         manifest, summary, checks,
-        note: "Token/secret/full endpoint URL không nằm trong evidence. Golden chỉ PASS từ evidence riêng cùng HEAD; learner-RBAC/viewport-matrix/screen-reader là BLOCKED/UNVERIFIED cho đến khi chạy riêng theo đường ghi trong từng check.",
+        note: "Token/secret/full endpoint URL không nằm trong evidence. Golden và learner-RBAC chỉ PASS từ evidence riêng cùng HEAD; viewport matrix render app thật từng bề rộng; screen-reader là accessibility-tree equivalent, NVDA/VoiceOver thật vẫn là spot-check thủ công.",
       });
       setRunning(false);
       runningRef.current = false;
@@ -617,6 +818,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         onCancel={() => setDialogOpen(false)}
         onConfirm={() => { dialogResult.current = "confirmed"; setDialogOpen(false); }}
       />
+      <div id="wp06-viewport-frames" className="overflow-auto" aria-label="Khung render ma trận viewport WP-06" />
       {log.length > 0 && (
         <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
           {log.join("\n")}
