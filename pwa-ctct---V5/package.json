@@ -72,11 +72,12 @@
     "test:wp06:perf": "tsx scripts/wp06-perf-local.mts",
     "test:wp06:release": "tsx scripts/wp06-release-gates.test.mts",
     "test:wp06:exam-backends": "tsx scripts/wp06-exam-backends.test.mts",
-    "test:wp06": "npm run test:wp06:backend && npm run test:wp06:integration && npm run test:wp06:evidence && npm run test:wp06:a11y && npm run test:wp06:release && npm run test:wp06:exam-backends && npm run test:wp06:chunk && npm run test:wp06:history && npm run test:wp06:history-load",
+    "test:wp06": "npm run test:wp06:backend && npm run test:wp06:integration && npm run test:wp06:evidence && npm run test:wp06:a11y && npm run test:wp06:release && npm run test:wp06:exam-backends && npm run test:wp06:chunk && npm run test:wp06:history && npm run test:wp06:history-load && npm run test:wp06:report-unified",
     "test:wp06:chunk": "tsx scripts/chunk-recovery.test.mts",
     "test:r01-r03": "tsx scripts/r01-r03-exam-count-window.test.mts",
     "test:wp06:history": "tsx scripts/wp06-history-restore.test.mts",
-    "test:wp06:history-load": "tsx scripts/wp06-history-load.test.tsx"
+    "test:wp06:history-load": "tsx scripts/wp06-history-load.test.tsx",
+    "test:wp06:report-unified": "tsx scripts/wp06-report-unified.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
