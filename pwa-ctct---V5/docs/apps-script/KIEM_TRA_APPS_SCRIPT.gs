@@ -837,23 +837,54 @@ function checkEligibility_(actor, bank, target){
 }
 var ATTEMPT_HEADERS_ = ['attemptId','username','userId','bankId','target','questionIds',
   'snapshot','startedAt','expiresAt','status','submittedAt','fingerprint','kind','authorizationId'];
-function ensureAttempts_(){
-  var sh = ensureSheet_('Attempts', ATTEMPT_HEADERS_);
-  // Sheet cũ 12 cột: bổ sung cột kind/authorizationId, không sửa dữ liệu cũ.
-  if(sh.getLastRow() > 0 && sh.getLastColumn() < ATTEMPT_HEADERS_.length){
-    var cur = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0];
-    if(cur.filter(Boolean).length){
-      sh.getRange(1, cur.length + 1, 1, ATTEMPT_HEADERS_.length - cur.length)
-        .setValues([ATTEMPT_HEADERS_.slice(cur.length)]);
-    }
+/** R07 migration schema an toàn: chỉ bổ sung cột thiếu ở cuối khi tiêu đề
+ *  hiện có là tiền tố CHÍNH XÁC của schema mới (vd RetakeAuthorizations cũ
+ *  11 cột -> thêm baselineAttemptId cột 12). Sao lưu bản sao bảng trước khi
+ *  sửa, không ghi đè/xóa/dịch dữ liệu; schema lạ dừng an toàn kèm bảng/cột.
+ *  Idempotent: schema đã đủ cột thì không sao lưu, không sửa gì. */
+function backupSheetBeforeMigration_(sh){
+  var ss = sh.getParent();
+  var stamp = Utilities.formatDate(new Date(), CFG.TZ, 'yyyyMMddHHmmss');
+  var base = ('Backup_' + sh.getName() + '_' + stamp).slice(0, 95);
+  var name = base, i = 2;
+  while(ss.getSheetByName(name)) name = (base + '_' + (i++)).slice(0, 100);
+  sh.copyTo(ss).setName(name);
+  return name;
+}
+function migrateSheetHeaders_(sh, headers){
+  if(sh.getLastRow() === 0) return sh;
+  var width = Math.max(sh.getLastColumn(), 1);
+  var cur = sh.getRange(1,1,1,width).getValues()[0]
+    .map(function(v){ return String(v || '').trim(); });
+  while(cur.length && !cur[cur.length - 1]) cur.pop();
+  if(!cur.length){
+    sh.getRange(1,1,1,headers.length).setValues([headers]);
+    return sh;
   }
+  for(var i = 0; i < Math.min(cur.length, headers.length); i++){
+    if(headerKey_(cur[i]) !== headerKey_(headers[i]))
+      throw new Error('result_sheet_header_mismatch:' + sh.getName() +
+        ':col' + (i + 1) + ':expected=' + headers[i] + ':actual=' + cur[i]);
+  }
+  if(cur.length < headers.length){
+    backupSheetBeforeMigration_(sh);
+    sh.getRange(1, cur.length + 1, 1, headers.length - cur.length)
+      .setValues([headers.slice(cur.length)]);
+  }
+  return sh;
+}
+function ensureAttempts_(){
+  // Sheet cũ 12 cột: migration R07 bổ sung kind/authorizationId có sao lưu.
+  var sh = migrateSheetHeaders_(ensureSheet_('Attempts', ATTEMPT_HEADERS_), ATTEMPT_HEADERS_);
   assertResultHeaders_(sh, ATTEMPT_HEADERS_);
   return sh;
 }
 var RETAKE_HEADERS_ = ['authorizationId','username','userId','bankId','target','status',
   'createdAt','createdBy','reason','usedAttemptId','usedAt','baselineAttemptId'];
 function ensureRetakeAuthorizations_(){
-  var sh = ensureSheet_('RetakeAuthorizations', RETAKE_HEADERS_);
+  // Bảng cũ 11 cột: migration R07 thêm baselineAttemptId (cột 12), có sao lưu.
+  var sh = migrateSheetHeaders_(
+    ensureSheet_('RetakeAuthorizations', RETAKE_HEADERS_), RETAKE_HEADERS_);
   assertResultHeaders_(sh, RETAKE_HEADERS_);
   return sh;
 }
@@ -1098,7 +1129,7 @@ function ensureResultsSUM_(){
     'Đúng','Sai','Bỏ qua','Tổng','Điểm',
     'Thời gian (giây)','Thiết bị','Trình duyệt','Siêu dữ liệu'
   ];
-  var sh = ensureSheet_(CFG.SHEET_SUM, headers);
+  var sh = migrateSheetHeaders_(ensureSheet_(CFG.SHEET_SUM, headers), headers);
   assertResultHeaders_(sh, headers);
   return sh;
 }
@@ -1108,7 +1139,7 @@ function assertResultHeaders_(sh, headers){
   var cur = sh.getRange(1,1,1,width).getValues()[0].map(function(v){ return String(v||'').trim(); });
   if(!cur.filter(Boolean).length) return;
   for(var i = 0; i < headers.length; i++){
-    if(headerKey_(cur[i]) !== headerKey_(headers[i])) throw new Error('result_sheet_header_mismatch');
+    if(headerKey_(cur[i]) !== headerKey_(headers[i])) throw new Error('result_sheet_header_mismatch:' + sh.getName() + ':col' + (i + 1) + ':expected=' + headers[i] + ':actual=' + (cur[i] || ''));
   }
 }
 function ensureResultsDET_(){
@@ -1117,7 +1148,7 @@ function ensureResultsDET_(){
     'Họ và Tên','Tài khoản','Đơn vị',
     'STT','Câu hỏi','Trả lời','Đáp án đúng','Kết quả'
   ];
-  var sh = ensureSheet_(CFG.SHEET_DET, headers);
+  var sh = migrateSheetHeaders_(ensureSheet_(CFG.SHEET_DET, headers), headers);
   assertResultHeaders_(sh, headers);
   return sh;
 }

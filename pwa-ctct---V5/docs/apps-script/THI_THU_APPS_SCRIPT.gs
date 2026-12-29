@@ -218,9 +218,16 @@ function ensureHeaders(sh, headers){
   // Chỉ bổ sung cột còn thiếu ở cuối khi tiêu đề hiện có là tiền tố đúng
   // thứ tự; header lạ/khác thứ tự -> từ chối thay vì ghi đè làm sai dữ liệu cũ.
   for(var i = 0; i < Math.min(cur.length, headers.length); i++){
-    if(headerKey_(cur[i]) !== headerKey_(headers[i])) throw new Error('result_sheet_header_mismatch');
+    if(headerKey_(cur[i]) !== headerKey_(headers[i])) throw new Error('result_sheet_header_mismatch:' + sh.getName() + ':col' + (i+1) + ':expected=' + headers[i] + ':actual=' + cur[i]);
   }
   if(cur.length < headers.length){
+    // R07: sao lưu bản sao bảng trước migration, idempotent khi đã đủ cột.
+    var ss = sh.getParent();
+    var stamp = Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss');
+    var base = ('Backup_' + sh.getName() + '_' + stamp).slice(0, 95);
+    var bname = base, bi = 2;
+    while(ss.getSheetByName(bname)) bname = (base + '_' + (bi++)).slice(0, 100);
+    sh.copyTo(ss).setName(bname);
     sh.getRange(1, cur.length+1, 1, headers.length-cur.length).setValues([headers.slice(cur.length)]);
   }
 }
