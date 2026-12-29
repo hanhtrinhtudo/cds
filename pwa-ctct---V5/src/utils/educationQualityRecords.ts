@@ -1125,6 +1125,10 @@ export function realEffectivenessMetrics(input: {
   topics: Array<{ id: string; required?: boolean; deadline?: string }>;
   progress: Array<{ userId: string; topicId: string; status?: string }>;
   learnerIds: string[];
+  /** Phạm vi lịch sử chính thức (gồm người đã ra khỏi lực lượng trong
+   *  phạm vi quản lý); mặc định = learnerIds. Tách khỏi mẫu số hoàn
+   *  thành nhiệm vụ của quân số hiện tại. */
+  officialLearnerIds?: string[];
   examAttempts?: Array<any>;
   exams?: Array<any>;
   remediationPlans?: Array<{ status?: string }>;
@@ -1134,7 +1138,7 @@ export function realEffectivenessMetrics(input: {
   const start = Date.parse(input.periodStart), end = Date.parse(input.periodEnd);
   // Cùng bộ chọn chính thức với Kiểm tra/Hồ sơ/Báo cáo (khử trùng alias,
   // loại ôn tập/thi thử/không rõ, chỉ lượt máy chủ đã xác nhận).
-  const summary = officialSummary(input.examAttempts || [], input.learnerIds,
+  const summary = officialSummary(input.examAttempts || [], input.officialLearnerIds || input.learnerIds,
     { exams: input.exams || [], from: start, toExclusive: end + 86400000 });
   const official = summary.items;
   const knowledgeScoreSum = Math.round(official.reduce((sum, a) => sum + Number(a.score), 0) * 10) / 10;
