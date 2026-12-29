@@ -269,3 +269,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 - Sau upload vòng đóng ghi: HEAD cuối, Actions run, Netlify Deploy ID, Apps Script version Auth/Kiểm tra/Thi thử TEST, artifact digest Preview/Production riêng.
 - Deploy bắt buộc vòng đóng: `CDS WP06 KIEM TRA TEST` từ full Kiểm tra TEST SHA-256 `40f20f8e88ca96e4aa486f24d7df767bee0bd6c61055ab5ac6207de692ff877e`, giữ URL, không chạy setup lại. Auth/Thi thử không đổi vòng này.
 - Live bắt buộc: E2E synthetic đang phục vụ (chưa phép chặn, giao/xác nhận khắc phục, cấp phép, một lượt liên kết gốc, phép dùng lại bị chặn, F5/đăng nhập lại), >500/>100 phân trang, RBAC API trực tiếp, Golden-25, verifier/a11y responsive. Chưa đủ thì BLOCKED, không DONE. Production NO-GO, 7 Release Gate bảo lưu.
+
+## Khắc phục Giao ôn tập liên kết (baseline 694c6fa)
+- Deploy hai file TEST giữ URL, không chạy setup lại: Auth `V6_PRO_SHEET_API_REBUILT_STAGING` SHA-256 `8ae0173665696edb86d6e51357aa1e7aa8bc136c8a5a9e4bdb938c07f32d01cd`; Kiểm tra `CDS WP06 KIEM TRA TEST` full SHA-256 `999ecc4ce89236d2add9cb3920708b84feaa84b9c115acd331707ad29201474d`. Thi thử không đổi.
+- Sau upload ghi HEAD/CI/Preview/Deploy ID/Apps Script version. Live: Admin bấm Giao ôn tập liên kết của kế hoạch synthetic, nhiệm vụ gắn kế hoạch và người học thấy ôn tập củng cố; bấm lại không trùng; lượt gốc/giấy phép kiểm tra lại giữ nguyên. Chưa live thì BLOCKED, Production NO-GO.

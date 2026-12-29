@@ -398,3 +398,8 @@ chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live
 - Kiểm chứng: pagination 31 checks, exam-backends 242 checks, backend 1156, integration 28/28, evidence 12/12, release 10/10, a11y Critical/Serious=0.
 - SHA-256 source: Auth TEST `b4e050aa…96020`, Kiểm tra `18456935…25986`, Thi thử `1e968e1e…55808`; full Kiểm tra TEST `40f20f8e…877e`.
 - Kết luận vòng đóng: **WP-06 BLOCKED** cho tuyên bố DONE TEST VERIFIED cho tới khi upload PR #4, deploy Kiểm tra TEST bản full mới giữ URL, live E2E synthetic đang phục vụ + Golden/a11y/RBAC API trực tiếp tại HEAD cuối. Bảy Release Gate ORG-05/06/08, BR-11, DI-07/10/11 PENDING PRODUCTION AUTHORIZATION.
+
+## Lỗi live Giao ôn tập liên kết (baseline 694c6fa)
+- Nguyên nhân: lượt gốc synthetic nằm ở backend Kiểm tra TEST, `remedial_assign` của Auth chỉ tìm `assessment_results` Auth nên báo Không tìm thấy kết quả dù kế hoạch/cấp phép thành công.
+- Khắc phục TEST: Auth xác minh đúng `attemptId` qua `adminResults` của backend Kiểm tra bằng phiên quản lý, kiểm tra chính thức/chưa đạt/phạm vi/chuyên đề, giữ `sourceAttemptId` để chống trùng; Kiểm tra hỗ trợ lọc đúng `attemptId`. Không tin điểm/người học frontend gửi.
+- Bằng chứng local: exam-backends 245 checks, backend 1.160 checks. BLOCKED live: upload PR #4, deploy Auth TEST `V6_PRO_SHEET_API_REBUILT_STAGING` + Kiểm tra TEST `CDS WP06 KIEM TRA TEST` giữ URL, bấm lại Giao ôn tập liên kết cho kế hoạch synthetic và xác nhận nhiệm vụ xuất hiện cho người học, không tạo trùng. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
