@@ -258,3 +258,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 - Deploy giữ URL, không chạy setup lại: Auth TEST `V6_PRO_SHEET_API_REBUILT_STAGING` dán bản full CDS_PHASE02_TEST_APPS_SCRIPT.gs (phân trang cursor analytics + tổng hợp toàn kỳ). Kiểm tra/Thi thử TEST không đổi vòng này. Ghi Apps Script version sau deploy.
 - Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum (sha256 bản full Auth ghi trong báo cáo bàn giao).
 - Kiểm chứng live: Báo cáo kỳ có >500 sự kiện ôn tập lấy đủ trang không cảnh báo cắt số; Hồ sơ người học >100 sự kiện đủ lịch sử; số ôn tập Báo cáo/Tổng quan/Chất lượng/Hồ sơ cùng kỳ/phạm vi khớp; E2E synthetic đang phục vụ: giao nhiệm vụ khắc phục -> xác nhận -> cấp phép -> kiểm tra lại một lượt liên kết gốc, gốc giữ nguyên, phép dùng một lần, tải lại đủ lịch sử; Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## Lệch Chất lượng nhiệm vụ + nhãn thẻ Hồ sơ (baseline 94919ac)
+- Chỉ frontend, không đổi Apps Script/backend, không deploy lại TEST backend. Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum.
+- Kiểm chứng live cùng kỳ/phạm vi: Chất lượng (thẻ Tổng quan + Hiệu quả + xuất báo cáo) nhiệm vụ bắt buộc đến hạn khớp Tổng quan/Báo cáo (2/4, 50%, quá hạn 2), tải lại/đổi phạm vi không thoáng hiện 0/0; Hồ sơ chính thức 0 lượt không hiện % thi thử, chọn kỳ thi thử thì tiêu đề/dòng nhãn Thi thử rõ. Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
