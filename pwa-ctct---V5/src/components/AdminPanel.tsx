@@ -1667,10 +1667,10 @@ export default function AdminPanel({
             <div className="max-h-96 space-y-2 overflow-y-auto">
               {results.slice(0, 100).map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
-                  <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : "Chính thức"} · {learnerName(a.userId)} · {examTitleOf(a)}</span>
+                  <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : a.kind === "retake" || a.baselineAttemptId ? "Kiểm tra lại" : "Chính thức"} · {a.userName || learnerName(a.userId)} · {examTitleOf(a)}{a.forceStatus === "left_force" ? " · Đã ra khỏi lực lượng (giữ lịch sử)" : ""}</span>
                   <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
                   <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
-                  {resolveAttemptKind(a, exams) !== "mock" && (
+                  {resolveAttemptKind(a, exams) !== "mock" && a.forceStatus !== "left_force" && a.retakeEligible !== false && (
                     <button type="button" className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption"
                       onClick={() => setRetakeGrant({ attemptId: a.id, bankId: String(a.examId), userId: a.userId, learner: learnerName(a.userId), reason: "", busy: false, message: "" })}>
                       Cấp phép kiểm tra lại
