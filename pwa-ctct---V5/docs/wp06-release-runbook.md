@@ -237,3 +237,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 - Deploy giữ URL, không chạy setup lại: bản full Kiểm tra TEST, Thi thử TEST và Auth TEST `V6_PRO_SHEET_API_REBUILT_STAGING` (goal files CDS_PHASE02_TEST_APPS_SCRIPT.gs). Ghi Apps Script version từng project sau deploy.
 - Kiểm chứng live: Admin mở Kiểm tra thấy kết quả người học trong phạm vi (chính thức/thi thử/kiểm tra lại, không trùng attemptId), quản lý đơn vị khác không thấy ngoài phạm vi; người đã ra khỏi lực lượng còn lịch sử nhưng không cấp phép/thi lại được; synthetic đang thuộc lực lượng: giao nhiệm vụ khắc phục → xác nhận hoàn thành → cấp phép → kiểm tra lại một lượt liên kết gốc, gốc giữ nguyên, tải lại đủ lịch sử.
 - Hồ sơ phát hành: HEAD/CI/Preview deployment/Apps Script versions/artifact checksum ghi sau upload PR #4; Golden-25 live 25/25 tại 1d3ac39 đã xác minh, chạy lại tại HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## Thống nhất nguồn Báo cáo Admin (baseline 7a2f66d)
+- Chỉ frontend, không đổi Apps Script/backend, không deploy lại TEST backend. Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum.
+- Kiểm chứng live Admin cùng kỳ 30 ngày/cùng phạm vi: số lượt chính thức + thi thử ở Kiểm tra khớp Báo cáo, Hồ sơ và Chất lượng; kết quả gốc + kiểm tra lại không nhân bản attemptId; lịch sử người đã ra khỏi lực lượng còn trong kết quả nhưng không vào quân số hiện tại; kỳ khóa sổ HC-KT giữ nguyên số liệu. Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
