@@ -241,3 +241,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## Thống nhất nguồn Báo cáo Admin (baseline 7a2f66d)
 - Chỉ frontend, không đổi Apps Script/backend, không deploy lại TEST backend. Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum.
 - Kiểm chứng live Admin cùng kỳ 30 ngày/cùng phạm vi: số lượt chính thức + thi thử ở Kiểm tra khớp Báo cáo, Hồ sơ và Chất lượng; kết quả gốc + kiểm tra lại không nhân bản attemptId; lịch sử người đã ra khỏi lực lượng còn trong kết quả nhưng không vào quân số hiện tại; kỳ khóa sổ HC-KT giữ nguyên số liệu. Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## Thống nhất định nghĩa số liệu (baseline 46c277a)
+- Chỉ frontend, không đổi Apps Script/backend, không deploy lại TEST backend. Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum.
+- Kiểm chứng live cùng kỳ/phạm vi: Hiệu quả chính thức khớp Kiểm tra/Báo cáo/Chất lượng (kỳ khóa HC-KT ngoài phạm vi không cộng, sổ khóa không sửa); quân số hiện tại Báo cáo khớp đang phục vụ + tạm vắng ở Người học, ra khỏi lực lượng chỉ giữ lịch sử; Hồ sơ tóm tắt/rủi ro khớp lịch sử kiểm tra/thi thử; practice nhãn rõ lượt nộp/lượt có điểm, TB từ lượt có điểm. Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
