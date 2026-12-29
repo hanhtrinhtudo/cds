@@ -285,4 +285,35 @@ ok(pkg.scripts["test:wp06:live-verifier"] === "tsx scripts/wp06-live-verifier.te
 ok(pkg.scripts["test:wp06"].includes("test:wp06:live-verifier"),
   "test:wp06 includes the live-verifier test");
 
+// --- Live FAIL 6e86a78: viewport border / small touch / h1 / live region --
+const css = read("src/index.css");
+const adminShell = read("src/components/admin/AdminCommandShell.tsx");
+ok(component.includes("border:0;outline:1px solid")
+  && !component.includes("border:1px solid #94a3b8"),
+  "viewport iframe has no border eating 2px of innerWidth");
+ok(component.includes("#auth-container, #app-loading-screen")
+  && component.includes("shellReady"),
+  "viewport matrix waits for authenticated shell, not Auth/loading transient");
+ok(component.includes("smallTouchDetails") && component.includes("h1Texts")
+  && component.includes("liveRegions"),
+  "evidence names small controls, h1 texts and live regions");
+ok(!adminShell.includes('<AppHeading level="h1" variant="title"')
+  && adminShell.includes('role="status" aria-live="polite"'),
+  "admin brand is not a second h1; persistent live region present");
+ok(!app.includes('<AppHeading level="h1" variant="title"')
+  && app.includes('Màn hình hiện tại:'),
+  "learner brand is not a second h1; persistent live region present");
+ok(css.includes("#admin-command-shell :where(button")
+  && css.includes("#app-root-shell :where(button")
+  && css.includes("min-height: 44px;\n  min-width: 44px;")
+  && !css.includes("button{min-height:40px}"),
+  "admin/learner/auth controls have 44x44 touch target floor");
+ok(viewportFrameProblems(frames.map(f => ({ ...f, innerWidth: f.width - 2 }))).length > 0,
+  "innerWidth 2px short still fails (assertion not relaxed)");
+ok(accessibilityTreeProblems([...tree,
+  { tag: "h1", role: "heading", name: "Thương hiệu", level: 1 }]).length > 0,
+  "second h1 still fails tree audit");
+ok(accessibilityTreeProblems(tree.filter(n2 => n2.role !== "status")).length > 0,
+  "missing live region still fails tree audit");
+
 console.log(`wp06-live-verifier: ${n} checks PASS`);
