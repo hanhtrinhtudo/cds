@@ -1718,6 +1718,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       quizAttempts={quizAttempts}
                       examAttempts={examAttempts}
                       examAttemptsLoadError={examAttemptsLoadError}
+                      examAttemptsLoadState={sourceStates.examHistory}
+                      onRetryExamAttempts={retryFailedSources}
                     />
                   );
                 }
