@@ -23,6 +23,7 @@ import { CANONICAL_UNITS, UNKNOWN_UNIT_NAME, resolveUserUnitName } from "../util
 import { canonicalRole, roleLabelOf } from "../utils/roleCatalog";
 import { ASSESSMENT_TYPE_LABELS, QUESTION_TYPE_LABELS, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, last30DaysWindow, mockAttempts, officialSummary, questionBankIssues, resolveAttemptKind, roundScore } from "../utils/assessment";
 import { examService } from "../services/examService";
+import { mergeExamHistory } from "../utils/examHistoryRestore";
 import QuestionBankPanel from "./admin/QuestionBankPanel";
 import { isVerifiedTestPreview } from "../config/previewBackend";
 import { quizService } from "../services/quizService";
@@ -263,32 +264,42 @@ export default function AdminPanel({
         return { items, truncated };
       };
       const loadOfficial = async () => {
-        // BUG-B3-02: exam list itself failed to load -> official results
-        // are unknown, not zero. Partial/stale list -> truncated totals.
-        if (examDisplay.failed && exams.length === 0) throw new Error("exam list failed to load");
-        const examList = exams.filter(exam => !reportFilters.examId
-          || [exam.id, (exam as any).bankId].some(k => k && String(k) === reportFilters.examId));
-        const attempts: any[] = [];
+        // Nguồn kết quả Admin thống nhất với Kiểm tra/Hồ sơ/Chất lượng:
+        // examAttempts (App tải qua getExamHistory, đã gồm
+        // getAdminExamResults của hai backend kỳ ngân hàng) gộp dedupe
+        // theo attemptId với lần truy vấn Admin mới nhất. Không còn truy
+        // vấn nguồn cũ /api/exams/:id/results — nguồn đó thiếu kết quả
+        // kỳ ngân hàng Apps Script (chính thức/thi thử/kiểm tra lại) nên
+        // Báo cáo lệch số với Kiểm tra cùng kỳ/cùng phạm vi.
+        // BUG-B3-02: danh sách kỳ lỗi tải và chưa có kết quả nào đã tải
+        // thì kết quả là chưa biết, không phải 0.
+        if (examDisplay.failed && exams.length === 0 && examAttempts.length === 0)
+          throw new Error("exam list failed to load");
+        let fresh: ExamAttempt[] = [];
         let truncated = examDisplay.failed;
-        const results = await Promise.allSettled(examList.map(async exam => {
-          const rows: any[] = [];
-          let page = 1;
-          for (;;) {
-            const payload: any = await apiClient.get(`/api/exams/${encodeURIComponent(exam.id)}/results?page=${page}&pageSize=100`);
-            const pageRows = Array.isArray(payload) ? payload : payload?.items || [];
-            rows.push(...pageRows.map((row: any) => ({ ...row, examId: row.examId || exam.id, assessmentType: examAssessmentType(exam) })));
-            if (!payload?.pagination?.hasNext) break;
-            if (page >= 10) { truncated = true; break; }
-            page++;
-          }
-          return rows;
-        }));
-        let failures = 0;
-        results.forEach(r => { if (r.status === "fulfilled") attempts.push(...r.value); else failures++; });
-        // Một kỳ lỗi tải thì tổng số sẽ thiếu: báo lỗi tải, không trình bày
-        // số đếm một phần như số liệu đầy đủ (cũng không giả thành 0).
-        if (failures > 0) throw new Error("official results failed");
-        return { items: attempts, truncated };
+        try {
+          fresh = await examService.getAdminExamResults();
+        } catch {
+          // Truy vấn Admin mới lỗi: chỉ dùng bản examAttempts đã tải
+          // thành công trước đó (cùng nguồn với Kiểm tra) và đánh dấu
+          // chưa đầy đủ; chưa có bản nào/lỗi tải lịch sử thì báo lỗi
+          // tải, không giả thành 0 lượt.
+          if (examAttemptsLoadError || examAttempts.length === 0)
+            throw new Error("official results failed");
+          truncated = true;
+        }
+        if (examAttemptsLoadError && fresh.length === 0 && examAttempts.length === 0)
+          throw new Error("official results failed");
+        const merged = mergeExamHistory(fresh, examAttempts);
+        const aliases = new Set<string>(reportFilters.examId ? [String(reportFilters.examId)] : []);
+        if (reportFilters.examId) exams.forEach(exam => {
+          const keys = [exam.id, (exam as any).bankId].filter(k => k && String(k) !== "").map(String);
+          if (keys.includes(String(reportFilters.examId))) keys.forEach(k => aliases.add(k));
+        });
+        const items = reportFilters.examId
+          ? merged.filter(a => aliases.has(String(a.examId || (a as any).bankId || "")))
+          : merged;
+        return { items, truncated };
       };
       const [analytics, assignments, quality, centralized, official, audit] = await Promise.allSettled([
         loadAnalytics(), loadAssignments(), educationQualityService.loadRemoteRecords(),
@@ -319,7 +330,7 @@ export default function AdminPanel({
     return () => { cancelled = true; };
     // Chỉ tải lại khi kỳ/kỳ kiểm tra đổi hoặc bấm Làm mới; các bộ lọc còn lại lọc trên cùng tập dữ liệu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams, examDisplay.failed]);
+  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams, examDisplay.failed, examAttempts, examAttemptsLoadError]);
 
   const report = useMemo(() => buildUnifiedReport({
     users, topics, exams,
@@ -1696,7 +1707,7 @@ export default function AdminPanel({
                   {report.period.label} · {report.scopeLabel}
                 </p>
                 <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                  Số liệu từ máy chủ theo cùng nguồn với Tổng quan và Chất lượng; ôn tập/thi thử tách riêng khỏi kiểm tra chính thức.
+                  Số liệu từ máy chủ theo cùng nguồn kết quả Admin với Kiểm tra, Hồ sơ và Chất lượng; ôn tập/thi thử tách riêng khỏi kiểm tra chính thức, lịch sử người đã ra khỏi lực lượng được giữ nguyên.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-2">
