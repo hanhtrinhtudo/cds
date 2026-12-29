@@ -30,6 +30,8 @@ import { quizService } from "../services/quizService";
 import { examLoadDisplay } from "../utils/examBankLoad";
 import { examWindowRangeLabel, resolveExamQuestionCount } from "../utils/examMeta";
 import type { LoadState } from "../utils/loadState";
+import { examHistoryDisplay } from "../utils/examHistoryLoad";
+import { reportLoadDisplay } from "../utils/reportLoad";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
 
@@ -91,6 +93,8 @@ export default function AdminPanel({
   quizAttempts = [],
   examAttempts = [],
   examAttemptsLoadError = false,
+  examAttemptsLoadState,
+  onRetryExamAttempts,
   examLoadState,
   onRetryExams,
   activeSection,
@@ -126,8 +130,24 @@ export default function AdminPanel({
   const [migrationResult, setMigrationResult] = useState<OrganizationMigrationResult | null>(null);
   // R11 Báo cáo: một bộ lọc dùng chung cho mọi loại báo cáo, số liệu chỉ từ máy chủ.
   const [reportFilters, setReportFilters] = useState<ReportFilters>({ period: "30d", kind: "all" });
-  const [reportLoading, setReportLoading] = useState(false);
+  // Chưa xác nhận nguồn nào thì Báo cáo đang tải ngay từ khung hình đầu:
+  // không hiện số một phần như số cuối sau tải lại.
+  const [reportLoading, setReportLoading] = useState(true);
   const [reportReloadKey, setReportReloadKey] = useState(0);
+  // Bản số liệu đã xác nhận (nguồn Admin + examAttempts gộp xong) cho
+  // đúng kỳ/kỳ kiểm tra; đang tải lại chỉ hiện bản này gắn nhãn cập nhật.
+  const [reportConfirmedKey, setReportConfirmedKey] = useState<string | null>(null);
+  const reportLoadKey = `${reportFilters.period}|${reportFilters.customFrom || ""}|${reportFilters.customTo || ""}|${reportFilters.examId || ""}`;
+  const examHistoryGate = examHistoryDisplay(examAttemptsLoadState);
+  const examListSettled = !examLoadState
+    || ["success", "empty", "error"].includes(examLoadState.status)
+    || (examLoadState.status === "stale" && Boolean(examLoadState.error));
+  const reportDisplay = reportLoadDisplay({
+    examHistoryState: examAttemptsLoadState,
+    adminSourceConfirmed: reportConfirmedKey === reportLoadKey && !reportLoading,
+    reportLoading,
+    hasConfirmedSnapshot: reportConfirmedKey === reportLoadKey,
+  });
   const [reportData, setReportData] = useState<{
     analyticsEvents: any[]; assignmentItems: any[]; qualityRecords: any[];
     centralizedSessions: any[]; assessmentAttempts: any[]; auditLogs: any[];
@@ -225,16 +245,21 @@ export default function AdminPanel({
 
   useEffect(() => {
     if (adminTab !== "reports") return;
+    // Cổng xác nhận hai nguồn: examAttempts chưa xác minh (chưa tải/
+    // đang tải/dữ liệu cũ đang tải lại/lỗi) hoặc danh sách kỳ chưa ổn
+    // định thì chưa gộp, chưa công bố số nào — tránh thoáng hiện số
+    // một phần sau tải lại trước khi gộp đủ nguồn Admin.
+    if (!examHistoryGate.verified || !examListSettled) {
+      setReportLoading(examHistoryGate.mode !== "error" && !(examHistoryGate.mode === "stale" && examHistoryGate.canRetry));
+      return;
+    }
     let cancelled = false;
+    const loadKey = reportLoadKey;
     const loadReport = async () => {
       setReportLoading(true);
-      // Không giữ số liệu kỳ cũ dưới bộ lọc mới trong lúc tải.
-      const loadingSource: ReportSourceStatus = { state: "unavailable", message: "Đang tải số liệu từ máy chủ…" };
-      setReportData({
-        analyticsEvents: [], assignmentItems: [], qualityRecords: [], centralizedSessions: [],
-        assessmentAttempts: [], auditLogs: [],
-        sources: { analytics: loadingSource, assignments: loadingSource, quality: loadingSource, centralized: loadingSource, official: loadingSource, audit: loadingSource }
-      });
+      // Không xóa bản đã xác nhận thành số một phần/rỗng trong lúc tải
+      // lại: bản cũ (cùng kỳ) hiện gắn nhãn đang cập nhật, kỳ mới chưa
+      // có bản xác nhận thì chỉ hiện trạng thái tải.
       const period = resolveReportPeriod(reportFilters);
       const token = apiClient.getAuthToken();
       const sourceError = (what: string): ReportSourceStatus => ({
@@ -324,13 +349,20 @@ export default function AdminPanel({
           audit: audit.status === "fulfilled" ? { state: "ok" } : sourceError("nhật ký quản trị")
         }
       });
+      // Chỉ công bố khi gộp xong mọi nguồn của lượt tải này; lượt bị
+      // thay thế (đổi kỳ/làm mới) không ghi đè bản đang xác nhận.
+      setReportConfirmedKey(loadKey);
       setReportLoading(false);
     };
     void loadReport();
     return () => { cancelled = true; };
-    // Chỉ tải lại khi kỳ/kỳ kiểm tra đổi hoặc bấm Làm mới; các bộ lọc còn lại lọc trên cùng tập dữ liệu.
+    // Chỉ tải lại khi kỳ/kỳ kiểm tra đổi, bấm Làm mới, hoặc nguồn
+    // examAttempts/danh sách kỳ chuyển sang đã xác nhận. Không phụ
+    // thuộc identity của exams/examAttempts: mảng cập nhật từng phần
+    // không kích hoạt công bố số một phần. Các bộ lọc còn lại lọc
+    // trên cùng tập dữ liệu đã xác nhận.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminTab, reportFilters.period, reportFilters.customFrom, reportFilters.customTo, reportFilters.examId, reportReloadKey, exams, examDisplay.failed, examAttempts, examAttemptsLoadError]);
+  }, [adminTab, reportLoadKey, reportReloadKey, examHistoryGate.verified, examListSettled]);
 
   const report = useMemo(() => buildUnifiedReport({
     users, topics, exams,
@@ -1711,11 +1743,11 @@ export default function AdminPanel({
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                <button type="button" onClick={() => setReportReloadKey(key => key + 1)} disabled={reportLoading}
+                <button type="button" onClick={() => setReportReloadKey(key => key + 1)} disabled={reportLoading || !examHistoryGate.verified}
                   className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold disabled:opacity-60">
                   {reportLoading ? "Đang tải…" : "Làm mới"}
                 </button>
-                <button type="button" onClick={exportReport} disabled={reportLoading || !report.period.valid}
+                <button type="button" onClick={exportReport} disabled={!reportDisplay.verified || !report.period.valid}
                   className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-60">
                   Xuất báo cáo CSV
                 </button>
@@ -1817,8 +1849,18 @@ export default function AdminPanel({
             {!report.period.valid && (
               <div className="rounded-2xl bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900" role="alert">{report.period.error}</div>
             )}
-            {reportLoading && <p className="text-caption font-bold text-[var(--app-color-text-muted)]" role="status">Đang tải số liệu báo cáo từ máy chủ…</p>}
+            {reportDisplay.notice && (
+              <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3 text-caption font-bold ${reportDisplay.mode === "error" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+                role={reportDisplay.mode === "error" ? "alert" : "status"} aria-busy={reportDisplay.mode !== "error"}>
+                <p>{reportDisplay.notice}</p>
+                {reportDisplay.canRetry && onRetryExamAttempts && (
+                  <button type="button" onClick={() => void onRetryExamAttempts()}
+                    className="min-h-11 shrink-0 rounded-xl bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Thử lại tải kết quả</button>
+                )}
+              </div>
+            )}
 
+            {reportDisplay.showNumbers && (<>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {report.activity.map(metric => (
                 <div key={metric.label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
@@ -1838,9 +1880,10 @@ export default function AdminPanel({
                 Chưa tải được hoạt động học tập từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.
               </p>
             )}
+            </>)}
           </div>
 
-          {report.sections.map(section => (
+          {reportDisplay.showNumbers && report.sections.map(section => (
             <div key={section.id} className="pixel-surface space-y-3 p-4">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">{section.title}</h4>
@@ -1878,6 +1921,7 @@ export default function AdminPanel({
             </div>
           ))}
 
+          {reportDisplay.showNumbers && (
           <div className="pixel-surface space-y-3 p-4">
             <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Nhật ký hoạt động quản trị</h4>
             {report.audit.note && (
@@ -1906,6 +1950,7 @@ export default function AdminPanel({
               ))}
             </div>
           </div>
+          )}
         </div>
       )}
       {pendingConfirm && (
