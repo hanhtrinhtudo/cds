@@ -54,8 +54,19 @@ class FakeRange {
 }
 class FakeSheet {
   data: any[][] = [];
+  parent: FakeSpreadsheet | null = null;
   constructor(public name: string, rows: any[][] = []) {
     this.data = rows.map((r) => [...r]);
+  }
+  getName() { return this.name; }
+  setName(name: string) {
+    if (this.parent) { this.parent.sheets.delete(this.name); this.parent.sheets.set(name, this); }
+    this.name = name; return this;
+  }
+  getParent() { return this.parent; }
+  copyTo(ss: FakeSpreadsheet) {
+    const copy = new FakeSheet(`Copy of ${this.name}`, this.data);
+    copy.parent = ss; ss.sheets.set(copy.name, copy); return copy;
   }
   getLastRow() {
     let last = 0;
@@ -88,11 +99,13 @@ class FakeSheet {
 class FakeSpreadsheet {
   sheets = new Map<string, FakeSheet>();
   constructor(public id: string, sheets: Record<string, any[][]> = {}) {
-    for (const [name, rows] of Object.entries(sheets)) this.sheets.set(name, new FakeSheet(name, rows));
+    for (const [name, rows] of Object.entries(sheets)) {
+      const sh = new FakeSheet(name, rows); sh.parent = this; this.sheets.set(name, sh);
+    }
   }
   getSheetByName(name: string) { return this.sheets.get(name) || null; }
   insertSheet(name: string) {
-    const sh = new FakeSheet(name);
+    const sh = new FakeSheet(name); sh.parent = this;
     this.sheets.set(name, sh);
     return sh;
   }
@@ -273,6 +286,11 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
       ["KT02", "Kiểm tra đã đóng", "folder-kt02", "exam", "", "", 1800, "", "1", 3],
     ],
     Units: [["Đơn vị", "Quân số"], ["Phòng Chính trị", 10]],
+    // R07: bảng cũ 11 cột (chưa có baselineAttemptId) + dòng lịch sử đã dùng.
+    RetakeAuthorizations: [
+      ["authorizationId","username","userId","bankId","target","status","createdAt","createdBy","reason","usedAttemptId","usedAt"],
+      ["retake-old","learner.z","u9","KT01","","used","2026-12-01","admin.test","Cũ","att-old","2026-12-02"],
+    ],
   });
   w.spreadsheets.set("exam-test", examSs);
   const parent = new FakeFolder("parent-test", "Ngân hàng kiểm tra TEST");
@@ -364,6 +382,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   // Một lượt chính thức: sau nộp không tự mở lượt hai bằng attemptId mới.
   eq(api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-second" }).error,
     "official_attempt_already_completed", "KT second self-opened official attempt blocked");
+  // R07: migration 11->12 cột, sao lưu trước, dòng cũ nguyên vẹn, lỗi nghiệp vụ đúng.
+  const retakeSh = examSs.getSheetByName("RetakeAuthorizations")!;
+  eq(retakeSh.data[0].length, 12, "R07 old RetakeAuthorizations upgraded to 12 columns");
+  eq(retakeSh.data[0][11], "baselineAttemptId", "R07 baselineAttemptId at column 12");
+  eq(retakeSh.data[1][0], "retake-old", "R07 historical authorization row preserved");
+  eq(retakeSh.data[1][9], "att-old", "R07 historical usedAttemptId not shifted");
+  const backups1 = [...examSs.sheets.keys()].filter((k) => k.startsWith("Backup_RetakeAuthorizations_"));
+  eq(backups1.length, 1, "R07 backup sheet created before migration");
+  eq(examSs.getSheetByName(backups1[0])!.data[0].length, 11, "R07 backup holds pre-migration 11 columns");
   eq(api.post({ action: "grantRetake", token: "tok-a", bankId: "KT01", username: "learner.a", reason: "self" }).error,
     "forbidden", "KT learner cannot grant own retake");
   eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01", username: "learner.a" }).error,
@@ -371,6 +398,12 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   const grant = api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01",
     username: "learner.a", reason: "Nhiệm vụ khắc phục TEST-01" });
   eq(grant.ok, true, "KT manager grants retake");
+  const grantRow = retakeSh.data.find((r: any[]) => r[0] === grant.authorizationId)!;
+  eq(grantRow[11], "att-kt-1", "R07 grant links baselineAttemptId to original attempt");
+  eq([...examSs.sheets.keys()].filter((k) => k.startsWith("Backup_RetakeAuthorizations_")).length, 1,
+    "R07 second migration run is idempotent (no new backup, no duplicate column)");
+  eq(retakeSh.data[0].filter((h: any) => h === "baselineAttemptId").length, 1,
+    "R07 baselineAttemptId column not duplicated");
   const retake = api.post({ action: "startAttempt", token: "tok-a", bankId: "KT01", attemptId: "att-kt-retake" });
   eq(retake.ok, true, "KT authorized retake starts");
   eq(retake.kind, "retake", "KT retake kind from backend authorization");
@@ -426,6 +459,18 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(api.post({ action: "results", bank: "KT01", user: "Học Viên", token: "tok-b" }).itemsUser.length, 0,
     "KT results of another user are not visible (partial name ignored)");
 
+  // R07: schema lạ dừng an toàn, báo đúng bảng/cột; bảng mới đủ 12 cột.
+  const savedHeader = retakeSh.data[0][1];
+  retakeSh.data[0][1] = "cotLa";
+  let schemaErr = "";
+  try { api.context.ensureRetakeAuthorizations_(); } catch (e: any) { schemaErr = String(e.message || e); }
+  ok(schemaErr.includes("result_sheet_header_mismatch:RetakeAuthorizations:col2"),
+    `R07 unknown schema stops safely naming sheet/column (${schemaErr})`);
+  retakeSh.data[0][1] = savedHeader;
+  examSs.sheets.delete("RetakeAuthorizations");
+  const fresh = api.context.ensureRetakeAuthorizations_();
+  eq(fresh.data[0].length, 12, "R07 fresh RetakeAuthorizations created with 12 columns");
+  eq(fresh.data[0][11], "baselineAttemptId", "R07 fresh sheet baselineAttemptId column 12");
   const board = api.get({ action: "leaderboard", bank: "Kiểm tra tháng 12", scope: "user", limit: "10" });
   eq(board.ok, true, "KT leaderboard ok");
   ok(board.items.some((i: any) => i.userName === "Học Viên A" && i.pct === 100), "KT leaderboard row best of original+retake");
@@ -734,6 +779,14 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(api.post({ action: "startAttempt", token: "tok-a", examCode: "mock_DQTV_file-empty",
     attemptId: "att-r01-empty", mode: "mock" }).error,
     "invalid_bank", "R01 TT empty bank cannot open");
+  // R07 Thi thử: Tổng hợp cũ 12 cột -> 14 cột có sao lưu, chạy lại idempotent.
+  const ttSum = resultSs.getSheetByName("Tổng hợp")!;
+  api.context.ensureHeaders(ttSum, ["Thời gian","Mã đề","Họ và tên","Đơn vị","Chức vụ","Đối tượng","Điểm","Tổng số câu","attemptId","examCode","username","mode","Sai","Bỏ trống"]);
+  eq(ttSum.data[0].length, 14, "R07 TT old SUM upgraded to 14 columns");
+  eq(ttSum.data[0][13], "Bỏ trống", "R07 TT SUM last column Bỏ trống");
+  api.context.ensureHeaders(ttSum, ["Thời gian","Mã đề","Họ và tên","Đơn vị","Chức vụ","Đối tượng","Điểm","Tổng số câu","attemptId","examCode","username","mode","Sai","Bỏ trống"]);
+  eq([...resultSs.sheets.keys()].filter((k) => k.startsWith("Backup_")).length, 1,
+    "R07 TT migration backup once, idempotent");
 }
 {
   // Kiểm tra chính thức: questionCount lưu sẵn cũ bị bỏ qua, đếm lại theo
