@@ -232,3 +232,109 @@ export function extractBackupEvidence(payload: any) {
   walk(payload, 0);
   return found as { checksum?: string | number; rtoMs?: number; rpoMs?: number; restored?: boolean };
 }
+
+export const WP06_VIEWPORT_WIDTHS = [360, 390, 430, 768, 1024, 1366, 1920] as const;
+export const WP06_LEARNER_EVIDENCE_KEY = "wp06-learner-rbac-evidence";
+export const WP06_LEARNER_PROBES = [
+  "auth:analytics.events.adminlist",
+  "auth:admin_assignment_report",
+  "auth:wp06.verify.seedPagination",
+  "kiem-tra:adminResults",
+  "thi-thu:adminResults",
+] as const;
+
+export function isWp06LearnerProbeGate(input: {
+  hostname: string; search: string; verifiedTestPreview: boolean; role?: string | null;
+}): boolean {
+  const params = new URLSearchParams(input.search || "");
+  return input.hostname === WP06_PREVIEW_HOST
+    && params.get("wp06_verify") === "1"
+    && params.get("wp06_learner_probe") === "1"
+    && input.verifiedTestPreview === true
+    && String(input.role || "") === "member";
+}
+
+/** Learner evidence joins Admin verdict only same build/fresh/TEST and
+ *  every management probe was denied with zero leaked rows. */
+export function learnerRbacEvidenceProblems(
+  evidence: any, commitRef: string, nowMs: number = Date.now(),
+): string[] {
+  if (!evidence || typeof evidence !== "object")
+    return ["no learner evidence (đăng nhập Người học synthetic cùng tab, mở ?wp06_verify=1&wp06_learner_probe=1, chạy probe rồi đăng nhập Admin chạy lại)"];
+  const problems: string[] = [];
+  if (evidence.result !== "WP06 LEARNER RBAC PASS") problems.push(`result=${String(evidence.result || "(missing)")}`);
+  if (!commitRef || String(evidence.commitRef || "") !== commitRef)
+    problems.push(`commitRef=${String(evidence.commitRef || "(missing)")} != HEAD ${commitRef || "(missing)"}`);
+  const generated = Date.parse(String(evidence.generatedAt || ""));
+  if (!Number.isFinite(generated) || nowMs - generated > 2 * 60 * 60 * 1000 || generated > nowMs + 60_000)
+    problems.push(`generatedAt=${String(evidence.generatedAt || "(missing)")} stale/invalid (>2h)`);
+  if (evidence.role !== "member") problems.push(`role=${String(evidence.role || "(missing)")}`);
+  if (!/Deploy Preview TEST/.test(String(evidence.environment || "")))
+    problems.push(`environment=${String(evidence.environment || "(missing)")}`);
+  const probes = Array.isArray(evidence.probes) ? evidence.probes : [];
+  for (const id of WP06_LEARNER_PROBES) {
+    const p = probes.find((x: any) => x?.id === id);
+    if (!p || p.denied !== true || p.leakedRows !== 0)
+      problems.push(`${id} denied=${p?.denied} leakedRows=${p?.leakedRows}`);
+  }
+  if (probes.length !== WP06_LEARNER_PROBES.length)
+    problems.push(`probes=${probes.length}/${WP06_LEARNER_PROBES.length}`);
+  return problems;
+}
+
+export interface ViewportFrameMeasurement {
+  width: number; innerWidth: number; scrollWidth: number;
+  controls: number; smallTouch: number; unnamed: number;
+  fields: number; fieldsNoLabel: number; focusable: number; focusOk: boolean;
+  renderedTextLength: number;
+}
+export function viewportFrameProblems(rows: ViewportFrameMeasurement[]): string[] {
+  const problems: string[] = [];
+  for (const width of WP06_VIEWPORT_WIDTHS) {
+    const r = rows.find(x => x.width === width);
+    if (!r) { problems.push(`${width}:missing`); continue; }
+    if (Math.abs(r.innerWidth - width) > 1) problems.push(`${width}:innerWidth=${r.innerWidth}`);
+    if (r.scrollWidth > r.innerWidth + 1) problems.push(`${width}:overflow=${r.scrollWidth}>${r.innerWidth}`);
+    if (r.controls < 1 || r.focusable < 1 || !r.focusOk) problems.push(`${width}:controls/focus=${r.controls}/${r.focusable}/${r.focusOk}`);
+    if (r.smallTouch > 0) problems.push(`${width}:smallTouch=${r.smallTouch}`);
+    if (r.unnamed > 0) problems.push(`${width}:unnamed=${r.unnamed}`);
+    if (r.fieldsNoLabel > 0) problems.push(`${width}:fieldsNoLabel=${r.fieldsNoLabel}`);
+    if (r.renderedTextLength < 20) problems.push(`${width}:not-rendered`);
+  }
+  if (rows.length !== WP06_VIEWPORT_WIDTHS.length) problems.push(`frames=${rows.length}/${WP06_VIEWPORT_WIDTHS.length}`);
+  return problems;
+}
+
+export interface AccessibilityNode {
+  tag: string; role: string; name: string; level?: number;
+  landmark?: string; live?: string; alt?: string | null;
+  labelled?: boolean; focusable?: boolean; ariaHidden?: boolean;
+  tabIndex?: number; id?: string;
+}
+/** Screen-reader-equivalent tree audit: this validates the semantic
+ *  information assistive tech consumes (landmarks/headings/roles/names/
+ *  live regions/dialog), not NVDA/VoiceOver speech itself. */
+export function accessibilityTreeProblems(nodes: AccessibilityNode[]): string[] {
+  const problems: string[] = [];
+  const headings = nodes.filter(n => n.level);
+  if (headings.filter(n => n.level === 1).length !== 1)
+    problems.push(`h1=${headings.filter(n => n.level === 1).length}`);
+  for (let i = 1; i < headings.length; i++)
+    if ((headings[i].level || 0) > (headings[i - 1].level || 0) + 1)
+      problems.push(`heading-skip=${headings[i - 1].level}->${headings[i].level}`);
+  if (headings.some(n => !n.name.trim())) problems.push("unnamed-heading");
+  for (const landmark of ["main", "navigation"])
+    if (!nodes.some(n => n.landmark === landmark)) problems.push(`landmark-${landmark}-missing`);
+  const interactive = nodes.filter(n => ["button", "link", "textbox", "combobox", "checkbox", "radio", "tab", "menuitem"].includes(n.role));
+  if (!interactive.length) problems.push("no-interactive-nodes");
+  if (interactive.some(n => !n.name.trim())) problems.push(`unnamed-interactive=${interactive.filter(n => !n.name.trim()).length}`);
+  if (nodes.some(n => n.tag === "img" && n.alt === null)) problems.push("img-alt-missing");
+  if (nodes.some(n => ["input", "select", "textarea"].includes(n.tag) && !n.labelled)) problems.push("field-label-missing");
+  if (nodes.some(n => n.focusable && n.ariaHidden)) problems.push("aria-hidden-focusable");
+  if (nodes.some(n => (n.tabIndex || 0) > 0)) problems.push("positive-tabindex");
+  const ids = nodes.map(n => n.id).filter(Boolean) as string[];
+  if (new Set(ids).size !== ids.length) problems.push("duplicate-id");
+  if (!nodes.some(n => n.live === "polite" || n.live === "assertive" || n.role === "status" || n.role === "alert"))
+    problems.push("live-region-missing");
+  return problems;
+}
