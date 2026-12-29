@@ -666,4 +666,19 @@ ok(mockPatch.includes("handleMockLeaderboard_") && mockPatch.includes("handleMoc
 ok(mockPatch.includes("legacyRowsIncluded"),
   "Thi thử leaderboard counts legacy rows explicitly instead of mixing LLTT/DQTV");
 
+// Remediation linked review: official source may live in Kiểm tra backend,
+// not Auth assessment_results. Auth must verify exact attemptId server-side
+// with the manager session before creating the assignment.
+{
+  const src = read(TEST_GS);
+  const body = functionBody(src, "externalOfficialResult_") + functionBody(src, "actionRemedialAssign_");
+  ok(body.includes("action:'adminResults'") && body.includes("attemptId:attemptId") && body.includes("token:body.token"),
+    "Auth remedial_assign verifies exact official attempt in Kiểm tra backend with manager session");
+  ok(body.includes("assessmentResult_(body.attemptId)||externalOfficialResult_(body)"),
+    "Auth remedial_assign accepts Auth or Kiểm tra official source, not frontend score claims");
+  ok(body.includes("REMEDIATION_SOURCE_UNVERIFIED") && body.includes("Chuyên đề ôn tập liên kết không tồn tại"),
+    "Auth remedial_assign fails closed when external source/topic cannot be verified");
+  ok(body.includes("sourceAttemptId:String(r.ResultID)"),
+    "Auth remedial_assign preserves external attemptId as sourceAttemptId for dedupe/linkage");
+}
 console.log(`wp06-backend: ${n} checks PASS (FE actions=${feActions.size}, routes TEST=${testRoutes.size} PROD=${prodRoutes.size})`);

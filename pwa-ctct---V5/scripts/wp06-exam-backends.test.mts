@@ -490,6 +490,11 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "KT adminResults retake linked to baseline, original preserved");
   eq(new Set(adminAll.attempts.map((a: any) => a.attemptId)).size, adminAll.attempts.length,
     "KT adminResults dedupe by attemptId, no duplication");
+  const exactAttempt = api.post({ action: "adminResults", token: "tok-admin", attemptId: "att-kt-1" });
+  eq(exactAttempt.attempts.length, 1, "KT adminResults exact attemptId returns one source result");
+  eq(exactAttempt.attempts[0].attemptId, "att-kt-1", "KT adminResults exact attemptId is the remediation source");
+  eq(api.post({ action: "adminResults", token: "tok-admin", attemptId: "missing" }).attempts.length, 0,
+    "KT adminResults exact missing attemptId returns empty, not another result");
   const mgrView = api.post({ action: "adminResults", token: "tok-mgr" });
   eq(mgrView.scope, "unit", "KT adminResults manager scope unit");
   ok(mgrView.attempts.length > 0 && mgrView.attempts.every((a: any) => a.unit === "Phòng Chính trị"),
