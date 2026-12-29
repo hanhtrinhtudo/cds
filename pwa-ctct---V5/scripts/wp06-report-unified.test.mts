@@ -159,4 +159,29 @@ const profileV2 = readFileSync(new URL("../src/components/admin/force/Electronic
 assert.ok(profileV2.includes("buildLearnerProfile"), "Tóm tắt/rủi ro Hồ sơ đọc cùng lịch sử kiểm tra");
 assert.ok(profileV2.includes("deriveRisks(peqi, summary, events, examHistory)"), "Rủi ro Hồ sơ xét lịch sử kiểm tra/thi thử");
 
+
+// --- Lệch live HEAD 434e793: Hồ sơ TB từ thi thử nhưng lịch sử trống;
+// practice Báo cáo thiếu nhãn kỳ/phạm vi, giới hạn bản ghi âm thầm ---
+const mock4 = [10, 0, 2, 10].map((score, i) => at(`mock-p${i}`, "mock1", "u1", score));
+const profileMock = buildLearnerProfile({ userId: "u1", exams, examAttempts: mock4 });
+assert.equal(profileMock.summary.mockCount, 4, "Hồ sơ tóm tắt 4 lượt thi thử");
+assert.equal(profileMock.summary.mockAverage, 5.5, "Hồ sơ TB thi thử 5,5");
+assert.equal(profileMock.mockResults.length, 4, "Lịch sử thi thử cùng nguồn tóm tắt: 4 dòng, không Chưa có");
+const quizHistory = readFileSync(new URL("../src/components/admin/force/ProfileQuizHistory.tsx", import.meta.url), "utf8");
+assert.ok(quizHistory.includes("examHistory"), "Khối Lịch sử kiểm tra/ôn tập nhận examHistory cùng nguồn tóm tắt");
+assert.ok(quizHistory.includes("Lịch sử kiểm tra/ôn tập"), "Nhãn khối lịch sử gồm kiểm tra và ôn tập");
+assert.ok(profileV2.includes("examHistory={examHistory}"), "Hồ sơ truyền examHistory xuống khối lịch sử");
+const practiceTruncated = buildUnifiedReport({
+  users, exams, assessmentAttempts: merged, analyticsEvents: practiceEvents, now,
+  filters: { period: "30d", kind: "practice" },
+  sources: { official: { state: "ok" }, analytics: { state: "ok", truncated: true } },
+} as any);
+const pt = practiceTruncated.sections.find(s => s.id === "practice")!;
+assert.match(pt.metrics.find(m => m.label === "Lượt nộp ôn tập")?.detail || "", /30 ngày/, "Báo cáo practice nhãn kỳ");
+assert.match(pt.metrics.find(m => m.label === "Lượt nộp ôn tập")?.detail || "", /phạm vi/, "Báo cáo practice nhãn phạm vi");
+assert.match(pt.metrics.find(m => m.label === "Lượt nộp ôn tập")?.detail || "", /tối thiểu do giới hạn/, "Giới hạn bản ghi hiện tại chỉ số, không sai âm thầm");
+assert.match(pt.note || "", /giới hạn bản ghi/, "Ghi chú mục practice nêu giới hạn tải");
+assert.ok(practiceTruncated.sourceNotes.some(n => n.includes("hoạt động/ôn tập")), "Cảnh báo giới hạn nêu đúng nguồn ôn tập");
+assert.equal(pt.metrics.find(m => m.label === "Lượt thi thử")?.value, 1, "Cùng kỳ/phạm vi thi thử Báo cáo khớp Kiểm tra");
+
 console.log("wp06-report-unified: PASS (Báo cáo=Kiểm tra=Hồ sơ=Chất lượng cùng kỳ/phạm vi, dedupe, gốc+kiểm tra lại, ra khỏi lực lượng giữ lịch sử ngoài quân số hiện tại, kỳ khóa không sai lệch)");
