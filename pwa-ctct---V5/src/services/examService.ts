@@ -326,6 +326,7 @@ const postExamAction = async <T>(
       retake_not_authorized: "Chưa có phép kiểm tra lại hợp lệ cho kỳ này (cần nhiệm vụ/quyết định quản lý và kết quả gốc đã hoàn thành).",
       forbidden: "Tài khoản không có quyền thực hiện thao tác này trong phạm vi đơn vị quản lý.",
       user_not_found: "Không tìm thấy tài khoản người học đang hoạt động để cấp phép kiểm tra lại.",
+      learner_left_force: "Người học đã ra khỏi lực lượng nên không được kiểm tra lại; kết quả lịch sử vẫn được giữ nguyên để tra cứu.",
     };
     throw new ExamLoadError(messages[code] || String(payload?.error || "Không thể mở bài kiểm tra."), {
       code,
@@ -639,6 +640,19 @@ export const examService = {
 
   /** Quản lý cấp phép kiểm tra lại: backend ràng buộc vai trò, phạm vi
    *  đơn vị, tài khoản tồn tại và căn cứ nhiệm vụ/quyết định. */
+  /** API Admin: kết quả chính thức/thi thử/kiểm tra lại của người học
+   *  theo đúng phạm vi quản lý (backend quyết định phạm vi, frontend
+   *  không tự mở rộng). Gộp dedupe theo attemptId, loại rõ từng lượt;
+   *  lịch sử người đã ra khỏi lực lượng vẫn hiện kèm forceStatus. */
+  async getAdminExamResults(): Promise<ExamAttempt[]> {
+    const load = async (type: "official" | "mock") => {
+      const payload = await postExamAction<any>("adminResults", {}, type);
+      return legacyResultsToAttempts(payload, type, "");
+    };
+    const [official, mock] = await Promise.all([load("official"), load("mock")]);
+    return mergeExamHistory(official, mock);
+  },
+
   async grantRetake(input: { bankId: string; username?: string; userId?: string; reason: string; target?: string }) {
     if (!input.reason.trim()) throw new Error("Cần ghi căn cứ nhiệm vụ/quyết định cấp phép kiểm tra lại.");
     return postExamAction<{ ok: boolean; authorizationId: string; duplicate?: boolean }>(
@@ -904,7 +918,13 @@ export const examService = {
       }
     };
     const [legacyOfficial, legacyMock] = await Promise.all([loadLegacy("official"), loadLegacy("mock")]);
-    return mergeExamHistory(legacyOfficial, legacyMock, backendHistory);
+    // Quản lý: đồng bộ thêm kết quả người học trong phạm vi quản lý qua
+    // API Admin của hai backend kỳ ngân hàng, dedupe theo attemptId với
+    // lịch sử Auth/chính mình — không nhân bản, không lộ ngoài phạm vi.
+    const role = String((authService.getCurrentUser() as any)?.role || "").toLowerCase();
+    const manager = ["admin", "political_officer", "instructor", "leader"].includes(role);
+    const adminResults = manager ? await this.getAdminExamResults() : [];
+    return mergeExamHistory(legacyOfficial, legacyMock, adminResults, backendHistory);
   },
 
   async getExams(): Promise<Exam[]> {
