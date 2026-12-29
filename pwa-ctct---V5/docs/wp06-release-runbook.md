@@ -224,3 +224,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## FINAL CLOSURE — P1 history restore
 - Deploy hai bản full TEST (Kiểm tra + Thi thử) giữ URL, không chạy setup lại; cột mới tự bổ sung (RetakeAuthorizations.baselineAttemptId, Tổng hợp Sai/Bỏ trống), dữ liệu cũ giữ nguyên.
 - Live verify: F5/Ctrl+F5/đăng xuất-đăng nhập lại thấy Xem kết quả 4/10 attempt_a1015565-8ec0-4d13-95cf-f529735ccec0, không nút Bắt đầu; thi thử 10/10 khôi phục ngoài sổ chính thức; kiểm tra lại sau khắc phục + cấp phép, gốc 4/10 giữ nguyên.
+
+## FINAL CLOSURE REMAINING — WP06-R05B (baseline 041bed4)
+- Không đổi Apps Script (Kiểm tra TEST v7, Thi thử TEST v8 giữ nguyên); chỉ frontend: sourceStates.examHistory đầy đủ xuống OfficialExam, fail-closed nút Bắt đầu chính thức khi lịch sử chưa xác minh, thử lại đúng nguồn examHistory.
+- Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum; live F5/Ctrl+F5 vào thẳng Kiểm tra không nút Bắt đầu thoáng qua, giả lập API lịch sử chậm/lỗi, kiểm tra lại TEST ORG04 trọn luồng, Golden-25/RBAC/backup-restore/rollback/a11y. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
