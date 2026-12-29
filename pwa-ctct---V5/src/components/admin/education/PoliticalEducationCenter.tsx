@@ -59,7 +59,7 @@ export default function PoliticalEducationCenter({
       try {
         // Cùng nguồn sự kiện máy chủ với Tổng quan/Báo cáo; không health
         // preflight và không đọc summary trùng lặp (specs chỉ dùng events).
-        const events = await analyticsService.adminListEvents(token, { range, limit: 500 });
+        const events = await analyticsService.adminListEventsAll(token, { range });
 
         if (!cancelled) {
           setAnalyticsAvailable(true);
