@@ -12,10 +12,13 @@ import {
 import { legacyResultsToAttempts } from "../utils/examHistoryRestore";
 import { resolveRemediationOutcome } from "../utils/remediation";
 import {
-  aggregateAnalyticsEvents, contrastRatio, endpointPinned, extractBackupEvidence,
-  findRemediationPair, isWp06VerifierGate, probeRejectedNoLeak, redactWp06Text,
-  summarizeWp06Checks, type Wp06Check, type Wp06CheckStatus,
+  aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
+  extractBackupEvidence, findRemediationPair, isWp06VerifierGate,
+  probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
+  WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID,
+  type Wp06Check, type Wp06CheckStatus,
 } from "../utils/wp06LiveVerifier";
+import { BUILD_INFO } from "../config/buildInfo";
 
 /**
  * WP-06 root-cause live evidence (Deploy Preview TEST only, management
@@ -137,7 +140,15 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         buildEnv: {
           deployContext: String(env.VITE_DEPLOY_CONTEXT || ""),
           backendIsolation: String(env.VITE_BACKEND_ISOLATION || ""),
-          appVersion: String(env.VITE_APP_VERSION || ""),
+          // Build stamp injected by Vite from Netlify COMMIT_REF/DEPLOY_ID
+          // (src/config/buildInfo.ts): commitRef is the exact HEAD built,
+          // appVersion falls back to package version + short SHA, so the
+          // manifest can never carry a stale hardcoded baseline.
+          commitRef: BUILD_INFO.commitRef,
+          appVersion: BUILD_INFO.appVersion || String(env.VITE_APP_VERSION || ""),
+          deployId: BUILD_INFO.deployId,
+          buildContext: BUILD_INFO.buildContext,
+          backendBuildProtocol: WP06_BACKEND_BUILD,
         },
         endpointsPinned: {
           auth: endpointPinned(authUrl, VERIFIED_TEST_BACKEND_URL),
@@ -147,9 +158,14 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       });
       passFail("manifest", "GATE-EXACT-PREVIEW", allowed,
         `host=${location.hostname} role=${manifest.role} viewport=${innerWidth}x${innerHeight} at=${manifest.generatedAt}`);
-      passFail("manifest", "BUILD-ENV-VERIFIED-TEST",
-        env.VITE_DEPLOY_CONTEXT === "deploy-preview" && env.VITE_BACKEND_ISOLATION === "verified-test",
-        `deployContext=${env.VITE_DEPLOY_CONTEXT || "(missing)"} isolation=${env.VITE_BACKEND_ISOLATION || "(missing)"} appVersion=${env.VITE_APP_VERSION || "(missing)"}`);
+      const stampProblems = buildStampProblems({
+        commitRef: BUILD_INFO.commitRef,
+        appVersion: BUILD_INFO.appVersion || String(env.VITE_APP_VERSION || ""),
+        deployContext: String(env.VITE_DEPLOY_CONTEXT || ""),
+        backendIsolation: String(env.VITE_BACKEND_ISOLATION || ""),
+      });
+      passFail("manifest", "BUILD-ENV-VERIFIED-TEST", stampProblems.length === 0,
+        `deployContext=${env.VITE_DEPLOY_CONTEXT || "(missing)"} isolation=${env.VITE_BACKEND_ISOLATION || "(missing)"} commitRef=${BUILD_INFO.commitRef || "(missing)"} appVersion=${BUILD_INFO.appVersion || env.VITE_APP_VERSION || "(missing)"} deployId=${BUILD_INFO.deployId || "(not injected)"}${stampProblems.length ? ` problems=${stampProblems.join("; ")}` : ""}`);
       const pinned = manifest.endpointsPinned as Record<string, boolean>;
       passFail("manifest", "ENDPOINTS-PINNED-VERIFIED",
         pinned.auth && pinned.officialExam && pinned.mockExam && Boolean(token),
@@ -168,9 +184,14 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           [label]: { httpStatus: r.httpStatus, ok: r.json?.ok === true, environment, service, build },
         };
         const envOk = !environment || /test|staging|preview/i.test(environment);
+        // Backend build is an evidence-protocol version (not a commit):
+        // it must equal WP06_BACKEND_BUILD on every TEST backend, so an
+        // old deployment is a real FAIL (redeploy), never a false FAIL
+        // from comparing it against the frontend HEAD.
+        const buildOk = build === WP06_BACKEND_BUILD;
         passFail("manifest", `PING-${label.toUpperCase()}`,
-          r.json?.ok === true && envOk,
-          `http=${r.httpStatus} ok=${r.json?.ok === true} environment=${environment || "(not reported)"} service=${service || "(not reported)"} build=${build || "(not reported)"}`);
+          r.json?.ok === true && envOk && buildOk,
+          `http=${r.httpStatus} ok=${r.json?.ok === true} environment=${environment || "(not reported)"} service=${service || "(not reported)"} build=${build || "(not reported)"} expectedBuild=${WP06_BACKEND_BUILD}${buildOk ? "" : " (backend chưa deploy bản stamp mới)"}`);
       };
       try { pingDetail("auth", await authAction("system.health", {}, null)); }
       catch (e: any) { check("manifest", "PING-AUTH", "FAIL", errText(e)); }
@@ -475,7 +496,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       // ---- 7. Backup / restore / rollback (Auth) ---------------------
       try {
         const started = performance.now();
-        const r = await authAction("wp06.verify.backupRestoreRollback", { confirm: "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", runId: "wp06-57f8f81-live-v1" }, token, 180_000);
+        const r = await authAction("wp06.verify.backupRestoreRollback", { confirm: "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", runId: WP06_BACKUP_RUN_ID }, token, 180_000);
         const elapsedMs = Math.round(performance.now() - started);
         if (r.json?.ok !== true) {
           const code = String(r.json?.error || r.json?.code || `http=${r.httpStatus}`);
