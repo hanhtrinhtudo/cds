@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
-  extractBackupEvidence, findRemediationPair, isWp06VerifierGate,
+  extractBackupEvidence, findRemediationPair, focusOrderProblems,
+  goldenEvidenceProblems, isWp06VerifierGate, WP06_FOCUS_ORDER,
   probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
   WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID, WP06_PREVIEW_HOST,
 } from "../src/utils/wp06LiveVerifier.ts";
@@ -163,6 +164,60 @@ ok(buildInfo.includes("__CDS_COMMIT_REF__") && buildInfo.includes("BUILD_INFO"),
   "buildInfo exposes the injected stamp");
 ok(component.includes("buildStampProblems") && component.includes("expectedBuild="),
   "verifier checks stamp + backend protocol build explicitly");
+
+// --- Focus order: probe before disabling wp06-run (live c0e022f FAIL) ---
+// Root cause: a11y probe ran mid-run while Button loading disabled
+// wp06-run, so tabbables=3 first=(none). Fix probes + traverses focus
+// before setRunning(true); assertion is stricter (exact sequence).
+const desc = (ids: string[], over: any = {}) =>
+  ids.map(id => ({ id, tabIndex: 0, disabled: false, visible: true, ...over }));
+ok(focusOrderProblems(desc([...WP06_FOCUS_ORDER]), [...WP06_FOCUS_ORDER]).length === 0,
+  "exact DOM sequence + real traversal passes");
+ok(focusOrderProblems(desc(["(none)", "wp06-open-dialog", "wp06-sample-input"]),
+  ["(none)", "wp06-open-dialog", "wp06-sample-input"]).length > 0,
+  "live c0e022f shape (run disabled/excluded, first none) still FAILS");
+ok(focusOrderProblems(desc([...WP06_FOCUS_ORDER], { tabIndex: 1 }), [...WP06_FOCUS_ORDER]).length > 0,
+  "positive tabindex fails");
+ok(focusOrderProblems(desc([...WP06_FOCUS_ORDER]), [...WP06_FOCUS_ORDER].reverse()).length > 0,
+  "traversal not in DOM order fails");
+ok(component.indexOf("focusOrderProblems(focusDescriptors")
+    < component.indexOf("setRunning(true)"),
+  "focus probe runs before setRunning(true) disables wp06-run");
+for (const id of WP06_FOCUS_ORDER)
+  ok(component.includes(`id="${id}"`), `verifier control id ${id} in DOM order source`);
+ok(component.indexOf('id="wp06-run"') < component.indexOf('id="wp06-golden-link"')
+  && component.indexOf('id="wp06-golden-link"') < component.indexOf('id="wp06-open-dialog"')
+  && component.indexOf('id="wp06-open-dialog"') < component.indexOf('id="wp06-sample-input"'),
+  "JSX DOM order is run > golden link > dialog > sample input");
+ok(!/tabIndex=\{[1-9]|tabindex="[1-9]/.test(app),
+  "Admin/learner shell (App.tsx) has no positive tabindex");
+
+// --- Golden evidence joins verdict only same-build/fresh/25-25 --------
+const goldenOk = {
+  result: "WP04 AI GOLDEN25 PASS", generatedAt: new Date(1_700_000_000_000).toISOString(),
+  commitRef: "c0e022f884f87e5e893b9755e3f8a4a3f82cf8cb",
+  environment: "Deploy Preview TEST / V6_PRO_SHEET_API_REBUILT_STAGING",
+  setupChecks: [{ id: "ENV", status: "PASS" }],
+  summary: { pass: 25, fail: 0, blocked: 0, total: 25, overall: "PASS",
+    groups: { security: { pass: 5, total: 5 } } },
+};
+ok(goldenEvidenceProblems(goldenOk, goldenOk.commitRef, 1_700_000_060_000).length === 0,
+  "same-HEAD fresh Golden 25/25 security 5/5 accepted");
+ok(goldenEvidenceProblems(null, goldenOk.commitRef).length > 0,
+  "missing Golden evidence stays BLOCKED");
+ok(goldenEvidenceProblems(goldenOk, "996295a3bdd347cd3b4264775b0774088533d437", 1_700_000_060_000).length > 0,
+  "other-build Golden evidence rejected");
+ok(goldenEvidenceProblems(goldenOk, goldenOk.commitRef, 1_700_000_000_000 + 3 * 3600_000).length > 0,
+  "stale Golden evidence rejected");
+ok(goldenEvidenceProblems({ ...goldenOk, summary: { ...goldenOk.summary, pass: 24 } },
+  goldenOk.commitRef, 1_700_000_060_000).length > 0,
+  "24/25 Golden evidence rejected");
+const goldenComponent = read("src/components/Wp04AiGoldenVerifier.tsx");
+ok(goldenComponent.includes("commitRef: BUILD_INFO.commitRef")
+  && component.includes("goldenEvidenceProblems(goldenEvidence, BUILD_INFO.commitRef)"),
+  "Golden verifier stamps commitRef; WP-06 validates it");
+for (const route of ["đường chạy riêng", "?wp05_verify=1", "NVDA/VoiceOver", "Người học synthetic"])
+  ok(component.includes(route), `separate route recorded: ${route}`);
 
 // --- Package wiring ------------------------------------------------------
 ok(pkg.scripts["test:wp06:live-verifier"] === "tsx scripts/wp06-live-verifier.test.mts",
