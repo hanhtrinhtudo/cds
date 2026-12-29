@@ -32,7 +32,7 @@ export default function ElectronicLearningProfile({ user, progress, topics, unit
         const [summary, peqi, events] = await Promise.all([
           analyticsService.getUserSummary(token, user.id),
           analyticsService.getUserPEQI(token, user.id),
-          analyticsService.adminListEvents(token, { userId: user.id, range: "30d", limit: 100 })
+          analyticsService.adminListEventsAll(token, { userId: user.id, range: "30d" })
         ]);
         if (!cancelled) { setData({ summary, peqi, events }); setState("live"); }
       } catch { if (!cancelled) setState("unavailable"); }

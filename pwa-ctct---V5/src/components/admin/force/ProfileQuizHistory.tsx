@@ -15,10 +15,10 @@ export default function ProfileQuizHistory({ events, examHistory = [] }: { event
   const examRows = [...examHistory].sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || "")));
   const mockCount = examRows.filter(e => e.kind === "mock").length;
   const officialCount = examRows.filter(e => e.kind === "official").length;
-  const truncated = events.length >= 100;
+  const truncated = false; // sự kiện lấy đủ mọi trang (adminListEventsAll)
   return <section className="pixel-surface-flat p-3">
     <AppHeading level="h3" variant="title">Lịch sử kiểm tra/ôn tập</AppHeading>
-    <AppCaption className="mt-1 block">Cùng nguồn với tóm tắt hồ sơ: {officialCount} lượt chính thức (gồm kiểm tra lại) · {mockCount} lượt thi thử · {quizRows.length} lượt ôn tập. Kiểm tra/thi thử: mọi lượt máy chủ đã ghi nhận; ôn tập: 30 ngày gần nhất{truncated ? " — đã chạm giới hạn 100 sự kiện đã tải, số ôn tập là tối thiểu, chưa gồm sự kiện cũ hơn" : ""}.</AppCaption>
+    <AppCaption className="mt-1 block">Cùng nguồn với tóm tắt hồ sơ: {officialCount} lượt chính thức (gồm kiểm tra lại) · {mockCount} lượt thi thử · {quizRows.length} lượt ôn tập. Kiểm tra/thi thử: mọi lượt máy chủ đã ghi nhận; ôn tập: 30 ngày gần nhất, lấy đủ mọi trang từ máy chủ.</AppCaption>
     {examRows.length || quizRows.length ? <div className="mt-2 space-y-2">
       {examRows.map(entry => <div key={entry.id} className="rounded-xl bg-[var(--app-color-surface-soft)] p-2">
         <p className="font-semibold">{entry.typeLabel} · {entry.title}</p>
