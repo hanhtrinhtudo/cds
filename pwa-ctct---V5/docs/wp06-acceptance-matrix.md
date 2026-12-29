@@ -415,3 +415,76 @@ chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live
 - Nguồn duy nhất `resolveRemediationOutcome`: Hồ sơ/Chất lượng/Báo cáo/CSV cùng trạng thái/kết quả; ca TEST-WP03-B1 gốc 0/10, kiểm tra lại baseline-only 10/10, Đã hoàn thành, +10; test remediation-unified 15/15.
 - UNVERIFIED live: phân trang >500/>100 backend TEST, RBAC API trực tiếp 3 backend + bundle Preview, axe DOM/keyboard/screen reader/responsive HEAD cuối, khôi phục Backup_* Sheets/rollback deployment thật, Golden-25 HEAD cuối, RC manifest HEAD/CI/Deploy ID/version 3 Apps Script/checksum.
 - Kết luận: WP-06 BLOCKED cho DONE TEST VERIFIED đến khi đủ bằng chứng live; 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## Final Closure root-cause (baseline `57f8f81`, CI #770, Preview deploy `6b33b977896a78604a6f58f3`)
+
+Baseline nghiệm thu live gần nhất trước vòng này: PR #4 HEAD `57f8f81`,
+GitHub Actions **CI #770**, Netlify Deploy Preview deploy ID
+`6b33b977896a78604a6f58f3`. Các số này là mốc root-cause/đối chiếu, **không**
+phải HEAD/CI/Deploy ID của bản Final Closure sắp upload; sau upload phải ghi
+lại HEAD cuối, CI tương ứng và Deploy ID của đúng Preview đó vào RC manifest
+(runbook) rồi mới chạy verifier. Không tuyên bố DONE ở mục này.
+
+### Đường verifier live bắt buộc
+
+- Mở **đúng Deploy Preview của HEAD cuối** (không dùng Production, không dùng
+  Preview của HEAD cũ), đăng nhập **Admin synthetic** thuộc phạm vi TEST, rồi
+  mở đường verifier `?wp06_verify=1` trên cùng Preview đó. Verifier chạy bằng
+  phiên Admin synthetic thật trên Preview; kết quả chỉ tính khi manifest ghi
+  khớp HEAD/CI/Deploy ID của phiên chạy.
+- Seed phân trang: verifier seed dữ liệu synthetic phân trang theo khóa
+  idempotent (chạy lại không nhân bản sự kiện/lượt), kiểm chứng lấy đủ trang
+  >500 sự kiện ôn tập phía Admin và >100 sự kiện phía người học, dedupe theo
+  định danh, tổng hợp toàn kỳ khớp; seed chỉ trên TEST, không ghi Production,
+  không sửa sổ khóa Phòng HC-KT 2026-12, không khóa sổ Yên Thế 2026-12.
+- RBAC trực tiếp 3 backend TEST (Auth, Kiểm tra, Thi thử): gọi API trực tiếp
+  bằng các phiên Admin synthetic/quản lý cùng đơn vị/quản lý ngoài phạm vi/
+  người học/khách, xác nhận phạm vi đơn vị, `forbidden` ngoài phạm vi, người
+  đã ra khỏi lực lượng giữ lịch sử nhưng không cấp phép/thi lại được.
+- Backup/restore/rollback cách ly: diễn tập trên bản sao TEST cách ly
+  (backup → restore → rollback, checksum khớp, replay idempotent, sổ khóa/
+  mở giữ nguyên); không khôi phục đè dữ liệu TEST đang dùng, không chạm
+  Production. Khôi phục `Backup_*` thật trên Sheets chỉ khi có bản sao cách ly
+  riêng được duyệt.
+- A11y: audit DOM ghép trên Preview (axe-style trên DOM thật), responsive
+  nhiều viewport (gồm 360/390px và desktop rộng, không tràn ngang/cắt nút),
+  và **screen reader kiểm tra thủ công** (điều hướng heading/landmark, tên nút/
+  trường, thông báo lỗi tải) — phần screen reader là manual, ghi người kiểm/
+  công cụ/kết quả, không suy từ audit tĩnh.
+- Golden Admin: chạy Golden-25 bằng phiên Admin synthetic trên Preview
+  (`?wp04_ai_golden=1`, mục thứ tự ở runbook), đối chiếu 25/25 tại HEAD cuối.
+- Quality/Report/CSV: cùng kỳ/cùng phạm vi đối chiếu Chất lượng = Báo cáo =
+  Kiểm tra/Hồ sơ (chính thức/kiểm tra lại/thi thử/ôn tập, gốc giữ nguyên,
+  không nhân bản attemptId, lịch sử ra khỏi lực lượng ngoài quân số hiện tại)
+  và xuất CSV khớp số trên màn hình, không thoáng hiện số một phần khi tải lại.
+- Thứ tự live theo runbook: upload → deploy 3 Apps Script TEST giữ URL,
+  không setup lại (Auth `V6_PRO_SHEET_API_REBUILT_STAGING`, Kiểm tra
+  `CDS WP06 KIEM TRA TEST`, Thi thử `CDS WP06 THI THU TEST`, ghi version từng
+  project) → đăng nhập Admin synthetic → `?wp06_verify=1` →
+  `?wp04_ai_golden=1` → `?wp05_verify=1` nhiều viewport → Quality/Report/CSV.
+- RC manifest bắt buộc đủ trường: HEAD cuối, CI (Actions run), Netlify
+  Deploy ID, version của **3 Apps Script TEST** (Auth/Kiểm tra/Thi thử) và
+  checksum SHA-256 của 3 bản full Apps Script + artifact Preview/Production
+  riêng. Thiếu bất kỳ trường nào thì manifest chưa chốt.
+
+### Bảng trạng thái hiện tại (trung thực, trước upload vòng Final Closure)
+
+| Hạng mục | Local | Live Preview/TEST | Trạng thái hiện tại |
+|---|---|---|---|
+| Verifier `?wp06_verify=1` Admin synthetic đúng Preview | PASS (logic/verifier local) | Chưa chạy tại HEAD cuối | **UNVERIFIED (live)** |
+| Seed phân trang idempotent >500/>100 | PASS (harness phân trang) | Chưa seed/chạy lại trên backend TEST đã deploy bản cuối | **UNVERIFIED (live)** |
+| RBAC trực tiếp 3 backend TEST | PASS (vm harness/integration) | Chưa gọi API trực tiếp đủ 3 backend tại bản cuối | **UNVERIFIED (live)** |
+| Backup/restore/rollback cách ly | PASS (diễn tập bản sao cách ly, checksum/RTO/RPO local) | Chưa diễn tập lại gắn với bản cuối | **UNVERIFIED (live)** |
+| A11y DOM ghép + responsive nhiều viewport | PASS (audit tĩnh/SSR Critical/Serious=0) | Chưa audit DOM thật/responsive tại HEAD cuối | **UNVERIFIED (live)** |
+| Screen reader thủ công | — (không thay bằng audit tĩnh) | Chưa kiểm thủ công | **UNVERIFIED (manual)** |
+| Golden-25 Admin (`?wp04_ai_golden=1`) | PASS (166 assertions local; 25/25 live ở baseline trước) | Chưa chạy lại tại HEAD cuối | **UNVERIFIED (live HEAD cuối)** |
+| Quality/Report/CSV cùng kỳ/cùng phạm vi | PASS (report-unified/remediation-unified local) | Chưa đối chiếu + xuất CSV tại HEAD cuối | **UNVERIFIED (live)** |
+| RC manifest HEAD/CI/Deploy ID/3 version/checksum | PARTIAL (baseline `57f8f81`/CI #770/deploy `6b33b977896a78604a6f58f3` đã ghi; trường của bản cuối chưa có) | Chờ upload + deploy | **PARTIAL** |
+| FAIL đã biết trong phạm vi vòng này | 0 | 0 đã xác nhận tại baseline `57f8f81` | **FAIL = 0** (không suy thành PASS live) |
+| 7 Release Gate ORG-05/06/08, BR-11, DI-07/10/11 | — | — | **PENDING PRODUCTION AUTHORIZATION** |
+
+Kết luận mục này: local **PASS** trong phạm vi đã ghi, live **UNVERIFIED** cho
+tới khi upload PR #4, deploy đủ 3 Apps Script TEST giữ URL, đăng nhập Admin
+synthetic trên đúng Preview và chạy verifier + các kiểm chứng trên. **Chưa
+DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
+**PENDING PRODUCTION AUTHORIZATION**, không đóng bằng bằng chứng TEST.

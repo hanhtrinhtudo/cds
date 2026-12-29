@@ -280,3 +280,60 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 
 ## Final Closure 2840ab8 — RC chờ chốt live
 Baseline PR #4 2840ab8, CI #764, Preview deploy 6b339778948ff81f096c97c0. Sau upload bản Final Closure phải ghi HEAD cuối, Actions, Netlify Deploy ID, version Auth/Kiểm tra/Thi thử TEST, SHA-256 backend/artifact Preview-Production riêng, Golden-25/a11y/RBAC/phân trang/backup-restore live. Chưa đủ thì BLOCKED, không DONE; Production NO-GO, không merge.
+
+## Final Closure root-cause — RC manifest + thứ tự deploy/kiểm chứng (baseline `57f8f81`)
+
+Baseline đối chiếu: PR #4 HEAD `57f8f81`, CI **#770**, Netlify Deploy Preview
+deploy ID `6b33b977896a78604a6f58f3`. Đây là mốc root-cause trước vòng Final
+Closure; manifest của bản sắp phát hành phải ghi lại theo đúng HEAD cuối sau
+upload. Không merge, không Production trong vòng này; **không tuyên bố DONE**
+trước khi đủ bằng chứng live dưới đây.
+
+### RC manifest bắt buộc (điền sau upload + deploy, trước nghiệm thu live)
+
+| Trường | Giá trị phải ghi |
+|---|---|
+| HEAD cuối (PR #4) | SHA đầy đủ sau upload vòng Final Closure (baseline đối chiếu: `57f8f81`) |
+| CI | GitHub Actions run của đúng HEAD cuối (baseline đối chiếu: #770), kết quả SUCCESS toàn bộ |
+| Netlify Deploy ID | Deploy ID của Deploy Preview đúng HEAD cuối (baseline đối chiếu: `6b33b977896a78604a6f58f3`) |
+| Apps Script Auth TEST | Project `V6_PRO_SHEET_API_REBUILT_STAGING` — deployment version sau deploy + SHA-256 bản full đã dán |
+| Apps Script Kiểm tra TEST | Project `CDS WP06 KIEM TRA TEST` — deployment version sau deploy + SHA-256 bản full đã dán |
+| Apps Script Thi thử TEST | Project `CDS WP06 THI THU TEST` — deployment version sau deploy + SHA-256 bản full đã dán |
+| Artifact checksum | SHA-256/digest artifact Preview và Production riêng của đúng HEAD cuối (Production chỉ ghi checksum, không deploy) |
+| Bằng chứng live | Kết quả `?wp06_verify=1`, `?wp04_ai_golden=1`, `?wp05_verify=1` nhiều viewport, Quality/Report/CSV, screen reader manual — kèm thời điểm + phiên Admin synthetic |
+
+Thiếu bất kỳ trường nào (HEAD/CI/Deploy ID/3 version/checksum) thì RC chưa
+chốt, không nghiệm thu live thay bằng baseline cũ.
+
+### Thứ tự thực hiện chính xác
+
+1. **Upload** PR #4 (chỉ nhánh TEST/Preview; không merge main, không
+   Production). Chờ CI của HEAD cuối xanh toàn bộ và Deploy Preview của đúng
+   HEAD đó hoàn tất; ghi HEAD/CI/Deploy ID vào manifest.
+2. **Deploy 3 Apps Script TEST giữ URL, không chạy setup lại**, đúng project:
+   Auth `V6_PRO_SHEET_API_REBUILT_STAGING`, Kiểm tra `CDS WP06 KIEM TRA TEST`,
+   Thi thử `CDS WP06 THI THU TEST`. Dán bản full tương ứng, deploy bản mới
+   trên **deployment hiện có để giữ nguyên URL**, không tạo deployment/URL
+   mới, không chạy setup/init lại, không dán vào project Production
+   (`auth`/Kiểm tra/Thi thử thật). Ghi deployment version + SHA-256 bản full
+   của từng project vào manifest.
+3. **Đăng nhập Admin synthetic** trên đúng Deploy Preview của HEAD cuối
+   (kiểm tra Deploy ID khớp manifest; Preview phải ghim backend TEST, sai
+   môi trường thì dừng fail-closed).
+4. Chạy verifier **`?wp06_verify=1`** bằng phiên Admin synthetic đó: seed
+   phân trang idempotent (chạy lại không nhân bản), RBAC trực tiếp 3 backend
+   TEST, backup/restore/rollback cách ly, a11y DOM ghép. Lưu kết quả kèm
+   HEAD/CI/Deploy ID của phiên chạy.
+5. Chạy Golden Admin **`?wp04_ai_golden=1`** (Golden-25) trên cùng Preview/
+   phiên Admin synthetic; ghi kết quả tại HEAD cuối.
+6. Chạy **`?wp05_verify=1`** ở nhiều viewport (tối thiểu 360px, 390px và
+   desktop rộng): responsive không tràn ngang/cắt nút, a11y DOM; bổ sung
+   **screen reader kiểm tra thủ công** và ghi người kiểm/công cụ/kết quả.
+7. Đối chiếu **Quality/Report/CSV** cùng kỳ/cùng phạm vi: Chất lượng = Báo
+   cáo = Kiểm tra/Hồ sơ, xuất CSV khớp màn hình, tải lại không thoáng hiện số
+   một phần, sổ khóa Phòng HC-KT 2026-12 giữ nguyên, Yên Thế 2026-12 vẫn mở.
+8. Điền đủ RC manifest (HEAD/CI/Deploy ID/3 Apps Script version/checksum +
+   bằng chứng live) rồi mới báo cáo trạng thái. Local PASS nhưng live chưa
+   chạy đủ các bước trên thì ghi **UNVERIFIED (live)**; 7 Release Gate
+   ORG-05/06/08, BR-11, DI-07/10/11 vẫn **PENDING PRODUCTION AUTHORIZATION**
+   riêng. Chưa đủ thì **BLOCKED/UNVERIFIED — không DONE**, Production NO-GO.
