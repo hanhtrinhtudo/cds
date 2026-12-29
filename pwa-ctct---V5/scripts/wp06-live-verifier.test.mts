@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  aggregateAnalyticsEvents, buildStampProblems, contrastRatio, endpointPinned,
-  extractBackupEvidence, findRemediationPair, focusOrderProblems,
-  goldenEvidenceProblems, isWp06VerifierGate, WP06_FOCUS_ORDER,
+  accessibilityTreeProblems, aggregateAnalyticsEvents, buildStampProblems,
+  contrastRatio, endpointPinned, extractBackupEvidence, findRemediationPair,
+  focusOrderProblems, goldenEvidenceProblems, isWp06LearnerProbeGate,
+  isWp06VerifierGate, learnerRbacEvidenceProblems, WP06_FOCUS_ORDER,
   probeRejectedNoLeak, redactWp06Text, summarizeWp06Checks,
-  WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID, WP06_PREVIEW_HOST,
+  viewportFrameProblems, WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID,
+  WP06_LEARNER_PROBES, WP06_PREVIEW_HOST, WP06_VIEWPORT_WIDTHS,
 } from "../src/utils/wp06LiveVerifier.ts";
 
 // WP-06 live-evidence verifier: static gate/secret/endpoint contract +
@@ -35,8 +37,8 @@ ok(!gate({ verifiedTestPreview: false }), "gate closed when build markers unveri
 ok(!gate({ role: "member" }) && !gate({ role: "" }) && !gate({ role: null }),
   "gate closed for learner/unknown role");
 ok(app.includes('get("wp06_verify") === "1"') && app.includes("isVerifiedTestPreview()")
-  && app.includes("Wp06BrowserVerifier") && app.includes("isAdminRole"),
-  "App gate mirrors wp05 + isVerifiedTestPreview");
+  && app.includes("Wp06BrowserVerifier") && app.includes("UserRole.MEMBER"),
+  "App gate allows management or synthetic learner probe on verified Preview");
 ok(component.includes("isWp06VerifierGate") && component.includes("Chỉ dùng trên Deploy Preview TEST"),
   "component re-checks the gate and fails closed");
 
@@ -68,12 +70,14 @@ for (const needle of ["wp06.verify.seedPagination", "WP06_VERIFY_PAGINATION", "a
   "analytics.events.adminlist", "adminResults", "wp06.verify.backupRestoreRollback", "WP06_VERIFY_BACKUP_RESTORE_ROLLBACK", "WP06_BACKUP_RUN_ID", "WP06_BACKEND_BUILD", "BUILD_INFO", "commitRef",
   "quality_records_list", "admin_assignment_report", "buildUnifiedReport",
   "buildReportExportRows", "resolveRemediationOutcome", "wp04_ai_golden=1",
-  "wp04_mobile", "UNVERIFIED", "BLOCKED", "wp06-live-evidence.json"]) {
+  "wp06_learner_probe=1", "WP06_LEARNER_EVIDENCE_KEY", "wp06_frame=",
+  "WP06_VIEWPORT_WIDTHS", "accessibilityTreeProblems", "NVDA/VoiceOver",
+  "BLOCKED", "wp06-live-evidence.json"]) {
   ok(component.includes(needle), `verifier covers ${needle}`);
 }
 ok(!/useEffect/.test(component), "no auto-run on mount: live probes run only on click");
-ok(component.includes("không giả lập learner") || component.includes("không có token learner"),
-  "learner RBAC limit is stated, not simulated");
+ok(component.includes("Wp06LearnerProbe") && component.includes("learnerRbacEvidenceProblems"),
+  "learner RBAC uses separate synthetic-learner evidence, not simulation");
 ok(component.includes("không hardcode attempt ID"), "remediation pair is found, not hardcoded");
 
 // --- Pure helpers --------------------------------------------------------
@@ -181,7 +185,7 @@ ok(focusOrderProblems(desc([...WP06_FOCUS_ORDER], { tabIndex: 1 }), [...WP06_FOC
 ok(focusOrderProblems(desc([...WP06_FOCUS_ORDER]), [...WP06_FOCUS_ORDER].reverse()).length > 0,
   "traversal not in DOM order fails");
 ok(component.indexOf("focusOrderProblems(focusDescriptors")
-    < component.indexOf("setRunning(true)"),
+    < component.indexOf("setRunning(true)", component.indexOf("export default function Wp06BrowserVerifier")),
   "focus probe runs before setRunning(true) disables wp06-run");
 for (const id of WP06_FOCUS_ORDER)
   ok(component.includes(`id="${id}"`), `verifier control id ${id} in DOM order source`);
@@ -216,8 +220,64 @@ const goldenComponent = read("src/components/Wp04AiGoldenVerifier.tsx");
 ok(goldenComponent.includes("commitRef: BUILD_INFO.commitRef")
   && component.includes("goldenEvidenceProblems(goldenEvidence, BUILD_INFO.commitRef)"),
   "Golden verifier stamps commitRef; WP-06 validates it");
-for (const route of ["đường chạy riêng", "?wp05_verify=1", "NVDA/VoiceOver", "Người học synthetic"])
-  ok(component.includes(route), `separate route recorded: ${route}`);
+for (const route of ["wp06_learner_probe=1", "NVDA/VoiceOver", "Người học synthetic", "accessibility-tree equivalent"])
+  ok(component.includes(route), `closure route recorded: ${route}`);
+
+// --- Learner RBAC / viewport matrix / accessibility tree closure -------
+ok(isWp06LearnerProbeGate({ hostname: WP06_PREVIEW_HOST,
+  search: "?wp06_verify=1&wp06_learner_probe=1", verifiedTestPreview: true, role: "member" }),
+  "learner probe gate opens only member + exact Preview + probe flag");
+ok(!isWp06LearnerProbeGate({ hostname: WP06_PREVIEW_HOST,
+  search: "?wp06_verify=1&wp06_learner_probe=1", verifiedTestPreview: true, role: "admin" }),
+  "learner probe gate closed for admin (no simulated learner)");
+ok(!isWp06LearnerProbeGate({ hostname: "cdspct.netlify.app",
+  search: "?wp06_verify=1&wp06_learner_probe=1", verifiedTestPreview: true, role: "member" }),
+  "learner probe gate closed on Production");
+const learnerOk = {
+  result: "WP06 LEARNER RBAC PASS", generatedAt: new Date(1_700_000_000_000).toISOString(),
+  commitRef: "dd74f9d000000000000000000000000000000000", role: "member",
+  environment: "Deploy Preview TEST",
+  probes: WP06_LEARNER_PROBES.map(id => ({ id, denied: true, leakedRows: 0 })),
+};
+ok(learnerRbacEvidenceProblems(learnerOk, learnerOk.commitRef, 1_700_000_060_000).length === 0,
+  "same-build fresh learner evidence, all probes denied/no leak, accepted");
+ok(learnerRbacEvidenceProblems(null, learnerOk.commitRef).length > 0,
+  "missing learner evidence stays BLOCKED");
+ok(learnerRbacEvidenceProblems({ ...learnerOk, probes: learnerOk.probes.map((p, i) =>
+  i === 0 ? { ...p, denied: false, leakedRows: 1 } : p) },
+  learnerOk.commitRef, 1_700_000_060_000).length > 0,
+  "allowed/leaking learner probe rejected");
+ok(learnerRbacEvidenceProblems(learnerOk, "c0e022f884f87e5e893b9755e3f8a4a3f82cf8cb", 1_700_000_060_000).length > 0,
+  "other-build learner evidence rejected");
+const frames = WP06_VIEWPORT_WIDTHS.map(width => ({
+  width, innerWidth: width, scrollWidth: width, controls: 10, smallTouch: 0,
+  unnamed: 0, fields: 1, fieldsNoLabel: 0, focusable: 10, focusOk: true,
+  renderedTextLength: 200,
+}));
+ok(viewportFrameProblems(frames).length === 0, "all 7 exact viewport frames pass");
+ok(viewportFrameProblems(frames.slice(1)).length > 0, "missing 360 frame fails matrix");
+ok(viewportFrameProblems(frames.map(f => f.width === 390 ? { ...f, scrollWidth: 430 } : f)).length > 0,
+  "horizontal overflow at 390 fails matrix");
+ok(viewportFrameProblems(frames.map(f => f.width === 768 ? { ...f, smallTouch: 1, unnamed: 1 } : f)).length > 0,
+  "small/unnamed controls fail matrix");
+const tree = [
+  { tag: "header", role: "banner", name: "Đầu trang", landmark: "banner" },
+  { tag: "nav", role: "navigation", name: "Điều hướng", landmark: "navigation" },
+  { tag: "main", role: "main", name: "Nội dung", landmark: "main" },
+  { tag: "h1", role: "heading", name: "Trang chủ", level: 1 },
+  { tag: "h2", role: "heading", name: "Nhiệm vụ", level: 2 },
+  { tag: "button", role: "button", name: "Bắt đầu", focusable: true, tabIndex: 0, id: "start" },
+  { tag: "input", role: "textbox", name: "Tìm kiếm", labelled: true, focusable: true, tabIndex: 0, id: "q" },
+  { tag: "img", role: "img", name: "Minh họa", alt: "Minh họa" },
+  { tag: "div", role: "status", name: "Đã tải", live: "polite" },
+];
+ok(accessibilityTreeProblems(tree).length === 0, "semantic tree landmarks/headings/names/live passes");
+ok(accessibilityTreeProblems(tree.filter(n => n.landmark !== "navigation")).length > 0,
+  "missing navigation landmark fails tree");
+ok(accessibilityTreeProblems(tree.map(n => n.tag === "button" ? { ...n, name: "" } : n)).length > 0,
+  "unnamed button fails tree");
+ok(accessibilityTreeProblems([...tree, { tag: "h4", role: "heading", name: "Sâu", level: 4 }]).length > 0,
+  "heading skip fails tree");
 
 // --- Package wiring ------------------------------------------------------
 ok(pkg.scripts["test:wp06:live-verifier"] === "tsx scripts/wp06-live-verifier.test.mts",
