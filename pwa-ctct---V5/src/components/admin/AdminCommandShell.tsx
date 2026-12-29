@@ -50,7 +50,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
       );
     }
 
-    if (effectiveSection === "plan") return <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" />;
+    if (effectiveSection === "plan") return (<div className="space-y-4"><AppHeading level="h1" variant="headingL">Kế hoạch</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" /></div>);
     if (effectiveSection === "exams") return (<div className="space-y-4">
           <div><AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra, kết quả và lịch sử ở ngay phần dưới; sổ đăng ký/phúc tra tiếp theo. Dữ liệu vừa tạo hiển thị ngay, không cần tải lại trang.</AppCaption></div>
           <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
@@ -91,7 +91,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
 
     if (effectiveSection === "quality") {
       return (
-        <><PoliticalEducationQualityCenter
+        <div className="space-y-4"><AppHeading level="h1" variant="headingL">Chất lượng</AppHeading><PoliticalEducationQualityCenter
           user={adminProps.currentUser}
           users={adminProps.users}
           topics={adminProps.topics}
@@ -101,7 +101,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
           exams={adminProps.exams}
           examAttemptsLoadError={adminProps.examAttemptsLoadError}
           adminMode
-        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-quality" /></>
+        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-quality" /></div>
       );
     }
 
@@ -125,9 +125,9 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
               <ShieldCheck size={22} />
             </div>
             <div className="min-w-0">
-              <AppHeading level="h1" variant="title" color="inverse" className="uppercase leading-tight tracking-wide break-words">
+              <p className="text-title font-extrabold uppercase leading-tight tracking-wide break-words">
                 BAN CHQS XÃ YÊN THẾ
-              </AppHeading>
+              </p>
               <AppCaption color="inverse" className="leading-tight break-words text-[#f3dfae]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
@@ -157,6 +157,9 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
         </div>
       </header>
       {topBanner}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        Khu vực quản trị: {{ overview: "Tổng quan", plan: "Kế hoạch", education: "Tổ chức giáo dục", exams: "Kiểm tra", force: "Người học", quality: "Chất lượng", reports: "Báo cáo", system: "Quản trị" }[effectiveSection]}
+      </p>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <AdminCommandNav
