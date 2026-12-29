@@ -983,6 +983,7 @@ function grantRetake_(body){
   // Nhiệm vụ/quyết định hợp lệ: bắt buộc ghi căn cứ, không cấp phép trống.
   var reason = safeText_(body.reason || body.taskId || body.decisionRef, 500);
   if(!reason) throw new Error('retake_not_authorized');
+  if(body.remediationConfirmed !== true) throw new Error('retake_not_authorized');
   var username = safeText_(body.username, 200);
   var userId = safeText_(body.userId, 200);
   if(!username && !userId) throw new Error('retake_not_authorized');
@@ -1125,7 +1126,7 @@ function startAttempt_(body){
     // kết quả gốc giữ nguyên không ghi đè.
     var completed = completedOfficialAttempts_(actor, bankId, attempts);
     var authorization = null;
-    if(completed.length && isLeftForce_(actor)) throw new Error('learner_left_force');
+    if(isLeftForce_(actor)) throw new Error('learner_left_force');
     if(completed.length){
       var retakeSheet = ensureRetakeAuthorizations_();
       authorization = readRetakeAuthorizations_(retakeSheet).filter(function(a){
