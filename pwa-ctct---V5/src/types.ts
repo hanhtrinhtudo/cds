@@ -243,6 +243,8 @@ export interface ExamAttempt {
   totalQuestions?: number;
   gradedByBackend?: boolean;
   classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
+  username?: string; userName?: string; unit?: string; forceStatus?: string;
+  kind?: string; retakeEligible?: boolean;
   answers: { [questionId: string]: number[] };
   /** Frozen served set; backend grades this snapshot, never a re-drawn bank. */
   questionSnapshot?: Question[];
