@@ -1,6 +1,6 @@
 import { attendanceStats, isActualSession } from "./centralizedSessions";
 import { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
-import { dedupeAttemptsByIdentity, remediationSourceCandidates, selectBaselineRetest, selectRemediationComparison } from "./remediation.ts";
+import { dedupeAttemptsByIdentity, remediationSourceCandidates, resolveRemediationOutcome } from "./remediation.ts";
 import { officialSummary } from "./assessment.ts";
 import { formatViDate, formatViDateTime, formatViScore } from "./display.ts";
 export { resolutionAudience, resolutionEvidenceSufficient, resolutionStats } from "./resolutionLearning.ts";
@@ -1204,13 +1204,13 @@ export function remediationEvidenceFor(input: {
     ? candidates.find(c => c.keys.includes(String(input.sourceAttemptId)))
     : undefined;
   const baseline = selected?.attempt;
-  const cmp = baseline && input.reviewAssignmentId
-    ? selectRemediationComparison({ id: input.reviewAssignmentId, sourceAttemptId: selected!.attemptId }, baseline, input.examAttempts || [])
-    : baseline
-      ? (() => { const after = selectBaselineRetest(selected!.attemptId, input.learnerId, input.examAttempts || []);
-          return after ? { after: { attemptId: String(after.id || after.attemptId), score: after.score },
-            delta: Number.isFinite(Number(baseline.score)) ? Math.round((Number(after.score) - Number(baseline.score)) * 10) / 10 : null } : null; })()
-      : null;
+  // Cùng resolveRemediationOutcome với Hồ sơ/Báo cáo/CSV: kế hoạch đã gắn
+  // reviewAssignmentId vẫn nhận lượt kiểm tra lại baseline-only (cấp phép).
+  const outcome = selected ? resolveRemediationOutcome({ learnerId: input.learnerId,
+    sourceAttemptId: selected.attemptId, reviewAssignmentId: input.reviewAssignmentId,
+    baselineScore: selected.score, attempts: input.examAttempts || [] }) : null;
+  const cmp = outcome?.afterScore !== undefined
+    ? { after: { attemptId: outcome.retestAttemptId, score: outcome.afterScore }, delta: outcome.delta ?? null } : null;
   const lowQuizzes = quizzes.filter(a => Number(a.score) < 6 && (!input.topicId || a.topicId === input.topicId));
   const weak = new Map<string, { topicId: string; topicTitle: string; lowAttempts: number; wrongAnswers: number }>();
   for (const a of lowQuizzes.filter(q => q.topicId)) {

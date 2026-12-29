@@ -4,7 +4,7 @@
 // Chỉ dùng dữ liệu máy chủ đã ghi nhận của chính người học; không suy diễn
 // tư tưởng, phẩm chất chính trị hay kỷ luật từ điểm số.
 
-import { attemptByIdentity, attemptKeys, dedupeAttemptsByIdentity, remediationLinkKeys } from "./remediation.ts";
+import { attemptByIdentity, attemptKeys, dedupeAttemptsByIdentity, remediationLinkKeys, resolveRemediationOutcome } from "./remediation.ts";
 import { attemptIdentityKeys, attemptScore, classifyOfficialScore, isOfficialPass, last30DaysWindow, normalizeAttemptKind, resolveAttemptKind } from "./assessment.ts";
 import { formatViDate, formatViScore } from "./display.ts";
 
@@ -84,6 +84,7 @@ export interface LearnerProfile {
   remediation: Array<{
     id: string; title: string; status: string; statusLabel: string;
     deadline: string; sourceTitle: string;
+    beforeScore: number | null; afterScore: number | null; delta: number | null;
   }>;
   retests: Array<{
     id: string; title: string; submittedAt: string; score: number | null;
@@ -108,6 +109,9 @@ const TASK_STATUS: Record<string, string> = {
 };
 export const profileStatusLabel = (status?: string) =>
   TASK_STATUS[String(status || "")] || "Chưa xác định";
+const REMEDIATION_STATUS: Record<string, string> = { planned: "Đã lập kế hoạch", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
+export const remediationStatusLabel = (status?: string) =>
+  REMEDIATION_STATUS[String(status || "")] || profileStatusLabel(status);
 
 const finite = (v: any): number | null => {
   if (v === null || v === undefined || v === "") return null;
@@ -433,25 +437,35 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     .sort((a, b) => (a.accuracyPercent ?? -1) - (b.accuracyPercent ?? -1))
     .slice(0, 5);
 
-  const remediationFromTasks = tasks.filter(t => t.remediation).map(t => ({
-    id: t.id, title: t.title, status: t.status, statusLabel: t.statusLabel,
-    deadline: t.deadline, sourceTitle: "Ôn tập củng cố sau kết quả kiểm tra"
-  }));
-  // Kiểm tra lại liên kết lượt gốc (baselineAttemptId = sourceAttemptId) đã
-  // đạt thì kế hoạch hoàn thành theo minh chứng máy chủ, không còn treo
-  // "Chờ kiểm tra lại" dù bản ghi kế hoạch chưa được cập nhật trạng thái.
-  const passedRetestFor = (sourceAttemptId: any) => sourceAttemptId ? examAttempts.find(e =>
-    String(e.baselineAttemptId || "") === String(sourceAttemptId)
-    && attemptScore(e) !== null && isOfficialPass(attemptScore(e) as number)) : undefined;
+  // Cùng resolveRemediationOutcome với Chất lượng/Báo cáo/CSV: kiểm tra lại
+  // đạt (liên kết nhiệm vụ ôn tập hoặc baseline-only) => Đã hoàn thành kèm
+  // điểm trước/sau/chênh lệch, dù bản ghi còn "retest".
+  const outcomeOf = (row: any) => resolveRemediationOutcome({
+    status: row.status, learnerId: userId, sourceAttemptId: row.sourceAttemptId,
+    baselineAttemptId: row.baselineAttemptId, reviewAssignmentId: row.reviewAssignmentId,
+    assignmentId: row.assignmentId, baselineScore: row.baselineScore,
+    afterScore: row.afterScore, retestAttemptId: row.retestAttemptId, attempts: examAttempts });
+  const remediationFromTasks = assignments.filter(a => a.remediation || a.sourceAttemptId).map(a => {
+    const task = tasks.find(t => t.id === String(a.id || ""));
+    const outcome = outcomeOf({ status: a.participantStatus || a.businessStatus || a.status,
+      sourceAttemptId: a.sourceAttemptId, assignmentId: a.id });
+    return {
+      id: String(a.id || ""), title: task?.title || String(a.topicTitle || a.title || "Nhiệm vụ học tập"),
+      status: outcome.status, statusLabel: remediationStatusLabel(outcome.status),
+      deadline: task?.deadline || validDate(a.effectiveDeadline || a.deadline),
+      sourceTitle: "Ôn tập củng cố sau kết quả kiểm tra",
+      beforeScore: outcome.beforeScore ?? null, afterScore: outcome.afterScore ?? null, delta: outcome.delta ?? null
+    };
+  });
   const remediationFromRecords = records.filter(r => r.type === "remediation").map(r => {
     const p = r.payload || {};
-    const stored = String(r.status || p.status || "planned");
-    const derived = stored !== "completed" && passedRetestFor(p.sourceAttemptId || p.baselineAttemptId) ? "completed" : stored;
+    const outcome = outcomeOf({ ...p, status: r.status || p.status });
     return {
       id: String(r.id), title: String(p.topicTitle || p.title || p.action || "Kế hoạch ôn tập củng cố"),
-      status: derived,
-      statusLabel: profileStatusLabel(derived),
-      deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || "")
+      status: outcome.status,
+      statusLabel: remediationStatusLabel(outcome.status),
+      deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || ""),
+      beforeScore: outcome.beforeScore ?? null, afterScore: outcome.afterScore ?? null, delta: outcome.delta ?? null
     };
   });
   // BUG-B3-04: plan record + its review-assignment task are one remediation.
@@ -463,7 +477,9 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   for (const r of [...remediationFromRecords, ...remediationFromTasks]) {
     const keys = [r.id, ...(remediationKeys.get(String(r.id)) || [])].filter(Boolean).map(String);
     const kept = keys.map(k => seenRemediation.get(k)).find(Boolean);
-    if (kept) { if (r.status === "completed" && kept.status !== "completed") { kept.status = r.status; kept.statusLabel = r.statusLabel; } continue; }
+    if (kept) { if (r.status === "completed" && kept.status !== "completed") { kept.status = r.status; kept.statusLabel = r.statusLabel; }
+      if (kept.beforeScore === null) kept.beforeScore = r.beforeScore;
+      if (kept.afterScore === null) { kept.afterScore = r.afterScore; kept.delta = r.delta; } continue; }
     keys.forEach(k => seenRemediation.set(k, r)); remediation.push(r);
   }
 

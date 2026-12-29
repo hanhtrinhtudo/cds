@@ -129,3 +129,56 @@ export function dedupeRemediationRows<T=any>(rows:T[]=[]):T[]{
   if(idKey)seen.add(idKey);keys.forEach(k=>seen.add(k));out.push(r);}
  return out;
 }
+
+// Nguồn duy nhất cho trạng thái/kết quả bồi dưỡng ở Hồ sơ, Chất lượng,
+// Báo cáo và CSV: lượt kiểm tra lại hợp lệ là lượt riêng đã chấm chính thức
+// liên kết theo nhiệm vụ ôn tập (remediationAssignmentId) HOẶC theo lượt gốc
+// (baselineAttemptId = source, kind=retake từ backend Kiểm tra cấp phép) —
+// kế hoạch có reviewAssignmentId vẫn nhận lượt baseline-only. Kiểm tra lại
+// đạt (>=5) => Đã hoàn thành dù bản ghi kế hoạch còn "retest"; chưa đạt thì
+// giữ trạng thái đã lưu. Điểm gốc không bao giờ bị ghi đè.
+export interface RemediationOutcome {
+  status: string; beforeScore?: number; afterScore?: number;
+  delta?: number; retestAttemptId?: string; completedByRetest: boolean;
+}
+export function resolveRemediationOutcome(input: {
+  status?: string; learnerId?: string;
+  sourceAttemptId?: string; baselineAttemptId?: string;
+  reviewAssignmentId?: string; assignmentId?: string;
+  baselineScore?: unknown; afterScore?: unknown; retestAttemptId?: string;
+  attempts?: any[];
+}): RemediationOutcome {
+  const attempts = dedupeAttemptsByIdentity(input.attempts || [])
+    .filter(a => !input.learnerId || !String(a.userId || a.learnerId || "")
+      || String(a.userId || a.learnerId) === String(input.learnerId));
+  const byId = attemptByIdentity(attempts);
+  const sourceId = String(input.sourceAttemptId || input.baselineAttemptId || "");
+  const before = sourceId ? byId.get(sourceId) : undefined;
+  const storedBefore = Number(input.baselineScore);
+  const beforeScore = before && Number.isFinite(Number(before.score)) ? Number(before.score)
+    : input.baselineScore !== null && input.baselineScore !== undefined && input.baselineScore !== "" && Number.isFinite(storedBefore) ? storedBefore : undefined;
+  const assignmentId = String(input.reviewAssignmentId || input.assignmentId || "");
+  const linked = assignmentId && before
+    ? selectRemediationComparison({ id: assignmentId, sourceAttemptId: sourceId }, before, attempts).after : null;
+  const baselineRetest = sourceId ? selectBaselineRetest(sourceId, input.learnerId, attempts) : null;
+  const candidates = [
+    linked ? { attemptId: String(linked.attemptId), score: Number(linked.score), at: String(linked.submittedAt || "") } : null,
+    baselineRetest ? { attemptId: String(baselineRetest.id || baselineRetest.attemptId), score: Number(baselineRetest.score), at: attemptTime(baselineRetest) } : null
+  ].filter((c): c is { attemptId: string; score: number; at: string } => !!c && Number.isFinite(c.score))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const storedAfter = Number(input.afterScore);
+  const after = candidates[0] || (input.retestAttemptId && String(input.retestAttemptId) !== sourceId
+    && input.afterScore !== null && input.afterScore !== undefined && input.afterScore !== "" && Number.isFinite(storedAfter)
+    ? { attemptId: String(input.retestAttemptId), score: storedAfter, at: "" } : undefined);
+  const afterScore = after?.score;
+  const stored = String(input.status || "planned");
+  const completedByRetest = afterScore !== undefined && Math.round(afterScore * 10) / 10 >= 5;
+  return {
+    status: stored === "completed" || completedByRetest ? "completed" : stored,
+    beforeScore, afterScore,
+    delta: beforeScore !== undefined && afterScore !== undefined
+      ? Math.round((afterScore - beforeScore) * 10) / 10 : undefined,
+    retestAttemptId: after?.attemptId,
+    completedByRetest
+  };
+}
