@@ -1120,6 +1120,24 @@ export function dueMandatoryCompletion(
     source: "Tiến độ học tập và hạn bài bắt buộc trên hệ thống (cùng công thức Tổng quan quản trị)" };
 }
 
+/**
+ * Nguồn duy nhất cho hoàn thành nhiệm vụ bắt buộc đến hạn ở Tổng quan,
+ * Báo cáo và Chất lượng: participation của báo cáo nhiệm vụ máy chủ
+ * (nhiệm vụ bắt buộc đã giao, đến hạn, không miễn; hoàn thành hợp lệ).
+ * Chưa tải/lỗi tải trả null — tuyệt đối không thay bằng định nghĩa
+ * bài bắt buộc theo topics/progress (0/0) hay số 0 giả.
+ */
+export function resolveAssignmentCompletion(
+  participation: { numerator?: unknown; denominator?: unknown } | null | undefined,
+  state: "loading" | "ok" | "error"
+) {
+  if (state !== "ok" || !participation) return { numerator: null, denominator: null, rate: null, state };
+  const numerator = Number(participation.numerator), denominator = Number(participation.denominator);
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || numerator < 0 || denominator < 0 || numerator > denominator)
+    return { numerator: null, denominator: null, rate: null, state: "error" as const };
+  return { numerator, denominator, rate: denominator ? Math.round(numerator / denominator * 1000) / 10 : null, state };
+}
+
 /** Real effectiveness metrics with numerator/denominator/source/period. */
 export function realEffectivenessMetrics(input: {
   topics: Array<{ id: string; required?: boolean; deadline?: string }>;
@@ -1132,9 +1150,15 @@ export function realEffectivenessMetrics(input: {
   examAttempts?: Array<any>;
   exams?: Array<any>;
   remediationPlans?: Array<{ status?: string }>;
+  /** Hoàn thành nhiệm vụ từ báo cáo nhiệm vụ máy chủ (cùng Tổng quan/
+   *  Báo cáo); có mặt thì thay định nghĩa topics/progress. */
+  completionOverride?: { numerator: number; denominator: number } | null;
   periodStart: string; periodEnd: string; now?: Date;
 }) {
-  const completion = dueMandatoryCompletion(input.topics, input.progress, input.learnerIds, input.now);
+  const completion = input.completionOverride
+    ? { numerator: input.completionOverride.numerator, denominator: input.completionOverride.denominator,
+        rate: input.completionOverride.denominator ? Math.round(input.completionOverride.numerator / input.completionOverride.denominator * 1000) / 10 : null }
+    : dueMandatoryCompletion(input.topics, input.progress, input.learnerIds, input.now);
   const start = Date.parse(input.periodStart), end = Date.parse(input.periodEnd);
   // Cùng bộ chọn chính thức với Kiểm tra/Hồ sơ/Báo cáo (khử trùng alias,
   // loại ôn tập/thi thử/không rõ, chỉ lượt máy chủ đã xác nhận).
