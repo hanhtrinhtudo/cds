@@ -929,6 +929,7 @@ function adminResults_(p){
   if(!isManagerRole_(actor.role)) throw new Error('forbidden');
   var bankParam = safeText_(p.bank || p.bankId || '', 200);
   var wantUser = safeText_(p.userId || p.username || '', 200).toLowerCase();
+  var wantAttempt = safeText_(p.attemptId || '', 200);
   var sh = ensureResultsSUM_();
   var vals = sh.getDataRange().getValues();
   var attempts = [], seen = {};
@@ -936,6 +937,7 @@ function adminResults_(p){
     var row = vals[r];
     var attemptId = String(row[0] || '').trim();
     if(!attemptId || seen[attemptId]) continue;
+    if(wantAttempt && attemptId !== wantAttempt) continue;
     var meta = {};
     try { meta = JSON.parse(String(row[14] || '{}')) || {}; } catch(e){}
     if(bankParam && String(meta.bankId || '') !== bankParam &&
