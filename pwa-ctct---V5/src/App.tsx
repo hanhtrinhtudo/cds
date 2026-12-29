@@ -1295,7 +1295,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       && new URLSearchParams(location.search).get("wp05_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp05BrowserVerifier currentUser={currentUser} /></Suspense>;
   }
-  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+  if ((isAdminRole || currentUser.role === UserRole.MEMBER)
+      && location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && isVerifiedTestPreview()
       && new URLSearchParams(location.search).get("wp06_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp06BrowserVerifier currentUser={currentUser} /></Suspense>;
