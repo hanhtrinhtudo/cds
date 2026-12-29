@@ -36,7 +36,7 @@ import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, f
 import { dueMandatoryCompletion, qualityDateLabel, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
-import { isReportUnitScopeUser } from "../services/reportService";
+import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "../services/reportService";
 import { Button, EmptyState } from "./ui";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
@@ -271,13 +271,26 @@ export default function PoliticalEducationQualityCenter({
     ? "Nguồn: nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan quản trị"
     : localUnitCompletion.source;
   const ownCompletion = dueMandatoryCompletion(topics, progress, [user.id]);
-  // Phạm vi đơn vị khớp Báo cáo/mục Kiểm tra (không chỉ MEMBER).
+  // Phạm vi đơn vị khớp Báo cáo/mục Kiểm tra (không chỉ MEMBER): lịch sử
+  // chính thức gồm người thuộc phạm vi Yên Thế + lịch sử người đã ra
+  // khỏi lực lượng do backend Admin trả trong phạm vi; lượt kỳ khóa
+  // HC-KT của người ngoài phạm vi không cộng vào Hiệu quả/Chất lượng.
   const unitScopeIds = users.filter(isReportUnitScopeUser).map(u => u.id);
-  const unitSummary = officialSummary(examAttempts, unitScopeIds.length ? unitScopeIds : learners.map(l => l.id), officialFilter);
+  const officialScopeIds = [...new Set([
+    ...unitScopeIds,
+    ...examAttempts.filter(a => attemptInReportScope(a, users)).map(a => String(a.userId || (a as any).learnerId || "")).filter(Boolean)
+  ])];
+  const unitSummary = officialSummary(examAttempts, officialScopeIds.length ? officialScopeIds : learners.map(l => l.id), officialFilter);
   const unitOfficial = unitSummary.items;
   const unitPractice = quizAttempts.filter(item => item.status === "submitted" && Number.isFinite(item.score));
   const unitAverageScore = unitSummary.average ?? undefined;
-  const liveMetrics = realEffectivenessMetrics({ topics, progress, learnerIds: learners.map(l => l.id), examAttempts, exams,
+  // Hoàn thành nhiệm vụ: quân số hiện tại thuộc phạm vi (loại ra khỏi
+  // lực lượng); điểm chính thức Hiệu quả: cùng phạm vi lịch sử ở trên.
+  const currentForceIds = users.filter(u => isReportUnitScopeUser(u) && !isLeftForceRecord(u)).map(u => u.id);
+  const liveMetrics = realEffectivenessMetrics({ topics, progress,
+    learnerIds: currentForceIds.length ? currentForceIds : learners.map(l => l.id),
+    officialLearnerIds: officialScopeIds.length ? officialScopeIds : learners.map(l => l.id),
+    examAttempts, exams,
     remediationPlans: records.remediationPlans, periodStart: effectiveness.periodStart, periodEnd: effectiveness.periodEnd });
 
   const baseline = [...records.effectiveness].reverse().find(item => item.phase === "baseline");
@@ -875,7 +888,7 @@ export default function PoliticalEducationQualityCenter({
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm space-y-1">
               <p><strong>Chỉ số thật trong kỳ (hệ thống tự tính, không nhập tay):</strong></p>
               <p>Hoàn thành nhiệm vụ đến hạn: {liveMetrics.completionDenominator ? `${liveMetrics.completionNumerator}/${liveMetrics.completionDenominator} (${formatPercentVi(liveMetrics.completionRate || 0)})` : "Chưa có nhiệm vụ bắt buộc đến hạn"}</p>
-              <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${formatViNumber(liveMetrics.knowledgeScoreSum, 1)} điểm / ${liveMetrics.knowledgeCount} lượt = ${formatViNumber(liveMetrics.knowledgeScore, 1)} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"}</p>
+              <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${formatViNumber(liveMetrics.knowledgeScoreSum, 1)} điểm / ${liveMetrics.knowledgeCount} lượt = ${formatViNumber(liveMetrics.knowledgeScore, 1)} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"} (kỳ đo {dateLabel(effectiveness.periodStart)} – {dateLabel(effectiveness.periodEnd)}, phạm vi Ban CHQS xã Yên Thế gồm lịch sử người đã ra khỏi lực lượng; kỳ khóa sổ ngoài phạm vi không cộng)</p>
               <p>Hoàn thành bồi dưỡng: {liveMetrics.remediationDenominator ? `${liveMetrics.remediationNumerator}/${liveMetrics.remediationDenominator} kế hoạch (${formatPercentVi(liveMetrics.remediationRate || 0)})` : "Chưa có kế hoạch bồi dưỡng"}</p>
               <p className="text-[var(--app-color-text-muted)]">Nguồn: {liveMetrics.source}. Không dùng thang điểm tự đặt và không kết luận hiệu quả khi chưa đủ mốc đầu vào/đầu ra cùng kỳ đo, cùng nguồn.</p>
             </div>
