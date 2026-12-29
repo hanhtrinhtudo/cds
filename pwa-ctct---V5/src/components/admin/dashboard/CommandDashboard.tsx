@@ -77,7 +77,8 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
         if(summaryResult.status==="rejected") throw summaryResult.reason;
         const nextSummary=summaryResult.value||emptySummary;
         const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
-        const nextEvents=(eventsResult.status==="fulfilled"&&eventsResult.value.length?eventsResult.value:(nextSummary.recentEvents||[])).map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
+        if(eventsResult.status==="rejected") throw eventsResult.reason;
+        const nextEvents=eventsResult.value.map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
         const report:any=assignmentResult.status==="fulfilled"?assignmentResult.value:null;
         const records:any[]=recordsResult.status==="fulfilled"?recordsResult.value:[];
         const plans=records.filter(r=>r.type==="plan");
