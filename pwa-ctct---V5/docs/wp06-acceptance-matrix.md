@@ -521,3 +521,39 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   manifest commitRef = HEAD cuối, appVersion có, ping build =
   `WP06-live-evidence-v2`, FAIL=0. Chưa đủ thì không DONE;
   7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## Live c0e022f — FAIL a11y FOCUS-ORDER, khắc phục probe focus
+
+- Live HEAD `c0e022f`: manifest/pagination/RBAC/remediation/backup PASS,
+  Golden-25 **25/25**, WP05 verifier **17/17**; FAIL duy nhất
+  `a11y FOCUS-ORDER tabbables=3 first=(none)`.
+- Nguyên nhân gốc: probe a11y chạy giữa lượt kiểm chứng khi nút
+  `wp06-run` đang `loading` nên bị disabled và bị loại khỏi tập
+  tabbable — probe đo chính tác dụng phụ của nó, không phải thứ tự
+  focus thật (DOM tự nhiên: run → Golden link → dialog → sample input).
+- Khắc phục (không nới assertion, chặt hơn): probe + duyệt focus thật
+  từng control **trước** `setRunning(true)`, sau khi xóa evidence cũ;
+  `focusOrderProblems` đòi đúng sequence
+  `wp06-run>wp06-golden-link>wp06-open-dialog>wp06-sample-input`,
+  traversed = sequence, không tabindex dương, không disabled/hidden.
+  Hình dạng lỗi live cũ vẫn FAIL trong test. Shell Admin/Người học
+  (`App.tsx`) không có tabindex dương.
+- Golden vào verdict an toàn: chỉ nhận evidence riêng
+  `?wp04_ai_golden=1` trong cùng tab khi `commitRef` = HEAD hiện tại
+  (Golden verifier nay stamp `commitRef/appVersion/deployId`), còn tươi
+  ≤2h, 25/25 PASS, security 5/5, setup PASS, môi trường TEST; thiếu/
+  cũ/khác build = BLOCKED kèm đường chạy riêng. Không suy từ probe WP-06.
+- Đường chạy riêng ghi rõ trong từng check BLOCKED: learner-RBAC
+  (đăng nhập Người học synthetic đang phục vụ gọi API quản trị phải bị
+  từ chối, hoặc token learner TEST qua kho bảo mật), viewport matrix
+  (`?wp05_verify=1` tại 360/390/430/768/1024/1366/1920), screen reader
+  thủ công NVDA/VoiceOver Admin + Người học.
+- Bằng chứng local: `test:wp06:live-verifier` **102 checks PASS**;
+  regression WP-01..06/Golden/security/a11y/lint/build ghi ở báo cáo
+  vòng này. Backend không đổi — **không deploy lại Apps Script**.
+- BLOCKED live: upload PR #4 ghi HEAD/CI/Deploy ID mới, Preview đúng
+  HEAD, Admin synthetic chạy Golden riêng cùng tab rồi `?wp06_verify=1`
+  xác nhận FOCUS-ORDER PASS (tabbables=4, first=wp06-run) + Golden
+  PASS trong verdict; learner/viewport/screen-reader chạy riêng.
+  Chưa đủ thì không DONE; 7 Release Gate PENDING PRODUCTION
+  AUTHORIZATION, Production NO-GO, không merge, không mở khóa HC-KT.

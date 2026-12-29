@@ -355,3 +355,26 @@ chốt, không nghiệm thu live thay bằng baseline cũ.
   (Auth `f636ef38…d5e80`, Kiểm tra `7aaec2de…4502`, Thi thử
   `eba89693…1540`), evidence FAIL=0. Thiếu/lệch bất kỳ trường nào thì
   BLOCKED, không DONE; Production NO-GO, không merge.
+
+## FOCUS-ORDER / Golden evidence trong verdict (sau live c0e022f)
+
+- Live `c0e022f`: mọi nhóm PASS trừ `a11y FOCUS-ORDER
+  tabbables=3 first=(none)` — probe chạy khi `wp06-run` disabled vì
+  loading. Bản sửa probe/duyệt focus thật trước khi khóa nút, đòi đúng
+  sequence run → Golden link → dialog → sample input, không tabindex
+  dương. Chỉ frontend, **không deploy lại 3 Apps Script TEST**.
+- Thứ tự chạy live chốt verdict: upload PR #4 → CI/Preview đúng HEAD
+  mới (ghi HEAD/CI/Deploy ID vào RC manifest) → Admin synthetic cùng
+  một tab: mở `?wp04_ai_golden=1` chạy Golden-25 (evidence stamp
+  commitRef của HEAD đó) → quay lại `?wp06_verify=1` chạy verifier;
+  Golden chỉ PASS khi evidence cùng HEAD, tươi ≤2h, 25/25, security
+  5/5. Chạy Golden ở tab/build khác hoặc quá 2h thì BLOCKED, chạy lại.
+- BLOCKED riêng không tự đóng: learner-RBAC (phiên Người học synthetic
+  đang phục vụ gọi API quản trị bị từ chối không lộ dữ liệu, hoặc token
+  learner TEST qua kho bảo mật), viewport matrix `?wp05_verify=1` tại
+  360/390/430/768/1024/1366/1920, screen reader NVDA/VoiceOver thủ
+  công Admin + Người học. Ghi người kiểm/công cụ/kết quả/HEAD.
+- RC manifest vòng này: HEAD/CI/Deploy ID mới sau upload; version +
+  SHA-256 3 Apps Script giữ nguyên vòng stamp trước (không deploy lại);
+  evidence JSON FAIL=0 mới xét DONE TEST; còn BLOCKED thì BLOCKED.
+  Production NO-GO, không merge, không mở khóa sổ HC-KT.
