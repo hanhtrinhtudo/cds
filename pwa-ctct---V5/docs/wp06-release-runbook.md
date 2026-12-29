@@ -409,3 +409,30 @@ chốt, không nghiệm thu live thay bằng baseline cũ.
   giữ nguyên), chạy lại cùng tab: learner probe → Golden →
   `?wp06_verify=1`, verdict FAIL=0/BLOCKED=0 mới xét DONE TEST.
   Production NO-GO, không merge, không mở khóa sổ HC-KT.
+
+## RC manifest chốt sau live PASS 058a36d
+
+| Trường | Giá trị |
+|---|---|
+| PR / HEAD | PR #4 / `058a36d17217974b0fa9c400d314ac93da4966b3` |
+| CI | GitHub Actions #800 SUCCESS |
+| Netlify Deploy Preview | Đúng HEAD, Deploy ID `6b33df905e5340dd17560ac8` |
+| Auth TEST | `V6_PRO_SHEET_API_REBUILT_STAGING`; SHA-256 full `f636ef38d6f267d369f77d28384cb4edfdf9544c63dc10ba886014fdd40d5e80`; protocol `WP06-live-evidence-v2`; deployment version chưa xác định từ hồ sơ |
+| Kiểm tra TEST | `CDS WP06 KIEM TRA TEST`; SHA-256 full `7aaec2dec8697c84424a6281fccee0b914addef5c744c25001c90b8665534502`; protocol `WP06-live-evidence-v2`; deployment version chưa xác định từ hồ sơ |
+| Thi thử TEST | `CDS WP06 THI THU TEST`; SHA-256 full `eba89693891c71800ca11e7cabdd3b7e3c1f7fba15b6019c07f096002ca91540`; protocol `WP06-live-evidence-v2`; deployment version chưa xác định từ hồ sơ |
+| Artifact local | `dist` 51 file; manifest SHA-256 `b34a308de142ea7bdb0cb299674e655407814fd475d6023a728e0fdfe224857f` (không thay checksum artifact Netlify Preview/Production riêng) |
+| Live evidence | Learner probe 5/5 denied, leakedRows=0; Golden-25 25/25, security 5/5; verifier manifest/pagination 650/RBAC/remediation 0→10/viewport/a11y PASS, FAIL=0, BLOCKED=0 |
+| Regression cuối | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05, WP-06, test:ai, lint, build PASS |
+
+Giới hạn không tự đóng: chưa spot-check NVDA/VoiceOver thật; backup/
+restore/rollback mới ở bản sao TEST cách ly/verifier preview-only và
+diễn tập local, chưa khôi phục đè spreadsheet TEST đang dùng hay
+rollback deployment thật. Vì RC manifest còn thiếu deployment version
+của 3 Apps Script TEST và các giới hạn trên chưa được Product Owner
+chấp nhận ngoài tiêu chí TEST, kết luận là **WP-06 BLOCKED cho DONE —
+TEST VERIFIED**, dù verifier live FAIL=0/BLOCKED=0. Bảy Release Gate
+ORG-05/06/08, BR-11, DI-07/10/11 **PENDING PRODUCTION AUTHORIZATION**;
+Production NO-GO, không merge. Việc còn lại để xét DONE: bổ sung số
+version deployment thật của 3 project TEST vào manifest và quyết định
+của Product Owner về spot-check screen reader + phạm vi backup, hoặc
+thực hiện hai kiểm chứng đó.

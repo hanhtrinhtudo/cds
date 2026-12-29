@@ -624,3 +624,57 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   FAIL=0/BLOCKED=0. Chưa đủ thì không DONE; 7 Release Gate
   ORG-05/06/08, BR-11, DI-07/10/11 PENDING PRODUCTION AUTHORIZATION,
   Production NO-GO, không merge, không mở khóa HC-KT, không xóa dữ liệu.
+
+## Chốt hồ sơ sau live PASS HEAD 058a36d
+
+- RC đối chiếu: PR #4 HEAD đầy đủ
+  `058a36d17217974b0fa9c400d314ac93da4966b3`, GitHub Actions **#800
+  SUCCESS**, Netlify Deploy Preview đúng HEAD, Deploy ID
+  `6b33df905e5340dd17560ac8`.
+- Live cùng build: learner probe 5/5 API quản trị bị từ chối,
+  `leakedRows=0`; Golden-25 **25/25**, security **5/5**; verifier
+  manifest/pagination 650/RBAC/remediation gốc 0/10 → kiểm tra lại
+  10/10/viewport 360/390/430/768/1024/1366/1920/accessibility PASS;
+  verdict **FAIL=0, BLOCKED=0**.
+- Đối chiếu nhóm TEST: Data Reliability PASS (phân trang 650, dedupe,
+  aggregate độc lập, invalid cursor); E2E nghiệp vụ PASS (synthetic
+  đang phục vụ gốc/khắc phục/cấp phép/kiểm tra lại một lượt, gốc giữ
+  nguyên, Hồ sơ/Chất lượng/Báo cáo/CSV thống nhất); RBAC PASS (Admin
+  hợp lệ, no-token/invalid-token và learner probe bị từ chối không lộ
+  dữ liệu); Golden-25 PASS; Accessibility PASS trong phạm vi DOM/
+  accessibility-tree/viewport/keyboard/focus/dialog/touch/contrast đã
+  chạy; Backup/Restore/Rollback PASS trong phạm vi bản sao TEST cách
+  ly của verifier và diễn tập local; CI/RC PASS về HEAD/CI/Deploy ID/
+  checksum source dưới đây.
+- Regression cuối local sau live: `test:wp01`, `test:wp02`,
+  `test:wp03-batch1..4`, `test:wp04`, `test:wp05`, `test:wp06`
+  (backend 1.216, integration 28/28, evidence 12/12, a11y
+  Critical/Serious=0, Moderate tĩnh=11, release 10/10, exam-backends
+  253, pagination 31, profile-retake 12, remediation-unified 15,
+  live-verifier 130), `test:ai`, `lint`, `build`: **PASS toàn bộ**.
+- SHA-256 bản full Apps Script TEST đã deploy giữ URL:
+  Auth `V6_PRO_SHEET_API_REBUILT_STAGING`
+  `f636ef38d6f267d369f77d28384cb4edfdf9544c63dc10ba886014fdd40d5e80`;
+  Kiểm tra `CDS WP06 KIEM TRA TEST`
+  `7aaec2dec8697c84424a6281fccee0b914addef5c744c25001c90b8665534502`;
+  Thi thử `CDS WP06 THI THU TEST`
+  `eba89693891c71800ca11e7cabdd3b7e3c1f7fba15b6019c07f096002ca91540`.
+  Protocol ping cả ba: `WP06-live-evidence-v2`. Số version deployment
+  Apps Script của ba project **không xác định được từ hồ sơ hiện có**
+  (chỉ còn mốc cũ Kiểm tra v7/Thi thử v8 trước nhiều vòng deploy), nên
+  không ghi số version suy đoán.
+- Giới hạn còn lại, không suy thành PASS: chưa spot-check thủ công
+  NVDA/VoiceOver thật (bằng chứng hiện tại là accessibility tree/
+  semantic DOM mà screen reader tiêu thụ); backup/restore/rollback
+  chưa khôi phục đè toàn bộ spreadsheet TEST đang dùng hay rollback
+  deployment thật, chỉ bản sao cách ly/verifier preview-only và diễn
+  tập local; artifact checksum local `dist` 51 file, manifest SHA-256
+  `b34a308de142ea7bdb0cb299674e655407814fd475d6023a728e0fdfe224857f`
+  không thay checksum artifact Netlify Preview/Production riêng.
+- Kết luận hồ sơ: **WP-06 BLOCKED cho tuyên bố DONE — TEST VERIFIED**
+  chỉ vì RC manifest còn thiếu số version deployment của 3 Apps Script
+  TEST và hai giới hạn kiểm chứng thủ công/phạm vi backup nêu trên chưa
+  được Product Owner chấp nhận là ngoài tiêu chí TEST; mọi nhóm chức
+  năng TEST đã chạy live đều PASS, FAIL=0/BLOCKED=0 trong verifier.
+  Bảy Release Gate ORG-05/06/08, BR-11, DI-07/10/11 vẫn **PENDING
+  PRODUCTION AUTHORIZATION**, Production NO-GO, không merge.
