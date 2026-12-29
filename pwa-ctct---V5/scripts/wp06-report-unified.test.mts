@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { buildUnifiedReport, attemptInReportScope } from "../src/services/reportService.ts";
 import { mergeExamHistory } from "../src/utils/examHistoryRestore.ts";
 import { officialSummary, mockAttempts, officialAttempts, last30DaysWindow } from "../src/utils/assessment.ts";
-import { realEffectivenessMetrics } from "../src/utils/educationQualityRecords.ts";
+import { realEffectivenessMetrics, resolveAssignmentCompletion } from "../src/utils/educationQualityRecords.ts";
 import { buildLearnerProfile } from "../src/utils/learnerProfile.ts";
 import { aggregatePracticeEvents } from "../src/utils/practiceStats.ts";
 
@@ -183,5 +183,32 @@ assert.match(pt.metrics.find(m => m.label === "Lượt nộp ôn tập")?.detail
 assert.match(pt.note || "", /giới hạn bản ghi/, "Ghi chú mục practice nêu giới hạn tải");
 assert.ok(practiceTruncated.sourceNotes.some(n => n.includes("hoạt động/ôn tập")), "Cảnh báo giới hạn nêu đúng nguồn ôn tập");
 assert.equal(pt.metrics.find(m => m.label === "Lượt thi thử")?.value, 1, "Cùng kỳ/phạm vi thi thử Báo cáo khớp Kiểm tra");
+
+// --- Lệch live HEAD 94919ac: Chất lượng nhiệm vụ 0/0 vs Tổng quan/
+// Báo cáo 2/4; thẻ Hồ sơ hiện % thi thử dưới nhãn kỳ kiểm tra ---
+assert.deepEqual(resolveAssignmentCompletion({ numerator: 2, denominator: 4 }, "ok"),
+  { numerator: 2, denominator: 4, rate: 50, state: "ok" }, "Chất lượng = Tổng quan/Báo cáo: 2/4 50%");
+assert.equal(resolveAssignmentCompletion({ numerator: 2, denominator: 4 }, "loading").numerator, null, "đang tải không hiện 0/0");
+assert.equal(resolveAssignmentCompletion(null, "error").denominator, null, "lỗi tải không giả 0 nhiệm vụ");
+assert.equal(resolveAssignmentCompletion({ numerator: 5, denominator: 4 }, "ok").state, "error", "tử>mẫu là dữ liệu sai, không công bố");
+const effOverride = realEffectivenessMetrics({
+  topics: [], progress: [], learnerIds: ["u1"], examAttempts: [], exams,
+  completionOverride: { numerator: 2, denominator: 4 },
+  periodStart: "2026-12-01", periodEnd: "2026-12-29",
+});
+assert.equal(effOverride.completionNumerator, 2, "Hiệu quả dùng participation máy chủ, không topics/progress 0/0");
+assert.equal(effOverride.completionDenominator, 4, "Hiệu quả mẫu số 4 khớp Báo cáo");
+assert.equal(effOverride.completionRate, 50, "Hiệu quả 50% khớp Tổng quan/Báo cáo");
+assert.ok(qualityCenter.includes("resolveAssignmentCompletion(assignmentReport?.participation, assignmentReportState)"), "Chất lượng một nguồn báo cáo nhiệm vụ");
+assert.ok(!qualityCenter.includes("localUnitCompletion"), "Chất lượng không còn fallback định nghĩa topics/progress cho đơn vị");
+assert.ok(qualityCenter.includes("completionOverride"), "Hiệu quả nhận cùng participation");
+assert.ok(qualityCenter.includes("[reloadKey, canManageQuality]"), "đổi phạm vi quản trị tải lại báo cáo nhiệm vụ, không giữ bản rỗng 0/0");
+const resultsCard = readFileSync(new URL("../src/components/ResultsAndRanking.tsx", import.meta.url), "utf8");
+assert.ok(resultsCard.includes('result.apiSource === "mock" ? "Thi thử" : "Kiểm tra chính thức"'), "thẻ Kết quả nhãn rõ loại lượt từng dòng");
+assert.ok(resultsCard.includes('options.find(option => option.apiSource === "official")'), "mặc định kỳ chính thức, thi thử phải chọn rõ");
+assert.ok(!resultsCard.includes('cleanExamTitle(result.bankTitle || result.title) || "Kỳ kiểm tra"}'), "không còn nhãn Kỳ kiểm tra chung gây lẫn chính thức/thi thử");
+const profileOfficial0 = buildLearnerProfile({ userId: "u1", exams, examAttempts: mock4 });
+assert.equal(profileOfficial0.summary.officialCount, 0, "chính thức 0 lượt giữ nguyên");
+assert.equal(profileOfficial0.summary.mockCount, 4, "phần trăm/điểm thi thử chỉ thuộc thi thử");
 
 console.log("wp06-report-unified: PASS (Báo cáo=Kiểm tra=Hồ sơ=Chất lượng cùng kỳ/phạm vi, dedupe, gốc+kiểm tra lại, ra khỏi lực lượng giữ lịch sử ngoài quân số hiện tại, kỳ khóa không sai lệch)");
