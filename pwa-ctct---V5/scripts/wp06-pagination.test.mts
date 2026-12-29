@@ -79,6 +79,13 @@ await assert.rejects(
   collectAnalyticsPages(async () => ({ items: [mk(1)], total: 5, hasNext: false })),
   /ANALYTICS_INCOMPLETE|Không thể đồng bộ/); n++;
 
+await assert.rejects(collectAnalyticsPages(async (cursor) => cursor === "c1"
+  ? { items: [mk(2)], total: 3, hasNext: true, nextCursor: "c2" }
+  : cursor === "c2" ? { items: [mk(1)], total: 3, hasNext: true, nextCursor: "c1" }
+  : { items: [mk(3)], total: 3, hasNext: true, nextCursor: "c1" }), /ANALYTICS_CURSOR_INVALID|Không thể đồng bộ/); n++;
+await assert.rejects(collectAnalyticsPages(async () => ({ items: [mk(2), mk(1)], total: 1, hasNext: false })), /ANALYTICS_INCOMPLETE|Không thể đồng bộ/); n++;
+await assert.rejects(collectAnalyticsPages(async (cursor) => { if (cursor) throw new Error("network down"); return { items: [mk(2)], total: 2, hasNext: true, nextCursor: "c1" }; }), /network down/); n++;
+ok(!readFileSync(new URL("../src/components/admin/dashboard/CommandDashboard.tsx", import.meta.url), "utf8").includes("nextSummary.recentEvents"), "dashboard no silent partial fallback");
 // Wiring: các màn thống kê dùng bản lấy đủ trang, không limit 500/100.
 for (const f of ["src/components/AdminPanel.tsx", "src/components/admin/dashboard/CommandDashboard.tsx",
   "src/components/admin/education/PoliticalEducationCenter.tsx",

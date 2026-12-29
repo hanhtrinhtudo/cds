@@ -399,8 +399,10 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "forbidden", "KT learner cannot grant own retake");
   eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01", username: "learner.a" }).error,
     "retake_not_authorized", "KT retake grant requires task/decision reason");
+  eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01", username: "learner.a", reason: "Nhiệm vụ khắc phục TEST-01" }).error,
+    "retake_not_authorized", "KT grant requires backend remediation confirmation");
   const grant = api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01",
-    username: "learner.a", reason: "Nhiệm vụ khắc phục TEST-01" });
+    username: "learner.a", reason: "Nhiệm vụ khắc phục TEST-01", remediationConfirmed: true });
   eq(grant.ok, true, "KT manager grants retake");
   const grantRow = retakeSh.data.find((r: any[]) => r[0] === grant.authorizationId)!;
   eq(grantRow[11], "att-kt-1", "R07 grant links baselineAttemptId to original attempt");
@@ -493,15 +495,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   ok(mgrView.attempts.length > 0 && mgrView.attempts.every((a: any) => a.unit === "Phòng Chính trị"),
     "KT adminResults manager sees only own unit, nothing out of scope");
   // Người đã ra khỏi lực lượng: lịch sử giữ, không cấp phép/không thi lại.
-  const leftStart = api.post({ action: "startAttempt", token: "tok-left", bankId: "KT01", attemptId: "att-kt-left" });
-  eq(leftStart.ok, true, "KT left-force synthetic original attempt (history fixture)");
-  const snapL = JSON.parse(examSs.getSheetByName("Attempts")!.data.find((r: any[]) => r[0] === "att-kt-left")![6]);
-  const answersL: Record<string, number[]> = {};
-  snapL.forEach((q: any) => { answersL[String(q.id)] = [(q.correct + 1) % q.opts.length]; });
-  eq(api.post({ ...submitBody, token: "tok-left", attemptId: "att-kt-left", answers: answersL }).ok, true,
-    "KT left-force history result recorded");
+  eq(api.post({ action: "startAttempt", token: "tok-left", bankId: "KT01", attemptId: "att-kt-left" }).error,
+    "learner_left_force", "KT left-force cannot start any new official attempt");
+  const leftRowSeed = [...sum.data[1]];
+  leftRowSeed[0] = "att-kt-left"; leftRowSeed[3] = "Đã Ra Lực Lượng";
+  leftRowSeed[4] = "learner.left"; leftRowSeed[5] = "Phòng Chính trị";
+  leftRowSeed[14] = String(leftRowSeed[14] || "").replace("u1", "u-left");
+  sum.data.push(leftRowSeed);
   eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01",
-    username: "learner.left", reason: "Nhiệm vụ khắc phục TEST" }).error, "learner_left_force",
+    username: "learner.left", reason: "Nhiệm vụ khắc phục TEST", remediationConfirmed: true }).error, "learner_left_force",
     "KT left-force learner cannot be granted retake");
   eq(api.post({ action: "startAttempt", token: "tok-left", bankId: "KT01", attemptId: "att-kt-left-2" }).error,
     "learner_left_force", "KT left-force learner cannot start retake");
