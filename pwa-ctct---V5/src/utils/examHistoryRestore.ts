@@ -50,10 +50,28 @@ export function legacyResultsToAttempts(payload: any, type: "official" | "mock",
 /** Gộp lịch sử backend Auth + Apps Script theo attemptId; bản máy chủ
  *  Apps Script thắng cho kỳ ngân hàng, không tạo lượt trùng. */
 export function mergeExamHistory(...lists: ExamAttempt[][]): ExamAttempt[] {
-  const byId = new Map<string, ExamAttempt>();
+  // Khử trùng theo mọi khóa định danh (id/attemptId/ResultID/...), không
+  // chỉ id: cùng một lượt từ Auth và backend Kiểm tra mang id khác nhau
+  // vẫn là một lượt. Bản giàu liên kết hơn (kind=retake/baselineAttemptId)
+  // bổ sung vào bản đã giữ, điểm gốc không bị ghi đè bởi bản trùng.
+  const keysOf = (a: any) => [a?.id, a?.attemptId, a?.ResultID, a?.AttemptID, a?.resultId]
+    .filter(Boolean).map(String);
+  const byKey = new Map<string, ExamAttempt>();
+  const out: ExamAttempt[] = [];
   for (const list of lists) for (const a of list || []) {
-    if (!a?.id) continue;
-    if (!byId.has(a.id)) byId.set(a.id, a);
+    const keys = keysOf(a);
+    if (!keys.length) continue;
+    const kept = keys.map(k => byKey.get(k)).find(Boolean);
+    if (kept) {
+      const k: any = kept, n: any = a;
+      if (!k.baselineAttemptId && n.baselineAttemptId) k.baselineAttemptId = n.baselineAttemptId;
+      if (k.kind !== "retake" && n.kind === "retake") k.kind = "retake";
+      if (!k.remediationAssignmentId && n.remediationAssignmentId) k.remediationAssignmentId = n.remediationAssignmentId;
+      keys.forEach(key => byKey.set(key, kept));
+      continue;
+    }
+    keys.forEach(key => byKey.set(key, a));
+    out.push(a);
   }
-  return [...byId.values()];
+  return out;
 }

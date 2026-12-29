@@ -309,7 +309,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const title = String(e.examTitle || e.title || exam?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
     return {
       id: String(e.id), kind, examId: String(e.examId || e.bankId || exam?.id || ""),
-      typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức",
+      typeLabel: kind === "mock" ? "Thi thử" : (e.kind === "retake" || e.baselineAttemptId || e.remediationAssignmentId) ? "Kiểm tra lại" : "Kiểm tra chính thức",
       title, topicTitle: (exam?.topicIds || []).map((id: string) => topicTitleOf(String(id))).filter(Boolean).join("; "),
       submittedAt: validDate(e.submittedAt || e.startedAt || review?.submittedAt),
       score: finite(e.score), correct: finite(e.correctCount ?? e.correct) ?? (review ? finite(review.correct) : null),
@@ -321,7 +321,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
       reviewAllowed,
       reviewNote: reviewAllowed ? "" : "Kỳ này chưa mở xem đáp án; kết quả vẫn được ghi nhận.",
       wrongAnswers: reviewAllowed ? (review ? wrongFromReview(review) : wrongFromAttempt(e, questions, topicTitleOf)) : [],
-      isRetest: Boolean(e.remediationAssignmentId || e.baselineAttemptId)
+      isRetest: Boolean(e.kind === "retake" || e.remediationAssignmentId || e.baselineAttemptId)
     };
   };
   const examEntries = examAttempts.map(examEntry);
@@ -329,7 +329,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     if (examEntries.some(e => e.id === String(review.attemptId)) || attemptScore(review) === null) continue;
     examEntries.push({
       id: String(review.attemptId), kind: review.sourceType === "mock" ? "mock" : "official",
-      typeLabel: review.sourceType === "mock" ? "Thi thử" : "Kiểm tra chính thức",
+      typeLabel: review.sourceType === "mock" ? "Thi thử" : (review.kind === "retake" || review.baselineAttemptId) ? "Kiểm tra lại" : "Kiểm tra chính thức",
       title: String(review.title || (review.sourceType === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")),
       topicTitle: "", submittedAt: validDate(review.submittedAt), score: finite(review.score),
       correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
@@ -337,12 +337,17 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
       passed: isOfficialPass(attemptScore(review) as number),
       classification: classifyOfficialScore(attemptScore(review) as number),
       reviewAllowed: true,
-      reviewNote: "", wrongAnswers: wrongFromReview(review), isRetest: false
+      reviewNote: "", wrongAnswers: wrongFromReview(review), isRetest: Boolean(review.kind === "retake" || review.baselineAttemptId)
     });
   }
   // Kết quả từ nguồn thi chính thức/thi thử đã ghi nhận (theo kỳ đã chọn ở
   // màn hình): chỉ bổ sung khi chưa có lượt tương ứng, không nhân đôi.
   for (const r of input.remoteResults || []) {
+    // Dòng tổng hợp kỳ (percentAvg/attemptsUsed, không attemptId) là chỉ số
+    // tóm tắt, không phải một lượt làm bài: không đưa vào lịch sử (gây lượt
+    // ma 5/10 = trung bình gốc 0 + kiểm tra lại 10). Chỉ lượt thật có
+    // attemptId từ backend Kiểm tra/Thi thử mới bổ sung.
+    if (!r?.attemptId) continue;
     if (String(r?.userId || r?.learnerId || "") !== userId) continue;
     const remoteKind = normalizeAttemptKind(r?.assessmentType || r?.apiSource || r?.sourceType);
     if (remoteKind !== "mock" && remoteKind !== "official") continue;
@@ -354,13 +359,13 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     if (score === null || score < 0 || score > 10) continue;
     if (examEntries.some(e => (r?.attemptId&&e.id===String(r.attemptId)) || (e.kind === kind && e.title === title && e.submittedAt === submittedAt && e.score === score))) continue;
     examEntries.push({
-      id: String(r?.attemptId || r?.id || `${kind}:${title}:${submittedAt}:${score}`), kind,
+      id: String(r.attemptId), kind,
       examId: String(r?.examId || r?.bankId || r?.bank || ""),
-      typeLabel: kind === "mock" ? "Thi thử" : "Kiểm tra chính thức", title, topicTitle: "",
+      typeLabel: kind === "mock" ? "Thi thử" : (r?.kind === "retake" || r?.baselineAttemptId) ? "Kiểm tra lại" : "Kiểm tra chính thức", title, topicTitle: "",
       submittedAt, score, correct: finite(r?.correct), wrong: null, skip: null,
       total: finite(r?.total), passed: isOfficialPass(score),
       classification: classifyOfficialScore(score), reviewAllowed: false,
-      reviewNote: "Xem đáp án tại mục Kiểm tra khi kỳ mở xem lại.", wrongAnswers: [], isRetest: false
+      reviewNote: "Xem đáp án tại mục Kiểm tra khi kỳ mở xem lại.", wrongAnswers: [], isRetest: Boolean(r?.kind === "retake" || r?.baselineAttemptId)
     });
   }
   const mockResults = examEntries.filter(e => e.kind === "mock").sort(byDateDesc);
@@ -432,12 +437,20 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     id: t.id, title: t.title, status: t.status, statusLabel: t.statusLabel,
     deadline: t.deadline, sourceTitle: "Ôn tập củng cố sau kết quả kiểm tra"
   }));
+  // Kiểm tra lại liên kết lượt gốc (baselineAttemptId = sourceAttemptId) đã
+  // đạt thì kế hoạch hoàn thành theo minh chứng máy chủ, không còn treo
+  // "Chờ kiểm tra lại" dù bản ghi kế hoạch chưa được cập nhật trạng thái.
+  const passedRetestFor = (sourceAttemptId: any) => sourceAttemptId ? examAttempts.find(e =>
+    String(e.baselineAttemptId || "") === String(sourceAttemptId)
+    && attemptScore(e) !== null && isOfficialPass(attemptScore(e) as number)) : undefined;
   const remediationFromRecords = records.filter(r => r.type === "remediation").map(r => {
     const p = r.payload || {};
+    const stored = String(r.status || p.status || "planned");
+    const derived = stored !== "completed" && passedRetestFor(p.sourceAttemptId || p.baselineAttemptId) ? "completed" : stored;
     return {
       id: String(r.id), title: String(p.topicTitle || p.title || p.action || "Kế hoạch ôn tập củng cố"),
-      status: String(r.status || p.status || "planned"),
-      statusLabel: profileStatusLabel(String(r.status || p.status || "planned")),
+      status: derived,
+      statusLabel: profileStatusLabel(derived),
       deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || "")
     };
   });
@@ -457,9 +470,9 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
   const attemptById = attemptByIdentity(examAttempts);
   const seenRetestAssignment = new Set<string>();
   const retests = [...examAttempts]
-    .filter(e => e.remediationAssignmentId && e.baselineAttemptId && resolveAttemptKind(e, exams) === "official")
+    .filter(e => (e.remediationAssignmentId || e.kind === "retake") && e.baselineAttemptId && resolveAttemptKind(e, exams) === "official")
     .sort((a, b) => String(a.submittedAt || a.startedAt || "").localeCompare(String(b.submittedAt || b.startedAt || "")))
-    .filter(e => { const k = String(e.remediationAssignmentId); if (seenRetestAssignment.has(k)) return false; seenRetestAssignment.add(k); return true; })
+    .filter(e => { const k = String(e.remediationAssignmentId || e.id); if (seenRetestAssignment.has(k)) return false; seenRetestAssignment.add(k); return true; })
     .map(e => {
     const found = attemptById.get(String(e.baselineAttemptId));
     const baseline = found && !attemptKeys(found).some(k => attemptKeys(e).includes(k)) ? found : undefined;

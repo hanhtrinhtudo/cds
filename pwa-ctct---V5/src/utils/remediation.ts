@@ -62,6 +62,22 @@ export function selectRemediationComparison(assignment:any,before:any,attempts:a
  return compareRemediation(before,after);
 }
 
+// Kiểm tra lại cấp phép qua backend Kiểm tra chỉ mang baselineAttemptId
+// (= lượt gốc) + kind=retake, không mang remediationAssignmentId của kế
+// hoạch Auth. Liên kết theo baseline + đúng người học là đủ để đối chiếu
+// trước/sau; lượt gốc và lượt khác người không bao giờ tính.
+export function selectBaselineRetest(sourceAttemptId:any,learnerId:any,attempts:any[]=[]){
+ const source=String(sourceAttemptId||"");if(!source)return null;
+ return dedupeAttemptsByIdentity(attempts||[]).filter(x=>x&&gradedRem(x)
+   &&String(x.baselineAttemptId||"")===source
+   &&(x.kind==="retake"||x.remediationAssignmentId)
+   &&String(x.assessmentType||"official")==="official"
+   &&(!learnerId||String(x.userId||x.learnerId||"")===String(learnerId))
+   &&!attemptKeys(x).includes(source)
+   &&Number.isFinite(Number(x.score)))
+  .sort((x,y)=>attemptTime(x).localeCompare(attemptTime(y)))[0]||null;
+}
+
 // BUG-B3-04 — one identity/linkage vocabulary for Quality plan, review
 // assignment, source attempt and retest. Attempt rows arrive with different
 // id aliases (id / ResultID / AttemptID / resultId) and may be duplicated by
