@@ -364,7 +364,7 @@ export default function ResultsAndRanking({
 
   // Average quiz scores
   const totalQuizScore = userQuizAttempts.reduce((acc, q) => acc + q.score, 0);
-  const avgQuizScore = userQuizAttempts.length > 0 ? Number((totalQuizScore / userQuizAttempts.length).toFixed(1)) : null;
+  const avgQuizScore = userQuizAttempts.length > 0 ? Math.round((totalQuizScore / userQuizAttempts.length + Number.EPSILON) * 10) / 10 : null;
 
   // Exams passed count
   const examsPassedCount = unifiedProfile.summary.officialPassed;

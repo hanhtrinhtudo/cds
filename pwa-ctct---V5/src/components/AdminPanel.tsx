@@ -1685,7 +1685,7 @@ export default function AdminPanel({
                   if (!retakeGrant.remediationDone) { setRetakeGrant({ ...retakeGrant, message: "Chưa xác nhận người học đã hoàn thành nhiệm vụ khắc phục; chưa cấp phép kiểm tra lại." }); return; }
                   setRetakeGrant({ ...retakeGrant, busy: true, message: "" });
                   try {
-                    const granted = await examService.grantRetake({ bankId: retakeGrant.bankId, userId: retakeGrant.userId, reason: retakeGrant.reason });
+                    const granted = await examService.grantRetake({ bankId: retakeGrant.bankId, userId: retakeGrant.userId, reason: retakeGrant.reason, remediationConfirmed: true });
                     setRetakeGrant({ ...retakeGrant, busy: false, message: granted.duplicate ? "Đã có phép kiểm tra lại đang chờ sử dụng; không cấp trùng." : "Đã cấp phép kiểm tra lại một lượt. Kết quả gốc giữ nguyên; người học mở lại kỳ kiểm tra để làm lượt kiểm tra lại." });
                   } catch (error) {
                     setRetakeGrant({ ...retakeGrant, busy: false, message: error instanceof Error ? error.message : "Chưa cấp được phép kiểm tra lại." });
@@ -1710,7 +1710,8 @@ export default function AdminPanel({
               </form>
             )}
             <div className="max-h-96 space-y-2 overflow-y-auto">
-              {results.slice(0, 100).map(a => (
+              {results.length > 100 && <p className="text-caption font-semibold">Hiển thị toàn bộ {results.length} lượt (cuộn để xem; không cắt danh sách).</p>}
+              {results.map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
                   <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : a.kind === "retake" || a.baselineAttemptId ? "Kiểm tra lại" : "Chính thức"} · {a.userName || learnerName(a.userId)} · {examTitleOf(a)}{a.forceStatus === "left_force" ? " · Đã ra khỏi lực lượng (giữ lịch sử)" : ""}</span>
                   <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
