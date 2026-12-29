@@ -284,7 +284,7 @@ export function learnerRbacEvidenceProblems(
 
 export interface ViewportFrameMeasurement {
   width: number; innerWidth: number; scrollWidth: number;
-  controls: number; smallTouch: number; unnamed: number;
+  controls: number; smallTouch: number; smallTouchDetails?: string[]; unnamed: number;
   fields: number; fieldsNoLabel: number; focusable: number; focusOk: boolean;
   renderedTextLength: number;
 }
