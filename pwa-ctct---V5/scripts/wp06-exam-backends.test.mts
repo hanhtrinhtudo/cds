@@ -254,11 +254,13 @@ function loadBackend(file: string, w: World) {
 
 const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   "Người dùng": [
-    ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái", "Đối tượng"],
-    ["u1", "Học Viên A", "learner.a", "Phòng Chính trị", "member", "active", "DQTV"],
-    ["u2", "Học Viên B", "learner.b", "Phòng Tham mưu", "member", "active", "LLTT"],
-    ["u3", "=HACK", "learner.c", "Phòng Chính trị", "member", "active", ""],
-    ["u-admin", "Quản Trị", "admin.test", "Ban CHQS", "admin", "active", ""],
+    ["ID", "Họ và tên", "Tài khoản", "Đơn vị", "Vai trò", "Trạng thái", "Đối tượng", "forceStatus"],
+    ["u1", "Học Viên A", "learner.a", "Phòng Chính trị", "member", "active", "DQTV", "active"],
+    ["u2", "Học Viên B", "learner.b", "Phòng Tham mưu", "member", "active", "LLTT", "active"],
+    ["u3", "=HACK", "learner.c", "Phòng Chính trị", "member", "active", "", "active"],
+    ["u-admin", "Quản Trị", "admin.test", "Ban CHQS", "admin", "active", "", ""],
+    ["u-mgr", "Chính Trị Viên", "manager.test", "Phòng Chính trị", "political_officer", "active", "", ""],
+    ["u-left", "Đã Ra Lực Lượng", "learner.left", "Phòng Chính trị", "member", "active", "DQTV", "left_force"],
   ],
   "Phiên đăng nhập": [
     ["Token", "UserID", "Hết hạn"],
@@ -266,6 +268,8 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     ["tok-b", "u2", "2999-01-01T00:00:00.000Z"],
     ["tok-c", "u3", "2999-01-01T00:00:00.000Z"],
     ["tok-admin", "u-admin", "2999-01-01T00:00:00.000Z"],
+    ["tok-mgr", "u-mgr", "2999-01-01T00:00:00.000Z"],
+    ["tok-left", "u-left", "2999-01-01T00:00:00.000Z"],
     ["tok-expired", "u1", "2000-01-01T00:00:00.000Z"],
   ],
 });
@@ -471,6 +475,43 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   const fresh = api.context.ensureRetakeAuthorizations_();
   eq(fresh.data[0].length, 12, "R07 fresh RetakeAuthorizations created with 12 columns");
   eq(fresh.data[0][11], "baselineAttemptId", "R07 fresh sheet baselineAttemptId column 12");
+  // API Admin theo phạm vi: admin toàn phạm vi, quản lý chỉ đơn vị mình,
+  // người học bị chặn; dedupe attemptId, loại original/retake rõ.
+  eq(api.post({ action: "adminResults", token: "tok-a" }).error, "forbidden",
+    "KT adminResults learner forbidden");
+  const adminAll = api.post({ action: "adminResults", token: "tok-admin" });
+  eq(adminAll.ok, true, "KT adminResults admin ok");
+  eq(adminAll.scope, "all", "KT adminResults admin scope all");
+  ok(adminAll.attempts.some((a: any) => a.attemptId === "att-kt-1" && a.kind === "original"),
+    "KT adminResults original attempt kind");
+  ok(adminAll.attempts.some((a: any) => a.attemptId === "att-kt-retake" && a.kind === "retake" && a.baselineAttemptId === "att-kt-1"),
+    "KT adminResults retake linked to baseline, original preserved");
+  eq(new Set(adminAll.attempts.map((a: any) => a.attemptId)).size, adminAll.attempts.length,
+    "KT adminResults dedupe by attemptId, no duplication");
+  const mgrView = api.post({ action: "adminResults", token: "tok-mgr" });
+  eq(mgrView.scope, "unit", "KT adminResults manager scope unit");
+  ok(mgrView.attempts.length > 0 && mgrView.attempts.every((a: any) => a.unit === "Phòng Chính trị"),
+    "KT adminResults manager sees only own unit, nothing out of scope");
+  // Người đã ra khỏi lực lượng: lịch sử giữ, không cấp phép/không thi lại.
+  const leftStart = api.post({ action: "startAttempt", token: "tok-left", bankId: "KT01", attemptId: "att-kt-left" });
+  eq(leftStart.ok, true, "KT left-force synthetic original attempt (history fixture)");
+  const snapL = JSON.parse(examSs.getSheetByName("Attempts")!.data.find((r: any[]) => r[0] === "att-kt-left")![6]);
+  const answersL: Record<string, number[]> = {};
+  snapL.forEach((q: any) => { answersL[String(q.id)] = [(q.correct + 1) % q.opts.length]; });
+  eq(api.post({ ...submitBody, token: "tok-left", attemptId: "att-kt-left", answers: answersL }).ok, true,
+    "KT left-force history result recorded");
+  eq(api.post({ action: "grantRetake", token: "tok-admin", bankId: "KT01",
+    username: "learner.left", reason: "Nhiệm vụ khắc phục TEST" }).error, "learner_left_force",
+    "KT left-force learner cannot be granted retake");
+  eq(api.post({ action: "startAttempt", token: "tok-left", bankId: "KT01", attemptId: "att-kt-left-2" }).error,
+    "learner_left_force", "KT left-force learner cannot start retake");
+  const adminAfterLeft = api.post({ action: "adminResults", token: "tok-admin" });
+  const leftRow = adminAfterLeft.attempts.find((a: any) => a.attemptId === "att-kt-left");
+  ok(leftRow && leftRow.forceStatus === "left_force" && leftRow.retakeEligible === false,
+    "KT left-force history preserved in admin query with retakeEligible=false");
+  eq(api.post({ action: "results", bank: "KT01", token: "tok-left" }).attempts.length, 1,
+    "KT left-force own history still readable");
+
   const board = api.get({ action: "leaderboard", bank: "Kiểm tra tháng 12", scope: "user", limit: "10" });
   eq(board.ok, true, "KT leaderboard ok");
   ok(board.items.some((i: any) => i.userName === "Học Viên A" && i.pct === 100), "KT leaderboard row best of original+retake");
@@ -680,6 +721,21 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     "TT myResults without bank returns own mock+practice rows");
   ok(api.post({ action: "myResults", token: "tok-a" }).rows.some((r: any) => r.mode === "practice"),
     "TT myResults distinguishes practice mode");
+
+  // API Admin thi thử theo phạm vi, dedupe, mode rõ, không vào sổ chính thức.
+  eq(api.post({ action: "adminResults", token: "tok-a" }).error, "forbidden",
+    "TT adminResults learner forbidden");
+  const ttAdmin = api.post({ action: "adminResults", token: "tok-admin" });
+  eq(ttAdmin.ok, true, "TT adminResults admin ok");
+  ok(ttAdmin.attempts.some((a: any) => a.attemptId === "att-tt-1" && a.mode === "mock" && a.assessmentType === "mock"),
+    "TT adminResults mock attempt typed mock");
+  ok(ttAdmin.attempts.some((a: any) => a.attemptId === "att-tt-practice" && a.mode === "practice"),
+    "TT adminResults practice distinguished from mock");
+  eq(new Set(ttAdmin.attempts.map((a: any) => a.attemptId)).size, ttAdmin.attempts.length,
+    "TT adminResults dedupe by attemptId");
+  const ttMgr = api.post({ action: "adminResults", token: "tok-mgr" });
+  ok(ttMgr.attempts.length > 0 && ttMgr.attempts.every((a: any) => a.unit === "Phòng Chính trị"),
+    "TT adminResults manager sees only own unit");
 
   // Leaderboards stay separated by examCode/target.
   const boardDqtv = api.get({ action: "leaderboard", bank: "mock_DQTV_file-dqtv", scope: "user" });
