@@ -18,6 +18,7 @@ const Wp03BrowserVerifier = lazy(() => import("./components/Wp03BrowserVerifier"
 const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"));
 const Wp04AiGoldenVerifier = lazy(() => import("./components/Wp04AiGoldenVerifier"));
 const Wp05BrowserVerifier = lazy(() => import("./components/Wp05BrowserVerifier"));
+const Wp06BrowserVerifier = lazy(() => import("./components/Wp06BrowserVerifier"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -1293,6 +1294,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
       && new URLSearchParams(location.search).get("wp05_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp05BrowserVerifier currentUser={currentUser} /></Suspense>;
+  }
+  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && isVerifiedTestPreview()
+      && new URLSearchParams(location.search).get("wp06_verify") === "1") {
+    return <Suspense fallback={<RouteFallback />}><Wp06BrowserVerifier currentUser={currentUser} /></Suspense>;
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
