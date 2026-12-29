@@ -480,18 +480,27 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     const s = finiteReportNumber(e.score); if (s !== null && s >= 0 && s <= 10) g.scores.push(s);
     practiceGroups.set(village, g);
   });
+  // Nhãn kỳ/phạm vi/loại lượt ngay tại chỉ số để đối chiếu cùng kỳ,
+  // cùng phạm vi với Kiểm tra/Chất lượng/Hồ sơ; giới hạn bản ghi đã
+  // tải phải hiện tại chỉ số, không để số sai âm thầm.
+  const practiceScopeLabel = `${period.label} · phạm vi ${filters.unitName === "__all__" ? "tất cả đơn vị được cấp quyền" : REPORT_UNIT_NAME}${filters.villageId ? ` · thôn/bản đã chọn` : " · tất cả thôn/bản"}${filters.category ? " · đối tượng đã chọn" : " · tất cả đối tượng"}${filters.examId ? " · theo kỳ kiểm tra đã chọn" : ""}`;
+  const analyticsTruncated = Boolean(input.sources?.analytics?.truncated);
+  const officialTruncated = Boolean(input.sources?.official?.truncated);
+  const truncatedNote = analyticsTruncated
+    ? " Nguồn ôn tập đã chạm giới hạn bản ghi máy chủ trả về (500 sự kiện đã tải): số ôn tập dưới đây là tối thiểu trong kỳ, có thể chưa gồm bản ghi cũ hơn — không dùng như tổng đầy đủ."
+    : "";
   const practiceSection = section("practice", REPORT_KIND_LABELS.practice, "analytics",
     practiceSubmitted.length > 0 || mockAttempts.length > 0, [
-      { label: "Lượt nộp ôn tập", value: practiceAgg.submittedCount, detail: `Trong đó ${practiceAgg.scoredCount} lượt có điểm, ${practiceAgg.submittedCount - practiceAgg.scoredCount} lượt chưa/không có điểm` },
-      { label: "Lượt ôn tập có điểm", value: practiceAgg.scoredCount },
-      { label: "Người tham gia ôn tập", value: distinctPeople(practiceSubmitted) },
-      { label: "Điểm ôn tập trung bình", value: practiceAgg.average, detail: practiceScores.length ? `Từ ${practiceScores.length} lượt có điểm` : "Chưa có lượt ôn tập có điểm" },
-      { label: "Lượt thi thử", value: mockAttempts.length },
-      { label: "Điểm thi thử trung bình", value: avg(mockAttempts.map(x => x.score as number)) }
+      { label: "Lượt nộp ôn tập", value: practiceAgg.submittedCount, detail: `${practiceScopeLabel}; loại lượt: ôn tập (QUIZ_SUBMIT). Trong đó ${practiceAgg.scoredCount} lượt có điểm, ${practiceAgg.submittedCount - practiceAgg.scoredCount} lượt chưa/không có điểm${analyticsTruncated ? "; tối thiểu do giới hạn bản ghi đã tải" : ""}` },
+      { label: "Lượt ôn tập có điểm", value: practiceAgg.scoredCount, detail: practiceScopeLabel },
+      { label: "Người tham gia ôn tập", value: distinctPeople(practiceSubmitted), detail: practiceScopeLabel },
+      { label: "Điểm ôn tập trung bình", value: practiceAgg.average, detail: `${practiceScores.length ? `Từ ${practiceScores.length} lượt có điểm` : "Chưa có lượt ôn tập có điểm"} · ${practiceScopeLabel}${analyticsTruncated ? " · TB trên bản ghi đã tải, chưa đầy đủ" : ""}` },
+      { label: "Lượt thi thử", value: mockAttempts.length, detail: `${practiceScopeLabel}; loại lượt: thi thử (tách riêng, không vào sổ chính thức)${officialTruncated ? "; nguồn kết quả chạm giới hạn bản ghi đã tải, số là tối thiểu" : ""}` },
+      { label: "Điểm thi thử trung bình", value: avg(mockAttempts.map(x => x.score as number)), detail: practiceScopeLabel }
     ], ["Thôn/bản", "Lượt nộp ôn tập", "Số người", "Điểm ôn tập TB (lượt có điểm)"],
     Array.from(practiceGroups.values()).sort((a, b) => a.village.localeCompare(b.village, "vi"))
       .map(g => [g.village, String(g.turns), String(g.people.size), formatReportValue(avg(g.scores))]),
-    "Ôn tập và thi thử chỉ để luyện tập, không cộng vào kết quả kiểm tra chính thức.");
+    `Ôn tập và thi thử chỉ để luyện tập, không cộng vào kết quả kiểm tra chính thức. Kỳ/phạm vi: ${practiceScopeLabel}.${truncatedNote}`);
   if (sourceState("official") !== "ok") {
     // Lượt thi thử lấy từ nguồn kết quả kiểm tra: nguồn lỗi => chưa có số,
     // không hiển thị 0 lượt thi thử.
@@ -829,8 +838,9 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     "Nguồn: dữ liệu máy chủ (hoạt động học tập, nhiệm vụ, hồ sơ chất lượng, học tập trung, kết quả kiểm tra, nhật ký quản trị). Không dùng dữ liệu phiên cá nhân của tài khoản đang đăng nhập để tính báo cáo đơn vị.",
     "Ôn tập/thi thử tách riêng khỏi kiểm tra chính thức; phân loại chỉ tính từ kiểm tra chính thức."
   ];
-  (Object.entries(input.sources || {}) as Array<[string, ReportSourceStatus]>).forEach(([, s]) => {
-    if (s?.truncated) sourceNotes.push("Một nguồn dữ liệu chạm giới hạn số bản ghi máy chủ trả về; số liệu trong kỳ dài có thể chưa gồm bản ghi cũ hơn.");
+  const SOURCE_LABELS: Record<string, string> = { analytics: "hoạt động/ôn tập", assignments: "nhiệm vụ học tập", quality: "hồ sơ chất lượng", centralized: "học tập trung", official: "kết quả kiểm tra/thi thử", audit: "nhật ký quản trị" };
+  (Object.entries(input.sources || {}) as Array<[string, ReportSourceStatus]>).forEach(([key, s]) => {
+    if (s?.truncated) sourceNotes.push(`Nguồn ${SOURCE_LABELS[key] || key} chạm giới hạn số bản ghi máy chủ trả về; số liệu liên quan là tối thiểu trong kỳ đã chọn, có thể chưa gồm bản ghi cũ hơn — đối chiếu cùng kỳ/phạm vi phải ghi nhận giới hạn này.`);
     if (s?.state === "error" && s.message) sourceNotes.push(s.message);
   });
 
