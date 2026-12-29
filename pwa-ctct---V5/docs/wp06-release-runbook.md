@@ -273,3 +273,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## Khắc phục Giao ôn tập liên kết (baseline 694c6fa)
 - Deploy hai file TEST giữ URL, không chạy setup lại: Auth `V6_PRO_SHEET_API_REBUILT_STAGING` SHA-256 `8ae0173665696edb86d6e51357aa1e7aa8bc136c8a5a9e4bdb938c07f32d01cd`; Kiểm tra `CDS WP06 KIEM TRA TEST` full SHA-256 `999ecc4ce89236d2add9cb3920708b84feaa84b9c115acd331707ad29201474d`. Thi thử không đổi.
 - Sau upload ghi HEAD/CI/Preview/Deploy ID/Apps Script version. Live: Admin bấm Giao ôn tập liên kết của kế hoạch synthetic, nhiệm vụ gắn kế hoạch và người học thấy ôn tập củng cố; bấm lại không trùng; lượt gốc/giấy phép kiểm tra lại giữ nguyên. Chưa live thì BLOCKED, Production NO-GO.
+
+## Lệch Hồ sơ/Kiểm tra sau kiểm tra lại (baseline effb78b)
+- Chỉ frontend, không deploy lại Apps Script TEST. Sau upload PR #4 ghi HEAD/CI/Preview/Deploy ID.
+- Live: Hồ sơ TEST-WP03-B1 đúng 2 lượt (gốc 0/10 nhãn Kiểm tra chính thức, kiểm tra lại 10/10 nhãn Kiểm tra lại), không dòng 5/10; kế hoạch liên kết Đã hoàn thành; Chất lượng trước 0/10 sau 10/10. Chưa live thì BLOCKED, Production NO-GO, 7 Release Gate bảo lưu.
