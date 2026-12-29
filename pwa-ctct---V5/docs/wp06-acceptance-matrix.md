@@ -381,3 +381,20 @@ chuyển phiên bản/grant-retake — chưa DONE**; không thêm mock thay live
 - Khắc phục 2: mặc định kỳ kiểm tra chính thức, thi thử chỉ khi chọn rõ; tiêu đề thẻ và từng dòng nhãn Thi thử/Kiểm tra chính thức — tên kỳ; khử trùng hiển thị gồm loại lượt. Chính thức 0 lượt không hiện phần trăm thi thử dưới nhãn chính thức.
 - Bằng chứng: `test:wp06:report-unified` mở rộng PASS (2/4 50% qua resolve + Hiệu quả override dù topics rỗng, loading/error không 0/0, nhãn loại lượt + mặc định chính thức, chính thức 0/thi thử 4 tách riêng). Hồi quy WP-01..06, test:ai, lint, build ghi kết quả vòng này.
 - BLOCKED live: upload PR #4 ghi HEAD/CI/Preview/checksum (chỉ frontend, không deploy lại Apps Script); live Chất lượng nhiệm vụ = Tổng quan/Báo cáo 2/4 50% (kể cả Hiệu quả), thẻ Hồ sơ chính thức 0 không % thi thử, chọn thi thử nhãn Thi thử rõ, Golden-25/a11y HEAD cuối. Bảy Release Gate: PENDING PRODUCTION AUTHORIZATION riêng.
+
+## Đóng WP-06 (baseline 2cdb767, CI #750, Preview deploy-preview-4)
+
+| Nhóm | Tổng | PASS | FAIL | PARTIAL | UNVERIFIED |
+|---|---:|---:|---:|---:|---:|
+| Data Reliability DATA-F01..06 | 6 | 6 local/integration | 0 | 0 | live >500/>100 synthetic trên backend TEST đã deploy |
+| E2E RET-F01..10 | 10 | 10 backend harness | 0 | 0 | live Preview synthetic đang phục vụ trọn luồng |
+| RBAC SEC-F01..05 | 5 | 5 local/integration | 0 | 0 | API trực tiếp 3 backend TEST + bundle Preview thật |
+| Golden-25 | 25 | 25 live tại 2cdb767 (nghiệm thu độc lập) + 166 assertions local | 0 | 0 | chạy lại sau upload vòng đóng |
+| Accessibility | 1 | Critical/Serious=0 audit tĩnh+SSR, verifier 17/17 live baseline | 0 | Moderate=6 | axe DOM ghép/screen reader/keyboard toàn trình |
+| Backup/Restore/Rollback | 1 | 10/10 cách ly, RTO 3,1ms, RPO 0, checksum khớp | 0 | 0 | khôi phục Backup_* thật trên Sheets |
+| CI/RC | 1 | regression WP-01..06/test:ai/lint/build PASS local vòng đóng | 0 | 0 | HEAD/CI/Deploy ID/Apps Script version sau upload+deploy vòng đóng |
+
+- Sửa vòng đóng: Tổng quan không fallback recentEvents một phần khi lỗi phân trang; cursor chu trình/tổng lệch báo lỗi; làm tròn TB ôn tập thống nhất epsilon; danh sách kết quả Admin không cắt 100; grantRetake bắt buộc `remediationConfirmed=true` tại backend; người ra khỏi lực lượng không mở lượt chính thức mới, lịch sử giữ nguyên.
+- Kiểm chứng: pagination 31 checks, exam-backends 242 checks, backend 1156, integration 28/28, evidence 12/12, release 10/10, a11y Critical/Serious=0.
+- SHA-256 source: Auth TEST `b4e050aa…96020`, Kiểm tra `18456935…25986`, Thi thử `1e968e1e…55808`; full Kiểm tra TEST `40f20f8e…877e`.
+- Kết luận vòng đóng: **WP-06 BLOCKED** cho tuyên bố DONE TEST VERIFIED cho tới khi upload PR #4, deploy Kiểm tra TEST bản full mới giữ URL, live E2E synthetic đang phục vụ + Golden/a11y/RBAC API trực tiếp tại HEAD cuối. Bảy Release Gate ORG-05/06/08, BR-11, DI-07/10/11 PENDING PRODUCTION AUTHORIZATION.

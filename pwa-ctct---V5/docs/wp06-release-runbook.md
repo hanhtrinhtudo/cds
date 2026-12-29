@@ -262,3 +262,10 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## Lệch Chất lượng nhiệm vụ + nhãn thẻ Hồ sơ (baseline 94919ac)
 - Chỉ frontend, không đổi Apps Script/backend, không deploy lại TEST backend. Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum.
 - Kiểm chứng live cùng kỳ/phạm vi: Chất lượng (thẻ Tổng quan + Hiệu quả + xuất báo cáo) nhiệm vụ bắt buộc đến hạn khớp Tổng quan/Báo cáo (2/4, 50%, quá hạn 2), tải lại/đổi phạm vi không thoáng hiện 0/0; Hồ sơ chính thức 0 lượt không hiện % thi thử, chọn kỳ thi thử thì tiêu đề/dòng nhãn Thi thử rõ. Golden-25/a11y HEAD cuối. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## RC vòng đóng WP-06 (baseline 2cdb767)
+
+- PR #4, HEAD baseline `2cdb767`, Actions #750 SUCCESS, Preview https://deploy-preview-4--cdspct.netlify.app/ (nghiệm thu độc lập).
+- Sau upload vòng đóng ghi: HEAD cuối, Actions run, Netlify Deploy ID, Apps Script version Auth/Kiểm tra/Thi thử TEST, artifact digest Preview/Production riêng.
+- Deploy bắt buộc vòng đóng: `CDS WP06 KIEM TRA TEST` từ full Kiểm tra TEST SHA-256 `40f20f8e88ca96e4aa486f24d7df767bee0bd6c61055ab5ac6207de692ff877e`, giữ URL, không chạy setup lại. Auth/Thi thử không đổi vòng này.
+- Live bắt buộc: E2E synthetic đang phục vụ (chưa phép chặn, giao/xác nhận khắc phục, cấp phép, một lượt liên kết gốc, phép dùng lại bị chặn, F5/đăng nhập lại), >500/>100 phân trang, RBAC API trực tiếp, Golden-25, verifier/a11y responsive. Chưa đủ thì BLOCKED, không DONE. Production NO-GO, 7 Release Gate bảo lưu.
