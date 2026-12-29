@@ -3,6 +3,32 @@
 // callers pass the pinned VERIFIED constants and compare, never print them.
 
 export const WP06_PREVIEW_HOST = "deploy-preview-4--cdspct.netlify.app";
+/** Backend evidence-protocol stamp reported by all three TEST Apps Script
+ *  pings. It is a protocol version, NOT a commit SHA: the frontend commit
+ *  comes from the build stamp (COMMIT_REF injected by Vite), so a new
+ *  frontend HEAD never makes the backend stamp look stale, and vice versa. */
+export const WP06_BACKEND_BUILD = "WP06-live-evidence-v2";
+export const WP06_BACKUP_RUN_ID = "wp06-live-evidence-v2";
+
+/** Validate the Preview build stamp carried in the verifier manifest.
+ *  commitRef must be the exact git SHA Netlify built (7-40 hex chars),
+ *  appVersion must be present, and the deploy-preview/verified-test
+ *  markers must hold. Returns the list of problems (empty = PASS). */
+export function buildStampProblems(input: {
+  commitRef?: string; appVersion?: string;
+  deployContext?: string; backendIsolation?: string;
+}): string[] {
+  const problems: string[] = [];
+  if (!/^[0-9a-f]{7,40}$/i.test(String(input.commitRef || "").trim()))
+    problems.push("commitRef missing/not a git SHA (COMMIT_REF not injected at build)");
+  if (!String(input.appVersion || "").trim())
+    problems.push("appVersion missing");
+  if (input.deployContext !== "deploy-preview")
+    problems.push(`deployContext=${input.deployContext || "(missing)"}`);
+  if (input.backendIsolation !== "verified-test")
+    problems.push(`backendIsolation=${input.backendIsolation || "(missing)"}`);
+  return problems;
+}
 export const WP06_MANAGEMENT_ROLES = ["admin", "political_officer", "leader", "instructor"];
 
 export type Wp06CheckStatus = "PASS" | "FAIL" | "BLOCKED";
