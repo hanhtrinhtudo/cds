@@ -1923,11 +1923,18 @@ function analyticsRows_() {
   var headers = sheet.getRange(1,1,1,lastCol).getValues()[0].map(function(h){return String(h||"").trim();});
   var needed = ["EventID","UserID","Username","FullName","Unit","Role","EventType","ResourceType","ResourceID","ResourceTitle","Category","Score","ProgressPercent","Status","CreatedAt"];
   var idx = {}; needed.forEach(function(h){ idx[h]=headers.indexOf(h); });
-  var count = Math.min(lastRow-1, 2000), start = lastRow-count+1;
   var width = Math.max.apply(null, needed.map(function(h){ return idx[h] + 1; }).concat([1]));
-  return sheet.getRange(start,1,count,Math.min(lastCol,width)).getValues().map(function(row){
-    var o={}; needed.forEach(function(h){ o[h]=idx[h]>=0?row[idx[h]]:""; }); return o;
-  }).filter(function(r){ return r.EventID || r.CreatedAt; });
+  // Đọc toàn bộ bảng theo lô 1000 dòng: không cắt âm thầm ở 2000 dòng
+  // cuối (thống kê kỳ dài phải đầy đủ); phân trang ở tầng API trả về.
+  var out = [];
+  for (var start = 2; start <= lastRow; start += 1000) {
+    var count = Math.min(1000, lastRow - start + 1);
+    sheet.getRange(start,1,count,Math.min(lastCol,width)).getValues().forEach(function(row){
+      var o={}; needed.forEach(function(h){ o[h]=idx[h]>=0?row[idx[h]]:""; });
+      if (o.EventID || o.CreatedAt) out.push(o);
+    });
+  }
+  return out;
 }
 function analyticsRequireUser_(event, payload) {
   return requireAuthUser_(event, payload);
@@ -1960,6 +1967,58 @@ function analyticsEventMatchesRange_(row, range) {
   var days = range === "today" ? 1 : range === "30d" ? 30 : 7;
   return created >= Date.now() - days * 24 * 60 * 60 * 1000;
 }
+function analyticsInPeriod_(row, payload) {
+  var from = Date.parse(payload.from || ""), to = Date.parse(payload.to || "");
+  if (!isFinite(from) && !isFinite(to)) return analyticsEventMatchesRange_(row, payload.range || "7d");
+  var created = Date.parse(row.CreatedAt || row.createdAt || "");
+  if (!created) return false;
+  return (!isFinite(from) || created >= from) && (!isFinite(to) || created < to);
+}
+function analyticsSortRows_(rows) {
+  return rows.sort(function(a,b){
+    var d = Date.parse(b.CreatedAt || "") - Date.parse(a.CreatedAt || "");
+    return d || String(b.EventID || "").localeCompare(String(a.EventID || ""));
+  });
+}
+function analyticsFilteredRows_(rows, payload) {
+  var unit = String(payload.unit || "").toLowerCase();
+  var eventType = String(payload.eventType || "");
+  var query = String(payload.query || "").toLowerCase();
+  var userId = String(payload.userId || "");
+  return analyticsSortRows_(rows
+    .filter(function(row) { return analyticsInPeriod_(row, payload); })
+    .filter(function(row) { return !unit || String(row.Unit || "").toLowerCase().indexOf(unit) >= 0; })
+    .filter(function(row) { return !eventType || String(row.EventType || "") === eventType; })
+    .filter(function(row) { return !userId || String(row.UserID || "") === userId; })
+    .filter(function(row) {
+      if (!query) return true;
+      return [row.Username,row.FullName,row.Unit,row.ResourceTitle,row.EventType].join(" ").toLowerCase().indexOf(query) >= 0;
+    }));
+}
+function analyticsPage_(rows, payload, adminMode) {
+  // Phân trang cursor ổn định (CreatedAt desc, EventID desc): mỗi trang
+  // tối đa 500/200, trả total + hasNext + nextCursor để client lấy đủ
+  // kỳ, không cắt âm thầm. Cursor sai định dạng -> lỗi rõ, không trả
+  // trang đầu như thể đầy đủ.
+  var pageSize = analyticsLimit_(payload.pageSize || payload.limit, 100, adminMode ? 500 : 200);
+  var start = 0;
+  if (payload.cursor) {
+    var parts = String(payload.cursor).split("|");
+    var cursorTime = Number(parts[0]), cursorId = parts.slice(1).join("|");
+    if (!isFinite(cursorTime) || !cursorId) throw new Error("INVALID_CURSOR");
+    start = rows.findIndex(function(r){
+      var t = Date.parse(r.CreatedAt || "") || 0;
+      return t < cursorTime || (t === cursorTime && String(r.EventID || "") < cursorId);
+    });
+    if (start < 0) start = rows.length;
+  }
+  var items = rows.slice(start, start + pageSize);
+  var hasNext = start + items.length < rows.length;
+  var last = items[items.length - 1];
+  return { items: items, total: rows.length, pageSize: pageSize, hasNext: hasNext,
+    nextCursor: hasNext && last ? String(Date.parse(last.CreatedAt || "") || 0) + "|" + String(last.EventID || "") : null,
+    complete: !hasNext };
+}
 function analyticsFilterRows_(rows, payload, adminMode) {
   var limit = analyticsLimit_(payload.limit, 100, adminMode ? 500 : 200);
   var unit = String(payload.unit || "").toLowerCase();
@@ -1967,7 +2026,7 @@ function analyticsFilterRows_(rows, payload, adminMode) {
   var query = String(payload.query || "").toLowerCase();
   var userId = String(payload.userId || "");
   return rows
-    .filter(function(row) { return analyticsEventMatchesRange_(row, payload.range || "7d"); })
+    .filter(function(row) { return analyticsInPeriod_(row, payload); })
     .filter(function(row) { return !unit || String(row.Unit || "").toLowerCase().indexOf(unit) >= 0; })
     .filter(function(row) { return !eventType || String(row.EventType || "") === eventType; })
     .filter(function(row) { return !userId || String(row.UserID || "") === userId; })
@@ -1975,7 +2034,7 @@ function analyticsFilterRows_(rows, payload, adminMode) {
       if (!query) return true;
       return [row.Username,row.FullName,row.Unit,row.ResourceTitle,row.EventType].join(" ").toLowerCase().indexOf(query) >= 0;
     })
-    .sort(function(a,b) { return Date.parse(b.CreatedAt || "") - Date.parse(a.CreatedAt || ""); })
+    .sort(function(a,b) { var d = Date.parse(b.CreatedAt || "") - Date.parse(a.CreatedAt || ""); return d || String(b.EventID || "").localeCompare(String(a.EventID || "")); })
     .slice(0, limit);
 }
 function analyticsSanitizeMetadata_(eventType, metadata) {
@@ -2050,12 +2109,15 @@ function analyticsEventLog_(user, payload) {
 }
 function analyticsEventsMine_(user, payload) {
   var userId = analyticsUserField_(user, ["id","userId","UserID","ID"]);
-  var rows = analyticsFilterRows_(analyticsRows_(), Object.assign({}, payload, { userId: userId }), false);
-  return { ok: true, items: rows };
+  var page = analyticsPage_(analyticsFilteredRows_(analyticsRows_(), Object.assign({}, payload, { userId: userId })), payload, false);
+  page.items = page.items.map(analyticsPublicEvent_);
+  return Object.assign({ ok: true }, page);
 }
 function analyticsEventsAdminList_(user, payload) {
   analyticsAssertAdmin_(user);
-  return { ok: true, items: analyticsFilterRows_(analyticsRows_(), payload, true).map(analyticsPublicEvent_) };
+  var page = analyticsPage_(analyticsFilteredRows_(analyticsRows_(), payload), payload, true);
+  page.items = page.items.map(analyticsPublicEvent_);
+  return Object.assign({ ok: true }, page);
 }
 function analyticsPublicEvent_(r){var known={};if(!(r.FullName&&r.Unit)){var directory=analyticsDirectory_();known=directory[String(r.UserID||"")]||directory[String(r.Username||"")]||{};}return{eventId:r.EventID,userId:known.id||r.UserID,username:known.username||r.Username,fullName:known.fullName||known.name||r.FullName,unit:known.organizationName||known.unit||r.Unit,role:known.role||r.Role,eventType:r.EventType,resourceType:r.ResourceType,resourceId:r.ResourceID,resourceTitle:r.ResourceTitle,category:r.Category,score:(r.Score===""||!isFinite(Number(r.Score)))?undefined:Number(r.Score),progressPercent:(r.ProgressPercent===""||!isFinite(Number(r.ProgressPercent)))?undefined:Number(r.ProgressPercent),status:r.Status,createdAt:r.CreatedAt};}
 function analyticsSummarize_(rows) {
@@ -2107,16 +2169,16 @@ function analyticsSummarize_(rows) {
 }
 function analyticsSummaryAdmin_(user, payload) {
   analyticsAssertAdmin_(user);
-  return { ok: true, data: analyticsSummarize_(analyticsFilterRows_(analyticsRows_(), Object.assign({ limit: 500 }, payload), true)) };
+  return { ok: true, data: analyticsSummarize_(analyticsFilteredRows_(analyticsRows_(), payload)) };
 }
 function analyticsSummaryUser_(user, payload) {
   analyticsAssertAdmin_(user);
-  var rows = analyticsFilterRows_(analyticsRows_(), { userId: payload.userId, range: payload.range || "30d", limit: 500 }, true);
+  var rows = analyticsFilteredRows_(analyticsRows_(), { userId: payload.userId, range: payload.range || "30d", from: payload.from, to: payload.to });
   return { ok: true, data: analyticsSummarize_(rows) };
 }
 function analyticsSummaryUnit_(user, payload) {
   analyticsAssertAdmin_(user);
-  var rows = analyticsFilterRows_(analyticsRows_(), { unit: payload.unit, range: payload.range || "30d", limit: 500 }, true);
+  var rows = analyticsFilteredRows_(analyticsRows_(), { unit: payload.unit, range: payload.range || "30d", from: payload.from, to: payload.to });
   return { ok: true, data: analyticsSummarize_(rows) };
 }
 function analyticsPeqiFromRows_(rows) {
@@ -2144,12 +2206,12 @@ function analyticsPeqiFromRows_(rows) {
 }
 function analyticsPeqiUser_(user, payload) {
   analyticsAssertAdmin_(user);
-  var rows = analyticsFilterRows_(analyticsRows_(), { userId: payload.userId, range: payload.range || "30d", limit: 500 }, true);
+  var rows = analyticsFilteredRows_(analyticsRows_(), { userId: payload.userId, range: payload.range || "30d", from: payload.from, to: payload.to });
   return { ok: true, data: analyticsPeqiFromRows_(rows) };
 }
 function analyticsPeqiUnit_(user, payload) {
   analyticsAssertAdmin_(user);
-  var rows = analyticsFilterRows_(analyticsRows_(), { unit: payload.unit, range: payload.range || "30d", limit: 500 }, true);
+  var rows = analyticsFilteredRows_(analyticsRows_(), { unit: payload.unit, range: payload.range || "30d", from: payload.from, to: payload.to });
   return { ok: true, data: analyticsPeqiFromRows_(rows) };
 }
 function handleAnalyticsAction_(action, e) {
