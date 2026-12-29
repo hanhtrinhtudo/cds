@@ -36,6 +36,15 @@
  * Cần bật: Services → Drive API (Advanced) & GCP → Google Drive API.
  */
 
+/* WP-06 live-evidence build marker (TEST only; no secret). Ping/health of
+ * all three TEST backends report this exact build/version string. */
+const WP06_VERIFY_BUILD_ = 'WP06-57f8f81-live-evidence-v1';
+function wp06Ping_(){
+  return { ok:true, environment:'test', service:'thi_thu',
+    build:WP06_VERIFY_BUILD_, version:WP06_VERIFY_BUILD_,
+    actions:['ping','health','listBanks','startAttempt','submitResult','myResults','adminResults','leaderboard','topWrong','materials'] };
+}
+
 const TZ = 'Asia/Ho_Chi_Minh';
 const SHEET_QUESTIONS = 'Câu hỏi';
 
@@ -398,8 +407,8 @@ function doGet(e){
   const p = (e && e.parameter) || {};
   const action = (p.action || '').trim();
   try {
-    if (!action || action === 'ping') {
-      var diag = { ok: true, up: true };
+    if (!action || action === 'ping' || action === 'health') {
+      var diag = Object.assign(wp06Ping_(), { up: true });
       try {
         diag.dqtvConfigured = Boolean(scriptProperty_('THI_THU_BANK_FOLDER_DQTV'));
         diag.llttConfigured = Boolean(scriptProperty_('THI_THU_BANK_FOLDER_LLTT'));
@@ -836,6 +845,7 @@ function doPost(e){
     const payload = (e && e.postData && e.postData.contents) ? JSON.parse(e.postData.contents) : {};
     const p = (e && e.parameter) || {};
     const action = String(p.action || payload.action || '').trim();
+    if (action === 'ping' || action === 'health') return json_(wp06Ping_());
     if (action === 'startAttempt') return json_(startTtAttempt_(payload));
     if (action === 'submitResult') return json_(submitMockResult_(payload));
     if (action === 'myResults') return json_(myResults_(payload));

@@ -16,6 +16,11 @@
  * - Dùng Spreadsheet ID trong ScriptProperties nội bộ
  */
 
+/* WP-06 live-evidence build marker (TEST only; no secret). Ping/health of
+ * all three TEST backends report this exact build/version string. */
+const WP06_VERIFY_BUILD_ = 'WP06-57f8f81-live-evidence-v1';
+const WP06_VERIFY_ACTIONS_ = ['wp06.verify.seedPagination', 'wp06.verify.backupRestoreRollback'];
+
 const CONFIG = {
   SPREADSHEET_NAME: 'PTKV3_AUTH_PHASE01_TEST_20261224',
   SHEET_USERS: 'Người dùng',
@@ -1670,11 +1675,15 @@ function handlePersistenceAction_(action, event){
       const ready = persistenceSheetsReady_();
       return j({
         ok: true,
+        environment: 'test',
         service: 'persistence',
         supportsPersistence: true,
         apiVersion: PERSISTENCE_API_VERSION_,
         schemaVersion: PERSISTENCE_SCHEMA_VERSION_,
-        build: PERSISTENCE_BUILD_,
+        build: WP06_VERIFY_BUILD_,
+        version: WP06_VERIFY_BUILD_,
+        persistenceBuild: PERSISTENCE_BUILD_,
+        verifyActions: WP06_VERIFY_ACTIONS_,
         sheetsReady: ready,
         actions: PERSISTENCE_ACTIONS_,
         migration: PERSISTENCE_MIGRATION_,
@@ -1757,14 +1766,14 @@ function doGetLegacy_(e){
   }
 
   if (e.parameter && e.parameter.ping === '1') {
-    return j({ ok: true, time: nowISO(), app: 'PTKV3_AUTH' });
+    return j(wp06VerifyPing_());
   }
 
   if (e.parameter && e.parameter.status === '1') {
     return j({ ok: true, app: 'PTKV3_AUTH', counts: st.counts, createdOrFixed: st.createdOrFixed });
   }
 
-  return j({ ok: true, message: 'PTKV3 AUTH API' });
+  return j(Object.assign(wp06VerifyPing_(), { message: 'PTKV3 AUTH API' }));
 }
 
 function doPostLegacy_(e){
@@ -2068,11 +2077,15 @@ function analyticsHealth_() {
   analyticsSheet_();
   return analyticsJson_({
     ok: true,
+    environment: "test",
     service: "analytics",
     supportsAnalytics: true,
     apiVersion: ANALYTICS_API_VERSION_,
     schemaVersion: ANALYTICS_SCHEMA_VERSION_,
-    build: ANALYTICS_BUILD_,
+    build: WP06_VERIFY_BUILD_,
+    version: WP06_VERIFY_BUILD_,
+    analyticsBuild: ANALYTICS_BUILD_,
+    verifyActions: WP06_VERIFY_ACTIONS_,
     sheetsReady: true,
     actions: ANALYTICS_ACTIONS_,
     eventTypes: ANALYTICS_EVENT_TYPES_,
@@ -2255,6 +2268,324 @@ function handleAnalyticsAction_(action, e) {
   } catch (err) {
     return analyticsJson_({ ok: false, error: String(err && err.message || "ANALYTICS_ERROR") });
   }
+}
+
+/* ============================================================
+ * WP-06 LIVE EVIDENCE (TEST ONLY, fail-closed)
+ * - wp06.verify.seedPagination: seed idempotent 650 analytics events
+ *   deterministic (REVIEW_COMPLETE, marker WP06_VERIFY_PAGINATION) cho
+ *   chinh actor admin, de kiem chung phan trang >500 (admin) va >100
+ *   (ca nhan). Khong anh huong practice/official (khong QUIZ_SUBMIT,
+ *   khong diem, khong MARK_COMPLETE).
+ * - wp06.verify.backupRestoreRollback: dien tap backup/restore/rollback
+ *   tren sheet an rieng WP06_VERIFY_BACKUP_<runId> chua ban sao cac dong
+ *   marker; mutate/restore/rollback chi tren ban sao WORKING trong sheet
+ *   do, khong ghi sheet goc learning_events, khong dung so khoa.
+ * Guard chung: confirm marker co dinh + actor role admin (active, da doi
+ * mat khau lan dau) + ten spreadsheet chua TEST. Sai bat ky dieu kien nao
+ * -> loi WP06_VERIFY_*, khong ghi du lieu. Khong xoa du lieu nghiem thu:
+ * chay lai seed chi bo sung dong thieu; chay lai backup cung runId tra
+ * evidence cu (existing), khong ghi de.
+ * ============================================================ */
+const WP06_VERIFY_SEED_CONFIRM_ = 'WP06_VERIFY_PAGINATION';
+const WP06_VERIFY_BACKUP_CONFIRM_ = 'WP06_VERIFY_BACKUP_RESTORE_ROLLBACK';
+const WP06_VERIFY_SEED_COUNT_ = 650;
+const WP06_VERIFY_SEED_PREFIX_ = 'wp06_verify_pagination_';
+const WP06_VERIFY_STEP_MS_ = Math.floor(29 * 24 * 60 * 60 * 1000 / (WP06_VERIFY_SEED_COUNT_ - 1));
+
+function wp06VerifyPing_() {
+  return { ok: true, environment: 'test', service: 'auth', app: 'PTKV3_AUTH',
+    build: WP06_VERIFY_BUILD_, version: WP06_VERIFY_BUILD_,
+    actions: WP06_VERIFY_ACTIONS_, verifyActions: WP06_VERIFY_ACTIONS_, time: nowISO() };
+}
+function wp06VerifySeedId_(index) {
+  return WP06_VERIFY_SEED_PREFIX_ + ('0000' + (index + 1)).slice(-4);
+}
+function wp06VerifyChecksum_(rows) {
+  return sha256Hex(JSON.stringify(rows.map(function(row) {
+    return row.map(function(v) { return v instanceof Date ? v.toISOString() : String(v == null ? '' : v); });
+  })));
+}
+function wp06VerifyGuard_(body, confirmMarker) {
+  body = body || {};
+  const confirm = String(body.confirm || body.confirmMarker || '');
+  if (confirm !== confirmMarker) {
+    throw new Error('WP06_VERIFY_CONFIRM_REQUIRED: Thiếu confirm marker cố định của thao tác kiểm chứng TEST.');
+  }
+  const actor = requireActor_(body.token);
+  if (actor.role !== 'admin') {
+    throw new Error('WP06_VERIFY_FORBIDDEN: Chỉ tài khoản admin synthetic/management trên TEST mới chạy kiểm chứng này.');
+  }
+  if (!/TEST/i.test(CONFIG.SPREADSHEET_NAME)) {
+    throw new Error('WP06_VERIFY_TEST_SPREADSHEET_REQUIRED: Cấu hình spreadsheet không phải TEST.');
+  }
+  const ss = getOrCreateSpreadsheet_();
+  const ssName = ss && typeof ss.getName === 'function' ? String(ss.getName() || '') : '';
+  if (!/TEST/i.test(ssName)) {
+    throw new Error('WP06_VERIFY_TEST_SPREADSHEET_REQUIRED: Spreadsheet đang mở không có TEST trong tên; dừng fail-closed.');
+  }
+  return { actor: actor, ss: ss, spreadsheetName: ssName };
+}
+function wp06VerifyAnalyticsTable_(ss) {
+  let sheet = ss.getSheetByName(ANALYTICS_SHEET_);
+  if (!sheet) sheet = ss.insertSheet(ANALYTICS_SHEET_);
+  ensureHeaders_(sheet, ANALYTICS_HEADERS_);
+  const width = Math.max(sheet.getLastColumn(), ANALYTICS_HEADERS_.length);
+  const headers = sheet.getRange(1, 1, 1, width).getValues()[0]
+    .map(function(h) { return String(h || '').trim(); });
+  const map = {};
+  headers.forEach(function(h, i) { if (h && map[h] == null) map[h] = i; });
+  ANALYTICS_HEADERS_.forEach(function(h) {
+    if (map[h] == null) throw new Error('WP06_VERIFY_SCHEMA_MISMATCH: learning_events thiếu cột ' + h);
+  });
+  const lastRow = sheet.getLastRow();
+  const values = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, width).getValues() : [];
+  return { sheet: sheet, headers: headers, map: map, width: width,
+    rows: values.filter(function(r) { return r.some(function(v) { return v !== '' && v != null; }); }) };
+}
+function wp06VerifyMarkerRows_(table) {
+  const iId = table.map.EventID, iTitle = table.map.ResourceTitle;
+  return table.rows
+    .filter(function(r) {
+      return String(r[iId] || '').indexOf(WP06_VERIFY_SEED_PREFIX_) === 0 &&
+        String(r[iTitle] || '') === WP06_VERIFY_SEED_CONFIRM_;
+    })
+    .map(function(r) { return ANALYTICS_HEADERS_.map(function(h) { return r[table.map[h]]; }); })
+    .sort(function(a, b) { return String(a[0]).localeCompare(String(b[0])); });
+}
+function wp06VerifyAudit_(actor, event, detail, ip, ua) {
+  try { auditLog({ user: actor, event: event, detail: detail, ip: ip || '', ua: ua || '' }); } catch (e) {}
+}
+
+function actionWp06VerifySeedPagination_(body, ip, ua) {
+  const guard = wp06VerifyGuard_(body, WP06_VERIFY_SEED_CONFIRM_);
+  const actor = guard.actor;
+  const unit = canonicalUnitName_(actor.organizationName || actor.unit) || 'Ban CHQS xã Yên Thế';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const table = wp06VerifyAnalyticsTable_(guard.ss);
+    const iId = table.map.EventID, iUser = table.map.UserID,
+      iType = table.map.EventType, iTitle = table.map.ResourceTitle,
+      iCreated = table.map.CreatedAt;
+    const existingById = {};
+    table.rows.forEach(function(r) {
+      const id = String(r[iId] || '');
+      if (id.indexOf(WP06_VERIFY_SEED_PREFIX_) !== 0) return;
+      if (existingById[id]) {
+        throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' bị trùng trong learning_events; không tự xóa/sửa bằng chứng.');
+      }
+      existingById[id] = r;
+    });
+    const ids = [];
+    for (let i = 0; i < WP06_VERIFY_SEED_COUNT_; i++) ids.push(wp06VerifySeedId_(i));
+    // ID da ton tai nhung khong dung marker/actor/eventType -> xung dot,
+    // khong ghi de ban ghi khac.
+    let anchorMs = null;
+    ids.forEach(function(id, index) {
+      const row = existingById[id];
+      if (!row) return;
+      if (String(row[iTitle] || '') !== WP06_VERIFY_SEED_CONFIRM_ ||
+          String(row[iType] || '') !== 'REVIEW_COMPLETE' ||
+          String(row[iUser] || '') !== String(actor.id)) {
+        throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' đã tồn tại với nội dung khác; không ghi đè.');
+      }
+      if (anchorMs == null) {
+        const createdMs = row[iCreated] instanceof Date ? row[iCreated].getTime()
+          : Date.parse(String(row[iCreated] || ''));
+        if (isFinite(createdMs)) anchorMs = createdMs + index * WP06_VERIFY_STEP_MS_;
+      }
+    });
+    // Moc thoi gian deterministic tuong doi lan seed dau: dong moi nhat o
+    // anchor, cac dong sau lui dan theo step, tong span 29 ngay (<30d).
+    // Seed bo sung sau nay suy anchor tu dong da co de lich khong doi.
+    if (anchorMs == null) anchorMs = Math.floor(Date.now() / 1000) * 1000;
+    const missing = [];
+    ids.forEach(function(id, index) {
+      if (existingById[id]) return;
+      const createdAt = new Date(anchorMs - index * WP06_VERIFY_STEP_MS_).toISOString();
+      const record = {
+        EventID: id, UserID: String(actor.id), Username: String(actor.username || ''),
+        FullName: String(actor.fullName || actor.name || ''), Unit: unit,
+        Role: String(actor.role || ''), EventType: 'REVIEW_COMPLETE',
+        ResourceType: 'wp06_verify',
+        ResourceID: WP06_VERIFY_SEED_PREFIX_ + 'resource_' + ('0000' + (index + 1)).slice(-4),
+        ResourceTitle: WP06_VERIFY_SEED_CONFIRM_, Category: 'WP06_VERIFY',
+        Score: '', ProgressPercent: 100, DurationSeconds: 0, Status: 'completed',
+        MetadataJSON: JSON.stringify({ wp06Verify: 'pagination', index: index + 1, synthetic: true }),
+        CreatedAt: createdAt, ClientTime: createdAt, SessionID: '',
+        Device: 'wp06-verify', AppVersion: WP06_VERIFY_BUILD_
+      };
+      const row = new Array(table.width).fill('');
+      ANALYTICS_HEADERS_.forEach(function(h) { row[table.map[h]] = record[h]; });
+      missing.push(row);
+    });
+    if (missing.length) {
+      table.sheet.getRange(table.sheet.getLastRow() + 1, 1, missing.length, table.width)
+        .setValues(missing);
+      if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    }
+    const existing = WP06_VERIFY_SEED_COUNT_ - missing.length;
+    const newestMs = anchorMs, oldestMs = anchorMs - (WP06_VERIFY_SEED_COUNT_ - 1) * WP06_VERIFY_STEP_MS_;
+    const result = { ok: true, environment: 'test', service: 'auth',
+      build: WP06_VERIFY_BUILD_, version: WP06_VERIFY_BUILD_,
+      action: 'wp06.verify.seedPagination', marker: WP06_VERIFY_SEED_CONFIRM_,
+      created: missing.length, existing: existing, total: WP06_VERIFY_SEED_COUNT_,
+      checksum: sha256Hex(ids.join('\n')), unit: unit,
+      newestAt: new Date(newestMs).toISOString(), oldestAt: new Date(oldestMs).toISOString(),
+      within30d: oldestMs >= Date.now() - 30 * 24 * 60 * 60 * 1000 };
+    wp06VerifyAudit_(actor, 'wp06_verify_seed_pagination',
+      { created: result.created, existing: existing, total: result.total, checksum: result.checksum }, ip, ua);
+    return j(result);
+  } finally { lock.releaseLock(); }
+}
+
+function wp06VerifyBackupSheetName_(runId) { return 'WP06_VERIFY_BACKUP_' + runId; }
+function wp06VerifyReadBackupSheet_(sheet) {
+  const width = 3 + ANALYTICS_HEADERS_.length;
+  if (sheet.getLastRow() < 1) return { empty: true, meta: null, backup: [], working: [] };
+  const values = sheet.getRange(1, 1, sheet.getLastRow(), width).getValues();
+  const header = values[0].map(function(v) { return String(v || '').trim(); });
+  const expected = ['wp06Section', 'wp06Key', 'wp06Value'].concat(ANALYTICS_HEADERS_);
+  for (let i = 0; i < expected.length; i++) {
+    if (header[i] !== expected[i]) {
+      throw new Error('WP06_VERIFY_BACKUP_CONFLICT: Sheet backup kiểm chứng có cấu trúc lạ; không ghi đè bằng chứng.');
+    }
+  }
+  let meta = null; const backup = [], working = [];
+  values.slice(1).forEach(function(row) {
+    const section = String(row[0] || '');
+    if (section === 'META') {
+      try { meta = JSON.parse(String(row[2] || '')); } catch (e) { meta = null; }
+    } else if (section === 'BACKUP') backup.push(row.slice(3));
+    else if (section === 'WORKING') working.push(row.slice(3));
+  });
+  const byId = function(a, b) { return String(a[0]).localeCompare(String(b[0])); };
+  backup.sort(byId); working.sort(byId);
+  return { empty: false, meta: meta, backup: backup, working: working };
+}
+
+function actionWp06VerifyBackupRestoreRollback_(body, ip, ua) {
+  const guard = wp06VerifyGuard_(body, WP06_VERIFY_BACKUP_CONFIRM_);
+  const actor = guard.actor;
+  const runId = String(body.runId || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/.test(runId)) {
+    throw new Error('WP06_VERIFY_RUN_ID_INVALID: runId phải 8-64 ký tự chữ/số/_/- và bắt đầu bằng chữ hoặc số.');
+  }
+  const sheetName = wp06VerifyBackupSheetName_(runId);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    let sheet = guard.ss.getSheetByName(sheetName);
+    let resumedEmptySheet = false;
+    if (sheet) {
+      const prior = wp06VerifyReadBackupSheet_(sheet);
+      if (!prior.empty) {
+        const meta = prior.meta;
+        if (!meta || meta.status !== 'completed' || meta.runId !== runId ||
+            prior.backup.length !== meta.rowCount || prior.working.length !== meta.rowCount ||
+            wp06VerifyChecksum_(prior.backup) !== meta.checksum ||
+            wp06VerifyChecksum_(prior.working) !== meta.checksum) {
+          throw new Error('WP06_VERIFY_BACKUP_CONFLICT: runId đã có bằng chứng chưa hoàn tất hoặc checksum lệch; không ghi đè, hãy dùng runId mới.');
+        }
+        return j(Object.assign({}, meta, { ok: true, existing: true }));
+      }
+      resumedEmptySheet = true; // sheet rong do lan chay truoc dut giua chung: ghi tiep an toan
+    }
+
+    const table = wp06VerifyAnalyticsTable_(guard.ss);
+    const markerRows = wp06VerifyMarkerRows_(table);
+    const expectedIds = [];
+    for (let i = 0; i < WP06_VERIFY_SEED_COUNT_; i++) expectedIds.push(wp06VerifySeedId_(i));
+    const markerIds = markerRows.map(function(r) { return String(r[0]); });
+    if (markerRows.length !== WP06_VERIFY_SEED_COUNT_ ||
+        sha256Hex(markerIds.join('\n')) !== sha256Hex(expectedIds.join('\n'))) {
+      throw new Error('WP06_VERIFY_MARKER_ROWS_REQUIRED: Cần đủ 650 dòng marker WP06_VERIFY_PAGINATION (chạy wp06.verify.seedPagination trước); hiện có ' + markerRows.length + '.');
+    }
+    const sourceChecksumBefore = wp06VerifyChecksum_(markerRows);
+    const backupAtMs = Date.now();
+    const newestMarkerMs = Math.max.apply(null, markerRows.map(function(r) {
+      const v = r[ANALYTICS_HEADERS_.indexOf('CreatedAt')];
+      return v instanceof Date ? v.getTime() : Date.parse(String(v || '')) || 0;
+    }));
+
+    if (!sheet) sheet = guard.ss.insertSheet(sheetName);
+    const width = 3 + ANALYTICS_HEADERS_.length;
+    const header = ['wp06Section', 'wp06Key', 'wp06Value'].concat(ANALYTICS_HEADERS_);
+    const metaRow = ['META', runId, JSON.stringify({ status: 'in_progress', runId: runId,
+      backupCreatedAt: new Date(backupAtMs).toISOString() })].concat(new Array(ANALYTICS_HEADERS_.length).fill(''));
+    const backupSection = markerRows.map(function(r) { return ['BACKUP', String(r[0]), ''].concat(r); });
+    const workingSection = markerRows.map(function(r) { return ['WORKING', String(r[0]), ''].concat(r); });
+    sheet.getRange(1, 1, 2 + backupSection.length + workingSection.length, width)
+      .setValues([header, metaRow].concat(backupSection, workingSection));
+    if (typeof sheet.hideSheet === 'function') { try { sheet.hideSheet(); } catch (e) {} }
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+
+    const workingStartRow = 3 + backupSection.length;
+    const iTitle = 3 + ANALYTICS_HEADERS_.indexOf('ResourceTitle');
+    const iStatus = 3 + ANALYTICS_HEADERS_.indexOf('Status');
+    const readWorking = function() {
+      return wp06VerifyReadBackupSheet_(sheet).working;
+    };
+    // 1) Mutate ban sao WORKING (khong dung BACKUP, khong dung sheet goc).
+    sheet.getRange(workingStartRow, iTitle + 1).setValue(WP06_VERIFY_SEED_CONFIRM_ + '_MUTATED');
+    sheet.getRange(workingStartRow, iStatus + 1).setValue('wp06_verify_mutated');
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    const mutatedChecksum = wp06VerifyChecksum_(readWorking());
+    if (mutatedChecksum === sourceChecksumBefore) {
+      throw new Error('WP06_VERIFY_MUTATE_FAILED: Bản sao chưa thay đổi sau mutate.');
+    }
+    // 2) Restore WORKING tu section BACKUP doc lai tu sheet.
+    const restoreStartMs = Date.now();
+    const backupRows = wp06VerifyReadBackupSheet_(sheet).backup;
+    sheet.getRange(workingStartRow, 4, backupRows.length, ANALYTICS_HEADERS_.length)
+      .setValues(backupRows);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    const restoredChecksum = wp06VerifyChecksum_(readWorking());
+    const restoreMs = Date.now() - restoreStartMs;
+    if (restoredChecksum !== sourceChecksumBefore) {
+      throw new Error('WP06_VERIFY_RESTORE_CHECKSUM_MISMATCH: Checksum sau restore không khớp backup.');
+    }
+    // 3) Rollback ban sao ve trang thai truoc mutate (snapshot truoc mutate).
+    const rollbackStartMs = Date.now();
+    sheet.getRange(workingStartRow, 4, markerRows.length, ANALYTICS_HEADERS_.length)
+      .setValues(markerRows);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    const rolledBackChecksum = wp06VerifyChecksum_(readWorking());
+    const rollbackMs = Date.now() - rollbackStartMs;
+    if (rolledBackChecksum !== sourceChecksumBefore) {
+      throw new Error('WP06_VERIFY_ROLLBACK_CHECKSUM_MISMATCH: Checksum sau rollback không khớp trạng thái trước mutate.');
+    }
+    // Sheet goc phai nguyen ven sau toan bo dien tap.
+    const sourceAfter = wp06VerifyMarkerRows_(wp06VerifyAnalyticsTable_(guard.ss));
+    const sourceChecksumAfter = wp06VerifyChecksum_(sourceAfter);
+    if (sourceAfter.length !== markerRows.length || sourceChecksumAfter !== sourceChecksumBefore) {
+      throw new Error('WP06_VERIFY_SOURCE_CHANGED: Dòng marker ở sheet gốc thay đổi trong lúc diễn tập.');
+    }
+    const completedAtMs = Date.now();
+    const evidence = { ok: true, environment: 'test', service: 'auth',
+      build: WP06_VERIFY_BUILD_, version: WP06_VERIFY_BUILD_,
+      action: 'wp06.verify.backupRestoreRollback', status: 'completed',
+      existing: false, resumedEmptySheet: resumedEmptySheet, runId: runId,
+      sheetName: sheetName, hidden: true, sourceSheet: ANALYTICS_SHEET_,
+      rowCount: markerRows.length, checksum: sourceChecksumBefore,
+      mutatedChecksum: mutatedChecksum, restoredChecksum: restoredChecksum,
+      rolledBackChecksum: rolledBackChecksum,
+      sourceChecksumBefore: sourceChecksumBefore, sourceChecksumAfter: sourceChecksumAfter,
+      sourceUnchanged: true,
+      backupCreatedAt: new Date(backupAtMs).toISOString(),
+      completedAt: new Date(completedAtMs).toISOString(),
+      restoreMs: restoreMs, rollbackMs: rollbackMs,
+      rtoMs: restoreMs + rollbackMs,
+      rpoMs: Math.max(0, backupAtMs - newestMarkerMs),
+      rpoSeconds: Math.round(Math.max(0, backupAtMs - newestMarkerMs) / 1000) };
+    sheet.getRange(2, 3).setValue(JSON.stringify(evidence));
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    wp06VerifyAudit_(actor, 'wp06_verify_backup_restore_rollback',
+      { runId: runId, rowCount: evidence.rowCount, checksum: evidence.checksum,
+        rtoMs: evidence.rtoMs, rpoSeconds: evidence.rpoSeconds }, ip, ua);
+    return j(evidence);
+  } finally { lock.releaseLock(); }
 }
 
 
@@ -5618,14 +5949,14 @@ function systemHealth_(){
   const base = ensureTables_();
   const users = listAllUsers_();
   const militia = users.filter(isMilitiaUser_);
-  return {ok:true,app:'PTKV3_AUTH',build:MILITIA_BUILD_,time:nowISO(),
+  return {ok:true,environment:'test',service:'auth',app:'PTKV3_AUTH',build:WP06_VERIFY_BUILD_,version:WP06_VERIFY_BUILD_,militiaBuild:MILITIA_BUILD_,verifyActions:WP06_VERIFY_ACTIONS_,time:nowISO(),
     units:CANONICAL_UNITS_,villages:VILLAGE_CATALOG_.length,categories:MILITIA_CATEGORIES_.length,
     standingMilitiaPlan:{categoryCode:'standing_militia',statusLabel:'Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách',currentStrength:users.filter(function(u){return normalizeMilitiaCategory_(u.militiaCategory)==='standing_militia';}).length,positions:['Tiểu đội trưởng','Tiểu đội phó','Chiến sĩ']},
     roles:['admin','political_officer','instructor','leader','member'],
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health','listNews','searchDocs']};
+      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health','listNews','searchDocs','ping','wp06.verify.seedPagination','wp06.verify.backupRestoreRollback']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -5668,6 +5999,7 @@ function grantMilitiaScopeByUsername(username){
 }
 function doGet(e){
   const action = String(e && e.parameter && e.parameter.action || '').toLowerCase();
+  if (action === 'ping') return j(wp06VerifyPing_());
   if (action === 'system.health' || action === 'militia.health' || (e.parameter && e.parameter.health === '1')) {
     return j(systemHealth_());
   }
@@ -5745,7 +6077,9 @@ function doPost(e){
     if (action === 'results') return qbLegacyResults_(body,'official');
     if (action === 'myresults') return qbLegacyResults_(body,'mock');
     if (action === 'leaderboard') return qbLegacyLeaderboard_(body, body.mode==='mock'?'mock':'official');
-    if (action === 'ping') return j({ok:true,service:'assessment-bank',time:nowISO()});
+    if (action === 'ping') return j(wp06VerifyPing_());
+    if (action === 'wp06.verify.seedpagination') return actionWp06VerifySeedPagination_(body, ip, ua);
+    if (action === 'wp06.verify.backuprestorerollback') return actionWp06VerifyBackupRestoreRollback_(body, ip, ua);
     if (action === 'remedial_assign') return actionRemedialAssign_(body, ip, ua);
     if (action === 'remediation_comparison') return actionRemediationComparison_(body);
     if (action === 'achievement_candidates') return actionAchievementCandidates_(body);

@@ -21,6 +21,16 @@
  * Chỉ deploy vào project TEST riêng; sao lưu source + spreadsheet trước khi
  * thay; deploy phiên bản mới giữ nguyên URL của project TEST đó.
  */
+/* WP-06 live-evidence build marker (TEST only; no secret). Ping/health of
+ * all three TEST backends report this exact build/version string. */
+const WP06_VERIFY_BUILD_ = 'WP06-57f8f81-live-evidence-v1';
+function wp06Ping_(){
+  return { ok:true, environment:'test', service:'kiem_tra',
+    build:WP06_VERIFY_BUILD_, version:WP06_VERIFY_BUILD_,
+    actions:['ping','health','listBanks','startAttempt','grantRetake','submit','results','adminResults','leaderboard'],
+    time: nowISO_() };
+}
+
 /* =================== CONFIG =================== */
 const CFG = {
   SHEET_ID: scriptProperty_('KIEM_TRA_SHEET_ID'),
@@ -1479,7 +1489,7 @@ function doGet(e){
     if (act === 'questions')  return err_('start_attempt_required');
     if (act === 'leaderboard')return ok_(leaderboard_(e.parameter));
     // 'results' chỉ qua POST body để token phiên không nằm trên URL.
-    if (act === 'ping')       return ok_({ ok:true, time: nowISO_() });
+    if (act === 'ping' || act === 'health') return ok_(wp06Ping_());
     // 'scan' (admin_scanBanks) chỉ chạy trong editor, không route qua HTTP.
     return err_('unknown_action');
   }catch(err){ return err_(err); }
@@ -1500,6 +1510,7 @@ function doPost(e){
       });
     }
     if (!body.action && e && e.parameter && e.parameter.action) body.action = e.parameter.action;
+    if (['ping','health'].indexOf(String(body.action || '').toLowerCase()) >= 0) return ok_(wp06Ping_());
     if (String(body.action || '').toLowerCase() === 'startattempt') return ok_(startAttempt_(body));
     if (String(body.action || '').toLowerCase() === 'grantretake') return ok_(grantRetake_(body));
     if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
