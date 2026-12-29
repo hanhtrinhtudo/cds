@@ -15,7 +15,7 @@ export default function EducationDashboardHeader({ spec }: EducationDashboardHea
         </div>
         <div className="min-w-0">
           <AppCaption overline>Giáo dục chính trị</AppCaption>
-          <AppHeading level="h1" variant="headingL" className="leading-tight">
+          <AppHeading level="h2" variant="headingL" className="leading-tight">
             {spec.title}
           </AppHeading>
           <AppCaption className="mt-1">{spec.subtitle}</AppCaption>
