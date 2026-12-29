@@ -488,3 +488,36 @@ tới khi upload PR #4, deploy đủ 3 Apps Script TEST giữ URL, đăng nhập
 synthetic trên đúng Preview và chạy verifier + các kiểm chứng trên. **Chưa
 DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
 **PENDING PRODUCTION AUTHORIZATION**, không đóng bằng bằng chứng TEST.
+
+## Live verifier 996295a — FAIL stamp, khắc phục build manifest
+
+- Live HEAD `996295a`, CI #777, Preview deploy `6b33c2c9fe2d16194f121b08`:
+  Pagination/RBAC/backup/remediation/a11y/Golden/Quality/Report/CSV PASS;
+  verdict FAIL=2 ở manifest: build/commitRef còn baseline `57f8f81`,
+  `appVersion` missing.
+- Nguyên nhân gốc: frontend không hề inject `COMMIT_REF`/`appVersion`
+  (Vite chỉ lộ `VITE_*`, Netlify `COMMIT_REF`/`DEPLOY_ID` không được map),
+  còn stamp backend hardcode `WP06-57f8f81-live-evidence-v1` nên manifest
+  không bao giờ khớp HEAD cuối — FAIL giả do stamp cũ.
+- Khắc phục: `vite.config.ts` inject `__CDS_COMMIT_REF__` (Netlify
+  `COMMIT_REF`, fallback `GITHUB_SHA`), `__CDS_APP_VERSION__`
+  (`VITE_APP_VERSION` hoặc package version + short SHA), `__CDS_DEPLOY_ID__`,
+  `__CDS_BUILD_CONTEXT__`; `src/config/buildInfo.ts` phơi stamp;
+  verifier manifest ghi `commitRef/appVersion/deployId/backendBuildProtocol`
+  và `buildStampProblems` kiểm SHA thật + appVersion + verified-test.
+  Stamp backend đổi thành protocol version `WP06-live-evidence-v2`
+  (không phải commit) ở cả 3 Apps Script TEST; ping phải khớp protocol,
+  lệch là FAIL thật (chưa deploy), không so với HEAD frontend.
+  Backup runId `wp06-live-evidence-v2`.
+- Bằng chứng local: `test:wp06:live-verifier` 81 checks PASS; build mô
+  phỏng Netlify (`COMMIT_REF=996295a…`) bundle chứa đúng full SHA +
+  `0.0.0+996295a`, không còn `57f8f81-live-evidence`.
+- SHA-256 bản full chờ deploy giữ URL, không setup lại: Auth TEST
+  `f636ef38d6f267d369f77d28384cb4edfdf9544c63dc10ba886014fdd40d5e80`;
+  Kiểm tra TEST `7aaec2dec8697c84424a6281fccee0b914addef5c744c25001c90b8665534502`;
+  Thi thử TEST `eba89693891c71800ca11e7cabdd3b7e3c1f7fba15b6019c07f096002ca91540`.
+- BLOCKED live: upload PR #4 ghi HEAD/CI/Deploy ID mới, deploy 3 Apps
+  Script TEST, chạy lại `?wp06_verify=1` Admin synthetic xác nhận
+  manifest commitRef = HEAD cuối, appVersion có, ping build =
+  `WP06-live-evidence-v2`, FAIL=0. Chưa đủ thì không DONE;
+  7 Release Gate PENDING PRODUCTION AUTHORIZATION.

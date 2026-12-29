@@ -337,3 +337,21 @@ chốt, không nghiệm thu live thay bằng baseline cũ.
    chạy đủ các bước trên thì ghi **UNVERIFIED (live)**; 7 Release Gate
    ORG-05/06/08, BR-11, DI-07/10/11 vẫn **PENDING PRODUCTION AUTHORIZATION**
    riêng. Chưa đủ thì **BLOCKED/UNVERIFIED — không DONE**, Production NO-GO.
+
+## Build stamp / RC manifest khớp HEAD cuối (sau live 996295a FAIL=2)
+
+- Stamp frontend không hardcode: Netlify build env `COMMIT_REF` (HEAD
+  thật được build) + `DEPLOY_ID` + `CONTEXT` được `vite.config.ts` inject
+  thành `__CDS_COMMIT_REF__/__CDS_DEPLOY_ID__/__CDS_BUILD_CONTEXT__`;
+  `appVersion` = `VITE_APP_VERSION` nếu đặt, không thì package version +
+  short SHA. Manifest verifier (`?wp06_verify=1`) ghi
+  `commitRef/appVersion/deployId/backendBuildProtocol` và FAIL nếu
+  commitRef không phải git SHA hoặc appVersion thiếu.
+- Stamp backend là protocol version `WP06-live-evidence-v2` ở cả 3
+  Apps Script TEST (Auth/Kiểm tra/Thi thử), không gắn commit; ping lệch
+  protocol = chưa deploy bản mới, phải deploy lại giữ URL.
+- RC manifest chốt: HEAD cuối = `commitRef` trong evidence JSON,
+  CI/Deploy ID của đúng Preview đó, version + SHA-256 3 bản full
+  (Auth `f636ef38…d5e80`, Kiểm tra `7aaec2de…4502`, Thi thử
+  `eba89693…1540`), evidence FAIL=0. Thiếu/lệch bất kỳ trường nào thì
+  BLOCKED, không DONE; Production NO-GO, không merge.
