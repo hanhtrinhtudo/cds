@@ -30,6 +30,12 @@ export function legacyResultToAttempt(row: any, type: "official" | "mock", curre
     status: "submitted", assessmentType: type, totalQuestions: total,
     gradedByBackend: true,
     baselineAttemptId: row?.baselineAttemptId ? String(row.baselineAttemptId) : undefined,
+    username: row?.username ? String(row.username) : undefined,
+    userName: row?.userName || row?.name ? String(row.userName || row.name) : undefined,
+    unit: row?.unit || row?.userUnit ? String(row.unit || row.userUnit) : undefined,
+    forceStatus: row?.forceStatus ? String(row.forceStatus) : undefined,
+    kind: row?.kind ? String(row.kind) : type === "mock" ? String(row?.mode || "mock") : "original",
+    retakeEligible: typeof row?.retakeEligible === "boolean" ? row.retakeEligible : undefined,
     answers: {},
   } as ExamAttempt;
 }
