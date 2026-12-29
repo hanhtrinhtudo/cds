@@ -228,3 +228,7 @@ Deploy lại hai project TEST Kiểm tra/Thi thử từ bản full goal files (g
 ## FINAL CLOSURE REMAINING — WP06-R05B (baseline 041bed4)
 - Không đổi Apps Script (Kiểm tra TEST v7, Thi thử TEST v8 giữ nguyên); chỉ frontend: sourceStates.examHistory đầy đủ xuống OfficialExam, fail-closed nút Bắt đầu chính thức khi lịch sử chưa xác minh, thử lại đúng nguồn examHistory.
 - Sau upload PR #4: ghi HEAD/CI/Preview deployment/artifact checksum; live F5/Ctrl+F5 vào thẳng Kiểm tra không nút Bắt đầu thoáng qua, giả lập API lịch sử chậm/lỗi, kiểm tra lại TEST ORG04 trọn luồng, Golden-25/RBAC/backup-restore/rollback/a11y. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
+
+## FINAL FIX R07 (baseline d28b978)
+- Deploy bản full Kiểm tra TEST + Thi thử TEST giữ URL, không chạy setup lại. Migration schema tự chạy khi backend chạm bảng: RetakeAuthorizations 11→12 cột (baselineAttemptId) sau khi tạo bản sao Backup_RetakeAuthorizations_<thời gian>; Attempts/Results_SUM/Results_DET/Tổng hợp Thi thử cùng cơ chế tiền tố chính xác + sao lưu + idempotent. Schema lạ: backend dừng với result_sheet_header_mismatch kèm bảng/cột trong log, không tự sửa.
+- Sau deploy: xác nhận bảng RetakeAuthorizations đủ 12 cột, có sheet Backup_*, kết quả gốc 4/10 + thi thử 10/10 nguyên vẹn; chạy luồng kiểm tra lại TEST ORG04 (chưa cấp phép bị chặn đúng lỗi nghiệp vụ, Admin giao/xác nhận khắc phục, cấp phép, nộp một lượt, baselineAttemptId liên kết gốc); ghi HEAD/CI/Preview/Apps Script version/checksum. 7 Release Gate PENDING PRODUCTION AUTHORIZATION.
