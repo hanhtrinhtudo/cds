@@ -270,11 +270,13 @@ export default function AdminPanel({
         if (!token) throw new Error("no token");
         // Không health preflight, không gọi summary/events/PEQI trùng lặp:
         // một lần đọc sự kiện, lọc kỳ/phạm vi tại client như Tổng quan/Chất lượng.
-        const events = await analyticsService.adminListEvents(token, {
+        // Phân trang cursor phía máy chủ: lấy đủ sự kiện trong kỳ,
+        // không cắt ở 500; thiếu trang/backend cũ -> lỗi tải rõ.
+        const events = await analyticsService.adminListEventsAll(token, {
           range: analyticsRangeForPeriod(reportFilters.period),
-          from: period.from.toISOString(), to: period.toExclusive.toISOString(), limit: 500
+          from: period.from.toISOString(), to: period.toExclusive.toISOString()
         });
-        return { items: events, truncated: events.length >= 500 };
+        return { items: events, truncated: false };
       };
       const loadAssignments = async () => {
         const items: any[] = [];
