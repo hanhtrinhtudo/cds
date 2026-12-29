@@ -29,6 +29,69 @@ export function buildStampProblems(input: {
     problems.push(`backendIsolation=${input.backendIsolation || "(missing)"}`);
   return problems;
 }
+/** Exact natural DOM focus sequence of the verifier controls. The run
+ *  button is first; it must be probed BEFORE it is disabled by the
+ *  running state, otherwise the probe measures its own side effect
+ *  (live c0e022f: tabbables=3 first=(none) because wp06-run was
+ *  disabled mid-run and excluded from the tabbable set). */
+export const WP06_FOCUS_ORDER = [
+  "wp06-run", "wp06-golden-link", "wp06-open-dialog", "wp06-sample-input",
+] as const;
+
+export interface FocusDescriptor { id: string; tabIndex: number; disabled?: boolean; visible?: boolean }
+
+/** Strict focus-order verdict: exact expected sequence, every control
+ *  enabled+visible, no positive tabindex anywhere, and the actually
+ *  traversed (focused) sequence identical to the DOM sequence. */
+export function focusOrderProblems(
+  descriptors: FocusDescriptor[], traversedIds: string[],
+): string[] {
+  const problems: string[] = [];
+  const ids = descriptors.map(d => d.id);
+  if (ids.join(",") !== WP06_FOCUS_ORDER.join(","))
+    problems.push(`sequence=${ids.join(">") || "(none)"} expected=${WP06_FOCUS_ORDER.join(">")}`);
+  if (descriptors.some(d => d.tabIndex > 0))
+    problems.push(`positiveTabindex=${descriptors.filter(d => d.tabIndex > 0).length}`);
+  if (descriptors.some(d => d.disabled))
+    problems.push(`disabled=${descriptors.filter(d => d.disabled).map(d => d.id).join(",")}`);
+  if (descriptors.some(d => d.visible === false))
+    problems.push(`hidden=${descriptors.filter(d => d.visible === false).map(d => d.id).join(",")}`);
+  if (traversedIds.join(",") !== WP06_FOCUS_ORDER.join(","))
+    problems.push(`traversed=${traversedIds.join(">") || "(none)"}`);
+  return problems;
+}
+
+/** Golden-25 evidence may join the WP-06 verdict only when it is the
+ *  separate live verifier's own session evidence for THIS build:
+ *  exact commitRef, fresh (<=2h), 25/25 PASS, security 5/5, setup
+ *  checks all PASS, TEST environment. Anything else stays BLOCKED
+ *  with the exact separate route — never substituted or inferred. */
+export function goldenEvidenceProblems(
+  evidence: any, commitRef: string, nowMs: number = Date.now(),
+): string[] {
+  if (!evidence || typeof evidence !== "object")
+    return ["no session evidence (chạy riêng ?wp04_ai_golden=1 trong cùng tab rồi quay lại ?wp06_verify=1)"];
+  const problems: string[] = [];
+  if (evidence.result !== "WP04 AI GOLDEN25 PASS")
+    problems.push(`result=${String(evidence.result || "(missing)")}`);
+  if (!commitRef || String(evidence.commitRef || "") !== commitRef)
+    problems.push(`commitRef=${String(evidence.commitRef || "(missing)")} != HEAD ${commitRef || "(missing)"} (evidence của build khác)`);
+  const generated = Date.parse(String(evidence.generatedAt || ""));
+  if (!Number.isFinite(generated) || nowMs - generated > 2 * 60 * 60 * 1000 || generated > nowMs + 60_000)
+    problems.push(`generatedAt=${String(evidence.generatedAt || "(missing)")} stale/invalid (>2h)`);
+  const sum = evidence.summary || {};
+  if (!(sum.pass === 25 && sum.fail === 0 && sum.blocked === 0 && sum.total === 25
+    && sum.overall === "PASS" && sum.groups?.security?.pass === 5
+    && sum.groups?.security?.total === 5))
+    problems.push(`summary pass=${sum.pass}/25 fail=${sum.fail} blocked=${sum.blocked} security=${sum.groups?.security?.pass}/5`);
+  const setup = Array.isArray(evidence.setupChecks) ? evidence.setupChecks : [];
+  if (!setup.length || setup.some((c: any) => c?.status !== "PASS"))
+    problems.push("setupChecks not all PASS");
+  if (!/Deploy Preview TEST/.test(String(evidence.environment || "")))
+    problems.push(`environment=${String(evidence.environment || "(missing)")}`);
+  return problems;
+}
+
 export const WP06_MANAGEMENT_ROLES = ["admin", "political_officer", "leader", "instructor"];
 
 export type Wp06CheckStatus = "PASS" | "FAIL" | "BLOCKED";
