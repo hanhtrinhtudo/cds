@@ -669,7 +669,7 @@ export default function ResultsAndRanking({
                 {displayRemediation.map(item => (
                   <div key={item.id || item.title} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
                     <p className="font-bold">{item.title}</p>
-                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${item.sourceTitle}` : ""}</p>
+                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.beforeScore !== null && item.beforeScore !== undefined ? ` · Trước ${formatViScore(item.beforeScore)}` : ""}{item.afterScore !== null && item.afterScore !== undefined ? ` · Kiểm tra lại ${formatViScore(item.afterScore)}${item.delta !== null && item.delta !== undefined ? ` (${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)})` : ""}` : ""}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${item.sourceTitle}` : ""}</p>
                   </div>
                 ))}
                 {displayRetests.map(item => (

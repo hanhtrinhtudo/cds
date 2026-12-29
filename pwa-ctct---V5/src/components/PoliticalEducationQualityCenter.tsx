@@ -311,7 +311,7 @@ export default function PoliticalEducationQualityCenter({
     learnerIds: currentForceIds.length ? currentForceIds : learners.map(l => l.id),
     officialLearnerIds: officialScopeIds.length ? officialScopeIds : learners.map(l => l.id),
     examAttempts, exams,
-    remediationPlans: records.remediationPlans,
+    remediationPlans: visibleRemediationPlans,
     completionOverride: canManageQuality && unitCompletion.state === "ok"
       ? { numerator: unitCompletion.numerator!, denominator: unitCompletion.denominator! } : null,
     periodStart: effectiveness.periodStart, periodEnd: effectiveness.periodEnd });
@@ -768,8 +768,8 @@ export default function PoliticalEducationQualityCenter({
                   <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Biện pháp:</strong> {plan.action} · Hạn {dateLabel(plan.dueDate)}</p>
                   {(() => { const cmp = planComparison(plan); const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
                     return <p className="mt-1 text-[var(--app-color-text-muted)]">
-                    <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : `{formatViScore(Number(cmp.beforeScore))}`}
-                    {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : `{formatViScore(Number(cmp.afterScore))}`}
+                    <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : formatViScore(Number(cmp.beforeScore))}
+                    {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : formatViScore(Number(cmp.afterScore))}
                     {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${formatViNumber(delta, 1)})` : ""}
                   </p>; })()}
                   {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {plan.completionEvidence}</p>}
