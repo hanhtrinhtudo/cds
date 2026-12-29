@@ -72,7 +72,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
           analyticsService.getAdminSummary(token,requestFilters),
           militiaService.getAssignmentReport(1,100),
           educationQualityService.loadRemoteRecords(),
-          analyticsService.adminListEvents(token,{...requestFilters,limit:500})
+          analyticsService.adminListEventsAll(token,{...requestFilters})
         ]);
         if(summaryResult.status==="rejected") throw summaryResult.reason;
         const nextSummary=summaryResult.value||emptySummary;
