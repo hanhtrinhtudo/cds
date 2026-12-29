@@ -85,7 +85,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
     <div className="space-y-4" id="legal-center-tab-content">
       
       <header>
-        <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h2>
+        <h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h1>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chuyên đề, tình huống và văn bản.</p>
         <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">Đối chiếu văn bản chính thức trước khi áp dụng.</p>
       </header>

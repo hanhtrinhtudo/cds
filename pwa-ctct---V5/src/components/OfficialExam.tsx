@@ -740,7 +740,7 @@ export default function OfficialExam({
       <AppContainer bleed>
         <AppStack gap="xl">
       <header>
-        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h2>
+        <h1 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h1>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn kỳ đang mở để bắt đầu.</p>
       </header>
       {(sourceErrors.mock || sourceErrors.official) && !examsLoadError && (

@@ -319,7 +319,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     <AppPage variant="plain" id="news-center-tab-content">
       <AppContainer bleed>
         <AppStack gap="md">
-      <header><h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h2><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tin mới nhất xếp trước; văn bản ghi rõ nguồn và ngày ban hành.</p></header>
+      <header><h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h1><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tin mới nhất xếp trước; văn bản ghi rõ nguồn và ngày ban hành.</p></header>
       <div>
         <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {categories.map(category => (

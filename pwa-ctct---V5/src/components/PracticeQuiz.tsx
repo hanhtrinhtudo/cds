@@ -765,7 +765,7 @@ export default function PracticeQuiz({
   return (
     <div className="space-y-6" id="quiz-setup-view">
       <header>
-        <h2 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Ôn tập</h2>
+        <h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Ôn tập</h1>
         <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Luyện theo chuyên đề, câu chưa đúng, kiến thức trọng tâm, lịch ôn ngắt quãng, tình huống và nhiệm vụ khắc phục trong cùng một khu vực.</p>
       </header>
 

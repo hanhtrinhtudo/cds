@@ -651,7 +651,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         for (const width of WP06_VIEWPORT_WIDTHS) {
           const frame = document.createElement("iframe");
           frame.title = `CDS viewport ${width}px`;
-          frame.style.cssText = `width:${width}px;height:900px;max-width:none;border:1px solid #94a3b8;background:#fff`;
+          frame.style.cssText = `width:${width}px;height:900px;max-width:none;border:0;outline:1px solid #94a3b8;background:#fff`;
           frame.src = `${location.pathname}?wp06_frame=${width}#/trang-chu`;
           frameHost.replaceChildren(frame);
           await new Promise<void>((resolve, reject) => {
@@ -661,11 +661,15 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
           const win = frame.contentWindow;
           const doc2 = frame.contentDocument;
           if (!win || !doc2) throw new Error(`VIEWPORT_${width}_DOCUMENT_UNAVAILABLE`);
-          for (let i = 0; i < 60; i++) {
+          for (let i = 0; i < 80; i++) {
             const text = (doc2.body?.innerText || "").trim();
             const controlsNow = [...doc2.querySelectorAll("button, a[href], input, select, textarea")]
               .filter(el => isVisible(win, el));
-            if (text.length >= 20 && controlsNow.length > 0) break;
+            const shellReady = Boolean(doc2.querySelector("nav"))
+              && Boolean(doc2.querySelector("main, #admin-command-main, #app-main-viewport"))
+              && [...doc2.querySelectorAll("h1")].some(el => isVisible(win, el))
+              && !doc2.querySelector("#auth-container, #app-loading-screen");
+            if (shellReady && text.length >= 20 && controlsNow.length > 0) break;
             await wait(250);
           }
           const controls = [...doc2.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
@@ -681,6 +685,14 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
               const r = (el as HTMLElement).getBoundingClientRect();
               return r.width < 44 || r.height < 44;
             }).length,
+            smallTouchDetails: controls.filter(el => {
+              const r = (el as HTMLElement).getBoundingClientRect();
+              return r.width < 44 || r.height < 44;
+            }).map(el => {
+              const r = (el as HTMLElement).getBoundingClientRect();
+              const name = accessibleName(doc2, el).slice(0, 40) || "(unnamed)";
+              return `${el.tagName.toLowerCase()}[${name}] ${Math.round(r.width)}x${Math.round(r.height)}`;
+            }),
             unnamed: controls.filter(el => !accessibleName(doc2, el)).length,
             fields: fields.length,
             fieldsNoLabel: fields.filter(el => !accessibleName(doc2, el)).length,
@@ -722,18 +734,21 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         const viewportProblems = viewportFrameProblems(measurements);
         (manifest as any).viewportMatrix = measurements;
         passFail("a11y", "VIEWPORT-MATRIX", viewportProblems.length === 0,
-          `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/focus=${m.focusOk}`).join(" ")}${viewportProblems.length ? ` problems=${viewportProblems.join("; ")}` : ""}`);
+          `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/focus=${m.focusOk}`).join(" ")}${viewportProblems.length ? ` problems=${viewportProblems.join("; ")}` : ""}${measurements.some(m => m.smallTouchDetails?.length) ? ` smallDetails=${measurements.flatMap(m => (m.smallTouchDetails || []).map(d => `${m.width}:${d}`)).join(" | ")}` : ""}`);
         const treeProblems = accessibilityTreeProblems(treeNodes);
         (manifest as any).accessibilityTree = {
           source: "real app iframe 1366px, same build/session",
           nodes: treeNodes.length,
           headings: treeNodes.filter(n => n.level).length,
+          h1Texts: treeNodes.filter(n => n.level === 1).map(n => n.name),
+          liveRegions: treeNodes.filter(n => n.live || n.role === "status" || n.role === "alert")
+            .map(n => `${n.role || n.tag}:${n.live || ""}:${n.name.slice(0, 60)}`),
           landmarks: [...new Set(treeNodes.map(n => n.landmark).filter(Boolean))],
           interactive: treeNodes.filter(n => ["button", "link", "textbox", "combobox"].includes(n.role)).length,
           limitation: "Accessibility-tree equivalent only; NVDA/VoiceOver speech itself was not run and remains a manual spot-check, not inferred as PASS.",
         };
         passFail("a11y", "SCREEN-READER", treeProblems.length === 0,
-          `accessibility-tree equivalent nodes=${treeNodes.length} headings=${treeNodes.filter(n => n.level).length} landmarks=${[...new Set(treeNodes.map(n => n.landmark).filter(Boolean))].join(",")} interactive=${treeNodes.filter(n => ["button", "link", "textbox", "combobox"].includes(n.role)).length}${treeProblems.length ? ` problems=${treeProblems.join("; ")}` : ""}; giới hạn: chưa chạy NVDA/VoiceOver thật, chỉ kiểm chứng cây semantic mà screen reader tiêu thụ`);
+          `accessibility-tree equivalent nodes=${treeNodes.length} headings=${treeNodes.filter(n => n.level).length} h1=[${treeNodes.filter(n => n.level === 1).map(n => n.name).join(" | ")}] live=${treeNodes.filter(n => n.live || n.role === "status" || n.role === "alert").length} landmarks=${[...new Set(treeNodes.map(n => n.landmark).filter(Boolean))].join(",")} interactive=${treeNodes.filter(n => ["button", "link", "textbox", "combobox"].includes(n.role)).length}${treeProblems.length ? ` problems=${treeProblems.join("; ")}` : ""}; giới hạn: chưa chạy NVDA/VoiceOver thật, chỉ kiểm chứng cây semantic mà screen reader tiêu thụ`);
       } catch (e: any) {
         check("a11y", "A11Y-DOM", "FAIL", errText(e));
       }

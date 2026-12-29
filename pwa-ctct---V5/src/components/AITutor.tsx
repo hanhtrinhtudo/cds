@@ -470,7 +470,7 @@ export default function AITutor({
                 </div>
 
                 <div className="min-w-0 shrink">
-                  <AppHeading level="h3" variant="title" className="whitespace-nowrap leading-tight">
+                  <AppHeading level="h1" variant="title" className="whitespace-nowrap leading-tight">
                     AI Chính trị viên
                   </AppHeading>
                   <AppCaption className="whitespace-nowrap text-[var(--app-color-text-muted)] leading-tight">{statusCaption}</AppCaption>

@@ -528,7 +528,7 @@ export default function ResultsAndRanking({
             </div>
 
             <div className="min-w-0">
-              <h2 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
+              <h1 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h1>
               <p className="mt-0.5 truncate text-sm text-[var(--app-color-text-muted)]">
                 {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || "Ban CHQS xã Yên Thế")}
               </p>
