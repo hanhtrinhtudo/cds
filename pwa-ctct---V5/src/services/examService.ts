@@ -653,7 +653,7 @@ export const examService = {
     return mergeExamHistory(official, mock);
   },
 
-  async grantRetake(input: { bankId: string; username?: string; userId?: string; reason: string; target?: string }) {
+  async grantRetake(input: { bankId: string; username?: string; userId?: string; reason: string; target?: string; remediationConfirmed: boolean }) {
     if (!input.reason.trim()) throw new Error("Cần ghi căn cứ nhiệm vụ/quyết định cấp phép kiểm tra lại.");
     return postExamAction<{ ok: boolean; authorizationId: string; duplicate?: boolean }>(
       "grantRetake", { ...input, reason: input.reason.trim() }, "official");
