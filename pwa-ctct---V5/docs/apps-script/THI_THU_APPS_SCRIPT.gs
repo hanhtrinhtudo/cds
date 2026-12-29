@@ -38,7 +38,7 @@
 
 /* WP-06 live-evidence build marker (TEST only; no secret). Ping/health of
  * all three TEST backends report this exact build/version string. */
-const WP06_VERIFY_BUILD_ = 'WP06-57f8f81-live-evidence-v1';
+const WP06_VERIFY_BUILD_ = 'WP06-live-evidence-v2';
 function wp06Ping_(){
   return { ok:true, environment:'test', service:'thi_thu',
     build:WP06_VERIFY_BUILD_, version:WP06_VERIFY_BUILD_,
