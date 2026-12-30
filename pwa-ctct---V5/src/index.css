@@ -2727,18 +2727,34 @@ html.dark-mode {
 .app-on-dark-action.is-active, .app-on-dark-action.is-active > span, .app-on-dark-action.is-active > svg { color: var(--app-color-nav-dark) !important; }
 .app-on-dark-action .app-notification-count { color: var(--app-color-nav-dark) !important; }
 
-/* Selected business tab: clear selected state without a solid primary fill,
-   so each area keeps a single primary action. */
+/* Selected business tab (cấp chính): filled brand + white text, đọc rõ
+   trạng thái chọn; tab không phải primary action của biểu mẫu. */
 .app-tab-selected {
+  background: var(--app-color-brand-primary) !important;
+  color: #ffffff !important;
+  border: 2px solid var(--app-color-brand-primary-dark) !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35) !important;
+}
+.app-tab-selected > span,
+.app-tab-selected > svg { color: #ffffff !important; }
+html[data-theme="dark"] .app-tab-selected {
+  background: #2f7d55 !important;
+  color: #ffffff !important;
+  border-color: #9be7bd !important;
+}
+/* Selected tab cấp con lồng trong cấp chính: nền mềm + viền đậm để
+   phân cấp, không tạo hai tab tối chồng nhau. */
+.app-tab-selected-soft {
   background: var(--brand-warm) !important;
   color: var(--app-color-brand-primary-text) !important;
   border: 2px solid var(--app-color-brand-primary) !important;
-  box-shadow: none !important;
+  box-shadow: inset 0 -3px 0 var(--app-color-brand-primary) !important;
 }
-html[data-theme="dark"] .app-tab-selected {
-  background: rgba(82, 122, 85, 0.28) !important;
+html[data-theme="dark"] .app-tab-selected-soft {
+  background: rgba(82, 122, 85, 0.34) !important;
   color: #e8f3e9 !important;
   border-color: #9cc4a0 !important;
+  box-shadow: inset 0 -3px 0 #9cc4a0 !important;
 }
 .app-selected-option {
   background: var(--app-color-brand-primary) !important;
