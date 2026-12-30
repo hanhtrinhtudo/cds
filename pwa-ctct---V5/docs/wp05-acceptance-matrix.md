@@ -85,3 +85,46 @@ Evidence after fix (local): test:wp05 86 assertions PASS + responsive PASS; test
 | H08 mock exam | Synthetic TEST mock exam openable, timer, answers, submit confirm | Path: Admin Kiểm tra → tạo bài loại Thi thử (newExamType=mock) từ ngân hàng câu hỏi, phát hành, learner Kiểm tra → thi thử. Live execution after upload; no Production data | Regression wp03-batch3/4 PASS | PASS — live synthetic mock timer/answers/submit/10/10 |
 | H12 AI send | Send question via AI tutor TEST when quota available | Path: learner Khám phá → Trợ lý AI (#/hoi-ai), send 1 synthetic question, verify sourced answer/no fabrication. Live after upload; quota-dependent | test:ai + Golden 166 PASS | PASS — live sent, grounded refusal, no fabrication/quota error |
 | Regression | WP-01–05, AI, Golden, lint, build | wp01/wp02/wp03-batch1–4/wp04 (news 96, wp04 167, Golden 166)/wp05 152/test:ai/lint/build all PASS local | npm scripts | PASS local |
+
+## WP-05 FINAL — HOÀN THIỆN GIAO DIỆN SẢN PHẨM (baseline PR #4 `5124a67`, Actions #815)
+
+Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/API/schema/thống kê/kiến trúc/framework mới; không merge main, không Production, không dữ liệu thật. Backend TEST giữ Auth v79 / Kiểm tra v14 / Thi thử v13; không cần deploy backend cho thay đổi giao diện này. Bằng chứng WP-06 trước đó (verifier 39/39, Golden-25 25/25, backup/restore TEST 3/3) không tự chuyển thành PASS cho HEAD giao diện mới. Giới hạn WP-06 còn giữ: chưa kiểm chứng NVDA/VoiceOver thật, chưa rollback deployment thật; 7 Release Gate vẫn chờ phê duyệt phát hành riêng.
+
+### Phân loại audit đã triển khai
+
+- **KEEP:** 8 phân hệ Admin, 6 mục Người học, phân biệt ôn tập/thi thử/chính thức/kiểm tra lại, lỗi tải khác 0/trống, tử số/mẫu số, trạng thái khóa sổ Phòng HC-KT, căn cứ bồi dưỡng/kiểm tra lại, xác nhận thao tác nhạy cảm, nguồn Công báo Chính phủ, verifier chỉ trên TEST.
+- **SIMPLIFY:** một tiêu đề chính/màn hình; bỏ slogan, mô tả lặp, badge thường trực, KPI trùng, thẻ đếm trùng tab, caption kỹ thuật; rút ngắn nhãn/nút; chuẩn hóa radius 8–12px, bóng nhẹ, xanh quân đội trầm `#2f5233/#234026`, đỏ chỉ cảnh báo/lỗi/nhận diện.
+- **RELOCATE:** nghiệp vụ Tổ chức giáo dục trước phân tích; bài thu hoạch sau tài liệu; gợi ý cải thiện cạnh mục tiêu; chế độ tối vào Tài khoản; nhật ký hoạt động/nguồn số liệu và bộ lọc phụ vào vùng mở rộng; thao tác phụ vào “Thao tác thêm”.
+- **REMOVE:** checkbox ghi nhớ đăng nhập không có handler, banner offline/xem trước trùng, tên API/mã lượt/mã đơn vị/build/debug trong UI thường, CSS ẩn caption, click trùng trên thẻ bài học, liên kết kho Công báo trùng ở trạng thái trống.
+
+### Ma trận UI-F01..25 (local; live chờ upload PR #4)
+
+| ID | Tiêu chí | Bằng chứng local hiện có | Trạng thái |
+|---|---|---|---|
+| UI-F01 | Audit UI Admin + Người học | Audit source Admin/Người học/design system; sửa trực tiếp các màn hình chính | PARTIAL — chưa đi live HEAD mới |
+| UI-F02 | Nội dung thừa | Bỏ/gộp tiêu đề, mô tả, KPI, badge, thẻ trùng | PARTIAL — cần ảnh trước/sau live |
+| UI-F03 | Tiêu đề | Một h1/màn hình; tiêu đề con rút gọn | PARTIAL — kiểm chứng live |
+| UI-F04 | Thông tin kỹ thuật | Bỏ API/mã lượt/mã đơn vị/build/debug UI thường; verifier TEST gated | PASS local source/test; live BLOCKED |
+| UI-F05 | Nhận diện | Xanh quân đội trầm, nền sáng, đỏ cảnh báo/lỗi | PARTIAL — cần ảnh live |
+| UI-F06 | Typography | Nội dung chính 14–16px, nhãn phụ không lấn chính | PARTIAL — kiểm chứng live |
+| UI-F07 | Component | Token/component hiện có; Button/Chip/Select/Dialog chuẩn hóa | PASS local lint/test; live BLOCKED |
+| UI-F08 | Điều hướng | Giữ cấu trúc phân hệ; nhãn ngắn, aria-current/pressed | PARTIAL — đi live Admin/Người học |
+| UI-F09 | Admin | Tổng quan/Kế hoạch/Tổ chức/Kiểm tra/Người học/Chất lượng/Báo cáo/Quản trị đã tinh gọn | PARTIAL — live flow chưa chạy HEAD mới |
+| UI-F10 | Người học | Trang chủ/Học/Ôn/Kiểm tra/Thu hoạch/AI/Hồ sơ/Tin/Pháp luật đã tinh gọn | PARTIAL — live flow chưa chạy HEAD mới |
+| UI-F11 | Tổng quan | KPI/alert/unit/activity gọn; lỗi tải không thành 0 | PARTIAL — đối chiếu số live |
+| UI-F12 | Báo cáo | Lọc chính + Bộ lọc thêm; nhật ký/nguồn thu gọn; CSV giữ phạm vi | PARTIAL — đối chiếu CSV live |
+| UI-F13 | Biểu mẫu | Nhãn hiện rõ, dấu bắt buộc, trạng thái đang lưu ở biểu mẫu chính | PARTIAL — kiểm chứng lỗi live |
+| UI-F14 | Nút | Primary xanh, secondary viền, danger đỏ; giảm nút ngang hàng | PARTIAL — ảnh live |
+| UI-F15 | Loading | Giữ cơ chế không số 0 giả; regression WP-02/WP-06 load gates PASS | PASS local; live BLOCKED |
+| UI-F16 | Empty/Error | Phân biệt trống/lỗi/nguồn chưa sẵn sàng | PARTIAL — live |
+| UI-F17 | Tiếng Việt | Bỏ thuật ngữ kỹ thuật không cần thiết; định dạng Việt giữ nguyên | PASS local test; live BLOCKED |
+| UI-F18 | Responsive 8 độ rộng | Frame/test gồm 360/390/430/670/768/1024/1366/1920; không che tràn trang | BLOCKED live 8 độ rộng HEAD mới |
+| UI-F19 | Touch target 44×44 | Sàn 44px; verifier đo cả rộng/cao | BLOCKED đo live HEAD mới |
+| UI-F20 | Accessibility | Heading/landmark/label/focus/live region; contrast token/computed; static audit Critical=0 Serious=0 Moderate=0 sau sửa heading/id | BLOCKED quét live; NVDA/VoiceOver thật vẫn BLOCKED |
+| UI-F21 | Performance | Không thư viện/API mới; build cuối main JS 763,37 kB/gzip 239,67 kB, CSS 132,02 kB/gzip 23,97 kB; so baseline live cùng điều kiện chưa đo | PARTIAL — cần đo Preview/baseline |
+| UI-F22 | Regression WP-01..06 | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05 (169 assertions), WP-06, AI, Golden local 166 assertions/25 case, lint, build PASS local | PASS local; live HEAD mới BLOCKED |
+| UI-F23 | Golden-25 | Golden local + live sau upload | BLOCKED live HEAD mới |
+| UI-F24 | Build/CI | Lint/build local; CI sau upload | BLOCKED CI HEAD mới |
+| UI-F25 | Live Preview | Cần HEAD/CI/Deploy ID/ảnh Admin+Người học | BLOCKED — chưa upload theo phân công |
+
+**Kết luận vòng local:** chưa tuyên bố `WP-05 FINAL — DONE — PRODUCTION UI/UX VERIFIED`. Chỉ kết luận DONE khi UI-F01..25 PASS bằng bằng chứng trực tiếp trên Deploy Preview ở HEAD cuối.
