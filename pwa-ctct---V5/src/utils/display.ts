@@ -203,9 +203,10 @@ export const displayPersonName = (value?: unknown, username?: unknown): string =
     return maskedAccountLabel(account);
   }
   if (looksLikeAccount(raw)) return maskedAccountLabel(raw);
-  // Bỏ số/đuôi kỹ thuật dính cuối tên thật, vd "Nguyễn Văn An 123".
-  const cleaned = raw.replace(/\s+\d+$/g, "").trim();
-  return titleCaseVietnameseName(cleaned || raw);
+  // Tên synthetic/mã chứa TEST, gạch nối, gạch dưới hoặc số là dữ liệu
+  // TEST có chủ đích: giữ nguyên, không title-case phá mã/tên.
+  if (/\bTEST\b|[-_]|\d/.test(raw)) return raw;
+  return titleCaseVietnameseName(raw);
 };
 
 /**

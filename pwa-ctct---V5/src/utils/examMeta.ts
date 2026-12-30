@@ -190,5 +190,6 @@ export const examWindowRangeLabel = (exam: {
   const e = exam || {};
   const start = examWindowLabel(e.startDate ?? e.startAt, e.startAtLocal);
   const end = examWindowLabel(e.endDate ?? e.endAt, e.endAtLocal);
+  if (start === UNLIMITED_WINDOW_LABEL && end === UNLIMITED_WINDOW_LABEL) return UNLIMITED_WINDOW_LABEL;
   return `${start} — ${end}`;
 };
