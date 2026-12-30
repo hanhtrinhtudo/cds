@@ -1243,7 +1243,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   const renderSyncBanners = () => (
-    <>
+    <div className="app-sync-banners" aria-label="Thông báo đồng bộ">
       {(dataLoadError || persistenceLoadError) && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</span>
@@ -1265,7 +1265,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <button type="button" className="shrink-0 font-bold underline" onClick={() => setSyncNotice("")}>Đóng</button>
         </div>
       )}
-    </>
+    </div>
   );
 
   // Conditionally render Authentication screen if not authenticated
@@ -1503,7 +1503,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               <div className="app-top-avatar" aria-hidden="true">{avatarInitial(displayPersonName(currentUser.fullName))}</div>
               <div className="min-w-0 leading-tight">
                 <p className="max-w-[190px] truncate text-sm font-bold">{currentUser.fullName}</p>
-                <p className="max-w-[190px] truncate text-xs text-[var(--app-color-text-muted)]">{units.find(unit => unit.id === currentUser.unitId)?.name || "Ban CHQS xã Yên Thế"}</p>
+                <p className="app-top-user-unit max-w-[190px] truncate text-xs">{units.find(unit => unit.id === currentUser.unitId)?.name || "Ban CHQS xã Yên Thế"}</p>
               </div>
             </div>
             {/* Logout Trigger */}
@@ -1658,13 +1658,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   return (
                     <><h1 className="mb-3 text-2xl font-extrabold">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                       {[
-                        { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news", { category: "Tra cứu văn bản chính sách" }) },
+                        { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news") },
                         { label: "Trợ lý AI", desc: "Hỏi đáp theo chuyên đề, có nguồn tham chiếu", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
                         { label: "Pháp luật", desc: "Tình huống và kiến thức pháp luật", icon: Scale, go: () => handleNavigate("legal") }
                       ].map(item => (
-                        <button key={item.label} type="button" onClick={item.go} className="flex min-h-[45px] items-start gap-3 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-emerald-800/30">
+                        <button key={item.label} type="button" onClick={item.go} className="flex h-full min-h-11 min-w-0 items-start gap-3 overflow-hidden rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-emerald-800/30">
                           <item.icon size={22} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
-                          <span className="min-w-0"><span className="block text-body font-extrabold text-[var(--app-color-text-primary)]">{item.label}</span><span className="mt-0.5 block text-body-s text-[var(--app-color-text-muted)]">{item.desc}</span></span>
+                          <span className="min-w-0"><span className="block break-words text-body font-extrabold leading-snug text-[var(--app-color-text-primary)]">{item.label}</span><span className="mt-0.5 block break-words text-body-s leading-snug text-[var(--app-color-text-muted)]">{item.desc}</span></span>
                         </button>
                       ))}
                     </section><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter

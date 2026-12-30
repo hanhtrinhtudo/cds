@@ -2474,3 +2474,57 @@ html.dark-mode {
     scroll-behavior: auto !important;
   }
 }
+
+/* WP-05 FINAL live learner audit fixes (HEAD 83b51ef): dark header must
+   never inherit dark body text; sync notices overlay instead of pushing
+   content; cards/badges wrap inside their frame. */
+.app-top-bar,
+#admin-command-topbar {
+  color: #fff !important;
+}
+.app-top-bar :where(.app-breadcrumb, .app-breadcrumb button, .app-breadcrumb strong, .app-breadcrumb span,
+  .app-top-unit-title, .app-top-unit-subtitle, .app-top-user, .app-top-user p, .app-top-user-unit,
+  .app-top-logout, .app-top-action),
+#admin-command-topbar :where(.admin-top-brand, .admin-top-brand *, .admin-top-user, .admin-top-user *,
+  .admin-top-actions button, .admin-top-actions button *) {
+  color: #fff !important;
+}
+.app-top-bar .app-top-unit-subtitle,
+.app-top-bar .app-top-user-unit,
+#admin-command-topbar .admin-top-user-unit {
+  color: #dce8dc !important;
+}
+.app-top-bar .app-breadcrumb button:hover {
+  color: #f3dfae !important;
+}
+.app-sync-banners {
+  position: fixed;
+  z-index: 60;
+  left: 12px;
+  right: 12px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.app-sync-banners > div {
+  pointer-events: auto;
+  max-height: 38dvh;
+  overflow-y: auto;
+  border: 1px solid var(--app-color-border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(35,64,38,.18);
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .app-sync-banners {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: min(560px, calc(100vw - 48px));
+  }
+}
+#learning-topics-list-grid > *,
+#news-grid-list > * {
+  min-width: 0;
+}
