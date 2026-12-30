@@ -154,3 +154,11 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 - Báo cáo: KPI analytics lỗi hiện Chưa tải được + Tải lại, không bịa số; khử trùng eventId đúng định nghĩa sự kiện duy nhất; bảng phân trang 10 dòng/trang, CSV vẫn toàn bộ. Quản trị: cây đơn vị cộng toàn cây con, ghi trực tiếp/đơn vị con; bỏ % confidence alias debug.
 - Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05 184 assertions + responsive, WP-06, AI, admin-display 39, admin-ui-plan-education-exams 19, lint, build.
 - Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4, kiểm chứng Admin trực tiếp, responsive/a11y/Golden/verifier và ảnh trước/sau ở HEAD mới. Chưa tuyên bố DONE.
+
+### Live learner audit fix (HEAD `dd31c32`, local chờ upload/live)
+
+- Toast đồng bộ chuyển sang trái, rộng tối đa 420px, không che nút gửi AI phía phải; có Thu gọn/mở lại. Thông báo chờ đồng bộ thông thường tự thu thành nút gọn sau 10 giây; cảnh báo nghiêm trọng không tự biến mất, thu gọn vẫn còn nút “Có cảnh báo đồng bộ · Xem”.
+- Hồ sơ: đồng bộ quá 12 giây chuyển lỗi + Tải lại hồ sơ, dữ liệu đã hiện giữ nguyên, kết quả đến muộn vẫn nhận; bỏ dòng “Đang tải nhiệm vụ” trùng, chỉ một chỉ báo cập nhật.
+- Học tập: khi chưa có bài chỉ skeleton; khi đã có bài hiện tiến độ thật kèm một dòng cập nhật. Kiểm tra: chưa có kỳ chỉ một thông báo tải toàn màn hình; đã có kỳ chỉ một dòng cập nhật, tiêu đề nhóm hiện số kỳ.
+- Tin tức: ảnh có nền dự phòng + nhãn phía sau, ảnh tải rỗng/lỗi chuyển ảnh dự phòng/khối nhãn, không khung trắng.
+- Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng Người học/AI/Hồ sơ/Học tập/Kiểm tra/Tin tức, responsive/a11y/Golden/verifier ở HEAD mới. Chưa tuyên bố DONE.
