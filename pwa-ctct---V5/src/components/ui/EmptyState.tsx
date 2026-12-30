@@ -16,7 +16,7 @@ export function EmptyState({ variant: _variant = "default", icon, title, descrip
   return (
     <div
       role="status"
-      className={["motion-empty-state max-w-full rounded-[12px] border border-dashed border-[var(--app-color-border-strong)] bg-[var(--app-color-section)] px-3 py-3 text-center", className].filter(Boolean).join(" ")}
+      className={["app-empty-state motion-empty-state max-w-full rounded-[12px] border border-dashed border-[var(--app-color-border-strong)] bg-[var(--app-color-section)] px-4 py-4 text-center", className].filter(Boolean).join(" ")}
     >
       {icon && <div aria-hidden="true" className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]">{icon}</div>}
       <AppText variant="bodyS" weight="bold" className="break-words text-[var(--app-color-text-secondary)]">{title}</AppText>
