@@ -2501,13 +2501,15 @@ html.dark-mode {
   position: fixed;
   z-index: 60;
   left: 12px;
-  right: 12px;
+  right: auto;
+  width: min(420px, calc(100vw - 24px));
   bottom: calc(76px + env(safe-area-inset-bottom));
   display: grid;
   gap: 8px;
   pointer-events: none;
 }
-.app-sync-banners > div {
+.app-sync-banners-collapsed { width: auto; }
+.app-sync-banners > div, .app-sync-banners > button {
   pointer-events: auto;
   max-height: 38dvh;
   overflow-y: auto;
@@ -2518,10 +2520,10 @@ html.dark-mode {
 }
 @media (min-width: 1024px) {
   .app-sync-banners {
-    left: auto;
-    right: 24px;
+    left: 24px;
+    right: auto;
     bottom: 24px;
-    width: min(560px, calc(100vw - 48px));
+    width: min(420px, calc(100vw - 48px));
   }
 }
 #learning-topics-list-grid > *,

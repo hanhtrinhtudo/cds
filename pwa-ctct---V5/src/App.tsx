@@ -253,6 +253,7 @@ export default function App() {
   const [sourceStates, setSourceStates] = useState<SourceLoadStates>({});
   const [pendingSync, setPendingSync] = useState({ pending: 0, deadLetter: 0 });
   const [syncNotice, setSyncNotice] = useState("");
+  const [syncBannerCollapsed, setSyncBannerCollapsed] = useState(false);
   const [reviewVersion, setReviewVersion] = useState(0);
   const sourceStatesRef = React.useRef<SourceLoadStates>({});
   const qualityRecordsRef = React.useRef<any[]>([]);
@@ -268,6 +269,23 @@ export default function App() {
     : failedSourceKeys(sourceStates, ["news"]).length
       ? "Không tải được tin tức; phần đang hiển thị có thể chưa cập nhật." : null;
   const examAttemptsLoadError = failedSourceKeys(sourceStates, ["examHistory"]).length > 0;
+  const syncBannerSignature = [dataLoadError || "", persistenceLoadError || "", pendingSync.pending, pendingSync.deadLetter, isOnline ? "online" : "offline", syncNotice].join("|");
+  const hasSyncBanner = Boolean(dataLoadError || persistenceLoadError || pendingSync.pending > 0 || !isOnline || syncNotice);
+  const hasSeriousSyncBanner = Boolean(dataLoadError || persistenceLoadError || pendingSync.deadLetter > 0 || syncNotice);
+  const syncBannerSignatureRef = React.useRef("");
+  React.useEffect(() => {
+    if (!hasSyncBanner) { syncBannerSignatureRef.current = ""; setSyncBannerCollapsed(false); return; }
+    if (syncBannerSignatureRef.current !== syncBannerSignature) {
+      syncBannerSignatureRef.current = syncBannerSignature;
+      setSyncBannerCollapsed(false);
+    }
+    // Chỉ tự thu gọn thông báo chờ đồng bộ thông thường. Cảnh báo nghiêm
+    // trọng không tự biến mất; người dùng vẫn có thể thu thành nút cảnh báo
+    // để không che thao tác, rồi mở lại bất cứ lúc nào.
+    if (hasSeriousSyncBanner) return;
+    const timer = window.setTimeout(() => setSyncBannerCollapsed(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [hasSyncBanner, hasSeriousSyncBanner, syncBannerSignature]);
   const [analyticsSessionId] = useState(() => `session_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
   type SourceLoader = {
@@ -1242,8 +1260,23 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     );
   }
 
-  const renderSyncBanners = () => (
+  const renderSyncBanners = () => {
+    if (!hasSyncBanner) return null;
+    if (syncBannerCollapsed) {
+      return (
+        <div className="app-sync-banners app-sync-banners-collapsed" aria-label="Thông báo đồng bộ đã thu gọn">
+          <button type="button" className="min-h-11 rounded-full bg-white px-4 text-sm font-extrabold text-[var(--app-color-brand-primary-dark)] shadow" onClick={() => setSyncBannerCollapsed(false)} aria-expanded="false">
+            {hasSeriousSyncBanner ? "Có cảnh báo đồng bộ · Xem" : pendingSync.pending > 0 ? `Đồng bộ: ${pendingSync.pending} mục chờ · Xem` : "Trạng thái đồng bộ · Xem"}
+          </button>
+        </div>
+      );
+    }
+    return (
     <div className="app-sync-banners" aria-label="Thông báo đồng bộ">
+      <div className="flex items-center justify-between gap-3 bg-white px-4 py-1 text-sm font-extrabold text-[var(--app-color-brand-primary-dark)]">
+        <span>Thông báo đồng bộ</span>
+        <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => setSyncBannerCollapsed(true)} aria-expanded="true">Thu gọn</button>
+      </div>
       {(dataLoadError || persistenceLoadError) && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</span>
@@ -1253,7 +1286,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       {pendingSync.pending > 0 && (
         <div role="status" className="flex items-center justify-between gap-3 bg-sky-50 px-4 py-2 text-sm text-sky-900">
           <span>Có {pendingSync.pending} mục chờ đồng bộ{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục cần đồng bộ lại)` : ""} — chưa tính vào điểm, tiến độ và báo cáo cho đến khi máy chủ xác nhận.</span>
-          <button type="button" className="shrink-0 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>
+          <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>
         </div>
       )}
       {!isOnline && (
@@ -1262,11 +1295,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       {syncNotice && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-red-50 px-4 py-2 text-sm text-red-900">
           <span>{syncNotice}</span>
-          <button type="button" className="shrink-0 font-bold underline" onClick={() => setSyncNotice("")}>Đóng</button>
+          <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => setSyncNotice("")}>Đóng</button>
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   // Conditionally render Authentication screen if not authenticated
   if (!currentUser || currentUser.mustChangePassword) {
