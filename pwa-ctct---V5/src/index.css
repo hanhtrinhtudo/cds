@@ -2694,3 +2694,139 @@ html.dark-mode {
   .auth-shell { padding-inline: 8px; }
   .auth-form-panel { padding-inline: 16px; }
 }
+
+/* WP-05 FINAL live learner audit 831e77b: root contrast/state/layout fixes. */
+.app-on-dark-action,
+.app-on-dark-action > span,
+.app-on-dark-action > svg,
+.app-top-bar .app-on-dark-action,
+.app-top-bar .app-on-dark-action > span,
+.app-top-bar .app-on-dark-action > svg,
+.app-top-bar nav[aria-label="Đường dẫn"] span,
+.app-top-bar nav[aria-label="Đường dẫn"] svg {
+  color: #ffffff !important;
+  stroke: currentColor;
+}
+.app-on-dark-action:hover:not(:disabled),
+.app-on-dark-action:hover:not(:disabled) > span,
+.app-on-dark-action:hover:not(:disabled) > svg { color: #ffffff !important; }
+.app-on-dark-action:disabled,
+.app-on-dark-action:disabled > span,
+.app-on-dark-action:disabled > svg { color: #d9f2e4 !important; opacity: 1; }
+.app-on-dark-action.is-active, .app-on-dark-action.is-active > span, .app-on-dark-action.is-active > svg { color: var(--app-color-nav-dark) !important; }
+.app-on-dark-action .app-notification-count { color: var(--app-color-nav-dark) !important; }
+
+.app-selected-option {
+  background: var(--app-color-brand-primary) !important;
+  border: 2px solid var(--app-color-brand-primary-dark) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35), 0 0 0 2px rgb(11 74 47 / 0.16);
+}
+.app-selected-option > span,
+.app-selected-option > svg { color: #ffffff !important; }
+.app-unselected-option {
+  background: var(--app-color-surface) !important;
+  border: 2px solid var(--app-color-border) !important;
+  color: var(--app-color-text-secondary) !important;
+}
+html[data-theme="dark"] .app-selected-option {
+  background: #2f7d55 !important;
+  border-color: #9be7bd !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] .app-unselected-option {
+  background: var(--app-color-surface-soft) !important;
+  border-color: var(--app-color-border) !important;
+  color: var(--app-color-text-secondary) !important;
+}
+
+.app-sync-banners {
+  position: static !important;
+  max-height: none !important;
+  overflow: visible !important;
+  flex: 0 0 auto;
+}
+.app-sync-panel {
+  border: 1px solid var(--app-color-border);
+  border-radius: 10px;
+  background: var(--app-color-surface);
+  color: var(--app-color-text-primary);
+}
+.app-sync-panel--warning { background: var(--app-color-warning-soft); color: var(--app-color-warning-text); border-color: var(--app-color-warning-border); }
+.app-sync-panel--danger { background: var(--app-color-danger-soft); color: var(--app-color-danger-text); border-color: var(--app-color-danger-border); }
+.app-sync-panel--info { background: var(--app-color-info-soft); color: var(--app-color-info-text); border-color: var(--app-color-info-border); }
+.app-sync-panel--success { background: var(--app-color-success-soft); color: var(--app-color-success-text); border-color: var(--app-color-success-border); }
+.app-sync-panel :is(p, span, strong, svg) { color: inherit; }
+.app-sync-action {
+  background: var(--app-color-surface) !important;
+  color: var(--app-color-text-primary) !important;
+  border: 1px solid var(--app-color-border) !important;
+}
+.app-sync-action:hover { background: var(--app-color-surface-soft) !important; }
+
+/* Hard-coded pastel utility pairs are illegible when the dark theme remaps
+   surfaces but not text. Keep semantic status colours in both themes. */
+html[data-theme="dark"] :is(.text-red-600,.text-red-700,.text-red-800,.text-red-900,.text-rose-700,.text-rose-800) { color: #fca5a5 !important; }
+html[data-theme="dark"] :is(.text-amber-700,.text-amber-800,.text-amber-900,.text-yellow-700,.text-yellow-800,.text-orange-700,.text-orange-800) { color: #fcd34d !important; }
+html[data-theme="dark"] :is(.text-emerald-700,.text-emerald-800,.text-emerald-900,.text-green-700,.text-green-800,.text-teal-700,.text-teal-800) { color: #86efac !important; }
+html[data-theme="dark"] :is(.text-sky-700,.text-sky-800,.text-blue-700,.text-blue-800,.text-indigo-700,.text-indigo-800) { color: #93c5fd !important; }
+html[data-theme="dark"] :is(.bg-red-50,.bg-rose-50) { background-color: #451a1a !important; }
+html[data-theme="dark"] :is(.bg-amber-50,.bg-yellow-50,.bg-orange-50) { background-color: #45300a !important; }
+html[data-theme="dark"] :is(.bg-emerald-50,.bg-green-50,.bg-teal-50) { background-color: #123524 !important; }
+html[data-theme="dark"] :is(.bg-sky-50,.bg-blue-50,.bg-indigo-50) { background-color: #172f4d !important; }
+html[data-theme="dark"] :is(.bg-white,.bg-slate-50,.bg-slate-100) { background-color: var(--app-color-surface) !important; }
+html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.text-slate-800,.text-slate-900,.text-gray-500,.text-gray-600,.text-gray-700,.text-gray-800,.text-gray-900) { color: var(--app-color-text-secondary) !important; }
+
+.app-desktop-brand-title, .app-brand-title {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
+}
+.app-lesson-detail { scroll-padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
+.app-lesson-detail :is(textarea, input, select, button) { scroll-margin-bottom: calc(176px + env(safe-area-inset-bottom)); }
+.app-lesson-sticky-action {
+  position: static !important;
+  margin-top: 1rem;
+}
+.app-empty-state {
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+  align-self: center;
+  justify-self: center;
+}
+.app-empty-state--grid { grid-column: 1 / -1; }
+.app-news-thumbnail {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--app-color-brand-primary), var(--app-color-brand-primary-dark));
+  color: #ffffff;
+}
+.app-news-thumbnail img { position: relative; z-index: 1; }
+.app-news-thumbnail-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+.app-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+

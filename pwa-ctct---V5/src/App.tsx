@@ -1265,7 +1265,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     if (syncBannerCollapsed) {
       return (
         <div className="app-sync-banners app-sync-banners-collapsed" aria-label="Thông báo đồng bộ đã thu gọn">
-          <button type="button" className="min-h-11 rounded-full bg-white px-4 text-sm font-extrabold text-[var(--app-color-brand-primary-dark)] shadow" onClick={() => setSyncBannerCollapsed(false)} aria-expanded="false">
+          <button type="button" className="app-sync-panel app-sync-panel--warning min-h-11 rounded-full px-4 text-sm font-extrabold shadow" onClick={() => setSyncBannerCollapsed(false)} aria-expanded="false">
             {hasSeriousSyncBanner ? "Có cảnh báo đồng bộ · Xem" : pendingSync.pending > 0 ? `Đồng bộ: ${pendingSync.pending} mục chờ · Xem` : "Trạng thái đồng bộ · Xem"}
           </button>
         </div>
@@ -1273,27 +1273,27 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     }
     return (
     <div className="app-sync-banners" aria-label="Thông báo đồng bộ">
-      <div className="flex items-center justify-between gap-3 bg-white px-4 py-1 text-sm font-extrabold text-[var(--app-color-brand-primary-dark)]">
+      <div className="app-sync-panel flex items-center justify-between gap-3 px-4 py-1 text-sm font-extrabold">
         <span>Thông báo đồng bộ</span>
         <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => setSyncBannerCollapsed(true)} aria-expanded="true">Thu gọn</button>
       </div>
       {(dataLoadError || persistenceLoadError) && (
-        <div role="alert" className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <div role="alert" className="app-sync-panel app-sync-panel--warning flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</span>
           <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => void retryFailedSources()}>Thử lại phần chưa tải</button>
         </div>
       )}
       {pendingSync.pending > 0 && (
-        <div role="status" className="flex items-center justify-between gap-3 bg-sky-50 px-4 py-2 text-sm text-sky-900">
+        <div role="status" className="app-sync-panel app-sync-panel--info flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span>Có {pendingSync.pending} mục chờ đồng bộ{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục cần đồng bộ lại)` : ""} — chưa tính vào điểm, tiến độ và báo cáo cho đến khi máy chủ xác nhận.</span>
           <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>
         </div>
       )}
       {!isOnline && (
-        <div role="status" className="bg-slate-100 px-4 py-2 text-sm text-slate-800">Đang ngoại tuyến — bài làm mới sẽ được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo.</div>
+        <div role="status" className="app-sync-panel px-4 py-2 text-sm">Đang ngoại tuyến — bài làm mới sẽ được giữ chờ đồng bộ, chưa tính vào điểm/tiến độ/báo cáo.</div>
       )}
       {syncNotice && (
-        <div role="alert" className="flex items-center justify-between gap-3 bg-red-50 px-4 py-2 text-sm text-red-900">
+        <div role="alert" className="app-sync-panel app-sync-panel--danger flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
           <span>{syncNotice}</span>
           <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => setSyncNotice("")}>Đóng</button>
         </div>
@@ -1429,7 +1429,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <nav className="app-desktop-nav">
             {desktopNavItems.map(item => {
               const Icon = item.icon;
-              const active = activeTab === item.tab;
+              const activeTabGroup = ["news", "news_detail", "legal", "aitutor"].includes(activeTab) ? "quality" : activeTab;
+              const active = activeTabGroup === item.tab;
               return (
                 <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item ${active ? "is-active" : ""}`}>
                   <Icon size={20} aria-hidden="true" /><span className="font-semibold">{item.label}</span>
@@ -1439,7 +1440,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </nav>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        <p className="app-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
           Màn hình hiện tại: {breadcrumbLabels[activeTab] || "Trang chủ"}
         </p>
         {/* 1. TOP APP BAR */}
@@ -1494,7 +1495,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               >
                 <Bell size={20} aria-hidden="true" />
                 {notifications.length > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--app-color-brand-primary-dark)] bg-[#e3c47c] px-1 text-[11px] font-extrabold text-[var(--app-color-brand-primary-dark)]">
+                    <span className="app-notification-count absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--app-color-brand-primary-dark)] bg-[#e3c47c] px-1 text-[11px] font-extrabold">
                     {notifications.length}
                   </span>
                 )}
@@ -1552,7 +1553,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </div>
         </header>
         {previewAsLearner && isAdminRole && activeTab !== "admin" && (
-          <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
+          <div role="status" className="app-sync-panel app-sync-panel--warning flex shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2 text-center text-sm font-semibold">
             <span>Xem trước giao diện người học — quyền quản trị không áp dụng tại đây.</span>
             <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
           </div>
