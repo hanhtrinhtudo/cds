@@ -34,7 +34,7 @@ import { examHistoryDisplay } from "../utils/examHistoryLoad";
 import { reportLoadDisplay } from "../utils/reportLoad";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
-import { currentForceScopeUsers, dedupeUsersByAccount, organizationSubtreeStats, paginateRows } from "../utils/adminDisplay";
+import { currentForceScopeUsers, dedupeUsersByAccount, organizationSubtreeStats, paginateRows, uniqueDisplayLabels } from "../utils/adminDisplay";
 import { ViDateInput, ViDateTimeInput } from "./ui/ViDateInput";
 import PaginationControls, { pageView } from "./ui/PaginationControls";
 
@@ -88,11 +88,11 @@ function ReportRowsTable({ headers, rows }: { headers: string[]; rows: string[][
       <div className="app-table-scroll overflow-auto rounded-[9px] border border-[var(--app-color-divider)]" tabIndex={0} role="region" aria-label="Bảng báo cáo, cuộn ngang để xem thêm cột">
         <table className="w-full min-w-[560px] text-left text-caption">
           <thead><tr>{headers.map(header => (
-            <th scope="col" key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
+            <th scope="col" key={header} className="min-w-32 whitespace-normal break-words bg-[var(--app-color-surface-soft)] px-3 py-2 align-top font-extrabold [overflow-wrap:anywhere]">{header}</th>
           ))}</tr></thead>
           <tbody>{view.rows.map((row, rowIndex) => (
             <tr key={rowIndex} className="border-t border-[var(--app-color-divider)]">
-              {row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 font-semibold">{cell}</td>)}
+              {row.map((cell, cellIndex) => <td key={cellIndex} className="min-w-32 whitespace-normal break-words px-3 py-2 align-top font-semibold [overflow-wrap:anywhere]">{cell}</td>)}
             </tr>
           ))}</tbody>
         </table>
@@ -1050,18 +1050,18 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
       {adminTab === "users" && (
         <div className="space-y-3 motion-fade-in" id="admin-users-subpanel">
           <section className="space-y-3" aria-label="Tìm kiếm tài khoản">
-            <div className="grid gap-2 md:grid-cols-[1fr_170px_170px_190px]">
+            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_minmax(190px,0.55fr)_minmax(190px,0.55fr)_minmax(220px,0.7fr)]">
               <label className="flex min-h-11 items-center gap-2 rounded-[9px] border border-[var(--app-color-border)] px-3">
                 <Search size={16} aria-hidden="true" />
                 <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]" aria-label="Tìm kiếm tài khoản" />
               </label>
-              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
+              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
                 <option value="all">Tất cả trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
               </select>
-              <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
+              <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
                 <option value="all">Tất cả vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option><option value={UserRole.ADMIN}>Quản trị viên</option>
               </select>
-              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
+              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
                 <option value="all">Tất cả đơn vị</option>
                 {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                 <option value={UNKNOWN_UNIT_NAME}>{UNKNOWN_UNIT_NAME}</option>
@@ -1638,16 +1638,28 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   {eligibleState !== "loading" && eligibleState !== "error" && (() => {
                     const counts = new Map<string, number>();
                     eligibleQuestions.forEach(q => counts.set(q.topicId, (counts.get(q.topicId) || 0) + 1));
-                    const options = new Map<string, string>();
-                    topics.forEach(t => options.set(t.id, t.title));
-                    eligibleQuestions.forEach(q => { if (!options.has(q.topicId)) options.set(q.topicId, resolveTopicTitle(q, { topics })); });
-                    if (!options.size) return <p className="py-2 font-semibold">Chưa có chuyên đề nào để chọn. Tạo chuyên đề và công bố câu hỏi trong ngân hàng trước.</p>;
-                    return Array.from(options.entries()).map(([id, title]) => {
-                      const count = counts.get(id) || 0;
+                    const optionById = new Map<string, { id: string; title: string; detail: string }>();
+                    topics.forEach(t => optionById.set(t.id, {
+                      id: t.id,
+                      title: t.title,
+                      detail: [t.category, editorialStatusLabel(t.editorialStatus), t.versionLabel || t.version ? `phiên bản ${t.versionLabel || t.version}` : "", t.estimatedMinutes ? `${t.estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")
+                    }));
+                    eligibleQuestions.forEach(q => {
+                      if (!optionById.has(q.topicId)) optionById.set(q.topicId, {
+                        id: q.topicId,
+                        title: resolveTopicTitle(q, { topics }),
+                        detail: "chuyên đề trong ngân hàng câu hỏi"
+                      });
+                    });
+                    const topicOptions = Array.from(optionById.values());
+                    if (!topicOptions.length) return <p className="py-2 font-semibold">Chưa có chuyên đề nào để chọn. Tạo chuyên đề và công bố câu hỏi trong ngân hàng trước.</p>;
+                    const topicLabels = uniqueDisplayLabels(topicOptions.map(option => ({ label: option.title, detail: option.detail })));
+                    return topicOptions.map((option, index) => {
+                      const count = counts.get(option.id) || 0;
                       return (
-                        <label key={id} className={`flex min-h-11 items-center gap-2 font-semibold ${count ? "cursor-pointer" : "cursor-not-allowed opacity-70"}`}>
-                          <input type="checkbox" disabled={!count} checked={newExamSelectedTopicIds.includes(id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, id] : newExamSelectedTopicIds.filter(x => x !== id))} className="w-4 h-4" />
-                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{title} · {count} câu đã công bố{count ? "" : " — chưa chọn được"}</span>
+                        <label key={option.id} className={`flex min-h-11 items-center gap-2 font-semibold ${count ? "cursor-pointer" : "cursor-not-allowed opacity-70"}`}>
+                          <input type="checkbox" disabled={!count} checked={newExamSelectedTopicIds.includes(option.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, option.id] : newExamSelectedTopicIds.filter(x => x !== option.id))} className="w-4 h-4" />
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{topicLabels[index]} · {count} câu đã công bố{count ? "" : " — chưa chọn được"}</span>
                         </label>
                       );
                     });
@@ -1920,8 +1932,8 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
               {report.activity.map(metric => (
                 <div key={metric.label} className="border-t border-[var(--app-color-divider)] pt-2">
                   <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{metric.value === null && (report.activityState === "error" || report.activityState === "unavailable") ? "Chưa tải được" : formatReportValue(metric.value, metric.suffix || "")}</p>
-                  <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
-                  {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
+                  <p className="whitespace-normal break-words text-caption font-bold text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{metric.label}</p>
+                  {metric.detail && <p className="mt-0.5 whitespace-normal break-words text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{metric.detail}</p>}
                 </div>
               ))}
             </div>
@@ -1956,8 +1968,8 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                 {section.metrics.map(metric => (
                   <div key={metric.label} className="border-t border-[var(--app-color-divider)] pt-2">
                     <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{metric.value === null && (section.state === "error" || section.state === "unavailable") ? "Chưa tải được" : formatReportValue(metric.value, metric.suffix || "")}</p>
-                    <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
-                    {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
+                    <p className="whitespace-normal break-words text-caption font-bold text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{metric.label}</p>
+                    {metric.detail && <p className="mt-0.5 whitespace-normal break-words text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{metric.detail}</p>}
                   </div>
                 ))}
               </div>

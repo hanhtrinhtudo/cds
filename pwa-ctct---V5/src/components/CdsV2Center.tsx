@@ -688,8 +688,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const lockedUnitPeriods = lockedRegisterUnitPeriods(rows, learnerUnitOf);
   const lockedLabels = lockedRegisterLabels(rows, learnerUnitOf);
   const PAGE_SIZE = 20;
-  const pageSize = effectiveArea === "admin-plan" ? 10 : PAGE_SIZE;
-  const planListTools = effectiveArea === "admin-plan" && manager;
+  // Tổ chức giáo dục dùng cùng nhịp phân trang/tìm-lọc 10 bản ghi/trang
+  // như Kế hoạch (bài giảng 18 bản ghi không còn dồn một trang dài).
+  const pageSize = ["admin-plan", "admin-education"].includes(effectiveArea) ? 10 : PAGE_SIZE;
+  const planListTools = ["admin-plan", "admin-education"].includes(effectiveArea) && manager;
   const listStatusOptions = Array.from(new Set(listRows.map(r => String(r.status || "")))).filter(Boolean);
   const filteredRows = !planListTools ? listRows : listRows.filter(r => {
     if (listStatusFilter !== "all" && String(r.status || "") !== listStatusFilter) return false;

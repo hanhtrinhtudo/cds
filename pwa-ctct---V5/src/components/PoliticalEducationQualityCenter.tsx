@@ -40,7 +40,9 @@ import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "
 import { Button, EmptyState } from "./ui";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
-import { accountIdentityKeys, currentForceScopeUsers, dedupeUsersByAccount, withDisplayTimeout } from "../utils/adminDisplay";
+import { accountIdentityKeys, currentForceScopeUsers, dedupeUsersByAccount, uniqueDisplayLabels, withDisplayTimeout } from "../utils/adminDisplay";
+import { militiaCategoryLabel } from "../utils/militiaCatalog";
+import PaginationControls, { pageView } from "./ui/PaginationControls";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -91,8 +93,11 @@ export default function PoliticalEducationQualityCenter({
   previewAsLearner = false,
   onNavigate
 }: Props) {
-  topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id || item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()) === index);
+  // Chỉ khử trùng cùng bản ghi (id). Hai chuyên đề khác nhau trùng tên vẫn
+  // là hai lựa chọn thật và được phân biệt bằng nhãn hiển thị bên dưới.
+  topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id) === index);
   const [tab, setTab] = useState<QualityTab>("overview");
+  const [discussionPage, setDiscussionPage] = useState(1);
   const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
   const [message, setMessage] = useState("");
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
@@ -213,6 +218,18 @@ export default function PoliticalEducationQualityCenter({
     ...ownProgress.filter(item => item.status === LearningStatus.NEED_REVIEW).map(item => item.topicId),
     ...quizAttempts.filter(item => item.userId === user.id && item.score < 6 && item.topicId).map(item => item.topicId as string)
   ]);
+  const ownAttentionTopics = (() => {
+    const byTopic = new Map<string, { topic: LearningTopic; reasons: string[] }>();
+    const add = (topic: LearningTopic, reason: string) => {
+      const current = byTopic.get(topic.id) || { topic, reasons: [] };
+      if (!current.reasons.includes(reason)) current.reasons.push(reason);
+      byTopic.set(topic.id, current);
+    };
+    overdueTopics.forEach(topic => add(topic, "Quá hạn"));
+    dueSoonTopics.forEach(topic => add(topic, "Sắp đến hạn"));
+    topics.filter(topic => weakTopicIds.has(topic.id)).forEach(topic => add(topic, "Cần ôn"));
+    return Array.from(byTopic.values());
+  })();
   const officialOf = (rows: ExamAttempt[]) => officialAttempts(rows, undefined, { exams });
   // Cùng cửa sổ 30 ngày + bộ chọn chính thức với Báo cáo/Hồ sơ/Kiểm tra.
   const window30 = last30DaysWindow();
@@ -260,6 +277,24 @@ export default function PoliticalEducationQualityCenter({
   const recognitionStatusVn = (status: string) => RECOGNITION_STATUS_VN[status] || "Chưa xác định";
   const personName = (id?: string, fallback?: string) => displayPersonName(users.find(item => item.id === id)?.fullName || (id === user.id ? user.fullName : fallback) || "Người học");
   const unitLabelOf = (person?: User) => person?.organizationName || person?.village || person?.unitId || "Đơn vị chưa ghi";
+  const learnerDetailOf = (person: User) => [
+    person.village,
+    person.militiaCategory ? militiaCategoryLabel(person.militiaCategory) : "",
+    person.position,
+    unitLabelOf(person)
+  ].filter(Boolean).join(" · ");
+  const learnerOptionLabels = uniqueDisplayLabels(learners.map(learner => ({
+    label: `${displayPersonName(learner.fullName)} — ${unitLabelOf(learner)}`,
+    detail: learnerDetailOf(learner)
+  })));
+  const topicOptionLabels = uniqueDisplayLabels(topics.map(topic => ({
+    label: topic.title,
+    detail: [topic.category, topic.versionLabel || topic.version ? `phiên bản ${topic.versionLabel || topic.version}` : "", topic.estimatedMinutes ? `${topic.estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")
+  })));
+  const learnerRiskLabels = uniqueDisplayLabels(learnerRisks.map(item => ({
+    label: displayPersonName(item.learner.fullName),
+    detail: learnerDetailOf(item.learner)
+  })));
   const rawRemediationPlans = dedupeRemediationRows(
     canManageQuality ? records.remediationPlans : records.remediationPlans.filter(item => item.learnerId === user.id));
   // Before/after derived from the linked attempts themselves (first row wins
@@ -289,6 +324,7 @@ export default function PoliticalEducationQualityCenter({
     topicId: remediation.topicId, sourceAttemptId: remediation.sourceAttemptId || undefined });
   const visibleReflections = (canManageQuality ? records.reflections : records.reflections.filter(item => item.userId === user.id))
     .filter((item, index, rows) => rows.findIndex(x => x.id === item.id) === index);
+  const discussionView = pageView(visibleReflections, discussionPage, 10);
   const visibleAssessments = canManageQuality
     ? records.assessments
     : records.assessments.filter(item => item.learnerId === user.id);
@@ -619,7 +655,7 @@ export default function PoliticalEducationQualityCenter({
           const Icon = item.icon;
           const selected = tab === item.id;
           return (
-            <button key={item.id} type="button" aria-current={selected ? "page" : undefined} onClick={() => setTab(item.id)}
+            <button key={item.id} type="button" aria-current={selected ? "page" : undefined} aria-pressed={selected} onClick={() => { setTab(item.id); setDiscussionPage(1); }}
               className={`flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3 text-sm font-bold ${selected ? "app-tab-selected font-extrabold" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"}`}>
               <span aria-hidden="true" className="inline-flex"><Icon size={17} /></span>{item.label}
             </button>
@@ -649,7 +685,7 @@ export default function PoliticalEducationQualityCenter({
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
               ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : formatViScore(averageScore), officialSummaryText(ownSummary)],
-              ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"]
+              ["Việc cần xử lý", String(ownAttentionTopics.length), "Bài duy nhất quá hạn, sắp đến hạn hoặc cần ôn"]
             ]).map(([label, value, helper]) => (
               <article key={label} className={cardClass}>
                 <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{label}</p>
@@ -679,16 +715,15 @@ export default function PoliticalEducationQualityCenter({
             <section className={cardClass} aria-labelledby="attention-title">
               <h3 id="attention-title" className="flex items-center gap-2 text-lg font-extrabold"><CalendarClock size={20} /> Việc cần xử lý</h3>
               <div className="mt-3 space-y-3 text-sm">
-                {canManageQuality && learnerRisks.slice(0, 6).map(item => (
+                {canManageQuality && learnerRisks.slice(0, 6).map((item, index) => (
                   <div key={item.learner.id} className="rounded-[10px] border border-amber-200 bg-amber-50 p-3">
-                    <strong>{displayPersonName(item.learner.fullName)}</strong>
+                    <strong className="break-words [overflow-wrap:anywhere]">{learnerRiskLabels[index]}</strong>
+                    <p className="mt-1 break-words text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{learnerDetailOf(item.learner)}</p>
                     <p className="mt-1 text-[var(--app-color-text-muted)]">{item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài. `}{item.overdue ? `${item.overdue} bài quá hạn. ` : ""}{item.weakAttempts ? `${item.weakAttempts} lượt điểm dưới 6.` : ""}</p>
                   </div>
                 ))}
-                {!canManageQuality && overdueTopics.map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-red-200 bg-red-50 p-3 text-left"><strong>Quá hạn:</strong> {topic.title}</button>)}
-                {!canManageQuality && dueSoonTopics.map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-left"><strong>Sắp đến hạn:</strong> {topic.title}</button>)}
-                {!canManageQuality && topics.filter(topic => weakTopicIds.has(topic.id)).map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-[var(--app-color-border)] p-3 text-left"><strong>Cần ôn:</strong> {topic.title}</button>)}
-                {(canManageQuality ? learnerRisks.length === 0 : !overdueTopics.length && !dueSoonTopics.length && !weakTopicIds.size) && <p className="text-[var(--app-color-text-muted)]">{canManageQuality ? "Chưa phát hiện học viên cần theo dõi từ dữ liệu hiện có." : "Chưa phát hiện bài quá hạn, sắp đến hạn hoặc nội dung cần ôn từ dữ liệu hiện có."}</p>}
+                {!canManageQuality && ownAttentionTopics.map(({ topic, reasons }) => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className={`block w-full rounded-[10px] border p-3 text-left ${reasons.includes("Quá hạn") ? "border-red-200 bg-red-50" : reasons.includes("Sắp đến hạn") ? "border-amber-200 bg-amber-50" : "border-[var(--app-color-border)]"}`}><strong>{reasons.join(" · ")}:</strong> <span className="break-words [overflow-wrap:anywhere]">{topic.title}</span></button>)}
+                {(canManageQuality ? learnerRisks.length === 0 : ownAttentionTopics.length === 0) && <p className="text-[var(--app-color-text-muted)]">{canManageQuality ? "Chưa phát hiện học viên cần theo dõi từ dữ liệu hiện có." : "Chưa phát hiện bài quá hạn, sắp đến hạn hoặc nội dung cần ôn từ dữ liệu hiện có."}</p>}
               </div>
             </section>
           </div>
@@ -701,11 +736,11 @@ export default function PoliticalEducationQualityCenter({
             <h3 className="text-lg font-extrabold">Kế hoạch bồi dưỡng</h3>
             <div><label className={labelClass} htmlFor="remediation-learner">Học viên</label>
               <select id="remediation-learner" className={inputClass} value={remediation.learnerId} onChange={event => setRemediation({ ...remediation, learnerId: event.target.value, sourceAttemptId: "" })}>
-                {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)} — {unitLabelOf(learner)}</option>)}
+                {learners.map((learner, index) => <option key={learner.id} value={learner.id}>{learnerOptionLabels[index]}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="remediation-topic">Bài học, chuyên đề</label>
               <select id="remediation-topic" className={inputClass} value={remediation.topicId} onChange={event => setRemediation({ ...remediation, topicId: event.target.value, sourceAttemptId: "" })}>
-                {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+                {topics.map((topic, index) => <option key={topic.id} value={topic.id}>{topicOptionLabels[index]}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="remediation-source">Lượt kiểm tra nguồn</label>
               <select id="remediation-source" className={inputClass} value={remediation.sourceAttemptId}
@@ -734,9 +769,10 @@ export default function PoliticalEducationQualityCenter({
             <h3 className="flex items-center gap-2 text-lg font-extrabold"><Users size={20} /> Theo dõi bồi dưỡng</h3>
             {canManageQuality && learnerRisks.length > 0 && (
               <div className="mt-3 space-y-2">
-                {learnerRisks.slice(0, 8).map(item => (
+                {learnerRisks.slice(0, 8).map((item, index) => (
                   <div key={item.learner.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
-                    <strong>{displayPersonName(item.learner.fullName)}</strong>
+                    <strong className="break-words [overflow-wrap:anywhere]">{learnerRiskLabels[index]}</strong>
+                    <p className="mt-1 break-words text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{learnerDetailOf(item.learner)}</p>
                     <p className="mt-1 text-[var(--app-color-text-muted)]">
                       {item.inactive ? "Chưa có hoạt động học. " : `Hoàn thành ${item.completed}/${requiredTopics.length || "--"} bài bắt buộc. `}
                       {item.overdue ? `${item.overdue} bài quá hạn. ` : ""}
@@ -808,7 +844,7 @@ export default function PoliticalEducationQualityCenter({
             <h3 className="text-lg font-extrabold">Thảo luận, liên hệ thực tiễn</h3>
             <div><label className={labelClass} htmlFor="reflection-topic">Bài học</label>
               <select id="reflection-topic" className={inputClass} value={reflection.topicId} onChange={event => setReflection({ ...reflection, topicId: event.target.value })}>
-                {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+                {topics.map((topic, index) => <option key={topic.id} value={topic.id}>{topicOptionLabels[index]}</option>)}
               </select></div>
             {topics.find(topic => topic.id === reflection.topicId)?.situation && (
               <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm"><strong>Tình huống:</strong> {topics.find(topic => topic.id === reflection.topicId)?.situation}</div>
@@ -827,10 +863,10 @@ export default function PoliticalEducationQualityCenter({
           <section className={cardClass}>
             <h3 className="text-lg font-extrabold">Nội dung đã ghi</h3>
             <div className="mt-3 space-y-3">
-              {visibleReflections.length ? visibleReflections.map(item => (
+              {visibleReflections.length ? discussionView.rows.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <strong>{resolveTopicTitle(item, { topics }, { fallback: "Bài học" })}</strong>
+                    <strong className="break-words [overflow-wrap:anywhere]">{resolveTopicTitle(item, { topics }, { fallback: "Bài học chưa xác định tên" })}</strong>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">{REFLECTION_STATUS_VN[item.status || "submitted"] || "Đã nộp, chờ duyệt"}</span>
                   </div>
                   <p className="mt-1 text-[var(--app-color-text-muted)]">{personName(item.userId, item.userName)} · {qualityDateLabel(item.createdAt, true)}{item.topicVersion ? ` · Phiên bản bài: ${item.topicVersion}` : ""}</p>
@@ -849,6 +885,7 @@ export default function PoliticalEducationQualityCenter({
                   )}
                 </article>
               )) : <EmptyState title="Chưa có nội dung thảo luận" />}
+              {visibleReflections.length > 0 && <PaginationControls {...discussionView} label="nội dung thảo luận" onPageChange={setDiscussionPage} />}
               {!canManageQuality && visibleReflections.length > 0 && <p className="text-sm text-[var(--app-color-text-muted)]">Lịch sử thảo luận của đồng chí: {visibleReflections.length} nội dung · {visibleReflections.filter(item => item.status === "reviewed").length} đã duyệt · {visibleReflections.filter(item => item.status === "returned").length} trả lại bổ sung.</p>}
             </div>
           </section>
@@ -862,7 +899,7 @@ export default function PoliticalEducationQualityCenter({
             <p className="text-sm text-[var(--app-color-text-muted)]">Kết luận phải kèm minh chứng thật, không suy từ thang điểm.</p>
             <div><label className={labelClass} htmlFor="assessment-learner">Học viên</label>
               <select id="assessment-learner" className={inputClass} value={assessment.learnerId} onChange={event => setAssessment({ ...assessment, learnerId: event.target.value })}>
-                {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)} — {unitLabelOf(learner)}</option>)}
+                {learners.map((learner, index) => <option key={learner.id} value={learner.id}>{learnerOptionLabels[index]}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="assessment-period">Kỳ đánh giá</label>
               <input id="assessment-period" required className={inputClass} value={assessment.period} onChange={event => setAssessment({ ...assessment, period: event.target.value })} placeholder="Ví dụ: Quý I năm 2026" /></div>
@@ -1031,7 +1068,7 @@ export default function PoliticalEducationQualityCenter({
               <div><label className={labelClass} htmlFor="recognition-learner">Người học được đề xuất</label>
                 <select id="recognition-learner" required className={inputClass} value={recognition.nomineeId} onChange={event => setRecognition({ ...recognition, nomineeId: event.target.value })}>
                   <option value="">Chọn người học</option>
-                  {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)} — {unitLabelOf(learner)}</option>)}
+                  {learners.map((learner, index) => <option key={learner.id} value={learner.id}>{learnerOptionLabels[index]}</option>)}
                 </select></div>
             ) : <p className="text-sm text-[var(--app-color-text-muted)]">Đề xuất cho chính đồng chí: <strong>{displayPersonName(user.fullName)}</strong> — {unitLabelOf(user)}</p>}
             <div><label className={labelClass} htmlFor="recognition-period">Kỳ thi đua</label>
