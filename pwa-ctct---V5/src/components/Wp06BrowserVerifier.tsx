@@ -14,12 +14,12 @@ import { resolveRemediationOutcome } from "../utils/remediation";
 import {
   accessibilityTreeProblems, aggregateAnalyticsEvents, buildStampProblems,
   contrastRatio, endpointPinned, extractBackupEvidence, findRemediationPair,
-  focusOrderProblems, goldenEvidenceProblems, isWp06LearnerProbeGate,
+  focusOrderProblems, formatHorizontalOverflowOffenders, goldenEvidenceProblems, isWp06LearnerProbeGate,
   isWp06VerifierGate, learnerRbacEvidenceProblems, probeRejectedNoLeak,
   redactWp06Text, summarizeWp06Checks, viewportFrameProblems,
   WP06_BACKEND_BUILD, WP06_BACKUP_RUN_ID, WP06_LEARNER_EVIDENCE_KEY,
   WP06_LEARNER_PROBES, WP06_VIEWPORT_WIDTHS,
-  type AccessibilityNode, type ViewportFrameMeasurement,
+  type AccessibilityNode, type HorizontalOverflowOffender, type ViewportFrameMeasurement,
   type Wp06Check, type Wp06CheckStatus,
 } from "../utils/wp06LiveVerifier";
 import { BUILD_INFO } from "../config/buildInfo";
@@ -103,11 +103,11 @@ function Wp06LearnerProbe({ currentUser }: { currentUser: any }) {
     } finally { setRunning(false); }
   };
   return (
-    <main id="wp06-learner-probe" className="mx-auto max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng RBAC Người học WP-06">
+    <main id="wp06-learner-probe" className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng RBAC Người học WP-06">
       <h1 className="text-xl font-extrabold">WP-06 — probe RBAC Người học synthetic (TEST)</h1>
       <p className="text-sm">Chỉ gọi API quản trị bằng phiên Người học hiện tại để xác nhận backend từ chối và không lộ dữ liệu. Token không hiển thị hoặc xuất evidence.</p>
       <Button id="wp06-learner-run" loading={running} onClick={() => void run()}>Chạy probe RBAC Người học</Button>
-      {log.length > 0 && <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">{log.join("\n")}</pre>}
+      {log.length > 0 && <pre className="max-w-full min-w-0 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm [overflow-wrap:anywhere]" aria-live="polite">{log.join("\n")}</pre>}
     </main>
   );
 }
@@ -595,9 +595,51 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         passFail("a11y", "TOUCH-TARGET-44", smallTouch.length === 0,
           `${tabbables.length} controls, ${smallTouch.length} dưới 44px ở viewport hiện tại`);
         const doc = document.documentElement;
+        const horizontalOffenders = (targetDoc: Document): HorizontalOverflowOffender[] => {
+          const win = targetDoc.defaultView;
+          if (!win) return [];
+          const limit = targetDoc.documentElement.clientWidth;
+          const offenders: HorizontalOverflowOffender[] = [];
+          for (const el of targetDoc.querySelectorAll("body *")) {
+            const htmlEl = el as HTMLElement;
+            const rect = htmlEl.getBoundingClientRect();
+            const style = win.getComputedStyle(htmlEl);
+            if (rect.width <= 0 || rect.height <= 0 || style.display === "none"
+              || style.visibility === "hidden") continue;
+            // Content inside a deliberate horizontal scroller (table/nav/
+            // viewport-frame host) does not overflow the page; the
+            // scroller itself is still measured below.
+            let insideScroller = false;
+            for (let parent = htmlEl.parentElement; parent && parent !== targetDoc.body;
+              parent = parent.parentElement) {
+              const overflowX = win.getComputedStyle(parent).overflowX;
+              if (overflowX === "auto" || overflowX === "scroll") { insideScroller = true; break; }
+            }
+            if (insideScroller) continue;
+            const ownOverflowX = style.overflowX;
+            const contentOverflows = htmlEl.scrollWidth > htmlEl.clientWidth + 1
+              && ownOverflowX !== "auto" && ownOverflowX !== "scroll"
+              && ownOverflowX !== "hidden" && ownOverflowX !== "clip";
+            if (rect.right <= limit + 1 && rect.left >= -1 && !contentOverflows) continue;
+            const descriptor = `${htmlEl.tagName.toLowerCase()}${htmlEl.id ? `#${htmlEl.id}` : ""}${
+              typeof htmlEl.className === "string" && htmlEl.className.trim()
+                ? `.${htmlEl.className.trim().split(/\s+/).slice(0, 3).join(".")}` : ""}`;
+            offenders.push({
+              descriptor, left: rect.left, right: rect.right,
+              clientWidth: htmlEl.clientWidth, scrollWidth: htmlEl.scrollWidth,
+            });
+            if (offenders.length >= 12) break;
+          }
+          return offenders;
+        };
+        const pageOffenders = horizontalOffenders(document);
+        (manifest as any).horizontalOverflow = {
+          viewport: { width: doc.clientWidth, height: innerHeight },
+          scrollWidth: doc.scrollWidth, offenders: pageOffenders,
+        };
         passFail("a11y", "NO-HORIZONTAL-OVERFLOW",
-          doc.scrollWidth <= doc.clientWidth + 1,
-          `viewport=${doc.clientWidth}x${innerHeight} scrollWidth=${doc.scrollWidth}`);
+          doc.scrollWidth <= doc.clientWidth + 1 && pageOffenders.length === 0,
+          `viewport=${doc.clientWidth}x${innerHeight} scrollWidth=${doc.scrollWidth}${pageOffenders.length ? ` offenders=[${formatHorizontalOverflowOffenders(pageOffenders)}]` : ""}`);
         const tokenValue = (name: string, fallback: string) => {
           const v = getComputedStyle(doc).getPropertyValue(name).trim();
           return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
@@ -699,6 +741,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
             focusable: controls.length,
             focusOk: Boolean(first && doc2.activeElement === first),
             renderedTextLength: (doc2.body?.innerText || "").trim().length,
+            overflowOffenders: horizontalOffenders(doc2),
           });
           if (width === 1366) {
             const roleOf = (el: Element) => el.getAttribute("role") || ({
@@ -734,7 +777,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         const viewportProblems = viewportFrameProblems(measurements);
         (manifest as any).viewportMatrix = measurements;
         passFail("a11y", "VIEWPORT-MATRIX", viewportProblems.length === 0,
-          `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/focus=${m.focusOk}`).join(" ")}${viewportProblems.length ? ` problems=${viewportProblems.join("; ")}` : ""}${measurements.some(m => m.smallTouchDetails?.length) ? ` smallDetails=${measurements.flatMap(m => (m.smallTouchDetails || []).map(d => `${m.width}:${d}`)).join(" | ")}` : ""}`);
+          `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/focus=${m.focusOk}`).join(" ")}${viewportProblems.length ? ` problems=${viewportProblems.join("; ")}` : ""}${measurements.some(m => m.smallTouchDetails?.length) ? ` smallDetails=${measurements.flatMap(m => (m.smallTouchDetails || []).map(d => `${m.width}:${d}`)).join(" | ")}` : ""}${measurements.some(m => m.overflowOffenders?.length) ? ` overflowOffenders=${measurements.flatMap(m => (m.overflowOffenders || []).map(o => `${m.width}:${formatHorizontalOverflowOffenders([o])}`)).join(" | ")}` : ""}`);
         const treeProblems = accessibilityTreeProblems(treeNodes);
         (manifest as any).accessibilityTree = {
           source: "real app iframe 1366px, same build/session",
@@ -816,7 +859,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
   };
 
   return (
-    <main id="wp06-verifier" className="mx-auto max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng live WP-06">
+    <main id="wp06-verifier" className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng live WP-06">
       <h1 className="text-xl font-extrabold">WP-06 — kiểm chứng live evidence (TEST)</h1>
       <p className="text-sm">
         Chỉ chạy khi bấm nút, trên Deploy Preview TEST đã xác minh với tài khoản quản lý.
@@ -855,9 +898,9 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         onCancel={() => setDialogOpen(false)}
         onConfirm={() => { dialogResult.current = "confirmed"; setDialogOpen(false); }}
       />
-      <div id="wp06-viewport-frames" className="overflow-auto" aria-label="Khung render ma trận viewport WP-06" />
+      <div id="wp06-viewport-frames" className="max-w-full min-w-0 overflow-auto" aria-label="Khung render ma trận viewport WP-06" />
       {log.length > 0 && (
-        <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">
+        <pre className="max-w-full min-w-0 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-3 text-sm [overflow-wrap:anywhere]" aria-live="polite">
           {log.join("\n")}
         </pre>
       )}
