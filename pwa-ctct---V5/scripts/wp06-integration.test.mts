@@ -616,7 +616,7 @@ await check("FIX-03 initial/retry/timeout/stale/empty/success display states", a
   const reloading = beginSources(loaded, ["topics", "publishedLessons"]);
   const updating = learningLoadDisplay([reloading.topics, reloading.publishedLessons], 23);
   assert.deepEqual([updating.mode, updating.showCounts], ["updating", true]);
-  assert.match(updating.notice!, /Đang cập nhật/);
+  assert.equal(updating.notice, null, "data present: no persistent updating subtitle");
   const staleFailed = { ...loaded, topics: errorState(loaded.topics, "Chưa tải được chuyên đề.") };
   const stale = learningLoadDisplay([staleFailed.topics, staleFailed.publishedLessons], 23);
   assert.deepEqual([stale.mode, stale.showCounts, stale.showEmpty], ["stale", true, false]);
@@ -634,7 +634,7 @@ await check("FIX-03 wiring: App passes both source states, LearningCenter gates 
     "App must pass topics+publishedLessons load states to LearningCenter");
   assert.ok(learning.includes("learningLoadDisplay(topicsLoadStates ?? [], topics.length)"));
   assert.ok(learning.includes('topicsDisplay.mode !== "loading"') && learning.includes("topicsDisplay.notice"),
-    "required progress hidden while loading; one updating notice with real counts, no fake empty");
+    "required progress hidden while loading; counts shown without persistent updating subtitle, no fake empty");
   assert.ok(learning.includes("topicsDisplay.showCounts ? `${filteredTopics.length} bài học`"),
     "count line gated by showCounts");
   assert.ok(learning.includes('id="learning-loading-state"') && learning.includes('id="learning-load-error-state"'),

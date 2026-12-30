@@ -289,7 +289,7 @@ ok(profileSource.includes("Dữ liệu máy chủ đã hiển thị vẫn dùng 
 ok(profileSource.includes("!profile && (profileError || unifiedProfile.partial)") && profileSource.includes('role="alert"'), "profile alert reserved for no loaded profile");
 ok(!profileSource.includes("Đang tải nhiệm vụ…"), "profile single loading indicator");
 ok(read("src/components/LearningCenter.tsx").includes('topicsDisplay.mode !== "loading"'), "learning single loading indicator");
-ok(read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam single updating indicator");
+ok(!read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam no updating subtitle after data");
 ok(read("src/components/NewsCenter.tsx").includes("naturalWidth") && read("src/components/NewsCenter.tsx").includes("bg-gradient-to-br from-red-700"), "news image blank fallback");
 
 // --- WP-05 FINAL UI-01/UI-03: dark nav variant, filter labels, hierarchy ---
@@ -412,5 +412,58 @@ ok(read("src/components/PoliticalEducationQualityCenter.tsx").includes("không k
 ok(read("src/components/AdminPanel.tsx").includes("Thi thử tách riêng, không vào sổ chính thức"), "mock/official separation kept");
 ok(read("src/components/AITutor.tsx").includes("Không nhập nội dung mật"), "AI sensitive-data warning kept");
 ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn vị/kỳ"), "register lock warning kept");
+
+// WP-05 FINAL live learner audit HEAD 831e77b regression guards.
+{
+  const resultsSrc = read("src/components/ResultsAndRanking.tsx");
+  const practiceSrc = read("src/components/PracticeQuiz.tsx");
+  const learningSrc = read("src/components/LearningCenter.tsx");
+  const dashboardSrc = read("src/components/Dashboard.tsx");
+  const newsItemSrc = read("src/components/product/NewsItem.tsx");
+  const newsCenterSrc = read("src/components/NewsCenter.tsx");
+  ok(css.includes(".app-top-bar .app-on-dark-action > svg") && css.includes(".app-top-bar nav[aria-label=\"Đường dẫn\"] span"),
+    "831e77b topbar descendant icon/text forced white on dark green");
+  ok(css.includes('html[data-theme="dark"] :is(.text-red-600') && css.includes(".app-sync-panel--danger"),
+    "831e77b dark sync/status semantic contrast");
+  ok(appSource.includes("app-sync-panel--warning") && appSource.includes("app-sync-panel--info")
+    && !appSource.includes("bg-sky-50 px-4 py-2 text-sm text-sky-900"),
+    "831e77b sync banners semantic, not hard-coded pastel");
+  ok(css.includes(".app-sync-banners {\n  position: static !important;\n  max-height: none !important;\n  overflow: visible !important;"),
+    "831e77b sync banner in flow, no internal cut-off/overlap");
+  eq((resultsSrc.match(/unifiedProfile\.progress\.note/g) || []).length, 0,
+    "831e77b profile mandatory progress note not repeated");
+  eq((resultsSrc.match(/requiredCompleted\}\/\$\{unifiedProfile\.progress\.requiredTotal/g) || []).length, 1,
+    "831e77b profile mandatory progress single numeric source");
+  ok(resultsSrc.includes('leaderboardScope === "overall" ? "app-selected-option"')
+    && practiceSrc.includes('"app-selected-option font-extrabold"')
+    && !practiceSrc.includes("border-[var(--app-color-brand-gold)]"),
+    "831e77b ranking/practice selected state strong, no pale gold border");
+  ok(css.includes(".app-selected-option") && css.includes('html[data-theme="dark"] .app-selected-option'),
+    "831e77b selected option both themes");
+  ok(learningSrc.includes("app-lesson-sticky-action") && !learningSrc.includes("sticky bottom-[calc(76px")
+    && css.includes(".app-lesson-detail :is(textarea"),
+    "831e77b lesson action static + textarea scroll margin");
+  ok(dashboardSrc.includes("const heroLoading = assignmentsLoading || sourcesLoading")
+    && dashboardSrc.includes("const priorityTask = heroLoading ? null"),
+    "831e77b dashboard hero stable until sources settle");
+  ok(read("src/utils/display.ts").includes("cleanUserFacingText")
+    && resultsSrc.includes("cleanUserFacingText(item.instructorComment)")
+    && dashboardSrc.includes("cleanUserFacingText(priorityTask.title)"),
+    "831e77b attempt/internal IDs sanitized from notes/tasks");
+  ok(appSource.includes('className="app-visually-hidden"') && css.includes(".app-visually-hidden"),
+    "831e77b screen-reader live region robustly hidden");
+  ok(css.includes(".app-desktop-brand-title, .app-brand-title") && css.includes("white-space: nowrap"),
+    "831e77b sidebar title one line");
+  ok((appSource.match(/activeTabGroup = \["news", "news_detail", "legal", "aitutor"\]/g) || []).length >= 2,
+    "831e77b desktop+mobile AI/news/legal active Khám phá");
+  ok(newsItemSrc.includes("app-news-thumbnail") && newsItemSrc.includes("placeholderLabel")
+    && newsCenterSrc.includes('loadedSrc === resolvedSrc ? "opacity-100" : "opacity-0"'),
+    "831e77b news thumbnail labelled frame before image load");
+  ok(read("src/components/ui/EmptyState.tsx").includes("app-empty-state")
+    && resultsSrc.includes("app-empty-state--grid")
+    && newsCenterSrc.includes("app-empty-state--grid")
+    && learningSrc.includes("app-empty-state--grid"),
+    "831e77b empty states centred/full grid span");
+}
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
