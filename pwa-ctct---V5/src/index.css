@@ -2373,3 +2373,26 @@ table{font-size:14px}
     max-width: 100%;
   }
 }
+
+/* WP-06 live FAIL 64b9010: the <=1023px overflow rule above sets
+   min-width:0 on every flex/grid child. Its ID specificity also hit the
+   Admin header icon buttons (Xem trước giao diện người học / Đăng xuất),
+   overriding the earlier 44px floor, so flex shrink compressed them to
+   43x52 at 360/390/430px despite min-w-11 and border-box. Reassert the
+   touch floor AFTER the shrink rule: layout children may shrink, but no
+   interactive control in Admin/learner/Auth shells may go below 44x44. */
+#admin-command-shell :where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+#app-root-shell :where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+.auth-shell :where(button, a[href], summary, [role="button"], [role="tab"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+}
+/* Header action clusters keep their 44px buttons uncompressed; the brand
+   text beside them is the shrinkable part. */
+#admin-command-topbar .admin-top-actions,
+#admin-command-topbar .admin-top-actions > button,
+.app-top-actions,
+.app-top-actions > button {
+  flex-shrink: 0;
+}
