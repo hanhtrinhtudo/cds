@@ -1286,7 +1286,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       )}
       {pendingSync.pending > 0 && (
         <div role="status" className="app-sync-panel app-sync-panel--info flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-          <span>Có {pendingSync.pending} mục chờ đồng bộ{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục cần đồng bộ lại)` : ""} — chưa tính vào điểm, tiến độ và báo cáo cho đến khi máy chủ xác nhận.</span>
+          <span>Trên thiết bị còn {pendingSync.pending} mục chưa được máy chủ xác nhận{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục đồng bộ chưa thành công, cần thử lại)` : " (đang chờ đồng bộ)"} — mục này chưa tính vào điểm, tiến độ và báo cáo; dữ liệu máy chủ đã hiển thị vẫn giữ nguyên.</span>
           <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>
         </div>
       )}
