@@ -19,6 +19,7 @@ const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"
 const Wp04AiGoldenVerifier = lazy(() => import("./components/Wp04AiGoldenVerifier"));
 const Wp05BrowserVerifier = lazy(() => import("./components/Wp05BrowserVerifier"));
 const Wp06BrowserVerifier = lazy(() => import("./components/Wp06BrowserVerifier"));
+import Wp05CaptureStrip from "./components/Wp05CaptureStrip";
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
@@ -1325,7 +1326,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       && new URLSearchParams(location.search).get("wp04_ai_golden") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp04AiGoldenVerifier currentUser={currentUser} /></Suspense>;
   }
-  if (isAdminRole && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+  if ((isAdminRole || currentUser.role === UserRole.MEMBER)
+      && location.hostname === "deploy-preview-4--cdspct.netlify.app"
+      && isVerifiedTestPreview()
       && new URLSearchParams(location.search).get("wp05_verify") === "1") {
     return <Suspense fallback={<RouteFallback />}><Wp05BrowserVerifier currentUser={currentUser} /></Suspense>;
   }
@@ -1380,7 +1383,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   };
 
   if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
-    return (
+    return (<>
+      <Wp05CaptureStrip role={currentUser.role} />
       <Suspense fallback={<RouteFallback />}>
       <AdminCommandShell
         topBanner={renderSyncBanners()}
@@ -1412,10 +1416,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         onLogout={handleLogout}
       />
       </Suspense>
-    );
+    </>);
   }
 
-  return (
+  return (<>
+    <Wp05CaptureStrip role={currentUser.role} />
     <div className="w-full max-w-full min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)]" id="app-root-shell">
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
         <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
@@ -1826,5 +1831,5 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         </div>
       </div>
     </div>
-  );
+  </>);
 }
