@@ -1,6 +1,6 @@
 import React from "react";
 
-export type BadgeVariant = "active" | "pending" | "completed" | "review" | "locked" | "expired" | "success" | "warning" | "danger" | "info" | "neutral";
+export type BadgeVariant = "active" | "pending" | "completed" | "review" | "locked" | "expired" | "success" | "warning" | "danger" | "info" | "neutral" | "inverse";
 
 export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, "children"> {
   variant?: BadgeVariant;
@@ -19,7 +19,11 @@ const variantClass: Record<BadgeVariant, string> = {
   warning: "bg-[var(--app-color-warning-soft)] text-[var(--app-color-warning-text)] border-[var(--app-color-warning-border)]",
   danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] border-[var(--app-color-danger-border)]",
   info: "bg-[var(--app-color-info-soft)] text-[var(--app-color-info-text)] border-[var(--app-color-info-border)]",
-  neutral: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] border-[var(--app-color-border)]"
+  neutral: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] border-[var(--app-color-border)]",
+  // On the dark Admin header only. Solid light background + dark brand text
+  // keeps contrast >= 4.5:1; never layer pale text over the neutral variant
+  // via className (utility cascade order made "Quản trị viên" unreadable).
+  inverse: "bg-white text-[var(--app-color-brand-primary-dark)] border-white font-extrabold"
 };
 
 export function Badge({ variant = "neutral", className = "", children, ...props }: BadgeProps) {
