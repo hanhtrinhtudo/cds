@@ -26,7 +26,7 @@ const panelSection: Record<Exclude<AdminCommandSection, "overview" | "plan" | "f
 
 const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, string> = {
   reports: "Báo cáo",
-  system: "Hệ thống"
+  system: "Quản trị"
 };
 
 export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanner, ...adminProps }: AdminCommandShellProps) {
@@ -52,7 +52,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
 
     if (effectiveSection === "plan") return (<div className="space-y-4"><AppHeading level="h1" variant="headingL">Kế hoạch</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" /></div>);
     if (effectiveSection === "exams") return (<div className="space-y-4">
-          <div><AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading><AppCaption>Ngân hàng câu hỏi, tổ chức kỳ kiểm tra, kết quả và lịch sử ở ngay phần dưới; sổ đăng ký/phúc tra tiếp theo. Dữ liệu vừa tạo hiển thị ngay, không cần tải lại trang.</AppCaption></div>
+          <AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading>
           <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
           <CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-exams" />
         </div>);
@@ -80,12 +80,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
 
     if (effectiveSection === "education") {
       return (
-        <><div><AppHeading level="h1" variant="headingL">Tổ chức giáo dục</AppHeading><AppCaption>Bài giảng đã phát hành, thư viện, lớp tương tác, tình huống và học tập trung thống nhất tại đây; mục Chất lượng không lặp lại học tập trung.</AppCaption></div><PoliticalEducationCenter
-          users={adminProps.users}
-          topics={adminProps.topics}
-          exams={adminProps.exams}
-          questions={adminProps.questions}
-        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-education" /></>
+        <div className="space-y-4"><AppHeading level="h1" variant="headingL">Tổ chức giáo dục</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-education" /><details className="pixel-surface p-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Theo dõi tiến độ</summary><div className="mt-3"><PoliticalEducationCenter users={adminProps.users} topics={adminProps.topics} exams={adminProps.exams} questions={adminProps.questions} /></div></details></div>
       );
     }
 
@@ -109,7 +104,6 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
       <div className="space-y-4">
         <div>
           <AppHeading level="h1" variant="headingL">{sectionTitle[effectiveSection]}</AppHeading>
-          <AppCaption>Phạm vi quản lý theo quyền của tài khoản hiện tại.</AppCaption>
         </div>
         <AdminPanel {...adminProps} activeSection={panelSection[effectiveSection]} embedded />
       </div>
@@ -118,11 +112,11 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
 
   return (
     <div className="flex h-dvh min-h-dvh w-screen flex-col overflow-hidden bg-[var(--app-color-bg)] text-[var(--app-color-text-primary)]" id="admin-command-shell">
-      <header className="shrink-0 border-b border-[#b9975b]/50 bg-[linear-gradient(90deg,#641418,#8f1d22_52%,#10233f)] px-3 py-2 text-white shadow-[0_2px_12px_rgba(10,23,43,.16)] md:px-5" id="admin-command-topbar">
+      <header className="shrink-0 border-b border-white/10 bg-[var(--app-color-brand-primary-dark)] px-3 py-2 text-white md:px-5" id="admin-command-topbar">
         <div className="mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] sm:h-11 sm:w-11 border border-[#d8b978]/70 bg-[#641418] text-[#e3c47c]">
-              <ShieldCheck size={22} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] sm:h-11 sm:w-11 border border-[#d8b978]/70 bg-white/10 text-[#e3c47c]">
+              <span aria-hidden="true" className="inline-flex"><ShieldCheck size={22} /></span>
             </div>
             <div className="min-w-0">
               <p className="text-title font-extrabold uppercase leading-tight tracking-wide break-words">

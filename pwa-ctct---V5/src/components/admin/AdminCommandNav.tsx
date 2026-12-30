@@ -1,5 +1,5 @@
 import React from "react";
-import { BarChart3, BookOpenCheck, ClipboardCheck, LayoutDashboard, Settings, Target, Users } from "lucide-react";
+import { BarChart3, BookOpenCheck, ClipboardCheck, Gauge, LayoutDashboard, Settings, Target, Users } from "lucide-react";
 import { AppCaption } from "../ui";
 
 export type AdminCommandSection = "overview" | "plan" | "education" | "exams" | "force" | "quality" | "reports" | "system";
@@ -10,7 +10,7 @@ const items: Array<{ id: AdminCommandSection; label: string; icon: React.Compone
   { id: "education", label: "Tổ chức giáo dục", icon: BookOpenCheck },
   { id: "exams", label: "Kiểm tra", icon: ClipboardCheck },
   { id: "force", label: "Người học", icon: Users },
-  { id: "quality", label: "Chất lượng", icon: Target },
+  { id: "quality", label: "Chất lượng", icon: Gauge },
   { id: "reports", label: "Báo cáo", icon: BarChart3 },
   { id: "system", label: "Quản trị", icon: Settings }
 ];
@@ -24,8 +24,8 @@ export interface AdminCommandNavProps {
 export default function AdminCommandNav({ active, allowedSections, onChange }: AdminCommandNavProps) {
   const visibleItems = allowedSections ? items.filter(item => allowedSections.includes(item.id)) : items;
   return (
-    <nav aria-label="Điều hướng khu vực chỉ huy" className="shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
-      <div className="app-admin-nav-scroll flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3" aria-label="Phân hệ quản trị, vuốt ngang để xem thêm">
+    <nav aria-label="Điều hướng quản trị" className="shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
+      <div className="app-admin-nav-scroll flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3" role="group" aria-label="Phân hệ quản trị">
         {visibleItems.map(item => {
           const Icon = item.icon;
           const selected = active === item.id;
@@ -35,9 +35,9 @@ export default function AdminCommandNav({ active, allowedSections, onChange }: A
               type="button"
               aria-current={selected ? "page" : undefined}
               onClick={() => onChange(item.id)}
-              className={`motion-interactive flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-left md:w-full ${selected ? "bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
+              className={`motion-interactive flex min-h-11 shrink-0 items-center gap-2 rounded-[9px] px-3 text-left md:w-full ${selected ? "bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
             >
-              <Icon size={18} />
+              <span aria-hidden="true" className="inline-flex shrink-0"><Icon size={18} /></span>
               <AppCaption as="span" className={selected ? "font-extrabold text-white" : "font-bold"}>
                 {item.label}
               </AppCaption>
