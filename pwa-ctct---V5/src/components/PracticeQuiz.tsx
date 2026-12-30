@@ -569,7 +569,7 @@ export default function PracticeQuiz({
               ) : (
                 <button type="button"
                   onClick={handleNext}
-                  className="w-full py-3 px-5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-[9px] transition  flex items-center justify-center gap-1 cursor-pointer min-h-[44px]"
+                  className="w-full py-3 px-5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-[9px] transition  flex items-center justify-center gap-1 cursor-pointer min-h-[44px]"
                   id="btn-quiz-next"
                 >
                   <span>{currentIdx < questions.length - 1 ? "Câu tiếp theo" : "Nộp bài tự luyện"}</span>
@@ -626,11 +626,11 @@ export default function PracticeQuiz({
             <div className={`p-4 rounded-full ${passed ? "bg-green-50 text-green-600" : "bg-orange-50 text-orange-600"}`}>
               <Award size={48} />
             </div>
-            <h2 className="text-xl font-extrabold text-[var(--app-color-text-primary)]">Bài luyện tập hoàn tất!</h2>
+            <h2 className="text-xl font-extrabold text-[var(--app-color-text-primary)]">Kết quả luyện tập</h2>
             <p className="text-xs font-semibold text-[var(--app-color-text-muted)]">Điểm luyện tập, không phải điểm kiểm tra chính thức.</p>
             <p role="status" className={`text-xs font-bold ${attemptSync === "confirmed" ? "text-green-700" : "text-amber-700"}`}>{attemptSync === "confirmed" ? "Đã ghi nhận trên máy chủ." : "Chờ đồng bộ — điểm này chưa tính vào hồ sơ/báo cáo cho đến khi máy chủ xác nhận; bài làm đã được giữ."}</p>
           </div>
-          <div className="grid grid-cols-3 gap-3 bg-[var(--app-color-surface-soft)] p-4 rounded-[10px] border border-[var(--app-color-divider)]">
+          <div className="grid grid-cols-3 gap-3 border-y border-[var(--app-color-divider)] py-3">
             <div><p className="text-caption text-[var(--app-color-text-muted)] font-bold uppercase">Điểm luyện</p><p className={`text-2xl font-extrabold ${passed ? "text-green-700" : "text-orange-700"}`}>{String(finalScore).replace(".", ",")}/10</p></div>
             <div><p className="text-caption text-[var(--app-color-text-muted)] font-bold uppercase">Đúng</p><p className="text-2xl font-extrabold">{summary.correct}/{summary.total}</p></div>
             <div><p className="text-caption text-[var(--app-color-text-muted)] font-bold uppercase">Sai / bỏ qua</p><p className="text-2xl font-extrabold">{summary.wrong}/{summary.skip}</p></div>
@@ -652,7 +652,7 @@ export default function PracticeQuiz({
             )}
             <button type="button" onClick={() => void startQuiz(quizType === "spaced" ? "weak" : quizType, runningTopicId || selectedTopicId)}
               disabled={starting}
-              className="flex-1 min-h-11 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-bold text-xs rounded-[9px] transition cursor-pointer">
+              className="flex-1 min-h-11 py-2 bg-white hover:bg-[var(--app-color-surface-soft)] disabled:opacity-50 text-[var(--app-color-text-primary)] border border-[var(--app-color-border-strong)] font-bold text-xs rounded-[9px] transition cursor-pointer">
               {starting ? "Đang tải câu hỏi..." : "Luyện tập lại bài này"}
             </button>
             <button type="button" onClick={() => onNavigate("aitutor", quizType === "topic" ? topics.find(t => t.id === (runningTopicId || selectedTopicId)) : null)}
@@ -683,7 +683,7 @@ export default function PracticeQuiz({
             ))}
           </section>
         ) : (
-          <p className="pixel-surface p-4 text-sm font-semibold">Không có nhóm nội dung yếu trong lượt này vì không có câu sai/bỏ qua.</p>
+          <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">Không có câu sai/bỏ qua trong lượt này.</p>
         )}
 
         <details className="pixel-surface p-4">

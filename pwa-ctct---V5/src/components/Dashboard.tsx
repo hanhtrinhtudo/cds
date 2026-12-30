@@ -14,7 +14,7 @@ import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
 import { displayPersonName, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViScore, friendlySourceName } from "../utils/display";
-import { assignedProgress, bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, requiredTopicProgress, isAssignmentDone } from "../utils/learnerHome";
+import { bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
 import { persistenceService } from "../services/persistenceService";
@@ -137,11 +137,8 @@ export default function Dashboard({
     return [task.badge, ...(redundantFirst ? segments.slice(1) : segments)].filter(Boolean).join(" · ");
   };
   const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic, learner: user });
-  const remainingRequired = Math.max(0, required.total - required.done);
   const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey));
   const nextSelfStudy = todayTasks.filter(t => ["topic","review","session","spaced","exam"].includes(t.kind) && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey)).slice(0, 5);
-  const assigned = assignedProgress(myAssignments, Date.now(), user);
-  const requiredTopics = requiredTopicProgress(uniqueTopics, progressByTopic, user);
 
   const uniqueNews = sortNewsByPublishedAtDesc(
     filterRelevantNews(dedupeNews(news.filter(item => item?.title) as any[])).map(item => ({
@@ -171,8 +168,7 @@ export default function Dashboard({
             
           </header>
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
-          <section className="pixel-surface order-1 p-4 sm:p-5 lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
+          <section className="pixel-surface p-4 sm:p-5" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
             {(assignmentsError || Object.keys(sourceErrors).length>0) && <div className="mt-2 text-sm font-semibold text-amber-900" role="alert"><p>Chưa tải được: {[assignmentsError ? "nhiệm vụ được giao" : "", sourceErrors.records ? "bản ghi chất lượng" : "", sourceErrors.reviews ? "bài xem lại" : "", sourceErrors.sessions ? "lớp tập trung" : ""].filter(Boolean).join(", ")} (lỗi tải, không phải chưa có nhiệm vụ). Phần đã tải vẫn hiển thị.</p><button type="button" className="mt-1 min-h-11 font-bold underline" onClick={()=>setReloadTick(x=>x+1)}>Thử tải lại</button></div>}
@@ -191,7 +187,6 @@ export default function Dashboard({
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(required.percent)} aria-label={`Tiến độ nhiệm vụ bắt buộc ${formatPercentVi(required.percent)}`}>
                 <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, required.percent))}%` }} />
               </div>)}
-              {!assignmentsLoading && !assignmentsError && <p className="mt-1.5 text-[13px] text-[var(--app-color-text-muted)]">Được giao: {assigned.total ? `${assigned.done}/${assigned.total}` : "chưa có"} · Bài bắt buộc: {requiredTopics.total ? `${requiredTopics.done}/${requiredTopics.total}` : "chưa có"}</p>}
             </div>
             <Button
               type="button"
@@ -204,15 +199,9 @@ export default function Dashboard({
             >
               {priorityTask && !priorityTask.actionable ? "Chưa đến giờ mở" : priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation"||priorityTask?.kind==="spaced" ? "Ôn tập củng cố ngay" : priorityTask?.kind==="session" ? "Mở buổi học" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
             </Button>
+            <p className="mt-3 text-sm text-[var(--app-color-text-muted)]">Kết quả gần nhất: <strong className="text-[var(--app-color-text-primary)]">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</strong></p>
             </div>
           </section>
-
-          <aside className="order-2 grid grid-cols-2 content-center gap-2 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] p-4 lg:grid-cols-1 lg:gap-0 lg:p-5" aria-label="Tổng quan học tập">
-            <h2 className="col-span-2 text-sm font-extrabold lg:col-span-1 lg:pb-2">Tổng quan học tập</h2>
-            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bắt buộc còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
-            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Kết quả gần nhất</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</p></div>
-          </aside>
-          </div>
 
           {(reminders.length > 0 || nextAssigned.length > 0 || nextSelfStudy.length > 0) && (
             <section className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="next-tasks-title">

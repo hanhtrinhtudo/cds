@@ -246,7 +246,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
         <div className="auth-form-panel">
           <div className="auth-form-heading">
-            <h2>{currentUser?.mustChangePassword ? "Đổi mật khẩu lần đầu" : activeTab === "login" ? "Đăng nhập hệ thống" : "Đăng ký tài khoản"}</h2>
+            {currentUser?.mustChangePassword && <h2>Đổi mật khẩu lần đầu</h2>}
             {currentUser?.mustChangePassword && <p>Thiết lập mật khẩu cá nhân trước khi vào hệ thống.</p>}
           </div>
 

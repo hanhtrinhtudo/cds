@@ -297,7 +297,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             {detailSummary && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-[9px] leading-relaxed">{detailSummary}</p>}
             {detailContent
               ? <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed whitespace-pre-line font-medium">{detailContent}</div>
-              : !detailSummary && <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed font-medium">Nội dung chi tiết được cung cấp tại nguồn tin.</div>}
+              : null}
             {selectedNews.link && (
               <a href={selectedNews.link} target="_blank" rel="noopener noreferrer" className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 py-2.5 text-sm font-extrabold text-white">
                 <ExternalLink size={13} /> Mở bài viết nguồn
@@ -363,14 +363,13 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       {newsCategory === "Tra cứu văn bản chính sách" ? (
         <section className="space-y-3" aria-label="Tra cứu văn bản chính sách">
           <form onSubmit={searchPolicy} className="pixel-surface-flat space-y-2.5 p-3">
-            <div className="text-base font-extrabold text-[var(--app-color-text-primary)]">Tra cứu văn bản</div>
             <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Số hoặc tên văn bản" aria-label="Số hoặc tên văn bản" className="w-full min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-base outline-none sm:text-sm focus:border-[var(--app-color-brand-primary)]" />
             <div className="grid grid-cols-2 gap-2">
               <select aria-label="Loại văn bản" value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-2 text-base bg-white sm:text-sm">
-                <option value="all">Tất cả loại</option><option value="NGHI_DINH">Nghị định</option><option value="THONG_TU">Thông tư</option><option value="QUYET_DINH">Quyết định</option><option value="CONG_VAN">Công văn</option>
+                <option value="all">Tất cả loại văn bản</option><option value="NGHI_DINH">Nghị định</option><option value="THONG_TU">Thông tư</option><option value="QUYET_DINH">Quyết định</option><option value="CONG_VAN">Công văn</option>
               </select>
               <select aria-label="Khoảng thời gian" value={range} onChange={event => setRange(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-2 text-base bg-white sm:text-sm">
-                <option value="all">Tất cả thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
+                <option value="all">Tất cả khoảng thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
               </select>
             </div>
             {policyLoading && <p className="text-sm text-[var(--app-color-text-muted)]" role="status">Đang tìm…</p>}

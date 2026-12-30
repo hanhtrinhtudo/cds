@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
-import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
+import { BookOpen, Search, CheckCircle, Clock, PlayCircle, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
 import { educationQualityService } from "../services/educationQualityService";
 import { displayPersonName } from "../utils/display";
@@ -548,11 +548,8 @@ export default function LearningCenter({
         </div>
 
         {/* Visual Topic Banner */}
-        <div className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
-          <span className="text-xs font-bold text-[var(--app-color-brand-primary)]">
-            {detailTopic.category}
-          </span>
-          <h1 className="mt-2 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
+        <div>
+          <h1 className="text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">
             {stripFileNames(detailTopic.title) || detailTopic.title}
           </h1>
           {stripFileNames(detailTopic.description) && (
@@ -594,7 +591,7 @@ export default function LearningCenter({
           })}
         </ol>
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${formatViPercent(progressPercent, 1)}` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${formatViDate(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string) || "Chưa ghi"}` : ""].filter(Boolean).join(" · ")}
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${formatViDate(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string) || "Chưa ghi"}` : ""].filter(Boolean).join(" · ")}
         </p>
         {(() => {
           const assignment = assignmentFor(detailTopic.id);
@@ -612,7 +609,7 @@ export default function LearningCenter({
                 {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}Đọc tài liệu{(detailTopic as any).reflectionRequired === false ? "" : ", nộp bài thu hoạch"}{detailHasQuiz ? " và đạt tự kiểm tra từ 6/10" : ""}.
               </p>
               <ul className="mt-2 space-y-1 font-semibold">
-                <li>{participation}</li>
+                {assignment?.participantStatus === "overdue" && status !== LearningStatus.COMPLETED && <li className="text-[var(--app-color-danger-text)]">Quá hạn, chưa hoàn thành</li>}
                 {(detailTopic as any).reflectionRequired !== false && <li>{check.reflectionDone ? "✓" : "○"} Bài thu hoạch: {REFLECTION_LABELS[rState]}</li>}
                 {detailHasQuiz && <li>{check.quizPassed ? "✓" : "○"} Tự kiểm tra: {bestQuizScoreForTopic(detailTopic) === null ? (recordsLoadError || persistenceLoadError ? "chưa tải được kết quả" : "chưa làm") : `điểm cao nhất ${bestQuizScoreForTopic(detailTopic)}/10`}</li>}
               </ul>
@@ -628,11 +625,6 @@ export default function LearningCenter({
 
         {/* Primary reading resource doc */}
         <div className="pixel-surface space-y-4 p-4">
-          <div className="flex items-center gap-1 text-[var(--app-color-brand-primary)] font-extrabold text-xs border-b pb-2">
-            <FileText size={14} />
-            <span>Tài liệu học tập</span>
-          </div>
-
           <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-2"><summary id="lesson-objective-title" className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Mục tiêu học tập</summary>
             <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               {learningObjectiveItems(detailTopic.objective, {
@@ -886,13 +878,13 @@ export default function LearningCenter({
 
         {/* MD3-style Quiz Requirement Warning Overlay Modal */}
         {showQuizWarning && (
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm motion-dialog-backdrop flex items-center justify-center p-4 z-50 motion-fade-in" id="quiz-requirement-modal">
-            <div className="app-overlay w-full max-w-xs space-y-4 p-6 text-center">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm motion-dialog-backdrop flex items-end justify-center p-3 z-50 motion-fade-in sm:items-center sm:p-4" id="quiz-requirement-modal">
+            <div role="alertdialog" aria-modal="true" aria-labelledby="quiz-requirement-title" className="app-overlay max-h-[calc(100dvh-24px)] w-full max-w-xs space-y-4 overflow-y-auto overscroll-contain p-5 text-center sm:p-6">
               <div className="mx-auto w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center">
                 <Award size={24} className="motion-status-change" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-extrabold text-[var(--app-color-text-primary)] text-base uppercase">Chưa đủ điều kiện hoàn thành</h3>
+                <h3 id="quiz-requirement-title" className="break-words font-extrabold text-[var(--app-color-text-primary)] text-base uppercase">Chưa đủ điều kiện hoàn thành</h3>
                 <p className="text-base text-[var(--app-color-text-muted)] leading-relaxed font-semibold">
                   Đồng chí cần: {completionMissing.join("; ") || "nộp bài thu hoạch và đạt bài tự kiểm tra"}. Hoàn thành được ghi nhận theo minh chứng trên máy chủ, không theo việc mở bài hay thời gian học.
                 </p>
@@ -936,7 +928,6 @@ export default function LearningCenter({
 
       <header className="pt-1">
         <h1 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h1>
-        {topicsDisplay.mode !== "loading" && <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topicsDisplay.mode === "error" ? "chưa xác nhận (chưa tải được đầy đủ)" : (() => { const p = requiredTopicProgress(topics, new Map(topics.map(t => [t.id, { status: effectiveStatus(t) }]))); return p.total ? `${p.done}/${p.total} · ${formatPercentVi(p.percent ?? 0)}` : "Chưa có bài bắt buộc"; })()}</p>}
         {topicsDisplay.notice && topicsDisplay.mode !== "loading" && <p role="status" className="mt-1 text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.notice}</p>}
       </header>
       {continueTopic && (
@@ -953,7 +944,7 @@ export default function LearningCenter({
       )}
 
       {/* Search and Category Filters */}
-      <div className="pixel-surface space-y-2 p-3">
+      <div className="space-y-2">
         {/* Search Input */}
         <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
@@ -971,7 +962,7 @@ export default function LearningCenter({
 
         {/* Category horizontal scroll */}
         <div className="space-y-1.5">
-          <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2">
+          <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-2 px-2" role="group" aria-label="Lọc theo chuyên đề">
             {categoriesList.map(cat => (
               <button
                 key={cat}
@@ -984,7 +975,7 @@ export default function LearningCenter({
                     : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
-                {cat === "All" ? "Tất cả" : cat}
+                {cat === "All" ? "Tất cả chuyên đề" : cat}
               </button>
             ))}
           </div>
@@ -992,7 +983,7 @@ export default function LearningCenter({
 
         <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none" role="group" aria-label="Lọc theo trạng thái">
             {[
-              { id: "All", name: "Tất cả" },
+              { id: "All", name: "Tất cả trạng thái" },
               { id: "not_started", name: "Chưa học" },
               { id: "in_progress", name: "Đang học" },
               { id: "completed", name: "Đã học" },
@@ -1005,7 +996,7 @@ export default function LearningCenter({
                 onClick={() => setSelectedStatus(st.id)}
                 className={`px-3 py-1 rounded-full font-bold transition cursor-pointer shrink-0 min-h-11 ${
                   selectedStatus === st.id
-                    ? "bg-slate-800 text-white"
+                    ? "bg-[var(--app-color-brand-primary)] text-white"
                     : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >

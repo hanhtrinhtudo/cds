@@ -86,7 +86,6 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       
       <header>
         <h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h1>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Đối chiếu văn bản chính thức trước khi áp dụng.</p>
       </header>
       <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">

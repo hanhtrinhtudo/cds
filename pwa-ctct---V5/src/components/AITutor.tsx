@@ -518,9 +518,9 @@ export default function AITutor({
                   {(selectedTopic?.version || exactArg?.versionLabel) ? ` · Phiên bản ${selectedTopic?.version || exactArg.versionLabel}` : ""}
                   {(selectedTopic?.references?.[0] || exactArg?.source) ? ` · Nguồn: ${selectedTopic?.references?.[0] || exactArg.source}` : ""}
                   {ownWrongAnswers.length ? ` · ${ownWrongAnswers.length} câu sai đã ghi nhận` : ""}.
-                  Câu trả lời tách căn cứ đã duyệt khỏi phần giải thích tham khảo; AI không thay cán bộ giảng dạy.</span>
+</span>
               ) : (
-                <span>Chưa chọn tài liệu đối chiếu. Không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
+                <span>Không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
               )}
             </div>
             {aiStatus === "unconfigured" && (

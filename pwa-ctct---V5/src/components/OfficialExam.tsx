@@ -736,7 +736,6 @@ export default function OfficialExam({
         <AppStack gap="xl">
       <header>
         <h1 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h1>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn kỳ đang mở để bắt đầu.</p>
       </header>
       {(sourceErrors.mock || sourceErrors.official) && !examsLoadError && (
         <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role="alert">
@@ -861,7 +860,6 @@ export default function OfficialExam({
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <h2 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h2>
-              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{`${currentExams.length} kỳ đang/sắp mở · ${historyExams.length} kỳ đã kết thúc`}</p>
             </div>
             {currentExams.length ? (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{currentExams.map(renderExamCard)}</div>

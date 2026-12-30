@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Award,
   BarChart3,
-  BookOpenCheck,
   CalendarClock,
   ClipboardCheck,
   Download,
@@ -29,7 +28,7 @@ import type {
 } from "../types";
 import { LearningStatus, UserRole } from "../types";
 import { militiaService } from "../services/militiaService";
-import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { educationQualityService } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
@@ -593,11 +592,8 @@ export default function PoliticalEducationQualityCenter({
   };
 
   return (
-    <section className="space-y-4" id="political-education-quality-center">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--app-color-text-primary)]">{canManageQuality ? "Theo dõi và bồi dưỡng" : "Chất lượng học tập của tôi"}</h2>
-        </div>
+    <section className="space-y-3" id="political-education-quality-center">
+      <header className="flex justify-end">
         <details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold">Báo cáo</summary><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="secondary" leftIcon={<Download size={17} aria-hidden="true" />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button><Button type="button" variant="secondary" leftIcon={<Printer size={17} aria-hidden="true" />} onClick={() => window.print()}>In báo cáo</Button></div></details>
       </header>
 
@@ -626,7 +622,7 @@ export default function PoliticalEducationQualityCenter({
       </nav>
 
       {tab === "overview" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {exams.length > 0 && (
             <label className="block max-w-md text-sm font-bold">Kỳ kiểm tra chính thức (30 ngày)
               <select aria-label="Kỳ kiểm tra chính thức" className={`${inputClass} mt-1`} value={officialExamId}
@@ -638,17 +634,16 @@ export default function PoliticalEducationQualityCenter({
             </label>
           )}
           {officialLoadNote && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">{officialLoadNote}{(canManageQuality ? unitSummary : ownSummary).count ? " Số liệu chính thức bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</div>}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className={`grid gap-3 sm:grid-cols-2 ${canManageQuality ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionValue, unitCompletionDetail],
               ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : formatViScore(unitAverageScore), officialSummaryText(unitSummary)],
-              ["Học viên cần theo dõi", String(learnerRisks.length), `${learnerRisks.length}/${riskScopeLearners.length} quân số hiện tại thuộc phạm vi · chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn`],
-              ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
+              ["Học viên cần theo dõi", String(learnerRisks.length), `${learnerRisks.length}/${riskScopeLearners.length} quân số hiện tại thuộc phạm vi`],
+              ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành`]
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
               ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : formatViScore(averageScore), officialSummaryText(ownSummary)],
-              ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"],
-              ["Nội dung cần ôn", String(weakTopicIds.size), "Theo tiến độ và kết quả của chính đồng chí"]
+              ["Việc cần xử lý", String(overdueTopics.length + dueSoonTopics.length + weakTopicIds.size), "Quá hạn, sắp đến hạn hoặc cần ôn"]
             ]).map(([label, value, helper]) => (
               <article key={label} className={cardClass}>
                 <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{label}</p>
@@ -661,7 +656,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
             <section className={cardClass} aria-labelledby="weak-topics-title">
               <h3 id="weak-topics-title" className="text-lg font-extrabold">Nội dung cần củng cố, giảng lại</h3>
-              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ bồi dưỡng/giảng lại từ câu sai và bài cần ôn; không kết luận về tư tưởng hay kỷ luật.</p>
+              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Từ câu sai và bài cần ôn; không kết luận về tư tưởng hay kỷ luật.</p>
               <div className="mt-3 divide-y divide-[var(--app-color-divider)]">
                 {weakTopicRows.length ? weakTopicRows.slice(0, 8).map(row => (
                   <div key={row.topic.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -689,10 +684,6 @@ export default function PoliticalEducationQualityCenter({
                 {!canManageQuality && topics.filter(topic => weakTopicIds.has(topic.id)).map(topic => <button key={topic.id} type="button" onClick={() => onNavigate?.("learning", topic)} className="block w-full rounded-[10px] border border-[var(--app-color-border)] p-3 text-left"><strong>Cần ôn:</strong> {topic.title}</button>)}
                 {(canManageQuality ? learnerRisks.length === 0 : !overdueTopics.length && !dueSoonTopics.length && !weakTopicIds.size) && <p className="text-[var(--app-color-text-muted)]">{canManageQuality ? "Chưa phát hiện học viên cần theo dõi từ dữ liệu hiện có." : "Chưa phát hiện bài quá hạn, sắp đến hạn hoặc nội dung cần ôn từ dữ liệu hiện có."}</p>}
               </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                <Button type="button" variant="secondary" leftIcon={<BookOpenCheck size={17} />} onClick={() => onNavigate?.("learning")}>Học tập</Button>
-                <Button type="button" variant="secondary" leftIcon={<ClipboardCheck size={17} />} onClick={() => onNavigate?.("exams")}>Kiểm tra</Button>
-              </div>
             </section>
           </div>
         </div>
@@ -700,7 +691,7 @@ export default function PoliticalEducationQualityCenter({
 
       {tab === "remediation" && (
         <div className={canManageRemediation ? "grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]" : "grid gap-4"}>
-          {canManageRemediation && <form onSubmit={submitRemediation} className={`${cardClass} space-y-4`}>
+          {canManageRemediation && <form onSubmit={submitRemediation} className={`${cardClass} space-y-3`}>
             <h3 className="text-lg font-extrabold">Kế hoạch bồi dưỡng</h3>
             <div><label className={labelClass} htmlFor="remediation-learner">Học viên</label>
               <select id="remediation-learner" className={inputClass} value={remediation.learnerId} onChange={event => setRemediation({ ...remediation, learnerId: event.target.value, sourceAttemptId: "" })}>
@@ -799,7 +790,7 @@ export default function PoliticalEducationQualityCenter({
                     {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="primary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
                   </div>
                 </article>
-              )) : <EmptyState title="Chưa có kế hoạch bồi dưỡng" description={canManageRemediation ? "Lập kế hoạch khi phát hiện học viên chưa học, quá hạn hoặc nội dung còn yếu." : "Khi chính trị viên lập kế hoạch bồi dưỡng cho đồng chí, nội dung sẽ hiển thị tại đây."} />}
+              )) : <EmptyState title="Chưa có kế hoạch bồi dưỡng" />}
             </div>
           </section>
         </div>
@@ -807,7 +798,7 @@ export default function PoliticalEducationQualityCenter({
 
       {tab === "discussion" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
-          <form onSubmit={submitReflection} className={`${cardClass} space-y-4`}>
+          <form onSubmit={submitReflection} className={`${cardClass} space-y-3`}>
             <h3 className="text-lg font-extrabold">Thảo luận, liên hệ thực tiễn</h3>
             <div><label className={labelClass} htmlFor="reflection-topic">Bài học</label>
               <select id="reflection-topic" className={inputClass} value={reflection.topicId} onChange={event => setReflection({ ...reflection, topicId: event.target.value })}>
@@ -851,7 +842,7 @@ export default function PoliticalEducationQualityCenter({
                     </div>
                   )}
                 </article>
-              )) : <EmptyState title="Chưa có nội dung thảo luận" description="Ghi nhận thức, cách xử lý tình huống và cam kết hành động sau mỗi chuyên đề." />}
+              )) : <EmptyState title="Chưa có nội dung thảo luận" />}
               {!canManageQuality && visibleReflections.length > 0 && <p className="text-sm text-[var(--app-color-text-muted)]">Lịch sử thảo luận của đồng chí: {visibleReflections.length} nội dung · {visibleReflections.filter(item => item.status === "reviewed").length} đã duyệt · {visibleReflections.filter(item => item.status === "returned").length} trả lại bổ sung.</p>}
             </div>
           </section>
@@ -860,9 +851,9 @@ export default function PoliticalEducationQualityCenter({
 
       {tab === "assessment" && (
         <div className={canAssessLearners ? "grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]" : "grid gap-4"}>
-          {canAssessLearners && <form onSubmit={submitAssessment} className={`${cardClass} space-y-4`}>
+          {canAssessLearners && <form onSubmit={submitAssessment} className={`${cardClass} space-y-3`}>
             <h3 className="text-lg font-extrabold">Đánh giá toàn diện</h3>
-            <p className="text-sm text-[var(--app-color-text-muted)]">Kết luận phải kèm minh chứng quan sát/kết quả thật, không suy từ thang điểm và không kết luận thay cấp ủy, chỉ huy, tập thể về tư tưởng, kỷ luật.</p>
+            <p className="text-sm text-[var(--app-color-text-muted)]">Kết luận phải kèm minh chứng thật, không suy từ thang điểm.</p>
             <div><label className={labelClass} htmlFor="assessment-learner">Học viên</label>
               <select id="assessment-learner" className={inputClass} value={assessment.learnerId} onChange={event => setAssessment({ ...assessment, learnerId: event.target.value })}>
                 {learners.map(learner => <option key={learner.id} value={learner.id}>{displayPersonName(learner.fullName)} — {unitLabelOf(learner)}</option>)}
@@ -899,7 +890,7 @@ export default function PoliticalEducationQualityCenter({
 
       {tab === "effectiveness" && canManageQuality && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
-          <form onSubmit={submitEffectiveness} className={`${cardClass} space-y-4`}>
+          <form onSubmit={submitEffectiveness} className={`${cardClass} space-y-3`}>
             <h3 className="text-lg font-extrabold">Ghi mốc đo hiệu quả</h3>
             <div><label className={labelClass} htmlFor="effectiveness-cohort">Đơn vị, nhóm thí điểm</label>
               <input id="effectiveness-cohort" required className={inputClass} value={effectiveness.cohort} onChange={event => setEffectiveness({ ...effectiveness, cohort: event.target.value })} /></div>
@@ -934,7 +925,7 @@ export default function PoliticalEducationQualityCenter({
             {!baseline || !followUp ? (
               <div className="mt-3"><EmptyState title="Chưa đủ dữ liệu để kết luận hiệu quả" description="Cần ghi mốc đầu vào trước thí điểm và mốc đầu ra sau thí điểm bằng cùng phương pháp đo." /></div>
             ) : (
-              <div className="mt-3 overflow-x-auto">
+              <div className="app-table-scroll mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng chất lượng, cuộn ngang để xem thêm cột">
                 <table className="w-full min-w-[520px] text-left text-sm">
                   <thead><tr className="border-b border-[var(--app-color-divider)]"><th scope="col" className="py-2">Chỉ tiêu</th><th scope="col">Đầu vào</th><th scope="col">Đầu ra</th><th scope="col">Chênh lệch</th></tr></thead>
                   <tbody>
@@ -969,7 +960,7 @@ export default function PoliticalEducationQualityCenter({
       {tab === "recognition" && (
         <section className={cardClass}>
           <h3 className="text-lg font-extrabold">Ghi nhận kết quả, biểu dương</h3>
-          <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ từ nhiệm vụ, kiểm tra chính thức và tiến bộ đã được ghi nhận. Phần mềm chỉ hỗ trợ đề xuất; cán bộ có thẩm quyền quyết định, không tự động khen thưởng, kỷ luật hay kết luận tư tưởng.</p>
+          <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Cán bộ có thẩm quyền quyết định; phần mềm không tự động khen thưởng, kỷ luật hay kết luận tư tưởng.</p>
           {canManageQuality && (
             <div className="mt-3 space-y-3">
               <div>
@@ -1028,7 +1019,7 @@ export default function PoliticalEducationQualityCenter({
       )}
 {tab === "recognition" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
-          <form onSubmit={submitRecognition} className={`${cardClass} space-y-4`}>
+          <form onSubmit={submitRecognition} className={`${cardClass} space-y-3`}>
             <h3 className="text-lg font-extrabold">Đề xuất thi đua, nêu gương</h3>
             {canManageQuality ? (
               <div><label className={labelClass} htmlFor="recognition-learner">Người học được đề xuất</label>
@@ -1068,23 +1059,11 @@ export default function PoliticalEducationQualityCenter({
                     <Button type="button" size="sm" variant="secondary" onClick={() => { const revoking = item.status === "announced"; const label = revoking ? "Thu hồi" : "Không phê duyệt"; setPendingConfirm({ title: `${label} ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: revoking ? `Ghi nhận “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} đã biểu dương sẽ bị thu hồi và không còn hiệu lực ghi nhận. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.` : `Đề xuất “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ bị ghi nhận là không phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: label, danger: true, onConfirm: () => updateRecognitionStatus(item.id, "revoked") }); }}>{item.status === "announced" ? "Thu hồi" : "Không phê duyệt"}</Button>
                   </div>}
                 </article>
-              )) : <EmptyState title="Chưa có đề xuất thi đua" description="Đề xuất dựa trên tiến bộ và minh chứng thực tế, không chạy theo điểm số." />}
+              )) : <EmptyState title="Chưa có đề xuất thi đua" />}
             </div>
           </section>
         </div>
       )}
-
-      {canManageQuality && <section className={cardClass}>
-        <h3 className="text-base font-extrabold">Trạng thái nội dung học tập</h3>
-        <div className="mt-3 grid gap-2 md:grid-cols-2">
-          {topics.slice(0, 8).map(topic => (
-            <div key={topic.id} className="flex items-start justify-between gap-3 rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
-              <span className="font-semibold">{topic.title}</span>
-              <span className="shrink-0 text-xs font-bold text-[var(--app-color-text-muted)]">{editorialStatusLabel(topic.editorialStatus)}</span>
-            </div>
-          ))}
-        </div>
-      </section>}
       {pendingConfirm && (
         <ConfirmDialog
           key={pendingConfirm.title}

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button, ConfirmDialog, EmptyState, Input } from "./ui";
+import { Alert, Badge, Button, ConfirmDialog, EmptyState, Input, Skeleton } from "./ui";
 import { formatViDateTime, formatViDateTimePrecise, formatViNumber, formatViPercent, formatViScore, formatViTime } from "../utils/display";
 import { statusBadgeVariant, statusLabel } from "../utils/statusLabels";
 
@@ -79,8 +79,9 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         `viewport ${doc.clientWidth}px scrollWidth ${doc.scrollWidth}px`);
       const tableWrap = root?.querySelector(".app-table-scroll") as HTMLElement | null;
       check("ADMIN04-TABLE-SCROLL", tableWrap && getComputedStyle(tableWrap).overflowX === "auto"
-        && tableWrap.querySelectorAll('th[scope="col"]').length >= 3,
-        "table scrolls inside wrapper, th scope=col");
+        && tableWrap.querySelectorAll('th[scope="col"]').length >= 3
+        && tableWrap.tabIndex === 0 && Boolean(tableWrap.getAttribute("aria-label")),
+        `table scrolls inside focusable labelled wrapper (scrollWidth ${tableWrap?.scrollWidth} / clientWidth ${tableWrap?.clientWidth}), th scope=col`);
       const input = root?.querySelector("input") as HTMLInputElement | null;
       check("ADMIN02-INPUT-LABEL", input?.id && root?.querySelector(`label[for="${input.id}"]`)
         && input.getAttribute("aria-required") === "true",
@@ -93,11 +94,40 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
       const dialog = document.querySelector('[role="alertdialog"]');
       check("UI07-DIALOG-ARIA", dialog?.getAttribute("aria-modal") === "true" && dialog?.getAttribute("aria-labelledby"),
         "alertdialog aria-modal + labelledby");
+      const dialogRect = dialog?.getBoundingClientRect();
+      check("UI07-DIALOG-FITS-VIEWPORT", dialogRect
+        && dialogRect.left >= 0 && dialogRect.right <= innerWidth + 1
+        && dialogRect.top >= 0 && dialogRect.bottom <= innerHeight + 1,
+        dialogRect ? `dialog ${Math.round(dialogRect.width)}x${Math.round(dialogRect.height)} inside ${innerWidth}x${innerHeight}` : "dialog missing");
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await wait(150);
       check("UI07-DIALOG-ESCAPE-CANCEL", !document.querySelector('[role="alertdialog"]') && dialogResult.current === "",
         "Escape closed, onConfirm not fired");
       check("RWD03-FOCUS-RETURN", document.activeElement === opener, "focus returned to opener");
+      // State probes: loading/empty/error/success are distinct and announced.
+      const successAlert = root?.querySelector('[data-wp05-state="success"]');
+      const dangerAlert = root?.querySelector('[data-wp05-state="error"]');
+      const emptyState = root?.querySelector('[data-wp05-state="empty"]');
+      const loadingButton = root?.querySelector('[data-wp05-state="loading"]') as HTMLButtonElement | null;
+      const skeleton = root?.querySelector('[data-wp05-state="skeleton"]');
+      check("UI06-STATE-ROLES",
+        successAlert?.getAttribute("role") === "status"
+        && dangerAlert?.getAttribute("role") === "alert"
+        && emptyState?.getAttribute("role") === "status"
+        && loadingButton?.disabled && loadingButton?.getAttribute("aria-busy") === "true"
+        && skeleton?.getAttribute("aria-hidden") === "true",
+        "success=status, error=alert, empty=status, loading disabled+aria-busy, skeleton aria-hidden");
+      // Page overflow offenders named explicitly (no masking): any visible
+      // element extending past the viewport fails with its box recorded.
+      const offenders = [...document.querySelectorAll("body *")].filter(el => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && (r.right > innerWidth + 1 || r.left < -1);
+      }).slice(0, 8).map(el => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        return `${el.tagName.toLowerCase()}#${(el as HTMLElement).id || "-"} ${Math.round(r.left)}..${Math.round(r.right)}`;
+      });
+      check("RWD-NO-OFFENDERS", offenders.length === 0,
+        offenders.length ? `offenders at ${innerWidth}px: ${offenders.join(", ")}` : `no element past ${innerWidth}px viewport`);
       // Real-screen scan (whole document, not only probes): technical ids,
       // seconds-first datetime, dot-decimal percent, tiny main buttons,
       // images without alt, inputs without an accessible label.
@@ -145,7 +175,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-4 p-4" aria-label="Kiểm chứng giao diện WP-05">
+    <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-3 sm:p-4" aria-label="Kiểm chứng giao diện WP-05">
       <h1 className="text-xl font-extrabold">WP-05 UI Consistency — kiểm chứng trực quan (TEST)</h1>
       <p className="text-sm">Không ghi dữ liệu, không khóa/mở sổ. Chạy ở nhiều độ rộng màn hình để kiểm chứng responsive.</p>
       <Button id="wp05-run" loading={running} onClick={() => void run()}>Chạy kiểm chứng</Button>
@@ -159,8 +189,14 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         </div>
         <Input label="Tên kế hoạch" required placeholder="Nhập tên kế hoạch" />
         <Alert variant="warning" title="Dữ liệu đã cũ" description="Kiểm tra lúc 08:30 28/12/2026. Bấm làm mới để cập nhật." />
-        <EmptyState title="Chưa có dữ liệu" description="Chưa có bản ghi nào trong phạm vi đã chọn." />
-        <div className="app-table-scroll rounded-[10px] border">
+        <div data-wp05-state="success"><Alert variant="success" title="Đã lưu" description="Thao tác mẫu hoàn thành." /></div>
+        <div data-wp05-state="error"><Alert variant="danger" title="Chưa tải được dữ liệu" description="Lỗi tải khác trạng thái trống và khác số 0. Bấm Tải lại để thử lại." /></div>
+        <div data-wp05-state="empty"><EmptyState title="Chưa có dữ liệu" description="Chưa có bản ghi nào trong phạm vi đã chọn." /></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button data-wp05-state="loading" loading>Đang lưu…</Button>
+          <div data-wp05-state="skeleton" aria-hidden="true" className="min-w-0 flex-1"><Skeleton variant="list" /></div>
+        </div>
+        <div className="app-table-scroll rounded-[10px] border" tabIndex={0} role="region" aria-label="Bảng mẫu, cuộn ngang để xem thêm cột">
           <table className="w-full min-w-[560px] text-left text-sm">
             <thead><tr><th scope="col" className="p-2">Đơn vị</th><th scope="col" className="p-2 app-numeric">Quân số</th><th scope="col" className="p-2 app-numeric">Điểm TB</th></tr></thead>
             <tbody><tr><td className="p-2">Ban CHQS xã Yên Thế</td><td className="p-2 app-numeric">560</td><td className="p-2 app-numeric">{formatViScore(8.5)}</td></tr></tbody>
