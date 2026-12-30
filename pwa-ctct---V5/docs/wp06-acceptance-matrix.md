@@ -678,3 +678,45 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   năng TEST đã chạy live đều PASS, FAIL=0/BLOCKED=0 trong verifier.
   Bảy Release Gate ORG-05/06/08, BR-11, DI-07/10/11 vẫn **PENDING
   PRODUCTION AUTHORIZATION**, Production NO-GO, không merge.
+
+## NVDA/VoiceOver + backup thật theo quyết định Product Owner 2026-12-30
+
+- Môi trường thực thi Linux kiểm tra ngày 2026-12-30: không có
+  `orca`, `nvda`, `voiceover`, `espeak/espeak-ng`, `spd-say` hay `say`.
+  Vì vậy spot-check screen reader thật **BLOCKED**, không suy PASS từ
+  accessibility tree/semantic DOM.
+- Checklist một lần cho Product Owner (NVDA trên Windows hoặc VoiceOver
+  trên macOS/iOS), cùng Deploy Preview PR #4 TEST:
+  1. Admin synthetic: Tab từ đầu trang, nghe tên/role nút và menu;
+     điều hướng heading/landmark tới Tổng quan, Kiểm tra, Chất lượng,
+     Báo cáo; mở/đóng hộp thoại xác nhận bằng bàn phím, nghe tiêu đề,
+     nội dung, nút Hủy/Xác nhận và focus trở lại nút mở.
+  2. Người học synthetic: Trang chủ → Học tập → Ôn tập → Kiểm tra →
+     Hồ sơ; nghe tiêu đề từng màn, nhãn trường/nút, trạng thái tải/lỗi/
+     trống và thông báo live region; không có nút/trường không tên.
+  3. Ghi công cụ + phiên bản, hệ điều hành/trình duyệt, thời gian,
+     PASS/FAIL từng bước và nguyên văn điểm khó nghe/không đọc được.
+- Backup thật TEST đã triển khai đường live, chưa chạy live: action
+  TEST-only `wp06.verify.realBackupRestore` ở Auth/Kiểm tra/Thi thử,
+  chỉ Admin + confirm marker + tên spreadsheet nguồn/bản sao chứa
+  `TEST`. Mỗi backend tạo/tái sử dụng bản sao Drive toàn bộ spreadsheet
+  theo `runId`, inventory schema/row/ID/link, checksum SHA-256 toàn bộ
+  giá trị, mutate rồi restore một ô chỉ trong bản sao cách ly, đối
+  chiếu checksum nguồn/bản sao/sau restore, `sourceUnchanged`, số dòng
+  khóa/kiểm tra lại/baseline/remediation, RTO restore và RPO từ lần cập
+  nhật nguồn. Không ghi đè spreadsheet TEST đang dùng, không mở khóa,
+  không xóa dữ liệu, không chạm Production.
+- Verifier `?wp06_verify=1` gọi backup thật cả ba backend và chỉ PASS
+  từng backend khi checksum nguồn = bản sao = sau restore,
+  `sourceUnchanged=true`, có sheet/RTO/RPO. Backend chưa deploy bản mới
+  sẽ BLOCKED/FAIL rõ ràng, không thay bằng drill marker cũ.
+- Rollback deployment/frontend/backend/config: giữ nguyên quy trình
+  runbook (artifact/HEAD/CI/Deploy ID, Apps Script version + SHA-256,
+  Script Properties names, smoke test sau rollback). Chưa thực hiện
+  rollback deployment thật trong vòng này; không tuyên bố đã rollback
+  Netlify/Apps Script live.
+- Kết luận vẫn **WP-06 BLOCKED cho DONE — TEST VERIFIED** tới khi:
+  deploy ba file TEST mới giữ URL + ghi version, upload PR #4, chạy
+  verifier live backup thật 3/3 PASS, và có kết quả spot-check
+  NVDA/VoiceOver thật. Bảy Release Gate vẫn PENDING PRODUCTION
+  AUTHORIZATION; Production NO-GO, không merge.

@@ -436,3 +436,29 @@ Production NO-GO, không merge. Việc còn lại để xét DONE: bổ sung s�
 version deployment thật của 3 project TEST vào manifest và quyết định
 của Product Owner về spot-check screen reader + phạm vi backup, hoặc
 thực hiện hai kiểm chứng đó.
+
+## Backup thật TEST + screen reader spot-check (2026-12-30)
+
+1. Deploy giữ URL, không chạy setup lại:
+   `CDS_PHASE02_TEST_APPS_SCRIPT.gs` → `V6_PRO_SHEET_API_REBUILT_STAGING`;
+   `WP06_KIEM_TRA_TEST_FULL.gs` → `CDS WP06 KIEM TRA TEST`;
+   `WP06_THI_THU_TEST_FULL.gs` → `CDS WP06 THI THU TEST`.
+   Ghi số version deployment mới của từng project vào RC manifest.
+2. Upload frontend/verifier/docs lên PR #4, ghi HEAD/CI/Deploy ID;
+   Admin synthetic chạy `?wp06_verify=1`. Ba dòng
+   `REAL-BACKUP-AUTH/KIEM-TRA/THI-THU` phải PASS với backup name,
+   sheets/rows, locked/retake/baseline counts, checksum, RTO/RPO và
+   `sourceUnchanged=true`. Bản sao Drive có tên
+   `<spreadsheet TEST>_WP06_BACKUP_<runId>`; giữ lại làm bằng chứng,
+   không đổi Script Properties trỏ sang bản sao, không ghi đè nguồn.
+3. Nếu checksum lệch: dừng, giữ nguyên nguồn và bản sao, ghi runId/
+   backend/thời gian, không sửa/xóa dữ liệu để tạo PASS; kiểm tra ghi
+   đồng thời rồi chạy runId mới.
+4. Rollback cách ly: chỉ mutate/restore trong bản sao. Rollback
+   deployment thật khi cần dùng artifact/HEAD/Deploy ID và Apps Script
+   version/SHA-256 đã ghi, khôi phục config theo tên biến, smoke test
+   Admin/Người học, đối chiếu lịch sử/sổ khóa/quyền kiểm tra lại.
+5. Screen reader: môi trường Linux hiện không có Orca/NVDA/VoiceOver/
+   espeak nên mục này BLOCKED. Product Owner chạy checklist NVDA/
+   VoiceOver Admin + Người học trong ma trận một lần và gửi kết quả;
+   accessibility tree không thay thế bằng chứng nghe thật.
