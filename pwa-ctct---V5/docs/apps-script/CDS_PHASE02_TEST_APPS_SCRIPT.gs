@@ -2357,52 +2357,116 @@ function wp06VerifyAudit_(actor, event, detail, ip, ua) {
   try { auditLog({ user: actor, event: event, detail: detail, ip: ip || '', ua: ua || '' }); } catch (e) {}
 }
 
+function wp06VerifySeedState_(ss, actor) {
+  let sheet = ss.getSheetByName(ANALYTICS_SHEET_);
+  if (!sheet) {
+    sheet = ss.insertSheet(ANALYTICS_SHEET_);
+    ensureHeaders_(sheet, ANALYTICS_HEADERS_);
+  }
+  let width = Math.max(sheet.getLastColumn(), ANALYTICS_HEADERS_.length);
+  let headers = sheet.getRange(1, 1, 1, width).getValues()[0]
+    .map(function(h) { return String(h || '').trim(); });
+  let map = {};
+  headers.forEach(function(h, i) { if (h && map[h] == null) map[h] = i; });
+  if (ANALYTICS_HEADERS_.some(function(h) { return map[h] == null; })) {
+    ensureHeaders_(sheet, ANALYTICS_HEADERS_);
+    width = Math.max(sheet.getLastColumn(), ANALYTICS_HEADERS_.length);
+    headers = sheet.getRange(1, 1, 1, width).getValues()[0]
+      .map(function(h) { return String(h || '').trim(); });
+    map = {};
+    headers.forEach(function(h, i) { if (h && map[h] == null) map[h] = i; });
+  }
+  ANALYTICS_HEADERS_.forEach(function(h) {
+    if (map[h] == null) throw new Error('WP06_VERIFY_SCHEMA_MISMATCH: learning_events thiếu cột ' + h);
+  });
+  const lastRow = sheet.getLastRow();
+  const rowCount = Math.max(lastRow - 1, 0);
+  // Fast path: validation needs only five columns. Reading all 21 columns
+  // (including metadata) on every verifier run made an already-complete
+  // idempotent seed scan the whole analytics table and time out at 120s.
+  const needed = ['EventID', 'UserID', 'EventType', 'ResourceTitle', 'CreatedAt'];
+  const columns = {};
+  needed.forEach(function(h) {
+    columns[h] = rowCount
+      ? sheet.getRange(2, map[h] + 1, rowCount, 1).getValues().map(function(r) { return r[0]; })
+      : [];
+  });
+  const ids = [];
+  for (let i = 0; i < WP06_VERIFY_SEED_COUNT_; i++) ids.push(wp06VerifySeedId_(i));
+  const wanted = {};
+  ids.forEach(function(id) { wanted[id] = true; });
+  const existingById = {};
+  columns.EventID.forEach(function(rawId, rowIndex) {
+    const id = String(rawId || '');
+    if (id.indexOf(WP06_VERIFY_SEED_PREFIX_) !== 0) return;
+    if (existingById[id]) {
+      throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' bị trùng trong learning_events; không tự xóa/sửa bằng chứng.');
+    }
+    existingById[id] = {
+      UserID: columns.UserID[rowIndex], EventType: columns.EventType[rowIndex],
+      ResourceTitle: columns.ResourceTitle[rowIndex], CreatedAt: columns.CreatedAt[rowIndex]
+    };
+  });
+  let anchorMs = null;
+  let existing = 0;
+  ids.forEach(function(id, index) {
+    const row = existingById[id];
+    if (!row) return;
+    if (String(row.ResourceTitle || '') !== WP06_VERIFY_SEED_CONFIRM_ ||
+        String(row.EventType || '') !== 'REVIEW_COMPLETE' ||
+        String(row.UserID || '') !== String(actor.id)) {
+      throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' đã tồn tại với nội dung khác; không ghi đè.');
+    }
+    existing++;
+    if (anchorMs == null) {
+      const createdMs = row.CreatedAt instanceof Date ? row.CreatedAt.getTime()
+        : Date.parse(String(row.CreatedAt || ''));
+      if (isFinite(createdMs)) anchorMs = createdMs + index * WP06_VERIFY_STEP_MS_;
+    }
+  });
+  return { sheet: sheet, headers: headers, map: map, width: width, ids: ids,
+    existingById: existingById, existing: existing, anchorMs: anchorMs,
+    scannedRows: rowCount, scannedColumns: needed.length };
+}
+function wp06VerifySeedResult_(actor, unit, state, created, fastPath, startedAt) {
+  const anchorMs = state.anchorMs == null ? Math.floor(Date.now() / 1000) * 1000 : state.anchorMs;
+  const newestMs = anchorMs;
+  const oldestMs = anchorMs - (WP06_VERIFY_SEED_COUNT_ - 1) * WP06_VERIFY_STEP_MS_;
+  return { ok: true, environment: 'test', service: 'auth',
+    build: WP06_VERIFY_BUILD_, version: WP06_VERIFY_BUILD_,
+    action: 'wp06.verify.seedPagination', marker: WP06_VERIFY_SEED_CONFIRM_,
+    userId: String(actor.id), created: created,
+    existing: WP06_VERIFY_SEED_COUNT_ - created, total: WP06_VERIFY_SEED_COUNT_,
+    checksum: sha256Hex(state.ids.join('\n')), unit: unit,
+    newestAt: new Date(newestMs).toISOString(), oldestAt: new Date(oldestMs).toISOString(),
+    within30d: oldestMs >= Date.now() - 30 * 24 * 60 * 60 * 1000,
+    fastPath: fastPath === true, scannedRows: state.scannedRows,
+    scannedColumns: state.scannedColumns, elapsedMs: Date.now() - startedAt };
+}
 function actionWp06VerifySeedPagination_(body, ip, ua) {
+  const startedAt = Date.now();
   const guard = wp06VerifyGuard_(body, WP06_VERIFY_SEED_CONFIRM_);
   const actor = guard.actor;
   const unit = canonicalUnitName_(actor.organizationName || actor.unit) || 'Ban CHQS xã Yên Thế';
+  // Complete seed: read-only fast path, no script lock and no audit append.
+  // If a concurrent seed is still appending, this sees <650 and falls
+  // through to the locked recheck below.
+  let state = wp06VerifySeedState_(guard.ss, actor);
+  if (state.existing === WP06_VERIFY_SEED_COUNT_) {
+    return j(wp06VerifySeedResult_(actor, unit, state, 0, true, startedAt));
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const table = wp06VerifyAnalyticsTable_(guard.ss);
-    const iId = table.map.EventID, iUser = table.map.UserID,
-      iType = table.map.EventType, iTitle = table.map.ResourceTitle,
-      iCreated = table.map.CreatedAt;
-    const existingById = {};
-    table.rows.forEach(function(r) {
-      const id = String(r[iId] || '');
-      if (id.indexOf(WP06_VERIFY_SEED_PREFIX_) !== 0) return;
-      if (existingById[id]) {
-        throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' bị trùng trong learning_events; không tự xóa/sửa bằng chứng.');
-      }
-      existingById[id] = r;
-    });
-    const ids = [];
-    for (let i = 0; i < WP06_VERIFY_SEED_COUNT_; i++) ids.push(wp06VerifySeedId_(i));
-    // ID da ton tai nhung khong dung marker/actor/eventType -> xung dot,
-    // khong ghi de ban ghi khac.
-    let anchorMs = null;
-    ids.forEach(function(id, index) {
-      const row = existingById[id];
-      if (!row) return;
-      if (String(row[iTitle] || '') !== WP06_VERIFY_SEED_CONFIRM_ ||
-          String(row[iType] || '') !== 'REVIEW_COMPLETE' ||
-          String(row[iUser] || '') !== String(actor.id)) {
-        throw new Error('WP06_VERIFY_SEED_CONFLICT: Mã ' + id + ' đã tồn tại với nội dung khác; không ghi đè.');
-      }
-      if (anchorMs == null) {
-        const createdMs = row[iCreated] instanceof Date ? row[iCreated].getTime()
-          : Date.parse(String(row[iCreated] || ''));
-        if (isFinite(createdMs)) anchorMs = createdMs + index * WP06_VERIFY_STEP_MS_;
-      }
-    });
-    // Moc thoi gian deterministic tuong doi lan seed dau: dong moi nhat o
-    // anchor, cac dong sau lui dan theo step, tong span 29 ngay (<30d).
-    // Seed bo sung sau nay suy anchor tu dong da co de lich khong doi.
-    if (anchorMs == null) anchorMs = Math.floor(Date.now() / 1000) * 1000;
+    state = wp06VerifySeedState_(guard.ss, actor);
+    if (state.existing === WP06_VERIFY_SEED_COUNT_) {
+      return j(wp06VerifySeedResult_(actor, unit, state, 0, true, startedAt));
+    }
+    const anchorMs = state.anchorMs == null ? Math.floor(Date.now() / 1000) * 1000 : state.anchorMs;
+    state.anchorMs = anchorMs;
     const missing = [];
-    ids.forEach(function(id, index) {
-      if (existingById[id]) return;
+    state.ids.forEach(function(id, index) {
+      if (state.existingById[id]) return;
       const createdAt = new Date(anchorMs - index * WP06_VERIFY_STEP_MS_).toISOString();
       const record = {
         EventID: id, UserID: String(actor.id), Username: String(actor.username || ''),
@@ -2416,26 +2480,18 @@ function actionWp06VerifySeedPagination_(body, ip, ua) {
         CreatedAt: createdAt, ClientTime: createdAt, SessionID: '',
         Device: 'wp06-verify', AppVersion: WP06_VERIFY_BUILD_
       };
-      const row = new Array(table.width).fill('');
-      ANALYTICS_HEADERS_.forEach(function(h) { row[table.map[h]] = record[h]; });
+      const row = new Array(state.width).fill('');
+      ANALYTICS_HEADERS_.forEach(function(h) { row[state.map[h]] = record[h]; });
       missing.push(row);
     });
     if (missing.length) {
-      table.sheet.getRange(table.sheet.getLastRow() + 1, 1, missing.length, table.width)
+      state.sheet.getRange(state.sheet.getLastRow() + 1, 1, missing.length, state.width)
         .setValues(missing);
       if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
     }
-    const existing = WP06_VERIFY_SEED_COUNT_ - missing.length;
-    const newestMs = anchorMs, oldestMs = anchorMs - (WP06_VERIFY_SEED_COUNT_ - 1) * WP06_VERIFY_STEP_MS_;
-    const result = { ok: true, environment: 'test', service: 'auth',
-      build: WP06_VERIFY_BUILD_, version: WP06_VERIFY_BUILD_,
-      action: 'wp06.verify.seedPagination', marker: WP06_VERIFY_SEED_CONFIRM_,
-      created: missing.length, existing: existing, total: WP06_VERIFY_SEED_COUNT_,
-      checksum: sha256Hex(ids.join('\n')), unit: unit,
-      newestAt: new Date(newestMs).toISOString(), oldestAt: new Date(oldestMs).toISOString(),
-      within30d: oldestMs >= Date.now() - 30 * 24 * 60 * 60 * 1000 };
+    const result = wp06VerifySeedResult_(actor, unit, state, missing.length, false, startedAt);
     wp06VerifyAudit_(actor, 'wp06_verify_seed_pagination',
-      { created: result.created, existing: existing, total: result.total, checksum: result.checksum }, ip, ua);
+      { created: result.created, existing: result.existing, total: result.total, checksum: result.checksum }, ip, ua);
     return j(result);
   } finally { lock.releaseLock(); }
 }
