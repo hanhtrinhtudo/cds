@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { User, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, LearningStatus, Unit } from "../types";
 import {
   Award,
@@ -119,7 +119,10 @@ export default function ResultsAndRanking({
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
+  const [profileRefreshNotice, setProfileRefreshNotice] = useState("");
+  const [profilePartialDismissed, setProfilePartialDismissed] = useState(false);
   const [profileReload, setProfileReload] = useState(0);
+  const profileLoadedForRef = useRef("");
   const [selectedEntry, setSelectedEntry] = useState<ProfileHistoryEntry | null>(null);
   
   // Interactive settings state
@@ -294,27 +297,49 @@ export default function ResultsAndRanking({
     let active = true;
     setProfileLoading(true);
     setProfileError("");
+    setProfileRefreshNotice("");
+    setProfilePartialDismissed(false);
+    // Phân biệt hai tình huống hiển thị:
+    // - Chưa từng có hồ sơ/dữ liệu máy chủ để xem: timeout/lỗi là cảnh báo
+    //   "chưa tải được" kèm Tải lại.
+    // - Đã có hồ sơ hoặc dữ liệu máy chủ đang hiển thị: đây chỉ là cập nhật
+    //   nền chưa xong/thất bại; dữ liệu đã hiện vẫn dùng được, không báo như
+    //   thể toàn bộ hồ sơ chưa sẵn sàng.
+    const hasVisibleServerData = profileLoadedForRef.current === user.id
+      || progress.some(item => item.userId === user.id)
+      || quizAttempts.some(item => item.userId === user.id)
+      || examAttempts.some(item => item.userId === user.id)
+      || remoteResults.length > 0;
+    const reportProfileRefreshFailure = (initialMessage: string) => {
+      setProfileLoading(false);
+      if (hasVisibleServerData) {
+        setProfileError("");
+        setProfileRefreshNotice("Chưa cập nhật thêm được hồ sơ ở nền. Dữ liệu máy chủ đã hiển thị vẫn dùng được; đồng chí có thể tải lại khi cần.");
+      } else {
+        setProfileRefreshNotice("");
+        setProfileError(initialMessage);
+      }
+    };
     // Không để trạng thái tải treo vô hạn khi dịch vụ hồ sơ chậm: sau 12 giây
-    // chuyển sang lỗi có nút Tải lại, dữ liệu cục bộ đã hiện vẫn giữ nguyên.
-    // Kết quả đến muộn vẫn được nhận và xóa lỗi timeout.
+    // kết thúc chỉ báo tải. Kết quả đến muộn vẫn được nhận và xóa thông báo.
     const timeout = window.setTimeout(() => {
       if (!active) return;
-      setProfileLoading(false);
-      setProfileError("Đồng bộ hồ sơ quá lâu. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại hồ sơ.");
+      reportProfileRefreshFailure("Chưa tải được hồ sơ từ máy chủ. Đồng chí bấm Tải lại hồ sơ.");
     }, 12000);
     learnerProfileService.load(user.id, {
       topics, progress, quizAttempts, examAttempts, remoteResults: remoteResults.filter((r: any) => r?.attemptId)
     }).then(loaded => {
       if (!active) return;
       window.clearTimeout(timeout);
+      profileLoadedForRef.current = user.id;
       setProfile(loaded);
       setProfileError("");
+      setProfileRefreshNotice("");
       setProfileLoading(false);
     }).catch(() => {
       if (!active) return;
       window.clearTimeout(timeout);
-      setProfileLoading(false);
-      setProfileError("Chưa đồng bộ được hồ sơ từ máy chủ. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại.");
+      reportProfileRefreshFailure("Chưa tải được hồ sơ từ máy chủ. Đồng chí bấm Tải lại hồ sơ.");
     });
     return () => { active = false; window.clearTimeout(timeout); };
     // Tải lại khi mở hồ sơ, khi kết quả kỳ thi về, hoặc khi bấm Tải lại.
@@ -481,9 +506,27 @@ export default function ResultsAndRanking({
       {subTab === "profile" && profileLoading && !profile && (
         <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">{displayTasks.length || displayRemoteResults.length ? "Đang cập nhật hồ sơ…" : "Đang đồng bộ hồ sơ học tập…"}</p>
       )}
-      {subTab === "profile" && !profileLoading && (profileError || unifiedProfile.partial) && (
+      {subTab === "profile" && !profileLoading && profileRefreshNotice && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-slate-50 p-3 text-sm font-semibold text-slate-800">
+          <span>{profileRefreshNotice}</span>
+          <span className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button>
+            <button type="button" onClick={() => setProfileRefreshNotice("")} className="min-h-11 rounded-[9px] px-3 font-extrabold underline">Đóng</button>
+          </span>
+        </div>
+      )}
+      {subTab === "profile" && !profileLoading && !profileRefreshNotice && profile && unifiedProfile.partial && !profilePartialDismissed && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-slate-50 p-3 text-sm font-semibold text-slate-800">
+          <span>Một số mục chưa cập nhật thêm được: {unifiedProfile.unavailable.join(", ")}. Dữ liệu máy chủ đã hiển thị vẫn dùng được.</span>
+          <span className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button>
+            <button type="button" onClick={() => setProfilePartialDismissed(true)} className="min-h-11 rounded-[9px] px-3 font-extrabold underline">Đóng</button>
+          </span>
+        </div>
+      )}
+      {subTab === "profile" && !profileLoading && !profile && (profileError || unifiedProfile.partial) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-sm font-semibold text-amber-950">
-          <span>{profileError || `Chưa tải được: ${unifiedProfile.unavailable.join(", ")}. Phần còn lại vẫn hiển thị; mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
+          <span>{profileError || `Chưa tải được: ${unifiedProfile.unavailable.join(", ")}. Mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
           <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại hồ sơ</button>
         </div>
       )}
