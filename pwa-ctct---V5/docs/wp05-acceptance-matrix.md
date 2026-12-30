@@ -143,3 +143,14 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 - Khám phá: thẻ min-width 0, chữ break-word, không cắt; Tin tức từ Khám phá mở tab tin mặc định, không tự mở tra cứu chính sách; ảnh tin có chiều cao tối thiểu + fallback.
 - Tên synthetic/TEST/mã gạch nối-số giữ nguyên, không title-case phá tên; không sửa dữ liệu TEST.
 - Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng lại Admin/Người học, responsive, Golden/verifier ở HEAD mới.
+
+### Live Admin audit fix (HEAD `63cf9c8`, local chờ upload/live)
+
+- Badge Quản trị viên: variant inverse nền trắng/chữ xanh đậm, tương phản 11,46:1 (dark token 6,94:1); chuyển phân hệ Admin cuộn main về đầu; bỏ heading ẩn trùng trong CdsV2, cấp heading không nhảy.
+- Tổng quan: dòng học viên và KPI/Báo cáo cùng tập lượt ôn tập có điểm hợp lệ duy nhất, cùng kỳ/phạm vi; nhãn điểm/lượt ôn tập, người đăng nhập theo kỳ, bài học hoàn thành duy nhất, kế hoạch đã phê duyệt/đang thực hiện kèm mẫu số được ghi rõ để đối chiếu Báo cáo.
+- Kế hoạch: tìm không dấu + lọc trạng thái + phân trang 10 thẻ/trang, chữ thẻ xuống dòng không cắt. Tổ chức giáo dục: không hiện khối điểm buổi học khi chưa có buổi, empty-state không chớp khi tải, nút thẳng hàng/cao thống nhất.
+- Kiểm tra: loading/lỗi không hiện (0) giả; nguồn `backend:official_*` hiển thị tiếng Việt, mã gốc chỉ giữ truy vết; bỏ cuộn lồng kết quả/ngân hàng câu hỏi/ô chọn chuyên đề.
+- Người học: KPI áp dụng từng nguồn khi về, hiện số kèm Đang cập nhật thay vì `--` lâu. Chất lượng: báo cáo nhiệm vụ quá 15 giây chuyển lỗi + Tải lại; KPI cần theo dõi tính trên quân số hiện tại thuộc phạm vi Báo cáo, hiện x/tổng, không vượt tổng.
+- Báo cáo: KPI analytics lỗi hiện Chưa tải được + Tải lại, không bịa số; khử trùng eventId đúng định nghĩa sự kiện duy nhất; bảng phân trang 10 dòng/trang, CSV vẫn toàn bộ. Quản trị: cây đơn vị cộng toàn cây con, ghi trực tiếp/đơn vị con; bỏ % confidence alias debug.
+- Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05 184 assertions + responsive, WP-06, AI, admin-display 39, admin-ui-plan-education-exams 19, lint, build.
+- Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4, kiểm chứng Admin trực tiếp, responsive/a11y/Golden/verifier và ảnh trước/sau ở HEAD mới. Chưa tuyên bố DONE.
