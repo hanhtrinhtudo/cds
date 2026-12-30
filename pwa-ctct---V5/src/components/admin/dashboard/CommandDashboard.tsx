@@ -171,15 +171,7 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
       />
 
       <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
-      <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-        <RealtimeActivityFeed
-          loading={loading}
-          available={available}
-          events={events}
-          onSelect={event => event.userId && onOpenLearner ? onOpenLearner(event.userId) : onOpenEvent ? onOpenEvent(event.eventId, event.userId) : setSelection({ mode: "event", title: "Chi tiết hoạt động", event })}
-        />
-        <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
-      </div>
+      <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
 
       <div>
         <TopLearnersPanel
@@ -190,6 +182,12 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
         />
       </div>
 
+      <details className="pixel-surface p-3">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nhật ký hoạt động gần đây</summary>
+        <div className="mt-3">
+          <RealtimeActivityFeed loading={loading} available={available} events={events} onSelect={event => event.userId && onOpenLearner ? onOpenLearner(event.userId) : onOpenEvent ? onOpenEvent(event.eventId, event.userId) : setSelection({ mode: "event", title: "Chi tiết hoạt động", event })} />
+        </div>
+      </details>
       <DrillDownPanel selection={selection} events={events} onClose={() => setSelection(null)} onOpenLearner={onOpenLearner} />
     </div>
   );

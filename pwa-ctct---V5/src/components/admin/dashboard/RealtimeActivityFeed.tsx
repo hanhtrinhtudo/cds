@@ -19,9 +19,8 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
       <div className="flex items-center justify-between gap-3">
         <div>
           <AppHeading level="h2" variant="title">Nhật ký hoạt động gần đây</AppHeading>
-          <AppCaption>Nhật ký hoạt động học tập mới nhất.</AppCaption>
         </div>
-        <Clock3 size={18} className="text-[var(--app-color-text-muted)]" />
+        <span aria-hidden="true" className="inline-flex"><Clock3 size={18} className="text-[var(--app-color-text-muted)]" /></span>
       </div>
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /><Skeleton variant="list" /></div>}
@@ -36,12 +35,12 @@ export default function RealtimeActivityFeed({ loading, available, events, onSel
 
       {!loading && available && events.length > 0 && (
         <div className="mt-3 divide-y divide-[var(--app-color-divider)]">
-          {events.slice(0, 12).map(event => (
+          {events.slice(0, 6).map(event => (
             <button
               key={event.eventId}
               type="button"
               onClick={() => onSelect(event)}
-              className="flex min-h-14 w-full items-start justify-between gap-3 py-3 text-left transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-red-700/20"
+              className="flex min-h-14 w-full items-start justify-between gap-3 py-3 text-left transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-emerald-800/25"
             >
               <div className="min-w-0">
                 <AppText weight="bold" truncate>{event.fullName || event.username || "Học viên"}</AppText>
