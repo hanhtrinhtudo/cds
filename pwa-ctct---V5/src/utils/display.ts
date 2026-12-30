@@ -304,6 +304,51 @@ export const parseDisplayDateTime = (value?: unknown): number | null => {
   return sane(Date.parse(raw));
 };
 
+// Vietnamese text inputs keep ISO storage values (yyyy-mm-dd / yyyy-mm /
+// yyyy-mm-ddThh:mm) while the person always reads and types dd/mm/yyyy,
+// mm/yyyy and dd/mm/yyyy hh:mm. Native date/month controls render in the
+// browser locale (mm/dd/yyyy on English browsers), so they are not used for
+// these fields. Parsers return "" for incomplete or impossible dates.
+export function formatViDateInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+export function parseViDateInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return "";
+  const day = Number(m[1]); const month = Number(m[2]); const year = Number(m[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+export function formatViMonthInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[2]}/${m[1]}` : "";
+}
+export function formatViMonthLabel(value: unknown): string {
+  const text = formatViMonthInputValue(value);
+  return text ? `tháng ${text}` : String(value ?? "").trim() || "—";
+}
+export function parseViMonthInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2})\/(\d{4})$/);
+  if (!m) return "";
+  const month = Number(m[1]); const year = Number(m[2]);
+  if (month < 1 || month > 12) return "";
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+export function formatViDateTimeInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : formatViDateInputValue(value);
+}
+export function parseViDateTimeInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{1,2}):(\d{2})$/);
+  if (!m) return "";
+  const date = parseViDateInputValue(m[1]);
+  const hour = Number(m[2]); const minute = Number(m[3]);
+  if (!date || hour > 23 || minute > 59) return "";
+  return `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 /**
  * Ngày hiển thị dd/MM/yyyy. Chuỗi ngày/datetime giữ nguyên ngày đã ghi
  * (ngày thuần không lệch múi giờ; ngày ban hành văn bản ghi dạng timestamp

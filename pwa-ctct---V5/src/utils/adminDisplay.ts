@@ -13,16 +13,40 @@ export const kpiWhileLoading = (loading: boolean, hasBreakdownData: boolean, val
  *  Yên Thế (có thôn/bản hoặc nhóm lực lượng + đúng đơn vị), khử trùng
  *  theo tài khoản, gồm đang phục vụ + tạm vắng, loại đã ra khỏi lực
  *  lượng. KPI "cần theo dõi" tính trên tập này nên không vượt tổng. */
+/** Identity keys for one account across duplicate display rows. */
+export function accountIdentityKeys(user: any): string[] {
+  return [user?.id, user?.username, user?.email]
+    .map(value => String(value || "").trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/** Display-only dedupe: the same account arriving twice (same id, username
+ *  or email) is shown/counted once in Admin lists and KPIs. Server data and
+ *  statistics definitions are untouched. */
+export function dedupeUsersByAccount<T>(users: T[] = []): T[] {
+  const seen = new Set<string>();
+  return users.filter(user => {
+    const keys = accountIdentityKeys(user);
+    if (!keys.length) return true;
+    if (keys.some(key => seen.has(key))) return false;
+    keys.forEach(key => seen.add(key));
+    return true;
+  });
+}
+
 export function currentForceScopeUsers<T extends {
-  id?: unknown; username?: unknown; villageId?: unknown; village?: unknown;
+  id?: unknown; username?: unknown; email?: unknown; villageId?: unknown; village?: unknown;
   militiaCategory?: unknown; organizationName?: unknown; unitId?: unknown; forceStatus?: unknown;
 }>(users: T[] = []): T[] {
   const seen = new Set<string>();
   return users.filter(user => {
-    const key = String(user?.username || user?.id || "").toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return isMilitiaPerson(user as any) && normalizeForceStatus(user.forceStatus) !== "left_force";
+    // Eligibility first: an ineligible duplicate must not suppress the later
+    // eligible record of the same account.
+    if (!isMilitiaPerson(user as any) || normalizeForceStatus(user.forceStatus) === "left_force") return false;
+    const keys = accountIdentityKeys(user);
+    if (!keys.length || keys.some(key => seen.has(key))) return false;
+    keys.forEach(key => seen.add(key));
+    return true;
   });
 }
 
@@ -31,10 +55,11 @@ export interface OrganizationDisplayStats {
   directMemberCount: number; childMemberCount: number;
 }
 
-/** Số trên cây đơn vị = tổng toàn cây con (gồm đơn vị trực thuộc).
- *  Thống kê máy chủ là số trực tiếp từng đơn vị và mỗi tài khoản có một
- *  liên kết tổ chức chính, nên cộng số trực tiếp của cây con không trùng
- *  người; đơn vị cha không còn hiện (0) khi đơn vị con có quân số. */
+/** Số trên cây đơn vị = tài khoản đã liên kết tổ chức, tổng toàn cây con
+ *  (gồm đơn vị trực thuộc). Đây không phải quân số hiện tại theo hồ sơ lực
+ *  lượng; hai định nghĩa được ghi nhãn riêng ở giao diện. Thống kê máy chủ
+ *  là số trực tiếp từng đơn vị và mỗi tài khoản có một liên kết tổ chức
+ *  chính, nên cộng số trực tiếp của cây con không trùng người. */
 export function organizationSubtreeStats(
   tree: Array<{ organizationId: string; children?: any[] }> = [],
   stats: Array<{ organizationId: string; memberCount?: number; activeCount?: number; pendingCount?: number }> = []
