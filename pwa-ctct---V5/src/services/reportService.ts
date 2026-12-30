@@ -401,7 +401,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     // ghi rõ lỗi tải, không hiện "0 lượt" gây hiểu nhầm thiếu số thật.
     { label: "Người đã đăng nhập", value: activityState === "ok" ? distinctPeople(loginEvents) : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? `${loginEvents.length} lượt đăng nhập` : "Chưa tải được hoạt động học tập từ máy chủ" },
     { label: "Người có hoạt động học", value: activityState === "ok" ? distinctPeople(learningEvents) : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? undefined : "Chưa tải được hoạt động học tập từ máy chủ" },
-    { label: "Bài học đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận` : "Chưa tải được hoạt động học tập từ máy chủ" },
+    { label: "Cặp người học–bài đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận trong kỳ/phạm vi đã chọn; đây là số cặp người học–bài, không phải số bài giảng/chuyên đề` : "Chưa tải được hoạt động học tập từ máy chủ" },
     { label: "Quân số hiện tại thuộc phạm vi lọc", value: scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u))).length,
       detail: `Đang phục vụ ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "active").length} · tạm vắng ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "temporarily_absent").length}; đã ra khỏi lực lượng ${militiaPeople.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "left_force").length} không tính vào quân số hiện tại (lịch sử kết quả vẫn giữ)` }
   ];
@@ -418,7 +418,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     { label: "Kế hoạch trong kỳ", value: plans.length },
     { label: "Đã phê duyệt / đang thực hiện", value: plans.filter(r => ["approved", "active"].includes(r.status)).length },
     { label: "Đã đóng", value: plans.filter(r => r.status === "closed").length },
-    { label: "Bài giảng thuộc kế hoạch", value: planLessons.length }
+    { label: "Bài giảng thuộc kế hoạch trong kỳ", value: planLessons.length, detail: "Chỉ bài giảng gắn với kế hoạch trong kỳ/phạm vi đã chọn; không phải tổng bản ghi bài giảng trong kỳ" }
   ], ["Kế hoạch", "Trạng thái", "Thời gian", "Bài giảng"], plans.map(p => [
     String(p.payload?.title || "Kế hoạch chưa ghi tên"), statusVn(p.status),
     `${safeReportDateLabel(p.payload?.startsAt || p.createdAt)} – ${safeReportDateLabel(p.payload?.endsAt)}`,
@@ -538,7 +538,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const leftForceOfficial = officialAttempts.filter(({ item, user }) =>
     isLeftForceRecord(item) || isLeftForceRecord(user));
   const officialSection = section("official", REPORT_KIND_LABELS.official, "official", officialAttempts.length > 0, [
-    { label: "Lượt kiểm tra chính thức", value: officialAttempts.length, detail: `Trong đó kiểm tra lại ${retakeAttempts.length} lượt (kết quả gốc giữ nguyên); lịch sử người đã ra khỏi lực lượng ${leftForceOfficial.length} lượt, không tính vào quân số hiện tại` },
+    { label: "Lượt kiểm tra chính thức", value: officialAttempts.length, detail: `${officialAttempts.length - retakeAttempts.length} lượt gốc + ${retakeAttempts.length} lượt kiểm tra lại = ${officialAttempts.length} lượt trong kỳ/phạm vi đã chọn; kết quả gốc giữ nguyên, lượt kiểm tra lại là lượt riêng đã liên kết. Lịch sử người đã ra khỏi lực lượng: ${leftForceOfficial.length} lượt, không tính vào quân số hiện tại` },
     { label: "Số người kiểm tra", value: new Set(officialAttempts.map(({ item }) => String(item.userId || item.learnerId))).size },
     { label: "Điểm chính thức trung bình", value: avg(officialAttempts.map(x => x.score as number)) },
     { label: "Tỷ lệ đạt", value: rate(officialPassed, officialAttempts.length), suffix: "%", detail: `${officialPassed}/${officialAttempts.length} lượt đạt từ 5 điểm` }
@@ -650,8 +650,8 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const planTitleById = new Map(quality.filter(r => r.type === "plan").map(r => [String(r.id), String(r.payload?.title || "")]));
   const lessonSection = section("lesson_quality", REPORT_KIND_LABELS.lesson_quality, "quality",
     lessonRecords.length > 0 || interactiveAnswers.length > 0, [
-      { label: "Bài giảng trong kỳ", value: lessonRecords.length },
-      { label: "Đã phát hành", value: lessonRecords.filter(r => r.status === "published").length },
+      { label: "Bản ghi bài giảng tạo/cập nhật trong kỳ", value: lessonRecords.length, detail: "Gồm mọi trạng thái/phiên bản tạo hoặc cập nhật trong kỳ/phạm vi đã chọn; không phải số chuyên đề đang phát hành và không phải số bài giảng thuộc kế hoạch" },
+      { label: "Đã phát hành (trong số bản ghi trên)", value: lessonRecords.filter(r => r.status === "published").length, detail: "Chỉ tính bản ghi bài giảng tạo/cập nhật trong kỳ có trạng thái đã phát hành" },
       { label: "Đang thẩm định / chờ phê duyệt", value: lessonRecords.filter(r => ["submitted", "approved"].includes(r.status)).length },
       { label: "Trả lời tương tác", value: interactiveAnswers.length },
       { label: "Đúng trước bài giảng", value: pre.value, suffix: "%", detail: pre.detail },
