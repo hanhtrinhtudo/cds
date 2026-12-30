@@ -128,3 +128,18 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 | UI-F25 | Live Preview | Cần HEAD/CI/Deploy ID/ảnh Admin+Người học | BLOCKED — chưa upload theo phân công |
 
 **Kết luận vòng local:** chưa tuyên bố `WP-05 FINAL — DONE — PRODUCTION UI/UX VERIFIED`. Chỉ kết luận DONE khi UI-F01..25 PASS bằng bằng chứng trực tiếp trên Deploy Preview ở HEAD cuối.
+
+
+### Live learner audit fix (HEAD `83b51ef`, local chờ upload/live)
+
+- Header breadcrumb/tên/đơn vị/Đăng xuất: ép chữ trắng/xanh nhạt trên nền xanh đậm, không kế thừa chữ tối.
+- Banner đồng bộ: nguyên nhân là banner nằm trong luồng flex nên đẩy nội dung khi hàng đợi/lỗi tồn tại; chuyển thành lớp nổi gọn phía dưới, giữ nguyên logic/dữ liệu đồng bộ.
+- Loading: bỏ dòng trùng ở Trang chủ/Kiểm tra/Hồ sơ/CdsV2; chỉ hiện khi chưa có nội dung tương ứng, lịch sử kiểm tra chỉ một thông báo cấp màn hình.
+- Học tập: badge trạng thái xuống dòng trong thẻ, bookmark nằm trong luồng không chồng tiêu đề; sticky Hoàn thành chừa vùng điều hướng mobile/safe-area.
+- Câu hỏi trên lớp: thu gọn trong details có số lượng, phương án Correct/Wrong hiển thị Đúng/Sai.
+- Kiểm tra: cửa sổ hai đầu không giới hạn chỉ hiện một lần “Không giới hạn”.
+- AI: disclaimer xuống dòng, bỏ cảnh báo trùng ở trạng thái trống và lỗi unavailable trùng.
+- Hồ sơ: h1 hiển thị thật; loading chỉ khi chưa có hồ sơ máy chủ.
+- Khám phá: thẻ min-width 0, chữ break-word, không cắt; Tin tức từ Khám phá mở tab tin mặc định, không tự mở tra cứu chính sách; ảnh tin có chiều cao tối thiểu + fallback.
+- Tên synthetic/TEST/mã gạch nối-số giữ nguyên, không title-case phá tên; không sửa dữ liệu TEST.
+- Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng lại Admin/Người học, responsive, Golden/verifier ở HEAD mới.
