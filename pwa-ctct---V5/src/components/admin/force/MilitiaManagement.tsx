@@ -750,7 +750,7 @@ export default function MilitiaManagement({
 
       {visibleSubtabs.length > 0 && <nav aria-label="Chức năng quản lý dân quân" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {visibleSubtabs.map(item => (
-          <Chip key={item.id} selected={effectiveSubtab === item.id} onClick={() => setSubtab(item.id)} className="font-extrabold">
+          <Chip key={item.id} selected={effectiveSubtab === item.id} selectedTone="soft" onClick={() => setSubtab(item.id)} className="font-extrabold">
             {item.label}
           </Chip>
         ))}
@@ -900,7 +900,7 @@ export default function MilitiaManagement({
 
       {canManage && effectiveSubtab === "list" && (
         <div className="space-y-3">
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.4fr)_minmax(180px,1fr)_minmax(190px,1fr)_minmax(210px,1fr)_minmax(220px,1fr)]">
             <input value={query} onChange={event => { setQuery(event.target.value); setPeoplePage(1); }} placeholder="Tìm họ tên, tài khoản, điện thoại, chức vụ" aria-label="Tìm dân quân" className={`${inputClass} xl:col-span-2`} />
             <select value={villageFilter} onChange={event => { setVillageFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc thôn/bản" className={inputClass}>
               <option value="all">Tất cả thôn/bản</option>
@@ -911,19 +911,17 @@ export default function MilitiaManagement({
               <option value="all">Tất cả đối tượng</option>
               {MILITIA_CATEGORIES.map(category => <option key={category.code} value={category.code}>{category.label}</option>)}
             </select>
-            <div className="grid grid-cols-2 gap-2">
-              <select value={forceStatusFilter} onChange={event => { setForceStatusFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc trạng thái lực lượng" className={inputClass}>
-                <option value="all">Tất cả trạng thái lực lượng</option>
-                {FORCE_STATUSES.map(status => <option key={status.code} value={status.code}>{status.label}</option>)}
-              </select>
-              <select value={accountFilter} onChange={event => { setAccountFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc tài khoản" className={inputClass}>
-                <option value="all">Tất cả trạng thái tài khoản</option>
-                <option value="active">Đang hoạt động</option>
-                <option value="pending">Chờ phê duyệt</option>
-                <option value="suspended">Đã khóa</option>
-                <option value="must_change">Chờ đổi mật khẩu</option>
-              </select>
-            </div>
+            <select value={forceStatusFilter} onChange={event => { setForceStatusFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc trạng thái lực lượng" className={`${inputClass} min-w-0`}>
+              <option value="all">Tất cả trạng thái lực lượng</option>
+              {FORCE_STATUSES.map(status => <option key={status.code} value={status.code}>{status.label}</option>)}
+            </select>
+            <select value={accountFilter} onChange={event => { setAccountFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc tài khoản" className={`${inputClass} min-w-0`}>
+              <option value="all">Tất cả trạng thái tài khoản</option>
+              <option value="active">Đang hoạt động</option>
+              <option value="pending">Chờ phê duyệt</option>
+              <option value="suspended">Đã khóa</option>
+              <option value="must_change">Chờ đổi mật khẩu</option>
+            </select>
           </div>
           <AppCaption>Hiển thị {filteredPeople.length}/{displayPeople.length} hồ sơ lực lượng (gồm đã ra khỏi lực lượng trừ khi lọc trạng thái; đã khử trùng tài khoản).</AppCaption>
 
