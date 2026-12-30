@@ -1439,8 +1439,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </nav>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        
-        {renderSyncBanners()}
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           Màn hình hiện tại: {breadcrumbLabels[activeTab] || "Trang chủ"}
         </p>
@@ -1559,6 +1557,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
           </div>
         )}
+
+        {renderSyncBanners()}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
         <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
