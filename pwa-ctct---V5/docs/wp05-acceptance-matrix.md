@@ -162,3 +162,10 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 - Học tập: khi chưa có bài chỉ skeleton; khi đã có bài hiện tiến độ thật kèm một dòng cập nhật. Kiểm tra: chưa có kỳ chỉ một thông báo tải toàn màn hình; đã có kỳ chỉ một dòng cập nhật, tiêu đề nhóm hiện số kỳ.
 - Tin tức: ảnh có nền dự phòng + nhãn phía sau, ảnh tải rỗng/lỗi chuyển ảnh dự phòng/khối nhãn, không khung trắng.
 - Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng Người học/AI/Hồ sơ/Học tập/Kiểm tra/Tin tức, responsive/a11y/Golden/verifier ở HEAD mới. Chưa tuyên bố DONE.
+
+
+### Live learner audit fix tiếp (HEAD `4f79674`, local chờ upload/live)
+
+- Toast/panel đồng bộ khi mở rộng chuyển vào luồng phía trên vùng nội dung cuộn (Người học dưới header, Admin dưới topbar, đăng nhập phía trên biểu mẫu), chiếm không gian bố cục thật nên không chồng mép thẻ Học tập/Kiểm tra hay thao tác; panel cao tối đa `min(38dvh, 360px)` và tự cuộn trong vùng đệm. Thu gọn vẫn rõ; cảnh báo nghiêm trọng không tự biến mất, thu gọn vẫn còn nút “Có cảnh báo đồng bộ · Xem”.
+- Hồ sơ phân biệt chưa tải được lần đầu với cập nhật nền chưa xong/thất bại: nếu hồ sơ hoặc dữ liệu máy chủ đã hiển thị, timeout/lỗi chỉ hiện thông báo trạng thái nhẹ “Dữ liệu máy chủ đã hiển thị vẫn dùng được” kèm Tải lại/Đóng; cảnh báo `role="alert"` chỉ khi chưa có hồ sơ đã tải. Mục partial đã có dữ liệu cũng là thông báo nhẹ, đóng được.
+- Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng lại Học tập/Kiểm tra/AI/Hồ sơ, responsive/a11y/Golden/verifier ở HEAD mới. Chưa tuyên bố DONE.
