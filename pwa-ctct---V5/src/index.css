@@ -2484,9 +2484,20 @@ html.dark-mode {
 .app-top-bar :where(.app-breadcrumb, .app-breadcrumb button, .app-breadcrumb strong, .app-breadcrumb span,
   .app-top-unit-title, .app-top-unit-subtitle, .app-top-user, .app-top-user p, .app-top-user-unit,
   .app-top-logout, .app-top-action),
-#admin-command-topbar :where(.admin-top-brand, .admin-top-brand *, .admin-top-user, .admin-top-user *,
+#admin-command-topbar :where(.admin-top-brand, .admin-top-brand *, .admin-top-user,
   .admin-top-actions button, .admin-top-actions button *) {
   color: #fff !important;
+}
+#admin-command-topbar .admin-top-user :where(p, span, strong):not(.app-badge-inverse):not(.app-badge-inverse *) {
+  color: #fff !important;
+}
+/* Inverse badge (role pill) sits on a white pill: text stays dark brand in
+   both themes, never the topbar blanket white (white-on-white defect). */
+#admin-command-topbar .app-badge-inverse,
+#admin-command-topbar .app-badge-inverse *,
+.app-badge-inverse,
+.app-badge-inverse * {
+  color: var(--app-color-brand-primary-dark) !important;
 }
 .app-top-bar .app-top-unit-subtitle,
 .app-top-bar .app-top-user-unit,
@@ -2716,6 +2727,19 @@ html.dark-mode {
 .app-on-dark-action.is-active, .app-on-dark-action.is-active > span, .app-on-dark-action.is-active > svg { color: var(--app-color-nav-dark) !important; }
 .app-on-dark-action .app-notification-count { color: var(--app-color-nav-dark) !important; }
 
+/* Selected business tab: clear selected state without a solid primary fill,
+   so each area keeps a single primary action. */
+.app-tab-selected {
+  background: var(--brand-warm) !important;
+  color: var(--app-color-brand-primary-text) !important;
+  border: 2px solid var(--app-color-brand-primary) !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] .app-tab-selected {
+  background: rgba(82, 122, 85, 0.28) !important;
+  color: #e8f3e9 !important;
+  border-color: #9cc4a0 !important;
+}
 .app-selected-option {
   background: var(--app-color-brand-primary) !important;
   border: 2px solid var(--app-color-brand-primary-dark) !important;
