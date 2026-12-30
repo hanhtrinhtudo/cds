@@ -316,4 +316,26 @@ ok(accessibilityTreeProblems([...tree,
 ok(accessibilityTreeProblems(tree.filter(n2 => n2.role !== "status")).length > 0,
   "missing live region still fails tree audit");
 
+// --- Live FAIL 7a12cf2: 670px viewport, scrollWidth 910 -----------------
+// Long unbroken evidence strings (probes=auth:...,...) in a pre-wrap log
+// do not break without overflow-wrap:anywhere and pushed the page wide.
+ok(component.includes("[overflow-wrap:anywhere]")
+  && component.includes('id="wp06-verifier" className="mx-auto w-full min-w-0 max-w-3xl')
+  && component.includes('id="wp06-viewport-frames" className="max-w-full min-w-0 overflow-auto"'),
+  "verifier log wraps unbroken evidence strings; shell/frame host shrinkable");
+ok(css.includes("#wp06-verifier :where(pre, code)")
+  && css.includes("overflow-wrap: anywhere;")
+  && css.includes("@media (max-width: 1023px)")
+  && css.includes("#admin-command-shell :where(.flex, .grid) > *")
+  && !/overflow-x:\s*hidden/.test(css),
+  "670px/tablet CSS wraps log text and shrinks flex/grid children, no overflow masking");
+ok(component.includes("horizontalOffenders") && component.includes("offenders=[")
+  && component.includes("overflowOffenders: horizontalOffenders(doc2)"),
+  "evidence names horizontal-overflow offender elements on page and viewport frames");
+const overflowProblems = viewportFrameProblems(frames.map(f => f.width === 768
+  ? { ...f, scrollWidth: 910, overflowOffenders: [{ descriptor: "pre.log", left: 16, right: 654, clientWidth: 638, scrollWidth: 910 }] }
+  : f));
+ok(overflowProblems.some(x => x.includes("768:overflow=910>768") && x.includes("pre.log")),
+  "overflow frame still FAILs and names the offender element");
+
 console.log(`wp06-live-verifier: ${n} checks PASS`);
