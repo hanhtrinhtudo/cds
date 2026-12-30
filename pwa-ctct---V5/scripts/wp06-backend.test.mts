@@ -97,7 +97,7 @@ const prodRoutes = routeMap(read(PROD_GS));
 // Production candidate (fail-closed TEST tooling); parity applies to all
 // other routes.
 const TEST_ONLY_ROUTES = new Set([
-  "wp06.verify.seedpagination", "wp06.verify.backuprestorerollback",
+  "wp06.verify.seedpagination", "wp06.verify.backuprestorerollback", "wp06.verify.realbackuprestore",
 ]);
 for (const a of testRoutes.keys()) {
   if (TEST_ONLY_ROUTES.has(a)) continue;
@@ -767,6 +767,7 @@ for (const marker of ["fixture", "staging"])
         ({ Token: `tok-${id}`, UserID: id, "Hết hạn": "2999-01-01T00:00:00.000Z" })));
     seedSheet("Nhật ký hành vi", ["Thời điểm", "UserID", "Tài khoản", "Sự kiện", "Chi tiết JSON", "IP", "UA"]);
     const properties = new Map([["SS_ID", "wp06-verify-isolated"]]);
+    const copies = new Map<string, any>(); const files = new Map<string, any>();
     const { createHash, randomUUID } = await import("node:crypto");
     const context: any = {
       console,
@@ -774,10 +775,20 @@ for (const marker of ["fixture", "staging"])
         getProperty: (k: string) => properties.get(k) || null,
         setProperty: (k: string, v: string) => properties.set(k, v),
       }) },
-      SpreadsheetApp: { openById: () => ss, open: () => ss, create: () => ss, flush: () => {} },
+      SpreadsheetApp: { openById: (id: string) => copies.get(id) || ss, open: () => ss, create: () => ss, flush: () => {} },
       DriveApp: {
-        getFilesByName: () => ({ hasNext: () => false, next: () => null }),
-        getFileById: () => { throw new Error("not used"); },
+        getFilesByName: (name: string) => { const f = [...files.values()].find((x: any) => x.name === name);
+          return { hasNext: () => !!f, next: () => f || null }; },
+        getFileById: () => ({ getName: () => spreadsheetName, getLastUpdated: () => new Date(),
+          makeCopy: (name: string) => { const copySheets = new Map<string, VSheet>();
+            for (const [n, sh] of sheets) { const c = new VSheet(n); c.values = sh.values.map((r: any[]) => [...r]); copySheets.set(n, c); }
+            const copy: any = { getName: () => name, getId: () => `copy-${name}`,
+              getSheetByName: (n: string) => copySheets.get(n) || null,
+              insertSheet: (n: string) => { const c = new VSheet(n); copySheets.set(n, c); return c; },
+              getSheets: () => [...copySheets.values()] };
+            copies.set(copy.getId(), copy);
+            const file = { name, getId: () => copy.getId(), getName: () => name, getLastUpdated: () => new Date() };
+            files.set(copy.getId(), file); return file; } }),
         getFolderById: () => { throw new Error("not used"); },
         createFolder: () => { throw new Error("not used"); },
       },
@@ -935,6 +946,16 @@ for (const marker of ["fixture", "staging"])
     && typeof drill.rpoSeconds === "number" && drill.rpoSeconds >= 0,
     "drill reports RTO/RPO");
   ok(w.sheets.get(drill.sheetName)!.hidden === true, "backup sheet is hidden");
+  const realBackup = w.call("wp06.verify.realBackupRestore", "wp06admin",
+    { confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-0001" });
+  ok(realBackup.ok === true && realBackup.sourceUnchanged === true
+    && realBackup.sourceChecksum === realBackup.backupChecksum
+    && realBackup.backupChecksum === realBackup.restoredChecksum
+    && realBackup.sheetCount >= 4 && realBackup.totalRows >= 650,
+    `real TEST backup copy/restore: ${JSON.stringify(realBackup).slice(0, 300)}`);
+  ok(w.call("wp06.verify.realBackupRestore", "wp06learner",
+    { confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-0002" })
+    .error?.includes("WP06_VERIFY_FORBIDDEN"), "real backup learner rejected");
   const replay = backup("wp06admin");
   ok(replay.ok === true && replay.existing === true && replay.checksum === drill.checksum
     && replay.completedAt === drill.completedAt, "backup replay idempotent by runId");

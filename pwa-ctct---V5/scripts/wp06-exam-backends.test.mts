@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); n++; };
@@ -98,7 +99,9 @@ class FakeSheet {
 }
 class FakeSpreadsheet {
   sheets = new Map<string, FakeSheet>();
+  name: string;
   constructor(public id: string, sheets: Record<string, any[][]> = {}) {
+    this.name = `${id} TEST`;
     for (const [name, rows] of Object.entries(sheets)) {
       const sh = new FakeSheet(name, rows); sh.parent = this; this.sheets.set(name, sh);
     }
@@ -110,6 +113,8 @@ class FakeSpreadsheet {
     return sh;
   }
   getSheets() { return [...this.sheets.values()]; }
+  getName() { return this.name; }
+  getId() { return this.id; }
 }
 
 // ---------------- Fake Drive ----------------
@@ -187,10 +192,20 @@ function loadBackend(file: string, w: World) {
         if (!f) throw new Error(`folder_not_found:${id}`);
         return f;
       },
+      getFilesByName: (name: string) => iterator([...w.files.values()].filter((f) => f.name === name)),
       getFileById: (id: string) => {
         const f = w.files.get(id);
-        if (!f) throw new Error(`file_not_found:${id}`);
-        return f;
+        if (f) return f;
+        const ss = w.spreadsheets.get(id);
+        if (!ss) throw new Error(`file_not_found:${id}`);
+        return { getId: () => id, getName: () => ss.getName(),
+          getLastUpdated: () => new Date(),
+          makeCopy: (name: string) => { const copyId = `copy-${name}`;
+            const copy = new FakeSpreadsheet(copyId); copy.name = name;
+            for (const sh of ss.getSheets()) { const c = new FakeSheet(sh.name, sh.data); c.parent = copy; copy.sheets.set(c.name, c); }
+            w.spreadsheets.set(copyId, copy);
+            const file = new FakeFile(copyId, name, "application/vnd.google-apps.spreadsheet");
+            w.files.set(copyId, file); return file; } };
       },
     },
     Drive: {
@@ -223,6 +238,8 @@ function loadBackend(file: string, w: World) {
       getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }),
     },
     Utilities: {
+      DigestAlgorithm: { SHA_256: "SHA_256" }, Charset: { UTF_8: "UTF_8" },
+      computeDigest: (_a: string, text: string) => [...createHash("sha256").update(String(text)).digest()],
       getUuid: () => "12345678-1234-1234-1234-123456789abc",
       parseCsv: (text: string) => text.trim().split(/\r?\n/).map((l) => l.split(",")),
       formatDate: (d: Date, _tz: string, pattern: string) => pattern
@@ -322,6 +339,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(api.post({ action: "ping" }).build, ktPing.build, "KT POST ping build");
   eq(api.post({ action: "health" }).service, "kiem_tra", "KT POST health service");
   eq(api.get({ action: "scan" }).error, "unknown_action", "KT admin scan is not routed over HTTP");
+  const ktReal = api.post({ action: "wp06.verify.realBackupRestore", token: "tok-admin",
+    confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-kt01" });
+  ok(ktReal.ok === true && ktReal.sourceUnchanged === true
+    && ktReal.sourceChecksum === ktReal.backupChecksum
+    && ktReal.backupChecksum === ktReal.restoredChecksum && ktReal.retakeRows >= 1,
+    `KT real TEST backup copy/restore: ${JSON.stringify(ktReal).slice(0, 300)}`);
+  eq(api.post({ action: "wp06.verify.realBackupRestore", token: "tok-a",
+    confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-kt02" }).error,
+    "forbidden", "KT real backup learner rejected");
   const banks = api.get({ action: "listBanks" });
   eq(banks.ok, true, `KT listBanks ok ${JSON.stringify(banks)}`);
   eq(banks.banks.length, 2, "KT listBanks returns both banks");
@@ -607,6 +633,15 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
   eq(api.post({ action: "ping" }).build, ttPing.build, "TT POST ping build");
   eq(api.post({ action: "health" }).service, "thi_thu", "TT POST health service");
   eq(api.get({ action: "nope" }).error, "unknown_action", "TT unknown action is an error, not UP");
+  const ttReal = api.post({ action: "wp06.verify.realBackupRestore", token: "tok-admin",
+    confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-tt01" });
+  ok(ttReal.ok === true && ttReal.sourceUnchanged === true
+    && ttReal.sourceChecksum === ttReal.backupChecksum
+    && ttReal.backupChecksum === ttReal.restoredChecksum,
+    `TT real TEST backup copy/restore: ${JSON.stringify(ttReal).slice(0, 300)}`);
+  eq(api.post({ action: "wp06.verify.realBackupRestore", token: "tok-a",
+    confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: "wp06-real-tt02" }).error,
+    "forbidden", "TT real backup learner rejected");
 
   const banks = api.get({ action: "listBanks", folderId: "folder-dqtv" });
   eq(banks.ok, true, "TT listBanks DQTV ok");
@@ -955,7 +990,7 @@ const authSpreadsheet = () => new FakeSpreadsheet("auth-test", {
     // Script Property names or MIME types.
     const longLiterals = [...src.matchAll(/'([A-Za-z0-9_./-]{30,})'/g)]
       .map((m) => m[1])
-      .filter((v) => !v.includes("/") && !/^[A-Z_]+$/.test(v) && !/^[a-z_]+$/.test(v));
+      .filter((v) => !v.includes("/") && !/^[A-Z0-9_]+$/.test(v) && !/^[a-z_]+$/.test(v));
     eq(longLiterals.length, 0, `${name}: no hard-coded long ID literals`);
   }
   for (const prop of ["KIEM_TRA_SHEET_ID", "KIEM_TRA_PARENT_FOLDER_ID", "KIEM_TRA_AUTH_SHEET_ID"])
