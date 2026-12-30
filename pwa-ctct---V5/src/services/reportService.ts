@@ -1,5 +1,5 @@
 import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "../utils/unitCatalog";
-import { formatViDate, formatViDateTime, formatViNumber, formatViPercent } from "../utils/display";
+import { cleanUserFacingText, formatViDate, formatViDateTime, formatViMonthInText, formatViMonthLabel, formatViNumber, formatViPercent } from "../utils/display";
 import { lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 import { DEFAULT_VILLAGES, MILITIA_CATEGORIES, isMilitiaPerson, militiaCategoryLabel, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { attemptScore, classifyOfficialScore, dedupeAttempts, isOfficialPass, resolveAttemptKind } from "../utils/assessment";
@@ -785,17 +785,17 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
     ], ["Loại hồ sơ", "Đơn vị / kỳ", "Người học / căn cứ", "Kết quả / trạng thái"],
     [
       ...registers.map(({ record, user }) => ["Sổ đăng ký kết quả",
-        `${registerUnitLabel(record, registerLearnerUnit(record)) || REPORT_UNIT_NAME} · ${String(record.payload?.period || "Chưa ghi kỳ")}`,
+        `${registerUnitLabel(record, registerLearnerUnit(record)) || REPORT_UNIT_NAME} · ${record.payload?.period ? formatViMonthLabel(record.payload.period) : "Chưa ghi kỳ"}`,
         String(user?.fullName || record.payload?.learnerName || "Người học"),
-        `${String(record.payload?.result || "Chưa ghi kết quả")} · ${statusVn(record.status)}`]),
+        `${cleanUserFacingText(formatViMonthInText(record.payload?.result)) || "Chưa ghi kết quả"} · ${statusVn(record.status)}`]),
       ...inspections.map(r => {
         const learner = directory.get(String(r.learnerId || r.payload?.learnerId || ""));
         const subject = learner?.fullName || r.payload?.learnerName || "Theo kỳ/đơn vị";
-        const linked = r.payload?.linkedResult || r.payload?.linkedType || r.payload?.linkedRef || "Chưa liên kết";
-        const outcome = r.payload?.outcome ? `${r.payload.outcome} (căn cứ: ${r.payload?.decisionBasis || "—"})` : "Chưa có kết luận";
+        const linked = cleanUserFacingText(formatViMonthInText(r.payload?.linkedResult)) || (r.payload?.linkedType || r.payload?.linkedRef ? "Đã liên kết hồ sơ gốc" : "Chưa liên kết");
+        const outcome = r.payload?.outcome ? `${cleanUserFacingText(formatViMonthInText(r.payload.outcome))} (căn cứ: ${cleanUserFacingText(formatViMonthInText(r.payload?.decisionBasis)) || "—"})` : "Chưa có kết luận";
         return [inspectionKindVn(r.payload?.kind),
-          `${registerUnitLabel(r, registerLearnerUnit(r)) || REPORT_UNIT_NAME} · ${String(r.payload?.period || "Chưa ghi kỳ")}`,
-          `${subject} · Căn cứ: ${String(r.payload?.basis || "Chưa ghi căn cứ")} · Liên kết gốc: ${linked}`,
+          `${registerUnitLabel(r, registerLearnerUnit(r)) || REPORT_UNIT_NAME} · ${r.payload?.period ? formatViMonthLabel(r.payload.period) : "Chưa ghi kỳ"}`,
+          `${subject} · Căn cứ: ${cleanUserFacingText(formatViMonthInText(r.payload?.basis)) || "Chưa ghi căn cứ"} · Liên kết gốc: ${linked}`,
           `${statusVn(r.status)} · ${outcome}`];
       })
     ], registers.length > 100
