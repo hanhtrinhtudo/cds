@@ -34,6 +34,13 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
   const section = workflow.selectedSection;
   const allowedSections = permissionService.adminSectionsFor(adminProps.currentUser) as AdminCommandSection[];
   const effectiveSection = allowedSections.includes(section) ? section : "overview";
+  const mainRef = React.useRef<HTMLElement>(null);
+  // Switching subsystem starts at the top of the Admin main scroll area,
+  // like the learner viewport; otherwise the previous section's scroll
+  // position hides the new section heading.
+  React.useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [effectiveSection]);
 
   const renderSection = () => {
     if (effectiveSection === "overview") {
@@ -131,7 +138,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
           <div className="admin-top-actions flex shrink-0 items-center gap-2">
             <div className="hidden text-right sm:block">
               <AppCaption color="inverse" className="block font-bold">{adminProps.currentUser.fullName}</AppCaption>
-              <Badge className="mt-1 border-[#d8b978]/45 bg-white/10 text-[#f3dfae]">
+              <Badge variant="inverse" className="mt-1">
                 {roleLabelOf(adminProps.currentUser.role)}
               </Badge>
             </div>
@@ -161,7 +168,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
           allowedSections={allowedSections}
           onChange={next => selectSection(next, next === "force" ? "force" : next === "quality" ? "quality" : next === "reports" ? "reports" : "dashboard")}
         />
-        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
+        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
           <div className="mx-auto w-full max-w-[1440px] p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:p-5 lg:p-8">
             {renderSection()}
           </div>
