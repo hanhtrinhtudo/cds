@@ -504,7 +504,7 @@ export default function PracticeQuiz({
 
               let optionStyle = "bg-[var(--app-color-surface-soft)] border-[var(--app-color-border)] text-[var(--app-color-text-secondary)] active:scale-98 hover:brightness-95/70";
               if (isSelected && !checkedAnswer) {
-                optionStyle = "bg-[var(--brand-warm)] border-[var(--app-color-brand-primary)] text-[var(--app-color-brand-primary-dark)] font-bold app-shadow-low";
+                optionStyle = "app-selected-option font-extrabold";
               } else if (checkedAnswer) {
                 if (isCorrectOpt) {
                   optionStyle = "bg-green-100 border-green-500 text-green-950 font-extrabold app-shadow-low";
@@ -783,8 +783,8 @@ export default function PracticeQuiz({
                 onClick={() => setQuizType("topic")}
                 className={`p-3 rounded-[9px] border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "topic"
-                    ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-gold)] text-[var(--app-color-brand-primary-dark)] font-medium"
-                    : "bg-[var(--app-color-surface-soft)] border-[var(--app-color-border)] hover:brightness-95 text-[var(--app-color-text-secondary)]"
+                    ? "app-selected-option font-extrabold"
+                    : "app-unselected-option hover:brightness-95"
                 }`}
               >
                 <span className="text-sm font-semibold">Luyện theo chuyên đề</span>
@@ -796,8 +796,8 @@ export default function PracticeQuiz({
                 onClick={() => setQuizType("random")}
                 className={`p-3 rounded-[9px] border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "random"
-                    ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-gold)] text-[var(--app-color-brand-primary-dark)] font-medium"
-                    : "bg-[var(--app-color-surface-soft)] border-[var(--app-color-border)] hover:brightness-95 text-[var(--app-color-text-secondary)]"
+                    ? "app-selected-option font-extrabold"
+                    : "app-unselected-option hover:brightness-95"
                 }`}
               >
                 <span className="text-sm font-semibold">Luyện ngẫu nhiên</span>
@@ -809,8 +809,8 @@ export default function PracticeQuiz({
                 onClick={() => setQuizType("weak")}
                 className={`p-3 rounded-[9px] border text-left transition flex flex-col gap-1 cursor-pointer ${
                   quizType === "weak"
-                    ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-gold)] text-[var(--app-color-brand-primary-dark)] font-medium"
-                    : "bg-[var(--app-color-surface-soft)] border-[var(--app-color-border)] hover:brightness-95 text-[var(--app-color-text-secondary)]"
+                    ? "app-selected-option font-extrabold"
+                    : "app-unselected-option hover:brightness-95"
                 }`}
               >
                 <span className="text-sm font-semibold">Câu chưa đúng</span>
@@ -828,8 +828,8 @@ export default function PracticeQuiz({
                   onClick={() => setQuizType(mode)}
                   className={`p-3 rounded-[9px] border text-left transition flex flex-col gap-1 cursor-pointer ${
                     quizType === mode
-                      ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-gold)] text-[var(--app-color-brand-primary-dark)] font-medium"
-                      : "bg-[var(--app-color-surface-soft)] border-[var(--app-color-border)] hover:brightness-95 text-[var(--app-color-text-secondary)]"
+                      ? "app-selected-option font-extrabold"
+                      : "app-unselected-option hover:brightness-95"
                   }`}
                 >
                   <span className="text-sm font-semibold">{label}</span>

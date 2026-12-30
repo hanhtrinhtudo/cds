@@ -26,6 +26,7 @@ const categories = [
 
 function NewsImage({ src, alt, className, label = "Tin tức và chính sách" }: { src?: string; alt: string; className: string; label?: string }) {
   const [failedSrc, setFailedSrc] = useState("");
+  const [loadedSrc, setLoadedSrc] = useState("");
   const resolvedSrc = src?.trim() || NEWS_IMAGE_FALLBACK_URL;
   // Ảnh nguồn lỗi thì thay bằng ảnh dự phòng của ứng dụng; ảnh dự phòng cũng
   // lỗi mới hiện khối màu có nhãn, không để khung ảnh trống.
@@ -46,11 +47,11 @@ function NewsImage({ src, alt, className, label = "Tin tức và chính sách" }
         key={resolvedSrc}
         src={resolvedSrc}
         alt={alt}
-        className="absolute inset-0 h-full w-full object-cover object-center"
+        className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity ${loadedSrc === resolvedSrc ? "opacity-100" : "opacity-0"}`}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        onLoad={event => { if (!event.currentTarget.naturalWidth) setFailedSrc(resolvedSrc); }}
+        onLoad={event => { if (!event.currentTarget.naturalWidth) setFailedSrc(resolvedSrc); else setLoadedSrc(resolvedSrc); }}
         onError={() => setFailedSrc(resolvedSrc)}
       />
     </div>
@@ -443,7 +444,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             </div>
           )}
           {!policyLoading && displayedPolicyDocs.length === 0 && !policyLoadError && (
-            <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-[10px] p-6 text-center text-xs text-[var(--app-color-text-muted)]">
+            <div className="app-empty-state border border-dashed border-[var(--app-color-border)] bg-[var(--app-color-section)] rounded-[10px] p-4 text-center text-sm text-[var(--app-color-text-muted)]" role="status">
               <p>{q.trim()
                 ? "Chưa thấy văn bản phù hợp trong danh sách Công báo mới đăng. Văn bản cũ hơn có thể vẫn có trong kho Công báo."
                 : "Chưa có văn bản phù hợp trong danh sách Công báo mới đăng."}</p>
@@ -454,7 +455,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <>
         {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin · mới nhất trước</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
-          {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…</div>}
+          {loading && <div className="app-empty-state app-empty-state--grid pixel-surface-flat p-4 text-center text-sm text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…</div>}
           {!loading && displayedNews.map(item => (
             <button
               key={item.id}
@@ -484,7 +485,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               </span>
             </button>
           ))}
-          {!loading && displayedNews.length === 0 && !newsLoadError && <div className="app-surface-soft p-5 text-center text-xs text-[var(--app-color-text-muted)]"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : newsCategory === "Tin trong ngày" ? "Hôm nay (giờ Việt Nam) chưa có tin từ các nguồn đã phê duyệt." : newsCategory === "Tin chính trị ĐCSVN" ? "Chưa có tin chính trị phù hợp từ nguồn đã phê duyệt." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
+          {!loading && displayedNews.length === 0 && !newsLoadError && <div className="app-empty-state app-empty-state--grid app-surface-soft p-4 text-center text-sm text-[var(--app-color-text-muted)]" role="status"><p>{newsQuery.trim() ? "Chưa có tin phù hợp với từ khóa trong chuyên mục này." : newsCategory === "Tin trong ngày" ? "Hôm nay (giờ Việt Nam) chưa có tin từ các nguồn đã phê duyệt." : newsCategory === "Tin chính trị ĐCSVN" ? "Chưa có tin chính trị phù hợp từ nguồn đã phê duyệt." : "Hiện chưa có tin tức trong chuyên mục này."}</p>{newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white">Xem tất cả tin trong chuyên mục</button>}</div>}
         </div>
         </>
       )}

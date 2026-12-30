@@ -21,7 +21,7 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
+import { avatarInitial, cleanExamTitle, cleanUserFacingText, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
 import { applyRankingPrivacy, normalizeLeaderboardRow, selectLeaderboardScope } from "../utils/leaderboard";
 import { permissionService } from "../services/permissionService";
 import { scrollAppToTop } from "../utils/scroll";
@@ -421,7 +421,7 @@ export default function ResultsAndRanking({
     : weakTopics.length
     ? { title: "Củng cố nội dung chưa vững", detail: `${weakTopics[0].topicTitle} · ${weakTopics[0].evidence}`, action: weakTopicObject ? "Ôn lại bài" : "Ôn trắc nghiệm", tab: weakTopicObject ? "learning" : "quiz", arg: weakTopicObject }
     : unifiedProfile.progress.requiredTotal > 0 && unifiedProfile.progress.requiredCompleted < unifiedProfile.progress.requiredTotal
-      ? { title: "Hoàn thành nhiệm vụ bắt buộc còn lại", detail: unifiedProfile.progress.note, action: "Vào học tập", tab: "learning", arg: undefined }
+      ? { title: "Hoàn thành nhiệm vụ bắt buộc còn lại", detail: "Mở Học tập để làm bài bắt buộc tiếp theo.", action: "Vào học tập", tab: "learning", arg: undefined }
       : unifiedProfile.summary.practiceCount === 0
         ? { title: "Làm bài tự luyện đầu tiên", detail: "Kết quả tự luyện giúp xác định nội dung cần củng cố.", action: "Bắt đầu tự luyện", tab: "quiz", arg: undefined }
         : { title: "Duy trì ôn luyện định kỳ", detail: "Xem lại câu sai gần nhất và luyện thêm để giữ vững kiến thức.", action: "Luyện trắc nghiệm", tab: "quiz", arg: undefined };
@@ -510,7 +510,7 @@ export default function ResultsAndRanking({
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-slate-50 p-3 text-sm font-semibold text-slate-800">
           <span>{profileRefreshNotice}</span>
           <span className="flex shrink-0 flex-wrap gap-2">
-            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button>
+            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-[var(--app-color-surface)] px-3 font-extrabold">Tải lại</button>
             <button type="button" onClick={() => setProfileRefreshNotice("")} className="min-h-11 rounded-[9px] px-3 font-extrabold underline">Đóng</button>
           </span>
         </div>
@@ -519,7 +519,7 @@ export default function ResultsAndRanking({
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-slate-50 p-3 text-sm font-semibold text-slate-800">
           <span>Một số mục chưa cập nhật thêm được: {unifiedProfile.unavailable.join(", ")}. Dữ liệu máy chủ đã hiển thị vẫn dùng được.</span>
           <span className="flex shrink-0 flex-wrap gap-2">
-            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button>
+            <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-[var(--app-color-surface)] px-3 font-extrabold">Tải lại</button>
             <button type="button" onClick={() => setProfilePartialDismissed(true)} className="min-h-11 rounded-[9px] px-3 font-extrabold underline">Đóng</button>
           </span>
         </div>
@@ -527,7 +527,7 @@ export default function ResultsAndRanking({
       {subTab === "profile" && !profileLoading && !profile && (profileError || unifiedProfile.partial) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-sm font-semibold text-amber-950">
           <span>{profileError || `Chưa tải được: ${unifiedProfile.unavailable.join(", ")}. Mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
-          <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại hồ sơ</button>
+          <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-[var(--app-color-surface)] px-3 font-extrabold">Tải lại hồ sơ</button>
         </div>
       )}
      
@@ -538,7 +538,7 @@ export default function ResultsAndRanking({
           id="results-bank"
           value={selectedBank}
           onChange={event => setSelectedBank(event.target.value)}
-          className="w-full min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-base sm:text-sm"
+          className="w-full min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 text-base sm:text-sm"
         >
           <option value="">Tất cả kỳ kiểm tra</option>
           {examOptions.map(option => <option key={option.key} value={option.key}>{option.apiSource === "mock" ? "Thi thử — " : "Kiểm tra chính thức — "}{cleanExamTitle(option.title)}</option>)}
@@ -573,7 +573,7 @@ export default function ResultsAndRanking({
               variant="results"
               title="Chưa có kết quả"
               description="Hiện chưa có kết quả cho nội dung đã chọn."
-              className="profile-area-results order-4 bg-white"
+              className="profile-area-results order-4 bg-[var(--app-color-surface)]"
             />
           )}
           
@@ -596,8 +596,8 @@ export default function ResultsAndRanking({
           <section className="profile-area-goal order-2 pixel-surface space-y-3 border-t-[3px] border-t-[var(--app-color-brand-brass)] p-4" aria-labelledby="next-goal-title">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h3 id="next-goal-title" className=" text-sm font-extrabold text-[var(--app-color-text-primary)]">{nextGoal.title}</h3>
-                <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">{nextGoal.detail}</p>
+                <h3 id="next-goal-title" className=" text-sm font-extrabold text-[var(--app-color-text-primary)]">{cleanUserFacingText(nextGoal.title)}</h3>
+                <p className="mt-1 text-xs font-medium leading-relaxed text-[var(--app-color-text-muted)]">{cleanUserFacingText(nextGoal.detail)}</p>
               </div>
               <Button type="button" onClick={() => onNavigate(nextGoal.tab, nextGoal.arg)}>{nextGoal.action}</Button>
             </div>
@@ -615,7 +615,7 @@ export default function ResultsAndRanking({
               <div className="space-y-2">
                   {(unifiedProfile.suggestions || []).slice(1).map(item => (
                   <button key={item.id} type="button" onClick={() => onNavigate(item.action, { topicId: item.topicId, assignmentId: item.assignmentId })} className="block min-h-11 w-full rounded-[10px] bg-[var(--app-color-section)] p-3 text-left text-sm">
-                    <strong>{item.title}</strong><span className="block text-xs text-[var(--app-color-text-muted)]">{item.evidence}</span>
+                    <strong>{cleanUserFacingText(item.title)}</strong><span className="block text-xs text-[var(--app-color-text-muted)]">{cleanUserFacingText(item.evidence)}</span>
                   </button>
                 ))}
               </div>
@@ -667,21 +667,21 @@ export default function ResultsAndRanking({
           <section className="order-3 pixel-surface space-y-3 p-4" aria-label="Nhiệm vụ học tập">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold">Nhiệm vụ học tập</h3>
-              <span className="text-xs font-semibold text-[var(--app-color-text-muted)]">{unifiedProfile.progress.note}</span>
+              
             </div>
             {displayTasks.length ? (
               <div className="space-y-2">
                 {displayTasks.slice(0, 8).map(task => (
                   <div key={task.id || task.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
                     <div className="min-w-0">
-                      <p className="font-bold leading-snug">{task.title}</p>
+                      <p className="font-bold leading-snug">{cleanUserFacingText(task.title)}</p>
                       <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">
                         {task.required ? "Bắt buộc" : "Tự chọn"}{task.remediation ? " · Ôn tập củng cố" : ""}
                         {task.deadline ? ` · Hạn ${formatViDate(task.deadline) || "chưa ghi"}` : ""}
                         {task.completedAt ? ` · Hoàn thành ${formatViDate(task.completedAt) || ""}` : ""}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-extrabold">{task.statusLabel} · {formatViPercent(task.progressPercent, 0)}</span>
+                    <span className="shrink-0 rounded-full bg-[var(--app-color-surface)] px-2.5 py-1 text-xs font-extrabold">{task.statusLabel} · {formatViPercent(task.progressPercent, 0)}</span>
                   </div>
                 ))}
               </div>
@@ -706,12 +706,12 @@ export default function ResultsAndRanking({
             <h3 className="text-sm font-extrabold">Bài thu hoạch và nhận xét</h3>
             {displayReflections.length ? displayReflections.slice(0, 5).map(item => (
               <article key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
-                <p className="font-bold">{item.topicTitle}{item.topicVersion ? ` · Phiên bản ${item.topicVersion}` : ""}</p>
-                <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}</p>
-                {item.content && <p className="mt-2 leading-relaxed">{item.content}</p>}
-                {item.commitment && <p className="mt-1 leading-relaxed"><strong>Cam kết vận dụng:</strong> {item.commitment}</p>}
+                <p className="font-bold">{cleanUserFacingText(item.topicTitle)}{item.topicVersion ? ` · Phiên bản ${item.topicVersion}` : ""}</p>
+                <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{cleanUserFacingText(item.statusLabel)}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}</p>
+                {item.content && <p className="mt-2 leading-relaxed">{cleanUserFacingText(item.content)}</p>}
+                {item.commitment && <p className="mt-1 leading-relaxed"><strong>Cam kết vận dụng:</strong> {cleanUserFacingText(item.commitment)}</p>}
                 {item.instructorComment
-                  ? <p className="mt-2 rounded-[8px] bg-white p-2.5"><strong>Nhận xét của cán bộ:</strong> {item.instructorComment}{item.commentedAt ? ` (${formatViDate(item.commentedAt) || ""})` : ""}</p>
+                  ? <p className="mt-2 rounded-[8px] bg-[var(--app-color-surface)] p-2.5"><strong>Nhận xét của cán bộ:</strong> {cleanUserFacingText(item.instructorComment)}{item.commentedAt ? ` (${formatViDate(item.commentedAt) || ""})` : ""}</p>
                   : <p className="mt-2 text-xs text-[var(--app-color-text-muted)]">Chưa có nhận xét của cán bộ.</p>}
               </article>
             )) : null}
@@ -723,16 +723,16 @@ export default function ResultsAndRanking({
               <div className="space-y-2 text-sm">
                 {displayRemediation.map(item => (
                   <div key={item.id || item.title} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
-                    <p className="font-bold">{item.title}</p>
-                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.statusLabel}{item.beforeScore !== null && item.beforeScore !== undefined ? ` · Trước ${formatViScore(item.beforeScore)}` : ""}{item.afterScore !== null && item.afterScore !== undefined ? ` · Kiểm tra lại ${formatViScore(item.afterScore)}${item.delta !== null && item.delta !== undefined ? ` (${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)})` : ""}` : ""}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${item.sourceTitle}` : ""}</p>
+                    <p className="font-bold">{cleanUserFacingText(item.title)}</p>
+                    <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{cleanUserFacingText(item.statusLabel)}{item.beforeScore !== null && item.beforeScore !== undefined ? ` · Trước ${formatViScore(item.beforeScore)}` : ""}{item.afterScore !== null && item.afterScore !== undefined ? ` · Kiểm tra lại ${formatViScore(item.afterScore)}${item.delta !== null && item.delta !== undefined ? ` (${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)})` : ""}` : ""}{item.deadline ? ` · Hạn ${formatViDate(item.deadline) || "chưa ghi"}` : ""}{item.sourceTitle ? ` · ${cleanUserFacingText(item.sourceTitle)}` : ""}</p>
                   </div>
                 ))}
                 {displayRetests.map(item => (
                   <div key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3">
-                    <p className="font-bold">Kiểm tra lại: {item.title}</p>
+                    <p className="font-bold">Kiểm tra lại: {cleanUserFacingText(item.title)}</p>
                     <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">
                       {item.score !== null ? formatViScore(item.score) : "Chưa có điểm"}{item.submittedAt ? ` · ${formatViDate(item.submittedAt) || ""}` : ""}
-                      {item.delta !== null ? ` · Thay đổi ${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)} điểm so với lượt gốc` : ` · ${item.note}`}
+                      {item.delta !== null ? ` · Thay đổi ${item.delta >= 0 ? "+" : ""}${formatViScore(item.delta, 0)} điểm so với lượt gốc` : ` · ${cleanUserFacingText(item.note)}`}
                     </p>
                   </div>
                 ))}
@@ -744,7 +744,7 @@ export default function ResultsAndRanking({
             <h3 className="text-sm font-extrabold">Thành tích đã công bố</h3>
             {unifiedProfile.achievements.length ? unifiedProfile.achievements.map(item => (
               <div key={item.id || item.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
-                <div><p className="font-bold">{item.title}</p>
+                <div><p className="font-bold">{cleanUserFacingText(item.title)}</p>
                   <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.period ? `Kỳ ${item.period} · ` : ""}{item.statusLabel}{item.confirmedAt ? ` · Xác nhận ${formatViDate(item.confirmedAt) || ""}` : ""}</p></div>
                 <Award size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
               </div>
@@ -792,13 +792,13 @@ export default function ResultsAndRanking({
                 {passwordMessage && <Alert variant="success" description={passwordMessage} />}
                 {passwordError && <Alert variant="danger" description={passwordError} />}
                 <label className="block text-sm font-bold">Mật khẩu hiện tại
-                  <input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                  <input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3" />
                 </label>
                 <label className="block text-sm font-bold">Mật khẩu mới
-                  <input type="password" autoComplete="new-password" value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Ít nhất 8 ký tự, gồm chữ và số" className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                  <input type="password" autoComplete="new-password" value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Ít nhất 8 ký tự, gồm chữ và số" className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3" />
                 </label>
                 <label className="block text-sm font-bold">Xác nhận mật khẩu mới
-                  <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-white px-3" />
+                  <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3" />
                 </label>
                 {passwordChangedAt && <p className="text-xs text-[var(--app-color-text-muted)]">Lần đổi mật khẩu gần nhất: {formatViDate(passwordChangedAt) || "chưa ghi"}</p>}
                 <Button type="submit" loading={passwordBusy}>Đổi mật khẩu</Button>
@@ -1058,9 +1058,7 @@ export default function ResultsAndRanking({
                   type="button"
                   aria-pressed={leaderboardScope === "overall"}
                   onClick={() => { setLeaderboardScope("overall"); scrollAppToTop(); }}
-                  className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
-                    leaderboardScope === "overall" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
-                  }`}
+                  className={`min-h-11 px-3 py-1.5 rounded-lg cursor-pointer transition ${leaderboardScope === "overall" ? "app-selected-option" : "app-unselected-option"}`}
                 >
                   Tất cả học viên
                 </button>
@@ -1068,9 +1066,7 @@ export default function ResultsAndRanking({
                   type="button"
                   aria-pressed={leaderboardScope === "unit"}
                   onClick={() => { setLeaderboardScope("unit"); scrollAppToTop(); }}
-                  className={`px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
-                    leaderboardScope === "unit" ? "bg-white text-[var(--app-color-text-primary)]" : "text-[var(--app-color-text-muted)]"
-                  }`}
+                  className={`min-h-11 px-3 py-1.5 rounded-lg cursor-pointer transition ${leaderboardScope === "unit" ? "app-selected-option" : "app-unselected-option"}`}
                 >
                   Ban CHQS xã Yên Thế
                 </button>
@@ -1109,7 +1105,7 @@ export default function ResultsAndRanking({
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
                   </div>
                 )}
-                className="bg-[var(--app-color-surface)]"
+                className="app-empty-state--grid bg-[var(--app-color-surface)]"
               />
             )}
             {!remoteLoading && !remoteLeaderboardUnsupported && visibleLeaderboard.length === 0 && (
@@ -1128,7 +1124,7 @@ export default function ResultsAndRanking({
                     <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button>
                   </div>
                 )}
-                className="bg-[var(--app-color-surface)]"
+                className="app-empty-state--grid bg-[var(--app-color-surface)]"
               />
             )}
           </div>

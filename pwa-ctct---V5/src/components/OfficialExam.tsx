@@ -764,7 +764,6 @@ export default function OfficialExam({
           Đang tải danh sách Thi thử và Kiểm tra chính thức...
         </div>
       )}
-      {examsLoading && availableExams.length > 0 && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang cập nhật danh sách kiểm tra…</p>}
       {!examsLoading && examsLoadError && availableExams.length === 0 && (
         <EmptyState
           icon={<FileText size={24} />}

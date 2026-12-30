@@ -13,7 +13,7 @@ import { Button, Skeleton } from "./ui";
 import { NewsItem } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import { getNewsImageUrl } from "../utils/newsImage";
-import { displayPersonName, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViScore, friendlySourceName } from "../utils/display";
+import { cleanUserFacingText, displayPersonName, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViScore, friendlySourceName } from "../utils/display";
 import { bestLessonQuizScore, dedupeAssignments, dedupeTopics, deriveLessonCompleted, pickReflection, rankTodayTasks, reflectionState, reminderTasks, requiredProgress, isAssignmentDone } from "../utils/learnerHome";
 import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
@@ -59,9 +59,10 @@ export default function Dashboard({
   const [spacedReviews, setSpacedReviews] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [sourceErrors, setSourceErrors] = useState<Record<string, boolean>>({});
+  const [sourcesLoading, setSourcesLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
   useEffect(()=>{let active=true;const token=apiClient.getAuthToken();const guard=`${user.id}:${token||""}`;
-    setServerReflections([]);setServerReviews([]);setSpacedReviews([]);setSessions([]);setMyAssignments([]);
+    setSourcesLoading(true);setServerReflections([]);setServerReviews([]);setSpacedReviews([]);setSessions([]);setMyAssignments([]);
     const still=()=>active&&guard===`${user.id}:${apiClient.getAuthToken()||""}`;
     Promise.allSettled([
       educationQualityService.loadRemoteRecords(),
@@ -77,13 +78,13 @@ export default function Dashboard({
       }else errors.records=true;
       if(reviews.status==="fulfilled")setServerReviews(reviews.value as any[]);else errors.reviews=true;
       if(sessionRows.status==="fulfilled"){const v:any=sessionRows.value;setSessions(Array.isArray(v)?v:v?.items||v?.sessions||[]);}else errors.sessions=true;
-      setSourceErrors(errors);
+      setSourceErrors(errors);setSourcesLoading(false);
     });return ()=>{active=false;};},[user.id,reloadTick]);
   useEffect(()=>{let active=true;setAssignmentsLoading(true);setAssignmentsError(false);
     learningService.getMyAssignments().then((x:any)=>{if(!active)return;const items=Array.isArray(x)?x:x?.items||[];
       setMyAssignments(dedupeAssignments(items));})
     .catch(()=>{if(active)setAssignmentsError(true);}).finally(()=>{if(active)setAssignmentsLoading(false);});
-    return ()=>{active=false;};},[user.id, topics.length, reloadTick]);
+    return ()=>{active=false;};},[user.id, reloadTick]);
   const navigate = (tab: string, arg?: any) => onNavigate(tab, arg);
 
   const getTopicProgress = (topicId: string) => {
@@ -113,7 +114,8 @@ export default function Dashboard({
     assignments: myAssignments, topics: audienceSortedTopics, progressByTopic,
     exams, submittedExamIds, sessions, spacedReviews, learner: user
   });
-  const priorityTask = todayTasks[0] || null;
+  const heroLoading = assignmentsLoading || sourcesLoading;
+  const priorityTask = heroLoading ? null : todayTasks[0] || null;
   // One task, one place on Home: the hero priority task is not repeated
   // in Nhắc việc, and reminded tasks are not repeated in Việc tiếp theo.
   const reminders = reminderTasks(todayTasks).filter(t => t !== priorityTask);
@@ -129,12 +131,12 @@ export default function Dashboard({
   // Nhãn hiển thị không lặp ý: badge "Bắt buộc" + detail "Bài bắt buộc · …"
   // chỉ giữ badge và phần detail còn lại (không đổi dữ liệu/ưu tiên nhiệm vụ).
   const taskMeta = (task: { badge: string; detail: string }) => {
-    const segments = task.detail.split(" · ").map(part => part.trim()).filter(Boolean);
+    const segments = cleanUserFacingText(task.detail).split(" · ").map(part => part.trim()).filter(Boolean);
     const badge = task.badge.trim().toLocaleLowerCase("vi");
     const first = (segments[0] || "").toLocaleLowerCase("vi");
     const redundantFirst = Boolean(badge) && first.includes(badge) &&
       /^(bài|nhiệm vụ|ôn tập)\b/.test(first) && segments[0].split(/\s+/).length <= 5;
-    return [task.badge, ...(redundantFirst ? segments.slice(1) : segments)].filter(Boolean).join(" · ");
+    return [cleanUserFacingText(task.badge), ...(redundantFirst ? segments.slice(1) : segments)].filter(Boolean).join(" · ");
   };
   const required = requiredProgress({ assignments: myAssignments, topics: uniqueTopics, progressByTopic, learner: user });
   const nextAssigned = todayTasks.filter(t => (t.kind === "assignment" || t.kind === "remediation") && t !== priorityTask && !remindedKeys.has(t.businessKey || t.reminderKey));
@@ -173,42 +175,42 @@ export default function Dashboard({
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
             {(assignmentsError || Object.keys(sourceErrors).length>0) && <div className="mt-2 text-sm font-semibold text-amber-900" role="alert"><p>Chưa tải được: {[assignmentsError ? "nhiệm vụ được giao" : "", sourceErrors.records ? "bản ghi chất lượng" : "", sourceErrors.reviews ? "bài xem lại" : "", sourceErrors.sessions ? "lớp tập trung" : ""].filter(Boolean).join(", ")} (lỗi tải, không phải chưa có nhiệm vụ). Phần đã tải vẫn hiển thị.</p><button type="button" className="mt-1 min-h-11 font-bold underline" onClick={()=>setReloadTick(x=>x+1)}>Thử tải lại</button></div>}
             <h2 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
-              {priorityTask ? priorityTask.title : assignmentsLoading ? "Đang tải nhiệm vụ…" : assignmentsError ? "Chưa tải được nhiệm vụ" : "Đã hoàn thành các nhiệm vụ hiện có"}
+              {priorityTask ? cleanUserFacingText(priorityTask.title) : heroLoading ? "Đang tải nhiệm vụ…" : assignmentsError ? "Chưa tải được nhiệm vụ" : "Đã hoàn thành các nhiệm vụ hiện có"}
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--app-color-text-muted)]">
-              {priorityTask ? taskMeta(priorityTask) : assignmentsLoading||assignmentsError ? "Số liệu chưa được xác nhận từ máy chủ." : "Đồng chí có thể tự học thêm hoặc ôn lại nội dung đã học."}
+              {priorityTask ? taskMeta(priorityTask) : heroLoading||assignmentsError ? "Số liệu chưa được xác nhận từ máy chủ." : "Đồng chí có thể tự học thêm hoặc ôn lại nội dung đã học."}
             </p>
             <div className="mt-4">
               <div className="flex items-center justify-between gap-3 text-sm font-semibold text-[var(--app-color-text-secondary)]">
                 <span>Nhiệm vụ bắt buộc</span>
-                <span>{assignmentsLoading||assignmentsError ? "Chưa xác nhận" : required.total ? `${required.done}/${required.total} · ${formatPercentVi(required.percent ?? 0)}` : "Chưa có nhiệm vụ bắt buộc"}</span>
+                <span>{heroLoading||assignmentsError ? "Chưa xác nhận" : required.total ? `${required.done}/${required.total} · ${formatPercentVi(required.percent ?? 0)}` : "Chưa có nhiệm vụ bắt buộc"}</span>
               </div>
-              {required.percent !== null && (
+              {!heroLoading && required.percent !== null && (
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(required.percent)} aria-label={`Tiến độ nhiệm vụ bắt buộc ${formatPercentVi(required.percent)}`}>
                 <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, required.percent))}%` }} />
               </div>)}
             </div>
             <Button
               type="button"
-              disabled={Boolean(priorityTask && !priorityTask.actionable)}
+              disabled={heroLoading || Boolean(priorityTask && !priorityTask.actionable)}
               onClick={() => priorityTask ? openTask(priorityTask) : navigate("learning")}
               variant="primary"
               rightIcon={<ChevronRight size={17} />}
               id="btn-priority-task-action"
               className="mt-4 min-h-11 w-full px-5 text-[15px] sm:w-auto"
             >
-              {priorityTask && !priorityTask.actionable ? "Chưa đến giờ mở" : priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation"||priorityTask?.kind==="spaced" ? "Ôn tập củng cố ngay" : priorityTask?.kind==="session" ? "Mở buổi học" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
+              {heroLoading ? "Đang tải…" : priorityTask && !priorityTask.actionable ? "Chưa đến giờ mở" : priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation"||priorityTask?.kind==="spaced" ? "Ôn tập củng cố ngay" : priorityTask?.kind==="session" ? "Mở buổi học" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
             </Button>
             <p className="mt-3 text-sm text-[var(--app-color-text-muted)]">Kết quả gần nhất: <strong className="text-[var(--app-color-text-primary)]">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</strong></p>
             </div>
           </section>
 
-          {(reminders.length > 0 || nextAssigned.length > 0 || nextSelfStudy.length > 0) && (
+          {!heroLoading && (reminders.length > 0 || nextAssigned.length > 0 || nextSelfStudy.length > 0) && (
             <section className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="next-tasks-title">
               <h2 id="next-tasks-title" className="text-sm font-extrabold">Việc tiếp theo</h2>
-              {reminders.length > 0 && <div className="mt-2 rounded-[9px] border border-amber-300 bg-amber-50 px-3 py-1"><h3 className="pt-2 text-[13px] font-extrabold">Nhắc việc</h3><div className="divide-y divide-amber-200">{reminders.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span>{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
-              {nextAssigned.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Được giao</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextAssigned.map(task => <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
-              {nextSelfStudy.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Tự học và ôn tập</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextSelfStudy.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
+              {reminders.length > 0 && <div className="mt-2 rounded-[9px] border border-amber-300 bg-amber-50 px-3 py-1"><h3 className="pt-2 text-[13px] font-extrabold">Nhắc việc</h3><div className="divide-y divide-amber-200">{reminders.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70"><span className="min-w-0"><strong className="block line-clamp-2" title={cleanUserFacingText(task.title)}>{cleanUserFacingText(task.title)}</strong><span>{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
+              {nextAssigned.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Được giao</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextAssigned.map(task => <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={cleanUserFacingText(task.title)}>{cleanUserFacingText(task.title)}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
+              {nextSelfStudy.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Tự học và ôn tập</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextSelfStudy.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={cleanUserFacingText(task.title)}>{cleanUserFacingText(task.title)}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
             </section>
           )}
 
@@ -234,8 +236,7 @@ export default function Dashboard({
               ))}
               {dashboardNotices.length === 0 && newsLoading && (
                 <div role="status" aria-live="polite" aria-busy="true">
-                  <p className="py-2 text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải tin mới…</p>
-                  <Skeleton variant="news" />
+                  <span className="app-visually-hidden">Đang tải tin mới</span><Skeleton variant="news" />
                 </div>
               )}
               {dashboardNotices.length === 0 && !newsLoading && (

@@ -520,7 +520,7 @@ export default function LearningCenter({
     return (
       <AppPage variant="plain" id="learning-topic-detail-view">
         <AppContainer bleed>
-          <AppStack gap="lg" className="relative">
+          <AppStack gap="lg" className="app-lesson-detail relative pb-[calc(24px+env(safe-area-inset-bottom))]">
         {/* Sticky Header with Back Button */}
         <div className="sticky top-0 bg-[var(--app-color-surface-soft)]/95 backdrop-blur-md flex items-center justify-between py-2 border-b border-[var(--app-color-divider)] z-20">
           <button type="button"
@@ -752,7 +752,7 @@ export default function LearningCenter({
                 <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-base outline-none focus:border-[var(--app-color-brand-primary)]" />
               </div>
               <button type="button" onClick={saveReflection} disabled={reflectionBusy || reflectionState(reflectionFor(detailTopic.id)) === "reviewed" || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "reviewed" ? "Bài thu hoạch đã được duyệt" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
-              {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
+              {reflectionMessage && <p role="status" className="text-sm font-semibold text-[var(--app-color-success-text)]">{reflectionMessage}</p>}
             </div>
           </section>
         </div>
@@ -793,7 +793,7 @@ export default function LearningCenter({
                             className={`flex min-h-11 items-center gap-2 rounded-[9px] border p-2.5 cursor-pointer ${
                               correctAfterSubmit ? "bg-green-50 border-green-300 text-green-900" :
                               wrongAfterSubmit ? "bg-red-50 border-red-200 text-red-900" :
-                              selected ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-primary)] text-[var(--app-color-brand-primary-dark)]" : "bg-white border-[var(--app-color-border)] text-[var(--app-color-text-secondary)]"
+                              selected ? "app-selected-option font-bold" : "app-unselected-option"
                             }`}
                           >
                             <input
@@ -851,7 +851,7 @@ export default function LearningCenter({
         )}
 
         {/* Bottom Interactive Learning Panel */}
-        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 mt-4 flex flex-col gap-3 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] lg:bottom-2 md:flex-row md:items-center md:justify-between">
+        <div className="app-lesson-sticky-action mt-4 flex flex-col gap-3 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] lg:bottom-2 md:flex-row md:items-center md:justify-between">
           <p className="text-base font-bold text-[var(--app-color-text-primary)]">Hoàn thành bài học</p>
           
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1058,17 +1058,17 @@ export default function LearningCenter({
           <>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="learning-topics-list-grid">
               {primaryTopics.length > 0 ? primaryTopics.map(renderTopicCard) : topicsDisplay.mode === "loading" ? (
-                <div className="space-y-3 py-4" id="learning-loading-state" role="status" aria-busy="true" aria-label="Đang tải danh sách bài học">
+                <div className="app-empty-state app-empty-state--grid space-y-3 py-4" id="learning-loading-state" role="status" aria-busy="true" aria-label="Đang tải danh sách bài học">
                   <Skeleton variant="card" /><Skeleton variant="card" /><Skeleton variant="card" />
                 </div>
               ) : topicsDisplay.mode === "error" ? (
-                <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-load-error-state" role="alert">
+                <div className="app-empty-state app-empty-state--grid app-surface-soft flex flex-col items-center gap-2 py-6 text-center text-[var(--app-color-text-muted)]" id="learning-load-error-state" role="alert">
                   <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
                   <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa tải được danh sách bài học</p>
                   <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">Đồng chí bấm “Thử lại phần chưa tải” ở thông báo phía trên hoặc tải lại trang khi có mạng.</p>
                 </div>
               ) : (
-                <div className="app-surface-soft flex flex-col items-center gap-2 py-8 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
+                <div className="app-empty-state app-empty-state--grid app-surface-soft flex flex-col items-center gap-2 py-6 text-center text-[var(--app-color-text-muted)]" id="learning-empty-state">
                   <BookOpen size={32} className="text-[var(--app-color-text-muted)]" />
                   <p className="text-xs font-bold text-[var(--app-color-text-secondary)]">{topics.length ? "Chưa có bài học phù hợp với bộ lọc" : "Chưa có bài học đã phát hành"}</p>
                   <p className="text-caption max-w-xs text-[var(--app-color-text-muted)] px-4">{topics.length ? "Đồng chí thử thay đổi từ khóa hoặc bộ lọc; các bài học khác nằm ở mục Xem thêm." : "Khi bài giảng được phát hành, nội dung sẽ hiển thị tại đây."}</p>
