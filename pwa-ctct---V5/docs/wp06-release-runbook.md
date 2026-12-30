@@ -462,3 +462,20 @@ thực hiện hai kiểm chứng đó.
    espeak nên mục này BLOCKED. Product Owner chạy checklist NVDA/
    VoiceOver Admin + Người học trong ma trận một lần và gửi kết quả;
    accessibility tree không thay thế bằng chứng nghe thật.
+
+
+## Khắc phục tràn ngang 670px (baseline 7a12cf2)
+
+1. Chỉ upload frontend/CSS/verifier lên PR #4; không deploy lại
+   Apps Script, không merge/Production.
+2. Cùng tab Preview đúng HEAD mới: Người học synthetic chạy learner
+   probe, Admin synthetic chạy Golden rồi `?wp06_verify=1`. Kiểm thêm
+   cửa sổ hẹp quanh 670px: `NO-HORIZONTAL-OVERFLOW` phải PASS với
+   `scrollWidth <= clientWidth + 1`; nếu FAIL, evidence ghi
+   `offenders=[tag#id.class left/right client/scroll]` để sửa đúng
+   phần tử, không nới tiêu chí và không thêm `overflow-x:hidden`.
+3. Viewport matrix 360/390/430/768/1024/1366/1920 phải PASS;
+   `overflowOffenders` chỉ xuất hiện khi còn tràn thật trong iframe.
+4. Ghi HEAD/CI/Deploy ID mới vào RC manifest; backup thật 3/3 và
+   learner/Golden phải chạy lại ở HEAD mới vì evidence gắn commitRef.
+   NVDA/VoiceOver thật + version deployment Apps Script vẫn ghi riêng.

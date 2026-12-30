@@ -720,3 +720,32 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   verifier live backup thật 3/3 PASS, và có kết quả spot-check
   NVDA/VoiceOver thật. Bảy Release Gate vẫn PENDING PRODUCTION
   AUTHORIZATION; Production NO-GO, không merge.
+
+
+## Khắc phục FAIL live 7a12cf2 — NO-HORIZONTAL-OVERFLOW 670px
+
+- Live tại HEAD `7a12cf2`: backup thật 3/3, learner/Golden/manifest/
+  pagination/RBAC/remediation PASS; còn FAIL a11y
+  `NO-HORIZONTAL-OVERFLOW viewport=670x491 scrollWidth=910`.
+- Nguyên nhân: dòng evidence dài không dấu cách (danh sách
+  `probes=auth:...,...`, commit/checksum) trong `<pre>` chỉ có
+  `whitespace-pre-wrap` nên không tự bẻ, đẩy bề rộng tài liệu vượt
+  viewport quanh 670px. Không nới assertion, không che bằng
+  `overflow-x:hidden`.
+- Sửa thật: log verifier/learner-probe và `pre/code` trong shell
+  Admin/Người học dùng `overflow-wrap:anywhere` + `word-break:break-word`,
+  shell verifier/frame host `w-full min-w-0 max-w-full`; quanh
+  ≤1023px con flex/grid trong Admin/Người học `min-width:0`, chữ dài
+  tự xuống dòng, media/table không vượt khung. Bảng/nav cuộn ngang
+  trong khung riêng giữ nguyên.
+- Evidence: `NO-HORIZONTAL-OVERFLOW` và `VIEWPORT-MATRIX` ghi phần tử
+  gây tràn (tag/id/class, left/right, client/scroll) nếu còn, loại trừ
+  nội dung trong khung cuộn ngang chủ đích. Tiêu chí giữ nguyên:
+  `scrollWidth <= clientWidth + 1` và không còn offender.
+- Chỉ frontend/CSS/verifier, không deploy lại 3 Apps Script TEST.
+  Sau upload PR #4 ghi HEAD/CI/Deploy ID mới, chạy lại cùng tab
+  learner probe → Golden → `?wp06_verify=1` (kể cả viewport hẹp quanh
+  670px nếu trình duyệt cho phép), FAIL=0/BLOCKED=0 mới xét DONE TEST.
+  NVDA/VoiceOver thật và số version deployment Apps Script vẫn là
+  giới hạn riêng; bảy Release Gate PENDING PRODUCTION AUTHORIZATION,
+  Production NO-GO, không merge.
