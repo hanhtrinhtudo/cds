@@ -264,10 +264,12 @@ export async function collectAnalyticsPages(
 ): Promise<AnalyticsEventRecord[]> {
   const all: AnalyticsEventRecord[] = []; const seen = new Set<string>();
   let cursor: string | undefined; const seenCursors = new Set<string>(); let expectedTotal: number | undefined;
+  let rawFetched = 0;
   for (let page = 0; page < maxPages; page++) {
     const result = await fetchPage(cursor);
     const items = result.items || [];
     if (result.total !== undefined) { if (expectedTotal !== undefined && result.total !== expectedTotal) throw new AnalyticsError("ANALYTICS_INCOMPLETE", true); expectedTotal = result.total; }
+    rawFetched += items.length;
     items.forEach(item => { const k = String(item.eventId || ""); if (!k || !seen.has(k)) { if (k) seen.add(k); all.push(item); } });
     if (result.hasNext === undefined && result.total === undefined) {
       // Backend chưa phân trang: trang đầy giới hạn nghĩa là có thể còn
@@ -276,7 +278,11 @@ export async function collectAnalyticsPages(
       return normalizeAnalyticsEvents(all);
     }
     if (!result.hasNext) {
-      if (result.total !== undefined && all.length !== result.total)
+      // total của máy chủ là số dòng; dòng trùng eventId trong nguồn bị
+      // khử trùng theo định nghĩa sự kiện duy nhất nên số duy nhất có
+      // thể nhỏ hơn total mà dữ liệu vẫn đủ (đã nhận đủ mọi dòng).
+      // Chỉ báo thiếu khi chưa nhận đủ dòng và số duy nhất cũng lệch.
+      if (result.total !== undefined && all.length !== result.total && rawFetched !== result.total)
         throw new AnalyticsError("ANALYTICS_INCOMPLETE", true);
       return normalizeAnalyticsEvents(all);
     }

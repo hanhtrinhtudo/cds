@@ -397,9 +397,11 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const learningEvents = events.filter(e => ["OPEN_TOPIC", "READ_PROGRESS", "MARK_COMPLETE", "QUIZ_SUBMIT"].includes(e.eventType));
   const activityState = sourceState("analytics") !== "ok" ? sourceState("analytics") : events.length ? "ok" : "empty";
   const activity: ReportMetric[] = [
-    { label: "Người đã đăng nhập", value: activityState === "ok" ? distinctPeople(loginEvents) : activityState === "empty" ? 0 : null, detail: `${loginEvents.length} lượt đăng nhập` },
-    { label: "Người có hoạt động học", value: activityState === "ok" ? distinctPeople(learningEvents) : activityState === "empty" ? 0 : null },
-    { label: "Bài học đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận` },
+    // Nguồn hoạt động lỗi: 3 chỉ số để trống (không phải 0) và chi tiết
+    // ghi rõ lỗi tải, không hiện "0 lượt" gây hiểu nhầm thiếu số thật.
+    { label: "Người đã đăng nhập", value: activityState === "ok" ? distinctPeople(loginEvents) : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? `${loginEvents.length} lượt đăng nhập` : "Chưa tải được hoạt động học tập từ máy chủ" },
+    { label: "Người có hoạt động học", value: activityState === "ok" ? distinctPeople(learningEvents) : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? undefined : "Chưa tải được hoạt động học tập từ máy chủ" },
+    { label: "Bài học đã hoàn thành (duy nhất)", value: activityState === "ok" ? uniqueCompletions.size : activityState === "empty" ? 0 : null, detail: activityState === "ok" || activityState === "empty" ? `${events.filter(e => e.eventType === "MARK_COMPLETE").length} sự kiện ghi nhận` : "Chưa tải được hoạt động học tập từ máy chủ" },
     { label: "Quân số hiện tại thuộc phạm vi lọc", value: scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u))).length,
       detail: `Đang phục vụ ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "active").length} · tạm vắng ${scopeUsers.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "temporarily_absent").length}; đã ra khỏi lực lượng ${militiaPeople.filter(u => matchVillageCategory(userVillageId(u), userCategory(u)) && normalizeForceStatus(u.forceStatus) === "left_force").length} không tính vào quân số hiện tại (lịch sử kết quả vẫn giữ)` }
   ];
