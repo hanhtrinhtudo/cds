@@ -8,7 +8,7 @@ export type SourceLoadStates = Record<string, LoadState<any>>;
 
 export const loadingState = <T>(previous?: LoadState<T>): LoadState<T> =>
   previous?.data != null
-    ? { ...previous, status: "stale" }
+    ? { ...previous, status: "stale", error: "" }
     : { status: "loading", data: null, error: "", updatedAt: null };
 
 export const successState = <T>(data: T, now = new Date()): LoadState<T> => ({
