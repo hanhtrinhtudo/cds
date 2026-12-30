@@ -62,7 +62,7 @@ export function ChatComposer({
             aria-label="Nhập câu hỏi cho AI Chính trị viên"
             enterKeyHint="send"
             autoComplete="off"
-            className="motion-interactive flex-1 h-11 px-4 text-sm bg-[var(--app-color-surface-soft)] rounded-full focus:outline-none focus:ring-2 focus:ring-red-700 min-w-0"
+            className="motion-interactive flex-1 h-11 px-4 text-sm bg-[var(--app-color-surface-soft)] rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-800/40 min-w-0"
           />
           <IconButton
             type="submit"
