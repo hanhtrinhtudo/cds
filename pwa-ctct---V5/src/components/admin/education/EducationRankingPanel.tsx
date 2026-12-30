@@ -14,7 +14,7 @@ export default function EducationRankingPanel({ title = "Xếp hạng", analytic
     <section className="space-y-2">
       <AppHeading level="h2" variant="title">{title}</AppHeading>
       {!analyticsAvailable || items.length === 0 ? (
-        <EducationEmptyState title="Chưa có dữ liệu xếp hạng" description="Bảng xếp hạng sẽ hiển thị khi có đủ dữ liệu phân tích hợp lệ." />
+        <EducationEmptyState title="Chưa có dữ liệu xếp hạng" />
       ) : (
         <div className="space-y-2">
           {items.map(item => (

@@ -22,7 +22,7 @@ export default function EducationTrendPanel({ title = "Xu hướng và chuyên m
     <section className="space-y-2">
       <AppHeading level="h2" variant="title">{title}</AppHeading>
       {!analyticsAvailable ? (
-        <EducationEmptyState title="Chưa có dữ liệu phân tích" description="Chưa thể hiển thị xu hướng khi kho phân tích chưa sẵn sàng." />
+        <EducationEmptyState title="Chưa có dữ liệu phân tích" />
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {items.map(item => (

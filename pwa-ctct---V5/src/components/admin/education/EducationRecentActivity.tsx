@@ -13,7 +13,7 @@ export default function EducationRecentActivity({ analyticsAvailable, items }: E
     <section className="space-y-2">
       <AppHeading level="h2" variant="title">Hoạt động gần đây</AppHeading>
       {!analyticsAvailable || items.length === 0 ? (
-        <EducationEmptyState title="Chưa có hoạt động gần đây" description="Hoạt động sẽ xuất hiện khi hệ thống ghi nhận hoạt động phù hợp." />
+        <EducationEmptyState title="Chưa có hoạt động gần đây" />
       ) : (
         <div className="space-y-2">
           {items.map(item => (
