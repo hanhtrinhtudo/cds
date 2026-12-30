@@ -1007,7 +1007,7 @@ export default function LearningCenter({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
-        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.showCounts ? `${filteredTopics.length} bài học` : topicsDisplay.countLabel}</p>
+        <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.showCounts ? `${filteredTopics.length} bài học thuộc diện trong danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành)` : topicsDisplay.countLabel}</p>
         {hasActiveFilter && <button type="button" onClick={clearFilters} className="min-h-11 px-2 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:underline">Xóa tìm kiếm và bộ lọc</button>}
       </div>
 

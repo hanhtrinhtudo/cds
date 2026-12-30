@@ -36,6 +36,7 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
 import { currentForceScopeUsers, dedupeUsersByAccount, organizationSubtreeStats, paginateRows } from "../utils/adminDisplay";
 import { ViDateInput, ViDateTimeInput } from "./ui/ViDateInput";
+import PaginationControls, { pageView } from "./ui/PaginationControls";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -240,6 +241,8 @@ export default function AdminPanel({
   const [newExamSelectedTopicIds, setNewExamSelectedTopicIds] = useState<string[]>([]);
   const [questionFilter, setQuestionFilter] = useState("all");
   const [questionPage, setQuestionPage] = useState(1);
+  const [pendingUserPage, setPendingUserPage] = useState(1);
+  const [approvedUserPage, setApprovedUserPage] = useState(1);
   const [examOverrides, setExamOverrides] = useState<Record<string, Partial<Exam>>>({});
   const [examActionMessage, setExamActionMessage] = useState("");
   const [examActionBusyId, setExamActionBusyId] = useState("");
@@ -444,6 +447,9 @@ export default function AdminPanel({
   };
   const visiblePendingUsers = pendingUsers.filter(matchesUserFilters);
   const visibleApprovedUsers = approvedUsers.filter(matchesUserFilters);
+  const pendingUserView = pageView(visiblePendingUsers, pendingUserPage, 20);
+  const approvedUserView = pageView(visibleApprovedUsers, approvedUserPage, 20);
+  useEffect(() => { setPendingUserPage(1); setApprovedUserPage(1); }, [userSearch, userStatusFilter, userRoleFilter, userUnitFilter]);
   const roleLabel = (role: UserRole | string) => roleLabelOf(role);
   const isSystemAdmin = canonicalRole(currentUser.role) === UserRole.ADMIN;
   const runUserStatusAction = async (user: User, status: AccountStatus) => {
@@ -1120,7 +1126,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             </h3>
 
             {visiblePendingUsers.length > 0 ? (
-              visiblePendingUsers.map(u => {
+              pendingUserView.rows.map(u => {
                 const unitName = resolveUserUnitName(u, units);
                 return (
                   <div key={u.id} className="flex flex-col gap-3 rounded-[var(--app-radius-card)] border border-amber-100 bg-amber-50/60 p-4 text-xs app-shadow-low">
@@ -1170,6 +1176,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             )}
           </div>
 
+          <PaginationControls {...pendingUserView} label="tài khoản chờ phê duyệt" onPageChange={setPendingUserPage} />
           {/* B. Approved military list */}
           <div className="space-y-2">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1">
@@ -1177,7 +1184,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             </h3>
 
             <div className="space-y-2.5">
-              {visibleApprovedUsers.map(u => {
+              {approvedUserView.rows.map(u => {
                 const unitName = resolveUserUnitName(u, units);
                 return (
                   <div key={u.id} className="pixel-surface flex flex-col gap-3 p-4">
@@ -1250,6 +1257,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                 </div>
               )}
             </div>
+            <PaginationControls {...approvedUserView} label="tài khoản đã duyệt" onPageChange={setApprovedUserPage} />
           </div>
         </div>
       )}
@@ -1258,7 +1266,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
       {adminTab === "topics" && canEditContent && !isStaticLegacyMode && (
         <div className="space-y-3 motion-fade-in" id="admin-topics-subpanel">
           <div className="flex justify-between items-center px-1">
-            <h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2>
+            <div><h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2><p className="text-caption font-semibold text-[var(--app-color-text-muted)]">{topics.length} chuyên đề/bài học trong danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành); khác số bản ghi bài giảng quản trị mọi trạng thái ở Kế hoạch/Tổ chức giáo dục.</p></div>
             <button type="button"
               onClick={() => setShowAddTopicForm(!showAddTopicForm)}
               aria-expanded={showAddTopicForm}
@@ -1653,7 +1661,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             </form>
           )}
 
-          <QuestionBankPanel currentUser={currentUser} topics={topics} primarySuppressed={showAddExamForm} onFormOpenChange={setQuestionFormOpen} />
+          <QuestionBankPanel currentUser={currentUser} topics={topics} primarySuppressed={Boolean(onAddExam && !examReadOnly && canEditExams) || showAddExamForm} onFormOpenChange={setQuestionFormOpen} />
 
           <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
             <h4 className="px-1 font-extrabold text-xs">{examDisplay.heading}</h4>

@@ -21,7 +21,7 @@ import { ReviewPack, ReviewSourceType, reviewService } from "../services/reviewS
 import { Alert, Button, EmptyState } from "./ui";
 import { RankingRow, ReviewAnswerCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
-import { avatarInitial, cleanExamTitle, cleanUserFacingText, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
+import { avatarInitial, cleanExamTitle, cleanUserFacingText, displayPersonName, displayUnitName, formatOptionText, formatPercentVi, formatViDate, formatViDateTimeSaigon, formatViMonthInText, formatViPercent, formatViScore, normalizePercentValue, overallLearningPercent, stripLeadingQuestionNumber } from "../utils/display";
 import { applyRankingPrivacy, normalizeLeaderboardRow, selectLeaderboardScope } from "../utils/leaderboard";
 import { permissionService } from "../services/permissionService";
 import { scrollAppToTop } from "../utils/scroll";
@@ -745,7 +745,7 @@ export default function ResultsAndRanking({
             {unifiedProfile.achievements.length ? unifiedProfile.achievements.map(item => (
               <div key={item.id || item.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
                 <div><p className="font-bold">{cleanUserFacingText(item.title)}</p>
-                  <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.period ? `Kỳ ${item.period} · ` : ""}{item.statusLabel}{item.confirmedAt ? ` · Xác nhận ${formatViDate(item.confirmedAt) || ""}` : ""}</p></div>
+                  <p className="mt-0.5 text-xs text-[var(--app-color-text-muted)]">{item.period ? `Kỳ ${formatViMonthInText(item.period).replace(/^tháng /, "")} · ` : ""}{item.statusLabel}{item.confirmedAt ? ` · Xác nhận ${formatViDate(item.confirmedAt) || ""}` : ""}</p></div>
                 <Award size={18} className="text-[var(--app-color-brand-primary)]" aria-hidden="true" />
               </div>
             )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích đã biểu dương/công bố.</p>}

@@ -31,7 +31,7 @@ import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
-import { displayPersonName, formatPercentVi, formatViDateTime, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
+import { cleanUserFacingText, displayPersonName, formatPercentVi, formatViDateTime, formatViMonthInText, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
 import { ViDateInput, ViMonthInput } from "./ui/ViDateInput";
 import { dueMandatoryCompletion, qualityDateLabel, resolveAssignmentCompletion, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { isOfficialPass, last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
@@ -75,6 +75,7 @@ const labelClass = "block text-sm font-bold text-[var(--app-color-text-primary)]
 const cardClass = "pixel-surface p-4 sm:p-5";
 const today = () => new Date().toISOString().slice(0, 10);
 const dateLabel = (value?: string) => qualityDateLabel(value);
+const cleanNote = (value?: unknown) => cleanUserFacingText(formatViMonthInText(value));
 const numberOrUndefined = (value: string) => value.trim() === "" ? undefined : Number(value);
 
 export default function PoliticalEducationQualityCenter({
@@ -113,7 +114,7 @@ export default function PoliticalEducationQualityCenter({
 
   const learners = useMemo(() => {
     if (!canManageQuality) return [user];
-    const members = users.filter(item => item.role === UserRole.MEMBER);
+    const members = dedupeUsersByAccount(users.filter(item => item.role === UserRole.MEMBER));
     return members.length ? members : [];
   }, [canManageQuality, user, users]);
 
@@ -718,7 +719,7 @@ export default function PoliticalEducationQualityCenter({
               </select></div>
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
               <strong>Căn cứ từ dữ liệu của người học:</strong>{" "}
-              {formEvidence.summary}
+              {cleanNote(formEvidence.summary)}
             </div>
             <div><label className={labelClass} htmlFor="remediation-reason">Căn cứ bổ sung (nếu có)</label>
               <textarea id="remediation-reason" required rows={3} className={inputClass} value={remediation.reason} onChange={event => setRemediation({ ...remediation, reason: event.target.value })} placeholder="Để trống nếu dùng căn cứ hệ thống ở trên" /></div>
@@ -768,16 +769,16 @@ export default function PoliticalEducationQualityCenter({
                   <p className="mt-1 text-[var(--app-color-text-muted)]">
                     {unitLabelOf(users.find(item => item.id === plan.learnerId))}{plan.unitName ? ` · ${plan.unitName}` : ""} · Người lập: {personName(plan.createdBy, "Cán bộ quản lý")}
                   </p>
-                  <p className="mt-2 text-[var(--app-color-text-muted)]"><strong>Căn cứ:</strong> {plan.evidenceSummary || plan.reason}</p>
-                  {plan.reason && plan.evidenceSummary && plan.reason !== plan.evidenceSummary && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Ghi chú cán bộ:</strong> {plan.reason}</p>}
-                  <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Biện pháp:</strong> {plan.action} · Hạn {dateLabel(plan.dueDate)}</p>
+                  <p className="mt-2 text-[var(--app-color-text-muted)]"><strong>Căn cứ:</strong> {cleanNote(plan.evidenceSummary || plan.reason)}</p>
+                  {plan.reason && plan.evidenceSummary && plan.reason !== plan.evidenceSummary && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Ghi chú cán bộ:</strong> {cleanNote(plan.reason)}</p>}
+                  <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Biện pháp:</strong> {cleanNote(plan.action)} · Hạn {dateLabel(plan.dueDate)}</p>
                   {(() => { const cmp = planComparison(plan); const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
                     return <p className="mt-1 text-[var(--app-color-text-muted)]">
                     <strong>Trước bồi dưỡng:</strong> {cmp.beforeScore === undefined ? "Chưa có điểm nguồn" : formatViScore(Number(cmp.beforeScore))}
                     {" · "}<strong>Sau bồi dưỡng:</strong> {cmp.afterScore === undefined ? "Chưa có lượt kiểm tra lại" : formatViScore(Number(cmp.afterScore))}
                     {delta !== undefined ? ` (${delta >= 0 ? "+" : ""}${formatViNumber(delta, 1)})` : ""}
                   </p>; })()}
-                  {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {plan.completionEvidence}</p>}
+                  {plan.completionEvidence && <p className="mt-1 text-[var(--app-color-text-muted)]"><strong>Minh chứng hoàn thành:</strong> {cleanNote(plan.completionEvidence)}</p>}
                   {canManageRemediation && plan.status !== "completed" && (
                     <div className="mt-3">
                       <label className={labelClass} htmlFor={`completion-evidence-${plan.id}`}>Minh chứng hoàn thành</label>
@@ -835,7 +836,7 @@ export default function PoliticalEducationQualityCenter({
                   <p className="mt-1 text-[var(--app-color-text-muted)]">{personName(item.userId, item.userName)} · {qualityDateLabel(item.createdAt, true)}{item.topicVersion ? ` · Phiên bản bài: ${item.topicVersion}` : ""}</p>
                   <p className="mt-2 whitespace-pre-line">{item.situationResponse}</p>
                   <p className="mt-2 whitespace-pre-line"><strong>Cam kết:</strong> {item.commitment}</p>
-                  {item.reviewNote && <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]"><strong>Nhận xét duyệt:</strong> {item.reviewNote}</p>}
+                  {item.reviewNote && <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]"><strong>Nhận xét duyệt:</strong> {cleanNote(item.reviewNote)}</p>}
                   {canManageQuality && item.userId !== user.id && (item.status || "submitted") === "submitted" && (
                     <div className="mt-3 space-y-2">
                       <label className={labelClass} htmlFor={`review-note-${item.id}`}>Nhận xét duyệt</label>
@@ -881,10 +882,10 @@ export default function PoliticalEducationQualityCenter({
             <div className="mt-3 space-y-3">
               {visibleAssessments.length ? visibleAssessments.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
-                  <strong>{personName(item.learnerId, item.learnerName)} · {item.period}</strong>
+                  <strong>{personName(item.learnerId, item.learnerName)} · {cleanNote(item.period)}</strong>
                   <p className="mt-1 text-[var(--app-color-text-muted)]">{item.unitName || unitLabelOf(users.find(person => person.id === item.learnerId))}</p>
                   <p className="mt-2"><strong>Kết luận:</strong> {item.result || "Bản ghi cũ chưa có kết luận kèm minh chứng"}</p>
-                  <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
+                  <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{cleanNote(item.evidence)}</p>
                   <p className="mt-1 text-xs text-[var(--app-color-text-muted)]">Người ghi: {item.assessorName}</p>
                 </article>
               )) : <EmptyState title="Chưa có đánh giá toàn diện" description={canAssessLearners ? "Ghi kết luận kèm minh chứng kết quả học tập, bồi dưỡng và nhiệm vụ đã quan sát." : "Đánh giá của chính trị viên, lãnh đạo về đồng chí sẽ hiển thị tại đây khi được công bố."} />}
@@ -953,7 +954,7 @@ export default function PoliticalEducationQualityCenter({
               {records.effectiveness.map(item => (
                 <div key={item.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
                   <strong>{item.cohort} · {item.phase === "baseline" ? "Đầu vào" : "Đầu ra"}</strong>
-                  <p className="mt-1 text-[var(--app-color-text-muted)]">Kỳ {dateLabel(item.periodStart)} – {dateLabel(item.periodEnd)} · Nguồn: {item.source || "Chưa ghi nguồn"}{item.note ? ` · ${item.note}` : ""}</p>
+                  <p className="mt-1 text-[var(--app-color-text-muted)]">Kỳ {dateLabel(item.periodStart)} – {dateLabel(item.periodEnd)} · Nguồn: {item.source || "Chưa ghi nguồn"}{item.note ? ` · ${cleanNote(item.note)}` : ""}</p>
                 </div>
               ))}
             </div>
@@ -1002,7 +1003,7 @@ export default function PoliticalEducationQualityCenter({
               <article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
                 <strong>{personName(a.learnerId, a.learnerName)}</strong> · {a.category}
                 <p className="text-[var(--app-color-text-muted)]">{a.unit || ""}{a.period ? ` · Kỳ ${formatViMonthLabel(a.period)}` : ""} · {recognitionStatusVn(a.status)}</p>
-                {a.evidence && <p className="mt-1 whitespace-pre-line">{a.evidence}</p>}
+                {a.evidence && <p className="mt-1 whitespace-pre-line">{cleanNote(a.evidence)}</p>}
               </article>
             )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích đã biểu dương.</p>}
           </div>
@@ -1014,7 +1015,7 @@ export default function PoliticalEducationQualityCenter({
                   <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                     <strong>{a.category}</strong>
                     <p className="text-[var(--app-color-text-muted)]">{recognitionStatusVn(a.status)} · {dateLabel(a.createdAt)}{a.period ? ` · Kỳ ${formatViMonthLabel(a.period)}` : ""}</p>
-                    {a.evidence && <p className="mt-1 whitespace-pre-line">{a.evidence}</p>}
+                    {a.evidence && <p className="mt-1 whitespace-pre-line">{cleanNote(a.evidence)}</p>}
                   </article>
                 )) : <p className="text-sm text-[var(--app-color-text-muted)]">Đồng chí chưa có hồ sơ thành tích.</p>}
               </div>
@@ -1052,12 +1053,12 @@ export default function PoliticalEducationQualityCenter({
               {visibleRecognitions.length ? visibleRecognitions.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div><strong>{personName(item.nomineeId, item.nomineeName)}</strong><p className="mt-1">{item.category}{item.period ? ` · Kỳ ${formatViMonthLabel(item.period)}` : ""}</p><p className="text-[var(--app-color-text-muted)]">{unitLabelOf(users.find(person => person.id === item.nomineeId))}</p></div>
+                    <div><strong>{personName(item.nomineeId, item.nomineeName)}</strong><p className="mt-1">{cleanNote(item.category)}{item.period ? ` · Kỳ ${formatViMonthLabel(item.period)}` : ""}</p><p className="text-[var(--app-color-text-muted)]">{unitLabelOf(users.find(person => person.id === item.nomineeId))}</p></div>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">
                       {recognitionStatusVn(item.status)}
                     </span>
                   </div>
-                  <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
+                  <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{cleanNote(item.evidence)}</p>
                   {canApproveRecognition && item.status !== "revoked" && <div className="mt-3 flex flex-wrap gap-2">
                     {item.status === "proposed" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Phê duyệt ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: `Đề xuất “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} sẽ chuyển sang đã phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Phê duyệt", onConfirm: () => updateRecognitionStatus(item.id, "approved") })}>Phê duyệt</Button>}
                     {item.status === "approved" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Biểu dương ${personName(item.nomineeId, item.nomineeName)}?`, description: `Ghi nhận “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} sẽ được công bố biểu dương. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Biểu dương", onConfirm: () => updateRecognitionStatus(item.id, "announced") })}>Biểu dương</Button>}
