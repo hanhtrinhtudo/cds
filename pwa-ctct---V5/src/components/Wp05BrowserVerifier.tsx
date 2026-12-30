@@ -5,15 +5,38 @@ import { statusBadgeVariant, statusLabel } from "../utils/statusLabels";
 
 type Check = { id: string; status: "PASS" | "FAIL"; detail: string };
 
-const luminance = (hex: string) => {
-  const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+type Rgba = { r: number; g: number; b: number; a: number };
+const parseColor = (value: string): Rgba | null => {
+  const text = String(value || "").trim().toLowerCase();
+  const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split("").map(c => c + c).join("") : hex[1];
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16),
+      a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+  }
+  const fn = text.match(/^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+  if (fn) {
+    const alpha = fn[4] === undefined ? 1 : fn[4].endsWith("%") ? parseFloat(fn[4]) / 100 : parseFloat(fn[4]);
+    return { r: Number(fn[1]), g: Number(fn[2]), b: Number(fn[3]), a: alpha };
+  }
+  return null;
 };
-const contrast = (a: string, b: string) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+const composite = (fg: Rgba, bg: Rgba): Rgba => ({
+  r: fg.r * fg.a + bg.r * (1 - fg.a),
+  g: fg.g * fg.a + bg.g * (1 - fg.a),
+  b: fg.b * fg.a + bg.b * (1 - fg.a),
+  a: 1,
+});
+const luminance = (c: Rgba) => [c.r, c.g, c.b].map(v => v / 255)
+  .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (fg: Rgba, bg: Rgba) => {
+  const solidBg = bg.a < 1 ? composite(bg, { r: 255, g: 255, b: 255, a: 1 }) : bg;
+  const solidFg = fg.a < 1 ? composite(fg, solidBg) : fg;
+  const [hi, lo] = [luminance(solidFg), luminance(solidBg)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
+const colorLabel = (c: Rgba | null) => c ? `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)}${c.a < 1 ? `,${c.a}` : ""})` : "unresolved";
 
 /**
  * WP-05 UI verifier (Deploy Preview TEST only, management role).
@@ -43,18 +66,38 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
     const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
     try {
       const root = document.getElementById("wp05-probes");
-      const cs = getComputedStyle(document.documentElement);
-      const tok = (name: string) => cs.getPropertyValue(name).trim();
-      const pairs: Array<[string, string, string]> = [
-        ["muted", tok("--app-color-text-muted"), tok("--app-color-surface")],
-        ["primary", "#ffffff", tok("--app-color-brand-primary")],
-        ["brand-text", tok("--app-color-brand-primary-text"), tok("--app-color-surface")],
-        ["success", tok("--app-color-success-text"), tok("--app-color-success-soft")],
-        ["warning", tok("--app-color-warning-text"), tok("--app-color-warning-soft")],
-        ["danger", tok("--app-color-danger-text"), tok("--app-color-danger-soft")],
+      // Resolve tokens through a real probe element: the browser resolves
+      // var() chains and serializes the rendered colour (rgb/rgba/hex), so
+      // the check measures what is actually painted in the current theme
+      // instead of failing on custom-property serialization ("—" defect).
+      const probe = document.createElement("span");
+      probe.setAttribute("aria-hidden", "true");
+      probe.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;visibility:hidden";
+      document.body.appendChild(probe);
+      const resolveToken = (name: string): Rgba | null => {
+        probe.style.color = "";
+        probe.style.color = `var(${name})`;
+        const rendered = getComputedStyle(probe).color;
+        return parseColor(rendered) || parseColor(getComputedStyle(document.documentElement).getPropertyValue(name));
+      };
+      const pairDefs: Array<[string, string | null, string]> = [
+        ["muted", "--app-color-text-muted", "--app-color-surface"],
+        ["primary", null, "--app-color-brand-primary"],
+        ["brand-text", "--app-color-brand-primary-text", "--app-color-surface"],
+        ["success", "--app-color-success-text", "--app-color-success-soft"],
+        ["warning", "--app-color-warning-text", "--app-color-warning-soft"],
+        ["danger", "--app-color-danger-text", "--app-color-danger-soft"],
       ];
-      check("UI01-CONTRAST", pairs.every(([, fg, bg]) => /^#[0-9a-f]{6}$/i.test(fg) && /^#[0-9a-f]{6}$/i.test(bg) && contrast(fg, bg) >= 4.5),
-        pairs.map(([label, fg, bg]) => `${label} ${fg}/${bg}=${formatViNumber(contrast(fg, bg), 2)}`).join(", "));
+      const pairs = pairDefs.map(([label, fgToken, bgToken]) => {
+        const fg = fgToken ? resolveToken(fgToken) : { r: 255, g: 255, b: 255, a: 1 };
+        const bg = resolveToken(bgToken);
+        return { label, fgToken: fgToken || "#ffffff", bgToken, fg, bg, ratio: fg && bg ? contrast(fg, bg) : null };
+      });
+      probe.remove();
+      check("UI01-CONTRAST", pairs.every(pair => pair.ratio !== null && pair.ratio >= 4.5),
+        pairs.map(pair => pair.ratio === null
+          ? `${pair.label} UNRESOLVED token ${pair.fg ? pair.bgToken : pair.fgToken}`
+          : `${pair.label} ${colorLabel(pair.fg)}/${colorLabel(pair.bg)}=${formatViNumber(pair.ratio, 2)}`).join(", "));
       const lesson = root?.querySelector(".app-lesson-text") as HTMLElement | null;
       check("UI02-TYPOGRAPHY", lesson && parseFloat(getComputedStyle(lesson).fontSize) >= 16,
         `lesson font-size ${lesson ? getComputedStyle(lesson).fontSize : "missing"}`);
@@ -110,13 +153,24 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
       const emptyState = root?.querySelector('[data-wp05-state="empty"]');
       const loadingButton = root?.querySelector('[data-wp05-state="loading"]') as HTMLButtonElement | null;
       const skeleton = root?.querySelector('[data-wp05-state="skeleton"]');
+      // The role lives on the Alert/EmptyState root inside the probe
+      // wrapper, not on the wrapper itself.
+      const roleOf = (el: Element | null | undefined) =>
+        el?.getAttribute("role") || el?.querySelector("[role]")?.getAttribute("role") || null;
+      const stateDetail = [
+        `success=${roleOf(successAlert) || "missing"}`,
+        `error=${roleOf(dangerAlert) || "missing"}`,
+        `empty=${roleOf(emptyState) || "missing"}`,
+        `loading disabled=${Boolean(loadingButton?.disabled)} aria-busy=${loadingButton?.getAttribute("aria-busy") || "missing"}`,
+        `skeleton aria-hidden=${skeleton?.getAttribute("aria-hidden") || "missing"}`,
+      ].join(", ");
       check("UI06-STATE-ROLES",
-        successAlert?.getAttribute("role") === "status"
-        && dangerAlert?.getAttribute("role") === "alert"
-        && emptyState?.getAttribute("role") === "status"
+        roleOf(successAlert) === "status"
+        && roleOf(dangerAlert) === "alert"
+        && roleOf(emptyState) === "status"
         && loadingButton?.disabled && loadingButton?.getAttribute("aria-busy") === "true"
         && skeleton?.getAttribute("aria-hidden") === "true",
-        "success=status, error=alert, empty=status, loading disabled+aria-busy, skeleton aria-hidden");
+        stateDetail);
       // Page overflow offenders named explicitly (no masking): any visible
       // element extending past the viewport fails with its box recorded.
       const offenders = [...document.querySelectorAll("body *")].filter(el => {

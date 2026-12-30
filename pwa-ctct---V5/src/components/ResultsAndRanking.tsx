@@ -153,7 +153,7 @@ export default function ResultsAndRanking({
       return;
     }
     if (!isStrongPersonalPassword(newPassword)) {
-      setPasswordError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được là 123456.");
+      setPasswordError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên mật khẩu tạm.");
       return;
     }
     if (newPassword !== confirmPassword) {

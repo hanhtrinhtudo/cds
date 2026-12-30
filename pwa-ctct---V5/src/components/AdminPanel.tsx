@@ -34,7 +34,8 @@ import { examHistoryDisplay } from "../utils/examHistoryLoad";
 import { reportLoadDisplay } from "../utils/reportLoad";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
-import { organizationSubtreeStats, paginateRows } from "../utils/adminDisplay";
+import { currentForceScopeUsers, dedupeUsersByAccount, organizationSubtreeStats, paginateRows } from "../utils/adminDisplay";
+import { ViDateInput, ViDateTimeInput } from "./ui/ViDateInput";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -149,6 +150,8 @@ export default function AdminPanel({
   const canTransitionExams = permissionService.canTransitionQuestionBank(currentUser);
   const examDisplay = examLoadDisplay(examLoadState, exams.length);
   const [eligibleQuestions,setEligibleQuestions]=useState<Question[]>([]);
+  const [eligibleState,setEligibleState]=useState<"idle"|"loading"|"ready"|"error">("idle");
+  const [eligibleReloadKey,setEligibleReloadKey]=useState(0);
   const [adminTab, setAdminTab] = useState<AdminPanelSection>(activeSection || "organizations");
   const [showAddUserForm, setShowAddUserForm] = useState(false);
   const [newUserName, setNewUserName] = useState("");
@@ -425,8 +428,9 @@ export default function AdminPanel({
   };
 
   // Split users for approval flow
-  const pendingUsers = users.filter(u => u.accountStatus === "pending");
-  const approvedUsers = users.filter(u => u.accountStatus !== "pending");
+  const displayUsers = dedupeUsersByAccount(users);
+  const pendingUsers = displayUsers.filter(u => u.accountStatus === "pending");
+  const approvedUsers = displayUsers.filter(u => u.accountStatus !== "pending");
   const activeUsers = users.filter(u => u.accountStatus === "active");
   const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const matchesUserFilters = (user: User) => {
@@ -609,7 +613,7 @@ export default function AdminPanel({
     setAssignUserId("all");
   };
 
-  useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;let live=true;(async()=>{const first=await quizService.getQuestionBankPage({page:1,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined});const pages=Math.min(100,Math.ceil(first.total/100));const rest=pages>1?await Promise.all(Array.from({length:pages-1},(_,i)=>quizService.getQuestionBankPage({page:i+2,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined}))):[];if(live)setEligibleQuestions([...first.items,...rest.flatMap(r=>r.items)]);})().catch(()=>{if(live)setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");});return()=>{live=false;};},[showAddExamForm,adminTab,examReadOnly,newExamType]);
+useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;let live=true;setEligibleState("loading");(async()=>{const first=await quizService.getQuestionBankPage({page:1,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined});const pages=Math.min(100,Math.ceil(first.total/100));const rest=pages>1?await Promise.all(Array.from({length:pages-1},(_,i)=>quizService.getQuestionBankPage({page:i+2,pageSize:100,bankStatus:"published",assessmentType:showAddExamForm?newExamType:undefined}))):[];if(live){setEligibleQuestions([...first.items,...rest.flatMap(r=>r.items)]);setEligibleState("ready");}})().catch(()=>{if(live){setEligibleState("error");setExamActionMessage("Chưa tải được ngân hàng câu hỏi đã công bố.");}});return()=>{live=false;};},[showAddExamForm,adminTab,examReadOnly,newExamType,eligibleReloadKey]);
   const handleCreateExamSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (createExamBusyRef.current) return;
@@ -782,7 +786,7 @@ export default function AdminPanel({
             <span className="block truncate text-caption font-semibold text-[var(--app-color-text-muted)]">{node.shortName} • {organizationScopeLevelLabel(node.scopeLevel)}</span>
           </span>
           <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-caption font-extrabold text-[var(--app-color-text-secondary)]"
-            title="Quân số gồm đơn vị trực thuộc" aria-label={`${stats?.memberCount || 0} thành viên gồm đơn vị trực thuộc`}>
+            title="Tài khoản đã liên kết tổ chức, gồm đơn vị trực thuộc" aria-label={`${stats?.memberCount || 0} tài khoản đã liên kết tổ chức gồm đơn vị trực thuộc`}>
             {stats?.memberCount || 0}
           </span>
         </button>
@@ -924,21 +928,26 @@ export default function AdminPanel({
                   <div className="grid grid-cols-3 gap-2 border-y border-[var(--app-color-divider)] py-2">
                     <div className="text-center">
                       <p className="text-base font-extrabold text-[var(--app-color-text-primary)]">{selectedStats?.memberCount || 0}</p>
-                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Thành viên (gồm đơn vị con)</p>
+                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tài khoản đã liên kết tổ chức (gồm đơn vị con)</p>
                     </div>
                     <div className="text-center">
                       <p className="text-base font-extrabold text-green-700">{selectedStats?.activeCount || 0}</p>
-                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Hoạt động</p>
+                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tài khoản hoạt động</p>
                     </div>
                     <div className="text-center">
                       <p className="text-base font-extrabold text-amber-700">{selectedStats?.pendingCount || 0}</p>
-                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Chờ duyệt</p>
+                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tài khoản chờ duyệt</p>
                     </div>
                   </div>
 
                   {selectedStats && selectedStats.childMemberCount > 0 && (
                     <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">
                       Trực tiếp thuộc đơn vị: {selectedStats.directMemberCount} · thuộc đơn vị con: {selectedStats.childMemberCount}
+                    </p>
+                  )}
+                  {selectedOrganization.organizationId === "ORG_YENTHE" && (
+                    <p className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
+                      Quân số hiện tại theo hồ sơ lực lượng Ban CHQS xã Yên Thế (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {currentForceScopeUsers(users).length} người. Số {selectedStats?.memberCount || 0} ở trên là tài khoản đã liên kết tổ chức — hai định nghĩa khác nhau nên không cộng/trừ trực tiếp; chênh lệch cần rà liên kết tổ chức và đồng bộ từng tài khoản.
                     </p>
                   )}
 
@@ -969,7 +978,7 @@ export default function AdminPanel({
                         type="button"
                         onClick={handleAddOrganizationAlias}
                         disabled={!newAlias.trim() || organizationLoading}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border-strong)] bg-white px-3 text-caption font-extrabold text-[var(--app-color-text-primary)] disabled:opacity-50"
                       >
                         <Link2 size={13} />
                         Thêm
@@ -1003,6 +1012,14 @@ export default function AdminPanel({
               </button>
             </div>
 
+            {!migrationResult && !organizationLoading && (
+              <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]" role="status">
+                Chưa chạy đồng bộ trong phiên này. Số tài khoản đã liên kết ở trên là số máy chủ hiện có, chưa phải kết quả đồng bộ mới.
+              </p>
+            )}
+            {organizationLoading && (
+              <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]" role="status" aria-busy="true">Đang xử lý đồng bộ…</p>
+            )}
             {migrationResult && (
               <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
                 <p><strong>Kết quả:</strong> {migrationResult.message}</p>
@@ -1129,7 +1146,7 @@ export default function AdminPanel({
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
                       <button type="button"
                         onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
-                        className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-[9px] transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
+                        className="flex-1 py-2.5 border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-[9px] transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <CheckCircle size={12} />
                         <span>{userActionBusyId === u.id ? "Đang xử lý..." : "Phê duyệt"}</span>
@@ -1155,7 +1172,7 @@ export default function AdminPanel({
           {/* B. Approved military list */}
           <div className="space-y-2">
             <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)] pl-1">
-              Danh sách quân số chính thức ({visibleApprovedUsers.length}/{approvedUsers.length} đ/c)
+              Tài khoản đã duyệt trong phạm vi quản lý ({visibleApprovedUsers.length}/{approvedUsers.length} tài khoản)
             </h3>
 
             <div className="space-y-2.5">
@@ -1333,7 +1350,7 @@ export default function AdminPanel({
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="admin-topic-review-due" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn rà soát</label>
-                  <input id="admin-topic-review-due" type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs" />
+                  <ViDateInput id="admin-topic-review-due" value={newTopicReviewDueAt} onChange={setNewTopicReviewDueAt} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs" />
                 </div>
               </div>
 
@@ -1464,7 +1481,7 @@ export default function AdminPanel({
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg font-bold"
                   >
                     <option value="all">Tất cả học viên</option>
-                    {users.filter(u => canonicalRole(u.role) === UserRole.MEMBER).map(u => (
+                    {displayUsers.filter(u => canonicalRole(u.role) === UserRole.MEMBER).map(u => (
                       <option key={u.id} value={u.id}>{u.fullName} ({units.find(un => un.id === u.unitId)?.name || "Chưa xác định"})</option>
                     ))}
                   </select>
@@ -1472,11 +1489,10 @@ export default function AdminPanel({
 
                 <div className="space-y-1">
                   <label htmlFor="admin-assign-deadline" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn chót hoàn thành học tập</label>
-                  <input
-                    type="date"
+                  <ViDateInput
                     required
                     id="admin-assign-deadline" value={assignDeadline}
-                    onChange={(e) => setAssignDeadline(e.target.value)}
+                    onChange={setAssignDeadline}
                     className="w-full p-2.5 bg-slate-50 border border-transparent rounded-lg text-xs font-bold"
                   />
                 </div>
@@ -1553,7 +1569,7 @@ export default function AdminPanel({
           <div className="flex flex-wrap justify-between items-center gap-2 px-1">
             <h2 className="sr-only">Kỳ kiểm tra và kết quả</h2>
             {onAddExam && !examReadOnly && canEditExams && (
-              <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
+              <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className={`min-h-11 py-1.5 px-3 font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer ${showAddExamForm ? "border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)]" : "bg-[var(--app-color-brand-primary)] text-white"}`}>
                 <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
@@ -1590,19 +1606,42 @@ export default function AdminPanel({
                     <option value="standing_militia">Dân quân thường trực</option><option value="ban_chqs_standing">Lực lượng thường trực Ban CHQS</option>
                   </select></label>}
                 <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Mở từ</span>
-                  <input type="datetime-local" value={newExamStart} onChange={e => setNewExamStart(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
+                  <ViDateTimeInput value={newExamStart} onChange={setNewExamStart} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
                 <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Đóng lúc</span>
-                  <input type="datetime-local" value={newExamEnd} onChange={e => setNewExamEnd(e.target.value)} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
+                  <ViDateTimeInput value={newExamEnd} onChange={setNewExamEnd} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs" /></label>
               </div>
               <div className="space-y-1.5">
-                <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng đã công bố hiện có {eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
+                <span className="font-extrabold text-caption block">Chuyên đề kiểm tra</span>
+                <p className="text-caption font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite">
+                  {eligibleState === "loading" ? "Đang tải ngân hàng câu hỏi đã công bố…"
+                    : eligibleState === "error" ? "Chưa tải được ngân hàng câu hỏi đã công bố; chưa kết luận là không có câu hỏi."
+                    : `Đã chọn ${newExamSelectedTopicIds.length} chuyên đề · ${eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu đã công bố thuộc chuyên đề đã chọn.`}
+                </p>
                 <div className="space-y-1 bg-slate-50 p-3 rounded-[9px]">
-                  {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:resolveTopicTitle(q,{topics})}])).values()).map(t => (
-                    <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
-                      <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
-                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{t.title} · {eligibleQuestions.filter(q => q.topicId === t.id).length} câu đã công bố</span>
-                    </label>
-                  ))}
+                  {eligibleState === "loading" && <p className="py-2 font-semibold" role="status">Đang tải danh sách chuyên đề…</p>}
+                  {eligibleState === "error" && (
+                    <div className="flex flex-wrap items-center gap-2 py-1" role="alert">
+                      <span className="font-semibold">Chưa tải được danh sách chuyên đề từ ngân hàng câu hỏi.</span>
+                      <button type="button" onClick={() => setEligibleReloadKey(k => k + 1)} className="min-h-11 rounded-lg border border-[var(--app-color-border-strong)] bg-white px-3 font-extrabold">Tải lại</button>
+                    </div>
+                  )}
+                  {eligibleState !== "loading" && eligibleState !== "error" && (() => {
+                    const counts = new Map<string, number>();
+                    eligibleQuestions.forEach(q => counts.set(q.topicId, (counts.get(q.topicId) || 0) + 1));
+                    const options = new Map<string, string>();
+                    topics.forEach(t => options.set(t.id, t.title));
+                    eligibleQuestions.forEach(q => { if (!options.has(q.topicId)) options.set(q.topicId, resolveTopicTitle(q, { topics })); });
+                    if (!options.size) return <p className="py-2 font-semibold">Chưa có chuyên đề nào để chọn. Tạo chuyên đề và công bố câu hỏi trong ngân hàng trước.</p>;
+                    return Array.from(options.entries()).map(([id, title]) => {
+                      const count = counts.get(id) || 0;
+                      return (
+                        <label key={id} className={`flex min-h-11 items-center gap-2 font-semibold ${count ? "cursor-pointer" : "cursor-not-allowed opacity-70"}`}>
+                          <input type="checkbox" disabled={!count} checked={newExamSelectedTopicIds.includes(id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, id] : newExamSelectedTopicIds.filter(x => x !== id))} className="w-4 h-4" />
+                          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{title} · {count} câu đã công bố{count ? "" : " — chưa chọn được"}</span>
+                        </label>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
               <div className="flex gap-2 pt-2 border-t">
@@ -1620,7 +1659,7 @@ export default function AdminPanel({
               <div className="pixel-surface flex flex-wrap items-center justify-between gap-2 p-4" role={examDisplay.failed ? "alert" : "status"}>
                 <p className="text-caption font-semibold">{examDisplay.notice}</p>
                 {examDisplay.failed && onRetryExams && (
-                  <button type="button" onClick={() => void onRetryExams()} className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white">Tải lại kỳ kiểm tra</button>
+                  <button type="button" onClick={() => void onRetryExams()} className="min-h-11 shrink-0 rounded-[9px] border border-[var(--app-color-border-strong)] bg-white px-3 text-caption font-extrabold text-[var(--app-color-text-primary)]">Tải lại kỳ kiểm tra</button>
                 )}
               </div>
             )}
@@ -1652,8 +1691,8 @@ export default function AdminPanel({
                           Cho xem lại bài và đáp án
                         </label>
                       )}
-                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
-                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 bg-[var(--app-color-brand-primary)] disabled:opacity-50 text-white font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
                       {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
                     </div>
                   )}
@@ -1679,7 +1718,7 @@ export default function AdminPanel({
               : examAttemptsLoadError || resultsUnverified
               ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] bg-amber-50 p-3 text-caption font-bold text-amber-900">
                   <p>Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
-                  {onRetryExamAttempts && <button type="button" onClick={() => void onRetryExamAttempts()} className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Tải lại kết quả</button>}
+                  {onRetryExamAttempts && <button type="button" onClick={() => void onRetryExamAttempts()} className="min-h-11 shrink-0 rounded-[9px] border border-[var(--app-color-border-strong)] bg-white px-3 font-extrabold text-[var(--app-color-text-primary)]">Tải lại kết quả</button>}
                 </div>
               : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị toàn bộ ${results.length} lượt trên trang này` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
             {!results.length && !examAttemptsLoadError && !resultsUnverified && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
@@ -1831,7 +1870,7 @@ export default function AdminPanel({
                       ? "Danh sách kỳ có thể chưa đầy đủ do lỗi tải; các kỳ đã tải vẫn chọn được."
                       : "Chưa tải được kỳ kiểm tra nên chưa chọn được kỳ cho báo cáo; đây không phải chưa có kỳ."}
                     {onRetryExams && (
-                      <button type="button" onClick={() => void onRetryExams()} className="min-h-11 rounded-lg bg-[var(--app-color-brand-primary)] px-2 font-extrabold text-white">Tải lại</button>
+                      <button type="button" onClick={() => void onRetryExams()} className="min-h-11 rounded-lg border border-[var(--app-color-border-strong)] bg-white px-2 font-extrabold text-[var(--app-color-text-primary)]">Tải lại</button>
                     )}
                   </span>
                 )}
@@ -1839,13 +1878,13 @@ export default function AdminPanel({
               {reportFilters.period === "custom" && (
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Từ ngày
-                    <input type="date" value={reportFilters.customFrom || ""} aria-label="Từ ngày"
-                      onChange={event => setReportFilters(f => ({ ...f, customFrom: event.target.value }))}
+                    <ViDateInput value={reportFilters.customFrom || ""} aria-label="Từ ngày"
+                      onChange={v => setReportFilters(f => ({ ...f, customFrom: v }))}
                       className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
                   </label>
                   <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đến ngày
-                    <input type="date" value={reportFilters.customTo || ""} aria-label="Đến ngày"
-                      onChange={event => setReportFilters(f => ({ ...f, customTo: event.target.value }))}
+                    <ViDateInput value={reportFilters.customTo || ""} aria-label="Đến ngày"
+                      onChange={v => setReportFilters(f => ({ ...f, customTo: v }))}
                       className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
                   </label>
                 </div>
@@ -1861,7 +1900,7 @@ export default function AdminPanel({
                 <p>{reportDisplay.notice}</p>
                 {reportDisplay.canRetry && onRetryExamAttempts && (
                   <button type="button" onClick={() => void onRetryExamAttempts()}
-                    className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Thử lại tải kết quả</button>
+                    className="min-h-11 shrink-0 rounded-[9px] border border-[var(--app-color-border-strong)] bg-white px-3 font-extrabold text-[var(--app-color-text-primary)]">Thử lại tải kết quả</button>
                 )}
               </div>
             )}

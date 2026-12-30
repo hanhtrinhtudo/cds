@@ -31,7 +31,8 @@ import { militiaService } from "../services/militiaService";
 import { educationQualityService } from "../services/educationQualityService";
 import { permissionService } from "../services/permissionService";
 import { downloadCsvReport } from "../utils/reportExport";
-import { displayPersonName, formatPercentVi, formatViDateTime, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
+import { displayPersonName, formatPercentVi, formatViDateTime, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore } from "../utils/display";
+import { ViDateInput, ViMonthInput } from "./ui/ViDateInput";
 import { dueMandatoryCompletion, qualityDateLabel, resolveAssignmentCompletion, realEffectivenessMetrics, remediationEvidenceFor, REFLECTION_STATUS_VN, REMEDIATION_STATUS_VN, RECOGNITION_STATUS_VN } from "../utils/educationQualityRecords";
 import { isOfficialPass, last30DaysWindow, officialAttempts, officialSummary, resolveAttemptKind } from "../utils/assessment";
 import { attemptByIdentity, dedupeAttemptsByIdentity, dedupeRemediationRows } from "../utils/remediation";
@@ -39,7 +40,7 @@ import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "
 import { Button, EmptyState } from "./ui";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
-import { currentForceScopeUsers, withDisplayTimeout } from "../utils/adminDisplay";
+import { accountIdentityKeys, currentForceScopeUsers, dedupeUsersByAccount, withDisplayTimeout } from "../utils/adminDisplay";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -231,7 +232,7 @@ export default function PoliticalEducationQualityCenter({
   // (cùng định nghĩa Báo cáo: hồ sơ lực lượng Yên Thế, khử trùng, loại đã
   // ra khỏi lực lượng) — không tính trên mọi tài khoản MEMBER nên không
   // vượt tổng quân số hiện tại.
-  const riskScopeLearners = canManageQuality ? currentForceScopeUsers(users) : learners;
+  const riskScopeLearners = canManageQuality ? currentForceScopeUsers(users) : dedupeUsersByAccount(learners);
   const learnerRisks = riskScopeLearners.map(learner => {
     const learnerProgress = progress.filter(item => item.userId === learner.id);
     const completed = requiredTopics.length ? requiredTopics.filter(topic =>
@@ -244,7 +245,11 @@ export default function PoliticalEducationQualityCenter({
     ).length;
     const hasActivity = learnerProgress.length > 0 || quizAttempts.some(item => item.userId === learner.id) || records.reflections.some(item => item.userId === learner.id);
     return { learner, completed, weakAttempts, overdue, inactive: !hasActivity };
-  }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length);
+  }).filter(item => item.inactive || item.weakAttempts > 0 || item.overdue > 0 || item.completed < requiredTopics.length)
+    .filter((item, index, all) => {
+      const keys = accountIdentityKeys(item.learner);
+      return all.findIndex(other => accountIdentityKeys(other.learner).some(key => keys.includes(key))) === index;
+    });
 
   const remediationTopicTitle = (plan: RemediationPlan) =>
     resolveTopicTitle(plan, { topics }, { fallback: "Chuyên đề bồi dưỡng" });
@@ -614,7 +619,7 @@ export default function PoliticalEducationQualityCenter({
           const selected = tab === item.id;
           return (
             <button key={item.id} type="button" aria-current={selected ? "page" : undefined} onClick={() => setTab(item.id)}
-              className={`flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3 text-sm font-bold ${selected ? "border-[var(--app-color-brand-primary)] bg-[var(--app-color-brand-primary)] text-white" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"}`}>
+              className={`flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3 text-sm font-bold ${selected ? "app-tab-selected font-extrabold" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"}`}>
               <span aria-hidden="true" className="inline-flex"><Icon size={17} /></span>{item.label}
             </button>
           );
@@ -720,7 +725,7 @@ export default function PoliticalEducationQualityCenter({
             <div><label className={labelClass} htmlFor="remediation-action">Biện pháp bồi dưỡng</label>
               <textarea id="remediation-action" required rows={3} className={inputClass} value={remediation.action} onChange={event => setRemediation({ ...remediation, action: event.target.value })} placeholder="Học lại, trao đổi, giao bài bổ sung, kiểm tra lại" /></div>
             <div><label className={labelClass} htmlFor="remediation-due">Hạn hoàn thành</label>
-              <input id="remediation-due" type="date" required className={inputClass} value={remediation.dueDate} onChange={event => setRemediation({ ...remediation, dueDate: event.target.value })} /></div>
+              <ViDateInput id="remediation-due" required className={inputClass} value={remediation.dueDate} onChange={v => setRemediation({ ...remediation, dueDate: v })} /></div>
             <Button type="submit" variant="primary" className="w-full">Ghi kế hoạch</Button>
           </form>}
 
@@ -787,7 +792,7 @@ export default function PoliticalEducationQualityCenter({
                     {canManageRemediation && (plan.status === "planned" || plan.status === "in_progress") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Chuyển sang kiểm tra lại?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang giai đoạn kiểm tra lại. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Chuyển kiểm tra lại", onConfirm: () => updateRemediationStatus(plan.id, "retest") })}>Chuyển kiểm tra lại</Button>}
                     {plan.status === "retest" && <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("exams")}>Kiểm tra lại</Button>}
                     <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("quiz")}>Ôn tập</Button>
-                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="primary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
+                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
                   </div>
                 </article>
               )) : <EmptyState title="Chưa có kế hoạch bồi dưỡng" />}
@@ -836,7 +841,7 @@ export default function PoliticalEducationQualityCenter({
                       <label className={labelClass} htmlFor={`review-note-${item.id}`}>Nhận xét duyệt</label>
                       <input id={`review-note-${item.id}`} className={inputClass} value={reviewNotes[item.id] || ""} onChange={event => setReviewNotes({ ...reviewNotes, [item.id]: event.target.value })} placeholder="Nhận xét khi duyệt hoặc lý do trả lại bổ sung" />
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" size="sm" variant="primary" onClick={() => reviewReflection(item, "reviewed")}>Duyệt</Button>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => reviewReflection(item, "reviewed")}>Duyệt</Button>
                         <Button type="button" size="sm" variant="secondary" onClick={() => reviewReflection(item, "returned")}>Trả lại bổ sung</Button>
                       </div>
                     </div>
@@ -900,13 +905,13 @@ export default function PoliticalEducationQualityCenter({
                   <option value="baseline">Đầu vào</option><option value="follow_up">Đầu ra</option>
                 </select></div>
               <div><label className={labelClass} htmlFor="effectiveness-date">Ngày đo</label>
-                <input id="effectiveness-date" type="date" required className={inputClass} value={effectiveness.measuredAt} onChange={event => setEffectiveness({ ...effectiveness, measuredAt: event.target.value })} /></div>
+                <ViDateInput id="effectiveness-date" required className={inputClass} value={effectiveness.measuredAt} onChange={v => setEffectiveness({ ...effectiveness, measuredAt: v })} /></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div><label className={labelClass} htmlFor="effectiveness-from">Kỳ đo từ ngày</label>
-                <input id="effectiveness-from" type="date" required className={inputClass} value={effectiveness.periodStart} onChange={event => setEffectiveness({ ...effectiveness, periodStart: event.target.value })} /></div>
+                <ViDateInput id="effectiveness-from" required className={inputClass} value={effectiveness.periodStart} onChange={v => setEffectiveness({ ...effectiveness, periodStart: v })} /></div>
               <div><label className={labelClass} htmlFor="effectiveness-to">Đến ngày</label>
-                <input id="effectiveness-to" type="date" required className={inputClass} value={effectiveness.periodEnd} onChange={event => setEffectiveness({ ...effectiveness, periodEnd: event.target.value })} /></div>
+                <ViDateInput id="effectiveness-to" required className={inputClass} value={effectiveness.periodEnd} onChange={v => setEffectiveness({ ...effectiveness, periodEnd: v })} /></div>
             </div>
             <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm space-y-1">
               <p><strong>Chỉ số thật trong kỳ (hệ thống tự tính, không nhập tay):</strong></p>
@@ -996,7 +1001,7 @@ export default function PoliticalEducationQualityCenter({
             {achievements.published.length ? achievements.published.map((a: any) => (
               <article key={a.id} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm">
                 <strong>{personName(a.learnerId, a.learnerName)}</strong> · {a.category}
-                <p className="text-[var(--app-color-text-muted)]">{a.unit || ""}{a.period ? ` · Kỳ ${a.period}` : ""} · {recognitionStatusVn(a.status)}</p>
+                <p className="text-[var(--app-color-text-muted)]">{a.unit || ""}{a.period ? ` · Kỳ ${formatViMonthLabel(a.period)}` : ""} · {recognitionStatusVn(a.status)}</p>
                 {a.evidence && <p className="mt-1 whitespace-pre-line">{a.evidence}</p>}
               </article>
             )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích đã biểu dương.</p>}
@@ -1008,7 +1013,7 @@ export default function PoliticalEducationQualityCenter({
                 {achievements.mine.length ? achievements.mine.map((a: any) => (
                   <article key={a.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                     <strong>{a.category}</strong>
-                    <p className="text-[var(--app-color-text-muted)]">{recognitionStatusVn(a.status)} · {dateLabel(a.createdAt)}{a.period ? ` · Kỳ ${a.period}` : ""}</p>
+                    <p className="text-[var(--app-color-text-muted)]">{recognitionStatusVn(a.status)} · {dateLabel(a.createdAt)}{a.period ? ` · Kỳ ${formatViMonthLabel(a.period)}` : ""}</p>
                     {a.evidence && <p className="mt-1 whitespace-pre-line">{a.evidence}</p>}
                   </article>
                 )) : <p className="text-sm text-[var(--app-color-text-muted)]">Đồng chí chưa có hồ sơ thành tích.</p>}
@@ -1029,7 +1034,7 @@ export default function PoliticalEducationQualityCenter({
                 </select></div>
             ) : <p className="text-sm text-[var(--app-color-text-muted)]">Đề xuất cho chính đồng chí: <strong>{displayPersonName(user.fullName)}</strong> — {unitLabelOf(user)}</p>}
             <div><label className={labelClass} htmlFor="recognition-period">Kỳ thi đua</label>
-              <input id="recognition-period" type="month" required className={inputClass} value={recognition.period} onChange={event => setRecognition({ ...recognition, period: event.target.value })} /></div>
+              <ViMonthInput id="recognition-period" required className={inputClass} value={recognition.period} onChange={v => setRecognition({ ...recognition, period: v })} /></div>
             <div><label className={labelClass} htmlFor="recognition-category">Nội dung thi đua</label>
               <select id="recognition-category" className={inputClass} value={recognition.category} onChange={event => setRecognition({ ...recognition, category: event.target.value })}>
                 <option>Hoàn thành tốt nhiệm vụ học tập</option>
@@ -1047,16 +1052,16 @@ export default function PoliticalEducationQualityCenter({
               {visibleRecognitions.length ? visibleRecognitions.map(item => (
                 <article key={item.id} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div><strong>{personName(item.nomineeId, item.nomineeName)}</strong><p className="mt-1">{item.category}{item.period ? ` · Kỳ ${item.period}` : ""}</p><p className="text-[var(--app-color-text-muted)]">{unitLabelOf(users.find(person => person.id === item.nomineeId))}</p></div>
+                    <div><strong>{personName(item.nomineeId, item.nomineeName)}</strong><p className="mt-1">{item.category}{item.period ? ` · Kỳ ${formatViMonthLabel(item.period)}` : ""}</p><p className="text-[var(--app-color-text-muted)]">{unitLabelOf(users.find(person => person.id === item.nomineeId))}</p></div>
                     <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-xs font-bold">
                       {recognitionStatusVn(item.status)}
                     </span>
                   </div>
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{item.evidence}</p>
                   {canApproveRecognition && item.status !== "revoked" && <div className="mt-3 flex flex-wrap gap-2">
-                    {item.status === "proposed" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Phê duyệt ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: `Đề xuất “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ chuyển sang đã phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Phê duyệt", onConfirm: () => updateRecognitionStatus(item.id, "approved") })}>Phê duyệt</Button>}
-                    {item.status === "approved" && <Button type="button" size="sm" variant="primary" onClick={() => setPendingConfirm({ title: `Biểu dương ${personName(item.nomineeId, item.nomineeName)}?`, description: `Ghi nhận “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ được công bố biểu dương. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Biểu dương", onConfirm: () => updateRecognitionStatus(item.id, "announced") })}>Biểu dương</Button>}
-                    <Button type="button" size="sm" variant="secondary" onClick={() => { const revoking = item.status === "announced"; const label = revoking ? "Thu hồi" : "Không phê duyệt"; setPendingConfirm({ title: `${label} ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: revoking ? `Ghi nhận “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} đã biểu dương sẽ bị thu hồi và không còn hiệu lực ghi nhận. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.` : `Đề xuất “${item.category}”${item.period ? ` kỳ ${item.period}` : ""} sẽ bị ghi nhận là không phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: label, danger: true, onConfirm: () => updateRecognitionStatus(item.id, "revoked") }); }}>{item.status === "announced" ? "Thu hồi" : "Không phê duyệt"}</Button>
+                    {item.status === "proposed" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Phê duyệt ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: `Đề xuất “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} sẽ chuyển sang đã phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Phê duyệt", onConfirm: () => updateRecognitionStatus(item.id, "approved") })}>Phê duyệt</Button>}
+                    {item.status === "approved" && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: `Biểu dương ${personName(item.nomineeId, item.nomineeName)}?`, description: `Ghi nhận “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} sẽ được công bố biểu dương. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: "Biểu dương", onConfirm: () => updateRecognitionStatus(item.id, "announced") })}>Biểu dương</Button>}
+                    <Button type="button" size="sm" variant="secondary" onClick={() => { const revoking = item.status === "announced"; const label = revoking ? "Thu hồi" : "Không phê duyệt"; setPendingConfirm({ title: `${label} ghi nhận thi đua của ${personName(item.nomineeId, item.nomineeName)}?`, description: revoking ? `Ghi nhận “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} đã biểu dương sẽ bị thu hồi và không còn hiệu lực ghi nhận. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.` : `Đề xuất “${item.category}”${item.period ? ` kỳ ${formatViMonthLabel(item.period)}` : ""} sẽ bị ghi nhận là không phê duyệt. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.`, confirmLabel: label, danger: true, onConfirm: () => updateRecognitionStatus(item.id, "revoked") }); }}>{item.status === "announced" ? "Thu hồi" : "Không phê duyệt"}</Button>
                   </div>}
                 </article>
               )) : <EmptyState title="Chưa có đề xuất thi đua" />}

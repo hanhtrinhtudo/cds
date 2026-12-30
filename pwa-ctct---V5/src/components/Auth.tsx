@@ -166,7 +166,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       return;
     }
     if (!isStrongPersonalPassword(newPassword)) {
-      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên 123456.");
+      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên mật khẩu tạm.");
       return;
     }
     if (newPassword === password) {
@@ -412,7 +412,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 onChange={setRegPassword}
                 onBlur={() => markRegisterTouched("password")}
                 error={visibleRegisterError("password")}
-                helperText={passwordIsStrong ? "Mật khẩu đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, không dùng 123456."}
+                helperText={passwordIsStrong ? "Mật khẩu đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, không giữ nguyên mật khẩu tạm."}
                 autoComplete="new-password"
               />
               <PasswordInput
