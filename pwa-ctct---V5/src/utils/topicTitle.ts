@@ -84,9 +84,14 @@ export const isTechnicalTitle = (value: unknown, knownIds: Iterable<unknown> = [
 };
 
 /** Tên thật đã làm sạch, hoặc "" nếu là mã kỹ thuật/rỗng. */
+const GENERIC_TOPIC_TITLES = new Set([
+  "bài học", "bài học chung", "chuyên đề", "chuyên đề chung",
+  "chuyên đề học tập", "nội dung học tập"
+]);
+
 export const realDisplayTitle = (value: unknown, knownIds: Iterable<unknown> = []): string => {
   const raw = text(value);
-  return raw && !isTechnicalTitle(raw, knownIds) ? raw : "";
+  return raw && !GENERIC_TOPIC_TITLES.has(raw.toLocaleLowerCase("vi")) && !isTechnicalTitle(raw, knownIds) ? raw : "";
 };
 
 const ARCHIVED_STATUSES = new Set(["retired", "archived", "ngung_su_dung", "da_luu_tru"]);

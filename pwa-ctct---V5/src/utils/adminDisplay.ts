@@ -89,6 +89,30 @@ export function organizationSubtreeStats(
   return result;
 }
 
+/** Nhãn hiển thị không trùng trong cùng danh sách chọn/thẻ.
+ * Bản ghi khác nhau nhưng cùng tên vẫn được giữ (không gộp người/chuyên
+ * đề khác nhau); chỉ thêm thông tin nghiệp vụ dễ hiểu để phân biệt, cuối
+ * cùng mới thêm số thứ tự hiển thị. Không bao giờ dùng ID kỹ thuật. */
+export function uniqueDisplayLabels(
+  entries: Array<{ label?: unknown; detail?: unknown }> = []
+): string[] {
+  const clean = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ");
+  const keyOf = (value: string) => value.toLocaleLowerCase("vi");
+  const base = entries.map(entry => clean(entry.label) || "Chưa ghi tên");
+  const details = entries.map(entry => clean(entry.detail));
+  const baseCounts = new Map<string, number>();
+  base.forEach(label => baseCounts.set(keyOf(label), (baseCounts.get(keyOf(label)) || 0) + 1));
+  const withDetail = base.map((label, index) =>
+    (baseCounts.get(keyOf(label)) || 0) > 1 && details[index] ? `${label} — ${details[index]}` : label);
+  const seen = new Map<string, number>();
+  return withDetail.map(label => {
+    const key = keyOf(label);
+    const next = (seen.get(key) || 0) + 1;
+    seen.set(key, next);
+    return next === 1 ? label : `${label} (mục ${next})`;
+  });
+}
+
 /** Phân trang bảng dài phía hiển thị: trang luôn được kẹp trong khoảng
  *  hợp lệ khi dữ liệu lọc thay đổi, không hiện trang trống. */
 export function paginateRows<T>(rows: T[] = [], page = 1, pageSize = 10) {
