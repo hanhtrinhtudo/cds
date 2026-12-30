@@ -259,7 +259,9 @@ ok(read("src/components/Wp05BrowserVerifier.tsx").includes("r.width < 44"), "ver
 // Live learner audit HEAD 83b51ef guards.
 eq(displayPersonName("TEST-WP03-B1 Learner in"), "TEST-WP03-B1 Learner in", "synthetic TEST name preserved");
 eq(examWindowRangeLabel({}), "Không giới hạn", "unlimited window not duplicated");
-ok(css.includes(".app-sync-banners") && css.includes("position: fixed"), "sync banner overlays instead of pushing content");
+const syncBannerCss = css.slice(css.indexOf(".app-sync-banners {"), css.indexOf("#learning-topics-list-grid", css.indexOf(".app-sync-banners {")));
+ok(syncBannerCss.includes("position: static") && !syncBannerCss.includes("position: fixed"), "expanded sync banner is in flow and cannot cover cards/actions");
+ok(syncBannerCss.includes("max-height: min(38dvh, 360px)") && syncBannerCss.includes("overflow-y: auto"), "expanded sync panel has bounded internal scroll area");
 ok(css.includes(".app-top-bar :where(.app-breadcrumb"), "dark header text forced light");
 ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'), "explore news opens news tab by default");
 ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
@@ -280,9 +282,11 @@ ok(cdsCenter.includes("{biz.title}</h2>"), "CdsV2Center visible business title i
 const appSource = read("src/App.tsx");
 ok(appSource.includes("syncBannerCollapsed") && appSource.includes("Có cảnh báo đồng bộ · Xem"), "sync toast collapsible mandatory warning retained");
 ok(appSource.includes("setTimeout(() => setSyncBannerCollapsed(true), 10000)") && appSource.includes("hasSeriousSyncBanner"), "non-serious sync toast auto-collapses, serious does not auto-hide");
-ok(css.includes("left: 24px") && css.includes(".app-sync-banners-collapsed"), "sync toast left side away from AI send button");
+ok(css.includes(".app-sync-banners-collapsed") && appSource.lastIndexOf("{renderSyncBanners()}", appSource.indexOf("{/* 2. MAIN WORKSPACE VIEWPORT")) > appSource.indexOf("</header>") && appSource.lastIndexOf("{renderSyncBanners()}", appSource.indexOf("{/* 2. MAIN WORKSPACE VIEWPORT")) < appSource.indexOf("{/* 2. MAIN WORKSPACE VIEWPORT"), "learner sync panel renders in flow above main viewport");
 const profileSource = read("src/components/ResultsAndRanking.tsx");
-ok(profileSource.includes("}, 12000)") && profileSource.includes("Đồng bộ hồ sơ quá lâu"), "profile loading timeout becomes retry error");
+ok(profileSource.includes("}, 12000)") && profileSource.includes("hasVisibleServerData") && profileSource.includes("Chưa cập nhật thêm được hồ sơ ở nền"), "profile timeout distinguishes background refresh from initial load");
+ok(profileSource.includes("Dữ liệu máy chủ đã hiển thị vẫn dùng được") && profileSource.includes('role="status"') && profileSource.includes("profilePartialDismissed"), "visible profile data stays usable with dismissible refresh notice");
+ok(profileSource.includes("!profile && (profileError || unifiedProfile.partial)") && profileSource.includes('role="alert"'), "profile alert reserved for no loaded profile");
 ok(!profileSource.includes("Đang tải nhiệm vụ…"), "profile single loading indicator");
 ok(read("src/components/LearningCenter.tsx").includes('topicsDisplay.mode !== "loading"'), "learning single loading indicator");
 ok(read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam single updating indicator");
