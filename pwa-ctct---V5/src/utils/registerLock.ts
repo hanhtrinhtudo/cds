@@ -1,4 +1,5 @@
 import { canonicalUnitName, UNKNOWN_UNIT_NAME } from "./unitCatalog";
+import { formatViMonthLabel } from "./display";
 
 /**
  * Register lock scope is one canonical unit + one period (REG-03), never a
@@ -92,7 +93,7 @@ export const isRegisterLocked = (
   return Boolean(key && lockedUnitPeriods.has(key));
 };
 
-/** Human labels like "Phòng HC-KT · 2026-12", sorted, one per unit-period. */
+/** Human labels like "Phòng HC-KT · tháng 12/2026", sorted, one per unit-period. */
 export const lockedRegisterLabels = (
   records: RegisterLike[] = [],
   resolveLearnerUnit?: LearnerUnitResolver
@@ -103,7 +104,7 @@ export const lockedRegisterLabels = (
     const key = registerLockKey(r, resolveLearnerUnit?.(r));
     if (!key || labels.has(key)) continue;
     const unit = registerUnitLabel(r, resolveLearnerUnit?.(r)) || UNKNOWN_UNIT_NAME;
-    labels.set(key, `${unit} · ${registerPeriodOf(r)}`);
+    labels.set(key, `${unit} · ${formatViMonthLabel(registerPeriodOf(r))}`);
   }
   return [...labels.values()].sort((a, b) => a.localeCompare(b, "vi"));
 };
