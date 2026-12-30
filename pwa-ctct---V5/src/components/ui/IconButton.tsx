@@ -1,6 +1,6 @@
 import React from "react";
 
-export type IconButtonVariant = "default" | "ghost" | "primary" | "danger";
+export type IconButtonVariant = "default" | "ghost" | "primary" | "danger" | "onDark";
 export type IconButtonSize = "sm" | "md" | "lg";
 
 export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {
@@ -12,10 +12,11 @@ export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLBut
 }
 
 const variantClass: Record<IconButtonVariant, string> = {
-  default: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] focus-visible:ring-slate-400/40",
-  ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-slate-400/40",
-  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-emerald-800/30",
-  danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] hover:brightness-95 focus-visible:ring-red-700/30"
+  default: "border border-transparent bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] active:bg-[var(--app-color-section)]",
+  ghost: "border border-transparent bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] active:bg-[var(--app-color-section)]",
+  primary: "border border-[var(--app-color-brand-primary-dark)] bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] active:bg-[var(--app-color-brand-primary-dark)]",
+  danger: "border border-[var(--app-color-danger-border)] bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] hover:brightness-95 active:brightness-95",
+  onDark: "app-on-dark-action"
 };
 
 const sizeClass: Record<IconButtonSize, string> = {
@@ -43,7 +44,7 @@ export function IconButton({
       aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={[
-        "motion-interactive inline-flex shrink-0 items-center justify-center focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+        "motion-interactive inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed",
         variantClass[variant],
         sizeClass[size],
         className

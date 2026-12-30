@@ -167,11 +167,11 @@ export function ConfirmDialog({
         aria-busy={loading || undefined}
         className="motion-dialog-panel max-h-[calc(100dvh-24px)] w-full max-w-full overflow-y-auto rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[var(--app-shadow-high)] sm:max-w-md sm:p-5"
       >
-        <h2 id={titleId} className="break-words text-title font-bold text-[var(--app-color-text-primary)]">
+        <h2 id={titleId} className="app-wrap-anywhere text-title font-bold text-[var(--app-color-text-primary)]">
           {title}
         </h2>
         {description && (
-          <div id={descriptionId} className="mt-2 break-words text-body-s text-[var(--app-color-text-secondary)]">
+          <div id={descriptionId} className="app-wrap-anywhere mt-2 text-body-s text-[var(--app-color-text-secondary)]">
             {description}
           </div>
         )}

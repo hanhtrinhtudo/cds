@@ -21,7 +21,7 @@ export function EmptyState({ variant: _variant = "default", icon, title, descrip
       {icon && <div aria-hidden="true" className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]">{icon}</div>}
       <AppText variant="bodyS" weight="bold" className="break-words text-[var(--app-color-text-secondary)]">{title}</AppText>
       {description && <AppText variant="bodyS" className="mx-auto mt-1 max-w-[680px] break-words text-[var(--app-color-text-muted)]">{description}</AppText>}
-      {action && <div className="mt-3">{action}</div>}
+      {action && <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-2 [&>*]:max-w-full">{action}</div>}
     </div>
   );
 }
