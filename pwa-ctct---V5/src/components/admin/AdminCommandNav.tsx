@@ -35,10 +35,10 @@ export default function AdminCommandNav({ active, allowedSections, onChange }: A
               type="button"
               aria-current={selected ? "page" : undefined}
               onClick={() => onChange(item.id)}
-              className={`motion-interactive flex min-h-11 shrink-0 items-center gap-2 rounded-[9px] px-3 text-left md:w-full ${selected ? "bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
+              className={`motion-interactive app-admin-nav-item flex min-h-11 min-w-11 shrink-0 items-center gap-2 rounded-[9px] px-3 text-left md:w-full ${selected ? "is-active bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
             >
-              <span aria-hidden="true" className="inline-flex shrink-0"><Icon size={18} /></span>
-              <AppCaption as="span" className={selected ? "font-extrabold text-white" : "font-bold"}>
+              <span aria-hidden="true" className="inline-flex shrink-0"><Icon size={20} /></span>
+              <AppCaption as="span" color={selected ? "inverse" : "default"} className={selected ? "font-extrabold" : "font-bold"}>
                 {item.label}
               </AppCaption>
             </button>
