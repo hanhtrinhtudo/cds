@@ -338,4 +338,31 @@ const overflowProblems = viewportFrameProblems(frames.map(f => f.width === 768
 ok(overflowProblems.some(x => x.includes("768:overflow=910>768") && x.includes("pre.log")),
   "overflow frame still FAILs and names the offender element");
 
+// --- Live FAIL 64b9010: mobile header buttons compressed to 43x52 ------
+// The <=1023px overflow rule (min-width:0 on flex/grid children, ID
+// specificity) overrode the earlier 44px floor for the Admin header
+// icon buttons, so flex shrink squeezed them below 44px wide at
+// 360/390/430 despite min-w-11/border-box. The floor must be reasserted
+// after that rule, and header action clusters must not shrink.
+const shrinkRuleAt = css.indexOf("#admin-command-shell :where(.flex, .grid) > *");
+const touchFloorAt = css.indexOf("WP-06 live FAIL 64b9010");
+ok(shrinkRuleAt >= 0 && touchFloorAt > shrinkRuleAt
+  && css.slice(touchFloorAt).includes("box-sizing: border-box;")
+  && css.slice(touchFloorAt).includes("min-height: 44px;\n  min-width: 44px;")
+  && css.slice(touchFloorAt).includes("#admin-command-shell :where(button")
+  && css.slice(touchFloorAt).includes("#app-root-shell :where(button")
+  && css.slice(touchFloorAt).includes(".auth-shell :where(button"),
+  "44x44 touch floor reasserted after <=1023px flex/grid shrink rule");
+ok(css.slice(touchFloorAt).includes("#admin-command-topbar .admin-top-actions > button")
+  && css.slice(touchFloorAt).includes(".app-top-actions > button")
+  && css.slice(touchFloorAt).includes("flex-shrink: 0;"),
+  "Admin/learner header action buttons cannot flex-shrink below 44px");
+ok(adminShell.includes('className="admin-top-actions flex shrink-0')
+  && (adminShell.match(/min-w-11 shrink-0 border border-white\/15/g) || []).length === 2,
+  "preview-learner and logout header buttons are shrink-0 with min-w-11");
+ok(viewportFrameProblems(frames.map(f => [360, 390, 430].includes(f.width)
+  ? { ...f, smallTouch: 2, smallTouchDetails: ["Xem trước giao diện người học 43x52", "Đăng xuất 43x52"] }
+  : f)).length > 0,
+  "43px-wide header buttons at 360/390/430 still FAIL matrix (assertion not relaxed)");
+
 console.log(`wp06-live-verifier: ${n} checks PASS`);
