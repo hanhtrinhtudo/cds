@@ -2325,3 +2325,51 @@ table{font-size:14px}
   outline: 3px solid var(--app-color-brand-primary);
   outline-offset: -3px;
 }
+
+/* WP-06 live FAIL 7a12cf2: evidence log lines contain long unbroken
+   probe/commit strings. pre-wrap alone does not break them, so at a
+   670px viewport the log pushed document scrollWidth to 910px. Wrap
+   anywhere in verifier/log/pre/code surfaces and keep flex/grid
+   children shrinkable around tablet widths; no overflow-x masking. */
+#wp06-verifier,
+#wp06-learner-probe {
+  width: 100%;
+  min-width: 0;
+  max-width: 48rem;
+}
+#wp06-verifier :where(pre, code),
+#wp06-learner-probe :where(pre, code),
+.app-main-viewport :where(pre, code),
+#admin-command-shell :where(pre, code) {
+  max-width: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#wp06-viewport-frames {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 1023px) {
+  #app-root-shell,
+  #admin-command-shell,
+  .app-shell,
+  .app-main-viewport {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #app-root-shell :where(.flex, .grid) > *,
+  #admin-command-shell :where(.flex, .grid) > *,
+  .app-main-viewport :where(.flex, .grid) > * {
+    min-width: 0;
+  }
+  #app-root-shell :where(p, h1, h2, h3, h4, li, td, th, label, a, button),
+  #admin-command-shell :where(p, h1, h2, h3, h4, li, td, th, label, a, button) {
+    overflow-wrap: break-word;
+  }
+  #app-root-shell :where(img, video, iframe, canvas, table),
+  #admin-command-shell :where(img, video, iframe, canvas, table) {
+    max-width: 100%;
+  }
+}
