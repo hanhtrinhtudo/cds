@@ -52,8 +52,8 @@ eq(statusBadgeVariant("completed"), "completed", "completed variant");
 // UI-01 contrast from actual tokens in index.css
 const css = read("src/index.css");
 const token = (name: string) => {
-  const m = css.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
-  assert.ok(m, `token ${name} present`); return m[1];
+  const matches = [...css.matchAll(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`, "g"))];
+  assert.ok(matches.length, `token ${name} present`); return matches[matches.length - 1][1];
 };
 const lum = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
   .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -152,7 +152,7 @@ ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile histor
 // Explore entry to news/policy + AI.
 const app = read("src/App.tsx");
 ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
-ok(app.includes("[360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths 11 sizes");
+ok(app.includes("[360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
 ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
 ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
 // Practice default topic with questions.
@@ -236,5 +236,23 @@ eq(resolveTopicTitle({ topicId: "exam_1798353191420", topicTitle: "exam_17983531
 // A11Y source guards: verifier quét nút/link không tên + lang; ảnh có alt.
 ok(verifier.includes("unnamedButtons") && verifier.includes("documentElement.lang"), "a11y scan unnamed controls + lang");
 ok(!/<img(?![^>]*alt=)/.test(read("src/components/NewsCenter.tsx")), "news img has alt");
+
+// WP-05 FINAL local guards: identity, technical leakage, caption hack.
+const finalRoot = css.slice(css.lastIndexOf("\n:root {"));
+const finalToken = (name: string) => { const m = finalRoot.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`)); assert.ok(m, `final token ${name}`); return m[1]; };
+eq(finalToken("--app-color-brand-primary").toLowerCase(), "#2f5233", "WP-05 FINAL military-green primary is effective token");
+ok(ratio("#ffffff", finalToken("--app-color-brand-primary")) >= 4.5, "white on primary >= 4.5:1");
+ok(ratio(finalToken("--app-color-brand-primary-text"), "#ffffff") >= 4.5, "brand text on surface >= 4.5:1");
+ok(ratio(finalToken("--app-color-border-strong"), "#ffffff") >= 3, "control border >= 3:1");
+ok(!css.includes("p.text-caption"), "caption-hiding CSS hack removed");
+ok(ratio("#a8c3ae", "#1b212d") >= 4.5 && css.includes("--app-color-brand-primary-text: #a8c3ae"), "dark brand text contrast >= 4.5:1");
+for (const [file, needles] of [
+  ["src/components/Dashboard.tsx", ["my_assignments", "quality_records_list", "review.listMine", "centralized_sessions"]],
+  ["src/components/OfficialExam.tsx", ["Mã lượt:"]],
+  ["src/components/admin/force/MilitiaManagement.tsx", ["militia_yen_the", "auth v5"]],
+  ["src/components/AdminPanel.tsx", ["Kiểm thử resolver nhanh", "tạo liên kết UserOrganizations"]],
+] as const) for (const needle of needles) ok(!read(file).includes(needle), `${file} does not expose ${needle}`);
+ok(read("src/components/Wp05BrowserVerifier.tsx").includes("getComputedStyle(document.documentElement)"), "verifier contrast reads computed tokens");
+ok(read("src/components/Wp05BrowserVerifier.tsx").includes("r.width < 44"), "verifier touch target checks width and height");
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

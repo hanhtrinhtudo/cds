@@ -45,7 +45,7 @@ assert.match(dashboard, /id="today-task-title"/);
 assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
 assert.match(dashboard, /aria-label="Tổng quan học tập"/);
-assert.match(dashboard, /grid-cols-3/);
+assert.match(dashboard, /grid-cols-2/, "WP-05 FINAL overview keeps two non-duplicated metrics");
 assert.match(app, /wp04_mobile/);
 assert.match(app, /Khám phá/);
 
@@ -138,5 +138,5 @@ assert.match(css, /\.app-main-viewport > div \{ min-width: 0; max-width: 100%; \
 console.log("UAT-03 mobile 360/390 header, six-section nav and overflow checks passed.");
 
 // WP-05 evidence: khung kiểm chứng live đủ 11 kích thước trên màn nghiệp vụ thật.
-assert.match(app, /\[360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths 11 sizes");
+assert.match(app, /\[360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths include 670px");
 console.log("Responsive widths:", requiredViewports.map(v => v[0]).join("/"));
