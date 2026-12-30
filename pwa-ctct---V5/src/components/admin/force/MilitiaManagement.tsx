@@ -195,7 +195,7 @@ export default function MilitiaManagement({
       .then(value => { setServerHealth(value); setServerHealthError(""); })
       .catch(reason => {
         setServerHealth(null);
-        setServerHealthError(errorMessage(reason, "Máy chủ chưa trả được system.health."));
+        setServerHealthError(errorMessage(reason, "Máy chủ chưa phản hồi."));
       });
     const villagesTask = militiaService.listVillages()
       .then(value => {
@@ -715,9 +715,8 @@ export default function MilitiaManagement({
     || summary.matrix.some(row => row.total > 0);
 
   return (
-    <section className="space-y-4" id="militia-management">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <AppHeading level="h2" variant="title">Dân quân Yên Thế</AppHeading>
+    <section className="space-y-3" id="militia-management">
+      <div className="flex justify-end">
         <Button type="button" variant="secondary" size="sm" loading={loading} onClick={() => void load()}>Tải lại</Button>
       </div>
 
@@ -749,7 +748,7 @@ export default function MilitiaManagement({
       </nav>
 
       {effectiveSubtab === "overview" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             {[
               ["Tổng quân số", summary.total],
@@ -765,17 +764,7 @@ export default function MilitiaManagement({
             ))}
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {MILITIA_CATEGORIES.map(category => (
-              <div key={category.code} className="pixel-surface-flat p-3">
-                <AppCaption>{category.label}</AppCaption>
-                <p className="mt-1 text-xl font-extrabold">{summary.byCategory[category.code]} đồng chí</p>
-                {category.code === STANDING_MILITIA_PLAN.categoryCode && summary.byCategory[category.code] === 0 && (
-                  <AppCaption className="mt-1 block">{STANDING_MILITIA_PLAN.statusLabel}; quân số hiện tại 0, không tính vào tổng hiện tại.</AppCaption>
-                )}
-              </div>
-            ))}
-          </div>
+          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{MILITIA_CATEGORIES.map(category => `${category.label}: ${summary.byCategory[category.code]}`).join(" · ")}</p>
 
           <details className="pixel-surface-flat p-3 md:p-4" open={summary.byCategory.standing_militia > 0}>
             <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2"><span className="font-extrabold">Tiểu đội dân quân thường trực · {summary.byCategory.standing_militia} đồng chí</span><span className="text-sm text-[var(--app-color-text-muted)]">{summary.byCategory.standing_militia === 0 ? STANDING_MILITIA_PLAN.statusLabel : "Đã ghi nhận quân số"}</span></summary>
@@ -796,10 +785,10 @@ export default function MilitiaManagement({
 
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
-              <AppHeading level="h3" variant="title">Ma trận quân số 12 thôn/bản × 5 nhóm dân quân</AppHeading>
+              <AppHeading level="h3" variant="title">Quân số theo thôn/bản</AppHeading>
               <AppCaption>Dân quân thường trực có ghi thôn/bản cư trú được tính vào thôn; lực lượng thường trực Ban CHQS không tính vào ma trận thôn.</AppCaption>
             </div>
-            <div className="hidden overflow-x-auto md:block">
+            <div className="app-table-scroll hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
               <table className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--app-color-border)] text-left">
@@ -855,16 +844,15 @@ export default function MilitiaManagement({
             <div className="mt-3 space-y-3">
             <div>
               <AppCaption>
-                Hoàn thành tính theo {requiredTopics.length} bài bắt buộc hiện có. Cần bồi dưỡng gồm chưa đạt 50% bài bắt buộc, điểm trung bình dưới 6 hoặc được đánh dấu cần ôn lại.
+                Cần bồi dưỡng: chưa đạt 50% bài bắt buộc, điểm TB dưới 6 hoặc cần ôn lại.
               </AppCaption>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Hoàn thành TB</AppCaption><p className="text-xl font-extrabold">{percent(overallLearning.completion)}</p></div>
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Điểm TB</AppCaption><p className="text-xl font-extrabold">{scoreText(overallLearning.averageScore)}</p></div>
-              <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Cần bồi dưỡng</AppCaption><p className="text-xl font-extrabold">{overallLearning.needsSupport}</p></div>
             </div>
             <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-              <div className="min-w-0 overflow-x-auto">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
                 <p className="mb-2 font-extrabold">Theo thôn/bản</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Thôn/bản</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
@@ -879,7 +867,7 @@ export default function MilitiaManagement({
                   ))}</tbody>
                 </table>
               </div>
-              <div className="min-w-0 overflow-x-auto">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
                 <p className="mb-2 font-extrabold">Theo đối tượng</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Đối tượng</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
@@ -901,13 +889,13 @@ export default function MilitiaManagement({
       )}
 
       {canManage && effectiveSubtab === "list" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Tìm họ tên, tài khoản, điện thoại, chức vụ" aria-label="Tìm dân quân" className={`${inputClass} xl:col-span-2`} />
             <select value={villageFilter} onChange={event => setVillageFilter(event.target.value)} aria-label="Lọc thôn/bản" className={inputClass}>
               <option value="all">Tất cả thôn/bản</option>
                   <option value="no_village">Không theo thôn/bản</option>
-              {villages.map(village => <option key={village.id} value={village.id}>{village.name} ({village.code})</option>)}
+              {villages.map(village => <option key={village.id} value={village.id}>{village.name}</option>)}
             </select>
             <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} aria-label="Lọc đối tượng" className={inputClass}>
               <option value="all">Tất cả đối tượng</option>
@@ -915,11 +903,11 @@ export default function MilitiaManagement({
             </select>
             <div className="grid grid-cols-2 gap-2">
               <select value={forceStatusFilter} onChange={event => setForceStatusFilter(event.target.value)} aria-label="Lọc trạng thái lực lượng" className={inputClass}>
-                <option value="all">Mọi trạng thái lực lượng</option>
+                <option value="all">Tất cả trạng thái lực lượng</option>
                 {FORCE_STATUSES.map(status => <option key={status.code} value={status.code}>{status.label}</option>)}
               </select>
               <select value={accountFilter} onChange={event => setAccountFilter(event.target.value)} aria-label="Lọc tài khoản" className={inputClass}>
-                <option value="all">Mọi tài khoản</option>
+                <option value="all">Tất cả trạng thái tài khoản</option>
                 <option value="active">Đang hoạt động</option>
                 <option value="pending">Chờ phê duyệt</option>
                 <option value="suspended">Đã khóa</option>
@@ -974,13 +962,13 @@ export default function MilitiaManagement({
               <div className="flex flex-wrap gap-2">
                 <Button type="button" loading={busy === "save-profile"} onClick={saveProfile}>Lưu hồ sơ</Button>
                 {(selectedPerson.activationStatus === "pending_handover" || (!selectedPerson.activationStatus && selectedPerson.mustChangePassword)) && (
-                  <Button type="button" loading={busy === "confirm-handover"} onClick={() => void runAction("confirm-handover", async () => {
+                  <Button type="button" variant="secondary" loading={busy === "confirm-handover"} onClick={() => void runAction("confirm-handover", async () => {
                     const result = await militiaService.confirmHandover(selectedPerson.id);
                     setPeople(current => current.map(person => person.id === selectedPerson.id ? { ...person, activationStatus: "ready", handoverConfirmedAt: result.user?.handoverConfirmedAt, activationExpiresAt: result.user?.activationExpiresAt } : person));
                     setNotice(result.message || "Đã xác nhận bàn giao. Người dùng đăng nhập và đổi mật khẩu trong 15 phút.");
                   })}>Xác nhận đã bàn giao trực tiếp</Button>
                 )}
-                <Button type="button" variant="secondary" loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
+                <Button type="button" variant={selectedPerson.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
                   {selectedPerson.accountStatus === AccountStatus.ACTIVE ? "Khóa tài khoản" : "Mở khóa tài khoản"}
                 </Button>
               </div>
@@ -1062,7 +1050,7 @@ export default function MilitiaManagement({
                     {(person.position || person.joinedForceAt) && <AppCaption className="mt-2 block">{person.position || "Chưa ghi chức vụ"} · Vào lực lượng: {formatDate(person.joinedForceAt)}</AppCaption>}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button type="button" size="sm" onClick={() => setSelectedId(person.id)}>Mở hồ sơ</Button>
-                      <Button type="button" size="sm" variant="secondary" loading={busy === `account-${person.id}`} onClick={() => toggleAccount(person)}>
+                      <Button type="button" size="sm" variant={person.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${person.id}`} onClick={() => toggleAccount(person)}>
                         {person.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"}
                       </Button>
                     </div>
@@ -1071,17 +1059,17 @@ export default function MilitiaManagement({
               })}
             </div>
           ) : (
-            <EmptyState title="Chưa có hồ sơ phù hợp" description="Điều chỉnh bộ lọc hoặc nhập tài khoản dân quân từ file CSV/Excel." />
+            <EmptyState title="Chưa có hồ sơ phù hợp" />
           )}
         </div>
       )}
 
       {canManage && effectiveSubtab === "import" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
             <div>
               <AppHeading level="h3" variant="title">Nhập tài khoản dân quân hàng loạt</AppHeading>
-              <AppCaption>Nhận CSV/TSV, Excel .xlsx nhiều trang hoặc .xls dạng XML, gồm cả file nhập chuẩn và file bàn giao tài khoản. Phần mềm tự chọn trang danh sách, tìm hàng cột và kiểm tra lỗi từng dòng trước khi tạo.</AppCaption>
+              <AppCaption>Nhận file CSV/Excel; kiểm tra lỗi từng dòng trước khi tạo tài khoản.</AppCaption>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => downloadTextFile("mau-nhap-dan-quan-yen-the.csv", militiaImportTemplateCsv())}>
@@ -1107,20 +1095,16 @@ export default function MilitiaManagement({
               variant="info"
               description="Cột bắt buộc: Họ và tên, Nhóm lực lượng. Thôn/bản bắt buộc với 4 đối tượng dân quân theo thôn; dân quân thường trực ghi thôn/bản cư trú nếu có; lực lượng thường trực Ban CHQS không ghi thôn/bản. Ghi rõ “Dân quân thường trực” hoặc “Lực lượng thường trực Ban CHQS”, không ghi chung “thường trực”. Số điện thoại trống chỉ cảnh báo."
             />
-            {serverHealth ? (
-              <Alert
-                variant={serverHealth.ready ? "success" : "danger"}
-                title={serverHealth.ready ? "Máy chủ sẵn sàng nhập hàng loạt" : "Máy chủ chưa cập nhật đủ để nhập hàng loạt"}
-                description={serverHealth.ready
-                  ? `${serverHealth.categories}/6 nhóm lực lượng · ${serverHealth.villages}/12 thôn/bản · nhập quân số đã sẵn sàng.${serverHealth.warnings.length ? ` Lưu ý: ${serverHealth.warnings.join(" ")}` : ""}`
-                  : `${serverHealth.warnings.join(" ")} Máy chủ chưa sẵn sàng nhập quân số. Liên hệ quản trị hệ thống để cập nhật, sau đó đăng nhập lại và nhập thử một dòng.`}
-              />
-            ) : (
-              <Alert
-                variant="danger"
-                title="Chưa kiểm tra được phiên bản máy chủ"
-                description={`${serverHealthError || "Máy chủ chưa trả được system.health."} Hãy dán Apps Script vận hành thật mới nhất, chạy installMilitiaForce, triển khai Web App phiên bản mới giữ nguyên URL, đăng xuất/đăng nhập lại admin rồi nhập thử 1 dòng.`}
-              />
+            {serverHealth && !serverHealth.ready && (
+              <Alert variant="danger" title="Máy chủ chưa sẵn sàng nhập hàng loạt"
+                description={`${serverHealth.warnings.join(" ")} Liên hệ quản trị hệ thống để cập nhật, sau đó đăng nhập lại và nhập thử một dòng.`} />
+            )}
+            {serverHealth?.ready && serverHealth.warnings.length > 0 && (
+              <Alert variant="warning" description={serverHealth.warnings.join(" ")} />
+            )}
+            {!serverHealth && (
+              <Alert variant="danger" title="Chưa kiểm tra được máy chủ"
+                description="Chưa nhập được hàng loạt. Liên hệ quản trị hệ thống, sau đó đăng nhập lại và nhập thử một dòng." />
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
@@ -1163,7 +1147,7 @@ export default function MilitiaManagement({
                   Tạo {validImportRows.length} tài khoản hợp lệ
                 </Button>
               </div>
-              <div className="min-w-0 overflow-x-auto">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
                 <table className="w-full min-w-[920px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b text-left">
@@ -1203,7 +1187,7 @@ export default function MilitiaManagement({
               <p className="mt-1 text-sm font-bold text-red-800">
                 Mật khẩu tạm chỉ hiển thị lần này và không lưu trên trình duyệt. Xuất CSV một lần, lưu nơi bảo mật, bàn giao trực tiếp; sau khi xuất, mật khẩu sẽ bị xóa khỏi màn hình.
               </p>
-              <div className="mt-3 overflow-x-auto">
+              <div className="app-table-scroll mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
                 <table className="w-full min-w-[680px] border-collapse bg-white text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Họ tên</th><th scope="col" className="p-2">Tài khoản</th><th scope="col" className="p-2">Mật khẩu tạm</th><th scope="col" className="p-2">Thôn/bản</th></tr></thead>
                   <tbody>{handoffRows.map(row => (
@@ -1229,7 +1213,7 @@ export default function MilitiaManagement({
         <section className="pixel-surface-flat space-y-3 p-3 md:p-4">
           <div>
             <AppHeading level="h3" variant="title">Giao học tập cho dân quân</AppHeading>
-            <AppCaption>Dự kiến gồm đồng chí đang phục vụ hoặc tạm vắng, tài khoản đang hoạt động; không gồm đã ra khỏi lực lượng. Số người nhận cuối cùng do máy chủ xác nhận.</AppCaption>
+            <AppCaption>Chỉ giao cho tài khoản đang hoạt động, chưa ra khỏi lực lượng.</AppCaption>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <label><span className={labelClass}>Loại nội dung</span>
@@ -1262,7 +1246,7 @@ export default function MilitiaManagement({
             </label>)}
             <label><span className={labelClass}>Phạm vi giao</span>
               <select value={assignmentScope} onChange={event => setAssignmentScope(event.target.value as typeof assignmentScope)} className={inputClass}>
-                <option value="all">Toàn xã</option>
+                <option value="all">Tất cả thôn/bản (toàn xã)</option>
                 <option value="village">Theo thôn/bản</option>
                 <option value="category">Theo đối tượng</option>
                 <option value="village_category">Thôn/bản + đối tượng</option>
@@ -1365,7 +1349,7 @@ export default function MilitiaManagement({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <AppHeading level="h3" variant="title">Danh mục 12 thôn/bản</AppHeading>
-              <AppCaption>Mã YT01–YT12 cố định, đủ 12 thôn/bản; YT12 là Thôn Đồng Tâm.</AppCaption>
+              <AppCaption>Đủ 12 thôn/bản.</AppCaption>
             </div>
             {canManage && <Button type="button" loading={busy === "villages-all"} onClick={saveChangedVillages}>Lưu các tên đã sửa</Button>}
           </div>

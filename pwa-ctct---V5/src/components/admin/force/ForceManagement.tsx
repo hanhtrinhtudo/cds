@@ -60,7 +60,7 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
   });
   const effectiveTab = visibleTabs.some(item => item.id === tab) ? tab : "militia";
   const unitName = (user: User) => resolveUserUnitName(user, props.units);
-  return <div className="space-y-4" id="force-management">
+  return <div className="space-y-3" id="force-management">
     <AppHeading level="h1" variant="headingL">Người học</AppHeading>
     <nav aria-label="Chức năng quản lý người học" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">{visibleTabs.map(item => <Chip key={item.id} selected={effectiveTab === item.id} onClick={() => setTab(item.id)} className={item.prominent ? "border-[var(--app-color-brand-primary)] font-extrabold shadow-sm" : ""}>{item.label}</Chip>)}</nav>
     {(effectiveTab === "militia" || effectiveTab === "militia_accounts") && <MilitiaManagement key={effectiveTab} currentUser={props.currentUser} users={props.users} topics={props.topics} exams={props.exams || []} progress={props.progress} quizAttempts={props.quizAttempts || []} examAttempts={props.examAttempts || []} initialSubtab={effectiveTab === "militia_accounts" ? "import" : "overview"} />}
