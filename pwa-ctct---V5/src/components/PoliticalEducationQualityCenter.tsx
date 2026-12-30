@@ -579,21 +579,11 @@ export default function PoliticalEducationQualityCenter({
     <section className="space-y-4" id="political-education-quality-center">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-extrabold uppercase tracking-[0.12em] text-[var(--app-color-brand-primary)]">Chất lượng giáo dục chính trị</p>
-          <h2 className="mt-1 text-2xl font-bold text-[var(--app-color-text-primary)]">{canManageQuality ? "Theo dõi, bồi dưỡng, đánh giá toàn đơn vị" : "Chất lượng học tập của tôi"}</h2>
-          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-[var(--app-color-text-muted)]">
-            {canManageQuality ? "Nắm tình hình toàn đơn vị, phát hiện nội dung yếu, tổ chức bồi dưỡng và đo hiệu quả." : "Theo dõi tiến độ, nội dung cần ôn, thảo luận, cam kết và kết quả của chính đồng chí."}
-          </p>
+          <h2 className="text-xl font-bold text-[var(--app-color-text-primary)]">{canManageQuality ? "Theo dõi và bồi dưỡng" : "Chất lượng học tập của tôi"}</h2>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" leftIcon={<Download size={17} />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button>
-          <Button type="button" variant="secondary" leftIcon={<Printer size={17} />} onClick={() => window.print()}>In báo cáo</Button>
-        </div>
+        <details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold">Báo cáo</summary><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="secondary" leftIcon={<Download size={17} aria-hidden="true" />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button><Button type="button" variant="secondary" leftIcon={<Printer size={17} aria-hidden="true" />} onClick={() => window.print()}>In báo cáo</Button></div></details>
       </header>
 
-      <div className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950">
-        {canManageQuality ? "Khu vực quản lý: biểu mẫu bồi dưỡng, đánh giá, hiệu quả và thi đua lưu trên máy chủ làm hồ sơ chính thức; bản trên thiết bị chỉ là bộ nhớ đệm." : "Khu vực cá nhân: đồng chí chỉ xem dữ liệu của mình, ghi thảo luận, cam kết và đề xuất thi đua. Kế hoạch bồi dưỡng, đánh giá và đo hiệu quả toàn đơn vị do chính trị viên, lãnh đạo thực hiện."}
-      </div>
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}
       {recordsLoading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải hồ sơ chất lượng…</p>}
       {!recordsLoading && recordsError && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">Chưa tải được hồ sơ. <button type="button" onClick={() => setReloadKey(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></div>}
@@ -605,7 +595,7 @@ export default function PoliticalEducationQualityCenter({
           return (
             <button key={item.id} type="button" aria-current={selected ? "page" : undefined} onClick={() => setTab(item.id)}
               className={`flex min-h-11 shrink-0 items-center gap-2 rounded-[10px] border px-3 text-sm font-bold ${selected ? "border-[var(--app-color-brand-primary)] bg-[var(--app-color-brand-primary)] text-white" : "border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"}`}>
-              <Icon size={17} />{item.label}
+              <span aria-hidden="true" className="inline-flex"><Icon size={17} /></span>{item.label}
             </button>
           );
         })}
@@ -647,7 +637,7 @@ export default function PoliticalEducationQualityCenter({
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
             <section className={cardClass} aria-labelledby="weak-topics-title">
               <h3 id="weak-topics-title" className="text-lg font-extrabold">Nội dung cần củng cố, giảng lại</h3>
-              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tổng hợp toàn bộ dữ liệu đã ghi nhận từ lượt luyện tập còn câu sai (kể cả đạt 6/10) và bài được đánh dấu cần ôn. Đây là căn cứ tổ chức bồi dưỡng/giảng lại, không phải kết luận về tư tưởng hay kỷ luật.</p>
+              <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Căn cứ bồi dưỡng/giảng lại từ câu sai và bài cần ôn; không kết luận về tư tưởng hay kỷ luật.</p>
               <div className="mt-3 divide-y divide-[var(--app-color-divider)]">
                 {weakTopicRows.length ? weakTopicRows.slice(0, 8).map(row => (
                   <div key={row.topic.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -658,11 +648,6 @@ export default function PoliticalEducationQualityCenter({
                     </Button>
                   </div>
                 )) : <p className="py-3 text-sm text-[var(--app-color-text-muted)]">Chưa phát hiện nội dung yếu từ dữ liệu hiện có.</p>}
-              </div>
-              <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
-                <button type="button" onClick={() => setTab("discussion")} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-left"><strong>{visibleReflections.length}</strong> nội dung thảo luận đã ghi</button>
-                <button type="button" onClick={() => setTab("assessment")} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-left"><strong>{visibleAssessments.length}</strong> đánh giá kèm minh chứng</button>
-                <button type="button" onClick={() => setTab("recognition")} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-left"><strong>{visibleRecognitions.length}</strong> đề xuất/ghi nhận thi đua</button>
               </div>
             </section>
 

@@ -428,11 +428,12 @@ export default function ResultsAndRanking({
   return (
     <AppPage variant="plain" id="results-and-ranking-tab">
       <AppContainer bleed>
-        <AppStack gap="md">
+        <AppStack gap="md"><h1 className="sr-only">Hồ sơ</h1>
       
       {/* Dynamic Sub-tab selector */}
       <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold lg:mx-0">
         <button type="button"
+          aria-pressed={subTab === "profile"}
           onClick={() => { setSubTab("profile"); scrollAppToTop(); }}
           className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "profile" 
@@ -444,6 +445,7 @@ export default function ResultsAndRanking({
           <span>Cá nhân</span>
         </button>
         <button type="button"
+          aria-pressed={subTab === "leaderboard"}
           onClick={() => { setSubTab("leaderboard"); scrollAppToTop(); }}
           className={`flex-1 rounded-[9px] py-2.5 transition cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
             subTab === "leaderboard" 
@@ -479,7 +481,7 @@ export default function ResultsAndRanking({
           id="results-bank"
           value={selectedBank}
           onChange={event => setSelectedBank(event.target.value)}
-          className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs"
+          className="w-full min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-base sm:text-sm"
         >
           <option value="">Tất cả kỳ kiểm tra</option>
           {examOptions.map(option => <option key={option.key} value={option.key}>{option.apiSource === "mock" ? "Thi thử — " : "Kiểm tra chính thức — "}{cleanExamTitle(option.title)}</option>)}
@@ -492,9 +494,9 @@ export default function ResultsAndRanking({
         <div className="profile-desktop-grid mx-auto flex w-full max-w-[1220px] flex-col gap-3 motion-fade-in" id="profile-subtab-container">
           {displayRemoteResults.length > 0 && (
             <div className="profile-area-results order-4 pixel-surface space-y-2 p-3 lg:p-4">
-              <h3 className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">Kết quả của tôi — {displayRemoteResults[0]?.apiSource === "mock" ? "thi thử" : "kiểm tra chính thức"}</h3>
+              <h2 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">Kết quả của tôi — {displayRemoteResults[0]?.apiSource === "mock" ? "thi thử" : "kiểm tra chính thức"}</h2>
               {displayRemoteResults.map((result, index) => (
-                <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-xl text-body-s flex justify-between gap-3">
+                <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-[9px] text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-extrabold leading-snug text-[var(--app-color-text-primary)] line-clamp-2">{result.apiSource === "mock" ? "Thi thử" : "Kiểm tra chính thức"} — {cleanExamTitle(result.bankTitle || result.title) || (result.apiSource === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")}</p>
                     {formatViDate(result.ts || result.date || result.submittedAt) && (
@@ -502,7 +504,7 @@ export default function ResultsAndRanking({
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-extrabold text-red-800">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatViPercent(normalizePercentValue(pct)); })()}</p>
+                    <p className="font-extrabold text-[var(--app-color-brand-primary)]">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatViPercent(normalizePercentValue(pct)); })()}</p>
                     {(result.attemptsUsed ?? result.attempts) != null && <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts} lượt</p>}
                   </div>
                 </div>
@@ -520,7 +522,7 @@ export default function ResultsAndRanking({
           
           {/* MD3 Profile Header card */}
           <div className="profile-area-header order-1 pixel-surface relative flex items-center gap-3 overflow-hidden p-4 lg:p-5">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-red-500/10 to-[var(--app-color-brand-primary)]/5 rounded-full -mr-8 -mt-8" />
+            <div className="absolute top-0 right-0 w-24 h-24 bg-[var(--brand-warm)] rounded-full -mr-8 -mt-8" />
             
             {/* User Avatar Badge with initial letters */}
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-base font-bold text-white flex items-center justify-center shrink-0">
@@ -528,7 +530,7 @@ export default function ResultsAndRanking({
             </div>
 
             <div className="min-w-0">
-              <h1 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h1>
+              <h2 className="text-lg font-bold text-[var(--app-color-text-primary)] leading-tight">{displayPersonName(user.fullName)}</h2>
               <p className="mt-0.5 truncate text-sm text-[var(--app-color-text-muted)]">
                 {displayUnitName(units.find(u => u.id === user.unitId)?.name || user.organizationName || "Ban CHQS xã Yên Thế")}
               </p>
@@ -554,6 +556,16 @@ export default function ResultsAndRanking({
                 <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${formatViScore(latestExamAttempt.score)}${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có kết quả kiểm tra chính thức."}</p>
               </div>
             </div>
+            {(unifiedProfile.suggestions || []).length > 1 && (
+              <div className="space-y-2">
+                <p className="text-sm font-bold">Gợi ý cải thiện</p>
+                {(unifiedProfile.suggestions || []).slice(1).map(item => (
+                  <button key={item.id} type="button" onClick={() => onNavigate(item.action, { topicId: item.topicId, assignmentId: item.assignmentId })} className="block min-h-11 w-full rounded-[10px] bg-[var(--app-color-section)] p-3 text-left text-sm">
+                    <strong>{item.title}</strong><span className="block text-xs text-[var(--app-color-text-muted)]">{item.evidence}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="profile-area-progress order-3 pixel-surface p-4 lg:p-5" aria-label="Tiến độ học tập">
@@ -635,19 +647,9 @@ export default function ResultsAndRanking({
             {unifiedProfile.attendance?.unavailable
               ? <p className="text-sm text-amber-900">Chưa tải được dữ liệu điểm danh; đây là lỗi tải, không phải 0 buổi.</p>
               : <p className="text-sm">Có mặt {unifiedProfile.attendance?.present ?? 0}/{unifiedProfile.attendance?.total ?? 0} buổi{unifiedProfile.attendance?.rate !== null && unifiedProfile.attendance?.rate !== undefined ? ` (${formatViPercent(unifiedProfile.attendance.rate)})` : ""} · Vắng {unifiedProfile.attendance?.absent ?? 0} · Có phép {unifiedProfile.attendance?.excused ?? 0} · Học bù chưa hoàn thành {unifiedProfile.attendance?.makeupPending ?? 0}</p>}
-            {(unifiedProfile.suggestions || []).length > 1 && (
-              <div className="space-y-2">
-                <p className="text-sm font-bold">Gợi ý cải thiện</p>
-                {(unifiedProfile.suggestions || []).slice(1).map(item => (
-                  <button key={item.id} type="button" onClick={() => onNavigate(item.action, { topicId: item.topicId, assignmentId: item.assignmentId })} className="block min-h-11 w-full rounded-[10px] bg-[var(--app-color-section)] p-3 text-left text-sm">
-                    <strong>{item.title}</strong><span className="block text-xs text-[var(--app-color-text-muted)]">{item.evidence}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </section>
 
-          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Bài thu hoạch và nhận xét">
+          {displayReflections.length > 0 && <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Bài thu hoạch và nhận xét">
             <h3 className="text-sm font-extrabold">Bài thu hoạch và nhận xét</h3>
             {displayReflections.length ? displayReflections.slice(0, 5).map(item => (
               <article key={item.id} className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
@@ -659,10 +661,10 @@ export default function ResultsAndRanking({
                   ? <p className="mt-2 rounded-[8px] bg-white p-2.5"><strong>Nhận xét của cán bộ:</strong> {item.instructorComment}{item.commentedAt ? ` (${formatViDate(item.commentedAt) || ""})` : ""}</p>
                   : <p className="mt-2 text-xs text-[var(--app-color-text-muted)]">Chưa có nhận xét của cán bộ.</p>}
               </article>
-            )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có bài thu hoạch đã nộp.</p>}
-          </section>
+            )) : null}
+          </section>}
 
-          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Ôn tập củng cố và kiểm tra lại">
+          {(displayRemediation.length > 0 || displayRetests.length > 0) && <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Ôn tập củng cố và kiểm tra lại">
             <h3 className="text-sm font-extrabold">Ôn tập củng cố và kiểm tra lại</h3>
             {displayRemediation.length || displayRetests.length ? (
               <div className="space-y-2 text-sm">
@@ -682,10 +684,10 @@ export default function ResultsAndRanking({
                   </div>
                 ))}
               </div>
-            ) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có nhiệm vụ ôn tập củng cố hoặc lượt kiểm tra lại.</p>}
-          </section>
+            ) : null}
+          </section>}
 
-          <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Thành tích đã công bố">
+          {unifiedProfile.achievements.length > 0 && <section className="order-4 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Thành tích đã công bố">
             <h3 className="text-sm font-extrabold">Thành tích đã công bố</h3>
             {unifiedProfile.achievements.length ? unifiedProfile.achievements.map(item => (
               <div key={item.id || item.title} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-section)] p-3 text-sm">
@@ -695,7 +697,7 @@ export default function ResultsAndRanking({
               </div>
             )) : <p className="text-sm text-[var(--app-color-text-muted)]">Chưa có thành tích đã biểu dương/công bố.</p>}
             <p className="text-xs text-[var(--app-color-text-muted)]">{unifiedProfile.achievementNote}</p>
-          </section>
+          </section>}
 
 
           <section className="order-5 pixel-surface space-y-3 p-4 lg:p-5" aria-label="Tài khoản và mật khẩu">
@@ -704,6 +706,33 @@ export default function ResultsAndRanking({
               Tài khoản: <strong className="text-[var(--app-color-text-primary)]">{user.username || user.email || "Chưa cập nhật"}</strong>
               {user.mustChangePassword ? " · Đang dùng mật khẩu tạm, cần đổi ngay." : " · Mật khẩu cá nhân đã được thiết lập."}
             </p>
+          <div className="pixel-surface space-y-3 p-3">
+            <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
+              <Settings size={14} className="text-[var(--app-color-text-muted)] shrink-0" />
+              <span>Cài đặt hiển thị</span>
+            </h4>
+
+            <div className="space-y-3">
+              {/* Dark mode toggle */}
+              <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2">
+                  <Moon size={14} className="text-[var(--app-color-text-muted)]" />
+                  <span className="font-bold text-[var(--app-color-text-secondary)]">Chế độ hiển thị tối</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={darkMode}
+                  aria-label="Chế độ hiển thị tối"
+                  onClick={() => setDarkMode(!darkMode)}
+                  className="app-switch cursor-pointer"
+                >
+                  <div className="app-switch-thumb" />
+                </button>
+              </div>
+
+            </div>
+          </div>
             <details className="mt-4 rounded-[10px] border border-[var(--app-color-border)] bg-white" open={Boolean(user.mustChangePassword)}>
               <summary className="min-h-11 cursor-pointer px-3 py-2.5 text-sm font-extrabold">Đổi mật khẩu</summary>
               <form onSubmit={handleChangePassword} className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
@@ -726,11 +755,11 @@ export default function ResultsAndRanking({
           </section>
 
           <details className="profile-area-history order-5 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]" open={historyOpen} onToggle={event => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}>
-            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử và xem lại bài đã nộp</summary>
+            <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-bold">Lịch sử kết quả</summary>
             <div className="space-y-3 border-t border-[var(--app-color-divider)] p-3">
           <div className="pixel-surface space-y-2.5 p-3">
             <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
-              <ShieldAlert size={14} className="text-red-500 shrink-0" />
+              <ShieldAlert size={14} className="text-[var(--app-color-brand-primary)] shrink-0" />
               <span>Nội dung cần ôn lại</span>
             </h4>
             {weakTopics.length > 0 ? (
@@ -741,20 +770,20 @@ export default function ResultsAndRanking({
                     .flatMap(entry => entry.wrongAnswers)
                     .filter(w => !w.topicTitle || w.topicTitle === item.topicTitle).slice(0, 5);
                   return (
-                  <div key={item.topicId || item.topicTitle} className="p-2.5 bg-red-50/50 rounded-2xl text-xs space-y-2">
+                  <div key={item.topicId || item.topicTitle} className="p-2.5 bg-[var(--brand-warm)]/50 rounded-[10px] text-xs space-y-2">
                     <div>
                       <p className="font-bold text-[var(--app-color-text-primary)] leading-snug">{item.topicTitle}</p>
                       <p className="text-caption text-red-700 font-bold mt-0.5">{item.evidence}{item.accuracyPercent !== null ? ` (${formatViPercent(item.accuracyPercent)})` : ""}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {topicObject && <button type="button" onClick={() => onNavigate("learning", topicObject)} className="min-h-11 rounded-full bg-white px-3 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)]">Ôn lại bài</button>}
+                      {topicObject && <button type="button" onClick={() => onNavigate("learning", topicObject)} className="min-h-11 rounded-full bg-white px-3 text-caption font-extrabold text-[var(--app-color-brand-primary)]">Ôn lại bài</button>}
                       <button type="button"
                         onClick={() => onNavigate("aitutor", {
                           title: item.topicTitle, topicId: item.topicId, topicTitle: item.topicTitle,
                           versionLabel: topicObject?.version, source: topicObject?.references?.[0],
                           wrongAnswers
                         })}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-3 text-caption font-extrabold uppercase text-[var(--app-color-brand-primary)]">
+                        className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-3 text-caption font-extrabold text-[var(--app-color-brand-primary)]">
                         <Sparkles size={10} /><span>Hỏi AI về câu sai</span>
                       </button>
                     </div>
@@ -763,12 +792,12 @@ export default function ResultsAndRanking({
               </div>
             ) : (
               unifiedProfile.summary.practiceCount + unifiedProfile.summary.officialCount > 0 ? (
-                <div className="p-3 rounded-2xl bg-green-50/50 text-center text-xs space-y-2 text-green-800 font-bold">
+                <div className="p-3 rounded-[10px] bg-green-50/50 text-center text-xs space-y-2 text-green-800 font-bold">
                   <CheckCircle size={20} className="mx-auto text-green-600" />
                   <p>Chưa phát hiện nội dung cần ôn lại từ kết quả đã ghi nhận. Đồng chí tiếp tục duy trì ôn luyện thường xuyên.</p>
                 </div>
               ) : (
-                <div className="p-3 rounded-2xl bg-slate-50 text-center text-xs space-y-2 text-[var(--app-color-text-secondary)] font-bold">
+                <div className="p-3 rounded-[10px] bg-slate-50 text-center text-xs space-y-2 text-[var(--app-color-text-secondary)] font-bold">
                   <BookOpen size={20} className="mx-auto text-[var(--app-color-text-muted)]" />
                   <p>Chưa đủ dữ liệu để xác định nội dung cần củng cố. Đồng chí hoàn thành bài học hoặc bài ôn tập đầu tiên.</p>
                 </div>
@@ -777,7 +806,7 @@ export default function ResultsAndRanking({
           </div>
 
           <div className="space-y-2.5">
-            <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-widest pl-1">Lịch sử bài đã nộp</h4>
+            <h4 className="text-sm font-extrabold">Theo loại kết quả</h4>
             {([
               { label: "Tự luyện", entries: displayPracticeHistory, empty: "Chưa thực hiện tự luyện nào.", action: () => onNavigate("quiz"), actionLabel: "Bắt đầu tự luyện" },
               { label: "Thi thử", entries: displayMockResults, empty: "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
@@ -801,7 +830,7 @@ export default function ResultsAndRanking({
                       return (
                       <button key={`${entry.kind}:${entry.id}`} type="button"
                         onClick={() => setSelectedEntry(selectedEntry?.id === entry.id ? null : entry)}
-                        className="flex w-full min-h-11 items-center justify-between gap-3 rounded-xl bg-slate-50 p-2.5 text-left text-body-s">
+                        className="flex w-full min-h-11 items-center justify-between gap-3 rounded-[9px] bg-slate-50 p-2.5 text-left text-body-s">
                         <span className="min-w-0">
                           <span className="block font-bold leading-snug text-[var(--app-color-text-primary)]">{entry.title}</span>
                           <span className="mt-0.5 block text-caption text-[var(--app-color-text-muted)]">
@@ -810,7 +839,7 @@ export default function ResultsAndRanking({
                             {entry.correct !== null && entry.total !== null ? ` · ${entry.correct}/${entry.total} câu đúng` : ""}
                           </span>
                         </span>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-caption font-extrabold ${entry.score !== null && entry.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-caption font-extrabold ${entry.score !== null && entry.score >= 6 ? "bg-green-100 text-green-800" : "bg-red-100 text-[var(--app-color-brand-primary)]"}`}>
                           {entry.score !== null ? formatViScore(entry.score) : "Chưa có điểm"}{entry.passed === null ? "" : entry.passed ? " · Đạt" : " · Chưa đạt"}
                         </span>
                       </button>
@@ -863,10 +892,7 @@ export default function ResultsAndRanking({
           <div className="pixel-surface space-y-2.5 p-3">
             <div className="flex items-start justify-between gap-3 pb-1">
               <div>
-                <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">Xem lại bài đã nộp</h4>
-                <p className="text-caption text-[var(--app-color-text-muted)] mt-1 leading-relaxed">
-                  Nội dung xem lại đồng bộ từ hệ thống; kết quả chính thức không lưu riêng trên thiết bị.
-                </p>
+                <h4 className="text-sm font-extrabold">Xem lại chi tiết</h4>
               </div>
               <Button type="button" onClick={loadReviewHistory} variant="secondary" size="sm">
                 Làm mới
@@ -885,9 +911,9 @@ export default function ResultsAndRanking({
                         setReviewFilter("all");
                         scrollAppToTop();
                       }}
-                      className={`min-w-[172px] text-left p-2.5 rounded-2xl text-xs ${
+                      className={`min-w-[172px] text-left p-2.5 rounded-[10px] text-xs ${
                         selectedReview?.attemptId === pack.attemptId
-                          ? "bg-red-50 text-red-900"
+                          ? "bg-[var(--brand-warm)] text-[var(--app-color-brand-primary-dark)]"
                           : "bg-slate-50 text-[var(--app-color-text-secondary)]"
                       }`}
                     >
@@ -901,18 +927,18 @@ export default function ResultsAndRanking({
 
                 {selectedReview && (
                   <div className="space-y-3">
-                    <div className="p-2.5 rounded-2xl bg-slate-900 text-white">
+                    <div className="p-2.5 rounded-[10px] bg-slate-900 text-white">
                       <p className="text-caption font-extrabold uppercase text-yellow-300">{reviewSourceLabel[selectedReview.sourceType]}</p>
                       <h5 className="font-extrabold text-sm mt-1">{selectedReview.title}</h5>
                       <div className="grid grid-cols-4 gap-2 mt-3 text-center text-caption">
-                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{formatViScore(selectedReview.score)}</p><p>Điểm</p></div>
-                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.correct}</p><p>Đúng</p></div>
-                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.wrong}</p><p>Sai</p></div>
-                        <div className="bg-white/10 rounded-xl p-2"><p className="font-extrabold">{selectedReview.skip}</p><p>Bỏ qua</p></div>
+                        <div className="bg-white/10 rounded-[9px] p-2"><p className="font-extrabold">{formatViScore(selectedReview.score)}</p><p>Điểm</p></div>
+                        <div className="bg-white/10 rounded-[9px] p-2"><p className="font-extrabold">{selectedReview.correct}</p><p>Đúng</p></div>
+                        <div className="bg-white/10 rounded-[9px] p-2"><p className="font-extrabold">{selectedReview.wrong}</p><p>Sai</p></div>
+                        <div className="bg-white/10 rounded-[9px] p-2"><p className="font-extrabold">{selectedReview.skip}</p><p>Bỏ qua</p></div>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-2xl text-caption font-extrabold">
+                    <div className="grid grid-cols-4 gap-1 bg-[var(--app-color-surface-soft)] p-1 rounded-[10px] text-caption font-extrabold">
                       {[
                         ["all", "Tất cả"],
                         ["correct", "Đúng"],
@@ -923,7 +949,7 @@ export default function ResultsAndRanking({
                           key={key}
                           type="button"
                           onClick={() => setReviewFilter(key as "all" | "correct" | "wrong" | "skipped")}
-                          className={`min-h-11 py-2 rounded-xl ${reviewFilter === key ? "bg-white text-red-800" : "text-[var(--app-color-text-muted)]"}`}
+                          className={`min-h-11 py-2 rounded-[9px] ${reviewFilter === key ? "bg-white text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"}`}
                         >
                           {label}
                         </button>
@@ -961,34 +987,6 @@ export default function ResultsAndRanking({
             )}
           </div>
 
-          {/* Interactive Simulated MD3 App settings & Dark mode */}
-          <div className="pixel-surface space-y-3 p-3">
-            <h4 className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider flex items-center gap-1.5 pb-1">
-              <Settings size={14} className="text-[var(--app-color-text-muted)] shrink-0" />
-              <span>Cài đặt hiển thị</span>
-            </h4>
-
-            <div className="space-y-3">
-              {/* Dark mode toggle */}
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <Moon size={14} className="text-[var(--app-color-text-muted)]" />
-                  <span className="font-bold text-[var(--app-color-text-secondary)]">Chế độ hiển thị tối</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={darkMode}
-                  aria-label="Chế độ hiển thị tối"
-                  onClick={() => setDarkMode(!darkMode)}
-                  className="app-switch cursor-pointer"
-                >
-                  <div className="app-switch-thumb" />
-                </button>
-              </div>
-
-            </div>
-          </div>
             </div>
           </details>
         </div>
@@ -1003,7 +1001,7 @@ export default function ResultsAndRanking({
               </div>
 
               {/* Scope filter chips */}
-              <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-caption font-extrabold uppercase tracking-wide">
+              <div className="flex gap-1 bg-[var(--app-color-surface-soft)] p-1 rounded-[9px] text-caption font-extrabold">
                 <button
                   type="button"
                   aria-pressed={leaderboardScope === "overall"}

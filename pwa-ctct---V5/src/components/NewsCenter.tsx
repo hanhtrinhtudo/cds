@@ -55,7 +55,7 @@ function NewsImage({ src, alt, className, label = "Tin tức và chính sách" }
 /** Cảnh báo dữ liệu đã lưu: ghi rõ thời điểm kiểm tra và yêu cầu đối chiếu. */
 function StaleDataNotice({ kind, checkedAt }: { kind: "news" | "policy"; checkedAt: Date }) {
   return (
-    <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
+    <div role="status" className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
       <strong>Chưa cập nhật được {kind === "news" ? "tin mới" : "văn bản mới"} từ nguồn trực tuyến</strong>
       {" "}(kiểm tra lúc {formatViDateTime(checkedAt.toISOString())}). Đang hiển thị dữ liệu đã lưu trong hệ thống,
       nội dung có thể đã cũ; đồng chí đối chiếu nguồn và ngày đăng/ban hành ghi trên từng mục
@@ -66,6 +66,7 @@ function StaleDataNotice({ kind, checkedAt }: { kind: "news" | "policy"; checked
 
 export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavigate }: NewsCenterProps) {
   const [selectedNews, setSelectedNews] = useState<AppsScriptNews | null>(activeNewsArg as AppsScriptNews | null);
+  const [copyFeedback, setCopyFeedback] = useState("");
   const [newsCategory, setNewsCategory] = useState<(typeof categories)[number]>("Tin theo thời gian");
   const [onlineNews, setOnlineNews] = useState<AppsScriptNews[]>(news as AppsScriptNews[]);
   const [loading, setLoading] = useState(() => news.length === 0);
@@ -269,8 +270,8 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
       <AppPage variant="plain" id="news-detail-view-layout">
         <AppContainer bleed>
           <AppStack gap="md" className="motion-fade-in mx-auto w-full max-w-[920px] lg:max-w-[1040px]">
-        <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <button type="button" onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-red-800 hover:text-red-950 transition cursor-pointer">
+        <div className="flex min-h-11 items-center justify-between">
+          <button type="button" onClick={handleBackToList} className="flex min-h-11 items-center gap-1.5 px-1 text-sm font-extrabold text-[var(--app-color-brand-primary)] hover:text-[var(--app-color-brand-primary-dark)] transition cursor-pointer">
             <ArrowLeft size={16} />
             <span>Quay lại</span>
           </button>
@@ -279,10 +280,8 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <div className="pixel-surface overflow-hidden">
           <div className="relative aspect-[16/9] max-h-[420px] w-full bg-slate-900">
             <NewsImage src={selectedImageUrl} alt="" label={newsCategory} className="h-full w-full" />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 pb-3 pt-10">
-              <h1 className="text-base font-extrabold text-white leading-snug line-clamp-3 lg:text-xl">{detailTitle}</h1>
-            </div>
           </div>
+          <h1 className="px-3 pt-3 text-xl font-extrabold leading-snug text-[var(--app-color-text-primary)] lg:text-2xl">{detailTitle}</h1>
 
           <div className="p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-[var(--app-color-text-muted)] pb-1 font-extrabold uppercase">
@@ -290,23 +289,24 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
               <span className="flex items-center gap-1"><User size={11} />Nguồn: {friendlySourceName(selectedNews.source)}</span>
             </div>
             {newsStaleAt && <StaleDataNotice kind="news" checkedAt={newsStaleAt} />}
-            {detailSummary && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-xl leading-relaxed">{detailSummary}</p>}
+            {detailSummary && <p className="text-body-s font-bold text-[var(--app-color-text-secondary)] bg-slate-50 p-3 rounded-[9px] leading-relaxed">{detailSummary}</p>}
             {detailContent
               ? <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed whitespace-pre-line font-medium">{detailContent}</div>
               : !detailSummary && <div className="text-body-s text-[var(--app-color-text-secondary)] leading-relaxed font-medium">Nội dung chi tiết được cung cấp tại nguồn tin.</div>}
             {selectedNews.link && (
-              <a href={selectedNews.link} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 bg-red-50 text-red-800 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 min-h-11">
+              <a href={selectedNews.link} target="_blank" rel="noopener noreferrer" className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 py-2.5 text-sm font-extrabold text-white">
                 <ExternalLink size={13} /> Mở bài viết nguồn
               </a>
             )}
-            <div className="pt-1 flex flex-col gap-1.5">
-              <button type="button" onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: detailSummary })} className="w-full py-2.5 bg-red-800 hover:bg-red-900 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]">
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button type="button" onClick={() => onNavigate("aitutor", { title: cleanNewsText(selectedNews.title, selectedNews.source), topicTitle: selectedNews.category || newsCategory, source: friendlySourceName(selectedNews.source), description: detailSummary })} className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 py-2.5 text-sm font-extrabold text-[var(--app-color-text-secondary)] transition cursor-pointer">
                 <Sparkles size={13} className="text-yellow-300 fill-current" /> Hỏi AI
               </button>
-              <button type="button" onClick={() => void navigator.clipboard?.writeText(selectedNews.link || window.location.href)} className="w-full py-2.5 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11">
-                <Share2 size={13} /> Sao chép liên kết bản tin
+              <button type="button" onClick={async () => { try { await navigator.clipboard?.writeText(selectedNews.link || window.location.href); setCopyFeedback("Đã sao chép liên kết."); } catch { setCopyFeedback("Chưa sao chép được liên kết."); } }} className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 py-2.5 text-sm font-bold text-[var(--app-color-text-secondary)] transition cursor-pointer">
+                <Share2 size={13} aria-hidden="true" /> Sao chép liên kết
               </button>
             </div>
+            {copyFeedback && <p role="status" className="text-sm font-semibold text-[var(--app-color-success-text)]">{copyFeedback}</p>}
           </div>
         </div>
           </AppStack>
@@ -319,11 +319,11 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
     <AppPage variant="plain" id="news-center-tab-content">
       <AppContainer bleed>
         <AppStack gap="md">
-      <header><h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h1><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tin mới nhất xếp trước; văn bản ghi rõ nguồn và ngày ban hành.</p></header>
+      <header><h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Tin tức</h1></header>
       <div>
-        <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        <div className="app-chip-scroll flex gap-1.5 overflow-x-auto pb-1 scrollbar-none" role="group" aria-label="Chuyên mục tin tức (vuốt ngang để xem thêm)">
           {categories.map(category => (
-            <button key={category} type="button" aria-pressed={newsCategory === category} onClick={() => void loadCategory(category)} className={`px-3 py-1.5 rounded-full text-caption font-bold whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${newsCategory === category ? "bg-red-800 text-white" : "bg-slate-50 text-[var(--app-color-text-muted)] hover:bg-slate-100"}`}>
+            <button key={category} type="button" aria-pressed={newsCategory === category} onClick={() => void loadCategory(category)} className={`px-3 py-1.5 rounded-full text-caption font-bold whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${newsCategory === category ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-slate-50 text-[var(--app-color-text-muted)] hover:bg-slate-100"}`}>
               {category}
             </button>
           ))}
@@ -334,23 +334,23 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <StaleDataNotice kind="news" checkedAt={newsStaleAt} />
       )}
       {newsCategory !== "Tra cứu văn bản chính sách" && newsLooksStale && latestNewsTimestamp !== null && (
-        <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
+        <div role="status" className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
           Tin mới nhất đang hiển thị đăng lúc {formatViDateTimeSaigon(new Date(latestNewsTimestamp).toISOString())},
           có thể chưa cập nhật tin mới hơn. Đồng chí kiểm tra ngày đăng và nguồn trên từng tin trước khi sử dụng.
         </div>
       )}
       {newsCategory !== "Tra cứu văn bản chính sách" && newsLoadError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-body-s font-bold text-red-900">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-red-200 bg-[var(--brand-warm)] p-3 text-body-s font-bold text-red-900">
           <span>{newsLoadError}</span>
           <button type="button" onClick={() => void loadCategory(newsCategory)} className="min-h-11 rounded-[9px] bg-white px-3 font-extrabold text-red-900">Thử lại</button>
         </div>
       )}
 
       {newsCategory !== "Tra cứu văn bản chính sách" && (
-        <div className="pixel-surface-flat space-y-2 p-3">
+        <div>
           <div className="flex gap-2">
-            <input id="news-local-search" type="search" value={newsQuery} onChange={event => setNewsQuery(event.target.value)} placeholder="Tìm tin tức" aria-label="Tìm tin tức" className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs outline-none focus:border-red-700" />
-            {newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="min-h-11 shrink-0 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Xóa</button>}
+            <input id="news-local-search" type="search" value={newsQuery} onChange={event => setNewsQuery(event.target.value)} placeholder="Tìm tin tức" aria-label="Tìm tin tức" className="min-h-11 min-w-0 flex-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-base outline-none sm:text-sm focus:border-[var(--app-color-brand-primary)]" />
+            {newsQuery.trim() && <button type="button" onClick={() => setNewsQuery("")} className="min-h-11 shrink-0 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Xóa</button>}
           </div>
         </div>
       )}
@@ -359,44 +359,44 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
         <section className="space-y-3" aria-label="Tra cứu văn bản chính sách">
           <form onSubmit={searchPolicy} className="pixel-surface-flat space-y-2.5 p-3">
             <div className="text-base font-extrabold text-[var(--app-color-text-primary)]">Tra cứu văn bản</div>
-            <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Số hoặc tên văn bản" aria-label="Số hoặc tên văn bản" className="w-full min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-xs outline-none focus:border-red-700" />
+            <input value={q} onChange={event => setQ(event.target.value)} type="search" placeholder="Số hoặc tên văn bản" aria-label="Số hoặc tên văn bản" className="w-full min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-base outline-none sm:text-sm focus:border-[var(--app-color-brand-primary)]" />
             <div className="grid grid-cols-2 gap-2">
-              <select aria-label="Loại văn bản" value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
+              <select aria-label="Loại văn bản" value={type} onChange={event => setType(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-2 text-base bg-white sm:text-sm">
                 <option value="all">Tất cả loại</option><option value="NGHI_DINH">Nghị định</option><option value="THONG_TU">Thông tư</option><option value="QUYET_DINH">Quyết định</option><option value="CONG_VAN">Công văn</option>
               </select>
-              <select aria-label="Khoảng thời gian" value={range} onChange={event => setRange(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
+              <select aria-label="Khoảng thời gian" value={range} onChange={event => setRange(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-2 text-base bg-white sm:text-sm">
                 <option value="all">Tất cả thời gian</option><option value="month">30 ngày qua</option><option value="year">12 tháng qua</option>
               </select>
             </div>
             {policyLoading && <p className="text-sm text-[var(--app-color-text-muted)]" role="status">Đang tìm…</p>}
             <div className="flex gap-2">
-              <select aria-label="Số kết quả" value={limit} onChange={event => setLimit(Number(event.target.value))} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-2 text-xs bg-white">
+              <select aria-label="Số kết quả" value={limit} onChange={event => setLimit(Number(event.target.value))} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-2 text-base bg-white sm:text-sm">
                 <option value={10}>10 kết quả</option><option value={20}>20 kết quả</option><option value={50}>50 kết quả</option>
               </select>
-              <button disabled={policyLoading} type="submit" className="flex-1 min-h-11 rounded-xl bg-red-800 text-white text-xs font-extrabold disabled:opacity-60">{policyLoading ? "Đang tìm..." : "Tìm kiếm"}</button>
-              {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); void searchPolicy(undefined, { q: "", type: "all", range: "all", limit }); }} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
+              <button disabled={policyLoading} type="submit" className="flex-1 min-h-11 rounded-[9px] bg-[var(--app-color-brand-primary)] text-white text-xs font-extrabold disabled:opacity-60">{policyLoading ? "Đang tìm..." : "Tìm kiếm"}</button>
+              {(q.trim() || type !== "all" || range !== "all") && <button type="button" onClick={() => { setQ(""); setType("all"); setRange("all"); void searchPolicy(undefined, { q: "", type: "all", range: "all", limit }); }} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-brand-primary)]">Đặt lại</button>}
             </div>
             <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">
               Văn bản chính thức mới đăng Công báo Chính phủ.{" "}
-              <a href={archiveUrl} target="_blank" rel="noopener noreferrer" className="font-extrabold text-red-800 underline">Tra cứu toàn bộ kho Công báo</a>
+              <a href={archiveUrl} target="_blank" rel="noopener noreferrer" className="font-extrabold text-[var(--app-color-brand-primary)] underline">Tra cứu toàn bộ kho Công báo</a>
             </p>
           </form>
 
           {policyCriteriaChanged && (
-            <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
+            <div role="status" className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-body-s font-semibold leading-relaxed text-amber-950">
               Tiêu chí tra cứu đã thay đổi. Kết quả bên dưới là của lần tìm trước; đồng chí bấm “Tìm kiếm” để cập nhật.
             </div>
           )}
           {policyStaleAt && <StaleDataNotice kind="policy" checkedAt={policyStaleAt} />}
           {policyLoadError && (
-            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-3 text-body-s font-bold text-red-900">
+            <div role="alert" className="rounded-[10px] border border-red-200 bg-[var(--brand-warm)] p-3 text-body-s font-bold text-red-900">
               {policyLoadError}
             </div>
           )}
 
           {displayedPolicyDocs.length > 0 && (
             <div className="space-y-3">
-              <h3 className="px-1 text-sm font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức ({displayedPolicyDocs.length})</h3>
+              <h2 className="px-1 text-sm font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức ({displayedPolicyDocs.length})</h2>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {displayedPolicyDocs.map((doc, index) => {
                   const issuedDate = formatViDate(doc.date) || "Chưa ghi ngày ban hành";
@@ -414,21 +414,22 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                   return (
                     <article key={`${doc.so}-${doc.coquan}-${doc.link}-${index}`} className="pixel-surface-flat flex flex-col space-y-2.5 p-3.5">
                       <div className="flex items-start gap-2">
-                        <FileText size={16} className="mt-0.5 shrink-0 text-red-800" aria-hidden="true" />
-                        <h4 className="min-w-0 text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h4>
+                        <FileText size={16} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
+                        <h3 className="min-w-0 text-sm font-bold leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{cleanNewsText(doc.title, doc.sourceLabel)}</h3>
                       </div>
                       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">
-                        {metaRows.map(([label, value]) => (
+                        {metaRows.filter(([label]) => ["Số hiệu", "Ngày ban hành", "Cơ quan", "Nguồn"].includes(label)).map(([label, value]) => (
                           <React.Fragment key={label}>
                             <dt className="font-extrabold text-[var(--app-color-text-muted)]">{label}:</dt>
                             <dd className="min-w-0 font-semibold text-[var(--app-color-text-secondary)]">{value}</dd>
                           </React.Fragment>
                         ))}
                       </dl>
+                      {metaRows.some(([label]) => !["Số hiệu", "Ngày ban hành", "Cơ quan", "Nguồn"].includes(label)) && <details><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Chi tiết văn bản</summary><dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm leading-relaxed">{metaRows.filter(([label]) => !["Số hiệu", "Ngày ban hành", "Cơ quan", "Nguồn"].includes(label)).map(([label, value]) => <React.Fragment key={label}><dt className="font-extrabold text-[var(--app-color-text-muted)]">{label}:</dt><dd className="min-w-0 font-semibold text-[var(--app-color-text-secondary)]">{value}</dd></React.Fragment>)}</dl></details>}
                       {(doc.link || doc.pdf) && (
                         <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                          {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> Mở văn bản</a>}
-                          {doc.pdf && <a href={doc.pdf} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><FileText size={12} /> Mở PDF</a>}
+                          {doc.link && <a href={doc.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-[var(--app-color-brand-primary)] hover:bg-[var(--brand-warm)]"><ExternalLink size={12} /> Mở văn bản</a>}
+                          {doc.pdf && <a href={doc.pdf} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-[var(--app-color-brand-primary)] hover:bg-[var(--brand-warm)]"><FileText size={12} /> Mở PDF</a>}
                         </div>
                       )}
                     </article>
@@ -438,17 +439,16 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
             </div>
           )}
           {!policyLoading && displayedPolicyDocs.length === 0 && !policyLoadError && (
-            <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-2xl p-6 text-center text-xs text-[var(--app-color-text-muted)]">
+            <div className="bg-white border border-dashed border-[var(--app-color-border)] rounded-[10px] p-6 text-center text-xs text-[var(--app-color-text-muted)]">
               <p>{q.trim()
                 ? "Chưa thấy văn bản phù hợp trong danh sách Công báo mới đăng. Văn bản cũ hơn có thể vẫn có trong kho Công báo."
                 : "Chưa có văn bản phù hợp trong danh sách Công báo mới đăng."}</p>
-              <a href={archiveUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold text-red-800 hover:bg-red-50"><ExternalLink size={12} /> Tra cứu toàn bộ kho Công báo</a>
             </div>
           )}
         </section>
       ) : (
         <>
-        {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin{newsQuery.trim() ? " phù hợp với tìm kiếm" : ""} trong chuyên mục “{newsCategory}”{newsCategory === "Tin trong ngày" ? ` ngày ${saigonDateKey(new Date()).split("-").reverse().join("/")} (giờ Việt Nam)` : ""}, mới nhất xếp trước. Mỗi tin ghi nguồn và ngày đăng để đối chiếu.</p>}
+        {!loading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Hiển thị {displayedNews.length} tin · mới nhất trước</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" id="news-grid-list">
           {loading && <div className="pixel-surface-flat p-5 text-center text-xs text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải tin tức…</div>}
           {!loading && displayedNews.map(item => (

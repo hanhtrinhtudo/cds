@@ -43,15 +43,24 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
     const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
     try {
       const root = document.getElementById("wp05-probes");
-      check("UI01-CONTRAST", contrast("#5f6b7d", "#ffffff") >= 4.5 && contrast("#15803d", "#ecfdf3") >= 4.5
-        && contrast("#b45309", "#fff7ed") >= 4.5 && contrast("#b91c1c", "#fef2f2") >= 4.5,
-        `muted ${formatViNumber(contrast("#5f6b7d", "#ffffff"), 2)}, success ${formatViNumber(contrast("#15803d", "#ecfdf3"), 2)}, warning ${formatViNumber(contrast("#b45309", "#fff7ed"), 2)}, danger ${formatViNumber(contrast("#b91c1c", "#fef2f2"), 2)}`);
+      const cs = getComputedStyle(document.documentElement);
+      const tok = (name: string) => cs.getPropertyValue(name).trim();
+      const pairs: Array<[string, string, string]> = [
+        ["muted", tok("--app-color-text-muted"), tok("--app-color-surface")],
+        ["primary", "#ffffff", tok("--app-color-brand-primary")],
+        ["brand-text", tok("--app-color-brand-primary-text"), tok("--app-color-surface")],
+        ["success", tok("--app-color-success-text"), tok("--app-color-success-soft")],
+        ["warning", tok("--app-color-warning-text"), tok("--app-color-warning-soft")],
+        ["danger", tok("--app-color-danger-text"), tok("--app-color-danger-soft")],
+      ];
+      check("UI01-CONTRAST", pairs.every(([, fg, bg]) => /^#[0-9a-f]{6}$/i.test(fg) && /^#[0-9a-f]{6}$/i.test(bg) && contrast(fg, bg) >= 4.5),
+        pairs.map(([label, fg, bg]) => `${label} ${fg}/${bg}=${formatViNumber(contrast(fg, bg), 2)}`).join(", "));
       const lesson = root?.querySelector(".app-lesson-text") as HTMLElement | null;
       check("UI02-TYPOGRAPHY", lesson && parseFloat(getComputedStyle(lesson).fontSize) >= 16,
         `lesson font-size ${lesson ? getComputedStyle(lesson).fontSize : "missing"}`);
       const buttons = [...(root?.querySelectorAll("button") || [])] as HTMLElement[];
-      check("UI03-TOUCH-TARGET", buttons.length > 0 && buttons.every(b => b.getBoundingClientRect().height >= 44),
-        `${buttons.length} probe buttons, heights ${buttons.map(b => formatViNumber(b.getBoundingClientRect().height, 1)).join("/")}px`);
+      check("UI03-TOUCH-TARGET", buttons.length > 0 && buttons.every(b => { const r = b.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; }),
+        `${buttons.length} probe buttons, sizes ${buttons.map(b => { const r = b.getBoundingClientRect(); return `${formatViNumber(r.width, 1)}x${formatViNumber(r.height, 1)}`; }).join("/")}px`);
       check("UI03-BUTTON-TYPE", buttons.every(b => (b as HTMLButtonElement).type === "button"),
         "probe buttons default type=button");
       check("UI05-STATUS-LABELS", statusLabel("published") === "Đã phát hành" && statusLabel("submitted") === "Đã nộp"
@@ -99,7 +108,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         && !/\b\d+\.\d+%/.test(bodyText),
         "no HH:mm:ss date or dot-decimal percent visible");
       const mainButtons = [...document.querySelectorAll("main button, nav button")] as HTMLElement[];
-      const tiny = mainButtons.filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44; });
+      const tiny = mainButtons.filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.height < 44 || r.width < 44); });
       check("RWD-TOUCH-REAL-SCREEN", tiny.length === 0,
         `${mainButtons.length} visible buttons, ${tiny.length} under 44px`);
       const imgsNoAlt = [...document.images].filter(img => !img.hasAttribute("alt"));
@@ -151,7 +160,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         <Input label="Tên kế hoạch" required placeholder="Nhập tên kế hoạch" />
         <Alert variant="warning" title="Dữ liệu đã cũ" description="Kiểm tra lúc 08:30 28/12/2026. Bấm làm mới để cập nhật." />
         <EmptyState title="Chưa có dữ liệu" description="Chưa có bản ghi nào trong phạm vi đã chọn." />
-        <div className="app-table-scroll rounded-xl border">
+        <div className="app-table-scroll rounded-[10px] border">
           <table className="w-full min-w-[560px] text-left text-sm">
             <thead><tr><th scope="col" className="p-2">Đơn vị</th><th scope="col" className="p-2 app-numeric">Quân số</th><th scope="col" className="p-2 app-numeric">Điểm TB</th></tr></thead>
             <tbody><tr><td className="p-2">Ban CHQS xã Yên Thế</td><td className="p-2 app-numeric">560</td><td className="p-2 app-numeric">{formatViScore(8.5)}</td></tr></tbody>
@@ -167,7 +176,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         onCancel={() => setDialogOpen(false)}
         onConfirm={() => { dialogResult.current = "confirmed"; setDialogOpen(false); }}
       />
-      {log.length > 0 && <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm" aria-live="polite">{log.join("\n")}</pre>}
+      {log.length > 0 && <pre className="whitespace-pre-wrap rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm" aria-live="polite">{log.join("\n")}</pre>}
       {evidence && (
         <Button variant="secondary" onClick={() => {
           const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });

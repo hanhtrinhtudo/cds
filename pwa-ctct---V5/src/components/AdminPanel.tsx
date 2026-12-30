@@ -699,7 +699,7 @@ export default function AdminPanel({
       await loadOrganizationDomain();
       setOrganizationMessage("Đã ghi nhận bí danh đơn vị.");
     } catch (error) {
-      setOrganizationMessage(error instanceof Error ? error.message : "Cần triển khai quyền quản trị bí danh trên Apps Script.");
+      setOrganizationMessage(error instanceof Error ? error.message : "Chưa thực hiện được thao tác quản trị bí danh. Vui lòng thử lại.");
     } finally {
       setOrganizationLoading(false);
     }
@@ -729,8 +729,8 @@ export default function AdminPanel({
         <button
           type="button"
           onClick={() => setSelectedOrganizationId(node.organizationId)}
-          className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
-            isSelected ? "bg-red-50 text-[var(--app-color-brand-primary)]" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-primary)]"
+          className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-[9px] px-3 py-2 text-left transition ${
+            isSelected ? "bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)]" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-primary)]"
           }`}
           style={{ paddingLeft: `${12 + depth * 14}px` }}
         >
@@ -763,7 +763,7 @@ export default function AdminPanel({
       {/* SECTION HEADER BAR */}
       {!embedded && <div className="pixel-surface space-y-3 p-4">
         <div className="flex items-center gap-2">
-          <div className="p-2 bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] rounded-xl">
+          <div className="p-2 bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] rounded-[9px]">
             <ShieldAlert size={18} />
           </div>
           <div className="min-w-0">
@@ -773,13 +773,13 @@ export default function AdminPanel({
         </div>
 
         {isStaticLegacyMode && (
-          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900 leading-relaxed">
+          <div className="p-3 rounded-[10px] bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900 leading-relaxed">
             Ngân hàng câu hỏi, kỳ kiểm tra và kết quả hiển thị ở mục Kỳ thi. Tạo/phê duyệt/công bố kỳ mới thực hiện qua nguồn dữ liệu chính thức của đơn vị, không tạo bản nháp giả trên thiết bị.
           </div>
         )}
 
         {/* Dynamic Admin Sub-tabs */}
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-caption font-extrabold uppercase tracking-wider text-center">
+        <div className="flex gap-1 bg-slate-100 p-1 rounded-[9px] text-caption font-extrabold uppercase tracking-wider text-center">
           <button type="button"
             onClick={() => setAdminTab("organizations")}
             className={`min-h-11 flex-1 py-2 rounded-lg cursor-pointer transition ${
@@ -837,33 +837,17 @@ export default function AdminPanel({
         <div className="space-y-4 motion-fade-in" id="admin-organizations-subpanel">
           <div className="pixel-surface space-y-3 p-4">
             <div className="flex items-start gap-3">
-              <div className="rounded-2xl bg-red-50 p-2.5 text-[var(--app-color-brand-primary)]">
+              <div className="rounded-[10px] bg-[var(--brand-warm)] p-2.5 text-[var(--app-color-brand-primary)]">
                 <GitBranch size={20} />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Khu vực quản trị</h3>
-                <p className="text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                  Quản lý tổ chức, tài khoản và dữ liệu huấn luyện theo cấp chỉ huy.
-                </p>
+                <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Tổ chức và quân số</h2>
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                ["Quân số", users.length],
-                ["Hoạt động", activeUsers.length],
-                ["Chờ duyệt", pendingUsers.length],
-                ["Tổ chức", flatOrganizations.length]
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
-                  <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{value}</p>
-                  <p className="text-caption font-extrabold uppercase text-[var(--app-color-text-muted)]">{label}</p>
-                </div>
-              ))}
-            </div>
 
             {organizationMessage && (
-              <div className="rounded-2xl bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900">
+              <div className="rounded-[10px] bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900">
                 {organizationMessage}
               </div>
             )}
@@ -872,13 +856,11 @@ export default function AdminPanel({
           <div className="grid gap-4 md:grid-cols-[1fr_1fr]">
             <div className="pixel-surface space-y-3 p-4">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Cây tổ chức</h4>
-                <span className="rounded-full bg-green-50 px-2 py-0.5 text-caption font-extrabold text-green-700">
-                  {organizationLoading ? "Đang tải" : "Sẵn sàng"}
-                </span>
+                <h3 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">Cây tổ chức</h3>
+                {organizationLoading && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-caption font-extrabold text-amber-800" role="status">Đang tải</span>}
               </div>
 
-              <label className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--app-color-surface-soft)] px-3">
+              <label className="flex min-h-11 items-center gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] px-3">
                 <Search size={14} className="text-[var(--app-color-text-muted)]" />
                 <input
                   value={organizationSearch}
@@ -901,26 +883,22 @@ export default function AdminPanel({
 
               {selectedOrganization ? (
                 <>
-                  <div className="rounded-2xl bg-red-50/70 p-3">
+                  <div className="rounded-[10px] bg-[var(--brand-warm)]/70 p-3">
                     <p className="text-label font-extrabold text-[var(--app-color-text-primary)]">{selectedOrganization.canonicalName}</p>
                     <p className="mt-1 text-caption font-semibold text-[var(--app-color-text-muted)]">{organizationTypeLabel(selectedOrganization.organizationType)} · {organizationScopeLevelLabel(selectedOrganization.scopeLevel)}</p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-brand-primary)]">{organizationTypeLabel(selectedOrganization.organizationType)}</span>
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-[var(--app-color-text-secondary)]">{organizationScopeLevelLabel(selectedOrganization.scopeLevel)}</span>
-                      <span className="rounded-full bg-white px-2 py-1 text-caption font-extrabold text-green-700">{statusLabel(selectedOrganization.status)}</span>
-                    </div>
+                    <p className="mt-1 text-caption font-bold text-[var(--app-color-text-muted)]">{statusLabel(selectedOrganization.status)}</p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
+                    <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-2 text-center">
                       <p className="text-base font-extrabold text-[var(--app-color-text-primary)]">{selectedStats?.memberCount || 0}</p>
                       <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Thành viên</p>
                     </div>
-                    <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
+                    <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-2 text-center">
                       <p className="text-base font-extrabold text-green-700">{selectedStats?.activeCount || 0}</p>
                       <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Hoạt động</p>
                     </div>
-                    <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-2 text-center">
+                    <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-2 text-center">
                       <p className="text-base font-extrabold text-amber-700">{selectedStats?.pendingCount || 0}</p>
                       <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Chờ duyệt</p>
                     </div>
@@ -933,12 +911,12 @@ export default function AdminPanel({
                     </div>
                     <div className="max-h-28 space-y-1 overflow-y-auto">
                       {selectedAliases.length > 0 ? selectedAliases.map(alias => (
-                        <div key={`${alias.alias}_${alias.organizationId}`} className="flex min-h-9 items-center justify-between rounded-xl bg-[var(--app-color-surface-soft)] px-3 text-caption">
+                        <div key={`${alias.alias}_${alias.organizationId}`} className="flex min-h-9 items-center justify-between rounded-[9px] bg-[var(--app-color-surface-soft)] px-3 text-caption">
                           <span className="font-bold text-[var(--app-color-text-primary)]">{alias.alias}</span>
                           <span className="font-extrabold text-[var(--app-color-text-muted)]">{Math.round(alias.confidence * 100)}%</span>
                         </div>
                       )) : (
-                        <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
+                        <p className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
                           Chưa có bí danh cho đơn vị này.
                         </p>
                       )}
@@ -948,13 +926,13 @@ export default function AdminPanel({
                         value={newAlias}
                         onChange={event => setNewAlias(event.target.value)}
                         placeholder="Thêm bí danh đơn vị" aria-label="Thêm bí danh đơn vị"
-                        className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--app-color-border)] px-3 text-caption font-semibold"
+                        className="min-h-11 min-w-0 flex-1 rounded-[9px] border border-[var(--app-color-border)] px-3 text-caption font-semibold"
                       />
                       <button
                         type="button"
                         onClick={handleAddOrganizationAlias}
                         disabled={!newAlias.trim() || organizationLoading}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-50"
                       >
                         <Link2 size={13} />
                         Thêm
@@ -963,7 +941,7 @@ export default function AdminPanel({
                   </div>
                 </>
               ) : (
-                <p className="rounded-2xl bg-[var(--app-color-surface-soft)] p-4 text-center text-caption font-semibold text-[var(--app-color-text-muted)]">
+                <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-4 text-center text-caption font-semibold text-[var(--app-color-text-muted)]">
                   Chưa có tổ chức để hiển thị.
                 </p>
               )}
@@ -975,21 +953,21 @@ export default function AdminPanel({
               <div>
                 <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Đồng bộ tài khoản vào tổ chức</h4>
                 <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                  Tác vụ đọc cột Đơn vị hiện có, chuẩn hóa theo bí danh và tạo liên kết UserOrganizations. Có thể chạy lại an toàn.
+                  Chuẩn hóa đơn vị của tài khoản theo danh mục hiện có. Có thể chạy lại an toàn.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleRunOrganizationMigration}
                 disabled={organizationLoading}
-                className="min-h-11 shrink-0 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-50"
+                className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-50"
               >
                 Chạy đồng bộ
               </button>
             </div>
 
             {migrationResult && (
-              <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
+              <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold leading-relaxed text-[var(--app-color-text-secondary)]">
                 <p><strong>Kết quả:</strong> {migrationResult.message}</p>
                 <p>Tạo mới: {migrationResult.createdLinks} • Cập nhật: {migrationResult.updatedLinks || 0} • Bỏ qua: {migrationResult.skippedExisting}</p>
                 {migrationResult.backendPatchRequired && (
@@ -1004,8 +982,8 @@ export default function AdminPanel({
               </div>
             )}
 
-            <div className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
-              <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Kiểm thử resolver nhanh</p>
+            <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold text-[var(--app-color-text-secondary)]">Kiểm tra nhận diện tên đơn vị</summary>
               {["Phòng Hậu cần - Kỹ thuật", "Phòng HCKT", "phong thammuu", "Phòng chính trị"].map(sample => {
                 const result = resolveOrganizationLocally(sample);
                 return (
@@ -1015,7 +993,7 @@ export default function AdminPanel({
                   </div>
                 );
               })}
-            </div>
+            </details>
           </div>
         </div>
       )}
@@ -1025,28 +1003,28 @@ export default function AdminPanel({
         <div className="space-y-4 motion-fade-in" id="admin-users-subpanel">
           <section className="pixel-surface space-y-3 p-4" aria-label="Tổng quan và tìm kiếm tài khoản">
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-amber-50 p-3"><p className="text-lg font-extrabold text-amber-800">{pendingUsers.length}</p><p className="text-caption font-bold text-amber-800">Cần phê duyệt</p></div>
-              <div className="rounded-xl bg-green-50 p-3"><p className="text-lg font-extrabold text-green-800">{activeUsers.length}</p><p className="text-caption font-bold text-green-800">Đang hoạt động</p></div>
-              <div className="rounded-xl bg-[var(--app-color-surface-soft)] p-3"><p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{users.length}</p><p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tổng tài khoản</p></div>
+              <div className="rounded-[9px] bg-amber-50 p-3"><p className="text-lg font-extrabold text-amber-800">{pendingUsers.length}</p><p className="text-caption font-bold text-amber-800">Cần phê duyệt</p></div>
+              <div className="rounded-[9px] bg-green-50 p-3"><p className="text-lg font-extrabold text-green-800">{activeUsers.length}</p><p className="text-caption font-bold text-green-800">Đang hoạt động</p></div>
+              <div className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3"><p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{users.length}</p><p className="text-caption font-bold text-[var(--app-color-text-muted)]">Tổng tài khoản</p></div>
             </div>
             <div className="grid gap-2 md:grid-cols-[1fr_170px_170px_190px]">
-              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--app-color-border)] px-3">
+              <label className="flex min-h-11 items-center gap-2 rounded-[9px] border border-[var(--app-color-border)] px-3">
                 <Search size={16} aria-hidden="true" />
                 <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]" aria-label="Tìm kiếm tài khoản" />
               </label>
-              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
+              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
                 <option value="all">Mọi trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
               </select>
-              <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
+              <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
                 <option value="all">Mọi vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option><option value={UserRole.ADMIN}>Quản trị viên</option>
               </select>
-              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
+              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
                 <option value="all">Mọi đơn vị</option>
                 {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                 <option value={UNKNOWN_UNIT_NAME}>{UNKNOWN_UNIT_NAME}</option>
               </select>
             </div>
-            {userActionMessage && <p className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">{userActionMessage}</p>}
+            {userActionMessage && <p className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-sm font-bold text-[var(--app-color-text-secondary)]" role="status">{userActionMessage}</p>}
           </section>
           {isSystemAdmin && !isStaticLegacyMode && (
             <div className="space-y-2">
@@ -1063,23 +1041,23 @@ export default function AdminPanel({
               </div>
               {showAddUserForm && (
                 <form onSubmit={handleCreateUserSubmit} className="pixel-surface space-y-2.5 p-4 text-xs">
-                  <input aria-label="Họ và tên" value={newUserName} onChange={e => setNewUserName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
+                  <label className="block font-bold">Họ và tên <span aria-hidden="true" className="text-[var(--app-color-danger-text)]">*</span><input aria-label="Họ và tên" value={newUserName} onChange={e => setNewUserName(e.target.value)} className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] px-3 py-2" required /></label>
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="email" aria-label="Email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} placeholder="Email" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
-                    <input aria-label="Số điện thoại" value={newUserPhone} onChange={e => setNewUserPhone(e.target.value)} placeholder="Số điện thoại" className="min-w-0 px-3 py-2 border border-[var(--app-color-border)] rounded-lg" />
+                    <label className="block font-bold">Email <span aria-hidden="true" className="text-[var(--app-color-danger-text)]">*</span><input type="email" aria-label="Email" value={newUserEmail} onChange={e => setNewUserEmail(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 py-2" required /></label>
+                    <label className="block font-bold">Số điện thoại<input aria-label="Số điện thoại" value={newUserPhone} onChange={e => setNewUserPhone(e.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 py-2" /></label>
                   </div>
-                  <input type="password" aria-label="Mật khẩu khởi tạo" minLength={8} value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} placeholder="Mật khẩu khởi tạo" className="w-full px-3 py-2 border border-[var(--app-color-border)] rounded-lg" required />
+                  <label className="block font-bold">Mật khẩu khởi tạo <span aria-hidden="true" className="text-[var(--app-color-danger-text)]">*</span><input type="password" aria-label="Mật khẩu khởi tạo" minLength={8} value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] px-3 py-2" required /></label>
                   <div className="grid grid-cols-2 gap-2">
-                    <select aria-label="Vai trò" value={newUserRole} onChange={e => setNewUserRole(e.target.value as UserRole)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg">
+                    <label className="block font-bold">Vai trò<select aria-label="Vai trò" value={newUserRole} onChange={e => setNewUserRole(e.target.value as UserRole)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg">
                       <option value={UserRole.MEMBER}>Học viên</option>
                       <option value={UserRole.INSTRUCTOR}>Giảng viên</option>
                       <option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option>
                       <option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option>
                       <option value={UserRole.ADMIN}>Quản trị viên</option>
-                    </select>
-                    <select aria-label="Đơn vị" value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
+                    </select></label>
+                    <label className="block font-bold">Đơn vị <span aria-hidden="true" className="text-[var(--app-color-danger-text)]">*</span><select aria-label="Đơn vị" value={newUserUnitId} onChange={e => setNewUserUnitId(e.target.value)} className="min-w-0 px-2 py-2 border border-[var(--app-color-border)] rounded-lg" required>
                       {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
-                    </select>
+                    </select></label>
                   </div>
                   <button type="submit" className="w-full py-2 bg-[var(--app-color-brand-primary)] text-white font-bold rounded-lg">Tạo tài khoản và yêu cầu đổi mật khẩu</button>
                 </form>
@@ -1126,7 +1104,7 @@ export default function AdminPanel({
                     {isSystemAdmin && onChangeUserUnit && (
                       <label className="block text-caption font-bold text-[var(--app-color-text-muted)]">
                         Đơn vị chuẩn
-                        <select value={unitName === UNKNOWN_UNIT_NAME ? "" : unitName} onChange={event => void runUserUnitAction(u, event.target.value)} disabled={userActionBusyId === u.id} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold" aria-label={`Đơn vị của ${u.fullName}`}>
+                        <select value={unitName === UNKNOWN_UNIT_NAME ? "" : unitName} onChange={event => void runUserUnitAction(u, event.target.value)} disabled={userActionBusyId === u.id} className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold" aria-label={`Đơn vị của ${u.fullName}`}>
                           <option value="" disabled>{UNKNOWN_UNIT_NAME} — chọn đơn vị</option>
                           {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                         </select>
@@ -1135,14 +1113,14 @@ export default function AdminPanel({
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
                       <button type="button"
                         onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
-                        className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-xl transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
+                        className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption uppercase rounded-[9px] transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <CheckCircle size={12} />
                         <span>{userActionBusyId === u.id ? "Đang xử lý..." : "Phê duyệt"}</span>
                       </button>
                       <button type="button"
                         onClick={() => void runUserStatusAction(u, AccountStatus.REJECTED)} disabled={userActionBusyId === u.id}
-                        className="flex-1 py-2.5 bg-white hover:bg-red-50 text-red-700 font-extrabold text-caption uppercase rounded-xl border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
+                        className="flex-1 py-2.5 bg-white hover:bg-[var(--brand-warm)] text-red-700 font-extrabold text-caption uppercase rounded-[9px] border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <XCircle size={12} />
                         <span>Từ chối</span>
@@ -1173,7 +1151,7 @@ export default function AdminPanel({
                       <div className="flex items-center justify-between">
                         <span className="font-extrabold text-[var(--app-color-text-primary)] text-caption">{u.fullName}</span>
                         <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase tracking-wide border ${
-                          u.accountStatus === "active" ? "bg-green-50 border-green-200 text-green-700" : "bg-red-50 border-red-200 text-red-800"
+                          u.accountStatus === "active" ? "bg-green-50 border-green-200 text-green-700" : "bg-[var(--brand-warm)] border-red-200 text-red-800"
                         }`}>
                           {u.accountStatus === "active" ? "Kích hoạt" : "Bị khóa"}
                         </span>
@@ -1215,7 +1193,7 @@ export default function AdminPanel({
                         {u.accountStatus === "active" ? (
                           <button type="button"
                             onClick={() => void runUserStatusAction(u, AccountStatus.SUSPENDED)} disabled={userActionBusyId === u.id}
-                            className="min-h-11 py-1.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 font-bold text-caption uppercase rounded-lg transition border border-red-100 cursor-pointer"
+                            className="min-h-11 py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-red-100 text-red-700 font-bold text-caption uppercase rounded-lg transition border border-red-100 cursor-pointer"
                           >
                             Tạm khóa tài khoản
                           </button>
@@ -1246,7 +1224,7 @@ export default function AdminPanel({
       {adminTab === "topics" && canEditContent && !isStaticLegacyMode && (
         <div className="space-y-4 motion-fade-in" id="admin-topics-subpanel">
           <div className="flex justify-between items-center px-1">
-            <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Giáo trình & Biên soạn chuyên đề</h3>
+            <h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2>
             <button type="button"
               onClick={() => setShowAddTopicForm(!showAddTopicForm)}
               className="py-1.5 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption rounded-lg transition flex items-center gap-1 cursor-pointer"
@@ -1259,7 +1237,7 @@ export default function AdminPanel({
           {/* Add topic form overlay */}
           {showAddTopicForm && (
             <form onSubmit={handleCreateTopicSubmit} className="pixel-surface motion-fade-in space-y-3 p-4 text-xs">
-              <h4 className="font-extrabold text-[var(--app-color-text-primary)] text-xs border-b pb-2">BIỂU MẪU BIÊN SOẠN BÀI GIẢNG CHÍNH QUY</h4>
+              <h3 className="border-b pb-2 text-base font-extrabold text-[var(--app-color-text-primary)]">Biên soạn bài giảng</h3>
               
               <div className="space-y-1">
                 <label htmlFor="admin-topic-title" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tiêu đề chuyên đề</label>
@@ -1269,7 +1247,7 @@ export default function AdminPanel({
                   id="admin-topic-title" value={newTopicTitle}
                   onChange={(e) => setNewTopicTitle(e.target.value)}
                   placeholder="Ví dụ: Lịch sử truyền thống Quân đội..."
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 focus:outline-none font-semibold text-[var(--app-color-text-secondary)]"
+                  className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30 focus:outline-none font-semibold text-[var(--app-color-text-secondary)]"
                 />
               </div>
 
@@ -1279,7 +1257,7 @@ export default function AdminPanel({
                   id="admin-topic-category"
                   value={newTopicCategory}
                   onChange={(e) => setNewTopicCategory(e.target.value as TopicCategory)}
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 focus:outline-none font-bold"
+                  className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30 focus:outline-none font-bold"
                 >
                   {Object.values(TopicCategory).map(cat => (
                     <option key={cat} value={cat}>{cat}</option>
@@ -1295,7 +1273,7 @@ export default function AdminPanel({
                   id="admin-topic-desc" value={newTopicDesc}
                   onChange={(e) => setNewTopicDesc(e.target.value)}
                   placeholder="Nêu rõ mục tiêu giáo dục..."
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800"
+                  className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30"
                 />
               </div>
 
@@ -1307,26 +1285,26 @@ export default function AdminPanel({
                   id="admin-topic-content" value={newTopicContent}
                   onChange={(e) => setNewTopicContent(e.target.value)}
                   placeholder="Nhập nội dung giảng dạy tuyên truyền..."
-                  className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800 font-mono leading-relaxed"
+                  className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30 font-mono leading-relaxed"
                 />
               </div>
 
               <div className="space-y-1">
                 <label htmlFor="admin-topic-objective" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Mục tiêu học tập</label>
-                <textarea id="admin-topic-objective" required rows={2} value={newTopicObjective} onChange={(e) => setNewTopicObjective(e.target.value)} placeholder="Nhận thức, thái độ, hành vi cần đạt sau chuyên đề" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <textarea id="admin-topic-objective" required rows={2} value={newTopicObjective} onChange={(e) => setNewTopicObjective(e.target.value)} placeholder="Nhận thức, thái độ, hành vi cần đạt sau chuyên đề" className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30" />
               </div>
               <div className="space-y-1">
                 <label htmlFor="admin-topic-situation" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Tình huống liên hệ thực tiễn</label>
-                <textarea id="admin-topic-situation" rows={3} value={newTopicSituation} onChange={(e) => setNewTopicSituation(e.target.value)} placeholder="Tình huống tại địa phương để học viên thảo luận, vận dụng" className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <textarea id="admin-topic-situation" rows={3} value={newTopicSituation} onChange={(e) => setNewTopicSituation(e.target.value)} placeholder="Tình huống tại địa phương để học viên thảo luận, vận dụng" className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30" />
               </div>
               <div className="space-y-1">
                 <label htmlFor="admin-topic-discussion" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Câu hỏi thảo luận, mỗi câu một dòng</label>
-                <textarea id="admin-topic-discussion" rows={3} value={newTopicDiscussion} onChange={(e) => setNewTopicDiscussion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs focus:ring-2 focus:ring-red-800" />
+                <textarea id="admin-topic-discussion" rows={3} value={newTopicDiscussion} onChange={(e) => setNewTopicDiscussion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs focus:ring-2 focus:ring-emerald-800/30" />
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label htmlFor="admin-topic-editorial-status" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Trạng thái thẩm định</label>
-                  <select id="admin-topic-editorial-status" value={newTopicEditorialStatus} onChange={(e) => setNewTopicEditorialStatus(e.target.value as NonNullable<LearningTopic["editorialStatus"]>)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs font-bold">
+                  <select id="admin-topic-editorial-status" value={newTopicEditorialStatus} onChange={(e) => setNewTopicEditorialStatus(e.target.value as NonNullable<LearningTopic["editorialStatus"]>)} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs font-bold">
                     <option value="draft">Đang biên soạn</option>
                     <option value="reviewing">Đang thẩm định</option>
                     <option value="approved">Đã phê duyệt</option>
@@ -1336,11 +1314,11 @@ export default function AdminPanel({
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="admin-topic-version" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Phiên bản</label>
-                  <input id="admin-topic-version" type="text" value={newTopicVersion} onChange={(e) => setNewTopicVersion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                  <input id="admin-topic-version" type="text" value={newTopicVersion} onChange={(e) => setNewTopicVersion(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs" />
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="admin-topic-review-due" className="font-extrabold text-[var(--app-color-text-muted)] uppercase text-caption">Hạn rà soát</label>
-                  <input id="admin-topic-review-due" type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs" />
+                  <input id="admin-topic-review-due" type="date" value={newTopicReviewDueAt} onChange={(e) => setNewTopicReviewDueAt(e.target.value)} className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs" />
                 </div>
               </div>
 
@@ -1351,7 +1329,7 @@ export default function AdminPanel({
                     type="number"
                     id="admin-topic-minutes" value={newTopicMinutes}
                     onChange={(e) => setNewTopicMinutes(Number(e.target.value))}
-                    className="w-full p-3 bg-slate-50 border border-transparent rounded-xl text-xs"
+                    className="w-full p-3 bg-slate-50 border border-transparent rounded-[9px] text-xs"
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-5">
@@ -1370,13 +1348,13 @@ export default function AdminPanel({
                 <button
                   type="button"
                   onClick={() => setShowAddTopicForm(false)}
-                  className="flex-1 py-3 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold rounded-xl text-caption min-h-11 cursor-pointer"
+                  className="flex-1 py-3 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold rounded-[9px] text-caption min-h-11 cursor-pointer"
                 >
                   Hủy soạn thảo
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold rounded-xl text-caption min-h-11 app-shadow-low cursor-pointer"
+                  className="flex-1 py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold rounded-[9px] text-caption min-h-11 app-shadow-low cursor-pointer"
                 >
                   Lưu trữ giáo án
                 </button>
@@ -1405,7 +1383,7 @@ export default function AdminPanel({
                     </div>
                     <div className="shrink-0 flex flex-col items-end gap-1">
                       <span className={`px-2 py-0.5 rounded-full font-extrabold text-caption uppercase tracking-wide border ${
-                        topic.required ? "bg-red-50 border-red-200 text-red-700 motion-status-change" : "bg-slate-100 text-[var(--app-color-text-muted)] border-transparent"
+                        topic.required ? "bg-[var(--brand-warm)] border-[var(--app-color-border)] text-[var(--app-color-brand-primary-dark)] motion-status-change" : "bg-slate-100 text-[var(--app-color-text-muted)] border-transparent"
                       }`}>
                         {topic.required ? "Bắt buộc" : "Tự do"}
                       </span>
@@ -1424,7 +1402,7 @@ export default function AdminPanel({
                           setAssignDeadline(topic.deadline || "");
                           setAssignRequired(topic.required);
                         }}
-                        className="py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-extrabold text-caption uppercase rounded-xl transition flex items-center gap-1 cursor-pointer"
+                        className="py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-extrabold text-caption uppercase rounded-[9px] transition flex items-center gap-1 cursor-pointer"
                       >
                         <UserPlus size={12} />
                         <span>Phân phối huấn luyện</span>
@@ -1503,13 +1481,13 @@ export default function AdminPanel({
                   <button
                     type="button"
                     onClick={() => setActiveAssignTopic(null)}
-                    className="flex-1 py-2.5 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold rounded-xl uppercase tracking-wider text-caption min-h-11 cursor-pointer"
+                    className="flex-1 py-2.5 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold rounded-[9px] uppercase tracking-wider text-caption min-h-11 cursor-pointer"
                   >
                     Quay lại
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] text-white font-extrabold rounded-xl uppercase tracking-wider text-caption min-h-11 cursor-pointer"
+                    className="flex-1 py-2.5 bg-[var(--app-color-brand-primary)] text-white font-extrabold rounded-[9px] uppercase tracking-wider text-caption min-h-11 cursor-pointer"
                   >
                     Giao nhiệm vụ
                   </button>
@@ -1549,24 +1527,24 @@ export default function AdminPanel({
         return (
         <div className="space-y-4 motion-fade-in" id="admin-exams-subpanel">
           <div className="flex flex-wrap justify-between items-center gap-2 px-1">
-            <h3 className="text-caption font-extrabold uppercase tracking-widest text-[var(--app-color-text-muted)]">Kiểm tra nhận thức</h3>
+            <h2 className="text-base font-extrabold">Kỳ kiểm tra và kết quả</h2>
             {onAddExam && !examReadOnly && canEditExams && (
               <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className="min-h-11 py-1.5 px-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer">
                 <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
           </div>
-          <p className="px-1 text-caption font-semibold text-[var(--app-color-text-muted)]">Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5. Thi thử tách riêng, không vào sổ kết quả chính thức. Sổ đăng ký và hồ sơ kiểm tra lại/phúc khảo/phúc tra ở khối ngay dưới.</p>
-          {examReadOnly && <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900">Đang dùng nguồn ngân hàng kiểm tra của đơn vị: mục này hiển thị ngân hàng câu hỏi ôn tập, các kỳ và kết quả đã ghi nhận. Tạo/phê duyệt/công bố kỳ mới thực hiện trên nguồn chính thức đó; phần mềm không tạo kỳ nháp giả hay lưu kết quả chính thức trên thiết bị.</div>}
-          {examActionMessage && <div className="p-3 rounded-2xl bg-slate-50 border text-caption font-bold" role="status">{examActionMessage}</div>}
+          <p className="px-1 text-caption font-semibold text-[var(--app-color-text-muted)]">Thi thử tách riêng, không vào sổ chính thức. Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</p>
+          {examReadOnly && <div className="p-3 rounded-[10px] bg-amber-50 border border-amber-200 text-caption font-bold text-amber-900">Đang dùng nguồn ngân hàng kiểm tra của đơn vị: mục này hiển thị ngân hàng câu hỏi ôn tập, các kỳ và kết quả đã ghi nhận. Tạo/phê duyệt/công bố kỳ mới thực hiện trên nguồn chính thức đó; phần mềm không tạo kỳ nháp giả hay lưu kết quả chính thức trên thiết bị.</div>}
+          {examActionMessage && <div className="p-3 rounded-[10px] bg-slate-50 border text-caption font-bold" role="status">{examActionMessage}</div>}
 
           {showAddExamForm && onAddExam && !examReadOnly && (
             <form onSubmit={handleCreateExamSubmit} aria-busy={createExamBusy} className="pixel-surface space-y-3 p-4 text-xs">
-              <h4 className="font-extrabold text-xs border-b pb-2">SOẠN KỲ KIỂM TRA — LƯU BẢN NHÁP, CHƯA CÔNG BỐ</h4>
+              <h3 className="border-b pb-2 text-base font-extrabold">Soạn kỳ kiểm tra (bản nháp)</h3>
               <div className="space-y-1"><label htmlFor="admin-exam-title" className="font-extrabold uppercase text-caption">Tên kỳ kiểm tra</label>
-                <input id="admin-exam-title" type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs font-semibold" /></div>
+                <input id="admin-exam-title" type="text" required value={newExamTitle} onChange={e => setNewExamTitle(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-[9px] text-xs font-semibold" /></div>
               <div className="space-y-1"><label htmlFor="admin-exam-desc" className="font-extrabold uppercase text-caption">Mô tả/quy chế</label>
-                <input id="admin-exam-desc" type="text" value={newExamDesc} onChange={e => setNewExamDesc(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-xl text-xs" /></div>
+                <input id="admin-exam-desc" type="text" value={newExamDesc} onChange={e => setNewExamDesc(e.target.value)} className="w-full min-h-11 p-3 bg-slate-50 rounded-[9px] text-xs" /></div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1"><span className="font-extrabold uppercase text-caption">Loại</span>
                   <select value={newExamType} onChange={e => setNewExamType(e.target.value as "mock" | "official")} className="w-full min-h-11 p-2.5 bg-slate-50 rounded-lg text-xs">
@@ -1594,7 +1572,7 @@ export default function AdminPanel({
               </div>
               <div className="space-y-1.5">
                 <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng đã công bố hiện có {eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
-                <div className="space-y-1 bg-slate-50 p-3 rounded-xl max-h-36 overflow-y-auto">
+                <div className="space-y-1 bg-slate-50 p-3 rounded-[9px] max-h-36 overflow-y-auto">
                   {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:resolveTopicTitle(q,{topics})}])).values()).map(t => (
                     <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
                       <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
@@ -1604,8 +1582,8 @@ export default function AdminPanel({
                 </div>
               </div>
               <div className="flex gap-2 pt-2 border-t">
-                <button type="button" disabled={createExamBusy} onClick={() => setShowAddExamForm(false)} className="flex-1 min-h-11 bg-slate-100 disabled:opacity-50 font-bold rounded-xl text-caption">Hủy</button>
-                <button type="submit" disabled={createExamBusy || newExamSelectedTopicIds.length === 0} className="flex-1 min-h-11 bg-[var(--app-color-brand-primary)] disabled:bg-slate-300 text-white font-extrabold rounded-xl text-caption">{createExamBusy ? "Đang lưu…" : "Lưu bản nháp"}</button>
+                <button type="button" disabled={createExamBusy} onClick={() => setShowAddExamForm(false)} className="flex-1 min-h-11 bg-slate-100 disabled:opacity-50 font-bold rounded-[9px] text-caption">Hủy</button>
+                <button type="submit" disabled={createExamBusy || newExamSelectedTopicIds.length === 0} className="flex-1 min-h-11 bg-[var(--app-color-brand-primary)] disabled:bg-slate-300 text-white font-extrabold rounded-[9px] text-caption">{createExamBusy ? "Đang lưu…" : "Lưu bản nháp"}</button>
               </div>
             </form>
           )}
@@ -1618,7 +1596,7 @@ export default function AdminPanel({
               <div className="pixel-surface flex flex-wrap items-center justify-between gap-2 p-4" role={examDisplay.failed ? "alert" : "status"}>
                 <p className="text-caption font-semibold">{examDisplay.notice}</p>
                 {examDisplay.failed && onRetryExams && (
-                  <button type="button" onClick={() => void onRetryExams()} className="min-h-11 shrink-0 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white">Tải lại kỳ kiểm tra</button>
+                  <button type="button" onClick={() => void onRetryExams()} className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white">Tải lại kỳ kiểm tra</button>
                 )}
               </div>
             )}
@@ -1664,21 +1642,21 @@ export default function AdminPanel({
           <section className="pixel-surface space-y-3 p-4" aria-label="Kết quả kiểm tra">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-extrabold text-xs">KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHÍNH THỨC {officialResults.length} LƯỢT · THI THỬ {mockResults.length} LƯỢT</h4>
-              {results.length > 0 && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả CSV</button>}
+              {results.length > 0 && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả</button>}
             </div>
             <label className="block max-w-md text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra
-              <select aria-label="Lọc kết quả theo kỳ kiểm tra" className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]"
+              <select aria-label="Lọc kết quả theo kỳ kiểm tra" className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]"
                 value={resultExamId} onChange={event => setResultExamId(event.target.value)}>
                 <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
                 {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{examAssessmentType(exam) === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
               </select>
             </label>
             {examAttemptsLoadError
-              ? <p role="alert" className="rounded-xl bg-amber-50 p-3 text-caption font-bold text-amber-900">Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
+              ? <p role="alert" className="rounded-[9px] bg-amber-50 p-3 text-caption font-bold text-amber-900">Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
               : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị 100/${results.length} lượt mới nhất (CSV đủ ${results.length} lượt)` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
             {!results.length && !examAttemptsLoadError && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
             {retakeGrant && (
-              <form className="space-y-2 rounded-xl border border-[var(--app-color-border)] bg-white p-3" aria-label="Cấp phép kiểm tra lại"
+              <form className="space-y-2 rounded-[9px] border border-[var(--app-color-border)] bg-white p-3" aria-label="Cấp phép kiểm tra lại"
                 onSubmit={async event => {
                   event.preventDefault();
                   if (!retakeGrant.reason.trim()) { setRetakeGrant({ ...retakeGrant, message: "Cần ghi căn cứ nhiệm vụ/quyết định." }); return; }
@@ -1693,7 +1671,7 @@ export default function AdminPanel({
                 }}>
                 <p className="text-xs font-extrabold">Cấp phép kiểm tra lại cho {retakeGrant.learner}</p>
                 <label className="block text-caption font-bold">Căn cứ nhiệm vụ/quyết định
-                  <input aria-label="Căn cứ nhiệm vụ hoặc quyết định cấp phép kiểm tra lại" className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] px-3 text-xs"
+                  <input aria-label="Căn cứ nhiệm vụ hoặc quyết định cấp phép kiểm tra lại" className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] px-3 text-xs"
                     value={retakeGrant.reason} onChange={event => setRetakeGrant({ ...retakeGrant, reason: event.target.value })}
                     placeholder="Ví dụ: Nhiệm vụ khắc phục … / Quyết định …" />
                 </label>
@@ -1712,7 +1690,7 @@ export default function AdminPanel({
             <div className="max-h-96 space-y-2 overflow-y-auto">
               {results.length > 100 && <p className="text-caption font-semibold">Hiển thị toàn bộ {results.length} lượt (cuộn để xem; không cắt danh sách).</p>}
               {results.map(a => (
-                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] bg-slate-50 p-3 text-xs">
                   <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : a.kind === "retake" || a.baselineAttemptId ? "Kiểm tra lại" : "Chính thức"} · {a.userName || learnerName(a.userId)} · {examTitleOf(a)}{a.forceStatus === "left_force" ? " · Đã ra khỏi lực lượng (giữ lịch sử)" : ""}</span>
                   <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
                   <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
@@ -1737,22 +1715,19 @@ export default function AdminPanel({
           <div className="pixel-surface space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="text-label font-extrabold text-[var(--app-color-text-primary)]">Báo cáo giáo dục chính trị</h3>
+                <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Kỳ và phạm vi báo cáo</h2>
                 <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
                   {report.period.label} · {report.scopeLabel}
-                </p>
-                <p className="mt-1 text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">
-                  Số liệu từ máy chủ theo cùng nguồn kết quả Admin với Kiểm tra, Hồ sơ và Chất lượng; ôn tập/thi thử tách riêng khỏi kiểm tra chính thức, lịch sử người đã ra khỏi lực lượng được giữ nguyên.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-2">
                 <button type="button" onClick={() => setReportReloadKey(key => key + 1)} disabled={reportLoading || !examHistoryGate.verified}
-                  className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold disabled:opacity-60">
+                  className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold disabled:opacity-60">
                   {reportLoading ? "Đang tải…" : "Làm mới"}
                 </button>
                 <button type="button" onClick={exportReport} disabled={!reportDisplay.verified || !report.period.valid}
-                  className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-60">
-                  Xuất báo cáo CSV
+                  className="min-h-11 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 text-caption font-extrabold text-white disabled:opacity-60">
+                  Xuất báo cáo
                 </button>
               </div>
             </div>
@@ -1761,7 +1736,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Loại báo cáo
                 <select value={reportFilters.kind} aria-label="Loại báo cáo"
                   onChange={event => setReportFilters(f => ({ ...f, kind: event.target.value as ReportKind }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   {(Object.keys(REPORT_KIND_LABELS) as ReportKind[]).map(kind => (
                     <option key={kind} value={kind}>{REPORT_KIND_LABELS[kind]}</option>
                   ))}
@@ -1770,7 +1745,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ báo cáo
                 <select value={reportFilters.period} aria-label="Kỳ báo cáo"
                   onChange={event => setReportFilters(f => ({ ...f, period: event.target.value as ReportPeriodPreset }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   {(Object.keys(REPORT_PERIOD_LABELS) as ReportPeriodPreset[]).map(period => (
                     <option key={period} value={period}>{REPORT_PERIOD_LABELS[period]}</option>
                   ))}
@@ -1779,15 +1754,19 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đơn vị (sổ/phúc tra)
                 <select value={reportFilters.unitName || "Ban CHQS xã Yên Thế"} aria-label="Đơn vị báo cáo sổ đăng ký và phúc tra"
                   onChange={event => setReportFilters(f => ({ ...f, unitName: event.target.value }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                   <option value="__all__">Tất cả đơn vị được cấp quyền</option>
                 </select>
               </label>
+            </div>
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Bộ lọc thêm</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Thôn/bản
                 <select value={reportFilters.villageId || ""} aria-label="Thôn/bản"
                   onChange={event => setReportFilters(f => ({ ...f, villageId: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả thôn/bản</option>
                   {REPORT_VILLAGE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
@@ -1795,7 +1774,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đối tượng lực lượng
                 <select value={reportFilters.category || ""} aria-label="Đối tượng lực lượng"
                   onChange={event => setReportFilters(f => ({ ...f, category: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả đối tượng</option>
                   {REPORT_CATEGORY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
@@ -1803,7 +1782,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kế hoạch
                 <select value={reportFilters.planId || ""} aria-label="Kế hoạch"
                   onChange={event => setReportFilters(f => ({ ...f, planId: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả kế hoạch</option>
                   {reportPlanOptions.map((plan: any) => <option key={plan.id} value={plan.id}>{plan.payload?.title || "Kế hoạch"}</option>)}
                 </select>
@@ -1811,7 +1790,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Bài giảng / chuyên đề
                 <select value={reportFilters.lessonId || ""} aria-label="Bài giảng hoặc chuyên đề"
                   onChange={event => setReportFilters(f => ({ ...f, lessonId: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả bài giảng/chuyên đề</option>
                   {reportLessonOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
@@ -1819,7 +1798,7 @@ export default function AdminPanel({
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra
                 <select value={reportFilters.examId || ""} aria-label="Kỳ kiểm tra"
                   onChange={event => setReportFilters(f => ({ ...f, examId: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
+                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
                   {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{exam.assessmentType === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
                 </select>
@@ -1839,26 +1818,27 @@ export default function AdminPanel({
                   <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Từ ngày
                     <input type="date" value={reportFilters.customFrom || ""} aria-label="Từ ngày"
                       onChange={event => setReportFilters(f => ({ ...f, customFrom: event.target.value }))}
-                      className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
+                      className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
                   </label>
                   <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Đến ngày
                     <input type="date" value={reportFilters.customTo || ""} aria-label="Đến ngày"
                       onChange={event => setReportFilters(f => ({ ...f, customTo: event.target.value }))}
-                      className="mt-1 min-h-11 w-full rounded-xl border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
+                      className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold" />
                   </label>
                 </div>
               )}
-            </div>
+              </div>
+            </details>
             {!report.period.valid && (
-              <div className="rounded-2xl bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900" role="alert">{report.period.error}</div>
+              <div className="rounded-[10px] bg-amber-50 p-3 text-caption font-bold leading-relaxed text-amber-900" role="alert">{report.period.error}</div>
             )}
             {reportDisplay.notice && (
-              <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3 text-caption font-bold ${reportDisplay.mode === "error" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+              <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[10px] p-3 text-caption font-bold ${reportDisplay.mode === "error" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
                 role={reportDisplay.mode === "error" ? "alert" : "status"} aria-busy={reportDisplay.mode !== "error"}>
                 <p>{reportDisplay.notice}</p>
                 {reportDisplay.canRetry && onRetryExamAttempts && (
                   <button type="button" onClick={() => void onRetryExamAttempts()}
-                    className="min-h-11 shrink-0 rounded-xl bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Thử lại tải kết quả</button>
+                    className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Thử lại tải kết quả</button>
                 )}
               </div>
             )}
@@ -1866,7 +1846,7 @@ export default function AdminPanel({
             {reportDisplay.showNumbers && (<>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {report.activity.map(metric => (
-                <div key={metric.label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
+                <div key={metric.label} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
                   <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
                   <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
                   {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
@@ -1874,12 +1854,12 @@ export default function AdminPanel({
               ))}
             </div>
             {report.activityState === "empty" && (
-              <p className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
+              <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
                 Chưa có hoạt động học tập được ghi nhận trong kỳ và phạm vi đã chọn (số 0 ở trên là số liệu thật).
               </p>
             )}
             {(report.activityState === "error" || report.activityState === "unavailable") && (
-              <p className="rounded-2xl bg-amber-50 p-3 text-caption font-bold text-amber-900" role="alert">
+              <p className="rounded-[10px] bg-amber-50 p-3 text-caption font-bold text-amber-900" role="alert">
                 Chưa tải được hoạt động học tập từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.
               </p>
             )}
@@ -1889,18 +1869,16 @@ export default function AdminPanel({
           {reportDisplay.showNumbers && report.sections.map(section => (
             <div key={section.id} className="pixel-surface space-y-3 p-4">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">{section.title}</h4>
-                <span className="rounded-full bg-[var(--app-color-surface-soft)] px-2 py-1 text-caption font-extrabold">
-                  {section.state === "ok" ? "Có dữ liệu" : section.state === "empty" ? "Chưa có dữ liệu" : section.state === "error" ? "Lỗi tải dữ liệu" : "Nguồn chưa sẵn sàng"}
-                </span>
+                <h3 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">{section.title}</h3>
+                {(section.state === "error" || section.state === "unavailable") && <span className="rounded-full bg-amber-50 px-2 py-1 text-caption font-extrabold text-amber-900">{section.state === "error" ? "Lỗi tải dữ liệu" : "Nguồn chưa sẵn sàng"}</span>}
               </div>
               {section.note && (
-                <p className={`rounded-xl p-3 text-caption font-semibold leading-relaxed ${section.state === "error" || section.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+                <p className={`rounded-[9px] p-3 text-caption font-semibold leading-relaxed ${section.state === "error" || section.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
                   role={section.state === "error" ? "alert" : undefined}>{section.note}</p>
               )}
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {section.metrics.map(metric => (
-                  <div key={metric.label} className="rounded-2xl bg-[var(--app-color-surface-soft)] p-3">
+                  <div key={metric.label} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
                     <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
                     <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
                     {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
@@ -1908,7 +1886,7 @@ export default function AdminPanel({
                 ))}
               </div>
               {section.rows.length > 0 && (
-                <div className="max-h-80 overflow-auto rounded-xl border border-[var(--app-color-divider)]">
+                <div className="max-h-80 overflow-auto rounded-[9px] border border-[var(--app-color-divider)]">
                   <table className="w-full min-w-[560px] text-left text-caption">
                     <thead><tr>{section.headers.map(header => (
                       <th scope="col" key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
@@ -1925,16 +1903,17 @@ export default function AdminPanel({
           ))}
 
           {reportDisplay.showNumbers && (
-          <div className="pixel-surface space-y-3 p-4">
-            <h4 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Nhật ký hoạt động quản trị</h4>
+          <details className="pixel-surface p-4">
+            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Nhật ký và nguồn số liệu</summary>
+            <div className="mt-3 space-y-3">
             {report.audit.note && (
-              <p className={`rounded-xl p-3 text-caption font-semibold ${report.audit.state === "error" || report.audit.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
+              <p className={`rounded-[9px] p-3 text-caption font-semibold ${report.audit.state === "error" || report.audit.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
                 role={report.audit.state === "error" ? "alert" : undefined}>{report.audit.note}</p>
             )}
             {report.audit.rows.length > 0 && (
               <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
                 {report.audit.rows.map((row, index) => (
-                  <div key={`${row.time}-${index}`} className="rounded-xl bg-[var(--app-color-surface-soft)] p-3 text-caption">
+                  <div key={`${row.time}-${index}`} className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-caption">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold">{row.actor}</span>
                       <span className="font-bold text-[var(--app-color-text-muted)]">{row.time}</span>
@@ -1952,7 +1931,8 @@ export default function AdminPanel({
                 <p key={note} className="text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">{note}</p>
               ))}
             </div>
-          </div>
+            </div>
+          </details>
           )}
         </div>
       )}

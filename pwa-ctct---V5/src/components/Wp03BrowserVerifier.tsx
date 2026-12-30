@@ -534,7 +534,7 @@ export default function Wp03BrowserVerifier({ currentUser }: { currentUser: any 
         Mật khẩu/token học viên synthetic chỉ nằm trong bộ nhớ của lượt chạy và không xuất vào bằng chứng.
       </p>
       <button type="button" disabled={running} onClick={() => void run()}
-        className="min-h-11 rounded-xl bg-[#8f1d22] px-4 font-extrabold text-white disabled:opacity-60">
+        className="min-h-11 rounded-xl bg-[#2f5233] px-4 font-extrabold text-white disabled:opacity-60">
         {running ? "Đang kiểm chứng WP-03…" : "Chạy kiểm chứng WP-03"}
       </button>
       {log.length > 0 && <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-4 text-xs text-white">{log.join("\n")}</pre>}

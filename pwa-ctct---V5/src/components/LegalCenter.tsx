@@ -86,8 +86,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
       
       <header>
         <h1 className="text-2xl font-bold text-[var(--app-color-text-primary)]">Pháp luật</h1>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chuyên đề, tình huống và văn bản.</p>
-        <p className="mt-1 text-[13px] text-[var(--app-color-text-muted)]">Đối chiếu văn bản chính thức trước khi áp dụng.</p>
+        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Đối chiếu văn bản chính thức trước khi áp dụng.</p>
       </header>
       <div className="relative">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-[var(--app-color-text-muted)]">
@@ -99,7 +98,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             placeholder="Tìm chuyên đề hoặc tình huống"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] py-2.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--app-color-brand-primary)]"
+            className="min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] py-2.5 pl-9 pr-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--app-color-brand-primary)]"
           />
       </div>
 
@@ -109,39 +108,39 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
 
       {/* Embedded interactive accordion detail */}
       {selectedScenario && (
-        <div className="motion-fade-in space-y-3 rounded-[var(--app-radius-card)] border border-blue-100 bg-blue-50/75 p-4 app-shadow-low" id="scenario-detail-box">
+        <div className="motion-fade-in space-y-3 rounded-[var(--app-radius-card)] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] p-4 app-shadow-low" id="scenario-detail-box">
           <div className="flex items-start justify-between gap-2 border-b border-blue-100 pb-2">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="text-blue-700 shrink-0" size={16} />
-              <h3 className="text-xs font-extrabold text-blue-900 line-clamp-3">{selectedScenario.title}</h3>
+              <AlertCircle className="text-[var(--app-color-brand-primary)] shrink-0" size={16} />
+              <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)]">{selectedScenario.title}</h2>
             </div>
             <button type="button"
               onClick={() => { setSelectedScenario(null); scrollAppToTop(); }}
-              className="text-caption font-extrabold uppercase text-blue-800 hover:text-blue-950 p-1"
+              className="min-h-11 min-w-11 px-2 text-sm font-extrabold text-[var(--app-color-brand-primary)]"
             >
               Đóng
             </button>
           </div>
 
-          <div className="space-y-3 text-xs text-[var(--app-color-text-secondary)]">
+          <div className="space-y-3 text-sm text-[var(--app-color-text-secondary)]">
             <div>
               <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Tình huống thực tế</p>
-              <p className="mt-1 bg-white p-3 rounded-2xl border border-[var(--app-color-divider)] leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
+              <p className="mt-1 bg-white p-3 rounded-[10px] border border-[var(--app-color-divider)] leading-relaxed text-[var(--app-color-text-secondary)] font-medium">
                 {selectedScenario.situation}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 xl:grid-cols-3">
               <span className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Câu hỏi pháp lý</span>
-              <p className="font-bold text-[var(--app-color-text-primary)] bg-white/60 p-2.5 rounded-xl border border-[var(--app-color-divider)]">
+              <p className="font-bold text-[var(--app-color-text-primary)] bg-white/60 p-2.5 rounded-[9px] border border-[var(--app-color-divider)]">
                 {selectedScenario.question}
               </p>
             </div>
 
-            <p className="rounded-xl bg-amber-50 p-3 font-semibold">Bài tập tình huống tự luyện, không phải thi thử hay kiểm tra chính thức và không ghi điểm chính thức. Chủ đề: {selectedScenario.topic} · Nguồn: {selectedScenario.source} · Phiên bản {selectedScenario.versionLabel}.</p>
+            <p className="rounded-[9px] bg-amber-50 p-3 font-semibold">Bài tự luyện, không ghi điểm chính thức. Chủ đề: {selectedScenario.topic} · Nguồn: {selectedScenario.source} · Phiên bản {selectedScenario.versionLabel}.</p>
             <div className="space-y-2" role="radiogroup" aria-label="Phương án xử lý">
               {selectedScenario.options.map((option, index) => (
-                <label key={index} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-white p-3">
+                <label key={index} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[9px] border bg-white p-3">
                   <input type="radio" name="legal-scenario-option" checked={scenarioChoice === option}
                     onChange={() => { setScenarioChoice(option); setScenarioRevealed(false); }} />
                   <span>{option}</span>
@@ -149,7 +148,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               ))}
             </div>
             <button type="button" disabled={!scenarioChoice} onClick={() => setScenarioRevealed(true)}
-              className="min-h-11 w-full rounded-xl bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white disabled:opacity-50">
+              className="min-h-11 w-full rounded-[9px] bg-[var(--app-color-brand-primary)] px-4 font-extrabold text-white disabled:opacity-50">
               Xem hướng xử lý và giải thích
             </button>
             {scenarioRevealed && (
@@ -157,7 +156,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">
                 Căn cứ áp dụng: {selectedScenario.lawCitation}
               </p>
-              <div className="bg-white p-3.5 rounded-2xl border border-blue-100/50 leading-relaxed">
+              <div className="bg-white p-3.5 rounded-[10px] border border-blue-100/50 leading-relaxed">
                 <p className="font-bold text-[var(--app-color-brand-primary)] text-body-s mb-1">Hướng xử lý:</p>
                 <p className="text-[var(--app-color-text-secondary)] font-medium text-body-s">{selectedScenario.correctBehavior}</p>
                 <p className="mt-2 text-[var(--app-color-text-secondary)] font-medium text-body-s"><strong>Giải thích:</strong> {selectedScenario.explanation}</p>
@@ -166,7 +165,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             )}
 
             {/* AI Call to Action Trigger */}
-            <div className="flex flex-col gap-2 pt-1.5">
+            <div className="flex flex-wrap gap-2 pt-1.5">
               <button type="button"
                 onClick={() => onNavigate("aitutor", {
                   title: selectedScenario.title, topicTitle: selectedScenario.topic,
@@ -176,7 +175,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
                   explanation: scenarioRevealed ? selectedScenario.explanation : "",
                   description: selectedScenario.situation
                 })}
-                className="w-full py-3 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-xl transition app-shadow-low flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
+                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] border border-[var(--app-color-border)] bg-white px-4 py-2.5 text-sm font-extrabold text-[var(--app-color-text-secondary)] cursor-pointer"
               >
                 <MessageSquare size={13} />
                 <span>Hỏi AI</span>
@@ -184,7 +183,7 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               
               <button type="button"
                 onClick={() => onNavigate("quiz")}
-                className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-[var(--app-color-text-secondary)] border border-[var(--app-color-border)] font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer min-h-11"
+                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] border border-[var(--app-color-border)] bg-white px-4 py-2.5 text-sm font-bold text-[var(--app-color-text-secondary)] cursor-pointer"
               >
                 <HelpCircle size={13} />
                 <span>Luyện tập</span>
@@ -196,10 +195,10 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
 
       {/* Scenario-Based Learning List */}
       <div className="space-y-2">
-        <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)] flex items-center gap-1.5">
-          <ShieldAlert size={14} className="text-blue-800" />
+        <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)] flex items-center gap-1.5">
+          <ShieldAlert size={14} className="text-[var(--app-color-brand-primary-dark)]" />
           <span>Tình huống</span>
-        </h3>
+        </h2>
 
         <div className="pixel-surface space-y-2 p-3.5">
 
@@ -208,9 +207,9 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               <button type="button"
                 key={sc.id}
                 onClick={() => { setSelectedScenario(sc); setScenarioChoice(""); setScenarioRevealed(false); scrollAppToTop(); }}
-                className={`w-full p-3.5 rounded-2xl text-left text-xs transition border cursor-pointer min-h-[50px] flex items-center justify-between gap-2 active:scale-98 ${
+                className={`w-full p-3.5 rounded-[10px] text-left text-sm transition border cursor-pointer min-h-[50px] flex items-center justify-between gap-2 active:scale-98 ${
                   selectedScenario?.id === sc.id
-                    ? "bg-blue-50 border-blue-300 text-blue-950 font-bold app-shadow-low"
+                    ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-primary)] text-[var(--app-color-brand-primary-dark)] font-bold app-shadow-low"
                     : "bg-slate-50 border-[var(--app-color-divider)] text-[var(--app-color-text-secondary)] hover:bg-slate-100/50"
                 }`}
               >
@@ -219,23 +218,17 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               </button>
             ))}
           </div>
-          {scenariosLoading && <p role="status" className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">Đang tải tình huống đã công bố…</p>}
-          {!scenariosLoading && scenariosError && <p role="alert" className="rounded-[10px] bg-amber-50 p-3 text-center text-xs font-semibold text-amber-950">Chưa tải được tình huống. Đây là lỗi tải, không phải chưa có tình huống. <button type="button" onClick={() => setScenariosReload(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></p>}
-          {!scenariosLoading && !scenariosError && filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-xs font-semibold text-[var(--app-color-text-muted)]">{searchQuery.trim() ? "Chưa có tình huống phù hợp với tìm kiếm." : "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích, căn cứ, nguồn và phiên bản."}</p>}
+          {scenariosLoading && <p role="status" className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải tình huống đã công bố…</p>}
+          {!scenariosLoading && scenariosError && <p role="alert" className="rounded-[10px] bg-amber-50 p-3 text-center text-sm font-semibold text-amber-950">Chưa tải được tình huống. Đây là lỗi tải, không phải chưa có tình huống. <button type="button" onClick={() => setScenariosReload(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></p>}
+          {!scenariosLoading && !scenariosError && filteredScenarios.length === 0 && <p className="rounded-[10px] bg-[var(--app-color-section)] p-3 text-center text-sm font-semibold text-[var(--app-color-text-muted)]">{searchQuery.trim() ? "Chưa có tình huống phù hợp với tìm kiếm." : "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích, căn cứ, nguồn và phiên bản."}</p>}
         </div>
       </div>
 
-      <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Tra cứu văn bản chính thức">
-        <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức</h3>
-        <button type="button" onClick={() => onNavigate("news", { category: "Tra cứu văn bản chính sách" })} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white hover:bg-[var(--app-color-brand-primary-dark)]">
-          Tra cứu văn bản <ChevronRight size={15} />
-        </button>
-      </section>
 
       {/* Legal topics */}
       <div className="space-y-2">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Chuyên đề</h3>
+          <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Chuyên đề</h2>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -244,12 +237,12 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
               type="button"
               key={t.id}
               onClick={() => onNavigate("learning", t)}
-              className="pixel-surface flex min-h-11 cursor-pointer flex-col justify-between p-4 text-left transition hover:border-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
+              className="pixel-surface flex min-h-11 cursor-pointer flex-col justify-between p-4 text-left transition hover:border-[var(--app-color-brand-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
             >
               <div className="space-y-1.5">
-                <h4 className="text-sm font-bold text-[var(--app-color-text-primary)] leading-snug line-clamp-3">
+                <h3 className="text-sm font-bold text-[var(--app-color-text-primary)] leading-snug line-clamp-3">
                   {t.title}
-                </h4>
+                </h3>
                 <p className="text-caption text-[var(--app-color-text-muted)] line-clamp-2 leading-relaxed font-medium">
                   {t.description || t.category}
                 </p>
@@ -259,8 +252,15 @@ export default function LegalCenter({ user, topics, onNavigate }: LegalCenterPro
             </button>
           ))}
         </div>
-        {filteredTopics.length === 0 && <div className="pixel-surface p-5 text-center"><p className="text-xs font-bold text-[var(--app-color-text-secondary)]">Chưa có chuyên đề pháp luật phù hợp.</p><button type="button" onClick={() => setSearchQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-xs font-extrabold text-white">Xem tất cả chuyên đề</button></div>}
+        {filteredTopics.length === 0 && <div className="pixel-surface p-5 text-center"><p className="text-sm font-bold text-[var(--app-color-text-secondary)]">Chưa có chuyên đề pháp luật phù hợp.</p><button type="button" onClick={() => setSearchQuery("")} className="mt-2 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white">Xem tất cả chuyên đề</button></div>}
       </div>
+
+      <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Tra cứu văn bản chính thức">
+        <h2 className="text-base font-extrabold text-[var(--app-color-text-primary)]">Văn bản chính thức</h2>
+        <button type="button" onClick={() => onNavigate("news", { category: "Tra cứu văn bản chính sách" })} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white hover:bg-[var(--app-color-brand-primary-dark)]">
+          Tra cứu văn bản <ChevronRight size={15} />
+        </button>
+      </section>
 
     </div>
   );

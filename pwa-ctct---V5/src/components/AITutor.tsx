@@ -464,7 +464,7 @@ export default function AITutor({
           <>
             <div className="pixel-toolbar ai-toolbar-compact flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 py-1.5" style={{ maxHeight: "none" }}>
               <div className="flex items-center gap-2 min-w-0">
-                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-700 text-white">
+                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white">
                   <Sparkles size={14} className="text-yellow-300" />
                   <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white ${aiStatus === "available" ? "bg-green-500" : aiStatus === "unverified" ? "bg-yellow-400" : "bg-slate-400"}`} />
                 </div>
@@ -483,7 +483,7 @@ export default function AITutor({
                   <select
                     value={selectedTopicId}
                     onChange={event => setSelectedTopicId(event.target.value)}
-                    className="min-h-11 w-full appearance-none truncate rounded-[9px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-xs font-bold text-[var(--app-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-red-700 sm:w-[260px] sm:max-w-[260px] lg:w-[340px] lg:max-w-[340px]"
+                    className="min-h-11 w-full appearance-none truncate rounded-[9px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-base font-bold text-[var(--app-color-text-secondary)] focus:outline-none sm:text-sm focus:ring-2 focus:ring-emerald-800/30 sm:w-[260px] sm:max-w-[260px] lg:w-[340px] lg:max-w-[340px]"
                     aria-label="Tài liệu học tập (không bắt buộc)"
                     title={selectedTopic?.title || "Chọn tài liệu học tập (không bắt buộc)"}
                   >
@@ -497,16 +497,16 @@ export default function AITutor({
                   <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--app-color-text-muted)]" />
                 </label>
 
-                <button
+                {messages.length > 0 && <button
                   type="button"
                   onClick={clearHistory}
-                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-[var(--brand-warm)] hover:text-[var(--app-color-brand-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-800/40"
                   title="Xóa lịch sử trò chuyện"
                   aria-label="Xóa lịch sử trò chuyện"
                 >
                   <Trash2 size={16} aria-hidden="true" />
                   <span className="hidden xl:inline">Xóa lịch sử</span>
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -563,7 +563,7 @@ export default function AITutor({
         >
           {!hasUserMessage && messages.length === 0 && (
             <div className="mx-auto flex w-full max-w-[820px] lg:max-w-[1040px] flex-col items-center justify-center px-2 py-8 text-center">
-              <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-700 text-white">
+              <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
@@ -578,7 +578,6 @@ export default function AITutor({
                     className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
                   >
                     <span className="block break-words text-sm font-bold leading-snug text-[var(--app-color-text-primary)]">{preset.label}</span>
-                    <span className="mt-1 block break-words text-sm leading-relaxed text-[var(--app-color-text-muted)]">{preset.prompt}</span>
                   </button>
                 ))}
               </div>
@@ -598,7 +597,7 @@ export default function AITutor({
           {loading && <ChatBubble role="model" content={null} loading />}
 
           {errorMsg && (
-            <div className="mr-auto flex max-w-[94%] flex-wrap items-center gap-2 rounded-2xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800" role="alert">
+            <div className="mr-auto flex max-w-[94%] flex-wrap items-center gap-2 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800" role="alert">
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
               {lastQuestion && !profile?.activeOfficialExam && (

@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { User, LearningTopic, LearningProgress, LearningStatus, TopicCategory, QuizAttempt } from "../types";
 import { BookOpen, Search, CheckCircle, Clock, PlayCircle, FileText, ChevronRight, Bookmark, ArrowLeft, MessageSquare, Award, ExternalLink } from "lucide-react";
 import { learningService, MaterialQuizQuestion } from "../services/learningService";
-import { educationQualityService, editorialStatusLabel } from "../services/educationQualityService";
+import { educationQualityService } from "../services/educationQualityService";
 import { displayPersonName } from "../utils/display";
 import { reviewService, ReviewPack } from "../services/reviewService";
 import { LearningCard } from "./product";
@@ -522,33 +522,33 @@ export default function LearningCenter({
         <AppContainer bleed>
           <AppStack gap="lg" className="relative">
         {/* Sticky Header with Back Button */}
-        <div className="sticky top-0 bg-slate-50/95 backdrop-blur-md flex items-center justify-between py-2 border-b border-[var(--app-color-divider)] z-20">
+        <div className="sticky top-0 bg-[var(--app-color-surface-soft)]/95 backdrop-blur-md flex items-center justify-between py-2 border-b border-[var(--app-color-divider)] z-20">
           <button type="button"
             onClick={handleBackToList}
             className="flex min-h-11 items-center gap-1.5 text-xs font-extrabold text-[var(--app-color-brand-primary)] hover:text-[var(--app-color-brand-primary-dark)] transition cursor-pointer"
           >
             <ArrowLeft size={16} />
-            <span>DANH SÁCH BÀI HỌC</span>
+            <span>Danh sách bài học</span>
           </button>
           
           <button
             type="button"
-            aria-label={bookmarkedIds.includes(detailTopic.id) ? "Bỏ lưu trữ bài học này" : "Lưu trữ bài học này"}
+            aria-label={bookmarkedIds.includes(detailTopic.id) ? "Bỏ lưu bài học này" : "Lưu bài học này"}
             aria-pressed={bookmarkedIds.includes(detailTopic.id)}
             onClick={() => toggleBookmark(detailTopic.id)}
-            className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border transition cursor-pointer ${
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-[9px] border transition cursor-pointer ${
               bookmarkedIds.includes(detailTopic.id)
                 ? "bg-amber-50 text-amber-500 border-amber-200"
                 : "bg-white text-[var(--app-color-text-muted)] border-[var(--app-color-border)] hover:text-[var(--app-color-text-secondary)]"
             }`}
-            title="Lưu trữ học tập"
+            title={bookmarkedIds.includes(detailTopic.id) ? "Bỏ lưu bài học" : "Lưu bài học"}
           >
             <Bookmark size={14} className={bookmarkedIds.includes(detailTopic.id) ? "fill-current" : ""} />
           </button>
         </div>
 
         {/* Visual Topic Banner */}
-        <div className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
+        <div className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-5">
           <span className="text-xs font-bold text-[var(--app-color-brand-primary)]">
             {detailTopic.category}
           </span>
@@ -563,16 +563,16 @@ export default function LearningCenter({
         </div>
 
         {detailLoading && !(detailTopic.pdfUrl && !pdfLoading) && (
-          <div className="bg-white border border-[var(--app-color-divider)] rounded-2xl p-3 text-body-s font-bold text-[var(--app-color-text-muted)]" role="status">
+          <div className="bg-white border border-[var(--app-color-divider)] rounded-[10px] p-3 text-body-s font-bold text-[var(--app-color-text-muted)]" role="status">
             Đang chuẩn bị tài liệu học tập...
           </div>
         )}
         {(recordsLoadError || persistenceLoadError) && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">{recordsLoadError || persistenceLoadError}</div>
+          <div className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">{recordsLoadError || persistenceLoadError}</div>
         )}
         {completionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{completionMessage}</p>}
         {detailLoadError && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-body-s font-bold text-amber-900" role="alert">
             <span>{detailLoadError}</span>
             <button type="button" onClick={() => void openTopicDetail(detailTopic, false)} className="min-h-11 rounded-[9px] bg-white px-3 font-extrabold text-amber-900">Tải lại</button>
           </div>
@@ -594,7 +594,7 @@ export default function LearningCenter({
           })}
         </ol>
         <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">
-          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${formatViPercent(progressPercent, 1)}` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", editorialStatusLabel(detailTopic.editorialStatus), detailTopic.version ? `Phiên bản ${detailTopic.version}` : "", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${formatViDate(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string) || "Chưa ghi"}` : ""].filter(Boolean).join(" · ")}
+          {[assignmentFor(detailTopic.id) ? (assignmentFor(detailTopic.id).required ? "Nhiệm vụ bắt buộc được giao" : "Nhiệm vụ được giao") : detailTopic.required ? "Bài bắt buộc" : "Bài tự học", `${detailTopic.estimatedMinutes} phút`, status === LearningStatus.COMPLETED ? "Đã hoàn thành" : status === LearningStatus.IN_PROGRESS ? (progressPercent > 0 ? `Đang học ${formatViPercent(progressPercent, 1)}` : "Đang học") : status === LearningStatus.NEED_REVIEW ? "Cần ôn lại" : "Chưa học", (assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline) ? `Hạn ${formatViDate(assignmentFor(detailTopic.id)?.effectiveDeadline || assignmentFor(detailTopic.id)?.deadline || detailTopic.deadline as string) || "Chưa ghi"}` : ""].filter(Boolean).join(" · ")}
         </p>
         {(() => {
           const assignment = assignmentFor(detailTopic.id);
@@ -606,12 +606,10 @@ export default function LearningCenter({
             : status === LearningStatus.IN_PROGRESS || assignment?.participantStatus === "in_progress" || rState !== "none" || bestQuizScoreForTopic(detailTopic) !== null ? "Đang tham gia học"
             : "Chưa bắt đầu";
           return (
-            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-base" aria-label="Nhiệm vụ và điều kiện hoàn thành">
-              <h2 className="font-extrabold !text-[17px] !leading-[1.42]">Nhiệm vụ của bài học</h2>
+            <section className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-base" aria-label="Nhiệm vụ và điều kiện hoàn thành">
+              <h2 className="text-base font-extrabold">Điều kiện hoàn thành</h2>
               <p className="mt-1 text-[var(--app-color-text-secondary)]">
-                {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}
-                Đọc tài liệu{(detailTopic as any).reflectionRequired === false ? "" : ", nộp bài thu hoạch/củng cố"}{detailHasQuiz ? " và đạt bài tự kiểm tra từ 6/10" : ""} để hoàn thành.
-                Mở bài, đăng nhập hoặc thời gian học không tự tính hoàn thành.
+                {assignment?.remediation ? "Ôn tập củng cố theo kết quả trước. " : ""}Đọc tài liệu{(detailTopic as any).reflectionRequired === false ? "" : ", nộp bài thu hoạch"}{detailHasQuiz ? " và đạt tự kiểm tra từ 6/10" : ""}.
               </p>
               <ul className="mt-2 space-y-1 font-semibold">
                 <li>{participation}</li>
@@ -635,8 +633,7 @@ export default function LearningCenter({
             <span>Tài liệu học tập</span>
           </div>
 
-          <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-objective-title">
-            <h3 id="lesson-objective-title" className="text-sm font-bold">Mục tiêu học tập</h3>
+          <details className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-2"><summary id="lesson-objective-title" className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Mục tiêu học tập</summary>
             <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               {learningObjectiveItems(detailTopic.objective, {
                 title: detailTopic.title,
@@ -644,7 +641,7 @@ export default function LearningCenter({
                 description: detailTopic.description
               }).map(item => <li key={item}>{item}</li>)}
             </ul>
-          </section>
+          </details>
 
           <section className="rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-3" aria-labelledby="lesson-core-title">
             <h3 id="lesson-core-title" className="text-sm font-bold">Nội dung cốt lõi</h3>
@@ -655,8 +652,7 @@ export default function LearningCenter({
             </p>
           </section>
 
-          <section className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-3" aria-labelledby="lesson-practice-title">
-            <h3 id="lesson-practice-title" className="text-sm font-bold">Liên hệ thực tiễn</h3>
+          <details className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-2"><summary id="lesson-practice-title" className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Liên hệ thực tiễn</summary>
             <ul className="mt-1 list-disc space-y-1 pl-5 text-base leading-relaxed text-[var(--app-color-text-secondary)]">
               <li>Nội dung này đặt ra yêu cầu gì đối với nhiệm vụ của đồng chí tại địa phương?</li>
               <li>Trong thực tiễn công tác, đồng chí cần vận dụng nội dung đã học vào việc gì?</li>
@@ -668,19 +664,7 @@ export default function LearningCenter({
                 {detailTopic.discussionQuestions?.map(question => <li key={question}>{question}</li>)}
               </ul>
             )}
-            <div className="mt-4 space-y-3" hidden={(detailTopic as any).reflectionRequired === false}>
-              <div>
-                <label htmlFor="lesson-reflection-response" className="block text-base font-bold">Nhận thức và cách xử lý tình huống</label>
-                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-base outline-none focus:border-[var(--app-color-brand-primary)]" />
-              </div>
-              <div>
-                <label htmlFor="lesson-reflection-commitment" className="block text-base font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
-                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-base outline-none focus:border-[var(--app-color-brand-primary)]" />
-              </div>
-              <button type="button" onClick={saveReflection} disabled={reflectionBusy || reflectionState(reflectionFor(detailTopic.id)) === "reviewed" || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "reviewed" ? "Bài thu hoạch đã được duyệt" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
-              {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
-            </div>
-          </section>
+          </details>
 
           <div className="prose max-w-none text-base leading-relaxed text-[var(--app-color-text-secondary)] whitespace-pre-line space-y-3" id="document-content-text">
             {cleanLessonSummary(detailTopic.content || "")
@@ -694,7 +678,7 @@ export default function LearningCenter({
             <div className="space-y-2">
               <h3 className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)] !text-[13px] !leading-[19px]">Mục nội dung từ tài liệu</h3>
               {detailSections.map((section, index) => (
-                <div key={section.id || index} className="p-3 rounded-xl bg-slate-50 border border-[var(--app-color-divider)] text-base text-[var(--app-color-text-secondary)]">
+                <div key={section.id || index} className="p-3 rounded-[9px] bg-[var(--app-color-surface-soft)] border border-[var(--app-color-divider)] text-base text-[var(--app-color-text-secondary)]">
                   <p className="font-extrabold text-[var(--app-color-text-primary)]">{stripFileNames(section.title) || `Mục ${index + 1}`}</p>
                   {cleanLessonSummary(section.content) && <p className="mt-1 whitespace-pre-line leading-relaxed">{cleanLessonSummary(section.content)}</p>}
                 </div>
@@ -703,7 +687,7 @@ export default function LearningCenter({
           )}
 
           {detailTopic.pdfUrl && (
-            <div className="relative mt-4 min-h-[420px] overflow-hidden rounded-2xl border border-[var(--app-color-border)] bg-slate-50" aria-busy={pdfLoading}>
+            <div className="relative mt-4 min-h-[420px] overflow-hidden rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)]" aria-busy={pdfLoading}>
               {pdfLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[var(--app-color-surface)]/95 p-6 text-center" role="status">
                   <span className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--app-color-border)] border-t-[var(--app-color-brand-primary)]" aria-hidden="true" />
@@ -716,7 +700,6 @@ export default function LearningCenter({
                 title={detailTopic.title}
                 src={detailTopic.pdfUrl}
                 className="w-full min-h-[420px] bg-white"
-                allow="autoplay"
                 onLoad={() => setPdfLoading(false)}
                 onError={() => setPdfLoading(false)}
               />
@@ -724,12 +707,12 @@ export default function LearningCenter({
           )}
 
           {detailTopic.lessonFile?.fileId && (
-            <section className="mt-4 rounded-2xl border bg-slate-50 p-4" aria-label="Tài liệu bài giảng">
+            <section className="mt-4 rounded-[10px] border bg-[var(--app-color-surface-soft)] p-4" aria-label="Tài liệu bài giảng">
               <strong>Tài liệu bài giảng</strong>
               <p className="mt-1 text-sm">{detailTopic.lessonFile.fileName} · {formatFileSize(detailTopic.lessonFile.fileSize)}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" className="min-h-11 rounded-xl bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white" onClick={async () => { try { await lessonFileService.open(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { alert(e.message || "Không mở được tài liệu."); } }}>Mở tài liệu</button>
-                <button type="button" className="min-h-11 rounded-xl border bg-white px-4 text-sm font-extrabold" onClick={async () => { try { await lessonFileService.save(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { alert(e.message || "Không tải được tài liệu."); } }}>Tải tài liệu</button>
+                <button type="button" className="min-h-11 rounded-[9px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white" onClick={async () => { try { await lessonFileService.open(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { setCompletionMessage(e.message || "Không mở được tài liệu."); } }}>Mở tài liệu</button>
+                <button type="button" className="min-h-11 rounded-[9px] border bg-white px-4 text-sm font-extrabold" onClick={async () => { try { await lessonFileService.save(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { setCompletionMessage(e.message || "Không tải được tài liệu."); } }}>Tải tài liệu</button>
               </div>
               <p className="mt-2 text-sm">Mở hoặc tải file chưa xác nhận hoàn thành; đồng chí vẫn thực hiện câu hỏi củng cố/bài thu hoạch theo yêu cầu.</p>
             </section>
@@ -748,7 +731,7 @@ export default function LearningCenter({
                         href={ref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-extrabold text-red-800 hover:bg-red-100"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-[9px] bg-[var(--brand-warm)] px-3 py-2 text-xs font-extrabold text-[var(--app-color-brand-primary-dark)] hover:brightness-95"
                       >
                         <ExternalLink size={13} />
                         Mở tài liệu học tập{detailTopic.references.length > 1 ? ` ${idx + 1}` : ""}
@@ -757,7 +740,7 @@ export default function LearningCenter({
                   }
                   const label = cleanReference(ref);
                   return label ? (
-                    <span key={idx} className="inline-flex min-h-11 items-center rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-[var(--app-color-text-secondary)]">
+                    <span key={idx} className="inline-flex min-h-11 items-center rounded-[9px] bg-[var(--app-color-surface-soft)] px-3 py-2 text-xs font-bold text-[var(--app-color-text-secondary)]">
                       {label}
                     </span>
                   ) : null;
@@ -765,6 +748,21 @@ export default function LearningCenter({
               </div>
             </div>
           )}
+          <section className="rounded-[10px] border border-[var(--app-color-border)] px-3 py-3" aria-labelledby="lesson-reflection-title">
+            <h3 id="lesson-reflection-title" className="text-sm font-bold">Bài thu hoạch</h3>
+            <div className="mt-4 space-y-3" hidden={(detailTopic as any).reflectionRequired === false}>
+              <div>
+                <label htmlFor="lesson-reflection-response" className="block text-base font-bold">Nhận thức và cách xử lý tình huống</label>
+                <textarea id="lesson-reflection-response" rows={4} value={reflectionResponse} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionResponse(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-base outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <div>
+                <label htmlFor="lesson-reflection-commitment" className="block text-base font-bold">Liên hệ trách nhiệm và cam kết hành động</label>
+                <textarea id="lesson-reflection-commitment" rows={3} value={reflectionCommitment} disabled={reflectionState(reflectionFor(detailTopic.id)) === "reviewed"} onChange={event => setReflectionCommitment(event.target.value)} className="mt-1 min-h-11 w-full rounded-[10px] border border-[var(--app-color-border)] px-3 py-2 text-base outline-none focus:border-[var(--app-color-brand-primary)]" />
+              </div>
+              <button type="button" onClick={saveReflection} disabled={reflectionBusy || reflectionState(reflectionFor(detailTopic.id)) === "reviewed" || !reflectionResponse.trim() || !reflectionCommitment.trim()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-bold text-white disabled:opacity-50">{reflectionBusy ? "Đang nộp…" : reflectionState(reflectionFor(detailTopic.id)) === "reviewed" ? "Bài thu hoạch đã được duyệt" : reflectionState(reflectionFor(detailTopic.id)) === "returned" ? "Bổ sung và nộp lại" : reflectionState(reflectionFor(detailTopic.id)) === "submitted" ? "Cập nhật bài đã nộp" : "Nộp bài thu hoạch"}</button>
+              {reflectionMessage && <p role="status" className="text-sm font-semibold text-emerald-700">{reflectionMessage}</p>}
+            </div>
+          </section>
         </div>
 
         {detailHasQuiz && (
@@ -778,19 +776,19 @@ export default function LearningCenter({
                 type="button"
                 onClick={startMaterialQuiz}
                 disabled={quizLoading}
-                className="min-h-11 py-2 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-caption rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                className="min-h-11 py-2 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] disabled:opacity-60 text-white font-bold text-caption rounded-[9px] transition flex items-center gap-1.5 cursor-pointer"
               >
                 <PlayCircle size={13} />
                 <span>{quizLoading ? "Đang chuẩn bị câu hỏi..." : quizQuestions.length ? "Làm lại bài ôn tập" : "Bắt đầu ôn tập"}</span>
               </button>
             </div>
 
-            {quizError && <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-body-s text-amber-900 font-bold">{quizError}</div>}
+            {quizError && <div className="bg-amber-50 border border-amber-200 rounded-[9px] p-3 text-body-s text-amber-900 font-bold">{quizError}</div>}
 
             {quizQuestions.length > 0 && (
               <div className="space-y-3">
                 {quizQuestions.map((question, index) => (
-                  <div key={question.id} className="p-3 rounded-2xl border border-[var(--app-color-divider)] bg-slate-50 space-y-2 text-base">
+                  <div key={question.id} className="p-3 rounded-[10px] border border-[var(--app-color-divider)] bg-[var(--app-color-surface-soft)] space-y-2 text-base">
                     <p className="font-extrabold text-[var(--app-color-text-primary)]">Câu {index + 1}. {question.question}</p>
                     <div className="space-y-1.5">
                       {question.options.map(option => {
@@ -800,10 +798,10 @@ export default function LearningCenter({
                         return (
                           <label
                             key={option}
-                            className={`flex items-start gap-2 rounded-xl border p-2.5 cursor-pointer ${
+                            className={`flex min-h-11 items-center gap-2 rounded-[9px] border p-2.5 cursor-pointer ${
                               correctAfterSubmit ? "bg-green-50 border-green-300 text-green-900" :
                               wrongAfterSubmit ? "bg-red-50 border-red-200 text-red-900" :
-                              selected ? "bg-blue-50 border-blue-300 text-blue-950" : "bg-white border-[var(--app-color-border)] text-[var(--app-color-text-secondary)]"
+                              selected ? "bg-[var(--brand-warm)] border-[var(--app-color-brand-primary)] text-[var(--app-color-brand-primary-dark)]" : "bg-white border-[var(--app-color-border)] text-[var(--app-color-text-secondary)]"
                             }`}
                           >
                             <input
@@ -833,15 +831,15 @@ export default function LearningCenter({
                     type="button"
                     onClick={submitMaterialQuiz}
                     disabled={quizBusy}
-                    className="w-full py-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-xl disabled:opacity-60"
+                    className="w-full py-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-xs rounded-[9px] disabled:opacity-60"
                   >
                     {quizBusy ? "Đang nộp…" : "Nộp bài ôn tập"}
                   </button>
                 ) : (
-                  <div className="bg-green-50 border border-green-200 rounded-2xl p-3 text-center text-green-900 text-base font-bold">
+                  <div className="bg-green-50 border border-green-200 rounded-[10px] p-3 text-center text-green-900 text-base font-bold">
                     Kết quả: {quizScore}/10. {quizSync === "confirmed" ? "Đã ghi nhận trên máy chủ." : "Chờ đồng bộ — điểm này chưa tính vào tiến độ/báo cáo cho đến khi máy chủ xác nhận; bài làm đã được giữ."}
-                    {quizSync !== "confirmed" && <button type="button" disabled={quizBusy} onClick={submitMaterialQuiz} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-xl text-green-900 font-extrabold disabled:opacity-60">{quizBusy ? "Đang gửi lại…" : "Gửi lại cùng lượt làm"}</button>}
-                    <button type="button" onClick={() => onNavigate("ranking", lastLearningReview)} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-xl text-green-900 font-extrabold">
+                    {quizSync !== "confirmed" && <button type="button" disabled={quizBusy} onClick={submitMaterialQuiz} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-[9px] text-green-900 font-extrabold disabled:opacity-60">{quizBusy ? "Đang gửi lại…" : "Gửi lại cùng lượt làm"}</button>}
+                    <button type="button" onClick={() => onNavigate("ranking", lastLearningReview)} className="mt-2 w-full py-2 bg-white border border-green-200 rounded-[9px] text-green-900 font-extrabold">
                       Xem lại và giải thích
                     </button>
                   </div>
@@ -861,32 +859,23 @@ export default function LearningCenter({
         )}
 
         {/* Bottom Interactive Learning Panel */}
-        <div className="sticky bottom-2 z-20 flex flex-col gap-3 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] md:flex-row md:items-center md:justify-between">
+        <div className="sticky bottom-2 z-20 flex flex-col gap-3 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[0_8px_24px_rgba(16,35,63,0.12)] md:flex-row md:items-center md:justify-between">
           <p className="text-base font-bold text-[var(--app-color-text-primary)]">Hoàn thành bài học</p>
           
           <div className="flex flex-wrap items-center gap-2.5">
             <button type="button"
               onClick={() => onNavigate("aitutor", detailTopic)}
-              className="min-h-11 py-2 px-4 bg-white hover:bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-xs rounded-xl transition border border-[var(--app-color-border)] flex items-center gap-1.5 cursor-pointer"
+              className="min-h-11 py-2 px-4 bg-white hover:bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-xs rounded-[9px] transition border border-[var(--app-color-border)] flex items-center gap-1.5 cursor-pointer"
             >
               <MessageSquare size={14} className="text-[var(--app-color-brand-primary)]" />
               <span>Hỏi AI</span>
             </button>
 
-            {detailHasQuiz && (
-              <button type="button"
-                onClick={startMaterialQuiz}
-                className="min-h-11 py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <Award size={14} />
-                <span>Ôn tập</span>
-              </button>
-            )}
 
             {status !== LearningStatus.COMPLETED && (
               <button type="button"
                 onClick={() => handleCompleteTopic(detailTopic)}
-                className="min-h-11 py-2 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-xl transition shadow flex items-center gap-1.5 cursor-pointer"
+                className="min-h-11 py-2 px-4 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-bold text-xs rounded-[9px] transition shadow flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle size={14} />
                 <span>Xác nhận hoàn thành</span>
@@ -914,14 +903,14 @@ export default function LearningCenter({
                     setShowQuizWarning(false);
                     void startMaterialQuiz();
                   }}
-                  className="w-full py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption uppercase rounded-xl transition cursor-pointer hover:bg-[var(--app-color-brand-primary-dark)] active:scale-95 min-h-[44px]"
+                  className="w-full py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-caption uppercase rounded-[9px] transition cursor-pointer hover:bg-[var(--app-color-brand-primary-dark)] active:scale-95 min-h-[44px]"
                 >
                   Làm bài ôn tập ngay
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowQuizWarning(false)}
-                  className="w-full py-2.5 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-caption uppercase rounded-xl transition cursor-pointer hover:bg-slate-200 min-h-11"
+                  className="w-full py-2.5 bg-slate-100 text-[var(--app-color-text-secondary)] font-bold text-caption uppercase rounded-[9px] transition cursor-pointer hover:bg-slate-200 min-h-11"
                 >
                   Quay lại đọc tiếp
                 </button>
@@ -940,7 +929,7 @@ export default function LearningCenter({
       <AppContainer bleed>
         <AppStack gap="xl">
       {learningFallback && (
-        <div className="bg-amber-50 rounded-2xl p-2.5 text-body-s font-bold text-amber-900">
+        <div className="bg-amber-50 rounded-[10px] p-2.5 text-body-s font-bold text-amber-900">
           Không thể cập nhật nội dung mới. Đang hiển thị nội dung đã lưu.
         </div>
       )}
@@ -976,7 +965,7 @@ export default function LearningCenter({
             placeholder="Tìm bài học"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="min-h-11 w-full py-2.5 pl-9.5 pr-4 text-[15px] bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-800 focus:bg-white transition"
+            className="min-h-11 w-full py-2.5 pl-9.5 pr-4 text-[15px] bg-[var(--app-color-surface-soft)] rounded-[9px] focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:bg-white transition"
           />
         </div>
 
@@ -992,7 +981,7 @@ export default function LearningCenter({
                 className={`px-3 py-1.5 text-body-s font-bold rounded-full whitespace-nowrap shrink-0 transition cursor-pointer min-h-11 ${
                   selectedCategory === cat
                     ? "bg-[var(--app-color-brand-primary)] text-white"
-                    : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
+                    : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
                 {cat === "All" ? "Tất cả" : cat}
@@ -1001,9 +990,7 @@ export default function LearningCenter({
           </div>
         </div>
 
-        <details>
-          <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-[var(--app-color-text-secondary)]">Lọc theo trạng thái</summary>
-          <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none">
+        <div className="app-chip-scroll flex gap-1 overflow-x-auto scrollbar-none" role="group" aria-label="Lọc theo trạng thái">
             {[
               { id: "All", name: "Tất cả" },
               { id: "not_started", name: "Chưa học" },
@@ -1019,14 +1006,13 @@ export default function LearningCenter({
                 className={`px-3 py-1 rounded-full font-bold transition cursor-pointer shrink-0 min-h-11 ${
                   selectedStatus === st.id
                     ? "bg-slate-800 text-white"
-                    : "bg-slate-50 text-[var(--app-color-text-secondary)] hover:bg-slate-100"
+                    : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-slate-100"
                 }`}
               >
                 {st.name}
               </button>
             ))}
-          </div>
-        </details>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1" role="status" aria-live="polite">
@@ -1070,7 +1056,6 @@ export default function LearningCenter({
             <p className="px-1 text-[13px] font-semibold text-[var(--app-color-text-muted)]">
               {[assignment ? (assignment.remediation ? "Ôn tập củng cố được giao" : assignment.required ? "Được giao · Bắt buộc" : "Được giao") : topic.required ? "Bắt buộc" : "Tự học",
                 (assignment?.effectiveDeadline || assignment?.deadline || topic.deadline) ? `Hạn ${formatViDate(assignment?.effectiveDeadline || assignment?.deadline || topic.deadline as string) || "Chưa ghi"}` : "",
-                topic.version ? `Phiên bản ${topic.version}` : "",
                 rState !== "none" ? REFLECTION_LABELS[rState] : ""].filter(Boolean).join(" · ")}
             </p>
             </div>
@@ -1101,7 +1086,7 @@ export default function LearningCenter({
               )}
             </div>
             {referenceTopics.length > 0 && (
-              <details className="group rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
+              <details className="group rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)]">
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold [&::-webkit-details-marker]:hidden">
                   Xem thêm bài học khác ({referenceTopics.length} bài)
                   <ChevronRight size={18} className="transition group-open:rotate-90" aria-hidden="true" />

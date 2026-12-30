@@ -10,7 +10,7 @@ import {
 } from "../services/examService";
 import { permissionService } from "../services/permissionService";
 import { reviewService, ReviewPack } from "../services/reviewService";
-import { Alert, Button, EmptyState } from "./ui";
+import { Alert, Button, ConfirmDialog, EmptyState } from "./ui";
 import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import {
@@ -599,7 +599,7 @@ export default function OfficialExam({
 
   if (examMode === "runner" && selectedExam) {
     const currentQuestion = examQuestions[currentQIdx];
-    if (!currentQuestion) return <div className="bg-white rounded-2xl p-6 text-center text-xs">Đang chuẩn bị bài kiểm tra...</div>;
+    if (!currentQuestion) return <div className="bg-white rounded-[10px] p-6 text-center text-xs">Đang chuẩn bị bài kiểm tra...</div>;
     return (
       <AppPage variant="plain" id="exam-fullscreen-runner">
         <AppContainer bleed>
@@ -608,34 +608,34 @@ export default function OfficialExam({
         {draftNotice && <Alert variant="info" description={draftNotice} />}
         {submitError && <Alert variant="danger" title="Chưa nộp được bài" description={`${submitError}. Bài làm vẫn đang được giữ trên màn hình để thử lại.`} />}
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{examAssessmentType(selectedExam) === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-sm font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
-          <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={() => setConfirmExitModal(true)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Thoát bài</button><div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs"><Timer size={13} />{formatTime(timeLeft)}</div></div>
+          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-[var(--brand-warm)] text-[var(--app-color-brand-primary-dark)] text-caption font-extrabold rounded uppercase">{examAssessmentType(selectedExam) === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-sm font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
+          <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={() => setConfirmExitModal(true)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Thoát bài</button><div className="flex items-center gap-1 bg-[var(--app-color-brand-primary-dark)] text-white px-3 py-1.5 rounded-[9px] font-mono font-extrabold text-xs"><Timer size={13} />{formatTime(timeLeft)}</div></div>
         </div>
         <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1" role="status"><span>Đã trả lời {answeredQuestionCount}/{examQuestions.length} · Còn {unansweredQuestionNumbers.length} câu trống</span><span>TIẾN ĐỘ {formatPercentVi(progressPercent(answeredQuestionCount, examQuestions.length))}</span></div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${progressPercent(answeredQuestionCount, examQuestions.length)}%` }} /></div>
+        <div className="h-2 overflow-hidden rounded-full bg-[var(--app-color-surface-soft)]" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${progressPercent(answeredQuestionCount, examQuestions.length)}%` }} /></div>
         <div className="pixel-surface space-y-3 p-3">
-          <div><span className="inline-block px-1.5 py-0.5 bg-slate-100 text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="app-question-text font-extrabold text-[var(--app-color-text-primary)] mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
+          <div><span className="inline-block px-1.5 py-0.5 bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="app-question-text font-extrabold text-[var(--app-color-text-primary)] mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
           <div className="space-y-2">
             {(Array.isArray(currentQuestion.options) ? currentQuestion.options : []).map((option, index) => {
               const selected = runnerAnswers[currentQuestion.id]?.includes(index) || false;
-              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-2xl text-left text-base leading-relaxed transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-red-50 text-red-950 font-bold ring-1 ring-red-400" : "bg-slate-50 text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-red-700 text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
+              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-[10px] text-left text-base leading-relaxed transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-[var(--brand-warm)] text-[var(--app-color-brand-primary-dark)] font-bold ring-1 ring-[var(--app-color-brand-primary)]" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
             })}
           </div>
           <div className="pt-1 flex justify-between gap-2.5">
-            <button type="button" onClick={() => setCurrentQIdx(previous => Math.max(0, previous - 1))} disabled={currentQIdx === 0} className="px-4 py-3 bg-slate-100 disabled:opacity-40 text-xs font-bold rounded-xl">Câu trước</button>
-            {currentQIdx < examQuestions.length - 1 ? <button type="button" onClick={() => setCurrentQIdx(previous => previous + 1)} className="px-4 py-3 bg-red-800 text-white text-xs font-bold rounded-xl">Câu tiếp theo</button> : <button type="button" onClick={() => setConfirmSubmitModal(true)} className="px-5 py-3 bg-red-700 text-white font-extrabold text-xs rounded-xl">Nộp bài</button>}
+            <button type="button" onClick={() => setCurrentQIdx(previous => Math.max(0, previous - 1))} disabled={currentQIdx === 0} className="px-4 py-3 bg-[var(--app-color-surface-soft)] disabled:opacity-40 text-xs font-bold rounded-[9px]">Câu trước</button>
+            {currentQIdx < examQuestions.length - 1 ? <button type="button" onClick={() => setCurrentQIdx(previous => previous + 1)} className="px-4 py-3 bg-[var(--app-color-brand-primary)] text-white text-xs font-bold rounded-[9px]">Câu tiếp theo</button> : <button type="button" onClick={() => setConfirmSubmitModal(true)} className="px-5 py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-xs rounded-[9px]">Nộp bài</button>}
           </div>
         </div>
         <div className="pixel-surface space-y-2.5 p-3">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-[var(--app-color-text-muted)]" aria-label="Chú thích trạng thái câu hỏi">
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-red-700" />Câu đang làm</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold text-[var(--app-color-text-muted)]" aria-label="Chú thích trạng thái câu hỏi">
+            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[var(--app-color-brand-primary)]" />Câu đang làm</span>
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-green-200" />Đã trả lời</span>
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-slate-200" />Chưa trả lời</span>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-10">{examQuestions.map((question, index) => <button key={question.id} type="button" aria-label={`Câu ${index + 1}${runnerAnswers[question.id]?.length ? ", đã trả lời" : ", chưa trả lời"}`} aria-current={currentQIdx === index ? "true" : undefined} onClick={() => setCurrentQIdx(index)} className={`h-11 text-xs font-extrabold rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${currentQIdx === index ? "bg-red-700 text-white" : runnerAnswers[question.id]?.length ? "bg-green-50 text-green-800" : "bg-slate-50 text-[var(--app-color-text-muted)]"}`}>{index + 1}</button>)}</div>
+          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-10">{examQuestions.map((question, index) => <button key={question.id} type="button" aria-label={`Câu ${index + 1}${runnerAnswers[question.id]?.length ? ", đã trả lời" : ", chưa trả lời"}`} aria-current={currentQIdx === index ? "true" : undefined} onClick={() => setCurrentQIdx(index)} className={`h-11 text-xs font-extrabold rounded-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${currentQIdx === index ? "bg-[var(--app-color-brand-primary)] text-white" : runnerAnswers[question.id]?.length ? "bg-green-50 text-green-800" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}>{index + 1}</button>)}</div>
         </div>
-        {confirmExitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div role="dialog" aria-modal="true" aria-labelledby="exam-exit-title" aria-describedby="exam-exit-desc" className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" aria-hidden="true" /><h4 id="exam-exit-title" className="text-sm font-extrabold">Thoát bài đang làm?</h4><p id="exam-exit-desc" className="text-xs text-[var(--app-color-text-muted)]">Bài làm chưa được nộp và chưa ghi nhận kết quả. Đáp án đã chọn được giữ làm nháp để mở lại đúng lượt này trong thời gian kỳ còn mở.</p><div className="flex gap-2"><button type="button" autoFocus onClick={() => setConfirmExitModal(false)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Tiếp tục làm</button><button type="button" onClick={() => { setConfirmExitModal(false); handleBackToList(); }} className="flex-1 py-3 bg-red-700 text-white rounded-xl text-xs font-extrabold">Thoát, không nộp</button></div></div></div>}
-        {confirmSubmitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div role="dialog" aria-modal="true" aria-labelledby="exam-submit-title" aria-describedby="exam-submit-desc" className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" aria-hidden="true" /><h4 id="exam-submit-title" className="text-sm font-extrabold">Xác nhận nộp bài?</h4><p id="exam-submit-desc" className="text-xs text-[var(--app-color-text-muted)]">Đã trả lời {answeredQuestionCount}/{examQuestions.length} câu.{unansweredQuestionNumbers.length ? ` Còn ${unansweredQuestionNumbers.length} câu chưa trả lời: ${unansweredQuestionNumbers.join(", ")}.` : " Tất cả câu đã có đáp án."} Thời gian còn lại {formatTime(timeLeft)}.</p><div className="flex gap-2"><button type="button" autoFocus disabled={submitting} onClick={() => setConfirmSubmitModal(false)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Rà soát lại</button><button type="button" disabled={submitting} onClick={() => void handleSubmitExam(true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{submitting ? "Đang nộp..." : "Nộp bài ngay"}</button></div></div></div>}
+        <ConfirmDialog open={confirmExitModal} title="Thoát bài đang làm?" description="Bài làm chưa được nộp và chưa ghi nhận kết quả. Đáp án đã chọn được giữ làm nháp để mở lại đúng lượt này trong thời gian kỳ còn mở." confirmLabel="Thoát, không nộp" cancelLabel="Tiếp tục làm" danger onCancel={() => setConfirmExitModal(false)} onConfirm={() => { setConfirmExitModal(false); handleBackToList(); }} />
+        <ConfirmDialog open={confirmSubmitModal} title="Xác nhận nộp bài?" description={`Đã trả lời ${answeredQuestionCount}/${examQuestions.length} câu.${unansweredQuestionNumbers.length ? ` Còn ${unansweredQuestionNumbers.length} câu chưa trả lời: ${unansweredQuestionNumbers.join(", ")}.` : " Tất cả câu đã có đáp án."} Thời gian còn lại ${formatTime(timeLeft)}.`} confirmLabel={submitting ? "Đang nộp…" : "Nộp bài ngay"} cancelLabel="Rà soát lại" loading={submitting} onCancel={() => setConfirmSubmitModal(false)} onConfirm={() => void handleSubmitExam(true)} />
           </AppStack>
         </AppContainer>
       </AppPage>
@@ -651,49 +651,48 @@ export default function OfficialExam({
       <AppPage variant="plain" id="exam-result-box">
         <AppContainer bleed>
           <AppStack gap="md">
-        <div className="bg-white rounded-2xl p-3 flex justify-between"><button type="button" onClick={handleBackToList} className="flex items-center gap-1 text-xs font-extrabold text-red-800"><ArrowLeft size={16} />DANH SÁCH THI</button><span className="text-caption text-[var(--app-color-text-muted)] font-extrabold">KẾT QUẢ</span></div>
+        <div><button type="button" onClick={handleBackToList} className="flex min-h-11 items-center gap-1 px-1 text-sm font-extrabold text-[var(--app-color-brand-primary)]"><ArrowLeft size={16} aria-hidden="true" />Danh sách kiểm tra</button></div>
         {submitError && <Alert variant="warning" description={`Kết quả được giữ trên thiết bị để xem lại nhưng chưa được ghi nhận: ${submitError}`} />}
         <div className="pixel-surface space-y-3 p-3 text-center">
           <Award size={42} className={passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
           <div><h2 className="text-base font-extrabold">Kết quả {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: examAssessmentType(selectedExam), remediationAssignmentId: attempt?.remediationAssignmentId, baselineAttemptId: attempt?.baselineAttemptId })]}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
-          <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
+          <div className="p-2.5 rounded-[10px] bg-[var(--app-color-surface-soft)] text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
             <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? formatViDateTime(attempt.submittedAt, "Chưa ghi nhận") : "Chưa ghi nhận"}</p>
-            {attempt && <p><span className="font-extrabold">Mã lượt:</span> {attempt.id} · {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
+            {attempt && <p><span className="font-extrabold">Loại lượt:</span> {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
             {lastResult && <p>Đúng {lastResult.correct} · Sai {lastResult.wrong} · Bỏ trống {lastResult.skip} / {lastResult.total} câu</p>}
           </div>
-          <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? formatViScore(attempt.score) : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
+          <div className="grid grid-cols-2 gap-3 bg-[var(--app-color-surface-soft)] p-4 rounded-[10px]"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "Chưa có kết quả"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? formatViScore(attempt.score) : "Chưa có"}</p></div></div>
           {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : formatViDateTime(item.startedAt, "Chưa ghi thời điểm")} · {formatViScore(item.score)} · {classifyOfficialScore(item.score)}</p>)}</div>}
           {examAssessmentType(selectedExam) === "official" && attempt && <p className="text-caption text-[var(--app-color-text-muted)]">Kiểm tra chính thức chỉ làm một lượt. Kiểm tra lại/phúc khảo thực hiện qua hồ sơ của cán bộ quản lý, không tự mở lượt mới và không tự thay đổi kết quả gốc.</p>}
           {attempt && !passed && (
-            <section className="rounded-2xl bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
+            <section className="rounded-[10px] bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
               <p className="font-extrabold">Nội dung cần củng cố</p>
               <p className="mt-1">{(reviewDetail?.weakTopics || []).length
-                ? `Nhóm còn yếu: ${(reviewDetail.weakTopics || []).map((item: any) => item.topicTitle || item.topicId).join("; ")}.`
+                ? `Nhóm còn yếu: ${(reviewDetail.weakTopics || []).map((item: any) => item.topicTitle || "Nhóm nội dung cần củng cố").join("; ")}.`
                 : "Đồng chí ôn lại tài liệu và câu chưa đúng trong khu vực Ôn tập."}</p>
               <p className="mt-1">{remediationTasks.length
                 ? `Đã có ${remediationTasks.length} nhiệm vụ khắc phục đang mở; hoàn thành nhiệm vụ trước khi kiểm tra lại theo quy trình quản lý.`
                 : "Chưa có nhiệm vụ khắc phục được giao. Kiểm tra lại chỉ thực hiện khi cán bộ quản lý giao theo quy trình, không tự mở lượt mới."}</p>
-              <button type="button" onClick={() => onNavigate("quiz", remediationTasks[0] ? { assignmentId: remediationTasks[0].id, topicId: remediationTasks[0].topicId, kind: "remediation" } : undefined)} className="mt-2 min-h-11 rounded-xl bg-white px-4 font-extrabold">Mở ôn tập củng cố</button>
+              <button type="button" onClick={() => onNavigate("quiz", remediationTasks[0] ? { assignmentId: remediationTasks[0].id, topicId: remediationTasks[0].topicId, kind: "remediation" } : undefined)} className="mt-2 min-h-11 rounded-[9px] bg-white px-4 font-extrabold">Mở ôn tập củng cố</button>
             </section>
           )}
           {!canReviewExamAnswers(selectedExam) ? (
-            <p className="rounded-2xl bg-slate-50 p-3 text-left text-sm font-semibold">
+            <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-left text-sm font-semibold">
               Kỳ này không cho xem lại đáp án đúng/giải thích. Đồng chí chỉ xem điểm, xếp loại và lịch sử lượt làm đã ghi nhận; nội dung cần củng cố xem ở khu vực Ôn tập khi cán bộ giao nhiệm vụ khắc phục.
             </p>
           ) : examQuestions.length ? (
-          <div className="text-left space-y-2">
+          <details className="text-left"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Xem lại từng câu ({examQuestions.length})</summary><div className="mt-2 space-y-2">
             {examQuestions.map((question, index) => {
               const chosen = attempt?.answers?.[question.id]?.[0] ?? -1;
               const correct = question.correctAnswers?.[0] ?? -1;
               const ok = chosen >= 0 && correct >= 0 && chosen === correct;
-              return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
+              return <div key={question.id} className="p-3 bg-[var(--app-color-surface-soft)] border rounded-[10px] text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
             })}
-          </div>
+          </div></details>
           ) : reviewDetail ? (
-            <div className="text-left space-y-2">
-              <p className="text-sm font-extrabold">Câu chưa đúng cần củng cố ({reviewDetail.wrongAnswers?.length || 0})</p>
+            <details className="text-left"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Câu chưa đúng cần củng cố ({reviewDetail.wrongAnswers?.length || 0})</summary><div className="mt-2 space-y-2">
               {(reviewDetail.wrongAnswers || []).map((item: any, index: number) => (
-                <div key={item.questionId || index} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1">
+                <div key={item.questionId || index} className="p-3 bg-[var(--app-color-surface-soft)] border rounded-[10px] text-body-s space-y-1">
                   <p className="font-bold">{item.questionText || `Câu ${index + 1}`}</p>
                   <p className="text-red-700">Đã chọn: {item.selectedAnswers?.length ? item.selectedAnswers.map((i: number) => formatOptionText(item.options?.[i] || "", i)).join("; ") : "Bỏ trống"}</p>
                   <p>Đáp án đúng: {(item.correctAnswers || []).map((i: number) => formatOptionText(item.options?.[i] || "", i)).join("; ")}</p>
@@ -702,27 +701,23 @@ export default function OfficialExam({
                 </div>
               ))}
               {(reviewDetail.weakTopics || []).length > 0 && (
-                <p className="text-sm font-semibold">Nhóm còn yếu: {reviewDetail.weakTopics.map((item: any) => `${item.topicTitle || item.topicId} (${item.wrong}/${item.total} câu chưa đúng)`).join("; ")}</p>
+                <p className="text-sm font-semibold">Nhóm còn yếu: {reviewDetail.weakTopics.map((item: any) => `${item.topicTitle || "Nhóm nội dung cần củng cố"} (${item.wrong}/${item.total} câu chưa đúng)`).join("; ")}</p>
               )}
-            </div>
+            </div></details>
           ) : (
-            <p className="rounded-2xl bg-slate-50 p-3 text-left text-sm font-semibold">
+            <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-left text-sm font-semibold">
               {reviewError || "Phần xem lại từng câu của lượt này chưa tải được từ máy chủ; điểm, xếp loại và lịch sử ở trên là kết quả đã ghi nhận."}
             </p>
           )}
           <div className="grid grid-cols-1 gap-2">
-            {canReviewExamAnswers(selectedExam) && <button type="button" onClick={() => onNavigate("ranking", lastReviewPack)} className="w-full py-3 bg-red-700 text-white font-bold text-xs rounded-xl">Xem lại và giải thích</button>}
+            {canReviewExamAnswers(selectedExam) && <button type="button" onClick={() => onNavigate("ranking", lastReviewPack)} className="min-h-11 w-full border border-[var(--app-color-border)] bg-white px-3 text-sm font-extrabold text-[var(--app-color-brand-primary)] rounded-[9px]">Xem lại trong Hồ sơ</button>}
             {examAssessmentType(selectedExam) === "official" && !selectedExam.backendExam && attempt && historyDisplay.verified && (
-              <button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(selectedExam, false, undefined, true)} className="w-full min-h-11 py-3 bg-white border border-red-700 text-red-800 font-bold text-xs rounded-xl disabled:opacity-50">
+              <button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(selectedExam, false, undefined, true)} className="w-full min-h-11 py-3 bg-[var(--app-color-brand-primary)] text-white font-bold text-sm rounded-[9px] disabled:opacity-50">
                 {startingExamKey ? "Đang kiểm tra phép…" : "Kiểm tra lại (chỉ khi đã được quản lý cấp phép)"}
               </button>
             )}
             {startError && <Alert variant="danger" title="Chưa mở được lượt kiểm tra lại" description={startError} />}
-            <button type="button" onClick={handleBackToList} className="w-full py-3 bg-slate-800 text-white font-bold text-xs rounded-xl">Trở lại danh sách</button>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button type="button" onClick={() => onNavigate("learning")} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ôn lại tài liệu</button>
-              <button type="button" onClick={() => onNavigate("quiz")} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Luyện trắc nghiệm</button>
-            </div>
+            <button type="button" onClick={handleBackToList} className="min-h-11 w-full border border-[var(--app-color-border)] bg-white px-3 text-sm font-extrabold rounded-[9px]">Trở lại danh sách</button>
           </div>
         </div>
           </AppStack>
@@ -757,7 +752,7 @@ export default function OfficialExam({
           )}
         </div>
       )}
-      <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập ở khu vực Ôn tập · Thi thử để ôn luyện, không vào sổ kết quả chính thức · Kiểm tra chính thức một lượt · Kiểm tra lại sau nhiệm vụ khắc phục đã hoàn thành. Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</p>
+      <details className="text-sm text-[var(--app-color-text-muted)]"><summary className="flex min-h-11 cursor-pointer items-center font-bold text-[var(--app-color-text-secondary)]">Quy định chung</summary><ul className="list-disc space-y-1 pl-5"><li>Thi thử không vào sổ kết quả chính thức.</li><li>Kiểm tra chính thức làm một lượt; kiểm tra lại sau nhiệm vụ khắc phục đã hoàn thành.</li><li>Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</li></ul></details>
       {remediationTasks.length > 0 && (
         <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role="status">
           <p className="text-xs font-bold">Đồng chí có {remediationTasks.length} nhiệm vụ khắc phục đang mở. Hoàn thành ôn tập khắc phục trước khi kiểm tra lại.</p>
@@ -778,7 +773,7 @@ export default function OfficialExam({
           action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" variant="primary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại danh sách</Button><Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button></div>}
         />
       )}
-      {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div role="dialog" aria-modal="true" aria-labelledby="exam-start-title" aria-describedby="exam-start-desc" className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" aria-hidden="true" /><h3 id="exam-start-title" className="text-sm font-extrabold">Bắt đầu thi thử?</h3><p id="exam-start-desc" className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {resolveExamQuestionCount(pendingStartExam, selectedTargets[`${pendingStartExam.backendExam ? "backend" : pendingStartExam.apiSource}:${pendingStartExam.bankId}`] || selectedTargets[pendingStartExam.bankId] || eligibleTargets(pendingStartExam, user)[0]?.key || "").label} · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button type="button" autoFocus disabled={Boolean(startingExamKey)} onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
+      {pendingStartExam && <ConfirmDialog open title="Bắt đầu thi thử?" description={`${cleanExamTitle(pendingStartExam.title)} · ${resolveExamQuestionCount(pendingStartExam, selectedTargets[`${pendingStartExam.backendExam ? "backend" : pendingStartExam.apiSource}:${pendingStartExam.bankId}`] || selectedTargets[pendingStartExam.bankId] || eligibleTargets(pendingStartExam, user)[0]?.key || "").label} · ${Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.`} confirmLabel={startingExamKey ? "Đang mở…" : "Bắt đầu"} cancelLabel="Chưa bắt đầu" loading={Boolean(startingExamKey)} onCancel={() => setPendingStartExam(null)} onConfirm={() => void handleStartExam(pendingStartExam, true)} />}
       {!(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: UiExam) => examAvailability(exam).status;
         const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
@@ -851,7 +846,7 @@ export default function OfficialExam({
             <ExamCard
               key={examKey}
               title={cleanExamTitle(exam.title)}
-              description={`${exam.description} ${group.mode === "mock" ? "Thi thử được làm lại, không vào sổ chính thức." : "Kiểm tra chính thức làm một lượt; kiểm tra lại qua nhiệm vụ khắc phục đã hoàn thành."} ${canReviewExamAnswers(exam) ? "Được xem lại đáp án sau khi nộp." : "Không xem lại đáp án đúng sau khi nộp."} Xếp loại Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.`}
+              description={exam.description}
               mode={group.mode === "mock" ? "mock" : "exam"}
               status={cardStatus}
               statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
@@ -867,7 +862,7 @@ export default function OfficialExam({
         return (
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
-              <h3 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h3>
+              <h2 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h2>
               <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{examsLoading && groupExams.length === 0 ? "Đang tải danh sách…" : `${currentExams.length} kỳ đang/sắp mở · ${historyExams.length} kỳ đã kết thúc`}</p>
             </div>
             {currentExams.length ? (
@@ -915,11 +910,11 @@ export default function OfficialExam({
       })}
       {!examsLoading && myHistory.length > 0 && (
         <section className="space-y-2" aria-label="Lịch sử kết quả của tôi">
-          <h3 className="text-[17px] font-bold">Lịch sử kết quả của tôi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-[17px] font-bold">Kết quả gần nhất</h3><button type="button" onClick={() => onNavigate("ranking")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)]">Xem toàn bộ trong Hồ sơ</button></div>
           <div className="pixel-surface-flat divide-y">
-            {myHistory.map(item => (
+            {myHistory.slice(0, 3).map(item => (
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || item.examId}</span>
+                <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || "Kỳ kiểm tra"}</span>
                 <span>{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : "Chưa ghi thời điểm nộp"}</span>
                 <span className="font-extrabold">{formatViScore(item.score)} · {classifyOfficialScore(item.score)}</span>
               </div>

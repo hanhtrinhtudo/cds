@@ -50,7 +50,6 @@ export default function Dashboard({
   newsLoadError = null,
   onNavigate,
   averageScore,
-  previewAsLearner = false
 }: DashboardProps) {
   const [myAssignments, setMyAssignments] = useState<any[]>([]);
   const [assignmentsError, setAssignmentsError] = useState(false);
@@ -169,8 +168,7 @@ export default function Dashboard({
             <h1 className="mt-1 text-[22px] font-bold leading-tight text-[var(--app-color-text-primary)] lg:text-2xl">
               Chào đồng chí {displayPersonName(user.fullName)}
             </h1>
-            <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Nắm vững nội dung, liên hệ thực tiễn, hoàn thành nhiệm vụ</p>
-            {previewAsLearner && <p className="mt-1 text-sm font-semibold text-amber-900" role="status">Xem trước giao diện người học: chỉ xem, không ghi dữ liệu học tập.</p>}
+            
           </header>
 
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.92fr)] lg:items-stretch lg:gap-4">
@@ -178,7 +176,7 @@ export default function Dashboard({
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
             {assignmentsLoading && !priorityTask && <p className="mt-2 text-sm font-semibold" role="status">Đang tải nhiệm vụ được giao…</p>}
-            {(assignmentsError || Object.keys(sourceErrors).length>0) && <div className="mt-2 text-sm font-semibold text-amber-900" role="alert"><p>Chưa tải được: {[assignmentsError ? "nhiệm vụ được giao (my_assignments)" : "", sourceErrors.records ? "bản ghi chất lượng (quality_records_list)" : "", sourceErrors.reviews ? "bài xem lại (review.listMine)" : "", sourceErrors.sessions ? "lớp tập trung (centralized_sessions)" : ""].filter(Boolean).join(", ")} (lỗi tải, không phải chưa có nhiệm vụ). Phần đã tải vẫn hiển thị.</p><button type="button" className="mt-1 min-h-11 font-bold underline" onClick={()=>setReloadTick(x=>x+1)}>Thử tải lại</button></div>}
+            {(assignmentsError || Object.keys(sourceErrors).length>0) && <div className="mt-2 text-sm font-semibold text-amber-900" role="alert"><p>Chưa tải được: {[assignmentsError ? "nhiệm vụ được giao" : "", sourceErrors.records ? "bản ghi chất lượng" : "", sourceErrors.reviews ? "bài xem lại" : "", sourceErrors.sessions ? "lớp tập trung" : ""].filter(Boolean).join(", ")} (lỗi tải, không phải chưa có nhiệm vụ). Phần đã tải vẫn hiển thị.</p><button type="button" className="mt-1 min-h-11 font-bold underline" onClick={()=>setReloadTick(x=>x+1)}>Thử tải lại</button></div>}
             <h2 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
               {priorityTask ? priorityTask.title : assignmentsLoading ? "Đang tải nhiệm vụ…" : assignmentsError ? "Chưa tải được nhiệm vụ" : "Đã hoàn thành các nhiệm vụ hiện có"}
             </h2>
@@ -187,13 +185,14 @@ export default function Dashboard({
             </p>
             <div className="mt-4">
               <div className="flex items-center justify-between gap-3 text-sm font-semibold text-[var(--app-color-text-secondary)]">
-                <span>Tiến độ bắt buộc</span>
-                <span>{assignmentsLoading||assignmentsError ? "Chưa xác nhận" : `Được giao: ${assigned.total?`${assigned.done}/${assigned.total}`:"chưa có"} · Bài bắt buộc: ${requiredTopics.total?`${requiredTopics.done}/${requiredTopics.total}`:"chưa có"}`}</span>
+                <span>Nhiệm vụ bắt buộc</span>
+                <span>{assignmentsLoading||assignmentsError ? "Chưa xác nhận" : required.total ? `${required.done}/${required.total} · ${formatPercentVi(required.percent ?? 0)}` : "Chưa có nhiệm vụ bắt buộc"}</span>
               </div>
               {required.percent !== null && (
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--app-color-divider)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(required.percent)} aria-label={`Tiến độ nhiệm vụ bắt buộc ${formatPercentVi(required.percent)}`}>
                 <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${Math.min(100, Math.max(0, required.percent))}%` }} />
               </div>)}
+              {!assignmentsLoading && !assignmentsError && <p className="mt-1.5 text-[13px] text-[var(--app-color-text-muted)]">Được giao: {assigned.total ? `${assigned.done}/${assigned.total}` : "chưa có"} · Bài bắt buộc: {requiredTopics.total ? `${requiredTopics.done}/${requiredTopics.total}` : "chưa có"}</p>}
             </div>
             <Button
               type="button"
@@ -209,58 +208,23 @@ export default function Dashboard({
             </div>
           </section>
 
-          <aside className="order-2 grid grid-cols-3 content-center gap-2 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] p-4 lg:grid-cols-1 lg:gap-0 lg:p-5" aria-label="Tổng quan học tập">
-            <h2 className="col-span-3 text-sm font-extrabold lg:col-span-1 lg:pb-2">Tổng quan học tập</h2>
+          <aside className="order-2 grid grid-cols-2 content-center gap-2 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] p-4 lg:grid-cols-1 lg:gap-0 lg:p-5" aria-label="Tổng quan học tập">
+            <h2 className="col-span-2 text-sm font-extrabold lg:col-span-1 lg:pb-2">Tổng quan học tập</h2>
             <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Bắt buộc còn lại</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{remainingRequired}</p></div>
-            <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Đã hoàn thành</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{required.done}/{required.total}</p></div>
             <div className="lg:flex lg:items-center lg:justify-between lg:border-t lg:border-[var(--app-color-divider)] lg:py-3"><p className="text-[13px] text-[var(--app-color-text-muted)]">Kết quả gần nhất</p><p className="mt-0.5 text-xl font-bold lg:mt-0">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</p></div>
           </aside>
           </div>
 
-          {reminders.length > 0 && (
-            <section className="rounded-[12px] border border-amber-300 bg-amber-50 p-4" aria-labelledby="reminders-title">
-              <h2 id="reminders-title" className="text-sm font-extrabold">Nhắc việc</h2>
-              <div className="mt-2 divide-y divide-amber-200">
-                {reminders.map(task => (
-                  <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span>{taskMeta(task)}</span></span>
-                    <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+          {(reminders.length > 0 || nextAssigned.length > 0 || nextSelfStudy.length > 0) && (
+            <section className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="next-tasks-title">
+              <h2 id="next-tasks-title" className="text-sm font-extrabold">Việc tiếp theo</h2>
+              {reminders.length > 0 && <div className="mt-2 rounded-[9px] border border-amber-300 bg-amber-50 px-3 py-1"><h3 className="pt-2 text-[13px] font-extrabold">Nhắc việc</h3><div className="divide-y divide-amber-200">{reminders.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm disabled:opacity-70"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span>{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
+              {nextAssigned.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Được giao</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextAssigned.map(task => <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
+              {nextSelfStudy.length > 0 && <div className="mt-2"><h3 className="text-[13px] font-extrabold">Tự học và ôn tập</h3><div className="divide-y divide-[var(--app-color-divider)]">{nextSelfStudy.map(task => <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm"><span className="min-w-0"><strong className="block line-clamp-2" title={task.title}>{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span><ChevronRight size={16} className="shrink-0" aria-hidden="true" /></button>)}</div></div>}
             </section>
           )}
 
-          {(nextAssigned.length > 0 || myAssignments.some(a => isAssignmentDone(a))) && (
-            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="assigned-tasks-title">
-              <h2 id="assigned-tasks-title" className="text-sm font-extrabold">Nhiệm vụ được giao tiếp theo</h2>
-              <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
-                {nextAssigned.map(task => (
-                  <button key={task.businessKey || task.assignmentId} type="button" onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span>
-                    <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
-                  </button>
-                ))}
-                {nextAssigned.length === 0 && <p className="py-2 text-sm text-[var(--app-color-text-muted)]">Không còn nhiệm vụ được giao nào đang chờ ngoài nhiệm vụ hôm nay.</p>}
-              </div>
-            </section>
-          )}
-
-          {nextSelfStudy.length > 0 && (
-            <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="self-study-title">
-              <h2 id="self-study-title" className="text-sm font-extrabold">Việc tiếp theo</h2>
-              <div className="mt-2 divide-y divide-[var(--app-color-divider)]">
-                {nextSelfStudy.map(task => (
-                  <button key={task.businessKey || task.reminderKey} type="button" disabled={!task.actionable} onClick={() => openTask(task)} className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm">
-                    <span className="min-w-0"><strong className="block truncate">{task.title}</strong><span className="text-[var(--app-color-text-muted)]">{taskMeta(task)}</span></span>
-                    <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          <section className="rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="dashboard-news-title">
+          <section className="rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4" aria-labelledby="dashboard-news-title">
             <div className="flex items-center justify-between gap-3">
               <h2 id="dashboard-news-title" className="text-sm font-extrabold">Tin mới</h2>
               <button type="button" onClick={() => navigate("news")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)] hover:underline">Tất cả tin</button>
