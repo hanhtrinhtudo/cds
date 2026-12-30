@@ -50,14 +50,6 @@ const defaultStatusLabel = {
   unavailable: "Chưa mở"
 } as const;
 
-/** Dòng trạng thái ở chân thẻ phải khớp trạng thái thật của kỳ kiểm tra. */
-const footerStatusLabel = {
-  active: "Kỳ kiểm tra đang diễn ra",
-  scheduled: "Kỳ kiểm tra chưa diễn ra",
-  completed: "Kỳ kiểm tra đã hoàn thành",
-  closed: "Kỳ kiểm tra đã kết thúc",
-  unavailable: "Kỳ kiểm tra hiện chưa mở"
-} as const;
 
 const modeLabel = {
   mock: "Bắt đầu thi thử",
@@ -99,12 +91,7 @@ export function ExamCard({
       <div>
         <AppText variant="bodyS" weight="bold" className="text-[16px] leading-snug text-[var(--app-color-text-primary)] line-clamp-3">{title}</AppText>
         {description && <AppCaption className="mt-1 line-clamp-2 text-[var(--app-color-text-secondary)]">{description}</AppCaption>}
-        {timeWindowLabel && (
-          <details className="mt-2 text-sm text-[var(--app-color-text-secondary)]">
-            <summary className="min-h-11 cursor-pointer py-2 font-semibold">Chi tiết</summary>
-            {timeWindowLabel && <AppCaption>{timeWindowLabel}</AppCaption>}
-          </details>
-        )}
+        {timeWindowLabel && <AppCaption className="mt-1">{timeWindowLabel}</AppCaption>}
       </div>
 
       <div className="mt-auto flex justify-end pt-1">
@@ -120,9 +107,7 @@ export function ExamCard({
             >
               {modeLabel[mode]}
             </Button>
-          ) : (
-            <AppCaption className="font-bold text-[var(--app-color-text-muted)]">{footerStatusLabel[status]}</AppCaption>
-          )
+          ) : null
         )}
       </div>
     </Card>

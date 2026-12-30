@@ -29,7 +29,6 @@ export function LearningCard({
   description,
   category,
   audienceLabel,
-  required,
   estimatedMinutes,
   difficulty,
   statusLabel,
@@ -77,7 +76,7 @@ export function LearningCard({
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {statusLabel && <Badge variant={statusLabel === "Đã hoàn thành" ? "success" : statusLabel === "Cần ôn lại" ? "warning" : statusLabel === "Đang học" ? "info" : "neutral"} className="max-w-full whitespace-normal break-words text-left leading-tight">{statusLabel}</Badge>}
-        <AppCaption className="min-w-0 break-words font-semibold text-[var(--app-color-text-muted)]">{[category, audienceLabel, required ? "Bắt buộc" : "", estimatedMinutes ? `${estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")}</AppCaption>
+        <AppCaption className="min-w-0 break-words font-semibold text-[var(--app-color-text-muted)]">{[category, audienceLabel, estimatedMinutes ? `${estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")}</AppCaption>
       </div>
 
       {typeof progressPercent === "number" && progressPercent > 0 && progressPercent < 100 && (
