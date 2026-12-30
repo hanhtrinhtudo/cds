@@ -231,9 +231,6 @@ const actionUrl = (action: string, params: Record<string, unknown> = {}, apiSour
     if (value !== undefined && value !== null && String(value) !== "") url.searchParams.set(key, String(value));
   });
   const finalUrl = url.toString();
-  if ((import.meta as any).env?.DEV) {
-    console.debug(`[examService] ${apiSource}:${action} request URL:`, finalUrl);
-  }
   return finalUrl;
 };
 
