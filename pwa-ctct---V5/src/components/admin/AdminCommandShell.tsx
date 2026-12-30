@@ -134,21 +134,21 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="admin-top-actions flex shrink-0 items-center gap-2">
             <div className="hidden text-right sm:block">
               <AppCaption color="inverse" className="block font-bold">{adminProps.currentUser.fullName}</AppCaption>
               <Badge className="mt-1 border-[#d8b978]/45 bg-white/10 text-[#f3dfae]">
                 {roleLabelOf(adminProps.currentUser.role)}
               </Badge>
             </div>
-            {onPreviewLearner && <Button type="button" variant="ghost" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="border border-white/15 bg-white/10 !px-2 text-white hover:bg-white/15 sm:!px-3.5" leftIcon={<Eye size={17} />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
+            {onPreviewLearner && <Button type="button" variant="ghost" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="min-w-11 shrink-0 border border-white/15 bg-white/10 !px-2 text-white hover:bg-white/15 sm:!px-3.5" leftIcon={<Eye size={17} />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={onLogout}
               aria-label="Đăng xuất"
-              className="border border-white/15 bg-white/10 !px-2 text-white hover:bg-white/15 sm:!px-3.5"
+              className="min-w-11 shrink-0 border border-white/15 bg-white/10 !px-2 text-white hover:bg-white/15 sm:!px-3.5"
               leftIcon={<LogOut size={17} />}
             >
               <span className="hidden sm:inline">Đăng xuất</span>
