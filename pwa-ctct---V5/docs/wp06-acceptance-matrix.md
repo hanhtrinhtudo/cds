@@ -835,3 +835,13 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   tiêu đề, nhãn nút/trường, trạng thái tải/lỗi/trống, live region.
   (3) Gửi công cụ + phiên bản, hệ điều hành/trình duyệt, thời gian,
   PASS/FAIL từng bước và điểm không đọc được.
+
+### Pagination seed timeout fix (live HEAD `c8d3bc5`, local chờ upload + deploy Auth TEST)
+
+- Hiện tượng live: WP-05 verifier 20/20, Golden-25 25/25, các nhóm WP-06 khác PASS; riêng `seedAndVerify` timeout 120000ms.
+- Nguyên nhân gốc theo mã: seed đã đủ 650 vẫn lấy script lock, gọi `ensureHeaders_` (đọc header + `setFrozenRows`) và đọc toàn bộ `learning_events` mọi cột rồi lọc trong bộ nhớ, sau đó ghi audit; khi bảng analytics lớn/Apps Script xếp hàng, đường idempotent này có thể vượt timeout dù không cần tạo dòng nào.
+- Khắc phục backend TEST Auth: đường nhanh chỉ đọc 5 cột EventID/UserID/EventType/ResourceTitle/CreatedAt để xác thực đủ 650, trùng/xung đột vẫn fail-closed; đủ 650 thì trả ngay `created=0, existing=650, fastPath=true, scannedColumns=5, elapsedMs, userId`, không lock/audit/ghi. Thiếu dòng mới lấy lock, đọc kiểm tra lại trong lock và chỉ bổ sung dòng thiếu theo ID/mốc deterministic cũ. Không giảm 650, không sửa/xóa dữ liệu để PASS, không đổi nghiệp vụ/RBAC/API/schema/thống kê.
+- Khắc phục verifier: progress từng attempt/fetch; seed timeout được thử lại một lần cùng thao tác idempotent (60s + 60s), lỗi guard/xung đột không retry; PASS vẫn yêu cầu `seeded>=650`, evidence ghi created/existing/fastPath/elapsedMs.
+- Backend deploy riêng: `CDS_PHASE02_TEST_APPS_SCRIPT.gs`, SHA-256 `ddd449de926d9eed361c194878ecb976c12e922cee5c70d1d57ebd96d3906402`, project `V6_PRO_SHEET_API_REBUILT_STAGING`; dán toàn file, Deploy → Manage deployments → Edit → Version: New version, giữ URL, không chạy setup. Version hiện tại trước vòng này: Auth TEST 79; số version mới chỉ ghi sau khi Product Owner deploy và báo lại.
+- Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05 340 assertions + responsive, WP-06 toàn bộ (live-verifier 140 checks), AI, admin-display 51, lint, build main JS 766,22 kB/gzip 240,21 kB.
+- Trạng thái: **BLOCKED live** tới khi upload frontend PR #4 + deploy Auth TEST và chạy lại learner probe → Admin cùng tab, WP-05 verifier, Golden-25, WP-06 verifier ở HEAD/version cuối. Chưa DONE; NVDA/VoiceOver thật, rollback deployment thật và 7 Release Gate vẫn BLOCKED/chờ phê duyệt riêng; Production NO-GO, không merge.
