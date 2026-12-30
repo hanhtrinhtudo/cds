@@ -149,7 +149,7 @@ export function ConfirmDialog({
 
 
   const fieldClassName =
-    "min-h-12 w-full min-w-0 max-w-full rounded-[10px] border border-[var(--app-color-border-strong)] bg-[var(--app-color-surface)] px-3.5 py-3 text-body text-[var(--app-color-text-primary)] placeholder:text-[var(--app-color-text-muted)] focus:border-[var(--app-color-brand-navy)] focus-visible:ring-[3px] focus-visible:ring-[rgba(16,35,63,.18)] disabled:opacity-50";
+    "min-h-12 w-full min-w-0 max-w-full rounded-[10px] border border-[var(--app-color-border-strong)] bg-[var(--app-color-surface)] px-3.5 py-3 text-body text-[var(--app-color-text-primary)] placeholder:text-[var(--app-color-text-muted)] focus:border-[var(--app-color-brand-primary)] focus-visible:ring-[3px] focus-visible:ring-[rgba(47,82,51,.22)] disabled:opacity-50";
 
   return createPortal(
     <div
@@ -165,7 +165,7 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         aria-busy={loading || undefined}
-        className="motion-dialog max-h-[calc(100dvh-24px)] w-full max-w-full overflow-y-auto rounded-[14px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[var(--app-shadow-high)] sm:max-w-md sm:p-5"
+        className="motion-dialog-panel max-h-[calc(100dvh-24px)] w-full max-w-full overflow-y-auto rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 shadow-[var(--app-shadow-high)] sm:max-w-md sm:p-5"
       >
         <h2 id={titleId} className="break-words text-title font-bold text-[var(--app-color-text-primary)]">
           {title}

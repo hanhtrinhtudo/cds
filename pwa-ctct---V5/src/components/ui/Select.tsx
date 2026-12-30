@@ -59,7 +59,7 @@ export function Select({
         onChange={event => onChange(event.target.value)}
         aria-invalid={ariaInvalid ?? (error ? true : undefined)}
         aria-describedby={describedBy}
-        className={["motion-interactive min-h-11 w-full min-w-0 max-w-full rounded-xl border bg-[var(--app-color-surface)] px-3 text-body-s text-[var(--app-color-text-primary)] focus-visible:ring-2 focus-visible:ring-red-800/30", error ? "border-[var(--app-color-danger)]" : "border-[var(--app-color-border)]", className].filter(Boolean).join(" ")}
+        className={["motion-interactive min-h-11 w-full min-w-0 max-w-full rounded-[9px] border bg-[var(--app-color-surface)] px-3 text-body-s text-[var(--app-color-text-primary)] focus-visible:ring-2 focus-visible:ring-emerald-800/30", error ? "border-[var(--app-color-danger)]" : "border-[var(--app-color-border)]", className].filter(Boolean).join(" ")}
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}

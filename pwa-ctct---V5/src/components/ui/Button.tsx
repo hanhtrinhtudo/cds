@@ -15,7 +15,7 @@ export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonE
 }
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: "border border-[var(--app-color-brand-primary-dark)] bg-[var(--app-color-brand-primary)] text-white shadow-[0_5px_14px_rgba(100,20,24,.16)] hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-red-800/30",
+  primary: "border border-[var(--app-color-brand-primary-dark)] bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-emerald-800/30",
   secondary: "border border-[var(--app-color-border-strong)] bg-[var(--app-color-surface)] text-[var(--app-color-text-primary)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-slate-400/40",
   ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-slate-400/40",
   danger: "bg-[var(--app-color-danger)] text-white hover:brightness-90 focus-visible:ring-red-700/30",

@@ -14,7 +14,7 @@ export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLBut
 const variantClass: Record<IconButtonVariant, string> = {
   default: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] focus-visible:ring-slate-400/40",
   ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-slate-400/40",
-  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-red-800/30",
+  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus-visible:ring-emerald-800/30",
   danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] hover:brightness-95 focus-visible:ring-red-700/30"
 };
 
