@@ -2,7 +2,8 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { formatViDate, formatViDateTime, formatViDateTimePrecise, formatViDateTimeSaigon, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime } from "../src/utils/display.ts";
+import { displayPersonName, formatViDate, formatViDateTime, formatViDateTimePrecise, formatViDateTimeSaigon, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime } from "../src/utils/display.ts";
+import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 
 let n = 0;
@@ -255,4 +256,13 @@ for (const [file, needles] of [
 ok(read("src/components/Wp05BrowserVerifier.tsx").includes("getComputedStyle(document.documentElement)"), "verifier contrast reads computed tokens");
 ok(read("src/components/Wp05BrowserVerifier.tsx").includes("r.width < 44"), "verifier touch target checks width and height");
 
+// Live learner audit HEAD 83b51ef guards.
+eq(displayPersonName("TEST-WP03-B1 Learner in"), "TEST-WP03-B1 Learner in", "synthetic TEST name preserved");
+eq(examWindowRangeLabel({}), "Không giới hạn", "unlimited window not duplicated");
+ok(css.includes(".app-sync-banners") && css.includes("position: fixed"), "sync banner overlays instead of pushing content");
+ok(css.includes(".app-top-bar :where(.app-breadcrumb"), "dark header text forced light");
+ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'), "explore news opens news tab by default");
+ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
+ok(!read("src/components/product/ChatComposer.tsx").includes("truncate"), "AI disclaimer wraps");
+ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "profile visible h1");
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
