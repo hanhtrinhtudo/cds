@@ -1,5 +1,5 @@
 import { organizationScopeLevelLabel, organizationTypeLabel, statusLabel } from "../utils/statusLabels";
-import { formatViDate, formatViDateTime, formatViNumber, formatViPercent } from "../utils/display";
+import { cleanExamTitle, formatViDate, formatViDateTime, formatViMonthInText, formatViNumber, formatViPercent } from "../utils/display";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, Search, Link2 } from "lucide-react";
@@ -227,6 +227,7 @@ export default function AdminPanel({
 
   // Exam form states
   const [showAddExamForm, setShowAddExamForm] = useState(false);
+  const [questionFormOpen, setQuestionFormOpen] = useState(false);
   const [newExamTitle, setNewExamTitle] = useState("");
   const [newExamDesc, setNewExamDesc] = useState("");
   const [newExamDuration, setNewExamDuration] = useState(20);
@@ -708,9 +709,9 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
 
   const confirmExamLifecycle = (exam: Exam, action: "approve" | "publish" | "archive") => {
     const copy = {
-      approve: { title: `Phê duyệt kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ chuyển sang trạng thái đã phê duyệt; người học vẫn chưa thấy kỳ này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", danger: false },
-      publish: { title: `Công bố kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ được công bố cho đúng diện đối tượng; người học thuộc diện sẽ thấy kỳ này và làm bài theo thời gian mở đã đặt. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", danger: false },
-      archive: { title: `Đóng/lưu trữ kỳ kiểm tra “${exam.title}”?`, description: "Kỳ kiểm tra sẽ đóng và chuyển vào lưu trữ; người học không làm bài kỳ này được nữa, kết quả và lịch sử vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Đóng/lưu trữ", danger: true }
+      approve: { title: `Phê duyệt kỳ kiểm tra “${cleanExamTitle(exam.title)}”?`, description: "Kỳ kiểm tra sẽ chuyển sang trạng thái đã phê duyệt; người học vẫn chưa thấy kỳ này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", danger: false },
+      publish: { title: `Công bố kỳ kiểm tra “${cleanExamTitle(exam.title)}”?`, description: "Kỳ kiểm tra sẽ được công bố cho đúng diện đối tượng; người học thuộc diện sẽ thấy kỳ này và làm bài theo thời gian mở đã đặt. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", danger: false },
+      archive: { title: `Đóng/lưu trữ kỳ kiểm tra “${cleanExamTitle(exam.title)}”?`, description: "Kỳ kiểm tra sẽ đóng và chuyển vào lưu trữ; người học không làm bài kỳ này được nữa, kết quả và lịch sử vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Đóng/lưu trữ", danger: true }
     }[action];
     setPendingConfirm({ ...copy, onConfirm: () => void runExamLifecycle(exam, action) });
   };
@@ -1260,7 +1261,8 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             <h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2>
             <button type="button"
               onClick={() => setShowAddTopicForm(!showAddTopicForm)}
-              className="py-1.5 px-3 bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white font-extrabold text-caption rounded-lg transition flex items-center gap-1 cursor-pointer"
+              aria-expanded={showAddTopicForm}
+              className={`min-h-11 py-1.5 px-3 font-extrabold text-caption rounded-lg transition flex items-center gap-1 cursor-pointer ${showAddTopicForm ? "border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)]" : "bg-[var(--app-color-brand-primary)] hover:bg-[var(--app-color-brand-primary-dark)] text-white"}`}
             >
               <Plus size={12} />
               <span>{showAddTopicForm ? "Đóng" : "Soạn chuyên đề mới"}</span>
@@ -1544,7 +1546,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
         const results = dedupeAttempts([...officialSummary(scopedAttempts, undefined, resultFilter).items,
           ...mockAttempts(scopedAttempts, undefined, resultFilter)])
           .sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
-        const examTitleOf = (a: any) => exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examId;
+        const examTitleOf = (a: any) => cleanExamTitle(exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examTitle || a.title, "Kỳ kiểm tra");
         const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : formatViNumber(summary30.average, 1)} · đạt ${summary30.passRate === null ? "chưa có" : formatViPercent(summary30.passRate, 1)} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
         const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
         // Chưa xác minh xong nguồn kết quả thì không hiện 0 lượt/số tổng
@@ -1557,7 +1559,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             ? "KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHƯA TẢI ĐƯỢC"
             : `KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHÍNH THỨC ${officialResults.length} LƯỢT · THI THỬ ${mockResults.length} LƯỢT`;
         const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
-          ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (exams.find(e => e.id === resultExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
+          ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (cleanExamTitle(exams.find(e => e.id === resultExamId)?.title, "Kỳ đã chọn")) : "Tất cả kỳ kiểm tra"],
           ["Kết quả chính thức 30 ngày gần nhất", summaryText],
           ["Số lượt thi thử 30 ngày gần nhất (tách riêng)", mockResults.length],
           [],
@@ -1569,7 +1571,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
           <div className="flex flex-wrap justify-between items-center gap-2 px-1">
             <h2 className="sr-only">Kỳ kiểm tra và kết quả</h2>
             {onAddExam && !examReadOnly && canEditExams && (
-              <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className={`min-h-11 py-1.5 px-3 font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer ${showAddExamForm ? "border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)]" : "bg-[var(--app-color-brand-primary)] text-white"}`}>
+              <button type="button" onClick={() => setShowAddExamForm(!showAddExamForm)} className={`min-h-11 py-1.5 px-3 font-extrabold text-caption rounded-lg flex items-center gap-1 cursor-pointer ${showAddExamForm || questionFormOpen ? "border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)]" : "bg-[var(--app-color-brand-primary)] text-white"}`}>
                 <Plus size={12} /><span>{showAddExamForm ? "Đóng" : "Soạn kỳ kiểm tra mới (bản nháp)"}</span>
               </button>
             )}
@@ -1651,7 +1653,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             </form>
           )}
 
-          <QuestionBankPanel currentUser={currentUser} topics={topics} />
+          <QuestionBankPanel currentUser={currentUser} topics={topics} primarySuppressed={showAddExamForm} onFormOpenChange={setQuestionFormOpen} />
 
           <section className="space-y-2.5" aria-label="Danh sách kỳ kiểm tra">
             <h4 className="px-1 font-extrabold text-xs">{examDisplay.heading}</h4>
@@ -1673,8 +1675,8 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                 <div key={exam.id} className="pixel-surface flex flex-col gap-3 p-4 text-xs">
                   <div className="flex justify-between items-start gap-2">
                     <div className="min-w-0">
-                      <p className="font-extrabold leading-snug">{exam.title}</p>
-                      <p className="text-caption text-[var(--app-color-text-muted)] font-semibold mt-1">{exam.description}</p>
+                      <p className="font-extrabold leading-snug">{cleanExamTitle(exam.title)}</p>
+                      <p className="text-caption text-[var(--app-color-text-muted)] font-semibold mt-1">{formatViMonthInText(exam.description)}</p>
                       <p className="text-caption font-bold mt-1">{type === "mock" ? "Thi thử" : "Kiểm tra chính thức"} · {exam.durationMinutes} phút · {countResolution.label} · {examWindowRangeLabel(exam as any)}</p>
                       {!countResolution.valid && <p className="text-caption font-bold text-red-700 mt-1">{countResolution.blockReason}</p>}
                       <p className="text-caption text-[var(--app-color-text-muted)]">Chuyên đề: {(exam.topicIds || []).map(topicTitle).join(", ") || "theo ngân hàng của kỳ"} · Phạm vi: {exam.assignmentScope === "category" ? `nhóm ${(exam.assignedMilitiaCategories || []).join(", ")}` : exam.assignedUserIds?.length ? `${exam.assignedUserIds.length} người được giao` : "toàn bộ người học thuộc diện"}</p>
@@ -1710,7 +1712,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
               <select aria-label="Lọc kết quả theo kỳ kiểm tra" className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]"
                 value={resultExamId} onChange={event => setResultExamId(event.target.value)}>
                 <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
-                {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{examAssessmentType(exam) === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
+                {exams.map(exam => <option key={exam.id} value={exam.id}>{cleanExamTitle(exam.title)}{examAssessmentType(exam) === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
               </select>
             </label>
             {resultsLoading
@@ -1862,7 +1864,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   onChange={event => setReportFilters(f => ({ ...f, examId: event.target.value || undefined }))}
                   className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">{examDisplay.reportPlaceholder || "Tất cả kỳ kiểm tra"}</option>
-                  {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{exam.assessmentType === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
+                  {exams.map(exam => <option key={exam.id} value={exam.id}>{cleanExamTitle(exam.title)}{exam.assessmentType === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
                 </select>
                 {examDisplay.failed && (
                   <span className="mt-1 flex flex-wrap items-center gap-2 font-semibold normal-case">

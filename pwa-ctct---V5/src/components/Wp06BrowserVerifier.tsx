@@ -319,14 +319,35 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       let marker = "";
       let seedUserId = String(currentUser?.id || "");
       try {
-        const seed = await authAction("wp06.verify.seedPagination", { confirm: "WP06_VERIFY_PAGINATION" }, token, 120_000);
+        // Seed is deterministic/idempotent. A client timeout does not prove
+        // the Apps Script execution stopped, so retry the same action once
+        // with progress instead of failing the whole pagination group on a
+        // transient 120s wait; the retry must still return the full 650.
+        let seed: any = null;
+        let seedError: any = null;
+        const seedStartedAt = Date.now();
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          say(`… [pagination] SEED-PAGINATION attempt=${attempt}/2: kiểm tra/bổ sung đủ 650 dòng marker (idempotent)`);
+          try {
+            seed = await authAction("wp06.verify.seedPagination", { confirm: "WP06_VERIFY_PAGINATION" }, token, 60_000);
+            seedError = null;
+            break;
+          } catch (e: any) {
+            seedError = e;
+            const timedOut = e?.name === "AbortError" || /abort|timeout/i.test(String(e?.message || e));
+            if (!timedOut || attempt === 2) throw e;
+            say(`… [pagination] SEED-PAGINATION attempt=${attempt} timeout sau ${Date.now() - seedStartedAt}ms; thử lại cùng thao tác idempotent, không hạ tiêu chí 650 dòng`);
+            await wait(1_000);
+          }
+        }
+        if (!seed) throw seedError || new Error("SEED_PAGINATION_NO_RESPONSE");
         const body = seed.json?.data && typeof seed.json.data === "object" ? seed.json.data : seed.json;
         marker = String(body?.marker || body?.query || body?.seedMarker || "");
         seedUserId = String(body?.userId || body?.seedUserId || seedUserId);
         const seeded = Number(body?.seeded ?? body?.count ?? body?.total ?? NaN);
         if (seed.json?.ok === true) {
-          passFail("pagination", "SEED-PAGINATION", true,
-            `seedPagination ok seeded=${Number.isFinite(seeded) ? seeded : "(not reported)"} marker=${marker || "(not returned)"} seedUser=${seedUserId ? "present" : "missing"}`);
+          passFail("pagination", "SEED-PAGINATION", seeded >= 650,
+            `seedPagination ok seeded=${Number.isFinite(seeded) ? seeded : "(not reported)"} created=${body?.created ?? "(not reported)"} existing=${body?.existing ?? "(not reported)"} fastPath=${body?.fastPath === true} elapsedMs=${body?.elapsedMs ?? Date.now() - seedStartedAt} marker=${marker || "(not returned)"} seedUser=${seedUserId ? "present" : "missing"}`);
           if (!marker) check("pagination", "SEED-MARKER", "BLOCKED",
             "seedPagination không trả marker/query; truy vấn dưới đây không lọc marker nên chưa chứng minh đúng tập seed");
         } else {
@@ -339,6 +360,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         check("pagination", "SEED-PAGINATION", "FAIL", errText(e));
       }
       try {
+        say("… [pagination] ADMINLIST: lấy từng trang 500 rồi đối chiếu helper lấy đủ trang");
         // Page-by-page (counts pages) + the shared All helper, same query.
         const filters = { query: marker || undefined, range: "all" as const, pageSize: 500 };
         const paged: any[] = [];
@@ -368,6 +390,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
         check("pagination", "ADMINLIST-TOTAL-PAGES-UNIQUE", "FAIL", errText(e));
       }
       try {
+        say("… [pagination] MINE-AND-ADMIN-USERID: lấy đủ trang cá nhân và theo userId");
         const mine = await analyticsService.getMyEventsAll(token!,
           { query: marker || undefined, range: "all", pageSize: 500 });
         const byAdminUser = await analyticsService.adminListEventsAll(token!,

@@ -802,7 +802,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           {opened.payload?.contentRef && (/^https?:\/\//.test(opened.payload.contentRef)
             ? <a className="mt-2 inline-block font-bold underline" href={opened.payload.contentRef} target="_blank" rel="noreferrer">Mở học liệu được phép</a>
             : <p className="mt-2 text-sm">{opened.payload.contentRef}</p>)}
-          {opened.payload?.fileId && <div className="mt-3 flex flex-wrap gap-2"><span className="w-full text-sm font-semibold">Tài liệu bài giảng: {opened.payload.fileName} · {formatFileSize(opened.payload.fileSize)}</span><button type="button" onClick={() => void openLessonFile(opened.payload)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Mở tài liệu</button><button type="button" onClick={() => void openLessonFile(opened.payload, true)} className={`${btnCls} border bg-white`}>Tải tài liệu</button></div>}
+          {opened.payload?.fileId && <div className="mt-3 flex flex-wrap gap-2"><span className="w-full text-sm font-semibold">Tài liệu bài giảng: {opened.payload.fileName} · {formatFileSize(opened.payload.fileSize)}</span><button type="button" onClick={() => void openLessonFile(opened.payload)} className={formOpen ? btnSecondaryCls : btnPrimaryCls}>Mở tài liệu</button><button type="button" onClick={() => void openLessonFile(opened.payload, true)} className={`${btnCls} border bg-white`}>Tải tài liệu</button></div>}
           {opened.payload?.objective && <div className="mt-3 border-t border-[var(--app-color-divider)] pt-3"><strong>Mục tiêu bài học</strong><p className="whitespace-pre-wrap">{opened.payload.objective}</p></div>}
           {opened.payload?.reviewQuestions && <div className="mt-3 border-t border-[var(--app-color-divider)] pt-3"><strong>Câu hỏi củng cố</strong><p className="whitespace-pre-wrap">{opened.payload.reviewQuestions}</p></div>}
           {!manager && type !== "scenario" && <form className="mt-3 space-y-2" onSubmit={async e => { e.preventDefault();
@@ -814,7 +814,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             catch (err:any) { setMsg(err.message || "Chưa lưu được bài thu hoạch."); } }}>
             <label className="block text-sm font-semibold">Bài thu hoạch / trả lời câu hỏi củng cố
               <textarea className={inputCls} rows={3} required value={takeaway} onChange={e => setTakeaway(e.target.value)} /></label>
-            <button type="submit" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Nộp bài thu hoạch</button>
+            <button type="submit" className={formOpen ? btnSecondaryCls : btnPrimaryCls}>Nộp bài thu hoạch</button>
           </form>}
         </article>
       )}
