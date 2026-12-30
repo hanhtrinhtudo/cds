@@ -608,3 +608,93 @@ export function qualifiedRanking<T extends { points?: number; attempts?: number;
     return score !== null && score > 0 && (attempts === null || attempts > 0);
   });
 }
+
+/**
+ * Chuẩn hóa hồ sơ nhận từ endpoint tổng hợp theo chính danh sách chi tiết
+ * của nó, đồng thời bổ sung attempts máy chủ đã tải ở màn hình. Summary cũ
+ * từ máy chủ không được phép nói "chưa có" khi lịch sử chi tiết đã có;
+ * dòng aggregate không attemptId vẫn không bị biến thành một lượt giả.
+ */
+export function reconcileLearnerProfile(
+  profile: LearnerProfile,
+  fallback: LearnerProfileInput,
+): LearnerProfile {
+  const extra = buildLearnerProfile({
+    ...fallback,
+    userId: fallback.userId,
+    unavailable: [],
+  });
+  const mergeEntries = (base: ProfileHistoryEntry[] = [], add: ProfileHistoryEntry[] = []) => {
+    const seen = new Set<string>();
+    return [...base, ...add]
+      .filter(entry => {
+        const keys = [
+          entry.id ? `id:${entry.kind}:${entry.id}` : "",
+          entry.submittedAt
+            ? `biz:${entry.kind}:${entry.title}:${entry.submittedAt}:${entry.score ?? ""}:${entry.correct ?? ""}/${entry.total ?? ""}`
+            : "",
+        ].filter(Boolean);
+        if (keys.some(key => seen.has(key))) return false;
+        keys.forEach(key => seen.add(key));
+        return true;
+      })
+      .sort(byDateDesc);
+  };
+
+  profile.practiceHistory = mergeEntries(profile.practiceHistory || [], extra.practiceHistory);
+  profile.mockResults = mergeEntries(profile.mockResults || [], extra.mockResults);
+  profile.officialResults = mergeEntries(profile.officialResults || [], extra.officialResults);
+  if (!profile.tasks?.length && extra.tasks.length) profile.tasks = extra.tasks;
+  if (!profile.reflections?.length && extra.reflections.length) profile.reflections = extra.reflections;
+  if (!profile.remediation?.length && extra.remediation.length) profile.remediation = extra.remediation;
+  if (!profile.retests?.length && extra.retests.length) profile.retests = extra.retests;
+  if (!profile.achievements?.length && extra.achievements.length) profile.achievements = extra.achievements;
+  if (!profile.weakTopics?.length && extra.weakTopics.length) profile.weakTopics = extra.weakTopics;
+
+  const avgEntries = (rows: ProfileHistoryEntry[]) => {
+    const scores = rows.map(row => row.score).filter((value): value is number => value !== null);
+    return scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null;
+  };
+  const learningQuiz = profile.practiceHistory.filter(row => row.typeLabel === "Ôn tập bài học");
+  const selfPractice = profile.practiceHistory.filter(row => row.typeLabel !== "Ôn tập bài học");
+  const official = summarizeOfficialEntries(profile.officialResults);
+  profile.summary = {
+    ...(profile.summary || extra.summary),
+    practiceCount: profile.practiceHistory.length,
+    practiceAverage: avgEntries(profile.practiceHistory),
+    learningQuizCount: learningQuiz.length,
+    learningQuizAverage: avgEntries(learningQuiz),
+    selfPracticeCount: selfPractice.length,
+    selfPracticeAverage: avgEntries(selfPractice),
+    mockCount: profile.mockResults.length,
+    mockAverage: avgEntries(profile.mockResults),
+    latestMock: profile.mockResults[0] || null,
+    officialCount: profile.officialResults.length,
+    officialPassed: profile.officialResults.filter(row => row.passed === true).length,
+    officialAverage: official.average,
+    officialPassRate: official.passRate,
+    officialClassification: official.classification,
+    officialLast30Days: summarizeOfficialEntries(profile.officialResults, last30DaysWindow()),
+    latestPractice: profile.practiceHistory[0] || null,
+    latestOfficial: profile.officialResults[0] || null,
+  };
+
+  const hasDetail = Boolean(
+    profile.tasks?.length || profile.practiceHistory.length || profile.mockResults.length
+    || profile.officialResults.length || profile.reflections?.length || profile.remediation?.length
+    || profile.achievements?.length,
+  );
+  profile.unavailable = [...new Set(profile.unavailable || [])].filter(label => {
+    if (label === "hồ sơ máy chủ" && hasDetail) return false;
+    if (label === "kết quả kiểm tra" && (profile.officialResults.length || profile.mockResults.length)) return false;
+    if (label === "nhiệm vụ học tập" && profile.tasks?.length) return false;
+    if (label === "bài thu hoạch/nhận xét" && profile.reflections?.length) return false;
+    if (label === "thành tích đã công bố" && profile.achievements?.length) return false;
+    if (label === "lịch sử tự luyện" && profile.practiceHistory.length) return false;
+    return true;
+  });
+  profile.partial = profile.unavailable.length > 0;
+  profile.attendance = profile.attendance || extra.attendance;
+  profile.suggestions = profile.suggestions || [];
+  return profile;
+}
