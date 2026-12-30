@@ -6,7 +6,7 @@ import { cleanExamTitle, cleanUserFacingText, displayPersonName, formatViMonthIn
 import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 import { lockedRegisterLabels } from "../src/utils/registerLock.ts";
-import { dedupeUsersByAccount, paginateRows } from "../src/utils/adminDisplay.ts";
+import { dedupeUsersByAccount, paginateRows, uniqueDisplayLabels } from "../src/utils/adminDisplay.ts";
 
 let n = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); n++; };
@@ -631,6 +631,79 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     && adminPanel.includes("chuyên đề/bài học trong danh mục học tập")
     && read("src/components/LearningCenter.tsx").includes("danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành)"),
     "727946f lesson counts scope-labelled consistently");
+}
+
+// WP-05 FINAL live Admin audit HEAD 8c82edf regression guards.
+{
+  eq(uniqueDisplayLabels([
+    { label: "Chuyên đề A", detail: "Giáo dục chính trị · phiên bản 1" },
+    { label: "Chuyên đề A", detail: "Pháp luật · phiên bản 2" },
+    { label: "Chuyên đề B", detail: "Giáo dục chính trị" },
+  ]), [
+    "Chuyên đề A — Giáo dục chính trị · phiên bản 1",
+    "Chuyên đề A — Pháp luật · phiên bản 2",
+    "Chuyên đề B",
+  ], "8c82edf duplicate topic labels distinguished by business detail");
+  eq(uniqueDisplayLabels([
+    { label: "TEST-WP03-B1 — Ban CHQS xã Yên Thế", detail: "Thôn Đề Nắm · Dân quân cơ động" },
+    { label: "TEST-WP03-B1 — Ban CHQS xã Yên Thế", detail: "Thôn Đề Nắm · Dân quân cơ động" },
+  ]), [
+    "TEST-WP03-B1 — Ban CHQS xã Yên Thế — Thôn Đề Nắm · Dân quân cơ động",
+    "TEST-WP03-B1 — Ban CHQS xã Yên Thế — Thôn Đề Nắm · Dân quân cơ động (mục 2)",
+  ], "8c82edf identical learner labels get display ordinal, no technical id");
+  eq(resolveTopicTitle(
+    { topicId: "topic_1", topicTitle: "Bài học chung" },
+    { topics: fixTopics }
+  ), "Chuyên đề một", "8c82edf generic discussion title resolves to real topic");
+  eq(paginateRows(Array.from({ length: 40 }, (_, i) => i), 4, 10).rows.length, 10,
+    "8c82edf 40 discussion rows paginate 10/page");
+  eq(paginateRows(Array.from({ length: 18 }, (_, i) => i), 2, 10).rows.length, 8,
+    "8c82edf 18 organization lessons paginate like plan");
+
+  const adminPanel = read("src/components/AdminPanel.tsx");
+  ok(adminPanel.includes("uniqueDisplayLabels(topicOptions.map")
+    && adminPanel.includes("chuyên đề trong ngân hàng câu hỏi")
+    && adminPanel.includes("editorialStatusLabel(t.editorialStatus)"),
+    "8c82edf exam topic checkboxes distinguish duplicate titles");
+  ok(adminPanel.includes("xl:grid-cols-[minmax(220px,1fr)_minmax(190px,0.55fr)")
+    && adminPanel.includes('aria-label="Lọc theo trạng thái"'),
+    "8c82edf learner status filter has full-label width");
+  ok(adminPanel.includes("whitespace-normal break-words")
+    && adminPanel.includes("[overflow-wrap:anywhere]"),
+    "8c82edf report descriptions/table cells wrap, not cut mid-sentence");
+
+  const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+  ok(!quality.includes("item.title.trim().toLowerCase() === topic.title.trim().toLowerCase()")
+    && quality.includes("learnerOptionLabels")
+    && quality.includes("topicOptionLabels")
+    && quality.includes("learnerRiskLabels"),
+    "8c82edf quality keeps distinct same-title topics and labels learners/topics uniquely");
+  ok(quality.includes("ownAttentionTopics")
+    && quality.includes('reasons.join(" · ")')
+    && quality.includes("String(ownAttentionTopics.length)"),
+    "8c82edf attention list/count dedupe topic across reasons");
+  ok(quality.includes("pageView(visibleReflections, discussionPage, 10)")
+    && quality.includes('label="nội dung thảo luận"')
+    && quality.includes('fallback: "Bài học chưa xác định tên"'),
+    "8c82edf discussion paginated and generic label removed");
+  ok(quality.includes("aria-pressed={selected}")
+    && css.includes(".app-tab-selected {\n  background: var(--app-color-brand-primary) !important;\n  color: #ffffff !important;"),
+    "8c82edf quality tabs incl effectiveness filled + aria-pressed");
+
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(cds.includes('["admin-plan", "admin-education"].includes(effectiveArea) ? 10 : PAGE_SIZE')
+    && cds.includes('["admin-plan", "admin-education"].includes(effectiveArea) && manager'),
+    "8c82edf organization lessons paginate/search like plan");
+  const chip = read("src/components/ui/Chip.tsx");
+  ok(chip.includes("aria-pressed={ariaPressed ?? selected}")
+    && chip.includes('selectedTone?: "filled" | "soft"')
+    && css.includes(".app-tab-selected-soft"),
+    "8c82edf chip pressed true/false and nested soft selected tone");
+  ok(read("src/components/admin/force/MilitiaManagement.tsx").includes('selectedTone="soft"')
+    && read("src/components/admin/force/MilitiaManagement.tsx").includes("minmax(210px,1fr)_minmax(220px,1fr)"),
+    "8c82edf nested learner tabs hierarchy + status filters full width");
+  ok(read("src/components/admin/force/PersonnelRoster.tsx").includes("minmax(200px,1fr)_130px"),
+    "8c82edf roster status filter not clipped");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
