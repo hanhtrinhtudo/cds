@@ -26,7 +26,7 @@ function ViTemporalInput({ value, onChange, format, parse, placeholder, pattern,
   title: string;
 }) {
   const [text, setText] = useState(() => format(value));
-  const [invalid, setInvalid] = useState(false);
+  const invalid = Boolean(text.trim()) && !parse(text);
   useEffect(() => {
     // Resync when the parent value changes from outside (form reset / load),
     // without clobbering an in-progress entry that already parses to it.
@@ -48,13 +48,11 @@ function ViTemporalInput({ value, onChange, format, parse, placeholder, pattern,
         onChange={event => {
           const next = event.target.value;
           setText(next);
-          const iso = parse(next);
-          setInvalid(Boolean(next.trim()) && !iso);
-          onChange(iso);
+          onChange(parse(next));
         }}
         onBlur={() => {
           const iso = parse(text);
-          if (iso) { setText(format(iso)); setInvalid(false); }
+          if (iso) setText(format(iso));
         }}
       />
       {invalid && <span className="mt-1 block text-xs font-semibold text-[var(--app-color-danger-text)]">Nhập theo mẫu {placeholder}.</span>}
@@ -64,15 +62,15 @@ function ViTemporalInput({ value, onChange, format, parse, placeholder, pattern,
 
 export function ViDateInput(props: BaseProps & { value: string; onChange: (isoValue: string) => void }) {
   return <ViTemporalInput {...props} format={formatViDateInputValue} parse={parseViDateInputValue}
-    placeholder="dd/mm/yyyy" pattern="\\d{1,2}/\\d{1,2}/\\d{4}" title="Nhập ngày theo mẫu dd/mm/yyyy, ví dụ 25/12/2026" />;
+    placeholder="dd/mm/yyyy" pattern="\d{1,2}/\d{1,2}/\d{4}" title="Nhập ngày theo mẫu dd/mm/yyyy, ví dụ 25/12/2026" />;
 }
 
 export function ViMonthInput(props: BaseProps & { value: string; onChange: (isoValue: string) => void }) {
   return <ViTemporalInput {...props} format={formatViMonthInputValue} parse={parseViMonthInputValue}
-    placeholder="mm/yyyy" pattern="\\d{1,2}/\\d{4}" title="Nhập tháng theo mẫu mm/yyyy, ví dụ 12/2026" />;
+    placeholder="mm/yyyy" pattern="\d{1,2}/\d{4}" title="Nhập tháng theo mẫu mm/yyyy, ví dụ 12/2026" />;
 }
 
 export function ViDateTimeInput(props: BaseProps & { value: string; onChange: (isoValue: string) => void }) {
   return <ViTemporalInput {...props} format={formatViDateTimeInputValue} parse={parseViDateTimeInputValue}
-    placeholder="dd/mm/yyyy hh:mm" pattern="\\d{1,2}/\\d{1,2}/\\d{4} \\d{1,2}:\\d{2}" title="Nhập ngày giờ theo mẫu dd/mm/yyyy hh:mm, ví dụ 25/12/2026 08:00" />;
+    placeholder="dd/mm/yyyy hh:mm" pattern="\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d{2}" title="Nhập ngày giờ theo mẫu dd/mm/yyyy hh:mm, ví dụ 25/12/2026 08:00" />;
 }
