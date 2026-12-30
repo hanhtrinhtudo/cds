@@ -5,6 +5,7 @@ import { persistenceService } from "./persistenceService";
 import { militiaService } from "./militiaService";
 import { buildLearnerProfile, LearnerProfile, summarizeOfficialEntries } from "../utils/learnerProfile";
 import { last30DaysWindow } from "../utils/assessment";
+import { withBoundedRetry, withLoadTimeout } from "../utils/loadState";
 
 // Hồ sơ thống nhất từ máy chủ: ưu tiên endpoint tổng hợp; khi máy chủ chưa
 // có endpoint đó (bản triển khai cũ), tổng hợp từ chính các nguồn máy chủ
@@ -23,7 +24,7 @@ const rowsOf = (value: any): any[] =>
 export const learnerProfileService = {
   async load(userId: string, fallback: LearnerProfileFallback = {}): Promise<LearnerProfile> {
     try {
-      const profile = await apiClient.get<LearnerProfile>("/api/learner/profile");
+      const profile = await withLoadTimeout(apiClient.get<LearnerProfile>("/api/learner/profile"), 4000, "hồ sơ tổng hợp");
       if (profile && Array.isArray(profile.practiceHistory) && Array.isArray(profile.officialResults)) {
         // Kết quả kỳ thi từ nguồn thi đã ghi nhận bổ sung vào cùng hồ sơ,
         // khử trùng trong builder để không nhân đôi/mâu thuẫn.
@@ -59,16 +60,24 @@ export const learnerProfileService = {
 
     const unavailable: string[] = [];
     const token = apiClient.getAuthToken() || "";
-    const settle = async <T,>(label: string, request: Promise<T>, empty: T): Promise<T> => {
-      try { return await request; } catch { unavailable.push(label); return empty; }
+    // Mỗi nguồn có hạn chờ + một lần thử lại lỗi tạm thời: một nguồn treo
+    // không giữ toàn bộ hồ sơ ở trạng thái đồng bộ vô hạn, và lỗi thật vẫn
+    // được ghi đúng tên mục trong `unavailable` (không giấu cảnh báo).
+    const settle = async <T,>(label: string, request: () => Promise<T>, empty: T): Promise<T> => {
+      try {
+        return await withBoundedRetry(
+          () => withLoadTimeout(request(), 7000, label),
+          { maxAttempts: 2, delaysMs: [500] },
+        );
+      } catch { unavailable.push(label); return empty; }
     };
 
     const [assignments, qualityRecords, achievements, examHistory, sessions] = await Promise.all([
-      settle("nhiệm vụ học tập", apiClient.get<any>("/api/learning/my-assignments").then(rowsOf), [] as any[]),
-      settle("bài thu hoạch/nhận xét", educationQualityService.loadRemoteRecords(), [] as any[]),
-      settle("thành tích đã công bố", apiClient.get<any>("/api/achievements/mine").then(rowsOf), [] as any[]),
-      settle("kết quả kiểm tra", examService.getExamHistory(), [] as any[]),
-      settle("attendance", militiaService.centralizedSessions().then((v:any)=>rowsOf(v?.items ? v : {items:v?.sessions || v})), [] as any[])
+      settle("nhiệm vụ học tập", () => apiClient.get<any>("/api/learning/my-assignments").then(rowsOf), [] as any[]),
+      settle("bài thu hoạch/nhận xét", () => educationQualityService.loadRemoteRecords(), [] as any[]),
+      settle("thành tích đã công bố", () => apiClient.get<any>("/api/achievements/mine").then(rowsOf), [] as any[]),
+      settle("kết quả kiểm tra", () => examService.getExamHistory(), [] as any[]),
+      settle("điểm danh học tập trung", () => militiaService.centralizedSessions().then((v:any)=>rowsOf(v?.items ? v : {items:v?.sessions || v})), [] as any[])
     ]);
 
     let progress = fallback.progress || [];
@@ -76,9 +85,9 @@ export const learnerProfileService = {
     let reviews: any[] = [];
     if (token) {
       const [remoteProgress, remoteAttempts, remoteReviews] = await Promise.all([
-        settle("tiến độ học tập", persistenceService.getProgress(token), null as any),
-        settle("lịch sử tự luyện", persistenceService.listQuizAttempts(token), null as any),
-        settle("nội dung xem lại bài đã nộp", persistenceService.listReviews(token), null as any)
+        settle("tiến độ học tập", () => persistenceService.getProgress(token), null as any),
+        settle("lịch sử tự luyện", () => persistenceService.listQuizAttempts(token), null as any),
+        settle("nội dung xem lại bài đã nộp", () => persistenceService.listReviews(token), null as any)
       ]);
       if (remoteProgress) progress = remoteProgress.map((p: any) => ({ ...p, userId }));
       if (remoteAttempts) quizAttempts = remoteAttempts.map((q: any) => ({ ...q, userId }));
