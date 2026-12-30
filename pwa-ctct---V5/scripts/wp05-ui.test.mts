@@ -276,4 +276,15 @@ ok(adminShell.includes("mainRef.current?.scrollTo({ top: 0") && shell.includes("
 const cdsCenter = read("src/components/CdsV2Center.tsx");
 ok(!cdsCenter.includes('<h2 className="sr-only">'), "CdsV2Center no hidden duplicate heading");
 ok(cdsCenter.includes("{biz.title}</h2>"), "CdsV2Center visible business title is h2");
+// Live learner audit HEAD dd31c32 guards.
+const appSource = read("src/App.tsx");
+ok(appSource.includes("syncBannerCollapsed") && appSource.includes("Có cảnh báo đồng bộ · Xem"), "sync toast collapsible mandatory warning retained");
+ok(appSource.includes("setTimeout(() => setSyncBannerCollapsed(true), 10000)") && appSource.includes("hasSeriousSyncBanner"), "non-serious sync toast auto-collapses, serious does not auto-hide");
+ok(css.includes("left: 24px") && css.includes(".app-sync-banners-collapsed"), "sync toast left side away from AI send button");
+const profileSource = read("src/components/ResultsAndRanking.tsx");
+ok(profileSource.includes("}, 12000)") && profileSource.includes("Đồng bộ hồ sơ quá lâu"), "profile loading timeout becomes retry error");
+ok(!profileSource.includes("Đang tải nhiệm vụ…"), "profile single loading indicator");
+ok(read("src/components/LearningCenter.tsx").includes('topicsDisplay.mode !== "loading"'), "learning single loading indicator");
+ok(read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam single updating indicator");
+ok(read("src/components/NewsCenter.tsx").includes("naturalWidth") && read("src/components/NewsCenter.tsx").includes("bg-gradient-to-br from-red-700"), "news image blank fallback");
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

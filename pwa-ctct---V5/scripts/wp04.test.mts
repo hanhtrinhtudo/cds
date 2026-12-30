@@ -168,10 +168,11 @@ const wp04LoadingAppSrc = readFileSync(new URL("../src/App.tsx", import.meta.url
 ok(wp04LoadingAppSrc.indexOf("setNewsLoading(true);\n      deferNonCritical") >= 0
   || wp04LoadingAppSrc.includes("Tin tải hoãn vẫn là"),
   "HOME deferred news fetch is loading from scheduling, not from fetch start");
-ok(officialExamSrc.includes("examsLoading ? (")
-  && officialExamSrc.includes("Đang tải danh sách {group.title}")
-  && officialExamSrc.includes('examsLoading && groupExams.length === 0 ? "Đang tải danh sách…"'),
-  "EXAM groups: loading state instead of EmptyState/zero counts while loading");
+ok(officialExamSrc.includes("examsLoading && availableExams.length === 0")
+  && officialExamSrc.includes("Đang tải danh sách Thi thử và Kiểm tra chính thức...")
+  && officialExamSrc.includes("!(examsLoading && availableExams.length === 0)")
+  && !officialExamSrc.includes("Đang tải danh sách {group.title}"),
+  "EXAM groups: one loading state instead of EmptyState/zero counts while loading");
 ok(!officialExamSrc.includes("previous && availableExams.length === 0"),
   "EXAM reload after error re-enters loading instead of showing empty/error as final");
 
