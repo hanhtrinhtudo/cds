@@ -479,3 +479,17 @@ thực hiện hai kiểm chứng đó.
 4. Ghi HEAD/CI/Deploy ID mới vào RC manifest; backup thật 3/3 và
    learner/Golden phải chạy lại ở HEAD mới vì evidence gắn commitRef.
    NVDA/VoiceOver thật + version deployment Apps Script vẫn ghi riêng.
+
+## Khắc phục smallTouch mobile 43px (baseline 64b9010)
+
+1. Chỉ upload frontend/CSS/test/docs lên PR #4; không deploy lại
+   Apps Script, không merge/Production.
+2. Cùng tab Preview đúng HEAD mới: Người học synthetic chạy learner
+   probe, Admin synthetic chạy Golden rồi `?wp06_verify=1`.
+   VIEWPORT-MATRIX 360/390/430 phải `small=0`; nút Xem trước giao diện
+   người học và Đăng xuất trên header Admin phải ≥44×44px. Nếu còn
+   FAIL, `smallDetails` ghi tên + kích thước từng control để sửa đúng
+   phần tử, không nới tiêu chí 44px.
+3. Ghi HEAD/CI/Deploy ID mới vào RC manifest; backup thật 3/3 và
+   learner/Golden chạy lại ở HEAD mới vì evidence gắn commitRef.
+   NVDA/VoiceOver thật + version deployment Apps Script ghi riêng.

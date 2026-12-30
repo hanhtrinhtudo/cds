@@ -749,3 +749,27 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   NVDA/VoiceOver thật và số version deployment Apps Script vẫn là
   giới hạn riêng; bảy Release Gate PENDING PRODUCTION AUTHORIZATION,
   Production NO-GO, không merge.
+
+## Khắc phục FAIL live 64b9010 — VIEWPORT-MATRIX smallTouch mobile
+
+- Live tại HEAD `64b9010`: tràn ngang đã PASS, backup thật/learner/
+  Golden PASS; còn FAIL `VIEWPORT-MATRIX` ở 360/390/430 với
+  `smallTouch=2`: nút **Xem trước giao diện người học** và **Đăng xuất**
+  trên header Admin đo 43×52px.
+- Nguyên nhân gốc: rule chống tràn ≤1023px đặt `min-width:0` cho mọi
+  con flex/grid; selector mang ID nên thắng sàn chạm 44px khai báo
+  trước đó, flex shrink nén hai nút icon header xuống 43px dù đã có
+  `min-w-11` và `box-sizing:border-box`. Border không phải nguyên nhân.
+- Sửa thật, không nới assertion: khai báo lại sàn `min-width/min-height:
+  44px` + `box-sizing:border-box` cho mọi control tương tác trong shell
+  Admin/Người học/Auth **sau** rule co giãn; cụm nút header Admin/Người
+  học `flex-shrink:0`, hai nút header Admin thêm `min-w-11 shrink-0`.
+  Phần chữ thương hiệu bên cạnh vẫn co giãn, không che bằng
+  `overflow-x:hidden`.
+- Chỉ frontend/CSS, không deploy lại 3 Apps Script TEST. Sau upload
+  PR #4 ghi HEAD/CI/Deploy ID mới vào RC manifest, chạy lại cùng tab
+  learner probe → Golden → `?wp06_verify=1`; VIEWPORT-MATRIX
+  360/390/430/768/1024/1366/1920 phải `small=0`, FAIL=0/BLOCKED=0 mới
+  xét DONE TEST. NVDA/VoiceOver thật và số version deployment Apps
+  Script vẫn là giới hạn riêng; bảy Release Gate PENDING PRODUCTION
+  AUTHORIZATION, Production NO-GO, không merge.
