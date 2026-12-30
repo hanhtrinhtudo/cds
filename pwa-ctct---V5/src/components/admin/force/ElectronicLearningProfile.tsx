@@ -43,7 +43,7 @@ export default function ElectronicLearningProfile({ user, progress, topics, unit
 
   const userProgress = progress.filter(item => item.userId === user.id);
   return <div className="space-y-3" id="electronic-learning-profile">
-    <div className="flex items-start justify-between gap-2"><div><AppCaption overline>Hồ sơ học tập điện tử</AppCaption><AppHeading level="h2" variant="headingL">{user.fullName}</AppHeading><AppCaption>Dữ liệu tài khoản luôn hiển thị; dữ liệu hành vi chỉ hiển thị khi hệ thống phân tích sẵn sàng.</AppCaption></div>{onBack && <Button size="sm" variant="secondary" onClick={onBack}>Danh sách</Button>}</div>
+    <div className="flex items-start justify-between gap-2"><div><AppCaption overline>Hồ sơ học tập điện tử</AppCaption><AppHeading level="h2" variant="headingL">{user.fullName}</AppHeading><AppCaption>Dữ liệu tài khoản luôn hiển thị; dữ liệu hành vi chỉ hiển thị khi hệ thống phân tích sẵn sàng.</AppCaption></div>{onBack && <Button size="sm" variant="secondary" onClick={onBack}>Danh sách tài khoản</Button>}</div>
     {state === "loading" && <div className="pixel-surface-flat p-3"><Skeleton variant="list" /></div>}
     {state === "unavailable" && <Alert variant="info" title="Chưa có dữ liệu phân tích" description="Hồ sơ tài khoản vẫn khả dụng. Các mục hoạt động và chỉ số theo dõi sẽ cập nhật khi hệ thống phân tích sẵn sàng." />}
     <div className="grid gap-3 lg:grid-cols-2">

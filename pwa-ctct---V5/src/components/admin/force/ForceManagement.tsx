@@ -17,7 +17,7 @@ import { withDisplayTimeout } from "../../../utils/adminDisplay";
 const tabs: Array<{ id: ForceTab; label: string; prominent?: boolean }> = [
   { id: "militia", label: "Dân quân", prominent: true },
   { id: "militia_accounts", label: "Nhập tài khoản", prominent: true },
-  { id: "overview", label: "Tổng quan" }, { id: "roster", label: "Danh sách" },
+  { id: "overview", label: "Thống kê tài khoản" }, { id: "roster", label: "Danh sách tài khoản" },
   { id: "profile", label: "Hồ sơ" }, { id: "approval", label: "Phê duyệt" },
   { id: "permissions", label: "Phân quyền" }
 ];

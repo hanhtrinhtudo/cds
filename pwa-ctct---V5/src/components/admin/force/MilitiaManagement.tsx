@@ -707,13 +707,13 @@ export default function MilitiaManagement({
     ? []
     : canManage
     ? [
-        { id: "overview", label: "Tổng quan" },
-        { id: "list", label: "Danh sách" },
+        { id: "overview", label: "Tổng quan dân quân" },
+        { id: "list", label: "Danh sách dân quân" },
         { id: "assignment", label: "Giao học tập" },
         { id: "villages", label: "Danh mục thôn" }
       ]
     : [
-        { id: "overview", label: "Tổng quan" },
+        { id: "overview", label: "Tổng quan dân quân" },
         { id: "villages", label: "Danh mục thôn" }
       ];
   const effectiveSubtab = accountImportOnly ? "import" : visibleSubtabs.some(item => item.id === subtab) ? subtab : "overview";
