@@ -290,7 +290,17 @@ ok(css.includes(".app-sync-banners-collapsed") && appSource.lastIndexOf("{render
 const profileSource = read("src/components/ResultsAndRanking.tsx");
 ok(profileSource.includes("}, 12000)") && profileSource.includes("hasVisibleServerData") && profileSource.includes("Chưa cập nhật thêm được hồ sơ ở nền"), "profile timeout distinguishes background refresh from initial load");
 ok(profileSource.includes("Dữ liệu máy chủ đã hiển thị vẫn dùng được") && profileSource.includes('role="status"') && profileSource.includes("profilePartialDismissed"), "visible profile data stays usable with dismissible refresh notice");
-ok(profileSource.includes("!profile && (profileError || unifiedProfile.partial)") && profileSource.includes('role="alert"'), "profile alert reserved for no loaded profile");
+ok(profileSource.includes("!profile && !profileHasVisibleDetail && (profileError || profilePartialVisible)") && profileSource.includes('role="alert"'), "profile alert reserved for no loaded profile/detail");
+ok(profileSource.includes("profileHasVisibleDetail") && profileSource.includes("!profileHasVisibleDetail && (profileError || profilePartialVisible)"),
+  "a266972 profile alert only when no detailed server data is visible");
+ok(profileSource.includes("remoteAggregateResults") && profileSource.includes("Tóm tắt kỳ máy chủ đã ghi nhận")
+  && profileSource.includes("chi tiết từng lượt chưa tải được"),
+  "a266972 aggregate labelled as period summary, not detailed history");
+ok(profileSource.includes("!remoteAggregateResults.length") && profileSource.includes("chưa kết luận là chưa có kết quả"),
+  "a266972 no fake empty while aggregate/unconfirmed source exists");
+ok(appSource.includes("Trên thiết bị còn") && appSource.includes("chưa được máy chủ xác nhận")
+  && appSource.includes("dữ liệu máy chủ đã hiển thị vẫn giữ nguyên"),
+  "a266972 pending sync labelled by device source and unconfirmed status");
 ok(!profileSource.includes("Đang tải nhiệm vụ…"), "profile single loading indicator");
 ok(read("src/components/LearningCenter.tsx").includes('topicsDisplay.mode !== "loading"'), "learning single loading indicator");
 ok(!read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam no updating subtitle after data");

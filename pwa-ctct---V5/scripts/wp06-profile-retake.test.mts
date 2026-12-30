@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { buildLearnerProfile } from "../src/utils/learnerProfile.ts";
+import { buildLearnerProfile, reconcileLearnerProfile } from "../src/utils/learnerProfile.ts";
 import { legacyResultsToAttempts, mergeExamHistory } from "../src/utils/examHistoryRestore.ts";
 import { remediationEvidenceFor } from "../src/utils/educationQualityRecords.ts";
 let n = 0; const ok = (c: any, m: string) => { assert.ok(c, m); n++; };
@@ -59,4 +59,28 @@ const failed = buildLearnerProfile({ userId: "u1", exams,
   qualityRecords: [{ id: "plan1", type: "remediation", learnerId: "u1", status: "retest",
     payload: { learnerId: "u1", topicId: "t1", status: "retest", sourceAttemptId: BASE } }] } as any);
 ok(failed.remediation[0]?.status === "retest", "kiểm tra lại chưa đạt vẫn Chờ kiểm tra lại");
+// Live a266972: endpoint tổng hợp có lịch sử chi tiết nhưng summary cũ nói
+// chưa có và unavailable còn ghi nguồn đã tải. Reconcile phải tính lại từ
+// chính attempts, không biến aggregate 50%/2 lượt thành lượt ma.
+const staleServerProfile: any = {
+  ...profile,
+  officialResults: profile.officialResults,
+  mockResults: [],
+  practiceHistory: [],
+  partial: true,
+  unavailable: ["hồ sơ máy chủ", "kết quả kiểm tra", "nhiệm vụ học tập"],
+  summary: { ...profile.summary, officialCount: 0, officialPassed: 0, officialAverage: null, latestOfficial: null },
+};
+const reconciled = reconcileLearnerProfile(staleServerProfile, {
+  userId: "u1", exams, examAttempts: merged,
+  remoteResults: payload.items.map((r: any) => ({ ...r, apiSource: "official" })),
+} as any);
+ok(reconciled.officialResults.length === 2 && reconciled.summary.officialCount === 2,
+  "a266972 summary dùng cùng 2 attempts chi tiết");
+ok(reconciled.summary.officialAverage === 5 && reconciled.summary.latestOfficial?.score === 10,
+  "a266972 tóm tắt 50% từ 0+10, gần nhất 10/10");
+ok(!reconciled.unavailable.includes("hồ sơ máy chủ") && !reconciled.unavailable.includes("kết quả kiểm tra"),
+  "a266972 banner không còn ghi nguồn đã có chi tiết");
+ok(reconciled.unavailable.includes("nhiệm vụ học tập") && reconciled.partial,
+  "a266972 nguồn thật chưa tải vẫn được báo đúng tên");
 console.log(`wp06-profile-retake: ${n} checks PASS`);
