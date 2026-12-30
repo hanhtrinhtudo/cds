@@ -16,7 +16,7 @@ import { withDisplayTimeout } from "../../../utils/adminDisplay";
 
 const tabs: Array<{ id: ForceTab; label: string; prominent?: boolean }> = [
   { id: "militia", label: "Dân quân", prominent: true },
-  { id: "militia_accounts", label: "Tài khoản", prominent: true },
+  { id: "militia_accounts", label: "Nhập tài khoản", prominent: true },
   { id: "overview", label: "Tổng quan" }, { id: "roster", label: "Danh sách" },
   { id: "profile", label: "Hồ sơ" }, { id: "approval", label: "Phê duyệt" },
   { id: "permissions", label: "Phân quyền" }
@@ -64,7 +64,7 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
   return <div className="space-y-3" id="force-management">
     <AppHeading level="h1" variant="headingL">Người học</AppHeading>
     <nav aria-label="Chức năng quản lý người học" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">{visibleTabs.map(item => <Chip key={item.id} selected={effectiveTab === item.id} onClick={() => setTab(item.id)} className={item.prominent ? "border-[var(--app-color-brand-primary)] font-extrabold shadow-sm" : ""}>{item.label}</Chip>)}</nav>
-    {(effectiveTab === "militia" || effectiveTab === "militia_accounts") && <MilitiaManagement key={effectiveTab} currentUser={props.currentUser} users={props.users} topics={props.topics} exams={props.exams || []} progress={props.progress} quizAttempts={props.quizAttempts || []} examAttempts={props.examAttempts || []} initialSubtab={effectiveTab === "militia_accounts" ? "import" : "overview"} />}
+    {(effectiveTab === "militia" || effectiveTab === "militia_accounts") && <MilitiaManagement key={effectiveTab} currentUser={props.currentUser} users={props.users} topics={props.topics} exams={props.exams || []} progress={props.progress} quizAttempts={props.quizAttempts || []} examAttempts={props.examAttempts || []} initialSubtab={effectiveTab === "militia_accounts" ? "import" : "overview"} accountImportOnly={effectiveTab === "militia_accounts"} />}
     {effectiveTab === "overview" && <ForceOverview users={props.users} units={props.units} analyticsLoading={analytics.loading} analyticsAvailable={analytics.available} activityToday={analytics.activityToday} />}
     {effectiveTab === "roster" && <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />}
     {effectiveTab === "profile" && (scopedSelectedUser ? <ElectronicLearningProfileV2 user={scopedSelectedUser} progress={props.progress} topics={props.topics} exams={props.exams || []} examAttempts={props.examAttempts || []} examAttemptsLoadState={props.examAttemptsLoadState} onRetryExamAttempts={props.onRetryExamAttempts} canViewProfile={canManageRoster} unitName={unitName(scopedSelectedUser)} selectedCaseId={props.selectedCaseId} onBack={() => setTab("roster")} /> : props.selectedLearnerId ? <div className="pixel-surface-flat p-3"><AppHeading level="h2" variant="title">Không tìm thấy học viên</AppHeading><AppCaption>Hồ sơ chưa đồng bộ. Mở hồ sơ từ danh sách quân số để kiểm tra lại.</AppCaption></div> : <PersonnelRoster currentUser={props.currentUser} users={props.users} units={props.units} onOpenProfile={openProfile} onUpdateUserStatus={props.onUpdateUserStatus} onChangeUserRole={props.onChangeUserRole} onChangeUserUnit={props.onChangeUserUnit} />)}

@@ -52,7 +52,7 @@ import { Alert, AppCaption, AppHeading, Badge, Button, Chip, EmptyState } from "
 import { canonicalRole } from "../../../utils/roleCatalog";
 import { educationQualityService } from "../../../services/educationQualityService";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { formatViDate, formatViDateTime, formatViPercent, formatViScore } from "../../../utils/display";
+import { cleanExamTitle, formatViDate, formatViDateTime, formatViPercent, formatViScore } from "../../../utils/display";
 import { resolveTopicTitle } from "../../../utils/topicTitle";
 import { dedupeUsersByAccount, kpiWhileLoading } from "../../../utils/adminDisplay";
 import { ViDateInput, ViDateTimeInput } from "../../ui/ViDateInput";
@@ -70,6 +70,8 @@ interface MilitiaManagementProps {
   quizAttempts?: QuizAttempt[];
   examAttempts?: ExamAttempt[];
   initialSubtab?: MilitiaSubtab;
+  /** Outer Người học tab owns this mode; inner nav must not contradict it. */
+  accountImportOnly?: boolean;
 }
 
 type Summary = ReturnType<typeof buildMilitiaMatrix>;
@@ -119,7 +121,8 @@ export default function MilitiaManagement({
   progress,
   quizAttempts = [],
   examAttempts = [],
-  initialSubtab = "overview"
+  initialSubtab = "overview",
+  accountImportOnly = false
 }: MilitiaManagementProps) {
   const canManage = permissionService.canManageMilitiaForce(currentUser || null);
   const [subtab, setSubtab] = useState<MilitiaSubtab>(initialSubtab);
@@ -178,7 +181,7 @@ export default function MilitiaManagement({
 
   const [villageDrafts, setVillageDrafts] = useState<Record<string, string>>({});
 
-  useEffect(() => { setSubtab(initialSubtab); }, [initialSubtab]);
+  useEffect(() => { setSubtab(accountImportOnly ? "import" : initialSubtab === "import" ? "overview" : initialSubtab); }, [initialSubtab, accountImportOnly]);
   useEffect(() => {
     setVillageDrafts(Object.fromEntries(villages.map(village => [village.id, village.name])));
   }, [villages]);
@@ -697,11 +700,12 @@ export default function MilitiaManagement({
     });
   };
 
-  const visibleSubtabs: Array<{ id: MilitiaSubtab; label: string }> = canManage
+  const visibleSubtabs: Array<{ id: MilitiaSubtab; label: string }> = accountImportOnly
+    ? []
+    : canManage
     ? [
         { id: "overview", label: "Tổng quan" },
         { id: "list", label: "Danh sách" },
-        { id: "import", label: "Nhập tài khoản" },
         { id: "assignment", label: "Giao học tập" },
         { id: "villages", label: "Danh mục thôn" }
       ]
@@ -709,7 +713,7 @@ export default function MilitiaManagement({
         { id: "overview", label: "Tổng quan" },
         { id: "villages", label: "Danh mục thôn" }
       ];
-  const effectiveSubtab = visibleSubtabs.some(item => item.id === subtab) ? subtab : "overview";
+  const effectiveSubtab = accountImportOnly ? "import" : visibleSubtabs.some(item => item.id === subtab) ? subtab : "overview";
   // Breakdown theo nhóm/thôn đã có số thì KPI hiện số ngay (kèm "Đang cập
   // nhật"), chỉ giữ "--" khi chưa có dữ liệu nào để tránh số 0 giả.
   const summaryHasBreakdownData = summary.total > 0
@@ -741,13 +745,13 @@ export default function MilitiaManagement({
       {actionError && <Alert variant="danger" description={actionError} onDismiss={() => setActionError("")} />}
       {notice && <Alert variant="success" description={notice} onDismiss={() => setNotice("")} />}
 
-      <nav aria-label="Chức năng quản lý dân quân" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      {visibleSubtabs.length > 0 && <nav aria-label="Chức năng quản lý dân quân" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {visibleSubtabs.map(item => (
           <Chip key={item.id} selected={effectiveSubtab === item.id} onClick={() => setSubtab(item.id)} className="font-extrabold">
             {item.label}
           </Chip>
         ))}
-      </nav>
+      </nav>}
 
       {effectiveSubtab === "overview" && (
         <div className="space-y-3">
@@ -989,7 +993,7 @@ export default function MilitiaManagement({
                     aria-label="Mật khẩu tạm mới"
                     className={inputClass}
                   />
-                  <Button type="button" variant="warning" loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại</Button>
+                  <Button type="button" variant="dangerOutline" loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại mật khẩu</Button>
                 </div>
                 {isMilitiaSharedTemporaryPassword(resetPassword.trim()) && (
                   <p className="mt-2 text-sm font-bold text-red-700">Cảnh báo: mật khẩu tạm chung chỉ dùng để đăng nhập lần đầu và bắt buộc đổi ngay; bàn giao trực tiếp, không gửi qua chat.</p>
@@ -1052,7 +1056,7 @@ export default function MilitiaManagement({
                     </div>
                     {(person.position || person.joinedForceAt) && <AppCaption className="mt-2 block">{person.position || "Chưa ghi chức vụ"} · Vào lực lượng: {formatDate(person.joinedForceAt)}</AppCaption>}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" onClick={() => setSelectedId(person.id)}>Mở hồ sơ</Button>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => setSelectedId(person.id)}>Mở hồ sơ</Button>
                       <Button type="button" size="sm" variant={person.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${person.id}`} onClick={() => toggleAccount(person)}>
                         {person.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"}
                       </Button>
@@ -1081,7 +1085,7 @@ export default function MilitiaManagement({
               <Button type="button" variant="secondary" onClick={() => downloadTextFile("mau-tieu-doi-dan-quan-thuong-truc-du-kien-2027.csv", standingMilitiaSquadTemplateCsv())}>
                 Tải mẫu tiểu đội thường trực 2027
               </Button>
-              <Button type="button" loading={busy === "parse-import"} onClick={() => fileInputRef.current?.click()}>
+              <Button type="button" variant={importRows.length ? "secondary" : "primary"} loading={busy === "parse-import"} onClick={() => fileInputRef.current?.click()}>
                 Chọn file CSV/Excel
               </Button>
               <input
@@ -1204,7 +1208,7 @@ export default function MilitiaManagement({
                 </table>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button type="button" variant="danger" onClick={exportHandoff}>Xuất CSV bàn giao và xóa khỏi màn hình</Button>
+                <Button type="button" variant="dangerOutline" onClick={exportHandoff}>Xuất CSV bàn giao và xóa khỏi màn hình</Button>
                 <Button type="button" variant="secondary" onClick={() => setHandoffRows([])}>Xóa khỏi màn hình không xuất</Button>
               </div>
             </section>
@@ -1244,7 +1248,7 @@ export default function MilitiaManagement({
             <label><span className={labelClass}>Bài kiểm tra</span>
               <select value={assignmentTargetId} onChange={event => setAssignmentTargetId(event.target.value)} className={inputClass}>
                 <option value="">Chọn bài kiểm tra</option>
-                {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
+                {exams.map(exam => <option key={exam.id} value={exam.id}>{cleanExamTitle(exam.title)}</option>)}
               </select>
             </label>)}
             <label><span className={labelClass}>Phạm vi giao</span>
