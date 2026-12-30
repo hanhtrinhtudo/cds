@@ -3,7 +3,7 @@ import { lazyRoute as lazy } from "./utils/lazyRoute";
 import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
-import { AppCaption, AppHeading, AppLabel } from "./components/ui";
+import { AppCaption, AppHeading, AppLabel, ConfirmDialog } from "./components/ui";
 // Heavy route screens load on first navigation instead of blocking login/home.
 const LearningCenter = lazy(() => import("./components/LearningCenter"));
 const LegalCenter = lazy(() => import("./components/LegalCenter"));
@@ -1303,7 +1303,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
-      && [360, 375, 390, 414, 430, 768, 1024, 1280, 1366, 1440, 1920].includes(wp04MobileWidth)) {
+      && [360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920].includes(wp04MobileWidth)) {
     return (
       <main className="min-h-dvh bg-slate-200 p-3" aria-label={`Xem trước mobile ${wp04MobileWidth}px`}>
         <p className="mx-auto mb-2 text-center text-sm font-bold" style={{ maxWidth: wp04MobileWidth }}>
@@ -1414,7 +1414,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
           <div className="app-top-brand flex min-w-0 flex-1 items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
-            <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-[#641418] text-lg font-black text-[#e3c47c] shadow-inner lg:hidden" aria-hidden="true">
+            <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-white/10 text-lg font-black text-[#e3c47c] lg:hidden" aria-hidden="true">
               ★
             </div>
             <div className="app-top-brand-text min-w-0 lg:hidden">
@@ -1443,8 +1443,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 type="button"
                 aria-label="Khu vực quản trị"
                 onClick={() => handleNavigate("admin")}
-                className={`app-top-action w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-red-950" : "bg-red-950/35 hover:bg-red-950/50 text-yellow-100"}`}
-                title="Khu vực chỉ huy"
+                className={`app-top-action w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-emerald-950" : "bg-white/10 hover:bg-white/15 text-yellow-100"}`}
+                title="Khu vực quản trị"
               >
                 <Shield size={14} />
               </button>
@@ -1462,7 +1462,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               >
                 <Bell size={20} />
                 {notifications.length > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#641418] bg-[#e3c47c] px-1 text-[10px] font-extrabold text-[#641418]">
+                    <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--app-color-brand-primary-dark)] bg-[#e3c47c] px-1 text-[11px] font-extrabold text-[var(--app-color-brand-primary-dark)]">
                     {notifications.length}
                   </span>
                 )}
@@ -1473,7 +1473,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-20px)] app-overlay text-[var(--app-color-text-primary)] p-3 space-y-2.5 z-50">
                   <div className="flex justify-between items-center border-b pb-1">
                     <AppLabel as="span" color="muted" uppercase>Thông báo</AppLabel>
-                    <button type="button" onClick={() => setShowNotificationPanel(false)} className="text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
+                    <button type="button" onClick={() => setShowNotificationPanel(false)} className="min-h-11 min-w-11 px-2 text-caption font-bold text-[var(--app-color-brand-primary)]">Đóng</button>
                   </div>
                   <div className="space-y-1.5 max-h-48 overflow-y-auto">
                     {notifications.length > 0 ? (
@@ -1483,10 +1483,11 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                           <p className="text-[var(--app-color-text-muted)] mt-0.5">{notif.message}</p>
                           <button type="button"
                             onClick={() => handleDismissNotification(notif.id)}
-                            className="absolute top-1.5 right-1.5 text-[var(--app-color-text-muted)] hover:text-red-500"
+                            className="absolute top-0 right-0 flex min-h-11 min-w-11 items-center justify-center text-[var(--app-color-text-muted)] hover:text-[var(--app-color-danger-text)]"
+                            aria-label={`Xóa thông báo: ${notif.title}`}
                             title="Xóa thông báo"
                           >
-                            <X size={10} />
+                            <X size={16} aria-hidden="true" />
                           </button>
                         </div>
                       ))
@@ -1522,11 +1523,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
             <span>Chế độ xem trước giao diện người học. Quyền quản trị không được áp dụng trong màn hình này.</span>
             <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
-          </div>
-        )}
-        {!isOnline && (
-          <div role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-900">
-            Mất kết nối mạng. Nội dung đã tải vẫn hiển thị; một số thao tác sẽ đồng bộ khi có mạng trở lại.
           </div>
         )}
 
@@ -1660,13 +1656,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><h1 className="sr-only">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <><h1 className="mb-3 text-2xl font-extrabold">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                       {[
                         { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news", { category: "Tra cứu văn bản chính sách" }) },
                         { label: "Trợ lý AI", desc: "Hỏi đáp theo chuyên đề, có nguồn tham chiếu", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
                         { label: "Pháp luật", desc: "Tình huống và kiến thức pháp luật", icon: Scale, go: () => handleNavigate("legal") }
                       ].map(item => (
-                        <button key={item.label} type="button" onClick={item.go} className="flex min-h-[45px] items-start gap-3 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left shadow-[var(--app-shadow-low)] hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-red-800/30">
+                        <button key={item.label} type="button" onClick={item.go} className="flex min-h-[45px] items-start gap-3 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-emerald-800/30">
                           <item.icon size={22} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
                           <span className="min-w-0"><span className="block text-body font-extrabold text-[var(--app-color-text-primary)]">{item.label}</span><span className="mt-0.5 block text-body-s text-[var(--app-color-text-muted)]">{item.desc}</span></span>
                         </button>
@@ -1758,21 +1754,15 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </AnimatePresence>
         </div>
 
-        {showLogoutConfirm && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title">
-            <div className="app-overlay w-full max-w-sm space-y-4 p-5 text-center">
-              <LogOut className="mx-auto text-[var(--app-color-brand-primary)]" size={30} aria-hidden="true" />
-              <div>
-                <h2 id="logout-confirm-title" className="text-base font-extrabold text-[var(--app-color-text-primary)]">Đăng xuất khỏi hệ thống?</h2>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-muted)]">Đồng chí cần đăng nhập lại để tiếp tục nhiệm vụ học tập.</p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setShowLogoutConfirm(false)} className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ở lại</button>
-                <button type="button" onClick={() => void handleLogout()} className="min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 text-xs font-extrabold text-white">Đăng xuất</button>
-              </div>
-            </div>
-          </div>
-        )}
+        <ConfirmDialog
+          open={showLogoutConfirm}
+          title="Đăng xuất khỏi hệ thống?"
+          description="Đồng chí cần đăng nhập lại để tiếp tục nhiệm vụ học tập."
+          confirmLabel="Đăng xuất"
+          cancelLabel="Ở lại"
+          onCancel={() => setShowLogoutConfirm(false)}
+          onConfirm={() => { setShowLogoutConfirm(false); void handleLogout(); }}
+        />
 
         {/* 3. Điều hướng chính trên điện thoại: 6 mục, Chất lượng luôn hiển thị. */}
         <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock" aria-label="Điều hướng chính">

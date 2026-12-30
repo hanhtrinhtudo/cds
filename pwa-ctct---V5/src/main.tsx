@@ -28,7 +28,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 min-h-11 rounded-xl bg-[#8f1d22] px-5 font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8f1d22]"
+            className="mt-5 min-h-11 rounded-xl bg-[#2f5233] px-5 font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f5233]"
           >
             Tải lại trang
           </button>
