@@ -57,7 +57,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
       );
     }
 
-    if (effectiveSection === "plan") return (<div className="space-y-4"><AppHeading level="h1" variant="headingL">Kế hoạch</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" /></div>);
+    if (effectiveSection === "plan") return (<div className="space-y-4"><AppHeading level="h1" variant="headingL">Kế hoạch giáo dục</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" /></div>);
     if (effectiveSection === "exams") return (<div className="space-y-4">
           <AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading>
           <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
