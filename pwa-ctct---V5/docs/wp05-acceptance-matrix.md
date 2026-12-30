@@ -118,7 +118,7 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 | UI-F15 | Loading | Giữ cơ chế không số 0 giả; regression WP-02/WP-06 load gates PASS | PASS local; live BLOCKED |
 | UI-F16 | Empty/Error | Phân biệt trống/lỗi/nguồn chưa sẵn sàng | PARTIAL — live |
 | UI-F17 | Tiếng Việt | Bỏ thuật ngữ kỹ thuật không cần thiết; định dạng Việt giữ nguyên | PASS local test; live BLOCKED |
-| UI-F18 | Responsive 8 độ rộng | Frame/test gồm 360/390/430/670/768/1024/1366/1920; không che tràn trang | BLOCKED live 8 độ rộng HEAD mới |
+| UI-F18 | Responsive 8 độ rộng | Frame/test gồm 320/375/390/768/1024/1280/1440/1920 (+ mốc phụ); ngân sách 320px, bảng cuộn trong khung, modal vừa viewport; không che tràn trang | BLOCKED live 8 độ rộng HEAD mới (xem mục Responsive/state audit) |
 | UI-F19 | Touch target 44×44 | Sàn 44px; verifier đo cả rộng/cao | BLOCKED đo live HEAD mới |
 | UI-F20 | Accessibility | Heading/landmark/label/focus/live region; contrast token/computed; static audit Critical=0 Serious=0 Moderate=0 sau sửa heading/id | BLOCKED quét live; NVDA/VoiceOver thật vẫn BLOCKED |
 | UI-F21 | Performance | Không thư viện/API mới; build cuối main JS 763,37 kB/gzip 239,67 kB, CSS 132,02 kB/gzip 23,97 kB; so baseline live cùng điều kiện chưa đo | PARTIAL — cần đo Preview/baseline |
@@ -169,3 +169,46 @@ Phạm vi local của vòng này: chỉ UI/UX; không tính năng/business/RBAC/
 - Toast/panel đồng bộ khi mở rộng chuyển vào luồng phía trên vùng nội dung cuộn (Người học dưới header, Admin dưới topbar, đăng nhập phía trên biểu mẫu), chiếm không gian bố cục thật nên không chồng mép thẻ Học tập/Kiểm tra hay thao tác; panel cao tối đa `min(38dvh, 360px)` và tự cuộn trong vùng đệm. Thu gọn vẫn rõ; cảnh báo nghiêm trọng không tự biến mất, thu gọn vẫn còn nút “Có cảnh báo đồng bộ · Xem”.
 - Hồ sơ phân biệt chưa tải được lần đầu với cập nhật nền chưa xong/thất bại: nếu hồ sơ hoặc dữ liệu máy chủ đã hiển thị, timeout/lỗi chỉ hiện thông báo trạng thái nhẹ “Dữ liệu máy chủ đã hiển thị vẫn dùng được” kèm Tải lại/Đóng; cảnh báo `role="alert"` chỉ khi chưa có hồ sơ đã tải. Mục partial đã có dữ liệu cũng là thông báo nhẹ, đóng được.
 - Trạng thái: PARTIAL/BLOCKED live cho tới khi upload PR #4 và kiểm chứng lại Học tập/Kiểm tra/AI/Hồ sơ, responsive/a11y/Golden/verifier ở HEAD mới. Chưa tuyên bố DONE.
+
+### Responsive/state audit (8 độ rộng, local; live chờ coordinator)
+
+Phạm vi vòng này: chỉ UI/test/docs. Không business/API/RBAC/schema, không upload/merge/Production. Độ rộng yêu cầu: **320 / 375 / 390 / 768 / 1024 / 1280 / 1440 / 1920**. Khung kiểm chứng Preview `?wp04_mobile=<width>` nay gồm cả 320 (trước thiếu) cùng các mốc phụ 360/414/430/670/1366; test responsive liệt kê đủ 8 mốc yêu cầu. Giới hạn phương pháp: iframe khung có `maxWidth:100%` nên chỉ đúng độ rộng khi màn hình coordinator rộng hơn khung + đệm; bằng chứng live phải ghi `innerWidth` thật của khung/màn hình, không chỉ tham số URL. Render DOM local bằng Chromium headless **BLOCKED** trong môi trường này (chính sách WebGL/domain của trình duyệt đóng gói chặn khởi động, không bypass); vì vậy không tuyên bố PASS tràn/chồng/cắt từ local — chỉ có ngân sách bố cục tính từ CSS thật, test nguồn/SSR và verifier DOM để coordinator chạy live.
+
+**Lỗi tìm thấy và đã sửa local:**
+
+- 320px: nhãn thanh điều hướng dưới `whitespace-nowrap` + `overflow:hidden` cắt "Trang chủ"/"Khám phá" trong ô ~53px → nhãn xuống dòng, căn giữa, 10px ở ≤340px; ô chạm 320/6 ≈ 53px ≥ 44px.
+- 320px: header Người học còn ~112px cho chữ (3 nút 44px) → đệm/khe/dấu sao thu gọn ở ≤340px, còn 128px, tiêu đề đơn vị xuống dòng không cắt, nút giữ 44px; header Admin và đệm nội dung/đăng nhập thu gọn tương ứng.
+- Bảng rộng (Báo cáo Admin, Quản lý dân quân ×5, Chất lượng): khung cuộn chưa thống nhất, không tới được bằng bàn phím → mọi bảng trong `.app-table-scroll` + `tabIndex=0` + `role="region"` + nhãn "cuộn ngang để xem thêm cột", overscroll chứa trong khung, focus-visible rõ; bảng cuộn trong khung, không đẩy tràn trang, không che tràn toàn cục.
+- Hai modal tự tạo (phân phối bài học Admin, cảnh báo điều kiện hoàn thành Người học): thiếu ngữ nghĩa dialog và giới hạn chiều cao → `role="dialog"/"alertdialog"`, `aria-modal`, `aria-labelledby`, `max-h-[calc(100dvh-24px)]` + cuộn trong hộp, bottom-sheet trên mobile/căn giữa từ `sm`. Giới hạn còn lại: hai modal này chưa có focus-trap/Escape như ConfirmDialog dùng chung — coordinator kiểm chứng live; nếu tiêu chí a11y yêu cầu, chuyển sang ConfirmDialog hoặc bổ sung trap ở vòng sau (không tự ghi PASS).
+- Trạng thái chữ dài: Chip/EmptyState action/Skeleton tin/ConfirmDialog tiêu đề-mô tả có `min-w-0`/`max-w-full`/xuống dòng mọi ký tự, không tràn khung ở 320px.
+- ErrorBoundary (`src/main.tsx`): fallback thêm `role="alert"`, xuống dòng, đệm mobile; vẫn `console.error` có chủ đích kèm nút Tải lại trang, không trang trắng. Chưa kích hoạt lỗi thật local được (không có render DOM local) → BLOCKED kiểm chứng trực quan, coordinator gây lỗi có kiểm soát trên TEST hoặc ghi rõ không kiểm chứng.
+
+**Trạng thái loading/empty/error/success (bằng chứng local):** render SSR thật các component dùng chung trong `test:wp05`: success `role="status"`, error/warning `role="alert"`, empty `role="status"` phân biệt lỗi, nút loading `aria-busy` + disabled chống bấm đúp, skeleton `aria-hidden`, không NaN/undefined. Verifier Preview thêm probe `UI06-STATE-ROLES`, `UI07-DIALOG-FITS-VIEWPORT` (hộp nằm trọn trong viewport), `RWD-NO-OFFENDERS` (liệt kê phần tử vượt viewport theo tọa độ, không che tràn), bảng mẫu focusable/có nhãn. Lỗi tải khác trống khác 0 giữ cơ chế WP-02/WP-06 hiện có, không đổi nghiệp vụ.
+
+**Console local:** rà source thấy `console.error/warn` ở ErrorBoundary, App (lỗi thao tác), repositories/services; một `console.debug` in URL yêu cầu trong `examService` nằm ngoài phạm vi UI/test/docs của vòng này — **không sửa tại đây**, coordinator quyết định xử lý riêng (không ghi PASS console sạch). Console thật của hành trình Admin/Người học chỉ lấy được live trên Preview.
+
+**Đối chiếu 25 tiêu chí:** vòng này bổ sung bằng chứng local cho UI-F07 (component trạng thái), UI-F15 (loading), UI-F16 (empty/error/success), UI-F18 (8 độ rộng: khung + ngân sách 320 + bảng/modal), UI-F19 (ô chạm thanh dưới/header 44px ở 320), UI-F20 (vùng cuộn bảng tới được bằng bàn phím, dialog semantics; NVDA/VoiceOver thật vẫn BLOCKED như cũ). UI-F01..F14, F17, F21..F25 không đổi trạng thái bởi vòng này. Mọi dòng vẫn PARTIAL/BLOCKED live cho tới khi coordinator chạy Preview ở HEAD cuối; không tuyên bố DONE.
+
+**Placeholder coordinator phải loại bỏ/điền bằng bằng chứng live (không để nguyên khi nghiệm thu):**
+
+| Placeholder | Điền bằng | Tiêu chí liên quan |
+|---|---|---|
+| `HEAD cuối / Actions # / Deploy ID` | SHA + số Actions + Deploy ID thật của bản Preview đã kiểm chứng | UI-F24, UI-F25 |
+| `innerWidth thật từng mốc 320/375/390/768/1024/1280/1440/1920` | Số đo viewport + scrollWidth + danh sách offender (verifier `RWD-NO-OFFENDERS`) Admin và Người học | UI-F18 |
+| `Ảnh Admin/Người học từng mốc` | Ảnh chụp màn hình thật, ghi mốc + vai trò + màn hình | UI-F01, F02, F05, F09, F10, F18 |
+| `Kết quả verifier ?wp05_verify=1` | JSON evidence tải từ verifier (gồm UI06/UI07/RWD mới) ở HEAD cuối | UI-F07, F15, F16, F18, F19, F20 |
+| `Console hành trình Admin/Người học` | Log console thật khi đi hết luồng; phân loại lỗi mới/lỗi đã biết | UI-F15, F16, F25 |
+| `ErrorBoundary trực quan` | Ảnh/kết quả gây lỗi có kiểm soát trên TEST, hoặc ghi BLOCKED kèm lý do | UI-F16, F20 |
+| `Focus-trap/Escape hai modal tự tạo` | Kết quả bấm phím thật; FAIL thì ghi mã lỗi, không ghi PASS | UI-F13, F20 |
+| `NVDA/VoiceOver thật` | Kết quả trình đọc màn hình thật, hoặc giữ BLOCKED (không suy từ accessibility tree) | UI-F20 |
+| `Hiệu năng so baseline cùng điều kiện` | Số đo Preview/baseline cùng phương pháp, trung vị ≥5 lượt | UI-F21 |
+| `Golden-25 + regression HEAD cuối` | Kết quả chạy ở HEAD cuối (local + live nếu tiêu chí yêu cầu) | UI-F22, F23 |
+
+### UI Production Closure (local, baseline PR #4 `5f000e0`)
+
+- UI-01: variant `onDark`/`.app-on-dark-action` thống nhất cho Đăng xuất, Thông báo, breadcrumb, Khu vực quản trị, Xem trước/Đăng xuất Admin, sidebar/nav. Contrast tính từ token: chữ trắng 11,46:1; muted 9,07:1; accent/focus 8,72:1; hover 7,47:1; active 5,89:1; viền 3,07:1; disabled 7,0:1; touch tối thiểu 44×44px.
+- UI-02: loại/gộp tiêu đề, chỉ số, mô tả, badge, khối rỗng, debug, nút trùng, card lồng và khoảng trắng thừa trên Admin/Người học; tiến độ bắt buộc Trang chủ chỉ còn một nơi; xóa khối debug nhận diện đơn vị và hướng dẫn kỹ thuật Apps Script khỏi UI thường. Cảnh báo nghiệp vụ bắt buộc được giữ.
+- UI-03: nhãn lọc “Tất cả …” phân biệt theo trường; một hành động chính/khu vực; phụ là secondary, nguy hiểm là dangerOutline kèm xác nhận hiện có.
+- UI-04/responsive/state: rà tab/form/dialog/detail/state; khung 320/375/390/768/1024/1280/1440/1920, bảng cuộn trong khung focusable, dialog mobile vừa viewport, loading/empty/error/success có role/aria; bỏ `console.debug` URL examService.
+- Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04 (Golden local 166 assertions), WP-05 (273 assertions + responsive), WP-06 (backend/integration/evidence/a11y/release/exam-backends/live-verifier 138), AI, admin-display 39, lint, build. Build main JS 763,21 kB/gzip 239,48 kB.
+- Kết luận: **chưa DONE**. UI-F01..25 vẫn PARTIAL/BLOCKED live cho tới khi upload PR #4, Actions/Preview đúng HEAD cuối, đi trực tiếp Admin + Người học, responsive/touch/a11y DOM, Golden-25/WP-06 verifier, ảnh desktop/mobile và hiệu năng cùng điều kiện. NVDA/VoiceOver thật và rollback deployment thật vẫn BLOCKED riêng; 7 Release Gate chờ phê duyệt phát hành, Production NO-GO.
