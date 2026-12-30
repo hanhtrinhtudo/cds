@@ -167,7 +167,7 @@ export function buildEducationDashboardSpecs({
       id: "learning",
       title: "Tiến độ học",
       subtitle: "Theo dõi tiến độ học tập theo học viên, chuyên đề và đơn vị.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
+      badge: analyticsAvailable ? "Đã có dữ liệu phân tích" : "Chưa có dữ liệu phân tích",
       icon: <BookOpenCheck size={22} />,
       kpis: [
         { id: "totalLearners", label: "Tổng học viên", value: learnerCount, helper: "Từ danh sách tài khoản", tone: "info" },
@@ -192,7 +192,7 @@ export function buildEducationDashboardSpecs({
       activities: analyticsAvailable ? toActivities(learningEvents) : [],
       drillDownTitle: "Theo dõi, bồi dưỡng",
       drillDownDescription: "Xác định học viên chưa học, học chậm và chuyên đề cần tổ chức bồi dưỡng.",
-      emptyTitle: analyticsAvailable ? "Chưa có hoạt động học" : "Chưa có dữ liệu",
+      emptyTitle: analyticsAvailable ? "Chưa có hoạt động học" : "Chưa có dữ liệu phân tích",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận sự kiện học tập trong khoảng thời gian đã chọn."
         : "Chưa có dữ liệu tiến độ học để theo dõi, bồi dưỡng."
@@ -202,7 +202,7 @@ export function buildEducationDashboardSpecs({
       id: "exam",
       title: "Luyện tập",
       subtitle: "Theo dõi lượt luyện tập, điểm luyện tập và nội dung cần củng cố; không phải kết quả kiểm tra chính thức.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
+      badge: analyticsAvailable ? "Đã có dữ liệu phân tích" : "Chưa có dữ liệu phân tích",
       icon: <ClipboardCheck size={22} />,
       kpis: [
         { id: "quizEvents", label: "Hoạt động luyện tập", value: analyticsAvailable ? quizEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -232,7 +232,7 @@ export function buildEducationDashboardSpecs({
       activities: analyticsAvailable ? toActivities(quizEvents) : [],
       drillDownTitle: "Nội dung cần củng cố",
       drillDownDescription: "Xác định học viên điểm luyện tập thấp và nội dung còn yếu để giao ôn tập, bồi dưỡng.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu luyện tập" : "Chưa có dữ liệu",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu luyện tập" : "Chưa có dữ liệu phân tích",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận lượt luyện tập trong khoảng thời gian đã chọn."
         : "Không hiển thị số liệu khi chưa có dữ liệu phân tích hợp lệ."
@@ -242,7 +242,7 @@ export function buildEducationDashboardSpecs({
       id: "review",
       title: "Ôn tập",
       subtitle: "Theo dõi tần suất ôn tập, chủ đề được xem lại và nhóm học viên chưa ôn.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
+      badge: analyticsAvailable ? "Đã có dữ liệu phân tích" : "Chưa có dữ liệu phân tích",
       icon: <RotateCcw size={22} />,
       kpis: [
         { id: "reviewSessions", label: "Lượt ôn tập", value: analyticsAvailable ? reviewEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -267,7 +267,7 @@ export function buildEducationDashboardSpecs({
       activities: analyticsAvailable ? toActivities(reviewEvents) : [],
       drillDownTitle: "Theo dõi ôn tập",
       drillDownDescription: "Khu vực phân tích tần suất ôn, chủ đề và học viên chưa xem lại.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu ôn tập" : "Chưa có dữ liệu",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu ôn tập" : "Chưa có dữ liệu phân tích",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận hoạt động ôn tập trong khoảng thời gian đã chọn."
         : "Dữ liệu ôn tập sẽ hiển thị khi có hoạt động ôn tập được ghi nhận."
@@ -277,7 +277,7 @@ export function buildEducationDashboardSpecs({
       id: "ai",
       title: "Trợ lý học tập",
       subtitle: "Theo dõi mức độ sử dụng trợ lý học tập theo chủ đề và học viên.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
+      badge: analyticsAvailable ? "Đã có dữ liệu phân tích" : "Chưa có dữ liệu phân tích",
       icon: <Bot size={22} />,
       kpis: [
         { id: "aiEvents", label: "Hoạt động trợ lý học tập", value: analyticsAvailable ? aiEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -301,7 +301,7 @@ export function buildEducationDashboardSpecs({
       activities: analyticsAvailable ? toActivities(aiEvents) : [],
       drillDownTitle: "Nhu cầu hỗ trợ học tập",
       drillDownDescription: "Khu vực xem nhóm chủ đề hỏi trợ lý học tập và học viên sử dụng nhiều.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu trợ lý học tập" : "Chưa có dữ liệu",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu trợ lý học tập" : "Chưa có dữ liệu phân tích",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận hoạt động trợ lý học tập trong khoảng thời gian đã chọn."
         : "Chưa có dữ liệu phân tích hoạt động trợ lý học tập."
@@ -311,7 +311,7 @@ export function buildEducationDashboardSpecs({
       id: "news",
       title: "Tin tức",
       subtitle: "Theo dõi lượt đọc tin, chuyên mục được quan tâm và nội dung chưa đọc.",
-      badge: analyticsAvailable ? "Đã có dữ liệu" : "Chưa có dữ liệu",
+      badge: analyticsAvailable ? "Đã có dữ liệu phân tích" : "Chưa có dữ liệu phân tích",
       icon: <Newspaper size={22} />,
       kpis: [
         { id: "newsViewed", label: "Lượt đọc tin", value: analyticsAvailable ? newsEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
@@ -335,7 +335,7 @@ export function buildEducationDashboardSpecs({
       activities: analyticsAvailable ? toActivities(newsEvents) : [],
       drillDownTitle: "Theo dõi thông tin, định hướng",
       drillDownDescription: "Khu vực phân tích lượt đọc theo tin, chuyên mục và đơn vị.",
-      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu đọc tin" : "Chưa có dữ liệu",
+      emptyTitle: analyticsAvailable ? "Chưa có dữ liệu đọc tin" : "Chưa có dữ liệu phân tích",
       emptyDescription: analyticsAvailable
         ? "Chưa ghi nhận lượt đọc tin trong khoảng thời gian đã chọn."
         : "Lượt đọc tin sẽ hiển thị khi có dữ liệu đọc tin được ghi nhận."

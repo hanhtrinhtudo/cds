@@ -43,6 +43,7 @@ export interface EducationDashboardSpec {
   subtitle: string;
   badge: string;
   analyticsAvailable: boolean;
+  loading?: boolean;
   kpis: EducationKpi[];
   trends: EducationTrendCard[];
   rankings: EducationRankingItem[];

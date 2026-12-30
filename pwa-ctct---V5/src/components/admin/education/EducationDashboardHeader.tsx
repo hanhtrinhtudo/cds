@@ -8,7 +8,9 @@ export default function EducationDashboardHeader({ spec }: EducationDashboardHea
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <AppHeading level="h2" variant="headingL" className="leading-tight">{spec.title}</AppHeading>
-      {!spec.analyticsAvailable && <Badge variant="warning" className="w-fit shrink-0">{spec.badge}</Badge>}
+      {spec.loading
+        ? <Badge variant="info" className="w-fit shrink-0">Đang tải dữ liệu phân tích…</Badge>
+        : !spec.analyticsAvailable && <Badge variant="warning" className="w-fit shrink-0">{spec.badge}</Badge>}
     </div>
   );
 }
