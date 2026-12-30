@@ -773,6 +773,28 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       } catch (e: any) {
         check("backup", "BACKUP-RESTORE-ROLLBACK", "FAIL", errText(e));
       }
+      // Real TEST backup: whole-spreadsheet Drive copies, restore only in
+      // isolated copies; live TEST spreadsheets are never overwritten.
+      const realRunId = `wp06-real-${new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14)}`;
+      const realPayload = { confirm: "WP06_VERIFY_REAL_BACKUP_RESTORE", runId: realRunId };
+      const realCalls: Array<[string, () => Promise<any>]> = [
+        ["AUTH", () => authAction("wp06.verify.realBackupRestore", realPayload, token, 300_000)],
+        ["KIEM-TRA", () => examAction("official", "wp06.verify.realBackupRestore", realPayload, token)],
+        ["THI-THU", () => examAction("mock", "wp06.verify.realBackupRestore", realPayload, token)],
+      ];
+      for (const [label, call] of realCalls) {
+        try {
+          const r = await call(); const j = r.json || {};
+          const okReal = j.ok === true && j.sourceUnchanged === true
+            && /^[0-9a-f]{64}$/.test(String(j.sourceChecksum || ""))
+            && j.sourceChecksum === j.backupChecksum && j.backupChecksum === j.restoredChecksum
+            && Number(j.sheetCount) > 0 && Number.isFinite(Number(j.rtoMs))
+            && Number.isFinite(Number(j.rpoMs));
+          check("backup", `REAL-BACKUP-${label}`, okReal ? "PASS" : (/unknown_action|unsupported|forbidden/i.test(String(j.error || "")) ? "BLOCKED" : "FAIL"),
+            okReal ? `backup=${j.backupName} sheets=${j.sheetCount} rows=${j.totalRows} lockedRows=${j.lockedRows} retakeRows=${j.retakeRows} baselineLinks=${j.baselineLinks} checksum=${String(j.sourceChecksum).slice(0, 16)}… RTO=${j.rtoMs}ms RPO=${j.rpoMs}ms sourceUnchanged=true`
+              : `real backup chưa đạt: ${clean(j.error || j.code || `http=${r.httpStatus}`)}`);
+        } catch (e: any) { check("backup", `REAL-BACKUP-${label}`, "FAIL", errText(e)); }
+      }
     } catch (e: any) {
       if (String(e?.message || e) !== "BLOCKED_PINNED_ENDPOINTS") {
         check("manifest", "VERIFIER-ERROR", "FAIL", errText(e));
@@ -798,7 +820,7 @@ export default function Wp06BrowserVerifier({ currentUser }: { currentUser: any 
       <h1 className="text-xl font-extrabold">WP-06 — kiểm chứng live evidence (TEST)</h1>
       <p className="text-sm">
         Chỉ chạy khi bấm nút, trên Deploy Preview TEST đã xác minh với tài khoản quản lý.
-        Seed phân trang và backup/restore/rollback ghi vào backend TEST; không chạm Production,
+        Seed phân trang và backup thật tạo bản sao Drive TEST cách ly; không ghi đè spreadsheet đang dùng, không chạm Production,
         không hiển thị token hay URL đầy đủ.
       </p>
       <div className="flex flex-wrap items-center gap-2">
