@@ -112,7 +112,16 @@ const dedupeRows = (rows: any[]) => {
   return out;
 };
 const inputCls = "mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:text-sm";
-const btnCls = "min-h-11 rounded-[9px] px-3 font-bold";
+const btnCls = "inline-flex min-h-11 items-center justify-center rounded-[9px] px-3 text-center font-bold leading-snug";
+// Nhãn nguồn sổ đăng ký cho người dùng: mã kỹ thuật backend:* không lộ ra UI/CSV.
+const registerSourceLabel = (source?: string) => {
+  const value = String(source || "").trim();
+  if (!value) return "Máy chủ";
+  if (value === "backend:official_exam" || value.startsWith("backend:official")) return "Kết quả kiểm tra chính thức đã ghi nhận";
+  if (value.startsWith("backend:mock")) return "Kết quả thi thử đã ghi nhận";
+  if (value.startsWith("backend:")) return "Dữ liệu đã ghi nhận trên máy chủ";
+  return value;
+};
 const fmtDate = (v?: string) => qualityDateLabel(v, true) === "Chưa ghi" ? "Chưa ghi thời gian" : qualityDateLabel(v, true);
 const toLocalInput = (v?: string) => { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
@@ -143,6 +152,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [busy, setBusy] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [listPage, setListPage] = useState(1);
+  const [listSearch, setListSearch] = useState("");
+  const [listStatusFilter, setListStatusFilter] = useState("all");
   const [makeupForm, setMakeupForm] = useState<any>({});
   const [lessonMethod, setLessonMethod] = useState<"upload"|"direct">("upload");
   const [selectedLessonFile, setSelectedLessonFile] = useState<File|null>(null);
@@ -173,7 +184,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const loadRef = useRef(load); loadRef.current = load;
   const notifyChanged = () => window.dispatchEvent(new Event("cds:records-changed"));
   useEffect(() => { loadRef.current(); }, [currentUser?.id]);
-  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); }, [effectiveArea]);
+  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setListSearch(""); setListStatusFilter("all"); }, [effectiveArea]);
   useEffect(() => {
     if (!["interactive", "spaced_review"].includes(type)) return;
     const guard = sessionGuard();
@@ -473,7 +484,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (type === "register") {
       let aggregate: any = null; try { aggregate = JSON.parse(p.aggregate || "null"); } catch { /* sổ cũ chưa có tổng hợp */ }
       let adjustments: any[] = []; try { adjustments = JSON.parse(p.adjustmentHistory || "[]"); } catch { /* lịch sử cũ */ }
-      return `${registerUnitLabel(r) ? `${registerUnitLabel(r)} · ` : ""}Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${p.source || "máy chủ"}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${formatViScore(aggregate.averageScore)}` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${formatViScore(adjustments[adjustments.length - 1].from, 0)} → ${formatViScore(adjustments[adjustments.length - 1].to, 0)}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
+      return `${registerUnitLabel(r) ? `${registerUnitLabel(r)} · ` : ""}Kỳ ${p.period || "—"} · ${learnerName(p.learnerId || r.learnerId)} · Kết quả: ${p.result || "Chưa có kết quả đã ghi nhận"} · Nguồn: ${registerSourceLabel(p.source)}${aggregate ? ` · Tổng hợp ${aggregate.count} kết quả${aggregate.averageScore != null ? `, điểm bình quân ${formatViScore(aggregate.averageScore)}` : ""}` : ""}${adjustments.length ? ` · Đã điều chỉnh ${adjustments.length} lần (gần nhất: ${formatViScore(adjustments[adjustments.length - 1].from, 0)} → ${formatViScore(adjustments[adjustments.length - 1].to, 0)}, căn cứ: ${adjustments[adjustments.length - 1].basis})` : ""}${r.status === "locked" ? " · Đã khóa kỳ" : ""}`;
     }
     if (type === "inspection") {
       let history: any[] = []; try { history = JSON.parse(p.history || "[]"); } catch { /* hồ sơ cũ */ }
@@ -601,8 +612,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                 }}>{attendanceStatusLabel(a)}</button>)}
                 {["absent", "excused"].includes(pt.attendanceStatus) && pt.completionStatus !== "completed" && !pt.makeupAssignmentId && ["published", "completed"].includes(x.status) && (() => { const k = `${x.id}:${pt.userId}`; const mf = makeupForm[k] || {}; return (
                   <span className="flex flex-wrap items-center gap-2">
-                    <input aria-label="Lý do học bù" placeholder="Lý do học bù *" className={inputCls} value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
-                    <input aria-label="Hạn học bù" type="datetime-local" className={inputCls} value={mf.deadline || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, deadline: e.target.value } })} />
+                    <input aria-label="Lý do học bù" placeholder="Lý do học bù *" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
+                    <input aria-label="Hạn học bù" type="datetime-local" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.deadline || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, deadline: e.target.value } })} />
                     <button type="button" disabled={busy || !mf.reason?.trim() || !mf.deadline} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => { setBusy(true); try { await militiaService.makeupCentralizedSession(x.id, pt.userId, mf.reason.trim(), new Date(mf.deadline).toISOString(), x.lessonVersion || undefined); setMsg(`Đã giao học bù cho ${pt.learnerName || "người học"}.`); await loadSessions(); } catch (e: any) { setMsg(e.message || "Chưa giao được học bù."); } finally { setBusy(false); } }}>Giao học bù</button>
                   </span>); })()}
                 {pt.makeupAssignmentId && <span className="font-semibold">Học bù: {pt.makeupReason || "đã giao"}{pt.makeupDeadline ? ` · hạn ${fmtDate(pt.makeupDeadline)}` : ""}{pt.lessonVersion ? ` · bài giảng ${pt.lessonVersion}` : ""}</span>}
@@ -610,9 +621,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             ))}
           </article>
         ))}
-        {!sessionsError && !visibleSessions.length && <p className="rounded-lg bg-[var(--app-color-surface-soft)] p-4 text-center font-semibold">{manager ? "Chưa có buổi học tập trung nào." : "Chưa có buổi học tập trung đã công bố."}</p>}
+        {!loading && !sessionsError && !visibleSessions.length && <p className="rounded-lg bg-[var(--app-color-surface-soft)] p-4 text-center font-semibold">{manager ? "Chưa có buổi học tập trung nào." : "Chưa có buổi học tập trung đã công bố."}</p>}
       </div>
-      {manager && (() => {
+      {manager && visibleSessions.length > 0 && (() => {
         const agg = interactivePhaseAggregate(rows);
         // Same standard as report/backend: actual sessions only (draft/
         // approved/cancelled personnel excluded), denominator is the unique
@@ -662,12 +673,26 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const lockedUnitPeriods = lockedRegisterUnitPeriods(rows, learnerUnitOf);
   const lockedLabels = lockedRegisterLabels(rows, learnerUnitOf);
   const PAGE_SIZE = 50;
-  const pageCount = Math.max(1, Math.ceil(listRows.length / PAGE_SIZE));
+  const pageSize = effectiveArea === "admin-plan" ? 10 : PAGE_SIZE;
+  const planListTools = effectiveArea === "admin-plan" && manager;
+  const listStatusOptions = Array.from(new Set(listRows.map(r => String(r.status || "")))).filter(Boolean);
+  const filteredRows = !planListTools ? listRows : listRows.filter(r => {
+    if (listStatusFilter !== "all" && String(r.status || "") !== listStatusFilter) return false;
+    const query = normKey(listSearch);
+    if (!query) return true;
+    const p = r.payload || {};
+    const haystack = normKey([p.title, p.questionText, p.basis, p.audience, p.approver, p.source, p.instructor, p.topic, p.period, p.result,
+      learnerName(p.learnerId || r.learnerId), statusVn(r.status), recordSummary(r)].filter(Boolean).join(" "));
+    return query.split(" ").every(word => haystack.includes(word));
+  });
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(listPage, pageCount);
-  const pagedRows = listRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagedRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
   return (
     <section className="mx-auto w-full min-w-0 max-w-6xl space-y-4 px-0 py-4 sm:px-4" aria-label={AREAS[effectiveArea].heading}>
-      <h2 className="sr-only">{AREAS[effectiveArea].heading}</h2>
+      {/* No sr-only heading here: the page h1 plus this section's aria-label
+          already name the area; a hidden duplicate polluted heading
+          navigation. The visible business title below is the h2. */}
       {effectiveArea === "learner-explore" && onNavigate && (
         <nav className="flex flex-wrap gap-2" aria-label="Khám phá thêm">
           <button type="button" onClick={() => onNavigate("legal")} className={`${btnCls} border bg-white`}>Pháp luật</button>
@@ -675,11 +700,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>Hỏi AI</button>
         </nav>
       )}
-      <nav className="flex flex-wrap gap-2" aria-label="Nghiệp vụ">{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "bg-[var(--app-color-brand-primary)] text-white" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
+      <nav className="flex flex-wrap gap-2" aria-label="Nghiệp vụ">{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "bg-[var(--app-color-brand-primary)] text-white" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
       {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-extrabold">{biz.title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-extrabold">{biz.title}</h2>
         {manager && biz.createLabel && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
         <form className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) { setEditing(null); setForm({}); setFormOpen(false); } }}>
@@ -730,7 +755,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       ) : answerCards}
       {opened && ["lesson","library","scenario"].includes(type) && (
         <article className="rounded-[10px] border bg-white p-4">
-          <h4 className="text-lg font-extrabold">{opened.payload?.title}</h4>
+          <h3 className="text-lg font-extrabold">{opened.payload?.title}</h3>
           <p className="text-sm">Phiên bản: {opened.payload?.versionLabel || "—"} · Nguồn: {opened.payload?.source || "—"}{opened.payload?.scope ? ` · Phạm vi: ${opened.payload.scope}` : ""}{opened.payload?.topic ? ` · Chủ đề: ${opened.payload.topic}` : ""}</p>
           {type === "scenario" && (
             <div className="mt-3 space-y-3">
@@ -784,17 +809,38 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       )}
       {type === "resolution_task" && (() => { const st = resolutionStats(rows); return (
         <p className="rounded-[10px] border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${formatViPercent(st.completionRate, 1)})`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
+      {planListTools && !["interactive", "spaced_review"].includes(type) && (
+        <div className="grid gap-2 rounded-[10px] border bg-white p-3 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label="Tìm và lọc danh sách">
+          <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
+            <input type="search" value={listSearch} placeholder="Tên, căn cứ, đối tượng, người học…"
+              onChange={e => { setListSearch(e.target.value); setListPage(1); }} className={inputCls} />
+          </label>
+          <label className="block min-w-0 text-sm font-semibold">Trạng thái
+            <select value={listStatusFilter} onChange={e => { setListStatusFilter(e.target.value); setListPage(1); }} className={inputCls}>
+              <option value="all">Mọi trạng thái</option>
+              {listStatusOptions.map(status => <option key={status} value={status}>{statusVn(status)}</option>)}
+            </select>
+          </label>
+          {(listSearch || listStatusFilter !== "all") && <button type="button" className={`${btnCls} border bg-white`}
+            onClick={() => { setListSearch(""); setListStatusFilter("all"); setListPage(1); }}>Xóa lọc</button>}
+          <p className="text-sm font-semibold sm:col-span-3" role="status">
+            {loading && !listRows.length ? "Đang tải danh sách…"
+              : filteredRows.length ? `Hiển thị ${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredRows.length)}/${filteredRows.length} bản ghi${filteredRows.length !== listRows.length ? ` (tổng ${listRows.length})` : ""} · Trang ${safePage}/${pageCount}`
+              : listRows.length ? `Không có bản ghi phù hợp tìm kiếm/bộ lọc (tổng ${listRows.length} bản ghi).` : "Chưa có bản ghi nào trong mục này."}
+          </p>
+        </div>
+      )}
       <div className="space-y-2">
         {pagedRows.map(r => (
           <article key={r.id} className="rounded-[10px] border bg-white p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div><strong>{r.payload?.title || r.payload?.questionText || biz.label}</strong>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{r.payload?.title || r.payload?.questionText || biz.label}</strong>
                 <p className="text-sm">Trạng thái: {statusVn(r.status)}</p>
-                <p className="text-sm">{recordSummary(r)}</p></div>
-              <div className="flex flex-wrap gap-2">
+                <p className="break-words text-sm [overflow-wrap:anywhere]">{recordSummary(r)}</p></div>
+              <div className="flex flex-wrap items-start gap-2">
                 {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button type="button" onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
               {manager && <div className="flex flex-wrap gap-2">
-                <details><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border bg-white px-3 font-bold">Thao tác thêm</summary><div className="mt-2 flex flex-wrap gap-2">{!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                <details><summary className="flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border bg-white px-3 text-center font-bold leading-snug">Thao tác thêm</summary><div className="mt-2 flex flex-wrap gap-2">{!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                 </div></details>
                 {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button type="button" key={to} onClick={() => transition(r, to)} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{label}</button>)}
               </div>}</div>
@@ -815,16 +861,16 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             )}
           </article>
         ))}
-        {!loading && !loadError && !listRows.length && !(type === "interactive" || type === "spaced_review") && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{manager ? "Chưa có dữ liệu cho mục này." : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
+        {!loading && !loadError && !filteredRows.length && !(type === "interactive" || type === "spaced_review") && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{manager ? (listRows.length ? "Không có bản ghi phù hợp tìm kiếm/bộ lọc hiện tại." : "Chưa có dữ liệu cho mục này.") : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
         {!loading && !loadError && (type === "interactive" || type === "spaced_review") && !visible.length && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{type === "spaced_review" ? "Chưa có câu hỏi đến hạn ôn." : "Chưa có câu hỏi trong buổi học đang mở."}</p>}
       </div>
-      {listRows.length > PAGE_SIZE && <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <span>Hiển thị {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, listRows.length)}/{listRows.length} bản ghi · Trang {safePage}/{pageCount}</span>
+      {filteredRows.length > pageSize && <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+        <span>Hiển thị {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRows.length)}/{filteredRows.length} bản ghi · Trang {safePage}/{pageCount}</span>
         <button type="button" className={`${btnCls} border bg-white disabled:opacity-50`} disabled={safePage <= 1} onClick={() => setListPage(safePage - 1)}>Trang trước</button>
         <button type="button" className={`${btnCls} border bg-white disabled:opacity-50`} disabled={safePage >= pageCount} onClick={() => setListPage(safePage + 1)}>Trang sau</button>
       </div>}
       {type === "register" && lockedLabels.length > 0 && <p className="text-sm font-semibold">Sổ đã khóa theo đơn vị/kỳ: {lockedLabels.join("; ")}. Đơn vị/kỳ đã khóa chỉ đọc/xuất, không ghi thêm hoặc điều chỉnh; đơn vị khác cùng kỳ vẫn ghi được.</p>}
-      {type === "register" && visible.length > 0 && <button type="button" className={`${btnCls} border bg-white`} onClick={() => { const blob = new Blob([registerCsv(visible.map(r => ({ ...r.payload, learnerName: learnerName(r.payload?.learnerId || r.learnerId), status: statusVn(r.status) })))], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "so-dang-ky-ket-qua.csv"; a.click(); }}>Xuất sổ đăng ký CSV</button>}
+      {type === "register" && visible.length > 0 && <button type="button" className={`${btnCls} border bg-white`} onClick={() => { const blob = new Blob([registerCsv(visible.map(r => ({ ...r.payload, source: registerSourceLabel(r.payload?.source), learnerName: learnerName(r.payload?.learnerId || r.learnerId), status: statusVn(r.status) })))], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "so-dang-ky-ket-qua.csv"; a.click(); }}>Xuất sổ đăng ký CSV</button>}
       {pendingConfirm && (
         <ConfirmDialog
           key={`${pendingConfirm.title}|${pendingConfirm.inputLabel || ""}`}

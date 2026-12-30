@@ -34,6 +34,7 @@ import { examHistoryDisplay } from "../utils/examHistoryLoad";
 import { reportLoadDisplay } from "../utils/reportLoad";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
+import { organizationSubtreeStats, paginateRows } from "../utils/adminDisplay";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
@@ -70,6 +71,43 @@ export interface AdminPanelProps {
   onRetryExams?: () => void | Promise<void>;
   activeSection?: AdminPanelSection;
   embedded?: boolean;
+}
+
+
+/** Bảng báo cáo dài: phân trang 10 dòng/trang phía hiển thị (số liệu và
+ *  xuất CSV vẫn toàn bộ), trang tự kẹp khi bộ lọc đổi số dòng. */
+function ReportRowsTable({ headers, rows }: { headers: string[]; rows: string[][] }) {
+  const [page, setPage] = useState(1);
+  const rowsSignature = `${rows.length}|${rows[0]?.join("|") || ""}|${rows[rows.length - 1]?.join("|") || ""}`;
+  useEffect(() => { setPage(1); }, [rowsSignature]);
+  const view = paginateRows(rows, page, 10);
+  return (
+    <div className="space-y-2">
+      <div className="overflow-auto rounded-[9px] border border-[var(--app-color-divider)]">
+        <table className="w-full min-w-[560px] text-left text-caption">
+          <thead><tr>{headers.map(header => (
+            <th scope="col" key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
+          ))}</tr></thead>
+          <tbody>{view.rows.map((row, rowIndex) => (
+            <tr key={rowIndex} className="border-t border-[var(--app-color-divider)]">
+              {row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 font-semibold">{cell}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {view.total > 10 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-caption font-bold text-[var(--app-color-text-muted)]">
+          <span>Hiển thị {view.from}–{view.to} / {view.total} dòng · Trang {view.page}/{view.totalPages}</span>
+          <span className="flex gap-2">
+            <button type="button" disabled={view.page <= 1} onClick={() => setPage(view.page - 1)}
+              className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 font-extrabold disabled:opacity-50">Trang trước</button>
+            <button type="button" disabled={view.page >= view.totalPages} onClick={() => setPage(view.page + 1)}
+              className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 font-extrabold disabled:opacity-50">Trang sau</button>
+          </span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function AdminPanel({
@@ -134,6 +172,7 @@ export default function AdminPanel({
   // không hiện số một phần như số cuối sau tải lại.
   const [reportLoading, setReportLoading] = useState(true);
   const [reportReloadKey, setReportReloadKey] = useState(0);
+  const [auditVisibleCount, setAuditVisibleCount] = useState(10);
   // Bản số liệu đã xác nhận (nguồn Admin + examAttempts gộp xong) cho
   // đúng kỳ/kỳ kiểm tra; đang tải lại chỉ hiện bản này gắn nhãn cập nhật.
   const [reportConfirmedKey, setReportConfirmedKey] = useState<string | null>(null);
@@ -676,8 +715,11 @@ export default function AdminPanel({
   const selectedOrganization =
     flatOrganizations.find(item => item.organizationId === selectedOrganizationId) ||
     flatOrganizations[0];
+  // Số cây đơn vị gồm cả đơn vị trực thuộc (thống kê máy chủ là số trực
+  // tiếp từng đơn vị): cha không hiện 0 khi con có quân số.
+  const organizationDisplayStats = organizationSubtreeStats(organizationTree, organizationStats);
   const selectedStats = selectedOrganization
-    ? organizationStats.find(item => item.organizationId === selectedOrganization.organizationId)
+    ? organizationDisplayStats.get(selectedOrganization.organizationId)
     : undefined;
   const selectedAliases = selectedOrganization
     ? organizationAliases.filter(item => item.organizationId === selectedOrganization.organizationId)
@@ -721,7 +763,8 @@ export default function AdminPanel({
   };
 
   const renderOrganizationRow = (node: OrganizationTreeNode, depth = 0): React.ReactNode => {
-    const stats = organizationStats.find(item => item.organizationId === node.organizationId);
+    const stats = organizationDisplayStats.get(node.organizationId)
+      || organizationSubtreeStats([node], organizationStats).get(node.organizationId);
     const children = (node.children || []).map(child => renderOrganizationRow(child, depth + 1));
     const isSelected = selectedOrganizationId === node.organizationId;
     return (
@@ -738,7 +781,8 @@ export default function AdminPanel({
             <span className="block truncate text-caption font-extrabold">{node.displayName}</span>
             <span className="block truncate text-caption font-semibold text-[var(--app-color-text-muted)]">{node.shortName} • {organizationScopeLevelLabel(node.scopeLevel)}</span>
           </span>
-          <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-caption font-extrabold text-[var(--app-color-text-secondary)]">
+          <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-caption font-extrabold text-[var(--app-color-text-secondary)]"
+            title="Quân số gồm đơn vị trực thuộc" aria-label={`${stats?.memberCount || 0} thành viên gồm đơn vị trực thuộc`}>
             {stats?.memberCount || 0}
           </span>
         </button>
@@ -892,7 +936,7 @@ export default function AdminPanel({
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-2 text-center">
                       <p className="text-base font-extrabold text-[var(--app-color-text-primary)]">{selectedStats?.memberCount || 0}</p>
-                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Thành viên</p>
+                      <p className="text-caption font-bold text-[var(--app-color-text-muted)]">Thành viên (gồm đơn vị con)</p>
                     </div>
                     <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-2 text-center">
                       <p className="text-base font-extrabold text-green-700">{selectedStats?.activeCount || 0}</p>
@@ -904,6 +948,12 @@ export default function AdminPanel({
                     </div>
                   </div>
 
+                  {selectedStats && selectedStats.childMemberCount > 0 && (
+                    <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">
+                      Trực tiếp thuộc đơn vị: {selectedStats.directMemberCount} · thuộc đơn vị con: {selectedStats.childMemberCount}
+                    </p>
+                  )}
+
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-caption font-extrabold uppercase tracking-wider text-[var(--app-color-text-muted)]">Bí danh</p>
@@ -913,7 +963,7 @@ export default function AdminPanel({
                       {selectedAliases.length > 0 ? selectedAliases.map(alias => (
                         <div key={`${alias.alias}_${alias.organizationId}`} className="flex min-h-9 items-center justify-between rounded-[9px] bg-[var(--app-color-surface-soft)] px-3 text-caption">
                           <span className="font-bold text-[var(--app-color-text-primary)]">{alias.alias}</span>
-                          <span className="font-extrabold text-[var(--app-color-text-muted)]">{Math.round(alias.confidence * 100)}%</span>
+                          <span className="font-bold text-[var(--app-color-text-muted)]">{statusLabel(alias.status)}</span>
                         </div>
                       )) : (
                         <p className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-caption font-semibold text-[var(--app-color-text-muted)]">
@@ -1516,6 +1566,15 @@ export default function AdminPanel({
         const examTitleOf = (a: any) => exams.find(e => [e.id, (e as any).bankId].some(k => k && String(k) === String(a.examId)))?.title || a.examId;
         const summaryText = `${summary30.count} lượt · ${summary30.people} người · điểm TB ${summary30.average === null ? "chưa có" : formatViNumber(summary30.average, 1)} · đạt ${summary30.passRate === null ? "chưa có" : formatViPercent(summary30.passRate, 1)} (${summary30.passed}/${summary30.count}) · Giỏi ${summary30.classification["Giỏi"]} · Khá ${summary30.classification["Khá"]} · Đạt ${summary30.classification["Đạt"]} · Không đạt ${summary30.classification["Không đạt"]}`;
         const visibleQuestions = questions.filter(q => questionFilter === "all" || (q.assessmentTypes || []).includes(questionFilter as any) || q.type === questionFilter);
+        // Chưa xác minh xong nguồn kết quả thì không hiện 0 lượt/số tổng
+        // hợp giả; bản cũ (stale) chỉ hiện kèm cảnh báo có thể chưa đầy đủ.
+        const resultsUnverified = Boolean(examAttemptsLoadState) && !examHistoryGate.verified;
+        const resultsLoading = resultsUnverified && !examHistoryGate.canRetry;
+        const resultsHeading = resultsLoading
+          ? "KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — ĐANG TẢI…"
+          : resultsUnverified && !results.length
+            ? "KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHƯA TẢI ĐƯỢC"
+            : `KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHÍNH THỨC ${officialResults.length} LƯỢT · THI THỬ ${mockResults.length} LƯỢT`;
         const exportResults = () => downloadCsvReport(`ket-qua-kiem-tra-${new Date().toISOString().slice(0, 10)}.csv`, [
           ["Kỳ kiểm tra (bộ lọc)", resultExamId ? (exams.find(e => e.id === resultExamId)?.title || "Kỳ đã chọn") : "Tất cả kỳ kiểm tra"],
           ["Kết quả chính thức 30 ngày gần nhất", summaryText],
@@ -1572,11 +1631,11 @@ export default function AdminPanel({
               </div>
               <div className="space-y-1.5">
                 <span className="font-extrabold uppercase text-caption block">Chuyên đề kiểm tra (ngân hàng đã công bố hiện có {eligibleQuestions.filter(q => newExamSelectedTopicIds.includes(q.topicId)).length} câu thuộc chuyên đề đã chọn)</span>
-                <div className="space-y-1 bg-slate-50 p-3 rounded-[9px] max-h-36 overflow-y-auto">
+                <div className="space-y-1 bg-slate-50 p-3 rounded-[9px]">
                   {Array.from(new Map(eligibleQuestions.map(q=>[q.topicId,{id:q.topicId,title:resolveTopicTitle(q,{topics})}])).values()).map(t => (
                     <label key={t.id} className="flex min-h-11 items-center gap-2 font-semibold cursor-pointer">
                       <input type="checkbox" checked={newExamSelectedTopicIds.includes(t.id)} onChange={e => setNewExamSelectedTopicIds(e.target.checked ? [...newExamSelectedTopicIds, t.id] : newExamSelectedTopicIds.filter(id => id !== t.id))} className="w-4 h-4" />
-                      <span className="truncate">{t.title} · {eligibleQuestions.filter(q => q.topicId === t.id).length} câu đã công bố</span>
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{t.title} · {eligibleQuestions.filter(q => q.topicId === t.id).length} câu đã công bố</span>
                     </label>
                   ))}
                 </div>
@@ -1641,8 +1700,8 @@ export default function AdminPanel({
 
           <section className="pixel-surface space-y-3 p-4" aria-label="Kết quả kiểm tra">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-extrabold text-xs">KẾT QUẢ ĐÃ GHI NHẬN 30 NGÀY GẦN NHẤT — CHÍNH THỨC {officialResults.length} LƯỢT · THI THỬ {mockResults.length} LƯỢT</h4>
-              {results.length > 0 && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả</button>}
+              <h4 className="font-extrabold text-xs">{resultsHeading}</h4>
+              {results.length > 0 && !resultsUnverified && <button type="button" onClick={exportResults} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption">Xuất kết quả</button>}
             </div>
             <label className="block max-w-md text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra
               <select aria-label="Lọc kết quả theo kỳ kiểm tra" className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]"
@@ -1651,10 +1710,15 @@ export default function AdminPanel({
                 {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.title}{examAssessmentType(exam) === "mock" ? " (thi thử)" : " (chính thức)"}</option>)}
               </select>
             </label>
-            {examAttemptsLoadError
-              ? <p role="alert" className="rounded-[9px] bg-amber-50 p-3 text-caption font-bold text-amber-900">Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
-              : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị 100/${results.length} lượt mới nhất (CSV đủ ${results.length} lượt)` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
-            {!results.length && !examAttemptsLoadError && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
+            {resultsLoading
+              ? <p role="status" className="rounded-[9px] bg-slate-50 p-3 text-caption font-bold">Đang tải kết quả kiểm tra từ máy chủ… Chưa hiển thị số lượt khi chưa xác minh xong.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
+              : examAttemptsLoadError || resultsUnverified
+              ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] bg-amber-50 p-3 text-caption font-bold text-amber-900">
+                  <p>Chưa tải được kết quả kiểm tra từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.{results.length ? " Danh sách bên dưới là bản đã tải trước đó, có thể chưa cập nhật." : ""}</p>
+                  {onRetryExamAttempts && <button type="button" onClick={() => void onRetryExamAttempts()} className="min-h-11 shrink-0 rounded-[9px] bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Tải lại kết quả</button>}
+                </div>
+              : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị toàn bộ ${results.length} lượt trên trang này` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
+            {!results.length && !examAttemptsLoadError && !resultsUnverified && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
             {retakeGrant && (
               <form className="space-y-2 rounded-[9px] border border-[var(--app-color-border)] bg-white p-3" aria-label="Cấp phép kiểm tra lại"
                 onSubmit={async event => {
@@ -1687,8 +1751,8 @@ export default function AdminPanel({
                 </div>
               </form>
             )}
-            <div className="max-h-96 space-y-2 overflow-y-auto">
-              {results.length > 100 && <p className="text-caption font-semibold">Hiển thị toàn bộ {results.length} lượt (cuộn để xem; không cắt danh sách).</p>}
+            <div className="space-y-2">
+              {results.length > 100 && <p className="text-caption font-semibold">Hiển thị toàn bộ {results.length} lượt trên trang này (không cắt danh sách).</p>}
               {results.map(a => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] bg-slate-50 p-3 text-xs">
                   <span className="font-bold">{resolveAttemptKind(a, exams) === "mock" ? "Thi thử" : a.kind === "retake" || a.baselineAttemptId ? "Kiểm tra lại" : "Chính thức"} · {a.userName || learnerName(a.userId)} · {examTitleOf(a)}{a.forceStatus === "left_force" ? " · Đã ra khỏi lực lượng (giữ lịch sử)" : ""}</span>
@@ -1703,7 +1767,7 @@ export default function AdminPanel({
                 </div>
               ))}
             </div>
-            {quizAttempts.length > 0 && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập/luyện trắc nghiệm: {quizAttempts.length} lượt đã tải — tách riêng, không tính là kết quả kiểm tra chính thức.</p>}
+            {quizAttempts.length > 0 && !resultsLoading && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập/luyện trắc nghiệm: {quizAttempts.length} lượt đã tải — tách riêng, không tính là kết quả kiểm tra chính thức.</p>}
           </section>
         </div>
         );
@@ -1847,7 +1911,7 @@ export default function AdminPanel({
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {report.activity.map(metric => (
                 <div key={metric.label} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
-                  <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
+                  <p className="text-lg font-extrabold text-[var(--app-color-text-primary)]">{metric.value === null && (report.activityState === "error" || report.activityState === "unavailable") ? "Chưa tải được" : formatReportValue(metric.value, metric.suffix || "")}</p>
                   <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
                   {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
                 </div>
@@ -1859,9 +1923,13 @@ export default function AdminPanel({
               </p>
             )}
             {(report.activityState === "error" || report.activityState === "unavailable") && (
-              <p className="rounded-[10px] bg-amber-50 p-3 text-caption font-bold text-amber-900" role="alert">
-                Chưa tải được hoạt động học tập từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-caption font-bold text-amber-900" role="alert">
+                <p>Chưa tải được hoạt động học tập từ máy chủ nên 3 chỉ số hoạt động chưa có số. Đây là lỗi tải, không phải số liệu bằng 0.</p>
+                <button type="button" disabled={reportLoading} onClick={() => setReportReloadKey(key => key + 1)}
+                  className="min-h-11 shrink-0 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 font-extrabold disabled:opacity-60">
+                  {reportLoading ? "Đang tải…" : "Tải lại báo cáo"}
+                </button>
+              </div>
             )}
             </>)}
           </div>
@@ -1879,25 +1947,14 @@ export default function AdminPanel({
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {section.metrics.map(metric => (
                   <div key={metric.label} className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
-                    <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{formatReportValue(metric.value, metric.suffix || "")}</p>
+                    <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{metric.value === null && (section.state === "error" || section.state === "unavailable") ? "Chưa tải được" : formatReportValue(metric.value, metric.suffix || "")}</p>
                     <p className="text-caption font-bold text-[var(--app-color-text-muted)]">{metric.label}</p>
                     {metric.detail && <p className="mt-0.5 text-caption font-semibold text-[var(--app-color-text-muted)]">{metric.detail}</p>}
                   </div>
                 ))}
               </div>
               {section.rows.length > 0 && (
-                <div className="max-h-80 overflow-auto rounded-[9px] border border-[var(--app-color-divider)]">
-                  <table className="w-full min-w-[560px] text-left text-caption">
-                    <thead><tr>{section.headers.map(header => (
-                      <th scope="col" key={header} className="bg-[var(--app-color-surface-soft)] px-3 py-2 font-extrabold">{header}</th>
-                    ))}</tr></thead>
-                    <tbody>{section.rows.map((row, rowIndex) => (
-                      <tr key={rowIndex} className="border-t border-[var(--app-color-divider)]">
-                        {row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-2 font-semibold">{cell}</td>)}
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
+                <ReportRowsTable headers={section.headers} rows={section.rows} />
               )}
             </div>
           ))}
@@ -1910,9 +1967,9 @@ export default function AdminPanel({
               <p className={`rounded-[9px] p-3 text-caption font-semibold ${report.audit.state === "error" || report.audit.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
                 role={report.audit.state === "error" ? "alert" : undefined}>{report.audit.note}</p>
             )}
-            {report.audit.rows.length > 0 && (
-              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                {report.audit.rows.map((row, index) => (
+            {report.audit.rows.length > 0 && (<>
+              <div className="space-y-2">
+                {report.audit.rows.slice(0, auditVisibleCount).map((row, index) => (
                   <div key={`${row.time}-${index}`} className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-caption">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold">{row.actor}</span>
@@ -1925,7 +1982,13 @@ export default function AdminPanel({
                   </div>
                 ))}
               </div>
-            )}
+              {report.audit.rows.length > auditVisibleCount && (
+                <button type="button" onClick={() => setAuditVisibleCount(count => count + 20)}
+                  className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-caption font-extrabold">
+                  Xem thêm nhật ký ({auditVisibleCount}/{report.audit.rows.length})
+                </button>
+              )}
+            </>)}
             <div className="space-y-1">
               {report.sourceNotes.map(note => (
                 <p key={note} className="text-caption font-semibold leading-relaxed text-[var(--app-color-text-muted)]">{note}</p>

@@ -40,6 +40,7 @@ import { attemptInReportScope, isLeftForceRecord, isReportUnitScopeUser } from "
 import { Button, EmptyState } from "./ui";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { resolveTopicTitle } from "../utils/topicTitle";
+import { currentForceScopeUsers, withDisplayTimeout } from "../utils/adminDisplay";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -154,8 +155,19 @@ export default function PoliticalEducationQualityCenter({
       .then(remote => { if (!cancelled) { setRecords(remote); setRecordsError(false); } })
       .catch(() => { if (!cancelled) { setRecordsError(true); setMessage("Chưa tải được hồ sơ từ máy chủ. Đây là lỗi tải, không phải hồ sơ trống."); } })
       .finally(() => { if (!cancelled) setRecordsLoading(false); });
-    if (canManageQuality) setAssignmentReportState("loading");
-    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),canManageQuality?Promise.resolve({items:[]}):militiaService.myAchievements(),canManageQuality?militiaService.getAssignmentReport(1,50):Promise.resolve(null)]).then(([c,p,m,ar]:any[])=>{if(!cancelled&&canManageQuality){if(ar?.status==="fulfilled"&&ar.value?.participation){setAssignmentReport(ar.value);setAssignmentReportState("ok");}else setAssignmentReportState("error");}if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
+    // Báo cáo nhiệm vụ tải độc lập, không chờ nguồn thi đua chậm nhất;
+    // quá 15 giây chuyển sang lỗi tải + tải lại, không kẹt "Đang tải".
+    if (canManageQuality) {
+      setAssignmentReportState("loading");
+      withDisplayTimeout(militiaService.getAssignmentReport(1, 50))
+        .then((ar: any) => {
+          if (cancelled) return;
+          if (ar?.participation) { setAssignmentReport(ar); setAssignmentReportState("ok"); }
+          else setAssignmentReportState("error");
+        })
+        .catch(() => { if (!cancelled) setAssignmentReportState("error"); });
+    }
+    Promise.allSettled([canManageQuality?militiaService.achievementCandidates():Promise.resolve({items:[]}),militiaService.publishedAchievements(),canManageQuality?Promise.resolve({items:[]}):militiaService.myAchievements()]).then(([c,p,m]:any[])=>{if(!cancelled)setAchievements({candidates:c.status==="fulfilled"?c.value.items||[]:[],published:p.status==="fulfilled"?p.value.items||[]:[],mine:m.status==="fulfilled"?m.value.items||[]:[]});});
     return () => { cancelled = true; };
     // canManageQuality đổi (xem trước người học -> quản trị) phải tải lại
     // báo cáo nhiệm vụ; bản rỗng của phạm vi cũ không được giữ thành 0/0.
@@ -216,7 +228,12 @@ export default function PoliticalEducationQualityCenter({
   const approvedTopics = topics.filter(topic => topic.editorialStatus === "approved" || topic.editorialStatus === "published").length;
   const contentNeedingReview = topics.filter(topic => !topic.editorialStatus || topic.editorialStatus === "draft" || topic.editorialStatus === "reviewing" || topic.editorialStatus === "needs_update").length;
 
-  const learnerRisks = learners.map(learner => {
+  // KPI "Học viên cần theo dõi" tính trên quân số hiện tại thuộc phạm vi
+  // (cùng định nghĩa Báo cáo: hồ sơ lực lượng Yên Thế, khử trùng, loại đã
+  // ra khỏi lực lượng) — không tính trên mọi tài khoản MEMBER nên không
+  // vượt tổng quân số hiện tại.
+  const riskScopeLearners = canManageQuality ? currentForceScopeUsers(users) : learners;
+  const learnerRisks = riskScopeLearners.map(learner => {
     const learnerProgress = progress.filter(item => item.userId === learner.id);
     const completed = requiredTopics.length ? requiredTopics.filter(topic =>
       learnerProgress.some(item => item.topicId === topic.id && item.status === LearningStatus.COMPLETED)
@@ -287,7 +304,7 @@ export default function PoliticalEducationQualityCenter({
     : unitCompletion.state === "error" ? "Chưa tải được"
     : unitCompletionPercent === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(unitCompletionPercent);
   const unitCompletionDetail = unitCompletion.state === "loading" ? "Đang tải báo cáo nhiệm vụ bắt buộc từ máy chủ…"
-    : unitCompletion.state === "error" ? "Chưa tải được báo cáo nhiệm vụ từ máy chủ. Đây là lỗi tải, không phải 0 nhiệm vụ."
+    : unitCompletion.state === "error" ? "Chưa tải được báo cáo nhiệm vụ từ máy chủ (hoặc quá 15 giây). Đây là lỗi tải, không phải 0 nhiệm vụ — bấm Tải lại để thử lại."
     : `${unitCompletedSlots}/${unitRequiredSlots} nhiệm vụ bắt buộc đã đến hạn · Nguồn: báo cáo nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan và Báo cáo`;
   const completionSource = "Nguồn: báo cáo nhiệm vụ học tập bắt buộc trên hệ thống, cùng nguồn với Tổng quan và Báo cáo";
   const ownCompletion = dueMandatoryCompletion(topics, progress, [user.id]);
@@ -588,6 +605,13 @@ export default function PoliticalEducationQualityCenter({
       {recordsLoading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải hồ sơ chất lượng…</p>}
       {!recordsLoading && recordsError && <div role="alert" className="rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">Chưa tải được hồ sơ. <button type="button" onClick={() => setReloadKey(key => key + 1)} className="ml-2 min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button></div>}
 
+      {canManageQuality && assignmentReportState === "error" && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">
+          <span>Chưa tải được báo cáo nhiệm vụ từ máy chủ. Đây là lỗi tải, không phải 0 nhiệm vụ.</span>
+          <button type="button" onClick={() => setReloadKey(key => key + 1)} className="min-h-11 rounded-[9px] border bg-white px-3 font-extrabold">Tải lại</button>
+        </div>
+      )}
+
       <nav className="no-scrollbar flex gap-2 overflow-x-auto pb-1" aria-label="Chức năng chất lượng giáo dục chính trị">
         {visibleTabs.map(item => {
           const Icon = item.icon;
@@ -618,7 +642,7 @@ export default function PoliticalEducationQualityCenter({
             {(canManageQuality ? [
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionValue, unitCompletionDetail],
               ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : formatViScore(unitAverageScore), officialSummaryText(unitSummary)],
-              ["Học viên cần theo dõi", String(learnerRisks.length), "Chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn"],
+              ["Học viên cần theo dõi", String(learnerRisks.length), `${learnerRisks.length}/${riskScopeLearners.length} quân số hiện tại thuộc phạm vi · chưa học, quá hạn, điểm thấp hoặc chưa hoàn thành nhiệm vụ đến hạn`],
               ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành có minh chứng`]
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
