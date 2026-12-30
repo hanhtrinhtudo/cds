@@ -1337,7 +1337,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
   const wp04MobileWidth = Number(new URLSearchParams(location.search).get("wp04_mobile"));
   if (location.hostname === "deploy-preview-4--cdspct.netlify.app"
-      && [360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920].includes(wp04MobileWidth)) {
+      && [320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920].includes(wp04MobileWidth)) {
     return (
       <main className="min-h-dvh bg-slate-200 p-3" aria-label={`Xem trước mobile ${wp04MobileWidth}px`}>
         <p className="mx-auto mb-2 text-center text-sm font-bold" style={{ maxWidth: wp04MobileWidth }}>
@@ -1459,10 +1459,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             </div>
             <div className="hidden min-w-0 lg:block">
               <nav className="app-breadcrumb" aria-label="Đường dẫn">
-                {activeTab === "dashboard" ? <strong>Trang chủ</strong> : <>
-                  <button type="button" onClick={() => handleNavigate("dashboard")} className="min-h-11 font-medium hover:text-[var(--app-color-brand-primary)]">Trang chủ</button>
-                  <span aria-hidden="true">›</span>
-                  <strong>{breadcrumbLabels[activeTab] || "Trang chủ"}</strong>
+                {activeTab === "dashboard" ? <strong aria-current="page">Trang chủ</strong> : <>
+                  <button type="button" onClick={() => handleNavigate("dashboard")} className="app-breadcrumb-link">Trang chủ</button>
+                  <span aria-hidden="true" className="app-breadcrumb-separator">›</span>
+                  <strong aria-current="page">{breadcrumbLabels[activeTab] || "Trang chủ"}</strong>
                 </>}
               </nav>
             </div>
@@ -1475,10 +1475,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 type="button"
                 aria-label="Khu vực quản trị"
                 onClick={() => handleNavigate("admin")}
-                className={`app-top-action w-11 h-11 rounded-xl transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "bg-[var(--app-color-brand-gold)] text-emerald-950" : "bg-white/10 hover:bg-white/15 text-yellow-100"}`}
+                className={`app-top-action app-on-dark-action w-11 h-11 rounded-[9px] transition shrink-0 cursor-pointer flex items-center justify-center ${activeTab === "admin" ? "is-active" : ""}`}
                 title="Khu vực quản trị"
               >
-                <Shield size={14} />
+                <Shield size={20} aria-hidden="true" />
               </button>
             )}
 
@@ -1490,9 +1490,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 title="Thông báo"
                 aria-expanded={showNotificationPanel}
                 onClick={() => setShowNotificationPanel(!showNotificationPanel)}
-                className="app-top-action flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[9px] border border-white/15 bg-white/10 transition hover:bg-white/15"
+                className="app-top-action app-on-dark-action flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[9px] transition"
               >
-                <Bell size={20} />
+                <Bell size={20} aria-hidden="true" />
                 {notifications.length > 0 && (
                     <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--app-color-brand-primary-dark)] bg-[#e3c47c] px-1 text-[11px] font-extrabold text-[var(--app-color-brand-primary-dark)]">
                     {notifications.length}
@@ -1543,17 +1543,17 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               type="button"
               aria-label="Đăng xuất"
               onClick={() => setShowLogoutConfirm(true)}
-              className="app-top-action app-top-logout flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[9px] border border-white/15 bg-white/10 px-3 text-[#f3dfae] transition hover:bg-white/15 hover:text-white"
+              className="app-top-action app-top-logout app-on-dark-action flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[9px] px-3 transition"
               title="Đăng xuất"
             >
-              <LogOut size={18} />
+              <LogOut size={20} aria-hidden="true" />
               <span className="hidden text-sm font-bold lg:inline">Đăng xuất</span>
             </button>
           </div>
         </header>
         {previewAsLearner && isAdminRole && activeTab !== "admin" && (
           <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
-            <span>Chế độ xem trước giao diện người học. Quyền quản trị không được áp dụng trong màn hình này.</span>
+            <span>Xem trước giao diện người học — quyền quản trị không áp dụng tại đây.</span>
             <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
           </div>
         )}
@@ -1575,7 +1575,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                 <section className="pixel-surface mx-auto mt-8 max-w-xl p-6 text-center" role="alert" aria-labelledby="access-denied-title">
                   <Shield className="mx-auto text-[var(--app-color-brand-primary)]" size={36} aria-hidden="true" />
                   <h2 id="access-denied-title" className="mt-3 text-xl font-extrabold">Đồng chí không có quyền truy cập khu vực này</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-muted)]">Tính năng quản trị chỉ hiển thị và sử dụng với tài khoản giảng viên, chính trị viên, lãnh đạo/chỉ huy hoặc quản trị viên theo thẩm quyền. Tài khoản người học sử dụng nhiệm vụ, học tập, chất lượng cá nhân, luyện tập, kiểm tra, tra cứu, tin tức và Hỏi AI.</p>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--app-color-text-muted)]">Khu vực này dành cho cán bộ quản lý theo thẩm quyền.</p>
                   <button type="button" onClick={() => handleNavigate("dashboard")} className="mt-5 min-h-11 rounded-[10px] bg-[var(--app-color-brand-primary)] px-5 font-extrabold text-white">Về trang chủ người học</button>
                 </section>
               ) : null}
@@ -1692,13 +1692,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   return (
                     <><h1 className="mb-3 text-2xl font-extrabold">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                       {[
-                        { label: "Tin tức và tra cứu văn bản chính sách", desc: "Tin chính thức, văn bản Công báo Chính phủ", icon: Newspaper, go: () => handleNavigate("news") },
-                        { label: "Trợ lý AI", desc: "Hỏi đáp theo chuyên đề, có nguồn tham chiếu", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
-                        { label: "Pháp luật", desc: "Tình huống và kiến thức pháp luật", icon: Scale, go: () => handleNavigate("legal") }
+                        { label: "Tin tức và tra cứu văn bản chính sách", icon: Newspaper, go: () => handleNavigate("news") },
+                        { label: "Trợ lý AI", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
+                        { label: "Pháp luật", icon: Scale, go: () => handleNavigate("legal") }
                       ].map(item => (
                         <button key={item.label} type="button" onClick={item.go} className="flex h-full min-h-11 min-w-0 items-start gap-3 overflow-hidden rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-emerald-800/30">
                           <item.icon size={22} className="mt-0.5 shrink-0 text-[var(--app-color-brand-primary)]" aria-hidden="true" />
-                          <span className="min-w-0"><span className="block break-words text-body font-extrabold leading-snug text-[var(--app-color-text-primary)]">{item.label}</span><span className="mt-0.5 block break-words text-body-s leading-snug text-[var(--app-color-text-muted)]">{item.desc}</span></span>
+                          <span className="min-w-0 break-words text-body font-extrabold leading-snug text-[var(--app-color-text-primary)]">{item.label}</span>
                         </button>
                       ))}
                     </section><CdsV2Center currentUser={learnerUser} users={users} questions={allQuestions} topics={assignedTopics} area="learner-explore" previewAsLearner={previewAsLearner} /><PoliticalEducationQualityCenter
@@ -1816,7 +1816,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   className={`motion-nav-item flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${active ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
                 >
                   <Icon size={18} className={active ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} aria-hidden="true" />
-                  <AppCaption as="span" className="app-bottom-nav-label whitespace-nowrap font-bold tracking-tight">{item.label}</AppCaption>
+                  <AppCaption as="span" color={active ? "brand" : "muted"} className="app-bottom-nav-label whitespace-nowrap font-bold tracking-tight">{item.label}</AppCaption>
                 </button>
               );
             })}

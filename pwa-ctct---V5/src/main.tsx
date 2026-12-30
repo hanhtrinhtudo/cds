@@ -19,7 +19,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
     if (!this.state.hasError) return this.props.children;
     return (
       <main className="flex min-h-dvh items-center justify-center bg-[#f4f1ea] px-4 text-center">
-        <section className="w-full max-w-lg rounded-2xl border border-[#d8c49a] bg-white p-6 shadow-sm">
+        <section role="alert" className="w-full min-w-0 max-w-lg break-words rounded-2xl border border-[#d8c49a] bg-white p-5 shadow-sm sm:p-6">
           <p className="text-sm font-bold uppercase tracking-wide text-[#8f1d22]">BAN CHQS XÃ YÊN THẾ</p>
           <h1 className="mt-2 text-2xl font-extrabold text-[#172033]">Trung tâm Giáo dục Chính trị số</h1>
           <p className="mt-3 leading-relaxed text-slate-600">

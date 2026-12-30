@@ -2455,7 +2455,7 @@ html.dark-mode {
 }
 .motion-card:hover { box-shadow: none; }
 :where(button, a[href], input, select, textarea, summary, [role="button"], [role="tab"]):focus-visible {
-  outline: 3px solid rgba(47,82,51,.55);
+  outline: 3px solid var(--app-color-brand-primary);
   outline-offset: 2px;
 }
 :where(input, select, textarea) { font-size: 16px; }
@@ -2532,4 +2532,165 @@ html.dark-mode {
 #learning-topics-list-grid > *,
 #news-grid-list > * {
   min-width: 0;
+}
+
+/* ===== WP-05 FINAL UI-01/UI-03: dark nav + action hierarchy =====
+   One on-dark action variant shared by learner top bar, Admin top bar and
+   the desktop sidebar. Measured on --app-color-nav-dark (#234026):
+   white text 11.46:1, muted #dce8dc 9.07:1, accent #f3dfae 8.72:1,
+   hover bg (white 14%) white text 7.47:1, active bg (white 22%) 5.89:1,
+   focus outline #f3dfae 8.72:1 (>=3:1), border (white 38%) 3.07:1.
+   Disabled keeps >=4.5:1 text instead of opacity-50 (which measured
+   4.17:1 for white on this nav). */
+:root {
+  --app-color-nav-dark: #234026;
+  --app-color-on-dark: #ffffff;
+  --app-color-on-dark-muted: #dce8dc;
+  --app-color-on-dark-accent: #f3dfae;
+  --app-color-on-dark-border: rgba(255, 255, 255, .38);
+  --app-color-on-dark-hover: rgba(255, 255, 255, .14);
+  --app-color-on-dark-active: rgba(255, 255, 255, .22);
+}
+.app-desktop-sidebar,
+#admin-command-topbar,
+.app-top-bar {
+  background: var(--app-color-nav-dark) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action {
+  border: 1px solid var(--app-color-on-dark-border) !important;
+  background: rgba(255, 255, 255, .08) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action:hover:not(:disabled) {
+  background: var(--app-color-on-dark-hover) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action:active:not(:disabled),
+.app-on-dark-action[aria-expanded="true"]:not(:disabled) {
+  background: var(--app-color-on-dark-active) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action.is-active {
+  background: var(--app-color-on-dark-accent) !important;
+  border-color: var(--app-color-on-dark-accent) !important;
+  color: var(--app-color-nav-dark) !important;
+}
+.app-on-dark-action.is-active:hover:not(:disabled) {
+  background: var(--app-color-on-dark-accent) !important;
+  color: var(--app-color-nav-dark) !important;
+}
+.app-on-dark-action:disabled {
+  background: rgba(255, 255, 255, .06) !important;
+  border-color: var(--app-color-on-dark-border) !important;
+  color: #d3dfd3 !important;
+  cursor: not-allowed;
+}
+/* Focus must be visible on both surfaces: solid brand outline on light
+   (>=3:1 on white), gold outline on the dark nav (the previous
+   the previous alpha-green outline measured 1.15:1 on #234026). */
+:where(button, a[href], input, select, textarea, summary, [role="button"], [role="tab"]):focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: 2px;
+}
+.app-top-bar :where(button, a[href]):focus-visible,
+#admin-command-topbar :where(button, a[href]):focus-visible,
+.app-desktop-sidebar :where(button, a[href], summary):focus-visible {
+  outline: 3px solid var(--app-color-on-dark-accent);
+  outline-offset: 2px;
+}
+/* Shared-component disabled state: explicit colours, never opacity, so
+   text stays >=4.5:1 and the control still reads as unavailable. */
+.motion-interactive:disabled,
+.motion-chip:disabled {
+  background: #e9ede9;
+  border-color: var(--app-color-border-strong);
+  color: #3f4c63;
+  cursor: not-allowed;
+}
+.motion-interactive.app-on-dark-action:disabled {
+  background: rgba(255, 255, 255, .06) !important;
+  border-color: var(--app-color-on-dark-border);
+  color: #d3dfd3;
+}
+/* Breadcrumb on the dark learner top bar. */
+.app-breadcrumb { color: var(--app-color-on-dark-muted); }
+.app-breadcrumb strong { color: var(--app-color-on-dark); }
+.app-breadcrumb-separator { color: var(--app-color-on-dark-muted); }
+.app-breadcrumb-link {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  color: var(--app-color-on-dark-muted);
+  font-weight: 600;
+}
+.app-breadcrumb-link:hover { color: var(--app-color-on-dark-accent); text-decoration: underline; }
+.app-breadcrumb-link:active { color: var(--app-color-on-dark); }
+/* Desktop sidebar nav: light active pill on dark green (the earlier red
+   gradient !important silently beat the final light-active rule). */
+.app-desktop-nav-item { color: #e6eee6 !important; }
+.app-desktop-nav-item:hover { background: rgba(255, 255, 255, .10) !important; color: #fff !important; }
+.app-desktop-nav-item:active { background: rgba(255, 255, 255, .18) !important; }
+.app-desktop-nav-item.is-active {
+  background: #f4f6f3 !important;
+  border-color: rgba(216, 185, 120, .55) !important;
+  color: var(--app-color-nav-dark) !important;
+  box-shadow: none !important;
+}
+.app-desktop-nav-item.is-active svg { color: var(--app-color-nav-dark) !important; }
+.app-desktop-nav-item:disabled { color: #c9d6c9 !important; cursor: not-allowed; }
+.app-desktop-brand-subtitle { color: var(--app-color-on-dark-muted) !important; }
+.app-desktop-more { border-top-color: rgba(255, 255, 255, .22) !important; }
+.app-desktop-more summary { min-height: 44px; color: var(--app-color-on-dark-muted) !important; }
+.app-desktop-more summary:hover { background: rgba(255, 255, 255, .10) !important; color: #fff !important; }
+/* Admin section nav (light surface): explicit hover/active/focus. */
+.app-admin-nav-item:hover { color: var(--app-color-text-primary); }
+.app-admin-nav-item:active { background: var(--app-color-section); }
+.app-admin-nav-item.is-active:hover { color: #fff; }
+.app-admin-nav-item.is-active:active { background: var(--app-color-brand-primary-dark); }
+/* Learner bottom nav: active label/icon share the brand colour. */
+.app-bottom-nav button:hover { background: var(--app-color-surface-soft); }
+.app-bottom-nav button:active { background: var(--app-color-section); }
+
+/* WP-05 FINAL responsive/state audit (320/375/390/768/1024/1280/1440/1920):
+   320px is the tightest case. Bottom-nav labels wrap instead of clipping
+   (whitespace-nowrap + overflow:hidden cut "Trang chủ"/"Khám phá" in a
+   ~53px cell at 320px); header keeps 44px actions and wraps unit text;
+   table scroll regions contain overscroll and show keyboard focus.
+   No horizontal-overflow masking anywhere. */
+.app-bottom-nav .app-bottom-nav-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  text-align: center;
+  overflow-wrap: break-word;
+  line-height: 1.12;
+}
+.app-table-scroll {
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.app-table-scroll:focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 340px) {
+  /* 320px budget, worst case 3 header actions: padding 16 + header gap 4
+     + mark 28 + brand gap 4 + actions 3x44 + action gaps 8 = 192,
+     leaving 128px for unit title/subtitle (wraps, never clipped). */
+  .app-top-bar { padding-inline: 8px !important; gap: 4px; }
+  .app-top-brand { gap: 4px; }
+  .app-top-brand-mark { width: 28px; height: 28px; flex: 0 0 28px; font-size: 13px; }
+  .app-top-actions { gap: 4px; }
+  .app-top-unit-title { font-size: clamp(11.5px, 3.8vw, 12.5px) !important; }
+  .app-top-unit-subtitle { font-size: 10px; }
+  .app-bottom-nav-label { font-size: 10px; letter-spacing: -0.04em; }
+  #admin-command-topbar { padding-inline: 8px; }
+  #admin-command-topbar .admin-top-brand { gap: 6px; }
+  #admin-command-topbar .admin-top-actions { gap: 4px; }
+  .app-main-viewport { padding-inline: 8px !important; }
+  .auth-shell { padding-inline: 8px; }
+  .auth-form-panel { padding-inline: 16px; }
 }
