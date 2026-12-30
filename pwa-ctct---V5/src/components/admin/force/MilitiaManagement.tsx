@@ -56,6 +56,7 @@ import { cleanExamTitle, formatViDate, formatViDateTime, formatViPercent, format
 import { resolveTopicTitle } from "../../../utils/topicTitle";
 import { dedupeUsersByAccount, kpiWhileLoading } from "../../../utils/adminDisplay";
 import { ViDateInput, ViDateTimeInput } from "../../ui/ViDateInput";
+import PaginationControls, { pageView } from "../../ui/PaginationControls";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -142,6 +143,7 @@ export default function MilitiaManagement({
   const [forceStatusFilter, setForceStatusFilter] = useState("all");
   const [accountFilter, setAccountFilter] = useState("all");
   const [selectedId, setSelectedId] = useState("");
+  const [peoplePage, setPeoplePage] = useState(1);
   const [draft, setDraft] = useState({ villageId: "", militiaCategory: "", forceStatus: "active", position: "", joinedForceAt: "", note: "" });
   const [resetPassword, setResetPassword] = useState("");
   const [resetHandoff, setResetHandoff] = useState<{ fullName: string; username: string; temporaryPassword: string } | null>(null);
@@ -341,6 +343,7 @@ export default function MilitiaManagement({
     || a.fullName.localeCompare(b.fullName, "vi")
   ), [accountFilter, categoryFilter, displayPeople, forceStatusFilter, query, villageFilter, villages]);
 
+  const peopleView = pageView(filteredPeople, peoplePage, 20);
   const selectedPerson = people.find(person => person.id === selectedId) || null;
   useEffect(() => {
     if (!selectedPerson) return;
@@ -898,22 +901,22 @@ export default function MilitiaManagement({
       {canManage && effectiveSubtab === "list" && (
         <div className="space-y-3">
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Tìm họ tên, tài khoản, điện thoại, chức vụ" aria-label="Tìm dân quân" className={`${inputClass} xl:col-span-2`} />
-            <select value={villageFilter} onChange={event => setVillageFilter(event.target.value)} aria-label="Lọc thôn/bản" className={inputClass}>
+            <input value={query} onChange={event => { setQuery(event.target.value); setPeoplePage(1); }} placeholder="Tìm họ tên, tài khoản, điện thoại, chức vụ" aria-label="Tìm dân quân" className={`${inputClass} xl:col-span-2`} />
+            <select value={villageFilter} onChange={event => { setVillageFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc thôn/bản" className={inputClass}>
               <option value="all">Tất cả thôn/bản</option>
                   <option value="no_village">Không theo thôn/bản</option>
               {villages.map(village => <option key={village.id} value={village.id}>{village.name}</option>)}
             </select>
-            <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} aria-label="Lọc đối tượng" className={inputClass}>
+            <select value={categoryFilter} onChange={event => { setCategoryFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc đối tượng" className={inputClass}>
               <option value="all">Tất cả đối tượng</option>
               {MILITIA_CATEGORIES.map(category => <option key={category.code} value={category.code}>{category.label}</option>)}
             </select>
             <div className="grid grid-cols-2 gap-2">
-              <select value={forceStatusFilter} onChange={event => setForceStatusFilter(event.target.value)} aria-label="Lọc trạng thái lực lượng" className={inputClass}>
+              <select value={forceStatusFilter} onChange={event => { setForceStatusFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc trạng thái lực lượng" className={inputClass}>
                 <option value="all">Tất cả trạng thái lực lượng</option>
                 {FORCE_STATUSES.map(status => <option key={status.code} value={status.code}>{status.label}</option>)}
               </select>
-              <select value={accountFilter} onChange={event => setAccountFilter(event.target.value)} aria-label="Lọc tài khoản" className={inputClass}>
+              <select value={accountFilter} onChange={event => { setAccountFilter(event.target.value); setPeoplePage(1); }} aria-label="Lọc tài khoản" className={inputClass}>
                 <option value="all">Tất cả trạng thái tài khoản</option>
                 <option value="active">Đang hoạt động</option>
                 <option value="pending">Chờ phê duyệt</option>
@@ -1034,7 +1037,7 @@ export default function MilitiaManagement({
 
           {filteredPeople.length ? (
             <div className="grid gap-2 lg:grid-cols-2">
-              {filteredPeople.map(person => {
+              {peopleView.rows.map(person => {
                 const village = resolveVillage(person.villageId || person.village, villages).village;
                 const learning = learningByPerson.get(person.id);
                 return (
@@ -1068,6 +1071,7 @@ export default function MilitiaManagement({
           ) : (
             <EmptyState title="Chưa có hồ sơ phù hợp" />
           )}
+          <PaginationControls {...peopleView} label="hồ sơ người học" onPageChange={setPeoplePage} />
         </div>
       )}
 
