@@ -428,7 +428,7 @@ export default function ResultsAndRanking({
   return (
     <AppPage variant="plain" id="results-and-ranking-tab">
       <AppContainer bleed>
-        <AppStack gap="md"><h1 className="sr-only">Hồ sơ</h1>
+        <AppStack gap="md"><h1 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Hồ sơ</h1>
       
       {/* Dynamic Sub-tab selector */}
       <div className="pixel-surface-flat mx-auto flex w-full max-w-[520px] shrink-0 p-1 text-center text-sm font-semibold lg:mx-0">
@@ -464,7 +464,7 @@ export default function ResultsAndRanking({
           description="Không thể cập nhật kết quả mới. Một số thông tin có thể chưa được hiển thị."
         />
       )}
-      {subTab === "profile" && profileLoading && (
+      {subTab === "profile" && profileLoading && !profile && (
         <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang đồng bộ hồ sơ học tập…</p>
       )}
       {subTab === "profile" && !profileLoading && (profileError || unifiedProfile.partial) && (
@@ -486,7 +486,7 @@ export default function ResultsAndRanking({
           <option value="">Tất cả kỳ kiểm tra</option>
           {examOptions.map(option => <option key={option.key} value={option.key}>{option.apiSource === "mock" ? "Thi thử — " : "Kiểm tra chính thức — "}{cleanExamTitle(option.title)}</option>)}
         </select>
-        {remoteLoading && <p className="text-caption text-[var(--app-color-text-muted)]">Đang tải kết quả...</p>}
+        {remoteLoading && remoteResults.length === 0 && remoteLeaderboard.length === 0 && <p className="text-caption text-[var(--app-color-text-muted)]">Đang tải kết quả...</p>}
       </div>
       )}
 
@@ -632,7 +632,7 @@ export default function ResultsAndRanking({
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading ? "Đang tải nhiệm vụ…" : "Chưa có nhiệm vụ học tập được giao."}</p>
+              <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading && !profile ? "Đang tải nhiệm vụ…" : "Chưa có nhiệm vụ học tập được giao."}</p>
             )}
             <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${formatViScore(unifiedProfile.summary.practiceAverage)}` : ""}</p></div>

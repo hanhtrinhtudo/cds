@@ -520,7 +520,7 @@ export default function AITutor({
                   {ownWrongAnswers.length ? ` · ${ownWrongAnswers.length} câu sai đã ghi nhận` : ""}.
                   Câu trả lời tách căn cứ đã duyệt khỏi phần giải thích tham khảo; AI không thay cán bộ giảng dạy.</span>
               ) : (
-                <span>Chưa chọn tài liệu đối chiếu. AI chỉ trả lời khi có học liệu đã duyệt đúng chủ đề; không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
+                <span>Chưa chọn tài liệu đối chiếu. Không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
               )}
             </div>
             {aiStatus === "unconfigured" && (
@@ -567,7 +567,6 @@ export default function AITutor({
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
               <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
-              <p className="mt-2 text-sm text-[var(--app-color-text-muted)]">Không nhập thông tin mật. Đối chiếu câu trả lời với tài liệu chính thức.</p>
               <div className="mt-5 grid w-full max-w-[680px] lg:max-w-[920px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
                 {presets.map(preset => (
                   <button
@@ -596,7 +595,7 @@ export default function AITutor({
 
           {loading && <ChatBubble role="model" content={null} loading />}
 
-          {errorMsg && (
+          {errorMsg && aiStatus !== "unavailable" && (
             <div className="mr-auto flex max-w-[94%] flex-wrap items-center gap-2 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800" role="alert">
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>

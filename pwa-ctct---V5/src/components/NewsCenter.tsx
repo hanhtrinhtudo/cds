@@ -26,7 +26,7 @@ const categories = [
 
 function NewsImage({ src, alt, className, label = "Tin tức và chính sách" }: { src?: string; alt: string; className: string; label?: string }) {
   const [failedSrc, setFailedSrc] = useState("");
-  const resolvedSrc = src || NEWS_IMAGE_FALLBACK_URL;
+  const resolvedSrc = src?.trim() || NEWS_IMAGE_FALLBACK_URL;
   // Ảnh nguồn lỗi thì thay bằng ảnh dự phòng của ứng dụng; ảnh dự phòng cũng
   // lỗi mới hiện khối màu có nhãn, không để khung ảnh trống.
   if (failedSrc === resolvedSrc && resolvedSrc !== NEWS_IMAGE_FALLBACK_URL) {
@@ -462,7 +462,7 @@ export default function NewsCenter({ news, activeNewsArg, onClearNewsArg, onNavi
                 src={getNewsImageUrl(item)}
                 alt=""
                 label={newsCategory}
-                className="aspect-[16/9] max-h-44 w-full rounded-[8px] bg-[var(--app-color-surface-soft)]"
+                className="aspect-[16/9] max-h-44 min-h-36 w-full rounded-[8px] bg-[var(--app-color-surface-soft)]"
               />
               <span className="min-w-0">
                 <span className="line-clamp-2 text-[16px] font-bold leading-snug text-[var(--app-color-text-primary)]">

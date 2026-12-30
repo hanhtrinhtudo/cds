@@ -175,7 +175,6 @@ export default function Dashboard({
           <section className="pixel-surface order-1 p-4 sm:p-5 lg:p-6" id="priority-task-box" aria-labelledby="today-task-title">
             <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--app-color-brand-primary)]">Hôm nay đồng chí cần làm</p>
-            {assignmentsLoading && !priorityTask && <p className="mt-2 text-sm font-semibold" role="status">Đang tải nhiệm vụ được giao…</p>}
             {(assignmentsError || Object.keys(sourceErrors).length>0) && <div className="mt-2 text-sm font-semibold text-amber-900" role="alert"><p>Chưa tải được: {[assignmentsError ? "nhiệm vụ được giao" : "", sourceErrors.records ? "bản ghi chất lượng" : "", sourceErrors.reviews ? "bài xem lại" : "", sourceErrors.sessions ? "lớp tập trung" : ""].filter(Boolean).join(", ")} (lỗi tải, không phải chưa có nhiệm vụ). Phần đã tải vẫn hiển thị.</p><button type="button" className="mt-1 min-h-11 font-bold underline" onClick={()=>setReloadTick(x=>x+1)}>Thử tải lại</button></div>}
             <h2 id="today-task-title" className="mt-2 text-lg font-bold leading-snug text-[var(--app-color-text-primary)] lg:text-xl">
               {priorityTask ? priorityTask.title : assignmentsLoading ? "Đang tải nhiệm vụ…" : assignmentsError ? "Chưa tải được nhiệm vụ" : "Đã hoàn thành các nhiệm vụ hiện có"}

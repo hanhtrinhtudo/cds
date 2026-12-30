@@ -87,6 +87,7 @@ const BUSINESS: Record<RecType, Business> = {
 const STATUS_VN: Record<string, string> = { cancelled: "Đã hủy", reviewed: "Đã duyệt", returned: "Trả lại bổ sung", proposed: "Đang đề xuất", announced: "Đã biểu dương", revoked: "Không phê duyệt/thu hồi", draft: "Đang soạn thảo", registered: "Đã đăng ký", approved: "Đã phê duyệt", active: "Đang thực hiện", closed: "Đã đóng", submitted: "Đã trình thông qua", published: "Đã phát hành", retired: "Đã lưu trữ", open: "Đang mở", question: "Đang nhận trả lời", answered: "Đã trả lời", scheduled: "Đã xếp lịch ôn", due: "Đến hạn ôn", completed: "Đã hoàn thành", locked: "Đã khóa kỳ", prepared: "Đã chuẩn bị", assigned: "Đã giao", in_progress: "Đang thực hiện" };
 const PHASE_VN: Record<string, string> = { pre: "Đầu buổi", mid: "Giữa buổi", post: "Cuối buổi" };
 const statusVn = (v?: string) => STATUS_VN[String(v || "")] || "Chưa xác định";
+const optionLabelVn = (value: string) => ({ correct: "Đúng", wrong: "Sai", true: "Đúng", false: "Sai" } as Record<string,string>)[value.trim().toLowerCase()] || value;
 const normKey = (v?: string) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const dedupeRows = (rows: any[]) => {
   const sorted = [...rows].sort((a, b) => (b.type === "register" && b.status === "locked" ? 1 : 0) - (a.type === "register" && a.status === "locked" ? 1 : 0)
@@ -511,7 +512,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
           <p className="mt-1 text-sm font-semibold">Trạng thái: {stateLabel}{mine ? " · Đồng chí đã trả lời" : type === "interactive" && open ? " · Đồng chí chưa trả lời" : ""}</p>
-          <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button type="button" key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{o}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
+          <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button type="button" key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{optionLabelVn(o)}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
           {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã tham gia và ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi."
             : myCorrectKnown ? `Đã tham gia và ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
             : "Đã tham gia và ghi nhận kết quả."} Không trả lời lại để tránh ghi trùng.</p>}
@@ -527,7 +528,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                 ? <p>Trả lời đúng: {agg.correct ?? "—"}/{agg.answered ?? "—"}{agg.correctRate == null ? " (chưa có trả lời)" : ` (${formatViPercent(agg.correctRate * 100, 1)})`}{agg.answered > 0 && (agg.correctRate ?? 1) < 0.7 ? " · Cần giảng lại nội dung này" : ""}</p>
                 : <p>Chưa công bố số trả lời đúng khi câu hỏi còn mở.</p>}
               <ul className="mt-1 list-disc pl-5">
-                {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{o}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${formatViPercent(n / agg.answered * 100, 1)} số đã trả lời)` : ""}`}</li>; })}
+                {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{optionLabelVn(o)}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${formatViPercent(n / agg.answered * 100, 1)} số đã trả lời)` : ""}`}</li>; })}
               </ul></> : <p>Chưa tải được tổng hợp chính thức từ máy chủ; không tự tính từ danh sách tham dự.</p>}
             </div>
           )}
@@ -665,7 +666,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const safePage = Math.min(listPage, pageCount);
   const pagedRows = listRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   return (
-    <section className="mx-auto w-full max-w-6xl space-y-4 p-4" aria-label={AREAS[effectiveArea].heading}>
+    <section className="mx-auto w-full min-w-0 max-w-6xl space-y-4 px-0 py-4 sm:px-4" aria-label={AREAS[effectiveArea].heading}>
       <h2 className="sr-only">{AREAS[effectiveArea].heading}</h2>
       {effectiveArea === "learner-explore" && onNavigate && (
         <nav className="flex flex-wrap gap-2" aria-label="Khám phá thêm">
@@ -676,7 +677,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       )}
       <nav className="flex flex-wrap gap-2" aria-label="Nghiệp vụ">{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "bg-[var(--app-color-brand-primary)] text-white" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
-      {loading && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
+      {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-extrabold">{biz.title}</h3>
         {manager && biz.createLabel && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
@@ -721,7 +722,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <button type="button" disabled={busy} onClick={() => void retryQueuedAnswers()} className={`${btnCls} border bg-white ml-2 disabled:opacity-50`}>Gửi lại khi có mạng</button>
         </div>
       )}
-      {answerCards}
+      {answerCards && type === "interactive" && !manager ? (
+        <details className="rounded-[10px] border bg-white" open={visible.some(r => r.status !== "closed")}>
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 py-3 font-extrabold">Câu hỏi trên lớp ({visible.length})</summary>
+          <div className="space-y-2 border-t border-[var(--app-color-divider)] p-3">{answerCards}</div>
+        </details>
+      ) : answerCards}
       {opened && ["lesson","library","scenario"].includes(type) && (
         <article className="rounded-[10px] border bg-white p-4">
           <h4 className="text-lg font-extrabold">{opened.payload?.title}</h4>

@@ -760,7 +760,7 @@ export default function OfficialExam({
         </div>
       )}
       {startError && <Alert variant="danger" title="Chưa mở được bài" description={startError} />}
-      {examsLoading && (
+      {examsLoading && availableExams.length === 0 && (
         <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status">
           Đang tải danh sách Thi thử và Kiểm tra chính thức...
         </div>
@@ -826,9 +826,6 @@ export default function OfficialExam({
                   onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, completedRemediation[0].id, true); }}>
                   Kiểm tra lại (chỉ khi đã được quản lý cấp phép)
                 </Button>
-              )}
-              {cardStatus === "active" && group.mode !== "mock" && !attempt && !historyDisplay.verified && (
-                <span className="mr-auto text-caption font-bold text-amber-900">{historyDisplay.canRetry ? "Chưa xác minh được lịch sử kiểm tra — thử lại tải lịch sử trước khi bắt đầu." : "Đang xác minh lịch sử kiểm tra…"}</span>
               )}
               {cardStatus === "active" && !startBlockReason && countResolution.valid && (group.mode === "mock"
                 ? !scopeBlocked
