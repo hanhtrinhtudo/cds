@@ -765,6 +765,7 @@ export default function OfficialExam({
           Đang tải danh sách Thi thử và Kiểm tra chính thức...
         </div>
       )}
+      {examsLoading && availableExams.length > 0 && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang cập nhật danh sách kiểm tra…</p>}
       {!examsLoading && examsLoadError && availableExams.length === 0 && (
         <EmptyState
           icon={<FileText size={24} />}
@@ -774,7 +775,7 @@ export default function OfficialExam({
         />
       )}
       {pendingStartExam && <ConfirmDialog open title="Bắt đầu thi thử?" description={`${cleanExamTitle(pendingStartExam.title)} · ${resolveExamQuestionCount(pendingStartExam, selectedTargets[`${pendingStartExam.backendExam ? "backend" : pendingStartExam.apiSource}:${pendingStartExam.bankId}`] || selectedTargets[pendingStartExam.bankId] || eligibleTargets(pendingStartExam, user)[0]?.key || "").label} · ${Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.`} confirmLabel={startingExamKey ? "Đang mở…" : "Bắt đầu"} cancelLabel="Chưa bắt đầu" loading={Boolean(startingExamKey)} onCancel={() => setPendingStartExam(null)} onConfirm={() => void handleStartExam(pendingStartExam, true)} />}
-      {!(examsLoadError && availableExams.length === 0) && grouped.map(group => {
+      {!(examsLoading && availableExams.length === 0) && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: UiExam) => examAvailability(exam).status;
         const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
         const groupExams = availableExams
@@ -860,13 +861,13 @@ export default function OfficialExam({
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <h2 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h2>
-              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{examsLoading && groupExams.length === 0 ? "Đang tải danh sách…" : `${currentExams.length} kỳ đang/sắp mở · ${historyExams.length} kỳ đã kết thúc`}</p>
+              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{`${currentExams.length} kỳ đang/sắp mở · ${historyExams.length} kỳ đã kết thúc`}</p>
             </div>
             {currentExams.length ? (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{currentExams.map(renderExamCard)}</div>
             ) : examsLoading ? (
               <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">
-                Đang tải danh sách {group.title}…
+                Danh sách {group.title.toLocaleLowerCase("vi")} sẽ hiển thị khi cập nhật xong.
               </div>
             ) : (
               <EmptyState

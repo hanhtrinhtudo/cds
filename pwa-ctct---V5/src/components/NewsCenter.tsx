@@ -40,15 +40,20 @@ function NewsImage({ src, alt, className, label = "Tin tức và chính sách" }
     );
   }
   return (
-    <img
-      src={resolvedSrc}
-      alt={alt}
-      className={`${className} object-cover object-center`}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setFailedSrc(resolvedSrc)}
-    />
+    <div className={`${className} relative overflow-hidden bg-gradient-to-br from-red-700 via-red-900 to-red-950`}>
+      <span className="absolute inset-x-0 bottom-0 p-4 text-sm font-bold text-white" aria-hidden="true">{label}</span>
+      <img
+        key={resolvedSrc}
+        src={resolvedSrc}
+        alt={alt}
+        className="absolute inset-0 h-full w-full object-cover object-center"
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onLoad={event => { if (!event.currentTarget.naturalWidth) setFailedSrc(resolvedSrc); }}
+        onError={() => setFailedSrc(resolvedSrc)}
+      />
+    </div>
   );
 }
 

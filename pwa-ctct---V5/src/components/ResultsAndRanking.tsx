@@ -293,16 +293,30 @@ export default function ResultsAndRanking({
   useEffect(() => {
     let active = true;
     setProfileLoading(true);
+    setProfileError("");
+    // Không để trạng thái tải treo vô hạn khi dịch vụ hồ sơ chậm: sau 12 giây
+    // chuyển sang lỗi có nút Tải lại, dữ liệu cục bộ đã hiện vẫn giữ nguyên.
+    // Kết quả đến muộn vẫn được nhận và xóa lỗi timeout.
+    const timeout = window.setTimeout(() => {
+      if (!active) return;
+      setProfileLoading(false);
+      setProfileError("Đồng bộ hồ sơ quá lâu. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại hồ sơ.");
+    }, 12000);
     learnerProfileService.load(user.id, {
       topics, progress, quizAttempts, examAttempts, remoteResults: remoteResults.filter((r: any) => r?.attemptId)
     }).then(loaded => {
       if (!active) return;
+      window.clearTimeout(timeout);
       setProfile(loaded);
       setProfileError("");
+      setProfileLoading(false);
     }).catch(() => {
-      if (active) setProfileError("Chưa đồng bộ được hồ sơ từ máy chủ. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại.");
-    }).finally(() => { if (active) setProfileLoading(false); });
-    return () => { active = false; };
+      if (!active) return;
+      window.clearTimeout(timeout);
+      setProfileLoading(false);
+      setProfileError("Chưa đồng bộ được hồ sơ từ máy chủ. Số liệu bên dưới có thể chưa đầy đủ; đồng chí bấm Tải lại.");
+    });
+    return () => { active = false; window.clearTimeout(timeout); };
     // Tải lại khi mở hồ sơ, khi kết quả kỳ thi về, hoặc khi bấm Tải lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id, profileReload, remoteResults]);
@@ -465,7 +479,7 @@ export default function ResultsAndRanking({
         />
       )}
       {subTab === "profile" && profileLoading && !profile && (
-        <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang đồng bộ hồ sơ học tập…</p>
+        <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">{displayTasks.length || displayRemoteResults.length ? "Đang cập nhật hồ sơ…" : "Đang đồng bộ hồ sơ học tập…"}</p>
       )}
       {subTab === "profile" && !profileLoading && (profileError || unifiedProfile.partial) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-sm font-semibold text-amber-950">
@@ -632,7 +646,7 @@ export default function ResultsAndRanking({
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading && !profile ? "Đang tải nhiệm vụ…" : "Chưa có nhiệm vụ học tập được giao."}</p>
+              <p className="text-sm text-[var(--app-color-text-muted)]">{profileLoading && !profile ? "Nhiệm vụ sẽ hiển thị khi đồng bộ xong." : "Chưa có nhiệm vụ học tập được giao."}</p>
             )}
             <div className="grid gap-2 text-center text-xs sm:grid-cols-4">
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${formatViScore(unifiedProfile.summary.practiceAverage)}` : ""}</p></div>

@@ -936,8 +936,8 @@ export default function LearningCenter({
 
       <header className="pt-1">
         <h1 id="learning-overview-title" className="text-2xl font-bold text-[var(--app-color-text-primary)]">Học tập</h1>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topicsDisplay.mode === "loading" || topicsDisplay.mode === "updating" ? "đang cập nhật…" : topicsDisplay.mode === "error" || topicsDisplay.mode === "stale" ? "chưa xác nhận (chưa tải được đầy đủ)" : (() => { const p = requiredTopicProgress(topics, new Map(topics.map(t => [t.id, { status: effectiveStatus(t) }]))); return p.total ? `${p.done}/${p.total} · ${formatPercentVi(p.percent ?? 0)}` : "Chưa có bài bắt buộc"; })()}</p>
-        {topicsDisplay.notice && <p role="status" className="mt-1 text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.notice}</p>}
+        {topicsDisplay.mode !== "loading" && <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Tiến độ bài bắt buộc: {topicsDisplay.mode === "error" ? "chưa xác nhận (chưa tải được đầy đủ)" : (() => { const p = requiredTopicProgress(topics, new Map(topics.map(t => [t.id, { status: effectiveStatus(t) }]))); return p.total ? `${p.done}/${p.total} · ${formatPercentVi(p.percent ?? 0)}` : "Chưa có bài bắt buộc"; })()}</p>}
+        {topicsDisplay.notice && topicsDisplay.mode !== "loading" && <p role="status" className="mt-1 text-sm font-semibold text-[var(--app-color-text-secondary)]">{topicsDisplay.notice}</p>}
       </header>
       {continueTopic && (
         <section className="pixel-surface flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5" aria-label="Tiếp tục học">
