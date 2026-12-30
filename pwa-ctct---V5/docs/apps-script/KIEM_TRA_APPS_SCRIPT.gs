@@ -27,7 +27,7 @@ const WP06_VERIFY_BUILD_ = 'WP06-live-evidence-v2';
 function wp06Ping_(){
   return { ok:true, environment:'test', service:'kiem_tra',
     build:WP06_VERIFY_BUILD_, version:WP06_VERIFY_BUILD_,
-    actions:['ping','health','listBanks','startAttempt','grantRetake','submit','results','adminResults','leaderboard'],
+    actions:['ping','health','listBanks','startAttempt','grantRetake','submit','results','adminResults','leaderboard','wp06.verify.realBackupRestore'],
     time: nowISO_() };
 }
 
@@ -1495,6 +1495,103 @@ function doGet(e){
   }catch(err){ return err_(err); }
 }
 
+
+function wp06Sha256_(text){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(text),Utilities.Charset.UTF_8).map(function(b){return ('0'+(b&0xff).toString(16)).slice(-2);}).join('');}
+
+/* WP-06 real TEST backup: copy the whole source spreadsheet in Drive,
+ * restore only inside that isolated copy, and return aggregate evidence.
+ * The live TEST spreadsheet is never overwritten. */
+function wp06RealBackupHash_(text) { return wp06Sha256_(String(text)); }
+function wp06RealBackupCell_(v) {
+  return v instanceof Date ? v.toISOString() : String(v == null ? '' : v);
+}
+function wp06RealBackupInventory_(ss) {
+  const sheets = ss.getSheets().slice().sort(function(a,b){return a.getName().localeCompare(b.getName());});
+  const out=[]; let totalRows=0,totalCells=0,lockedRows=0,retakeRows=0,baselineLinks=0,remediationLinks=0;
+  sheets.forEach(function(sheet){
+    const rows=Math.max(sheet.getLastRow(),0), cols=Math.max(sheet.getLastColumn(),0);
+    const values=rows&&cols?sheet.getRange(1,1,rows,cols).getValues():[];
+    const headers=values.length?values[0].map(wp06RealBackupCell_):[];
+    const body=values.slice(1);
+    const idColumns={};
+    headers.forEach(function(h,i){
+      if (!/(^id$|id$|attemptid|userid|resultid|baselineattemptid|authorizationid|remediationassignmentid)/i.test(h.replace(/[^a-z0-9]/gi,''))) return;
+      const vals=body.map(function(r){return wp06RealBackupCell_(r[i]).trim();}).filter(Boolean);
+      idColumns[h]={count:vals.length,unique:new Set(vals).size,checksum:wp06RealBackupHash_(vals.slice().sort().join('\n'))};
+      if (/baselineattemptid/i.test(h)) baselineLinks+=vals.length;
+      if (/remediationassignmentid/i.test(h)) remediationLinks+=vals.length;
+    });
+    body.forEach(function(r){
+      const joined=r.map(wp06RealBackupCell_).join(' ').toLowerCase();
+      if (/(^|[^a-z])(locked|register_locked|da_khoa|đã khóa)([^a-z]|$)/.test(joined)) lockedRows++;
+      if (/retake|kiem tra lai|kiểm tra lại/.test(joined)) retakeRows++;
+    });
+    totalRows+=Math.max(rows-1,0); totalCells+=rows*cols;
+    out.push({name:sheet.getName(),rows:Math.max(rows-1,0),columns:cols,
+      schemaChecksum:wp06RealBackupHash_(JSON.stringify(headers)),
+      checksum:wp06RealBackupHash_(JSON.stringify(values.map(function(r){return r.map(wp06RealBackupCell_);}))),
+      idColumns:idColumns});
+  });
+  return {sheetCount:out.length,totalRows:totalRows,totalCells:totalCells,
+    lockedRows:lockedRows,retakeRows:retakeRows,baselineLinks:baselineLinks,
+    remediationLinks:remediationLinks,sheets:out,
+    checksum:wp06RealBackupHash_(JSON.stringify(out.map(function(s){return [s.name,s.rows,s.columns,s.schemaChecksum,s.checksum];})))};
+}
+function wp06RealBackup_(body) {
+  if(String(body.confirm||'')!=='WP06_VERIFY_REAL_BACKUP_RESTORE') throw new Error('forbidden');
+  const actor=requireAuth_(body.token);
+  if(String(actor.role||'').toLowerCase()!=='admin') throw new Error('forbidden');
+  const runId=String(body.runId||'').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/.test(runId)) throw new Error('WP06_REAL_BACKUP_RUN_ID_INVALID');
+  const source=openExamSpreadsheet_();
+  const sourceName=String(source.getName()||'');
+  if (!/TEST/i.test(sourceName)) throw new Error('WP06_REAL_BACKUP_TEST_SOURCE_REQUIRED');
+  const lock=LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const backupName=(sourceName+'_WP06_BACKUP_'+runId).slice(0,180);
+    const existing=DriveApp.getFilesByName(backupName);
+    let backupFile=existing.hasNext()?existing.next():null;
+    const existed=!!backupFile;
+    const startedMs=Date.now();
+    const sourceBefore=wp06RealBackupInventory_(source);
+    let sourceUpdatedMs=startedMs;
+    try { sourceUpdatedMs=DriveApp.getFileById(source.getId()).getLastUpdated().getTime(); } catch(e) {}
+    if (!backupFile) backupFile=DriveApp.getFileById(source.getId()).makeCopy(backupName);
+    const backupCreatedMs=Date.now();
+    const copy=SpreadsheetApp.openById(backupFile.getId());
+    if (!/TEST/i.test(String(copy.getName()||''))) throw new Error('WP06_REAL_BACKUP_TEST_COPY_REQUIRED');
+    const copyBefore=wp06RealBackupInventory_(copy);
+    if (copyBefore.checksum!==sourceBefore.checksum) throw new Error('WP06_REAL_BACKUP_CHECKSUM_MISMATCH');
+    // Mutate then restore one cell in the isolated copy only.
+    const sheets=copy.getSheets();
+    if (!sheets.length) throw new Error('WP06_REAL_BACKUP_EMPTY');
+    const sheet=sheets[0], row=Math.max(sheet.getLastRow()+1,2);
+    const restoreStartMs=Date.now();
+    sheet.getRange(row,1).setValue('WP06_REAL_BACKUP_MUTATION_'+runId);
+    if (typeof SpreadsheetApp.flush==='function') SpreadsheetApp.flush();
+    const mutated=wp06RealBackupInventory_(copy);
+    sheet.getRange(row,1).setValue('');
+    if (typeof SpreadsheetApp.flush==='function') SpreadsheetApp.flush();
+    const restored=wp06RealBackupInventory_(copy);
+    const restoreMs=Date.now()-restoreStartMs;
+    if (mutated.checksum===copyBefore.checksum || restored.checksum!==copyBefore.checksum)
+      throw new Error('WP06_REAL_BACKUP_RESTORE_MISMATCH');
+    const sourceAfter=wp06RealBackupInventory_(source);
+    return {ok:true,environment:'test',service:'kiem_tra',build:WP06_VERIFY_BUILD_,
+      action:'wp06.verify.realBackupRestore',status:'completed',existing:existed,runId:runId,
+      sourceName:sourceName,backupName:backupName,backupCreatedAt:new Date(backupCreatedMs).toISOString(),
+      completedAt:new Date().toISOString(),sourceUnchanged:sourceAfter.checksum===sourceBefore.checksum,
+      sourceChecksum:sourceBefore.checksum,backupChecksum:copyBefore.checksum,
+      restoredChecksum:restored.checksum,sheetCount:sourceBefore.sheetCount,
+      totalRows:sourceBefore.totalRows,totalCells:sourceBefore.totalCells,
+      lockedRows:sourceBefore.lockedRows,retakeRows:sourceBefore.retakeRows,
+      baselineLinks:sourceBefore.baselineLinks,remediationLinks:sourceBefore.remediationLinks,
+      sheets:sourceBefore.sheets,rtoMs:restoreMs,
+      rpoMs:Math.max(0,startedMs-sourceUpdatedMs),
+      rollbackScope:'isolated-copy-only; live TEST spreadsheet not overwritten'};
+  } finally { lock.releaseLock(); }
+}
+
 function doPost(e){
   try{
     var body = {};
@@ -1516,6 +1613,7 @@ function doPost(e){
     if (String(body.action || '').toLowerCase() === 'submit') return ok_(submitOfficialExam_(body));
     if (String(body.action || '').toLowerCase() === 'results') return ok_(results_(body));
     if (String(body.action || '').toLowerCase() === 'adminresults') return ok_(adminResults_(body));
+    if (String(body.action || '').toLowerCase() === 'wp06.verify.realbackuprestore') return ok_(wp06RealBackup_(body));
     return err_('unknown_action');
   }catch(err){ return err_(err); }
 }
