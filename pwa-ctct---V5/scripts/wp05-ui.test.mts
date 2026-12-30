@@ -466,4 +466,32 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "831e77b empty states centred/full grid span");
 }
 
+
+// WP-05 FINAL live breadcrumb audit eb2bc2b: ancestor <button> must use the
+// authoritative on-dark variant; legacy top-bar button colour cannot win.
+{
+  const navDarkBg = token("--app-color-nav-dark");
+  ok(appSource.includes('className="app-breadcrumb app-breadcrumb--on-dark"'),
+    "eb2bc2b breadcrumb uses on-dark variant");
+  ok(css.includes(".app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link")
+    && css.includes(".app-top-bar .app-breadcrumb--on-dark :is(span, strong, svg)")
+    && css.includes('strong[aria-current="page"]'),
+    "eb2bc2b breadcrumb ancestor/separator/current/icon scoped on-dark");
+  ok(css.includes(".app-breadcrumb-link:hover:not(:disabled)")
+    && css.includes(".app-breadcrumb-link:active:not(:disabled)")
+    && css.includes(".app-breadcrumb-link:focus-visible")
+    && css.includes(".app-breadcrumb-link:disabled"),
+    "eb2bc2b breadcrumb hover/active/focus/disabled states");
+  ok(ratio(token("--app-color-on-dark-muted"), navDarkBg) >= 4.5,
+    "eb2bc2b breadcrumb ancestor text >= 4.5:1");
+  ok(ratio(token("--app-color-on-dark-accent"), blend("#ffffff", navDarkBg, 0.14)) >= 4.5,
+    "eb2bc2b breadcrumb hover text >= 4.5:1");
+  ok(ratio(token("--app-color-on-dark-muted"), blend("#ffffff", navDarkBg, 0.22)) >= 4.5,
+    "eb2bc2b breadcrumb active text >= 4.5:1");
+  ok(ratio(token("--app-color-on-dark-accent"), navDarkBg) >= 3,
+    "eb2bc2b breadcrumb focus/icon indicator >= 3:1");
+  ok(css.lastIndexOf(".app-breadcrumb--on-dark") > css.lastIndexOf(".app-top-bar button {"),
+    "eb2bc2b breadcrumb variant wins after legacy top-bar button rule");
+}
+
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
