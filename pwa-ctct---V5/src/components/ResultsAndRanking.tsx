@@ -293,8 +293,13 @@ export default function ResultsAndRanking({
     return () => { active = false; };
   }, [selectedBank, user.fullName, user.unitId, units, examOptions]);
 
+  const remoteResultsKey = remoteResults.map((r: any) => String(r?.attemptId || r?.id || "")).filter(Boolean).sort().join("|");
   useEffect(() => {
     let active = true;
+    if (profileLoadedForRef.current && profileLoadedForRef.current !== user.id) {
+      profileLoadedForRef.current = "";
+      setProfile(null);
+    }
     setProfileLoading(true);
     setProfileError("");
     setProfileRefreshNotice("");
@@ -344,7 +349,7 @@ export default function ResultsAndRanking({
     return () => { active = false; window.clearTimeout(timeout); };
     // Tải lại khi mở hồ sơ, khi kết quả kỳ thi về, hoặc khi bấm Tải lại.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user.id, profileReload, remoteResults]);
+  }, [user.id, profileReload, remoteResultsKey]);
 
   // Một nguồn số liệu duy nhất cho mọi mục trong hồ sơ.
   const unifiedProfile = profile || buildLearnerProfile({
@@ -497,7 +502,7 @@ export default function ResultsAndRanking({
         </button>
       </div>
 
-      {remoteFallback && (
+      {subTab === "leaderboard" && remoteFallback && (
         <Alert
           variant="warning"
           description="Không thể cập nhật kết quả mới. Một số thông tin có thể chưa được hiển thị."

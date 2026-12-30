@@ -1,5 +1,5 @@
 import { organizationScopeLevelLabel, organizationTypeLabel, statusLabel } from "../utils/statusLabels";
-import { cleanExamTitle, formatViDate, formatViDateTime, formatViMonthInText, formatViNumber, formatViPercent } from "../utils/display";
+import { cleanExamTitle, formatViDate, formatViDateTime, formatViMonthInText, formatViMonthLabel, formatViNumber, formatViPercent } from "../utils/display";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, Search, Link2 } from "lucide-react";
@@ -419,11 +419,18 @@ export default function AdminPanel({
     assessmentAttempts: reportData.assessmentAttempts, auditLogs: reportData.auditLogs,
     sources: reportData.sources, filters: reportFilters
   }), [users, topics, exams, reportData, reportFilters]);
-  const reportPlanOptions = reportData.qualityRecords.filter((r: any) => r.type === "plan");
+  const reportPlanRows = reportData.qualityRecords.filter((r: any) => r.type === "plan");
+  const reportPlanLabels = uniqueDisplayLabels(reportPlanRows.map((plan: any) => ({
+    label: plan.payload?.title || "Kế hoạch chưa đặt tên",
+    detail: [plan.unit, plan.payload?.period ? formatViMonthLabel(plan.payload.period) : "", statusLabel(plan.status)].filter(Boolean).join(" · "),
+  })));
+  const reportPlanOptions = reportPlanRows.map((plan: any, index: number) => ({ value: plan.id, label: reportPlanLabels[index] }));
   const reportLessonOptions = [
-    ...reportData.qualityRecords.filter((r: any) => r.type === "lesson").map((r: any) => ({ value: r.id, label: r.payload?.title || "Bài giảng" })),
-    ...topics.map(topic => ({ value: topic.id, label: topic.title }))
+    ...reportData.qualityRecords.filter((r: any) => r.type === "lesson").map((r: any) => ({ value: r.id, label: r.payload?.title || "Bài giảng chưa đặt tên", detail: [r.unit, statusLabel(r.status)].filter(Boolean).join(" · ") })),
+    ...topics.map(topic => ({ value: topic.id, label: topic.title, detail: [topic.category, editorialStatusLabel(topic.editorialStatus)].filter(Boolean).join(" · ") }))
   ].filter((option, index, all) => all.findIndex(item => item.value === option.value) === index);
+  const reportLessonLabels = uniqueDisplayLabels(reportLessonOptions);
+  const reportLessonDisplayOptions = reportLessonOptions.map((option, index) => ({ value: option.value, label: reportLessonLabels[index] }));
   const exportReport = () => {
     downloadCsvReport(
       `bao-cao-giao-duc-chinh-tri-${reportFilters.period}-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -1863,20 +1870,20 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   {REPORT_CATEGORY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
-              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kế hoạch
-                <select value={reportFilters.planId || ""} aria-label="Kế hoạch"
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Lọc theo kế hoạch
+                <select value={reportFilters.planId || ""} aria-label="Lọc theo kế hoạch"
                   onChange={event => setReportFilters(f => ({ ...f, planId: event.target.value || undefined }))}
                   className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả kế hoạch</option>
-                  {reportPlanOptions.map((plan: any) => <option key={plan.id} value={plan.id}>{plan.payload?.title || "Kế hoạch"}</option>)}
+                  {reportPlanOptions.map(plan => <option key={plan.value} value={plan.value}>{plan.label}</option>)}
                 </select>
               </label>
-              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Bài giảng / chuyên đề
-                <select value={reportFilters.lessonId || ""} aria-label="Bài giảng hoặc chuyên đề"
+              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Lọc theo bài giảng / chuyên đề
+                <select value={reportFilters.lessonId || ""} aria-label="Lọc theo bài giảng hoặc chuyên đề"
                   onChange={event => setReportFilters(f => ({ ...f, lessonId: event.target.value || undefined }))}
                   className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả bài giảng/chuyên đề</option>
-                  {reportLessonOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {reportLessonDisplayOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Kỳ kiểm tra

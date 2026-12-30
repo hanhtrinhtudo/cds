@@ -142,7 +142,7 @@ export default function OfficialExam({
     // Tải lại (kể cả sau lỗi) là đang tải: danh sách đã có vẫn giữ trên
     // màn hình, nhưng nhóm chưa có kỳ không hiện trạng thái trống/số 0
     // như kết quả đã xác nhận trong lúc chờ máy chủ.
-    setExamsLoading(true);
+    setExamsLoading(true); setSourceErrors({ mock: false, official: false });
     // Kỳ từ máy chủ ứng dụng (không có bankId Apps Script) giữ nguyên;
     // kỳ ngân hàng Apps Script chỉ lấy từ lần tải tươi này — nguồn lỗi
     // thì báo lỗi + tải lại, không lặng lẽ dùng danh sách cũ/thay thế.

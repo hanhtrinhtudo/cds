@@ -64,7 +64,7 @@ interface Props {
 }
 
 const tabs: Array<{ id: QualityTab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
-  { id: "overview", label: "Tổng quan", icon: BarChart3 },
+  { id: "overview", label: "Tổng quan chất lượng", icon: BarChart3 },
   { id: "remediation", label: "Bồi dưỡng", icon: HeartHandshake },
   { id: "discussion", label: "Thảo luận", icon: MessageSquareText },
   { id: "assessment", label: "Đánh giá", icon: ClipboardCheck },
@@ -636,7 +636,7 @@ export default function PoliticalEducationQualityCenter({
   return (
     <section className="space-y-3" id="political-education-quality-center">
       <header className="flex justify-end">
-        <details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold">Báo cáo</summary><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="secondary" leftIcon={<Download size={17} aria-hidden="true" />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button><Button type="button" variant="secondary" leftIcon={<Printer size={17} aria-hidden="true" />} onClick={() => window.print()}>In báo cáo</Button></div></details>
+        <details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold">Báo cáo chất lượng</summary><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="secondary" leftIcon={<Download size={17} aria-hidden="true" />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button><Button type="button" variant="secondary" leftIcon={<Printer size={17} aria-hidden="true" />} onClick={() => window.print()}>In báo cáo</Button></div></details>
       </header>
 
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}

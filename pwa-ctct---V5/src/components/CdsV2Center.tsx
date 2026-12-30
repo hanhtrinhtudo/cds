@@ -35,12 +35,12 @@ const AREAS: Record<Area, { heading: string; types: RecType[] }> = {
 };
 
 const BUSINESS: Record<RecType, Business> = {
-  plan: { type: "plan", label: "Kế hoạch", title: "Kế hoạch giáo dục", intro: "Đăng ký kế hoạch làm căn cứ truy vết bài giảng, nhiệm vụ và buổi học. Phần mềm không thay thế thẩm quyền phê duyệt.", createLabel: "Tạo kế hoạch", fields: [
+  plan: { type: "plan", label: "Kế hoạch", title: "Danh sách kế hoạch giáo dục", intro: "Đăng ký kế hoạch làm căn cứ truy vết bài giảng, nhiệm vụ và buổi học. Phần mềm không thay thế thẩm quyền phê duyệt.", createLabel: "Tạo kế hoạch", fields: [
     { key: "title", label: "Tên kế hoạch", required: true }, { key: "basis", label: "Căn cứ", required: true }, { key: "approver", label: "Cấp phê duyệt", required: true },
     { key: "audience", label: "Đối tượng", required: true }, { key: "program", label: "Nội dung/chương trình", kind: "textarea", required: true },
     { key: "startsAt", label: "Bắt đầu", kind: "datetime", required: true }, { key: "endsAt", label: "Kết thúc", kind: "datetime", required: true }, { key: "evidenceRef", label: "Minh chứng phê duyệt được phép lưu", required: true }],
     transitions: [["draft", "registered", "Đăng ký kế hoạch"], ["registered", "approved", "Ghi nhận phê duyệt"], ["approved", "active", "Đưa vào thực hiện"], ["active", "closed", "Đóng kế hoạch"]] },
-  lesson: { type: "lesson", label: "Bài giảng", title: "Bài giảng", intro: "Soạn thảo, trình thông qua, phê duyệt rồi mới phát hành; mỗi lần chuyển trạng thái giữ nguyên bản ghi.", createLabel: "Thêm bài giảng", fields: [
+  lesson: { type: "lesson", label: "Bài giảng", title: "Danh sách bài giảng", intro: "Soạn thảo, trình thông qua, phê duyệt rồi mới phát hành; mỗi lần chuyển trạng thái giữ nguyên bản ghi.", createLabel: "Thêm bài giảng", fields: [
     { key: "title", label: "Tên bài giảng", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
     { key: "source", label: "Nguồn tài liệu", required: true }, { key: "instructor", label: "Cán bộ giảng dạy", required: true }, { key: "versionLabel", label: "Phiên bản", required: true },
     { key: "objective", label: "Mục tiêu bài học", kind: "textarea", required: true }, { key: "content", label: "Nội dung bài giảng (khi soạn trực tiếp)", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn học liệu được phép" }, { key: "reviewQuestions", label: "Câu hỏi củng cố", kind: "textarea", required: true }, { key: "lessonsLearned", label: "Rút kinh nghiệm", kind: "textarea" }],
@@ -171,13 +171,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
 
   const sessionGuard = () => `${currentUser?.id || ""}:${localStorage.getItem("app_auth_token") || ""}`;
   const loadSessions = async (guard = sessionGuard()) => {
+    if (guard === sessionGuard()) setSessionsError("");
     try { const r:any = await militiaService.centralizedSessions(); if (guard !== sessionGuard()) return false; const items = r.items || r.sessions || [];
       const seen = new Set<string>(); setSessions(items.filter((x:any) => !seen.has(x.id) && seen.add(x.id))); setSessionsError(""); return true; }
     catch { if (guard === sessionGuard()) setSessionsError("Chưa tải được lịch học tập trung. Đây là lỗi tải, không phải chưa có buổi học."); return false; }
   };
   const load = async (silent = false): Promise<boolean> => {
     const guard = sessionGuard();
-    if (!silent) setLoading(true);
+    if (!silent) { setLoading(true); setLoadError(""); }
     let ok = true;
     try { const records = await educationQualityService.loadRemoteRecords(); if (guard !== sessionGuard()) return false; setRows(dedupeRows(records)); setLoadError("");
       // INT-03: official aggregate from backend per launch; never derive
@@ -706,7 +707,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const safePage = Math.min(listPage, pageCount);
   const pagedRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
   return (
-    <section className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-0 py-1 sm:px-2" aria-label={AREAS[effectiveArea].heading}>
+    <section className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-0 py-1 sm:px-2" aria-label={`Nghiệp vụ ${AREAS[effectiveArea].heading}`}>
       {/* No sr-only heading here: the page h1 plus this section's aria-label
           already name the area; a hidden duplicate polluted heading
           navigation. The visible business title below is the h2. */}
@@ -717,7 +718,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} border bg-white`}>Hỏi AI</button>
         </nav>
       )}
-      <nav className="flex flex-wrap gap-2" aria-label="Nghiệp vụ">{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
+      <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
       {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}

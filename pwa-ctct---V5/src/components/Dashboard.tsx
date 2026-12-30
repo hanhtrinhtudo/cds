@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   User,
   LearningTopic,
@@ -61,8 +61,12 @@ export default function Dashboard({
   const [sourceErrors, setSourceErrors] = useState<Record<string, boolean>>({});
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
+  const loadedUserRef = useRef("");
   useEffect(()=>{let active=true;const token=apiClient.getAuthToken();const guard=`${user.id}:${token||""}`;
-    setSourcesLoading(true);setServerReflections([]);setServerReviews([]);setSpacedReviews([]);setSessions([]);setMyAssignments([]);
+    setSourcesLoading(true);setSourceErrors({});
+    // Reload cùng tài khoản giữ dữ liệu đã tải (không chớp trống/cảnh báo cũ);
+    // đổi tài khoản mới xóa để không lộ dữ liệu người trước.
+    if(loadedUserRef.current!==user.id){loadedUserRef.current=user.id;setServerReflections([]);setServerReviews([]);setSpacedReviews([]);setSessions([]);setMyAssignments([]);}
     const still=()=>active&&guard===`${user.id}:${apiClient.getAuthToken()||""}`;
     Promise.allSettled([
       educationQualityService.loadRemoteRecords(),

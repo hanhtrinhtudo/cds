@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, ConfirmDialog, EmptyState, Input, Skeleton } from "./ui";
 import { formatViDateTime, formatViDateTimePrecise, formatViNumber, formatViPercent, formatViScore, formatViTime } from "../utils/display";
 import { statusBadgeVariant, statusLabel } from "../utils/statusLabels";
+import { BUILD_INFO } from "../config/buildInfo";
+import { WP05_CAPTURE_PLAN, WP05_RESPONSIVE_WIDTHS, wp05CaptureUrl, wp05ResponsiveProblems, type Wp05FrameMeasurement } from "../utils/wp05Responsive";
 
 type Check = { id: string; status: "PASS" | "FAIL"; detail: string };
 
@@ -39,7 +41,8 @@ const contrast = (fg: Rgba, bg: Rgba) => {
 const colorLabel = (c: Rgba | null) => c ? `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)}${c.a < 1 ? `,${c.a}` : ""})` : "unresolved";
 
 /**
- * WP-05 UI verifier (Deploy Preview TEST only, management role).
+ * WP-05 UI verifier (Deploy Preview TEST only; run once as Admin and once
+ * as Learner so responsive evidence covers both roles).
  * Pure presentation probes: no API writes, no register lock/unlock.
  */
 export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any }) {
@@ -212,6 +215,84 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         && unnamedButtons.length === 0 && langOk,
         `${imgsNoAlt.length} img without alt, ${inputsNoLabel.length} fields without label, ${unnamedButtons.length} unnamed buttons/links, lang=${document.documentElement.lang || "missing"}`);
       const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      // Responsive evidence: render the real app (same build/session) in
+      // exact-width same-origin frames for the signed-in role. Run this
+      // verifier once as Admin and once as Learner; each JSON export is
+      // one role's evidence and names its role/route/commit.
+      const isAdmin = currentUser?.role && currentUser.role !== "member";
+      const role = isAdmin ? "admin" : "learner";
+      const route = isAdmin ? "#/quan-tri" : "#/trang-chu";
+      const frameHost = document.getElementById("wp05-viewport-frames");
+      if (!frameHost) throw new Error("WP05_FRAME_HOST_MISSING");
+      const accessibleName = (doc2: Document, el: Element) => {
+        const labelledby = el.getAttribute("aria-labelledby");
+        const fromIds = labelledby ? labelledby.split(/\s+/).map(id => doc2.getElementById(id)?.textContent || "").join(" ") : "";
+        const id = el.getAttribute("id");
+        const label = id ? doc2.querySelector(`label[for="${id}"]`)?.textContent || "" : "";
+        return (el.getAttribute("aria-label") || fromIds || label
+          || (el as HTMLElement).innerText || el.getAttribute("alt")
+          || el.getAttribute("title") || el.getAttribute("placeholder") || "").trim();
+      };
+      const visibleIn = (win: Window, el: Element) => {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        const style = win.getComputedStyle(el as HTMLElement);
+        return r.width > 0 && r.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+      };
+      const measurements: Wp05FrameMeasurement[] = [];
+      for (const width of WP05_RESPONSIVE_WIDTHS) {
+        const frame = document.createElement("iframe");
+        frame.title = `CDS WP-05 ${role} ${width}px`;
+        frame.style.cssText = `width:${width}px;height:900px;max-width:none;border:0;outline:1px solid #94a3b8;background:#fff`;
+        frame.src = `${location.pathname}?wp05_frame=${width}${route}`;
+        frameHost.replaceChildren(frame);
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => reject(new Error(`WP05_${width}_LOAD_TIMEOUT`)), 30000);
+          frame.onload = () => { window.clearTimeout(timer); resolve(); };
+        });
+        const win = frame.contentWindow;
+        const doc2 = frame.contentDocument;
+        if (!win || !doc2) throw new Error(`WP05_${width}_DOCUMENT_UNAVAILABLE`);
+        for (let i = 0; i < 80; i++) {
+          const text = (doc2.body?.innerText || "").trim();
+          const controlsNow = [...doc2.querySelectorAll("button, a[href], input, select, textarea")]
+            .filter(el => visibleIn(win, el));
+          const shellReady = Boolean(doc2.querySelector("nav"))
+            && Boolean(doc2.querySelector("main, #admin-command-main, #app-main-viewport"))
+            && [...doc2.querySelectorAll("h1")].some(el => visibleIn(win, el))
+            && !doc2.querySelector("#auth-container, #app-loading-screen");
+          if (shellReady && text.length >= 20 && controlsNow.length > 0) break;
+          await wait(250);
+        }
+        const controls = [...doc2.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
+          .filter(el => visibleIn(win, el) && (el as HTMLElement).tabIndex >= 0);
+        const fields = [...doc2.querySelectorAll("input, select, textarea")].filter(el => visibleIn(win, el));
+        measurements.push({
+          role, route, width,
+          innerWidth: win.innerWidth, innerHeight: win.innerHeight,
+          scrollWidth: doc2.documentElement.scrollWidth,
+          controls: controls.length,
+          smallTouch: controls.filter(el => {
+            const r = (el as HTMLElement).getBoundingClientRect();
+            return r.width < 44 || r.height < 44;
+          }).length,
+          unnamed: controls.filter(el => !accessibleName(doc2, el)).length,
+          fieldsNoLabel: fields.filter(el => !accessibleName(doc2, el)).length,
+          h1Count: [...doc2.querySelectorAll("h1")].filter(el => visibleIn(win, el)).length,
+          renderedTextLength: (doc2.body?.innerText || "").trim().length,
+          overflowOffenders: [...doc2.querySelectorAll("body *")].filter(el => {
+            const r = (el as HTMLElement).getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && (r.right > win.innerWidth + 1 || r.left < -1);
+          }).slice(0, 8).map(el => {
+            const r = (el as HTMLElement).getBoundingClientRect();
+            return `${el.tagName.toLowerCase()}#${(el as HTMLElement).id || "-"} ${Math.round(r.left)}..${Math.round(r.right)}`;
+          }),
+        });
+        frame.remove();
+      }
+      const responsiveProblems = wp05ResponsiveProblems(measurements);
+      (window as any).__wp05Responsive = measurements;
+      check(`RWD-EXACT-WIDTHS-${role.toUpperCase()}`, responsiveProblems.length === 0,
+        `${measurements.map(m => `${m.width}:inner=${m.innerWidth}/scroll=${m.scrollWidth}/controls=${m.controls}/small=${m.smallTouch}/unnamed=${m.unnamed}/h1=${m.h1Count}`).join(" ")}${responsiveProblems.length ? ` problems=${responsiveProblems.join("; ")}` : ""}`);
       check("PERF-NAV-TIMING", Boolean(nav),
         nav ? `domContentLoaded ${Math.round(nav.domContentLoadedEventEnd)}ms, load ${Math.round(nav.loadEventEnd)}ms, viewport ${innerWidth}x${innerHeight}` : "no navigation timing");
     } catch (error: any) {
@@ -220,8 +301,17 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
       const passed = checks.filter(c => c.status === "PASS").length;
       const ev = {
         generatedAt: new Date().toISOString(), host: location.hostname,
+        commitRef: BUILD_INFO.commitRef, deployId: BUILD_INFO.deployId,
+        buildContext: BUILD_INFO.buildContext,
         viewport: { width: innerWidth, height: innerHeight },
         role: currentUser?.role || "", total: checks.length, passed, checks,
+        responsive: (window as any).__wp05Responsive || [],
+        capturePlan: WP05_CAPTURE_PLAN.map(item => ({
+          ...item,
+          url: wp05CaptureUrl(location.origin, location.pathname, item.width, item.route),
+          instruction: `Đặt viewport trình duyệt đúng ${item.width}px, đăng nhập vai ${item.role}, mở URL, chờ tải xong rồi chụp toàn viewport; dải TEST trong ảnh phải ghi actual=${item.width}. Lưu tên ${item.file}.`,
+        })),
+        limitation: "JSON này là bằng chứng của một vai; cần chạy cả Admin và Learner. Ảnh chụp màn hình chỉ có khi chụp thật theo capturePlan, verifier không tự tạo ảnh.",
       };
       setEvidence(ev); setRunning(false);
       say(`WP05 BROWSER VERIFIER ${passed}/${checks.length} PASS`);
@@ -231,7 +321,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
   return (
     <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-3 sm:p-4" aria-label="Kiểm chứng giao diện WP-05">
       <h1 className="text-xl font-extrabold">WP-05 UI Consistency — kiểm chứng trực quan (TEST)</h1>
-      <p className="text-sm">Không ghi dữ liệu, không khóa/mở sổ. Chạy ở nhiều độ rộng màn hình để kiểm chứng responsive.</p>
+      <p className="text-sm">Không ghi dữ liệu, không khóa/mở sổ. Chạy một lần bằng tài khoản Admin và một lần bằng tài khoản Người học; mỗi lần đo app thật ở đúng 320/375/390/768/1024/1280/1440/1920px và xuất JSON riêng theo vai. Ảnh chụp: đặt viewport đúng bề rộng trong capturePlan của JSON, mở URL ?wp05_capture=… rồi chụp toàn viewport.</p>
       <Button id="wp05-run" loading={running} onClick={() => void run()}>Chạy kiểm chứng</Button>
       <section id="wp05-probes" className="space-y-3" aria-label="Mẫu thành phần giao diện">
         <p className="app-lesson-text">Nội dung bài học mẫu với tên chuyên đề rất dài để kiểm tra xuống dòng trên màn hình hẹp mà không tràn ngang hay cắt chữ quan trọng.</p>
@@ -266,12 +356,13 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
         onCancel={() => setDialogOpen(false)}
         onConfirm={() => { dialogResult.current = "confirmed"; setDialogOpen(false); }}
       />
+      <div id="wp05-viewport-frames" className="max-w-full min-w-0 overflow-auto" aria-label="Khung render responsive WP-05" />
       {log.length > 0 && <pre className="whitespace-pre-wrap rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-sm" aria-live="polite">{log.join("\n")}</pre>}
       {evidence && (
         <Button variant="secondary" onClick={() => {
           const blob = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
           const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob); a.download = "wp05-browser-evidence.json"; a.click();
+          a.href = URL.createObjectURL(blob); a.download = `wp05-browser-evidence-${currentUser?.role === "member" ? "learner" : "admin"}.json`; a.click();
           URL.revokeObjectURL(a.href);
         }}>Tải bằng chứng JSON</Button>
       )}
