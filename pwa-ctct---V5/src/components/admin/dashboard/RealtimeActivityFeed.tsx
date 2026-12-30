@@ -1,7 +1,6 @@
 import React from "react";
-import { Clock3 } from "lucide-react";
 import { AnalyticsEventRecord } from "../../../services/analyticsService";
-import { AppCaption, AppHeading, AppText, EmptyState, Skeleton } from "../../ui";
+import { AppCaption, AppText, EmptyState, Skeleton } from "../../ui";
 import { eventLabel, finiteMetric, formatTime, resourceTitleLabel } from "./dashboardUtils";
 import { formatViPercent, formatViScore } from "../../../utils/display";
 import { canonicalUnitName } from "../../../utils/unitCatalog";
@@ -15,22 +14,16 @@ interface RealtimeActivityFeedProps {
 
 export default function RealtimeActivityFeed({ loading, available, events, onSelect }: RealtimeActivityFeedProps) {
   return (
-    <section className="pixel-surface p-4" id="realtime-activity-feed">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <AppHeading level="h2" variant="title">Nhật ký hoạt động gần đây</AppHeading>
-        </div>
-        <span aria-hidden="true" className="inline-flex"><Clock3 size={18} className="text-[var(--app-color-text-muted)]" /></span>
-      </div>
+    <section id="realtime-activity-feed" aria-label="Nhật ký hoạt động gần đây">
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /><Skeleton variant="list" /></div>}
 
       {!loading && !available && (
-        <EmptyState className="mt-3" title="Kho phân tích chưa sẵn sàng" description="Chưa thể hiển thị nhật ký hoạt động gần đây." />
+        <EmptyState className="mt-3" title="Chưa tải được nhật ký hoạt động" />
       )}
 
       {!loading && available && events.length === 0 && (
-        <EmptyState className="mt-3" title="Chưa có hoạt động mới" description="Khi học viên đăng nhập, học tập hoặc nộp bài, hoạt động sẽ xuất hiện tại đây." />
+        <EmptyState className="mt-3" title="Chưa có hoạt động mới" />
       )}
 
       {!loading && available && events.length > 0 && (

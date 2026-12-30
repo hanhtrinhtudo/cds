@@ -27,7 +27,7 @@ export default function CommandAlertsPanel({ loading, available, alerts, onSelec
       </div>
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /></div>}
-      {!loading && available && alerts.length === 0 && <EmptyState className="mt-3" title="Chưa đủ dữ liệu để phát hiện cảnh báo" description="Hệ thống sẽ hiển thị nội dung cần xử lý khi có dữ liệu phù hợp." />}
+      {!loading && available && alerts.length === 0 && <EmptyState className="mt-3" title="Chưa có cảnh báo" />}
 
       {!loading && available && alerts.length > 0 && (
         <div className="mt-3 space-y-2">

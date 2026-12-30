@@ -24,13 +24,12 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
       <div className="flex items-center justify-between gap-3">
         <div>
           <AppHeading level="h2" variant="title">Học viên có kết quả ôn tập</AppHeading>
-          <AppCaption>Điểm ôn tập trung bình theo kỳ và đơn vị đã chọn, cùng định nghĩa với chỉ số Tổng quan và Báo cáo.</AppCaption>
         </div>
         <span aria-hidden="true" className="inline-flex"><Medal size={18} className="text-amber-500" /></span>
       </div>
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /></div>}
-      {!loading && available && ranked.length === 0 && <EmptyState className="mt-3" title="Chưa có học viên có điểm ôn tập" description="Danh sách sẽ hiển thị khi có lượt ôn tập có điểm trong kỳ và đơn vị đã chọn." />}
+      {!loading && available && ranked.length === 0 && <EmptyState className="mt-3" title="Chưa có học viên có điểm ôn tập" />}
 
       {!loading && available && ranked.length > 0 && (
         <div className="mt-3 space-y-2">
@@ -39,7 +38,7 @@ export default function TopLearnersPanel({ loading, available, learners, onSelec
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-extrabold text-[var(--app-color-brand-primary)]">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <AppText weight="black" truncate>{learner.fullName}</AppText>
-                <AppCaption>{canonicalUnitName(learner.unit)} • Điểm ôn tập trung bình {finiteMetric(learner.averageScore) !== undefined ? formatViScore(learner.averageScore) : "--"}{finiteMetric(learner.scoreCount) !== undefined ? ` (${metricText(learner.scoreCount)} lượt có điểm)` : ""}{finiteMetric(learner.completedTopics) !== undefined ? ` • Bài học đã hoàn thành (duy nhất) ${metricText(learner.completedTopics)}` : ""}</AppCaption>
+                <AppCaption>{canonicalUnitName(learner.unit)} • TB {finiteMetric(learner.averageScore) !== undefined ? formatViScore(learner.averageScore) : "--"}{finiteMetric(learner.scoreCount) !== undefined ? ` (${metricText(learner.scoreCount)} lượt có điểm)` : ""}{finiteMetric(learner.completedTopics) !== undefined ? ` • Bài hoàn thành ${metricText(learner.completedTopics)}` : ""}</AppCaption>
               </div>
               <AppCaption className="shrink-0 text-right">{formatTime(learner.latestActivity)}</AppCaption>
             </button>

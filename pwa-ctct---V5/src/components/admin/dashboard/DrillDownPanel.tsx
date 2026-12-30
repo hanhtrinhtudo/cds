@@ -60,14 +60,12 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
         )}
         {selection.mode === "unit" && selection.unit && (
           <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
-            <AppText weight="black">{canonicalUnitName(selection.unit.unit)}</AppText>
             <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm ôn tập trung bình {finiteMetric(selection.unit.averageScore) !== undefined ? formatViScore(selection.unit.averageScore) : "--"}</AppCaption>
           </div>
         )}
 
         {selection.mode === "learner" && selection.learner && (
           <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
-            <AppText weight="black">{selection.learner.fullName}</AppText>
             <AppCaption>{learnerUnit(selection.learner)}</AppCaption>
           </div>
         )}
@@ -86,7 +84,7 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
         <div>
           <AppText weight="black">Hoạt động liên quan</AppText>
           {relatedEvents.length === 0 ? (
-            <EmptyState className="mt-2" title="Chưa có hoạt động liên quan" description="Khi có dữ liệu phù hợp, danh sách sẽ hiển thị tại đây." />
+            <EmptyState className="mt-2" title="Chưa có hoạt động liên quan" />
           ) : (
             <div className="mt-2 divide-y divide-[var(--app-color-divider)] rounded-[10px] bg-[var(--app-color-surface-soft)] px-3">
               {relatedEvents.map(event => (

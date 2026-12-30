@@ -16,11 +16,10 @@ export default function UnitProgressPanel({ loading, available, units, onSelect 
     <section className="pixel-surface p-4" id="unit-progress-panel">
       <div>
         <AppHeading level="h2" variant="title">Tiến độ đơn vị</AppHeading>
-        <AppCaption>Nhiệm vụ bắt buộc đến hạn</AppCaption>
       </div>
 
       {loading && <div className="mt-3 space-y-3"><Skeleton variant="list" /><Skeleton variant="list" /><Skeleton variant="list" /></div>}
-      {!loading && available && units.length === 0 && <EmptyState className="mt-3" title="Chưa có dữ liệu tiến độ theo đơn vị" description="Dữ liệu sẽ xuất hiện sau khi học viên có hoạt động học tập." />}
+      {!loading && available && units.length === 0 && <EmptyState className="mt-3" title="Chưa có dữ liệu tiến độ theo đơn vị" />}
 
       {!loading && available && units.length > 0 && (
         <div className="mt-3 space-y-3">
@@ -46,7 +45,7 @@ export default function UnitProgressPanel({ loading, available, units, onSelect 
                     <div className="h-2 overflow-hidden rounded-full bg-white" role="progressbar" aria-label={`Tiến độ ${canonicalUnitName(unit.unit)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(completion)} aria-valuetext={`${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ, ${metricText(unit.completionRate, "%")}`}>
                       <div className="h-full rounded-full bg-[var(--app-color-brand-primary)]" style={{ width: `${completion}%` }} />
                     </div>
-                    <AppCaption className="mt-1 font-bold">Hoàn thành {metricText(unit.completionNumerator)}/{metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn ({metricText(unit.completionRate, "%")})</AppCaption>
+                    <AppCaption className="mt-1 font-bold">{metricText(unit.completionNumerator)}/{metricText(unit.completionDenominator)} nhiệm vụ đến hạn ({metricText(unit.completionRate, "%")})</AppCaption>
                   </div>
                 ) : (
                   <AppCaption className="mt-2">Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ.</AppCaption>

@@ -141,7 +141,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         </Button>
       </div>
 
-      <section className="pixel-surface p-3">
+      <section aria-label="Bộ lọc tổng quan">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex gap-2 overflow-x-auto no-scrollbar">
             {rangeOptions.map(option => (
@@ -153,11 +153,12 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
           <label className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--app-color-surface-soft)] px-3">
             <AppCaption as="span" className="font-bold">Đơn vị</AppCaption>
             <select
+              aria-label="Lọc theo đơn vị"
               value={filters.unit}
               onChange={event => setFilters(current => ({ ...current, unit: event.target.value }))}
               className="min-h-11 bg-transparent text-bodyS font-bold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
             >
-              <option value="all">Tất cả</option>
+              <option value="all">Tất cả đơn vị</option>
               {unitOptions.map(unit => <option key={unit} value={unit}>{unit}</option>)}
             </select>
           </label>
@@ -176,14 +177,12 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
       <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id, kpiDescription: alert.description })} />
       <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
 
-      <div>
         <TopLearnersPanel
           loading={loading}
           available={available}
           learners={learners}
           onSelect={learner => onOpenLearner ? onOpenLearner(learner.userId) : setSelection({ mode: "learner", title: `Học viên: ${learner.fullName}`, learner })}
         />
-      </div>
 
       <details className="pixel-surface p-3">
         <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nhật ký hoạt động gần đây</summary>
