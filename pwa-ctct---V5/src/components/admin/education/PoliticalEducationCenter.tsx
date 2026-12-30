@@ -16,7 +16,7 @@ type EducationRange = "today" | "7d" | "30d";
 
 const tabLabels: Record<EducationDashboardId, string> = {
   learning: "Tiến độ học",
-  exam: "Kiểm tra",
+  exam: "Luyện tập",
   review: "Ôn tập",
   ai: "Trợ lý học tập",
   news: "Tin tức"
@@ -117,14 +117,13 @@ export default function PoliticalEducationCenter({
       <div className="space-y-2">
         <div
           className="no-scrollbar flex gap-2 overflow-x-auto pb-1"
-          aria-label="Điều hướng Giáo dục chính trị"
+          role="group" aria-label="Nội dung theo dõi"
         >
           {specs.map(spec => (
             <Chip
               key={spec.id}
               selected={active === spec.id}
               onClick={() => setActive(spec.id)}
-              aria-current={active === spec.id ? "page" : undefined}
             >
               {tabLabels[spec.id]}
             </Chip>
@@ -139,8 +138,9 @@ export default function PoliticalEducationCenter({
             <button
               key={item.id}
               type="button"
+              aria-pressed={range === item.id}
               onClick={() => setRange(item.id)}
-              className={`min-h-11 shrink-0 rounded-xl px-3 text-sm font-extrabold ${
+              className={`min-h-11 shrink-0 rounded-[9px] px-3 text-sm font-extrabold ${
                 range === item.id
                   ? "bg-[var(--app-color-brand-primary)] text-white"
                   : "border border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"
