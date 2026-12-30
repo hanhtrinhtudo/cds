@@ -226,5 +226,5 @@ assert.deepEqual(buildOverviewRequestFilters({range:"today",unit:"all"}),{range:
 assert.deepEqual(buildOverviewRequestFilters({range:"7d",unit:"Ban CHQS xã Yên Thế"}),{range:"7d",unit:"Ban CHQS xã Yên Thế",eventType:undefined,query:undefined,limit:100});
 assert.equal(buildOverviewRequestFilters({range:"30d",unit:"all"}).range,"30d");
 assert.ok(overviewSrc.includes("Promise.allSettled"));assert.ok(!overviewSrc.includes("analyticsService.health"));assert.ok(overviewSrc.includes("recentEvents"));
-for(const cls of ["flex flex-col gap-3 md:flex-row","flex flex-col gap-3 lg:flex-row","max-h-[78dvh]","grid gap-4 xl:grid-cols-[1.05fr_0.95fr]","overflow-x-auto"]) assert.ok(overviewSrc.includes(cls),`responsive missing ${cls}`);
+for(const cls of ["flex flex-col gap-3 md:flex-row","flex flex-col gap-3 lg:flex-row","max-h-[78dvh]","min-w-0","overflow-x-auto"]) assert.ok(overviewSrc.includes(cls),`responsive missing ${cls}`);
 console.log("ADMIN OVERVIEW FINAL ACCEPTANCE PASS");

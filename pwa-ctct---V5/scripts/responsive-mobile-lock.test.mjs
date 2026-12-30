@@ -9,7 +9,7 @@ const css = readFileSync(join(root, "src", "index.css"), "utf8");
 
 // Điện thoại vẫn là nền tảng chính; màn hình rộng/máy chiếu mở rộng dần.
 const requiredViewports = [
-  [360, 800], [375, 812], [390, 844], [414, 896], [430, 932], [768, 1024],
+  [320, 700], [360, 800], [375, 812], [390, 844], [414, 896], [430, 932], [768, 1024],
   [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080],
 ];
 
@@ -44,8 +44,10 @@ assert.match(app, /pb-\[env\(safe-area-inset-bottom\)\]/);
 assert.match(dashboard, /id="today-task-title"/);
 assert.equal(dashboard.includes("learning-path"), false);
 assert.match(dashboard, /id="priority-task-box"/);
-assert.match(dashboard, /aria-label="Tổng quan học tập"/);
-assert.match(dashboard, /grid-cols-2/, "WP-05 FINAL overview keeps two non-duplicated metrics");
+assert.match(dashboard, /aria-label="Tổng quan học tập"|id="priority-task-box" aria-labelledby="today-task-title"/, "dashboard priority section is labelled");
+assert.equal((dashboard.match(/Nhiệm vụ bắt buộc/g) || []).length, 1, "WP-05 FINAL UI-F02: mandatory progress shown once on learner home");
+assert.equal(dashboard.includes("Bắt buộc còn lại"), false, "WP-05 FINAL UI-F02: no derived duplicate of mandatory progress");
+assert.equal(dashboard.includes("Tổng quan học tập"), false, "WP-05 FINAL UI-F02: no duplicate overview card on learner home");
 assert.match(app, /wp04_mobile/);
 assert.match(app, /Khám phá/);
 
@@ -76,7 +78,7 @@ assert.match(css, /\.profile-desktop-grid \{[\s\S]*grid-template-columns: 380px 
 // bao giờ bị đẩy khỏi màn hình.
 assert.match(app, /app-top-brand flex min-w-0 flex-1/);
 assert.match(app, /app-top-actions flex shrink-0/);
-assert.match(app, /app-top-action app-top-logout flex h-11 shrink-0/);
+assert.match(app, /app-top-action app-top-logout( app-on-dark-action)? flex h-11 shrink-0/);
 assert.equal(app.includes("max-w-[150px]"), false, "subtitle no longer capped at 150px");
 assert.equal(app.includes("tracking-wider"), false, "unit title tracking no longer widens header");
 assert.match(app, /max-w-\[calc\(100vw-20px\)\]/, "notification panel fits 360px");
@@ -138,5 +140,42 @@ assert.match(css, /\.app-main-viewport > div \{ min-width: 0; max-width: 100%; \
 console.log("UAT-03 mobile 360/390 header, six-section nav and overflow checks passed.");
 
 // WP-05 evidence: khung kiểm chứng live đủ 11 kích thước trên màn nghiệp vụ thật.
-assert.match(app, /\[360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths include 670px");
+assert.match(app, /\[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths include 670px");
 console.log("Responsive widths:", requiredViewports.map(v => v[0]).join("/"));
+
+// WP-05 FINAL responsive/state audit: 320px tightest case + table/dialog fit.
+// Required widths 320/375/390/768/1024/1280/1440/1920 are all in the
+// Preview frame list above and in requiredViewports.
+for (const w of [320, 375, 390, 768, 1024, 1280, 1440, 1920])
+  assert.ok(requiredViewports.some(([vw]) => vw === w), `required viewport ${w}px covered`);
+const auditCss = css.slice(css.indexOf("WP-05 FINAL responsive/state audit"));
+assert.ok(auditCss.length > 0, "WP-05 FINAL audit CSS block present");
+assert.match(auditCss, /\.app-bottom-nav \.app-bottom-nav-label \{[^}]*white-space: normal;/,
+  "bottom-nav label wraps instead of clipping at 320px");
+assert.match(auditCss, /@media \(max-width: 340px\)/, "320px rules scoped to <=340px");
+assert.match(auditCss, /\.app-table-scroll:focus-visible/, "table scroll region shows keyboard focus");
+assert.match(auditCss, /overscroll-behavior-x: contain/, "table scroll does not chain to page");
+// 320px header budget from the audit block: actions stay 44px, text wraps.
+const auditPx = (pattern, label) => {
+  const found = auditCss.match(pattern);
+  assert.ok(found, `audit CSS missing ${label}`);
+  return Number(found[1]);
+};
+const pad320 = auditPx(/\.app-top-bar \{ padding-inline: ([\d.]+)px !important; gap: ([\d.]+)px; \}/, "320 header padding");
+const gap320 = auditPx(/\.app-top-bar \{ padding-inline: [\d.]+px !important; gap: ([\d.]+)px; \}/, "320 header gap");
+const mark320 = auditPx(/\.app-top-brand-mark \{ width: ([\d.]+)px;/, "320 brand mark");
+const brandGap320 = auditPx(/\.app-top-brand \{ gap: ([\d.]+)px; \}/, "320 brand gap");
+const actionsGap320 = auditPx(/\.app-top-actions \{ gap: ([\d.]+)px; \}/, "320 actions gap");
+const textRoom320 = 320 - pad320 * 2 - gap320 - mark320 - brandGap320 - (44 * 3 + actionsGap320 * 2);
+assert.ok(textRoom320 >= 120, `320px header leaves ${textRoom320}px for wrapping unit title`);
+assert.ok(320 / 6 >= 44, "320px bottom-nav cell keeps >=44px touch width");
+// Every wide table sits in a focusable, labelled app-table-scroll region.
+import { execSync as execSync2 } from "node:child_process";
+const tableFiles = execSync2("grep -rln '<table' src --include='*.tsx'", { encoding: "utf8" }).trim().split("\n");
+for (const file of tableFiles) {
+  const src = readFileSync(join(root, file), "utf8");
+  assert.match(src, /app-table-scroll/, `${file} table uses app-table-scroll wrapper`);
+  assert.match(src, /tabIndex=\{0\} role="region" aria-label="[^"]*cuộn ngang/,
+    `${file} table scroll region focusable + labelled`);
+}
+console.log("WP-05 FINAL 320px header/nav, table-scroll and required-width checks passed.");

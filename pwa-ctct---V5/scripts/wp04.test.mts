@@ -413,8 +413,8 @@ for (const forbidden of [
 ok(!/fixture\.\w*[Tt]oken/.test(verifier) && !verifier.includes("fixture.password"),
   "verifier evidence carries no token/password");
 const appNewsSrc = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-ok(appNewsSrc.includes("wp04_mobile") && appNewsSrc.includes("[360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"),
-  "Preview-only frame 360-1920 (11 widths, superset of 360-768) for UAT-03/RWD-02");
+ok(appNewsSrc.includes("wp04_mobile") && appNewsSrc.includes("[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"),
+  "Preview-only frame 320-1920 (13 widths, superset of required 320/375/390/768/1024/1280/1440/1920) for UAT-03/RWD-02");
 ok(appNewsSrc.includes("!newsService.isConfigured()"),
   "unconfigured news does not create global load-error banner");
 

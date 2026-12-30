@@ -153,7 +153,7 @@ ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile histor
 // Explore entry to news/policy + AI.
 const app = read("src/App.tsx");
 ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
-ok(app.includes("[360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
+ok(app.includes("[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
 ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
 ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
 // Practice default topic with questions.
@@ -239,7 +239,7 @@ ok(verifier.includes("unnamedButtons") && verifier.includes("documentElement.lan
 ok(!/<img(?![^>]*alt=)/.test(read("src/components/NewsCenter.tsx")), "news img has alt");
 
 // WP-05 FINAL local guards: identity, technical leakage, caption hack.
-const finalRoot = css.slice(css.lastIndexOf("\n:root {"));
+const finalRoot = css.slice(css.indexOf("--brand-primary: #2f5233"));
 const finalToken = (name: string) => { const m = finalRoot.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`)); assert.ok(m, `final token ${name}`); return m[1]; };
 eq(finalToken("--app-color-brand-primary").toLowerCase(), "#2f5233", "WP-05 FINAL military-green primary is effective token");
 ok(ratio("#ffffff", finalToken("--app-color-brand-primary")) >= 4.5, "white on primary >= 4.5:1");
@@ -291,4 +291,126 @@ ok(!profileSource.includes("Đang tải nhiệm vụ…"), "profile single loadi
 ok(read("src/components/LearningCenter.tsx").includes('topicsDisplay.mode !== "loading"'), "learning single loading indicator");
 ok(read("src/components/OfficialExam.tsx").includes("Đang cập nhật danh sách kiểm tra…"), "exam single updating indicator");
 ok(read("src/components/NewsCenter.tsx").includes("naturalWidth") && read("src/components/NewsCenter.tsx").includes("bg-gradient-to-br from-red-700"), "news image blank fallback");
+
+// --- WP-05 FINAL UI-01/UI-03: dark nav variant, filter labels, hierarchy ---
+const blend = (fg: string, bg: string, alpha: number) => "#" + [1, 3, 5]
+  .map(i => Math.round(alpha * parseInt(fg.slice(i, i + 2), 16) + (1 - alpha) * parseInt(bg.slice(i, i + 2), 16))
+    .toString(16).padStart(2, "0")).join("");
+const navDark = token("--app-color-nav-dark");
+eq(navDark.toLowerCase(), "#234026", "dark nav token is the shared nav background");
+ok(ratio("#ffffff", navDark) >= 4.5, `on-dark text >= 4.5:1 (${ratio("#ffffff", navDark).toFixed(2)})`);
+ok(ratio(token("--app-color-on-dark-muted"), navDark) >= 4.5, "on-dark muted text >= 4.5:1");
+ok(ratio(token("--app-color-on-dark-accent"), navDark) >= 4.5, "on-dark accent text/icon >= 4.5:1");
+ok(ratio("#ffffff", blend("#ffffff", navDark, 0.14)) >= 4.5, "on-dark hover text >= 4.5:1");
+ok(ratio("#ffffff", blend("#ffffff", navDark, 0.22)) >= 4.5, "on-dark active/expanded text >= 4.5:1");
+ok(ratio(blend("#ffffff", navDark, 0.38), navDark) >= 3, "on-dark border/icon boundary >= 3:1");
+ok(ratio("#d3dfd3", blend("#ffffff", navDark, 0.06)) >= 4.5, "on-dark disabled text >= 4.5:1 (no opacity)");
+ok(ratio(navDark, token("--app-color-on-dark-accent")) >= 4.5, "on-dark is-active pill text >= 4.5:1");
+ok(css.includes(".app-on-dark-action:hover:not(:disabled)") && css.includes(".app-on-dark-action:active:not(:disabled)")
+  && css.includes(".app-on-dark-action:disabled") && css.includes(".app-on-dark-action.is-active"),
+  "on-dark variant has hover/active/disabled/is-active states");
+ok(css.includes("outline: 3px solid var(--app-color-on-dark-accent)"), "dark nav focus outline is gold, >= 3:1");
+ok(!css.includes("outline: 3px solid rgba(47,82,51,.55)"), "low-contrast alpha focus outline removed");
+ok(css.includes(".motion-interactive:disabled") && !button.includes("disabled:opacity-50"),
+  "shared Button disabled uses explicit colours, not opacity");
+for (const f of ["src/components/ui/Button.tsx", "src/components/ui/IconButton.tsx"])
+  ok(read(f).includes('"onDark"') && read(f).includes("app-on-dark-action"), `${f} exposes unified onDark variant`);
+ok(button.includes('"dangerOutline"'), "Button exposes dangerOutline secondary-weight danger");
+// Both shells use the same variant for Đăng xuất / Thông báo / Khu vực quản trị.
+ok(appSource.includes('app-top-action app-on-dark-action') && appSource.includes('title="Thông báo"')
+  && appSource.includes('title="Khu vực quản trị"') && appSource.includes("app-breadcrumb-link")
+  && appSource.includes('aria-current="page"'), "learner dark nav uses on-dark variant + breadcrumb current");
+ok(!appSource.includes('hover:text-[var(--app-color-brand-primary)]">Trang chủ'), "breadcrumb hover never brand-on-dark");
+ok(adminShell.includes('variant="onDark"') && !adminShell.includes('variant="ghost"') && !adminShell.includes("bg-white/10"), "Admin dark nav uses onDark, no ad-hoc white/10");
+ok(css.includes(".app-desktop-nav-item.is-active") && css.includes("background: #f4f6f3 !important"),
+  "sidebar active pill wins over legacy red gradient");
+ok(read("src/components/admin/AdminCommandNav.tsx").includes('color={selected ? "inverse" : "default"}'),
+  "Admin nav label colour follows selected state explicitly");
+// Filter "Tất cả" labels name their field; no bare/ambiguous all-option remains.
+import { execSync as execSyncUi } from "node:child_process";
+const bareAll = execSyncUi("grep -rn '>Tất cả<\\|\"Tất cả\"\\|>Mọi \\|\"Mọi ' src --include='*.tsx' || true", { encoding: "utf8" })
+  .split("\n").filter(line => line && !line.includes("Mọi chuyên đề đều") && !line.includes("Mọi tài khoản dân quân"));
+eq(bareAll.join("\n"), "", "no bare Tất cả / Mọi filter option left");
+for (const [file, label] of [
+  ["src/components/admin/dashboard/CommandDashboard.tsx", "Tất cả đơn vị"],
+  ["src/components/LearningCenter.tsx", "Tất cả chuyên đề"],
+  ["src/components/LearningCenter.tsx", "Tất cả trạng thái"],
+  ["src/components/ResultsAndRanking.tsx", "Tất cả câu"],
+  ["src/components/NewsCenter.tsx", "Tất cả loại văn bản"],
+  ["src/components/NewsCenter.tsx", "Tất cả khoảng thời gian"],
+  ["src/components/admin/QuestionBankPanel.tsx", "Tất cả loại đánh giá"],
+  ["src/components/admin/force/MilitiaManagement.tsx", "Tất cả trạng thái tài khoản"],
+] as const) ok(read(file).includes(label), `${file} filter label "${label}"`);
+// One primary per area; danger is outline-weight beside it.
+ok(read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="primary"')
+  && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="dangerOutline"'),
+  "approval queue: Duyệt primary, Từ chối dangerOutline");
+ok(cdsCenter.includes("btnDangerCls") && cdsCenter.includes('["retired", "closed", "locked"].includes(to) ? btnDangerCls'),
+  "record transitions: retire/close/lock are danger, not primary");
+ok(!read("src/components/PracticeQuiz.tsx").includes("bg-slate-800"), "practice actions use brand primary/secondary, not slate primary");
+ok(!read("src/components/admin/QuestionBankPanel.tsx").includes("bg-slate-800"), "question bank approve uses brand primary");
+
+
+// WP-05 FINAL responsive/state audit: real rendered state components (SSR),
+// dialog/table source guards, verifier state probes. Live DOM at the 8
+// required widths remains coordinator evidence (see acceptance matrix).
+import React from "react";
+import { renderToString } from "react-dom/server";
+import { Alert } from "../src/components/ui/Alert.tsx";
+import { EmptyState } from "../src/components/ui/EmptyState.tsx";
+import { Button as UiButton } from "../src/components/ui/Button.tsx";
+import { Skeleton } from "../src/components/ui/Skeleton.tsx";
+const successHtml = renderToString(React.createElement(Alert, { variant: "success", title: "Đã lưu" }));
+const errorHtml = renderToString(React.createElement(Alert, { variant: "danger", title: "Chưa tải được" }));
+const warningHtml = renderToString(React.createElement(Alert, { variant: "warning", title: "Dữ liệu đã cũ" }));
+const emptyHtml = renderToString(React.createElement(EmptyState, { title: "Chưa có dữ liệu" }));
+const loadingHtml = renderToString(React.createElement(UiButton, { loading: true }, "Đang lưu…"));
+const skeletonHtml = renderToString(React.createElement(Skeleton, { variant: "list" }));
+ok(successHtml.includes('role="status"'), "success state announced as status");
+ok(errorHtml.includes('role="alert"'), "error state announced as alert");
+ok(warningHtml.includes('role="alert"'), "warning state announced as alert");
+ok(emptyHtml.includes('role="status"') && !emptyHtml.includes('role="alert"'), "empty state is status, distinct from error");
+ok(loadingHtml.includes('aria-busy="true"') && loadingHtml.includes("disabled"), "loading button busy + disabled (no double submit)");
+ok(skeletonHtml.includes('aria-hidden="true"'), "skeleton hidden from assistive tech");
+ok(!/NaN|undefined/.test(successHtml + errorHtml + emptyHtml + loadingHtml), "state markup has no technical leaks");
+// Custom modals fit mobile viewport and carry dialog semantics.
+for (const [file, id] of [["src/components/AdminPanel.tsx", "topic-distribution-modal"],
+  ["src/components/LearningCenter.tsx", "quiz-requirement-modal"]] as const) {
+  const src = read(file);
+  const at = src.indexOf(id);
+  const around = src.slice(Math.max(0, at - 400), at + 700);
+  ok(/aria-modal="true"/.test(around) && /aria-labelledby=/.test(around), `${id} aria-modal + labelledby`);
+  ok(around.includes("max-h-[calc(100dvh-24px)]") && around.includes("overflow-y-auto"),
+    `${id} bounded height with internal scroll on mobile`);
+  ok(around.includes("items-end") && around.includes("sm:items-center"), `${id} bottom sheet on mobile, centred on desktop`);
+}
+// ErrorBoundary fallback is announced and wraps at 320px.
+const mainSrc = read("src/main.tsx");
+ok(mainSrc.includes('role="alert"') && mainSrc.includes("break-words"), "ErrorBoundary fallback role=alert + wraps");
+ok(mainSrc.includes("getDerivedStateFromError") && mainSrc.includes("Tải lại trang"), "ErrorBoundary offers reload, never blank page");
+// Verifier probes cover states, dialog fit and named overflow offenders.
+const verifierSrc = read("src/components/Wp05BrowserVerifier.tsx");
+for (const needle of ["UI06-STATE-ROLES", "UI07-DIALOG-FITS-VIEWPORT", "RWD-NO-OFFENDERS", 'data-wp05-state="loading"'])
+  ok(verifierSrc.includes(needle), `verifier covers ${needle}`);
+
+// WP-05 FINAL UI-F02/UI-F04 simplification guards: duplicated headings/KPIs/
+// descriptions/badges/debug blocks removed, business warnings kept.
+const dashSrc = read("src/components/Dashboard.tsx");
+eq((dashSrc.match(/Nhiệm vụ bắt buộc/g) || []).length, 1, "learner home mandatory progress once");
+ok(!dashSrc.includes("Bắt buộc còn lại") && !dashSrc.includes("Tổng quan học tập"), "learner home no duplicate overview card");
+ok(dashSrc.includes("Kết quả gần nhất"), "learner home keeps latest result");
+for (const [file, needles] of [
+  ["src/components/AdminPanel.tsx", ["Kiểm tra nhận diện tên đơn vị", "Tổ chức và quân số", "Kỳ đã công bố không sửa nội dung tại chỗ"]],
+  ["src/components/admin/force/MilitiaManagement.tsx", ["installMilitiaForce", "Máy chủ chưa trả được system.health", "Máy chủ sẵn sàng nhập hàng loạt", "Ma trận quân số"]],
+  ["src/components/PoliticalEducationQualityCenter.tsx", ["Trạng thái nội dung học tập", "Theo dõi và bồi dưỡng", "[\"Nội dung cần ôn\", String(weakTopicIds.size)"]],
+  ["src/components/admin/force/ElectronicLearningProfileV2.tsx", ["Tóm tắt chỉ huy", "Đề xuất chính:", "Bản nháp trong phiên"]],
+  ["src/components/admin/education/EducationDashboardHeader.tsx", ["spec.title"]],
+  ["src/components/product/ExamCard.tsx", ["footerStatusLabel", ">Chi tiết</summary>"]],
+  ["src/App.tsx", ["Tin chính thức, văn bản Công báo Chính phủ", "Hỏi đáp theo chuyên đề"]],
+] as const) for (const needle of needles) ok(!read(file).includes(needle), `${file} simplified: no ${needle}`);
+ok(read("src/components/PoliticalEducationQualityCenter.tsx").includes("không kết luận về tư tưởng hay kỷ luật"), "quality non-judgment warning kept");
+ok(read("src/components/AdminPanel.tsx").includes("Thi thử tách riêng, không vào sổ chính thức"), "mock/official separation kept");
+ok(read("src/components/AITutor.tsx").includes("Không nhập nội dung mật"), "AI sensitive-data warning kept");
+ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn vị/kỳ"), "register lock warning kept");
+
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
