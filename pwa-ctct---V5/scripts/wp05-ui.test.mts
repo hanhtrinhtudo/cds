@@ -2,7 +2,7 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { displayPersonName, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
+import { cleanExamTitle, displayPersonName, formatViMonthInText, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
 import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 
@@ -342,9 +342,9 @@ for (const [file, label] of [
   ["src/components/admin/force/MilitiaManagement.tsx", "Tất cả trạng thái tài khoản"],
 ] as const) ok(read(file).includes(label), `${file} filter label "${label}"`);
 // One primary per area; danger is outline-weight beside it.
-ok(read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="primary"')
+ok(read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="secondary"')
   && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="dangerOutline"'),
-  "approval queue: Duyệt primary, Từ chối dangerOutline");
+  "approval queue repeated: Duyệt secondary, Từ chối dangerOutline");
 ok(cdsCenter.includes("btnDangerCls") && cdsCenter.includes('["retired", "closed", "locked"].includes(to) ? btnDangerCls'),
   "record transitions: retire/close/lock are danger, not primary");
 ok(!read("src/components/PracticeQuiz.tsx").includes("bg-slate-800"), "practice actions use brand primary/secondary, not slate primary");
@@ -542,6 +542,43 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "2db1686 verifier UI-01 rendered token resolution");
   ok(verifierSrc.includes('querySelector("[role]")') && verifierSrc.includes("stateDetail"),
     "2db1686 verifier UI-06 descendant role detail");
+}
+
+// WP-05 FINAL live audit c8d3bc5 regression guards.
+{
+  eq(formatViMonthInText("Kỳ 2026-12"), "Kỳ tháng 12/2026", "c8d3bc5 embedded period Vietnamese");
+  eq(cleanExamTitle("TEST-HC-KT-2026-12"), "TEST HC KT tháng 12/2026", "c8d3bc5 exam title period Vietnamese");
+  ok(!cleanExamTitle("Kiểm tra 2026-12").includes("2026-12"), "c8d3bc5 no raw yyyy-mm in exam title");
+  const adminPanel = read("src/components/AdminPanel.tsx");
+  ok(adminPanel.includes("cleanExamTitle(exam.title)") && adminPanel.includes("formatViMonthInText(exam.description)"),
+    "c8d3bc5 Admin exam list/options/description use Vietnamese period");
+  ok(adminPanel.includes("showAddTopicForm || questionFormOpen") || adminPanel.includes("aria-expanded={showAddTopicForm}"),
+    "c8d3bc5 lesson/topic toggle yields primary while form open");
+  ok(adminPanel.includes("primarySuppressed={showAddExamForm}") && adminPanel.includes("onFormOpenChange={setQuestionFormOpen}"),
+    "c8d3bc5 exam/question forms coordinate one primary");
+  const qb2 = read("src/components/admin/QuestionBankPanel.tsx");
+  ok(qb2.includes("primarySuppressed") && qb2.includes("showForm||primarySuppressed"),
+    "c8d3bc5 question create yields primary to exam form");
+  const cds2 = read("src/components/CdsV2Center.tsx");
+  ok(cds2.includes("formOpen ? btnSecondaryCls : btnPrimaryCls"),
+    "c8d3bc5 lesson detail actions yield primary to open lesson form");
+  const force = read("src/components/admin/force/ForceManagement.tsx");
+  const militia = read("src/components/admin/force/MilitiaManagement.tsx");
+  ok(force.includes('label: "Nhập tài khoản"') && force.includes("accountImportOnly"),
+    "c8d3bc5 outer tab label matches import content");
+  ok(/accountImportOnly\s*\?\s*\[\]/.test(militia) && militia.includes('accountImportOnly ? "import"')
+    && !militia.includes('{ id: "import", label: "Nhập tài khoản" }'),
+    "c8d3bc5 inner nav cannot contradict outer import tab");
+  ok(militia.includes('variant="dangerOutline" loading={busy === "reset-password"}')
+    && militia.includes('variant="secondary" onClick={() => setSelectedId(person.id)}')
+    && militia.includes('variant={importRows.length ? "secondary" : "primary"}'),
+    "c8d3bc5 detail/import repeated actions secondary, save/create sole primary by state");
+  ok(read("src/components/admin/force/PersonnelRoster.tsx").includes('variant="secondary" onClick={() => onOpenProfile(user)}')
+    && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="secondary" onClick={() => onUpdateUserStatus(user.id, AccountStatus.ACTIVE)}'),
+    "c8d3bc5 repeated roster/approval actions secondary");
+  ok(read("src/utils/learnerProfile.ts").includes("cleanExamTitle(e.examTitle")
+    && militia.includes("cleanExamTitle(exam.title)"),
+    "c8d3bc5 learner profile/assignment exam titles Vietnamese period");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

@@ -877,6 +877,9 @@ for (const marker of ["fixture", "staging"])
   ok(second.ok === true && second.created === 0 && second.existing === 650
     && second.total === 650 && second.checksum === first.checksum && markerRows().length === 650,
     "seed re-run idempotent");
+  ok(second.fastPath === true && second.scannedColumns === 5 && second.userId === "wp06admin"
+    && typeof second.elapsedMs === "number",
+    "seed complete re-run uses narrow-column fast path");
   // Partial re-seed: simulate 7 missing rows, only those are recreated with
   // the same deterministic timestamps as the first seed.
   const removed = markerRows().slice(100, 107)

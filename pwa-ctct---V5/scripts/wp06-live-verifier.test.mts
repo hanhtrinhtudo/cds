@@ -365,4 +365,15 @@ ok(viewportFrameProblems(frames.map(f => [360, 390, 430].includes(f.width)
   : f)).length > 0,
   "43px-wide header buttons at 360/390/430 still FAIL matrix (assertion not relaxed)");
 
+// Live timeout c8d3bc5: seed progress + one idempotent retry, full 650 kept.
+ok(component.includes("SEED-PAGINATION attempt=${attempt}/2")
+  && component.includes("thử lại cùng thao tác idempotent, không hạ tiêu chí 650 dòng")
+  && component.includes("seeded >= 650")
+  && component.includes("fastPath=${body?.fastPath === true}")
+  && !component.includes('authAction("wp06.verify.seedPagination", { confirm: "WP06_VERIFY_PAGINATION" }, token, 120_000)'),
+  "seed timeout retries idempotently with progress and keeps 650 criterion");
+ok(component.includes("ADMINLIST: lấy từng trang 500")
+  && component.includes("MINE-AND-ADMIN-USERID: lấy đủ trang"),
+  "pagination fetch stages report progress");
+
 console.log(`wp06-live-verifier: ${n} checks PASS`);
