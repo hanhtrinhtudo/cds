@@ -175,7 +175,7 @@ export function buildEducationDashboardSpecs({
         { id: "activeLearners", label: "Người học hoạt động", value: analyticsAvailable ? uniqueUserCount(learningEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "completed", label: "Hoàn thành", value: analyticsAvailable ? completedEvents.length : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper },
         { id: "slowLearners", label: "Chưa có hoạt động học", value: analyticsAvailable ? usersWithoutEvent(users, learningEvents) : "--", helper: analyticsAvailable ? analyticsHelper : unavailableHelper, tone: "warning" },
-        { id: "requiredTopics", label: "Chuyên đề bắt buộc", value: requiredTopicCount, helper: "Từ danh mục chuyên đề", tone: "info" }
+        { id: "requiredTopics", label: "Chuyên đề bắt buộc", value: requiredTopicCount, helper: "Bắt buộc trong danh mục học tập gộp chuyên đề gốc và bài giảng/học liệu đã phát hành", tone: "info" }
       ],
       trends: topResources(learningEvents, 2).length
         ? topResources(learningEvents, 2).map(item => ({
