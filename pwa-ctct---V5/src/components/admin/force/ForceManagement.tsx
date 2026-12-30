@@ -12,6 +12,7 @@ import MilitiaManagement from "./MilitiaManagement";
 import RolePermissionPanel from "./RolePermissionPanel";
 import { permissionService } from "../../../services/permissionService";
 import { resolveUserUnitName } from "../../../utils/unitCatalog";
+import { withDisplayTimeout } from "../../../utils/adminDisplay";
 
 const tabs: Array<{ id: ForceTab; label: string; prominent?: boolean }> = [
   { id: "militia", label: "Dân quân", prominent: true },
@@ -37,9 +38,9 @@ export default function ForceManagement(props: ForceSharedProps & { initialTab?:
       const token = apiClient.getAuthToken();
       if (!token) { if (!cancelled) setAnalytics({ loading: false, available: false, activityToday: undefined }); return; }
       try {
-        const health = await analyticsService.health(token);
+        const health = await withDisplayTimeout(analyticsService.health(token));
         if (!analyticsService.isSupported(health)) throw new Error("unsupported");
-        const summary = await analyticsService.getAdminSummary(token, { range: "today" });
+        const summary = await withDisplayTimeout(analyticsService.getAdminSummary(token, { range: "today" }));
         if (!cancelled) setAnalytics({ loading: false, available: true, activityToday: summary.activeToday ?? summary.loggedInToday });
       } catch { if (!cancelled) setAnalytics({ loading: false, available: false, activityToday: undefined }); }
     };

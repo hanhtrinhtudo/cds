@@ -54,7 +54,8 @@ import { educationQualityService } from "../../../services/educationQualityServi
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { formatViDate, formatViDateTime, formatViPercent, formatViScore } from "../../../utils/display";
 import { resolveTopicTitle } from "../../../utils/topicTitle";
-import { kpiWhileLoading } from "../../../utils/adminDisplay";
+import { dedupeUsersByAccount, kpiWhileLoading } from "../../../utils/adminDisplay";
+import { ViDateInput, ViDateTimeInput } from "../../ui/ViDateInput";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -170,6 +171,7 @@ export default function MilitiaManagement({
   const [assignmentNote, setAssignmentNote] = useState("");
   const [assignmentRequired, setAssignmentRequired] = useState(true);
   const [assignmentReport, setAssignmentReport] = useState<any>(null);
+  const [deferDates, setDeferDates] = useState<Record<string, string>>({});
   const loadAssignmentReport=async(page=1)=>{try{setAssignmentReport(await militiaService.getAssignmentReport(page,50));setAssignmentReportError("");}catch{setAssignmentReport(null);setAssignmentReportError("Chưa tải được danh sách theo dõi giao học tập. Đây là lỗi tải, không phải chưa có nhiệm vụ.");}};
   const loadAssignmentRecords=async()=>{try{setAssignmentRecords(await educationQualityService.loadRemoteRecords());setAssignmentRecordsError("");}catch{setAssignmentRecords([]);setAssignmentRecordsError("Chưa tải được kế hoạch/bài giảng từ máy chủ. Đây là lỗi tải, không phải chưa có kế hoạch đã phê duyệt.");}};
   useEffect(()=>{if(subtab==="assignment"){void loadAssignmentReport();void loadAssignmentRecords();}},[subtab]);
@@ -233,8 +235,7 @@ export default function MilitiaManagement({
 
   const aggregatePeople = useMemo(() => {
     const rows = canManage ? people : users.filter(isMilitiaLike).map(withMilitiaUnit);
-    const seen = new Set<string>();
-    return rows.filter(person => { const k = String(person.username || person.id).toLowerCase(); if (!person.id || seen.has(k)) return false; seen.add(k); return true; });
+    return dedupeUsersByAccount(rows.filter(person => person.id));
   }, [canManage, people, users]);
 
   const summary: Summary = useMemo(() => {
@@ -320,7 +321,8 @@ export default function MilitiaManagement({
   const overallLearning = learningGroup(aggregatePeople);
   const placeholderVillages = villages.filter(village => village.isPlaceholderName);
 
-  const filteredPeople = useMemo(() => people.filter(person => {
+  const displayPeople = useMemo(() => dedupeUsersByAccount(people), [people]);
+  const filteredPeople = useMemo(() => displayPeople.filter(person => {
     const village = resolveVillage(person.villageId || person.village, villages).village;
     const text = foldVietnamese(`${person.fullName} ${person.username || ""} ${person.email} ${person.phone} ${village?.name || person.village || ""} ${militiaCategoryDisplayLabel(person.militiaCategory)} ${person.position || ""}`);
     const accountMatches = accountFilter === "all"
@@ -334,7 +336,7 @@ export default function MilitiaManagement({
     String(a.villageId || "").localeCompare(String(b.villageId || ""))
     || String(a.militiaCategory || "").localeCompare(String(b.militiaCategory || ""))
     || a.fullName.localeCompare(b.fullName, "vi")
-  ), [accountFilter, categoryFilter, forceStatusFilter, people, query, villageFilter, villages]);
+  ), [accountFilter, categoryFilter, displayPeople, forceStatusFilter, query, villageFilter, villages]);
 
   const selectedPerson = people.find(person => person.id === selectedId) || null;
   useEffect(() => {
@@ -751,7 +753,7 @@ export default function MilitiaManagement({
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
             {[
-              ["Tổng quân số", summary.total],
+              ["Tổng hồ sơ lực lượng (gồm đã ra khỏi lực lượng)", summary.total],
               ["Đang phục vụ", summary.byStatus.active],
               ["Tạm vắng", summary.byStatus.temporarily_absent],
               ["Đã ra khỏi lực lượng", summary.byStatus.left_force]
@@ -764,6 +766,7 @@ export default function MilitiaManagement({
             ))}
           </div>
 
+          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">Quân số hiện tại (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {summary.byStatus.active + summary.byStatus.temporarily_absent} người. Tổng hồ sơ ở trên gồm cả người đã ra khỏi lực lượng nên lớn hơn quân số hiện tại.</p>
           <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{MILITIA_CATEGORIES.map(category => `${category.label}: ${summary.byCategory[category.code]}`).join(" · ")}</p>
 
           <details className="pixel-surface-flat p-3 md:p-4" open={summary.byCategory.standing_militia > 0}>
@@ -915,7 +918,7 @@ export default function MilitiaManagement({
               </select>
             </div>
           </div>
-          <AppCaption>Hiển thị {filteredPeople.length}/{people.length} hồ sơ lực lượng.</AppCaption>
+          <AppCaption>Hiển thị {filteredPeople.length}/{displayPeople.length} hồ sơ lực lượng (gồm đã ra khỏi lực lượng trừ khi lọc trạng thái; đã khử trùng tài khoản).</AppCaption>
 
           {selectedPerson && (
             <section className="pixel-surface-flat space-y-3 border-l-4 border-l-[var(--app-color-brand-primary)] p-3 md:p-4">
@@ -953,7 +956,7 @@ export default function MilitiaManagement({
                   <input value={draft.position} onChange={event => setDraft(current => ({ ...current, position: event.target.value }))} className={inputClass} placeholder="Ví dụ: Tiểu đội trưởng" />
                 </label>
                 <label><span className={labelClass}>Ngày vào lực lượng</span>
-                  <input type="date" value={draft.joinedForceAt} onChange={event => setDraft(current => ({ ...current, joinedForceAt: event.target.value }))} className={inputClass} />
+                  <ViDateInput value={draft.joinedForceAt || ""} onChange={v => setDraft(current => ({ ...current, joinedForceAt: v }))} className={inputClass} />
                 </label>
                 <label><span className={labelClass}>Ghi chú</span>
                   <input value={draft.note} onChange={event => setDraft(current => ({ ...current, note: event.target.value }))} className={inputClass} placeholder="Ghi chú quản lý tối thiểu" />
@@ -975,21 +978,21 @@ export default function MilitiaManagement({
 
               <div className="rounded-[10px] border border-amber-200 bg-amber-50 p-3">
                 <p className="font-extrabold text-amber-900">Đặt lại mật khẩu tạm</p>
-                <p className="mt-1 text-sm text-amber-800">Nhập 123456 để cấp lại mật khẩu tạm chung, hoặc để trống để hệ thống sinh mật khẩu riêng. Tài khoản bắt buộc đổi mật khẩu ở lần đăng nhập đầu.</p>
+                <p className="mt-1 text-sm text-amber-800">Nhập mật khẩu tạm chung theo quy định của đơn vị để cấp lại, hoặc để trống để hệ thống sinh mật khẩu riêng. Tài khoản bắt buộc đổi mật khẩu ở lần đăng nhập đầu.</p>
                 <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                   <input
                     type="password"
                     autoComplete="new-password"
                     value={resetPassword}
                     onChange={event => setResetPassword(event.target.value)}
-                    placeholder="123456 hoặc để trống để sinh mật khẩu riêng"
+                    placeholder="Mật khẩu tạm chung, hoặc để trống để sinh mật khẩu riêng"
                     aria-label="Mật khẩu tạm mới"
                     className={inputClass}
                   />
                   <Button type="button" variant="warning" loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại</Button>
                 </div>
                 {isMilitiaSharedTemporaryPassword(resetPassword.trim()) && (
-                  <p className="mt-2 text-sm font-bold text-red-700">Cảnh báo: 123456 là mật khẩu tạm chung, chỉ dùng để đăng nhập lần đầu và bắt buộc đổi ngay.</p>
+                  <p className="mt-2 text-sm font-bold text-red-700">Cảnh báo: mật khẩu tạm chung chỉ dùng để đăng nhập lần đầu và bắt buộc đổi ngay; bàn giao trực tiếp, không gửi qua chat.</p>
                 )}
                 {resetHandoff && (
                   <div className="mt-3 rounded-[10px] bg-white p-3 text-sm">
@@ -1109,21 +1112,21 @@ export default function MilitiaManagement({
             <div className="grid gap-3 md:grid-cols-2">
               <label><span className={labelClass}>Cách cấp mật khẩu tạm</span>
                 <select value={passwordMode} onChange={event => setPasswordMode(event.target.value as "generated" | "shared")} className={inputClass}>
-                  <option value="shared">Mật khẩu tạm chung 123456</option>
+                  <option value="shared">Mật khẩu tạm chung của đơn vị</option>
                   <option value="generated">Sinh riêng cho từng người</option>
                 </select>
               </label>
               {passwordMode === "shared" && (
                 <label><span className={labelClass}>Mật khẩu tạm chung</span>
-                  <input type="password" autoComplete="new-password" value={sharedPassword} onChange={event => setSharedPassword(event.target.value)} className={inputClass} placeholder="123456 hoặc mật khẩu mạnh ít nhất 8 ký tự" />
+                  <input type="password" autoComplete="new-password" value={sharedPassword} onChange={event => setSharedPassword(event.target.value)} className={inputClass} placeholder="Mật khẩu tạm chung hoặc mật khẩu mạnh ít nhất 8 ký tự" />
                 </label>
               )}
             </div>
             {passwordMode === "shared" && (
               <Alert
                 variant="warning"
-                title={isMilitiaSharedTemporaryPassword(sharedPassword.trim()) ? "Đang dùng mật khẩu tạm chung 123456" : "Đang dùng mật khẩu tạm chung"}
-                description="Mật khẩu này chỉ để đăng nhập lần đầu. Mọi tài khoản dân quân được tạo đều bắt buộc đổi sang mật khẩu cá nhân ít nhất 8 ký tự, gồm cả chữ và số; không được giữ nguyên 123456."
+                title="Đang dùng mật khẩu tạm chung"
+                description="Mật khẩu này chỉ để đăng nhập lần đầu. Mọi tài khoản dân quân được tạo đều bắt buộc đổi sang mật khẩu cá nhân ít nhất 8 ký tự, gồm cả chữ và số; không được giữ nguyên mật khẩu tạm."
               />
             )}
           </section>
@@ -1254,7 +1257,7 @@ export default function MilitiaManagement({
               </select>
             </label>
             <label><span className={labelClass}>Hạn hoàn thành{assignmentType === "topic" ? " *" : ""}</span>
-              <input type="datetime-local" value={assignmentDeadline} onChange={event => setAssignmentDeadline(event.target.value)} className={inputClass} />
+              <ViDateTimeInput value={assignmentDeadline} onChange={setAssignmentDeadline} className={inputClass} />
             </label>
             {(assignmentScope === "village" || assignmentScope === "village_category") && (
               <label><span className={labelClass}>Thôn/bản cư trú</span>
@@ -1298,8 +1301,8 @@ export default function MilitiaManagement({
           <Button type="button" loading={busy === "assignment"} disabled={Boolean(serverHealthError) || Boolean(serverHealth?.missingActions.includes("admin_assign_militia"))} onClick={createAssignment}>Giao học tập</Button>{assignmentReportError && <Alert variant="warning" description={assignmentReportError} />}
           {assignmentReport && (
             <div className="mt-4 space-y-2 text-sm" aria-label="Theo dõi giao học tập">
-              <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${formatViPercent(assignmentReport.participation.rate, 1)}`} · đang hiển thị {(assignmentReport.items || []).length}/{assignmentReport.total ?? "--"} lượt</p>
-              {(assignmentReport.items || []).map((a: any) => {
+              <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${formatViPercent(assignmentReport.participation.rate, 1)}`} · đang hiển thị {(() => { const seen = new Set<string>(); return (assignmentReport.items || []).filter((a: any) => { const k = String(a.id || `${a.assignedToUserId}|${a.topicId || a.lessonId || a.planId || ""}|${a.deadline || ""}`); if (seen.has(k)) return false; seen.add(k); return true; }).length; })()}/{assignmentReport.total ?? "--"} lượt (dòng trùng cùng nhiệm vụ/người nhận chỉ hiển thị một lần; tổng máy chủ giữ nguyên)</p>
+              {(() => { const seen = new Set<string>(); return (assignmentReport.items || []).filter((a: any) => { const k = String(a.id || `${a.assignedToUserId}|${a.topicId || a.lessonId || a.planId || ""}|${a.deadline || ""}`); if (seen.has(k)) return false; seen.add(k); return true; }); })().map((a: any) => {
                 const person = people.find(x => x.id === a.assignedToUserId);
                 const plan = assignmentRecords.find(r => r.id === a.planId);
                 const statusLabel = ({ not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành", overdue: "Quá hạn", exempt: "Được miễn", deferred: "Được hoãn", equivalent: "Hoàn thành tương đương" } as any)[a.participantStatus] || "Đang cập nhật";
@@ -1317,12 +1320,12 @@ export default function MilitiaManagement({
                       {a.note ? ` · Ghi chú: ${a.note}` : ""}
                     </span>
                     <input id={`basis-${a.id}`} aria-label="Căn cứ quyết định" placeholder="Căn cứ quyết định" className="min-h-11 rounded-lg border px-2" />
-                    <input id={`defer-${a.id}`} aria-label="Hoãn đến ngày" type="date" className="min-h-11 rounded-lg border px-2" />
+                    <ViDateInput id={`defer-${a.id}`} aria-label="Hoãn đến ngày" value={deferDates[a.id] || ""} onChange={v => setDeferDates(current => ({ ...current, [a.id]: v }))} className="min-h-11 rounded-lg border px-2" />
                     {["completed", "exempt", "deferred", "equivalent"].map(d => (
                       <Button key={d} type="button" variant="secondary" onClick={async () => {
                         const reason = (document.getElementById(`basis-${a.id}`) as HTMLInputElement)?.value.trim();
                         if (!reason) { window.alert("Vui lòng nhập căn cứ quyết định."); return; }
-                        const deferredUntil = (document.getElementById(`defer-${a.id}`) as HTMLInputElement)?.value || undefined;
+                        const deferredUntil = deferDates[a.id] || undefined;
                         if (d === "deferred" && !deferredUntil) { window.alert("Vui lòng chọn ngày hoãn đến."); return; }
                         await militiaService.decideAssignment(a.id, d, reason, deferredUntil ? new Date(deferredUntil).toISOString() : undefined, Number(a.version || 1));
                         await loadAssignmentReport(assignmentReport.pagination?.page || 1);
