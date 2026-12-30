@@ -23,7 +23,7 @@ const variantClass: Record<BadgeVariant, string> = {
   // On the dark Admin header only. Solid light background + dark brand text
   // keeps contrast >= 4.5:1; never layer pale text over the neutral variant
   // via className (utility cascade order made "Quản trị viên" unreadable).
-  inverse: "bg-white text-[var(--app-color-brand-primary-dark)] border-white font-extrabold"
+  inverse: "app-badge-inverse bg-white text-[var(--app-color-brand-primary-dark)] border-white font-extrabold"
 };
 
 export function Badge({ variant = "neutral", className = "", children, ...props }: BadgeProps) {

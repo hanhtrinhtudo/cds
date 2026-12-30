@@ -13,6 +13,7 @@ export { Select } from "./Select";
 export { Alert } from "./Alert";
 export { EmptyState } from "./EmptyState";
 export { Skeleton } from "./Skeleton";
+export { ViDateInput, ViMonthInput, ViDateTimeInput } from "./ViDateInput";
 export { SectionHeader } from "./SectionHeader";
 export { ListItem } from "./ListItem";
 export { ConfirmDialog } from "./ConfirmDialog";
