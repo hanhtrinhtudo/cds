@@ -2830,3 +2830,54 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   border: 0 !important;
 }
 
+
+
+/* WP-05 FINAL live breadcrumb audit eb2bc2b: the ancestor is a <button>,
+   so the legacy `.app-top-bar button` dark-text !important rule (higher
+   specificity than the earlier :where() light-text rule) left "Trang chủ"
+   dark teal on the dark-green bar in light mode. This on-dark variant is
+   the single authoritative breadcrumb treatment in both themes: ancestor
+   #dce8dc on #234026 = 9.07:1, current/separator/icon white/muted >=9:1,
+   hover accent on hover surface = 6.39:1, active muted on active surface
+   = 4.90:1, focus outline accent = 8.72:1 (>=3:1 for the indicator). */
+.app-top-bar .app-breadcrumb--on-dark,
+.app-top-bar .app-breadcrumb--on-dark :is(span, strong, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  stroke: currentColor;
+}
+.app-top-bar .app-breadcrumb--on-dark strong[aria-current="page"],
+.app-top-bar .app-breadcrumb--on-dark strong[aria-current="page"] :is(span, svg) {
+  color: var(--app-color-on-dark) !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link,
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link :is(span, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  stroke: currentColor;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:hover:not(:disabled),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:hover:not(:disabled) :is(span, svg) {
+  color: var(--app-color-on-dark-accent) !important;
+  background: var(--app-color-on-dark-hover) !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:active:not(:disabled),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:active:not(:disabled) :is(span, svg),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link[aria-current="page"],
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link[aria-current="page"] :is(span, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  background: var(--app-color-on-dark-active) !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:focus-visible {
+  color: var(--app-color-on-dark) !important;
+  outline: 3px solid var(--app-color-on-dark-accent) !important;
+  outline-offset: 2px;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:disabled,
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:disabled :is(span, svg) {
+  color: #d3dfd3 !important;
+  background: rgba(255, 255, 255, .06) !important;
+  cursor: not-allowed;
+}

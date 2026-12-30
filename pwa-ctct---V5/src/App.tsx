@@ -1459,7 +1459,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
               </AppCaption>
             </div>
             <div className="hidden min-w-0 lg:block">
-              <nav className="app-breadcrumb" aria-label="Đường dẫn">
+              <nav className="app-breadcrumb app-breadcrumb--on-dark" aria-label="Đường dẫn">
                 {activeTab === "dashboard" ? <strong aria-current="page">Trang chủ</strong> : <>
                   <button type="button" onClick={() => handleNavigate("dashboard")} className="app-breadcrumb-link">Trang chủ</button>
                   <span aria-hidden="true" className="app-breadcrumb-separator">›</span>
