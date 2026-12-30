@@ -274,3 +274,92 @@ Phạm vi vòng này: chỉ UI/test/docs. Không business/API/RBAC/schema, khôn
 - Tổ chức giáo dục: dùng cùng tìm kiếm/lọc trạng thái và phân trang 10 bản ghi/trang như Kế hoạch; 18 bài giảng hiển thị 1–10 rồi 11–18, không dồn một trang. Phân trang chỉ hiển thị, không đổi tổng/CSV/thống kê.
 - Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04 (news 96 + wp04 167 + Golden local 166), WP-05 374 assertions + responsive, WP-06 toàn bộ (backend 1222, integration 28/28, evidence 12/12, a11y static Critical=0/Serious=0/Moderate=1 đã biết, release 10/10, exam-backends 257, live-verifier 140), AI, admin-display 51, lint, build. Build main JS 766,42 kB/gzip 240,28 kB; CSS 145,44 kB/gzip 26,12 kB.
 - Trạng thái: **PARTIAL/BLOCKED live**, chưa DONE. Cần upload PR #4, Actions/Preview đúng HEAD mới, kiểm chứng trực tiếp Admin các lỗi trên + Người học, WP-05 verifier, Golden-25, WP-06 verifier, responsive/touch/a11y DOM, ảnh desktop/mobile và hiệu năng cùng điều kiện. Không merge/Production; NVDA/VoiceOver thật, rollback deployment thật và 7 Release Gate vẫn BLOCKED/chờ phê duyệt riêng.
+
+### Chốt hồ sơ WP-05 FINAL tại HEAD `ed36a1d` (2026-12-30)
+
+**Kết luận: CHƯA HOÀN THÀNH — WP-05 FINAL chưa DONE, chưa tuyên bố `WP-05 FINAL — DONE — PRODUCTION UI/UX VERIFIED`.** Mã chưa đóng: UI-F01, F02, F03, F05, F08, F09, F10, F15, F16, F18, F20, F21, F25. Không merge main, không Production; Production vẫn NO-GO và 7 Release Gate vẫn chờ phê duyệt phát hành riêng. Phần cập nhật ma trận này là docs local sau HEAD code `ed36a1d`, chưa upload theo phân công; nếu upload sau này phải ghi riêng docs revision, không đổi bằng chứng code/Preview của `ed36a1d`.
+
+#### Định danh bản kiểm chứng và cách ly TEST/Production
+
+- PR #4, branch `nang-cap-desktop-quan-khu`, code HEAD `ed36a1dbadde97bd20488f72870a22432cfb490b`.
+- GitHub Actions **#904 SUCCESS**; Netlify Deploy Preview `https://deploy-preview-4--cdspct.netlify.app` ready đúng HEAD; Deploy ID `6b34f57989e958aa23205b50`.
+- Backend TEST: Auth **v80**, Kiểm tra **v14**, Thi thử **v13**. Không deploy backend trong vòng chốt hồ sơ này.
+- Cách ly: Preview fail-closed vào backend TEST; learner-RBAC probe 5/5 bị từ chối, `leakedRows=0`; WP-06 verifier manifest xác nhận deploy-preview/verified-test và commitRef `ed36a1d`. Không ghi dữ liệu thật, không mở khóa sổ Phòng HC-KT, không merge/Production.
+
+#### Bằng chứng live tại HEAD cuối
+
+- **Người học synthetic:** Trang chủ/Học tập/Ôn tập/Kiểm tra/Hồ sơ/Khám phá/AI/Tin tức tải được; learner probe PASS, `leakedRows=0`, commitRef `ed36a1d`. **Hồ sơ còn cảnh báo đồng bộ máy chủ** trong khi dữ liệu đã hiển thị vẫn dùng được; chưa có bằng chứng cảnh báo tự hết sau reload/relogin/fresh session ở vòng chốt này, nên UI-F10/F15/F16 giữ PARTIAL.
+- **Admin synthetic:** đi trực tiếp toàn bộ Tổng quan/Kế hoạch/Bài giảng/Tổ chức giáo dục/Kiểm tra/Người học/Chất lượng/Báo cáo/Quản trị cùng tab/form/dialog/detail/state; các phân hệ đạt yêu cầu chức năng/trình bày chính. **Còn nhãn cấu trúc trùng và stale warning** cần xử lý hoặc chứng minh không còn ở lần kiểm chứng cuối; vì vậy UI-F01/F02/F03/F08/F09/F15/F16 giữ PARTIAL, không ghi PASS toàn diện.
+- **Verifier live:** WP-05 `?wp05_verify=1` **20/20 PASS**, Golden-25 **25/25 PASS**, WP-06 `?wp06_verify=1` **39/39 PASS** (manifest/pagination/RBAC/remediation/Golden/a11y/backup), viewport matrix live trong dải **360–1920px** không tràn ngang, touch target đạt sàn 44px trong verifier.
+- **Chưa có:** ảnh desktop/mobile Admin + Người học tại HEAD cuối; số đo live đúng từng mốc yêu cầu **320/375/390/768/1024/1280/1440/1920** cho cả hai vai trò (live hiện có subset 360–1920 của verifier, local responsive test có đủ mốc nhưng là kiểm tra nguồn/cấu trúc, không thay render DOM live); NVDA/VoiceOver thật; rollback deployment thật.
+
+#### Contrast / responsive / touch / accessibility
+
+- Dark navigation/onDark: chữ trắng trên xanh đậm **11,46:1**; muted/ancestor **9,07:1**; accent/focus/icon **8,72:1**; hover **7,47:1**; active **5,89:1**; border **3,07:1**; disabled **7,0:1**. Breadcrumb ancestor 9,07:1, current 11,46:1, hover 6,39:1, active 4,90:1. Role badge inverse chữ xanh đậm trên trắng 11,46:1. Các tỷ lệ này vượt ngưỡng chữ thường 4,5:1 và icon chức năng 3:1; WP-05 verifier live 20/20 và WP-06 a11y live PASS hỗ trợ.
+- Responsive local: `test:wp05` 374 assertions + responsive PASS tại 320/360/375/390/414/430/768/1024/1280/1366/1440/1920; bảng cuộn trong khung focusable/có nhãn, dialog giới hạn viewport, không dùng che tràn toàn trang. **Giới hạn:** đây chưa phải bằng chứng render live đủ 8 mốc yêu cầu cho Admin + Người học; UI-F18 PARTIAL/BLOCKED phần live còn thiếu.
+- Touch/a11y: verifier live đo touch ≥44px, focus/dialog/Escape/live-region/heading/landmark trong phạm vi probe; static a11y Critical=0, Serious=0, Moderate=1 đã biết ở heading-order AdminPanel (thành phần hợp thành có thể khác). Accessibility tree/probe không thay NVDA/VoiceOver thật; UI-F20 PARTIAL/BLOCKED screen reader thật.
+
+#### Danh sách thành phần thừa đã loại/gộp (removal list)
+
+- Tiêu đề/mô tả/slogan lặp, KPI/thẻ đếm trùng, badge thường trực/trang trí, khối rỗng không mục đích, card lồng và khoảng trắng thừa trên Admin/Người học.
+- Tên API, mã lượt/attempt ID, mã đơn vị/kỳ thô, build/debug, hướng dẫn kỹ thuật Apps Script và khối debug nhận diện đơn vị khỏi UI thường; verifier chỉ gated TEST.
+- Checkbox ghi nhớ đăng nhập không handler, banner offline/xem trước trùng, liên kết kho Công báo trùng ở empty state, click trùng trên thẻ bài học, CSS ẩn caption.
+- Tiến độ bắt buộc Trang chủ/Hồ sơ gộp về một nguồn hiển thị; khối Học tập trung/điểm danh không lặp trên mọi tab Tổ chức giáo dục; nhật ký/nguồn số liệu/bộ lọc phụ/thao tác phụ thu gọn hoặc chuyển vùng phụ.
+- Nút primary cạnh tranh được hạ secondary/dangerOutline theo khu vực; nhãn lọc “Tất cả …” phân biệt theo trường; danh sách dài có phân trang hiển thị thay vì dồn toàn bộ.
+- Giữ lại nội dung nghiệp vụ bắt buộc, lỗi/xác nhận nguy hiểm, căn cứ bồi dưỡng/kiểm tra lại, trạng thái khóa sổ và thông tin kiểm tra/giám sát cần thiết.
+
+#### Hiệu năng local và giới hạn so baseline
+
+- Build local tại code tương ứng `ed36a1d`: main JS **766,42 kB / gzip 240,28 kB**, CSS **145,44 kB / gzip 26,12 kB**; lint/build PASS.
+- `test:wp06:perf` local (Node trên VM, dữ liệu synthetic/mock upstream/localhost static): FE-1 learning-list derive median **0,357ms** (5 lượt: 0,43/0,36/0,36/0,33/0,33); FE-2 practice aggregate 574×6 median **0,884ms** (2,87/1,20/0,88/0,80/0,80); apiClient overhead median **0,299ms** sau khi trừ mock upstream 30,788ms; FE-0 static index+main JS+CSS median **7,493ms**, min 4,018ms, max 48,824ms, 10 lượt sau warmup (11,58/9,95/48,82/11,62/4,36/5,05/5,90/7,49/4,02/4,73), bytes raw **912.418**, gzip9 **266.147**.
+- Đối chiếu chỉ mang tính tham khảo với số ghi sẵn baseline `c748a86` (raw 850.781, gzip 251.181, median total 8,59ms): raw +7,24%, gzip +5,96%, median hiện tại thấp hơn số ghi sẵn 12,77%. **Không tuyên bố PASS hiệu năng cùng điều kiện** vì baseline WP-05 FINAL `5124a67` không còn archive local để build/serve/chạy xen kẽ cùng phiên, cùng máy và cùng phương pháp; số localhost/mock cũng không phải latency Preview/Apps Script thật. UI-F21 giữ **PARTIAL** tới khi đo baseline/final ≥5 lượt xen kẽ cùng điều kiện hoặc Product Owner chấp nhận phương pháp tương đương được ghi rõ.
+
+#### Regression chốt hồ sơ
+
+- Local PASS toàn bộ: WP-01; WP-02; WP-03 batch1–4; WP-04 (responsive, news 96, wp04 167, Golden local 166 assertions, learner R13–R20); WP-05 **374 assertions + responsive**; WP-06 toàn bộ (backend 1222, integration 28/28, evidence 12/12, a11y static Critical=0/Serious=0/Moderate=1, release 10/10, exam-backends 257, chunk 16, history/history-load/report/pagination/profile-retake/remediation-unified, live-verifier 140); AI; admin-display 51; lint; build.
+- Live tại HEAD cuối: learner probe PASS `leakedRows=0`, WP-05 verifier 20/20, Golden-25 25/25, WP-06 verifier 39/39. CI Actions #904 SUCCESS và Preview đúng HEAD/Deploy ID như trên.
+
+#### Đối chiếu UI-F01..25 tại HEAD `ed36a1d`
+
+| ID | Bằng chứng chốt | Trạng thái |
+|---|---|---|
+| UI-F01 | Audit live Admin toàn phân hệ + Người học; còn nhãn cấu trúc trùng/stale warning, Hồ sơ sync warning, thiếu ảnh | PARTIAL |
+| UI-F02 | Removal list đã triển khai; còn nhãn cấu trúc trùng nên chưa sạch hoàn toàn | PARTIAL |
+| UI-F03 | Một tiêu đề chính/màn hình trong live traversal; còn nhãn cấu trúc trùng | PARTIAL |
+| UI-F04 | Không thấy API/attempt ID/debug trong UI thường ở live traversal; verifier TEST gated | PASS |
+| UI-F05 | Nhận diện xanh quân đội/đỏ cảnh báo live; thiếu ảnh desktop/mobile HEAD cuối | PARTIAL |
+| UI-F06 | Typography live Admin/Người học đọc được, nội dung chính không bị nhãn phụ lấn | PASS |
+| UI-F07 | Component/token dùng chung; WP-05 verifier 20/20 | PASS |
+| UI-F08 | Điều hướng Admin/Người học đi được; còn nhãn cấu trúc trùng/stale warning | PARTIAL |
+| UI-F09 | Admin toàn phân hệ PASS phần chính; còn nhãn cấu trúc trùng/stale warning | PARTIAL |
+| UI-F10 | Người học các màn hình chính PASS; Hồ sơ còn cảnh báo đồng bộ máy chủ | PARTIAL |
+| UI-F11 | Tổng quan live, KPI/phạm vi đối chiếu được, lỗi tải không thành 0 | PASS |
+| UI-F12 | Báo cáo live, lọc/CSV/phạm vi và số liệu đối chiếu được | PASS |
+| UI-F13 | Form Admin/Người học, nhãn/required/date aria và dialog live/verifier PASS | PASS |
+| UI-F14 | Một primary/khu vực, secondary/danger phân cấp; verifier one-primary PASS | PASS |
+| UI-F15 | Loading không số 0 giả; còn stale warning và Hồ sơ sync warning | PARTIAL |
+| UI-F16 | Empty/error/success phân biệt; stale/profile sync chưa đóng | PARTIAL |
+| UI-F17 | Tiếng Việt, kỳ tháng Việt, định dạng số/ngày Việt; không thuật ngữ kỹ thuật thừa | PASS |
+| UI-F18 | Local đủ 320/375/390/768/1024/1280/1440/1920; live chỉ subset 360–1920, thiếu render live đúng 8 mốc/cả hai vai trò | PARTIAL/BLOCKED live |
+| UI-F19 | Touch target ≥44px trong verifier live | PASS |
+| UI-F20 | A11y DOM/probe live PASS; Moderate static đã biết; chưa NVDA/VoiceOver thật | PARTIAL/BLOCKED screen reader |
+| UI-F21 | Đã đo local; chưa baseline/final xen kẽ cùng điều kiện, localhost/mock không thay Preview | PARTIAL |
+| UI-F22 | Regression WP-01..06 + AI/admin-display/lint/build local PASS; WP-06 live 39/39 | PASS |
+| UI-F23 | Golden-25 live 25/25 tại HEAD cuối | PASS |
+| UI-F24 | Actions #904 SUCCESS; lint/build local PASS | PASS |
+| UI-F25 | Preview đúng HEAD/Deploy ID và live traversal/verifier có; thiếu ảnh, exact responsive, còn residual defects | PARTIAL |
+
+**Tổng đối chiếu:** 12 PASS, 13 PARTIAL/BLOCKED, 0 tiêu chí được suy PASS từ bằng chứng thiếu. Vì còn PARTIAL/BLOCKED và lỗi người dùng có thể thấy (nhãn cấu trúc trùng/stale warning, Hồ sơ sync warning), **không tuyên bố DONE**. Việc còn lại để đóng: sửa/chứng minh hết nhãn trùng + stale/profile sync sau reload/relogin/fresh session; chụp ảnh desktop/mobile Admin + Người học; đo live đúng 320/375/390/768/1024/1280/1440/1920 cả hai vai trò; NVDA/VoiceOver thật hoặc quyết định phạm vi riêng của Product Owner; đo hiệu năng baseline/final cùng điều kiện; sau mọi sửa code phải rerun learner probe → Admin/Golden/WP-05/WP-06 verifier tại HEAD mới.
+
+### Vòng sửa local sau `ed36a1d` — nhãn trùng / stale warning / Hồ sơ / evidence (chưa upload)
+
+**Kết luận: CHƯA HOÀN THÀNH — WP-05 FINAL chưa DONE.** Vòng này chỉ sửa local theo phân công, không upload/merge/Production, không hạ tiêu chí, không hardcode giá trị kỳ vọng, không sửa dữ liệu. Các mã UI-F01/F02/F03/F05/F08/F09/F10/F15/F16/F18/F20/F21/F25 **giữ PARTIAL/BLOCKED** cho tới khi có bằng chứng live tại HEAD mới; bằng chứng local dưới đây không thay live traversal/screenshot/NVDA/hiệu năng cùng điều kiện.
+
+- **Nhãn cấu trúc trùng:** Admin Kế hoạch h1 thành “Kế hoạch giáo dục”, vùng nghiệp vụ/điều hướng chọn nghiệp vụ có aria-label theo khu vực, tiêu đề danh sách thành “Danh sách kế hoạch giáo dục”/“Danh sách bài giảng” (tab giữ “Kế hoạch”/“Bài giảng”); lực lượng tab ngoài “Thống kê tài khoản”/“Danh sách tài khoản” tách khỏi tab trong “Tổng quan dân quân”/“Danh sách dân quân”, nút quay lại hồ sơ “Danh sách tài khoản”; Chất lượng “Tổng quan chất lượng”/“Báo cáo chất lượng”; Báo cáo lọc “Lọc theo kế hoạch”/“Lọc theo bài giảng / chuyên đề”, tùy chọn trùng tên được phân biệt bằng đơn vị/kỳ/trạng thái hoặc danh mục/trạng thái biên tập, bản ghi thiếu tên ghi “chưa đặt tên” thay vì nhãn chung “Kế hoạch”/“Bài giảng”.
+- **Stale warning:** `loadingState` khi tải lại giữ dữ liệu cũ ở trạng thái stale (chưa xác minh, cổng kiểm tra/báo cáo không đổi) nhưng xóa thông báo lỗi cũ trong lúc đang tải lại; tải lại thất bại thì cảnh báo trở lại, thành công thì hết. Dashboard nhiệm vụ xóa lỗi nguồn cũ ngay khi reload và giữ dữ liệu cùng tài khoản (đổi tài khoản mới xóa); Kiểm tra xóa lỗi nguồn mock/chính thức khi bắt đầu tải lại; Tổ chức/Kế hoạch xóa lỗi tải/lịch học tập trung khi bắt đầu tải lại.
+- **Hồ sơ Người học:** khóa tải lại hồ sơ theo tập attemptId ổn định thay vì identity mảng kết quả (không tải lặp gây cảnh báo đồng bộ sau reload/relogin); cảnh báo xếp hạng chỉ hiện ở tab Xếp hạng, không tràn sang tab Cá nhân; đổi tài khoản xóa hồ sơ cũ; mỗi nguồn hồ sơ có hạn chờ 7 giây + thử lại lỗi tạm thời 1 lần, endpoint tổng hợp hạn 4 giây, một nguồn treo không giữ hồ sơ đồng bộ vô hạn; mục chưa tải được ghi đúng tên tiếng Việt (gồm “điểm danh học tập trung”), lỗi thật vẫn báo, không giấu cảnh báo partial.
+- **Verifier/evidence responsive:** `?wp05_verify=1` chạy được cho cả Admin và Người học trên Deploy Preview TEST; mỗi vai render app thật cùng build/session trong khung đúng 320/375/390/768/1024/1280/1440/1920px, đo innerWidth thật/scrollWidth/offender/touch <44px/tên truy cập/nhãn trường/số h1/nội dung render, xuất JSON riêng `wp05-browser-evidence-admin.json`/`wp05-browser-evidence-learner.json` kèm commitRef/Deploy ID/capturePlan. Khung lệch innerWidth, thiếu mốc, tràn ngang, touch nhỏ, thiếu nhãn hoặc h1 khác 1 đều FAIL, không suy PASS.
+- **Screenshot capture TEST-only:** `?wp05_capture=<width>` chỉ trên Deploy Preview hiện dải chứng cứ trong ảnh (requested/actual/role/commit/EXACT hoặc MISMATCH). Kế hoạch chụp: Admin 390/1440 (`#/quan-tri`), Người học 390/1440 (`#/trang-chu`), đặt viewport trình duyệt đúng bề rộng, chờ tải xong, chụp toàn viewport, lưu `wp05-admin-390.png`, `wp05-admin-1440.png`, `wp05-learner-390.png`, `wp05-learner-1440.png`. Verifier không tự tạo ảnh; chưa chụp thật thì UI-F05/F25 vẫn PARTIAL.
+- **Hiệu năng UI-F21:** thêm `scripts/wp05-perf-compare.mts` (`npm run test:wp05:perf-compare -- --baseline-dist <dir> --final-dist dist`) đo index+JS+CSS của hai bản build trong cùng tiến trình/phiên, xen kẽ baseline/final sau warmup, ≥5 lượt, xuất median/bytes/delta. Thiếu thư mục build baseline thật `5124a67` (commit không có trong repo local) công cụ trả **BLOCKED** exit 2, đã kiểm chứng; chạy khói cùng một `dist` cho cả hai phía chỉ chứng minh công cụ hoạt động, không phải bằng chứng baseline/final. Build local vòng này main JS 768,71 kB/gzip 241,25 kB. UI-F21 giữ PARTIAL/BLOCKED tới khi có baseline thật đo xen kẽ hoặc Product Owner chấp nhận phương pháp tương đương ghi rõ; số localhost không phải latency Preview/Apps Script.
+- **Regression local PASS:** WP-01; WP-02; WP-03 batch1–4; WP-04 (Golden local 166 assertions, learner R13–R20); WP-05 **401 assertions + responsive**; WP-06 toàn bộ (kết thúc live-verifier 140 checks PASS); AI; admin-display 51; lint; build.
+- **BLOCKED còn lại:** upload PR #4 + Actions/Preview đúng HEAD mới; live Admin/Người học kiểm chứng nhãn trùng, stale warning, Hồ sơ sau reload/relogin/fresh session; chạy verifier responsive đúng 8 mốc cho cả hai vai và lưu 2 JSON; chụp thật 4 ảnh theo capturePlan; NVDA/VoiceOver thật (UI-F20); baseline hiệu năng thật (UI-F21); rollback deployment thật và 7 Release Gate chờ phê duyệt riêng. Không merge/Production.
