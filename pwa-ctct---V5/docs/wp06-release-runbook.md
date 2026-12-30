@@ -493,3 +493,33 @@ thực hiện hai kiểm chứng đó.
 3. Ghi HEAD/CI/Deploy ID mới vào RC manifest; backup thật 3/3 và
    learner/Golden chạy lại ở HEAD mới vì evidence gắn commitRef.
    NVDA/VoiceOver thật + version deployment Apps Script ghi riêng.
+
+## RC manifest chốt sau verifier live 39/39 PASS 0316fd6
+
+| Trường | Giá trị |
+|---|---|
+| PR / HEAD | PR #4 / `0316fd6723a7e6617d742d80995ce8613cf6b633` |
+| CI | GitHub Actions #814 SUCCESS |
+| Netlify Deploy Preview | Đúng HEAD, Deploy ID `6b347e4a1dc427b1342aefdd` |
+| Auth TEST | `V6_PRO_SHEET_API_REBUILT_STAGING`; SHA-256 full `c261d0c9217e9dc9f2dd0ca7144328cd71ae54b68e3243c6c2450bd7c6412626`; protocol `WP06-live-evidence-v2`; **deployment version BLOCKED — chưa có trong hồ sơ** |
+| Kiểm tra TEST | `CDS WP06 KIEM TRA TEST`; SHA-256 full `85d3510c88b6d76b47cc1b82305c6b18e76b6225c2353be369a1ce495b08fdee`; protocol `WP06-live-evidence-v2`; **deployment version BLOCKED — chưa có trong hồ sơ** |
+| Thi thử TEST | `CDS WP06 THI THU TEST`; SHA-256 full `7c9d88edb2e1db5e13205b949068c14eca102796eddba06da844a134c76dac47`; protocol `WP06-live-evidence-v2`; **deployment version BLOCKED — chưa có trong hồ sơ** |
+| Artifact local | `dist` 51 file; manifest SHA-256 `f5dcc8b7be499ee4cc05f9e2dc6c410b812a95a2236cce63fcac6ab1d2b845e2` (không thay checksum artifact Netlify Preview/Production riêng) |
+| Live evidence | Learner probe 5/5 denied, leakedRows=0; Golden-25 25/25, security 5/5; verifier 39/39 PASS, FAIL=0, BLOCKED=0; backup thật 3/3, sourceUnchanged=true; viewport/touch/overflow PASS |
+| Regression cuối | WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05, WP-06, test:ai, lint, build PASS |
+
+**BLOCKED còn lại:** (1) spot-check NVDA/VoiceOver thật chưa chạy —
+accessibility tree không thay thế; (2) số version deployment của 3
+Apps Script TEST chưa có trong hồ sơ; (3) rollback deployment thật
+Netlify/Apps Script/config chưa thực hiện live — backup/restore thật
+trên bản sao TEST cách ly và diễn tập rollback local/cách ly không
+thay thế. Vì vậy kết luận là **WP-06 BLOCKED cho DONE — TEST
+VERIFIED**, dù verifier live 39/39 PASS FAIL=0 BLOCKED=0. Bảy Release
+Gate ORG-05/06/08, BR-11, DI-07/10/11 **PENDING PRODUCTION
+AUTHORIZATION**; Production NO-GO, không merge.
+
+Việc còn lại để xét DONE: Product Owner gửi số version deployment
+thật của 3 project TEST và kết quả checklist NVDA/VoiceOver Admin +
+Người học; thực hiện/ghi nhận rollback deployment thật trong môi
+trường cách ly theo quy trình mục Rollback, smoke test sau rollback,
+đối chiếu lịch sử/sổ khóa/quyền kiểm tra lại, rồi khôi phục candidate.

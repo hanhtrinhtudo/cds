@@ -773,3 +773,65 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
   xét DONE TEST. NVDA/VoiceOver thật và số version deployment Apps
   Script vẫn là giới hạn riêng; bảy Release Gate PENDING PRODUCTION
   AUTHORIZATION, Production NO-GO, không merge.
+
+## Chốt hồ sơ sau verifier live 39/39 PASS HEAD 0316fd6
+
+- RC đối chiếu: PR #4 HEAD đầy đủ
+  `0316fd6723a7e6617d742d80995ce8613cf6b633`, GitHub Actions **#814
+  SUCCESS**, Netlify Deploy Preview đúng HEAD, Deploy ID
+  `6b347e4a1dc427b1342aefdd`.
+- Live cùng build/tab: learner probe **5/5** API quản trị bị từ chối,
+  `leakedRows=0`; Golden-25 **25/25**, security **5/5**; verifier
+  **39/39 PASS, FAIL=0, BLOCKED=0**. Manifest/pagination/RBAC/
+  remediation/viewport/touch/overflow/accessibility-tree PASS;
+  viewport 360/390/430/768/1024/1366/1920 không tràn ngang,
+  `small=0`, control tối thiểu 44×44px.
+- Backup thật **3/3 PASS** Auth/Kiểm tra/Thi thử: bản sao Drive toàn bộ
+  spreadsheet TEST, checksum nguồn = bản sao = sau restore trong bản
+  sao cách ly, `sourceUnchanged=true`, có sheets/rows, locked/retake/
+  baseline counts, RTO/RPO. Không ghi đè spreadsheet TEST đang dùng,
+  không mở khóa sổ, không xóa dữ liệu, không chạm Production.
+- Đối chiếu nhóm TEST: Data Reliability PASS; E2E nghiệp vụ PASS;
+  RBAC PASS; Golden-25 PASS; Accessibility PASS trong phạm vi DOM/
+  accessibility-tree/viewport/keyboard/focus/dialog/touch/contrast/
+  overflow đã chạy; Backup/Restore PASS thật trên bản sao TEST cách
+  ly; CI/RC PASS về HEAD/CI/Deploy ID/checksum source dưới đây.
+- Regression cuối local: `test:wp01`, `test:wp02`,
+  `test:wp03-batch1..4`, `test:wp04` (Golden local 166 assertions),
+  `test:wp05` (152 assertions + responsive 11 bề rộng), `test:wp06`
+  (backend 1.221, integration 28/28, evidence 12/12, a11y
+  Critical/Serious=0, Moderate tĩnh=11, release 10/10, exam-backends
+  257, pagination 31, profile-retake 12, remediation-unified 15,
+  live-verifier 138), `test:ai`, `lint`, `build`: **PASS toàn bộ**.
+- SHA-256 bản full Apps Script TEST đã deploy giữ URL:
+  Auth `V6_PRO_SHEET_API_REBUILT_STAGING`
+  `c261d0c9217e9dc9f2dd0ca7144328cd71ae54b68e3243c6c2450bd7c6412626`;
+  Kiểm tra `CDS WP06 KIEM TRA TEST`
+  `85d3510c88b6d76b47cc1b82305c6b18e76b6225c2353be369a1ce495b08fdee`;
+  Thi thử `CDS WP06 THI THU TEST`
+  `7c9d88edb2e1db5e13205b949068c14eca102796eddba06da844a134c76dac47`.
+  Protocol ping cả ba: `WP06-live-evidence-v2`.
+- Artifact local sau build: `dist` 51 file, manifest SHA-256
+  `f5dcc8b7be499ee4cc05f9e2dc6c410b812a95a2236cce63fcac6ab1d2b845e2`;
+  không thay checksum artifact Netlify Preview/Production riêng.
+- **BLOCKED còn lại, không suy thành PASS:**
+  1. Chưa spot-check **NVDA/VoiceOver thật**; bằng chứng hiện tại là
+     accessibility tree/semantic DOM. Môi trường Linux không có
+     Orca/NVDA/VoiceOver/espeak/spd-say/say.
+  2. Chưa có **số version deployment** hiện tại của 3 Apps Script
+     TEST trong hồ sơ; không ghi số suy đoán từ mốc cũ.
+  3. Chưa thực hiện **rollback deployment thật** Netlify/Apps Script/
+     config live; mới có backup/restore thật trên bản sao cách ly và
+     diễn tập rollback local/cách ly. Không tuyên bố đã rollback live.
+- Kết luận: **WP-06 BLOCKED cho tuyên bố DONE — TEST VERIFIED** chỉ vì
+  ba mục BLOCKED trên, dù verifier live đạt 39/39 PASS FAIL=0
+  BLOCKED=0. Bảy Release Gate ORG-05/06/08, BR-11, DI-07/10/11 vẫn
+  **PENDING PRODUCTION AUTHORIZATION**; Production NO-GO, không merge.
+- Checklist NVDA/VoiceOver gọn cho Product Owner, cùng Deploy Preview
+  PR #4 TEST: (1) Admin synthetic Tab từ đầu trang, nghe tên/role;
+  heading/landmark tới Tổng quan/Kiểm tra/Chất lượng/Báo cáo; mở/đóng
+  hộp thoại xác nhận bằng bàn phím, focus trở lại nút mở. (2) Người
+  học synthetic Trang chủ → Học tập → Ôn tập → Kiểm tra → Hồ sơ; nghe
+  tiêu đề, nhãn nút/trường, trạng thái tải/lỗi/trống, live region.
+  (3) Gửi công cụ + phiên bản, hệ điều hành/trình duyệt, thời gian,
+  PASS/FAIL từng bước và điểm không đọc được.
