@@ -83,7 +83,8 @@
     "test:wp06:profile-retake": "tsx scripts/wp06-profile-retake.test.mts",
     "test:wp06:remediation-unified": "tsx scripts/wp06-remediation-unified.test.mts",
     "test:wp06:live-verifier": "tsx scripts/wp06-live-verifier.test.mts",
-    "test:admin-display": "tsx scripts/admin-display.test.mts"
+    "test:admin-display": "tsx scripts/admin-display.test.mts",
+    "test:wp05:perf-compare": "tsx scripts/wp05-perf-compare.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
