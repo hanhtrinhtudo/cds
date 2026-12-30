@@ -2,9 +2,11 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanExamTitle, displayPersonName, formatViMonthInText, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
+import { cleanExamTitle, cleanUserFacingText, displayPersonName, formatViMonthInText, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
 import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
+import { lockedRegisterLabels } from "../src/utils/registerLock.ts";
+import { dedupeUsersByAccount, paginateRows } from "../src/utils/adminDisplay.ts";
 
 let n = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); n++; };
@@ -554,7 +556,7 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "c8d3bc5 Admin exam list/options/description use Vietnamese period");
   ok(adminPanel.includes("showAddTopicForm || questionFormOpen") || adminPanel.includes("aria-expanded={showAddTopicForm}"),
     "c8d3bc5 lesson/topic toggle yields primary while form open");
-  ok(adminPanel.includes("primarySuppressed={showAddExamForm}") && adminPanel.includes("onFormOpenChange={setQuestionFormOpen}"),
+  ok(adminPanel.includes("primarySuppressed={Boolean(onAddExam && !examReadOnly && canEditExams) || showAddExamForm}") && adminPanel.includes("onFormOpenChange={setQuestionFormOpen}"),
     "c8d3bc5 exam/question forms coordinate one primary");
   const qb2 = read("src/components/admin/QuestionBankPanel.tsx");
   ok(qb2.includes("primarySuppressed") && qb2.includes("showForm||primarySuppressed"),
@@ -579,6 +581,56 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ok(read("src/utils/learnerProfile.ts").includes("cleanExamTitle(e.examTitle")
     && militia.includes("cleanExamTitle(exam.title)"),
     "c8d3bc5 learner profile/assignment exam titles Vietnamese period");
+}
+
+// WP-05 FINAL live Admin audit HEAD 727946f regression guards.
+{
+  const adminPanel = read("src/components/AdminPanel.tsx");
+  ok(adminPanel.includes("primarySuppressed={Boolean(onAddExam && !examReadOnly && canEditExams) || showAddExamForm}"),
+    "727946f exam create sole primary, question create secondary when both closed");
+  eq(lockedRegisterLabels([{ type: "register", status: "locked", unit: "Phòng HC-KT", payload: { period: "2026-12" } }]),
+    ["Phòng HC-KT · tháng 12/2026"], "727946f locked register label Vietnamese month");
+  const reportSrc = read("src/services/reportService.ts");
+  ok(reportSrc.includes("formatViMonthLabel(record.payload.period)")
+    && reportSrc.includes("formatViMonthLabel(r.payload.period)")
+    && !reportSrc.includes('String(record.payload?.period || "Chưa ghi kỳ")'),
+    "727946f report register/inspection period Vietnamese");
+  eq(paginateRows(Array.from({ length: 77 }, (_, i) => i), 4, 20).rows.length, 17,
+    "727946f 77 learners paginate 20/page");
+  eq(paginateRows(Array.from({ length: 31 }, (_, i) => i), 4, 10).rows.length, 1,
+    "727946f 31 sessions paginate 10/page");
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(cds.includes("pageView(visibleSessions, sessionPage, 10)") && cds.includes("sessionView.rows.map")
+    && cds.includes('label="buổi học tập trung"'), "727946f centralized sessions paginated with total/nav");
+  ok(cds.includes("const PAGE_SIZE = 20;") && cds.includes('label="bản ghi"'),
+    "727946f organization lists paginate 20/page with total/nav");
+  for (const [file, needle] of [
+    ["src/components/admin/force/PersonnelRoster.tsx", "pageView(rows, page, 20)"],
+    ["src/components/admin/force/MilitiaManagement.tsx", "pageView(filteredPeople, peoplePage, 20)"],
+    ["src/components/AdminPanel.tsx", "pageView(visibleApprovedUsers, approvedUserPage, 20)"],
+  ] as const) ok(read(file).includes(needle) && read(file).includes("PaginationControls"),
+    `727946f learner list paginated in ${file}`);
+  eq(dedupeUsersByAccount([
+    { id: "u1", username: "test-wp03-b1", fullName: "TEST-WP03-B1" },
+    { id: "u2", username: "TEST-WP03-B1", fullName: "TEST-WP03-B1" },
+  ]).length, 1, "727946f duplicate learner option deduped by account");
+  const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+  ok(quality.includes("dedupeUsersByAccount(users.filter(item => item.role === UserRole.MEMBER))"),
+    "727946f quality learner options deduped");
+  eq(cleanUserFacingText("Căn cứ attempt_8f7fca18-45d3-4843-a2e2-1429093e17ae kỳ 2026-12"),
+    "Căn cứ kỳ 2026-12", "727946f attempt id hidden from note");
+  ok(quality.includes("cleanNote(plan.reason)") && quality.includes("cleanNote(item.evidence)")
+    && quality.includes("cleanNote(item.reviewNote)"), "727946f quality notes cleaned");
+  const viDate = read("src/components/ui/ViDateInput.tsx");
+  ok(viDate.includes('pattern="\\d{1,2}/\\d{1,2}/\\d{4}"') && !viDate.includes('pattern="\\\\d'),
+    "727946f date pattern single backslash");
+  ok(viDate.includes("const invalid = Boolean(text.trim()) && !parse(text);"),
+    "727946f aria-invalid derived from current valid text");
+  eq(parseViDateInputValue("30/12/2026"), "2026-12-30", "727946f valid dd/mm/yyyy not invalid");
+  ok(cds.includes("bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này)")
+    && adminPanel.includes("chuyên đề/bài học trong danh mục học tập")
+    && read("src/components/LearningCenter.tsx").includes("danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành)"),
+    "727946f lesson counts scope-labelled consistently");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

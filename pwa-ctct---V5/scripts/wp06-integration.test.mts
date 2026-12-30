@@ -285,7 +285,7 @@ await check("DATA-03 report counts: dedupe, unit scope, mock/practice separate, 
 });
 
 await check("DATA-03 register lock scope: HC-KT 2026-12 locked, Yên Thế 2026-12 stays open", () => {
-  assert.deepEqual(lockedRegisterLabels(registerRecords as any), [`${HCKT} · 2026-12`]);
+  assert.deepEqual(lockedRegisterLabels(registerRecords as any), [`${HCKT} · tháng 12/2026`]);
   assert.equal(lockedRegisterUnitPeriods(registerRecords as any).size, 1);
   const locked = lockedRegisterUnitPeriods(registerRecords as any);
   assert.equal(isRegisterLocked(registerRecords[0] as any, locked), true);
@@ -635,7 +635,7 @@ await check("FIX-03 wiring: App passes both source states, LearningCenter gates 
   assert.ok(learning.includes("learningLoadDisplay(topicsLoadStates ?? [], topics.length)"));
   assert.ok(learning.includes('topicsDisplay.mode !== "loading"') && learning.includes("topicsDisplay.notice"),
     "required progress hidden while loading; counts shown without persistent updating subtitle, no fake empty");
-  assert.ok(learning.includes("topicsDisplay.showCounts ? `${filteredTopics.length} bài học`"),
+  assert.ok(learning.includes("topicsDisplay.showCounts ? `${filteredTopics.length} bài học thuộc diện trong danh mục học tập"),
     "count line gated by showCounts");
   assert.ok(learning.includes('id="learning-loading-state"') && learning.includes('id="learning-load-error-state"'),
     "loading skeleton + error state replace the empty state before settle");
@@ -725,7 +725,7 @@ await check("E2E-4 chuyển đơn vị: history follows identity, scope flips, l
     examAttempts: reportAttempts, generatedAt: "2026-12-28T10:00:00" });
   assert.deepEqual([profileC.summary.officialCount, profileC.summary.officialAverage], [1, 10],
     "transfer does not rewrite or drop the learner's history");
-  assert.deepEqual(lockedRegisterLabels(registerRecords as any), [`${HCKT} · 2026-12`],
+  assert.deepEqual(lockedRegisterLabels(registerRecords as any), [`${HCKT} · tháng 12/2026`],
     "HC-KT lock and Yên Thế open register are untouched by the transfer");
 });
 

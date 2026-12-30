@@ -162,7 +162,7 @@ check("E2E-04 chuyển đơn vị: lịch sử theo người, phạm vi đổi, 
     { id: "r-y", type: "register", status: "open", unit: YT, learnerId: "learnerA",
       payload: { period: "2026-12" } },
   ];
-  assert.deepEqual(lockedRegisterLabels(registers as any), [`${HCKT} · 2026-12`]);
+  assert.deepEqual(lockedRegisterLabels(registers as any), [`${HCKT} · tháng 12/2026`]);
   const locked = lockedRegisterUnitPeriods(registers as any);
   assert.equal(isRegisterLocked(registers[0] as any, locked), true);
   assert.equal(isRegisterLocked(registers[1] as any, locked), false);

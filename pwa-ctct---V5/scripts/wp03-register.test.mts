@@ -163,7 +163,7 @@ for (const path of ["../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs"]) {
 }
 const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
 assert.match(ui, /resolveAttemptKind\(a\) === "official"/);
-assert.match(ui, /PAGE_SIZE = 50/);
+assert.match(ui, /PAGE_SIZE = 20/);
 assert.match(ui, /lockedRegisterUnitPeriods/);
 assert.match(ui, /isRegisterLocked\(r, lockedUnitPeriods/);
 assert.ok(!/lockedPeriods\.has/.test(ui), "UI lock check must be unit+period, never period-only");
@@ -189,7 +189,7 @@ assert.equal(isRegisterLocked(lockRows[1] as any, lockedKeys), false,
   "Yên Thế open row stays editable when HC-KT same period is locked");
 assert.equal(isRegisterLocked(lockRows[2] as any, lockedKeys), true,
   "HC-KT alias row is inside the locked HC-KT unit-period");
-assert.deepEqual(lockedRegisterLabels(lockRows as any), ["Phòng HC-KT · 2026-12"]);
+assert.deepEqual(lockedRegisterLabels(lockRows as any), ["Phòng HC-KT · tháng 12/2026"]);
 // Report: HC-KT locked row (even sharing learner/source alias keys with the
 // Yên Thế row) is excluded before dedupe, so the Yên Thế open row survives
 // and the locked count stays 0 for Yên Thế.
@@ -215,7 +215,7 @@ const unitSection = unitReport.sections.find(s => s.id === "register_inspection"
 assert.equal(unitSection.metrics[0].value, 1, "only the Yên Thế register enters the Yên Thế report");
 assert.equal(unitSection.metrics[1].value, 0, "locked HC-KT period is not a locked Yên Thế period");
 assert.equal(unitSection.rows.length, 1);
-assert.match(unitSection.rows[0][1], /Ban CHQS xã Yên Thế · 2026-12/);
+assert.match(unitSection.rows[0][1], /Ban CHQS xã Yên Thế · tháng 12\/2026/);
 assert.match(unitSection.rows[0][3], /Đang mở/);
 assert.ok(!JSON.stringify(unitSection.rows).includes(hckt));
 

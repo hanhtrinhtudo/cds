@@ -67,7 +67,7 @@ const reportCsv = buildCsv(buildReportExportRows(all,
   { period: "custom", customFrom: "2026-12-01", customTo: "2026-12-31",
     kind: "register_inspection", unitName: "__all__" }));
 assert.match(reportCsv, /Tất cả đơn vị được cấp quyền/);
-assert.match(reportCsv, /Phòng HC-KT · 2026-12/);
+assert.match(reportCsv, /Phòng HC-KT · tháng 12\/2026/);
 assert.match(reportCsv, /TEST Yên Thế 104/);
 assert.ok(!reportCsv.includes("�"), "CSV has no replacement-character mojibake");
 
