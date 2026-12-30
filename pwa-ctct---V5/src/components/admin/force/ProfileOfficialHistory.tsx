@@ -51,7 +51,7 @@ export default function ProfileOfficialHistory({ user, exams = [], examAttempts 
   const latestRetest = profile.retests[0];
 
   if (!canView) {
-    return <section className="pixel-surface-flat p-3" id="profile-official-history">
+    return <section className="pixel-surface-flat p-3" id="profile-official-history-empty">
       <AppHeading level="h3" variant="title">Lịch sử kiểm tra chính thức</AppHeading>
       <Alert className="mt-2" variant="warning" title="Không có quyền truy cập" description="Hồ sơ này nằm ngoài phạm vi quản lý của tài khoản hiện tại." />
     </section>;
