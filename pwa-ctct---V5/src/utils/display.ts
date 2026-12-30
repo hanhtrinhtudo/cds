@@ -17,6 +17,17 @@ const TECHNICAL_PATTERN =
 export const isTechnicalText = (value?: unknown): boolean =>
   TECHNICAL_PATTERN.test(String(value || ""));
 
+/** Free-text notes/tasks must never expose internal record identifiers. */
+export const cleanUserFacingText = (value?: unknown): string => String(value || "")
+  .replace(/\b(?:attempt|exam|topic|assignment|record|review|user|learner|operation)[_-][a-z0-9][a-z0-9_-]{5,}\b/gi, "")
+  .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, "")
+  .replace(/\b(?:attemptId|examId|topicId|assignmentId|recordId|reviewId|userId|learnerId|operationId)\s*[:=]\s*[^\s,;|)]+/gi, "")
+  .replace(/\s*\(\s*\)/g, "")
+  .replace(/\s+([,.;:])/g, "$1")
+  .replace(/\s{2,}/g, " ")
+  .replace(/^[-–—:|\s]+|[-–—:|\s]+$/g, "")
+  .trim();
+
 /** Giải thích đáp án: bỏ nội dung kỹ thuật nội bộ, không bịa căn cứ. */
 export const cleanExplanation = (value?: unknown): string => {
   const text = String(value || "").trim();

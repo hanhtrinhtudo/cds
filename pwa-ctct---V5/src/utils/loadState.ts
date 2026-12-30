@@ -212,7 +212,7 @@ export const learningLoadDisplay = (
     };
     if (pending) return {
       mode: "updating", showCounts: true, showEmpty: false, countLabel: null,
-      notice: "Đang cập nhật danh sách bài học…",
+      notice: null,
     };
     return { mode: "ready", showCounts: true, showEmpty: false, countLabel: null, notice: null };
   }
