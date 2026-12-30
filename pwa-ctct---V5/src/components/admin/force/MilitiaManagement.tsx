@@ -54,6 +54,7 @@ import { educationQualityService } from "../../../services/educationQualityServi
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { formatViDate, formatViDateTime, formatViPercent, formatViScore } from "../../../utils/display";
 import { resolveTopicTitle } from "../../../utils/topicTitle";
+import { kpiWhileLoading } from "../../../utils/adminDisplay";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; onConfirm: () => void };
 
@@ -183,42 +184,43 @@ export default function MilitiaManagement({
   const load = async () => {
     setLoading(true);
     const errors: string[] = [];
-    const [healthResult, villagesResult, usersResult, reportResult] = await Promise.allSettled([
-      militiaService.checkServerHealth(),
-      militiaService.listVillages(),
-      canManage ? militiaService.listUsers(villages) : Promise.resolve(null),
-      militiaService.getReport()
-    ]);
-    if (healthResult.status === "fulfilled") {
-      setServerHealth(healthResult.value);
-      setServerHealthError("");
-    } else {
-      setServerHealth(null);
-      setServerHealthError(errorMessage(healthResult.reason, "Máy chủ chưa trả được system.health."));
-    }
+    // Áp dụng từng nguồn ngay khi về (không chờ nguồn chậm nhất): KPI và
+    // breakdown cập nhật dần, không giữ "--" trong khi đã có số liệu.
     let nextVillages = villages;
-    if (villagesResult.status === "fulfilled") {
-      nextVillages = villagesResult.value;
-      setVillages(nextVillages);
-    } else {
-      errors.push(`Chưa tải được danh mục thôn từ máy chủ: ${errorMessage(villagesResult.reason, "lỗi không xác định")}`);
-    }
-    if (canManage) {
-      if (usersResult.status === "fulfilled" && usersResult.value) {
-        // Chuẩn lại tên thôn theo danh mục vừa tải.
-        setPeople(usersResult.value.map(user => {
-          const village = resolveVillage(user.villageId || user.village, nextVillages).village;
-          return village ? { ...user, villageId: village.id, village: village.name } : user;
-        }));
-      } else if (usersResult.status === "rejected") {
-        errors.push(`Chưa tải được danh sách dân quân từ máy chủ: ${errorMessage(usersResult.reason, "lỗi không xác định")}. Số liệu dưới đây chỉ từ dữ liệu đã có trong phiên.`);
-      }
-    }
-    if (reportResult.status === "fulfilled") {
-      setReport(reportResult.value);
-    } else if (canManage || !(reportResult.reason instanceof ApiError && reportResult.reason.status === 403)) {
-      errors.push(`Chưa tải được báo cáo tổng hợp từ máy chủ: ${errorMessage(reportResult.reason, "lỗi không xác định")}. Số liệu dưới đây chỉ từ dữ liệu đã có trong phiên, không phải báo cáo máy chủ.`);
-    }
+    const remapPeople = (rows: User[], catalog: VillageCatalogItem[]) => rows.map(user => {
+      const village = resolveVillage(user.villageId || user.village, catalog).village;
+      return village ? { ...user, villageId: village.id, village: village.name } : user;
+    });
+    const healthTask = militiaService.checkServerHealth()
+      .then(value => { setServerHealth(value); setServerHealthError(""); })
+      .catch(reason => {
+        setServerHealth(null);
+        setServerHealthError(errorMessage(reason, "Máy chủ chưa trả được system.health."));
+      });
+    const villagesTask = militiaService.listVillages()
+      .then(value => {
+        nextVillages = value;
+        setVillages(value);
+        setPeople(current => remapPeople(current, value));
+      })
+      .catch(reason => {
+        errors.push(`Chưa tải được danh mục thôn từ máy chủ: ${errorMessage(reason, "lỗi không xác định")}`);
+      });
+    const usersTask = (canManage ? militiaService.listUsers(villages) : Promise.resolve(null))
+      .then(value => {
+        if (canManage && value) setPeople(remapPeople(value, nextVillages));
+      })
+      .catch(reason => {
+        if (canManage) errors.push(`Chưa tải được danh sách dân quân từ máy chủ: ${errorMessage(reason, "lỗi không xác định")}. Số liệu dưới đây chỉ từ dữ liệu đã có trong phiên.`);
+      });
+    const reportTask = militiaService.getReport()
+      .then(value => setReport(value))
+      .catch(reason => {
+        if (canManage || !(reason instanceof ApiError && reason.status === 403)) {
+          errors.push(`Chưa tải được báo cáo tổng hợp từ máy chủ: ${errorMessage(reason, "lỗi không xác định")}. Số liệu dưới đây chỉ từ dữ liệu đã có trong phiên, không phải báo cáo máy chủ.`);
+        }
+      });
+    await Promise.allSettled([healthTask, villagesTask, usersTask, reportTask]);
     setLoadErrors(errors);
     setLoading(false);
   };
@@ -706,6 +708,11 @@ export default function MilitiaManagement({
         { id: "villages", label: "Danh mục thôn" }
       ];
   const effectiveSubtab = visibleSubtabs.some(item => item.id === subtab) ? subtab : "overview";
+  // Breakdown theo nhóm/thôn đã có số thì KPI hiện số ngay (kèm "Đang cập
+  // nhật"), chỉ giữ "--" khi chưa có dữ liệu nào để tránh số 0 giả.
+  const summaryHasBreakdownData = summary.total > 0
+    || Object.values(summary.byCategory).some(value => value > 0)
+    || summary.matrix.some(row => row.total > 0);
 
   return (
     <section className="space-y-4" id="militia-management">
@@ -752,7 +759,8 @@ export default function MilitiaManagement({
             ].map(([label, value]) => (
               <div key={String(label)} className="pixel-surface-flat p-3">
                 <AppCaption>{label}</AppCaption>
-                <p className="mt-1 text-2xl font-extrabold">{loading ? "--" : value}</p>
+                <p className="mt-1 text-2xl font-extrabold">{kpiWhileLoading(loading, summaryHasBreakdownData, Number(value))}</p>
+                {loading && summaryHasBreakdownData && <AppCaption className="mt-1 block">Đang cập nhật…</AppCaption>}
               </div>
             ))}
           </div>
