@@ -282,11 +282,23 @@ export function learnerRbacEvidenceProblems(
   return problems;
 }
 
+export interface HorizontalOverflowOffender {
+  descriptor: string; left: number; right: number;
+  clientWidth: number; scrollWidth: number;
+}
+export function formatHorizontalOverflowOffenders(
+  offenders: HorizontalOverflowOffender[] | undefined,
+): string {
+  if (!offenders?.length) return "";
+  return offenders.slice(0, 8).map(o =>
+    `${o.descriptor} left=${Math.round(o.left)} right=${Math.round(o.right)} client=${o.clientWidth} scroll=${o.scrollWidth}`,
+  ).join(" | ");
+}
 export interface ViewportFrameMeasurement {
   width: number; innerWidth: number; scrollWidth: number;
   controls: number; smallTouch: number; smallTouchDetails?: string[]; unnamed: number;
   fields: number; fieldsNoLabel: number; focusable: number; focusOk: boolean;
-  renderedTextLength: number;
+  renderedTextLength: number; overflowOffenders?: HorizontalOverflowOffender[];
 }
 export function viewportFrameProblems(rows: ViewportFrameMeasurement[]): string[] {
   const problems: string[] = [];
@@ -294,7 +306,10 @@ export function viewportFrameProblems(rows: ViewportFrameMeasurement[]): string[
     const r = rows.find(x => x.width === width);
     if (!r) { problems.push(`${width}:missing`); continue; }
     if (Math.abs(r.innerWidth - width) > 1) problems.push(`${width}:innerWidth=${r.innerWidth}`);
-    if (r.scrollWidth > r.innerWidth + 1) problems.push(`${width}:overflow=${r.scrollWidth}>${r.innerWidth}`);
+    if (r.scrollWidth > r.innerWidth + 1) {
+      const offenders = formatHorizontalOverflowOffenders(r.overflowOffenders);
+      problems.push(`${width}:overflow=${r.scrollWidth}>${r.innerWidth}${offenders ? ` offenders=[${offenders}]` : ""}`);
+    }
     if (r.controls < 1 || r.focusable < 1 || !r.focusOk) problems.push(`${width}:controls/focus=${r.controls}/${r.focusable}/${r.focusOk}`);
     if (r.smallTouch > 0) problems.push(`${width}:smallTouch=${r.smallTouch}`);
     if (r.unnamed > 0) problems.push(`${width}:unnamed=${r.unnamed}`);
