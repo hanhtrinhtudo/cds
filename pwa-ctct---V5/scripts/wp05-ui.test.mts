@@ -7,6 +7,8 @@ import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 import { lockedRegisterLabels } from "../src/utils/registerLock.ts";
 import { dedupeUsersByAccount, paginateRows, uniqueDisplayLabels } from "../src/utils/adminDisplay.ts";
+import { beginSources, errorState, failedSourceKeys, loadingState, sourceLoadMessage, successState } from "../src/utils/loadState.ts";
+import { WP05_CAPTURE_PLAN, WP05_RESPONSIVE_WIDTHS, wp05CaptureUrl, wp05ResponsiveProblems } from "../src/utils/wp05Responsive.ts";
 
 let n = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); n++; };
@@ -704,6 +706,103 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "8c82edf nested learner tabs hierarchy + status filters full width");
   ok(read("src/components/admin/force/PersonnelRoster.tsx").includes("minmax(200px,1fr)_130px"),
     "8c82edf roster status filter not clipped");
+}
+
+// WP-05 FINAL residual closure after ed36a1d: duplicate structural labels,
+// stale warnings, learner profile sync, exact-width evidence, capture plan.
+{
+  const shell = read("src/components/admin/AdminCommandShell.tsx");
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(shell.includes(">Kế hoạch giáo dục</AppHeading>") && cds.includes('title: "Danh sách kế hoạch giáo dục"')
+    && cds.includes('title: "Danh sách bài giảng"') && cds.includes("Nghiệp vụ ${AREAS[effectiveArea].heading}")
+    && cds.includes("Chọn nghiệp vụ ${AREAS[effectiveArea].heading}"),
+    "ed36a1d plan/lesson h1, section, tab nav and list title are distinct");
+  const force = read("src/components/admin/force/ForceManagement.tsx");
+  const militia = read("src/components/admin/force/MilitiaManagement.tsx");
+  ok(force.includes('label: "Thống kê tài khoản"') && force.includes('label: "Danh sách tài khoản"')
+    && militia.includes('label: "Tổng quan dân quân"') && militia.includes('label: "Danh sách dân quân"')
+    && !force.includes('label: "Tổng quan"') && !militia.includes('label: "Danh sách"'),
+    "ed36a1d force outer/inner overview/list labels distinguished by scope");
+  const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+  ok(quality.includes('label: "Tổng quan chất lượng"') && quality.includes(">Báo cáo chất lượng</summary>"),
+    "ed36a1d quality overview/report labels distinguished from Admin nav");
+  const adminPanel = read("src/components/AdminPanel.tsx");
+  ok(adminPanel.includes("reportPlanLabels") && adminPanel.includes("reportLessonDisplayOptions")
+    && adminPanel.includes('aria-label="Lọc theo kế hoạch"')
+    && adminPanel.includes('aria-label="Lọc theo bài giảng hoặc chuyên đề"')
+    && adminPanel.includes("Kế hoạch chưa đặt tên") && adminPanel.includes("Bài giảng chưa đặt tên"),
+    "ed36a1d report plan/lesson filters and duplicate options distinguished");
+
+  // Stale warning: reloading clears the old failure message but keeps data
+  // marked stale (not verified) until the reload succeeds; a fresh failure
+  // restores the warning. Success clears it entirely.
+  const failed = errorState(successState([1]), "Chưa tải được dữ liệu.");
+  eq(failedSourceKeys({ exams: failed }), ["exams"], "ed36a1d stale-with-error needs retry");
+  const reloading = loadingState(failed);
+  eq(reloading.status, "stale", "ed36a1d reload keeps stale status, not verified");
+  eq(reloading.error, "", "ed36a1d reload clears old failure warning");
+  eq(failedSourceKeys({ exams: reloading }), [], "ed36a1d reloading source is not failed");
+  eq(sourceLoadMessage({ exams: reloading }, { exams: "kỳ kiểm tra" }), "",
+    "ed36a1d no stale banner while reload is in flight");
+  eq(beginSources({ exams: failed }, ["exams"]).exams.error, "",
+    "ed36a1d beginSources clears stale warning on retry");
+  eq(failedSourceKeys({ exams: errorState(reloading, "Chưa tải được dữ liệu.") }), ["exams"],
+    "ed36a1d failed reload restores warning");
+  eq(successState([2]).error, "", "ed36a1d successful reload clears warning");
+
+  const dashboard = read("src/components/Dashboard.tsx");
+  ok(dashboard.includes("setSourcesLoading(true);setSourceErrors({});")
+    && dashboard.includes("loadedUserRef.current!==user.id"),
+    "ed36a1d dashboard task reload clears old source warning, keeps same-user data");
+  const officialExam = read("src/components/OfficialExam.tsx");
+  ok(officialExam.includes("setExamsLoading(true); setSourceErrors({ mock: false, official: false });"),
+    "ed36a1d exam reload clears old source warning at start");
+  ok(cds.includes('setLoadError(""); }') && cds.includes('setSessionsError("");'),
+    "ed36a1d organization reload clears old load/session warnings at start");
+
+  const results = read("src/components/ResultsAndRanking.tsx");
+  ok(results.includes("remoteResultsKey") && results.includes("}, [user.id, profileReload, remoteResultsKey]);")
+    && results.includes('{subTab === "leaderboard" && remoteFallback && ('),
+    "ed36a1d profile reload key stable; leaderboard warning stays on leaderboard tab");
+  const profileService = read("src/services/learnerProfileService.ts");
+  ok(profileService.includes("withLoadTimeout") && profileService.includes("withBoundedRetry")
+    && profileService.includes('settle("điểm danh học tập trung"') && !profileService.includes('settle("attendance"'),
+    "ed36a1d profile sources bounded/retry once, unavailable labels Vietnamese");
+
+  eq([...WP05_RESPONSIVE_WIDTHS], [320, 375, 390, 768, 1024, 1280, 1440, 1920],
+    "ed36a1d exact responsive widths");
+  const frame = (width: number) => ({
+    role: "admin" as const, route: "#/quan-tri", width, innerWidth: width, innerHeight: 900,
+    scrollWidth: width, controls: 10, smallTouch: 0, unnamed: 0, fieldsNoLabel: 0,
+    h1Count: 1, renderedTextLength: 100, overflowOffenders: [],
+  });
+  eq(wp05ResponsiveProblems(WP05_RESPONSIVE_WIDTHS.map(frame)), [],
+    "ed36a1d exact-width frames pass only with real innerWidth");
+  ok(wp05ResponsiveProblems(WP05_RESPONSIVE_WIDTHS.map(w => w === 390 ? { ...frame(w), innerWidth: 388 } : frame(w))).length > 0,
+    "ed36a1d frame 2px short fails, not inferred exact");
+  ok(wp05ResponsiveProblems(WP05_RESPONSIVE_WIDTHS.slice(1).map(frame)).length > 0,
+    "ed36a1d missing 320 frame fails matrix");
+  eq(WP05_CAPTURE_PLAN.map(item => item.file),
+    ["wp05-admin-390.png", "wp05-admin-1440.png", "wp05-learner-390.png", "wp05-learner-1440.png"],
+    "ed36a1d capture plan covers Admin/Learner phone+desktop");
+  eq(wp05CaptureUrl("https://deploy-preview-4--cdspct.netlify.app", "/", 390, "#/trang-chu"),
+    "https://deploy-preview-4--cdspct.netlify.app/?wp05_capture=390#/trang-chu",
+    "ed36a1d capture URL carries exact width and route");
+  const verifier = read("src/components/Wp05BrowserVerifier.tsx");
+  ok(verifier.includes("WP05_RESPONSIVE_WIDTHS") && verifier.includes("RWD-EXACT-WIDTHS-")
+    && verifier.includes("capturePlan") && verifier.includes("wp05-viewport-frames")
+    && verifier.includes("BUILD_INFO.commitRef"),
+    "ed36a1d verifier measures exact widths and exports capture plan/build");
+  const app = read("src/App.tsx");
+  ok(app.includes("currentUser.role === UserRole.MEMBER") && app.includes("Wp05CaptureStrip"),
+    "ed36a1d verifier runs for Learner too; capture strip wired");
+  const strip = read("src/components/Wp05CaptureStrip.tsx");
+  ok(strip.includes("deploy-preview-4--cdspct.netlify.app") && strip.includes("actual=")
+    && strip.includes("MISMATCH"),
+    "ed36a1d capture strip TEST-gated and proves actual width in image");
+  const perf = read("scripts/wp05-perf-compare.mts");
+  ok(perf.includes('"BLOCKED"') && perf.includes("interleaved") && perf.includes("not Preview/Apps Script latency"),
+    "ed36a1d perf compare interleaved same-session or honest BLOCKED");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
