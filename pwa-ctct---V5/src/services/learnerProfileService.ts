@@ -3,8 +3,7 @@ import { educationQualityService } from "./educationQualityService";
 import { examService } from "./examService";
 import { persistenceService } from "./persistenceService";
 import { militiaService } from "./militiaService";
-import { buildLearnerProfile, LearnerProfile, summarizeOfficialEntries } from "../utils/learnerProfile";
-import { last30DaysWindow } from "../utils/assessment";
+import { buildLearnerProfile, LearnerProfile, reconcileLearnerProfile } from "../utils/learnerProfile";
 import { withBoundedRetry, withLoadTimeout } from "../utils/loadState";
 
 // Hồ sơ thống nhất từ máy chủ: ưu tiên endpoint tổng hợp; khi máy chủ chưa
@@ -26,33 +25,18 @@ export const learnerProfileService = {
     try {
       const profile = await withLoadTimeout(apiClient.get<LearnerProfile>("/api/learner/profile"), 4000, "hồ sơ tổng hợp");
       if (profile && Array.isArray(profile.practiceHistory) && Array.isArray(profile.officialResults)) {
-        // Kết quả kỳ thi từ nguồn thi đã ghi nhận bổ sung vào cùng hồ sơ,
-        // khử trùng trong builder để không nhân đôi/mâu thuẫn.
-        if (fallback.remoteResults?.length) {
-          const extra = buildLearnerProfile({ userId, remoteResults: fallback.remoteResults });
-          const merge = (base: any[], add: any[]) => {
-            const seen = new Set(base.map(e => String(e.id)));
-            return [...base, ...add.filter(e => !seen.has(String(e.id)))]
-              .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
-          };
-          profile.officialResults = merge(profile.officialResults, extra.officialResults);
-          profile.mockResults = merge(profile.mockResults, extra.mockResults);
-          profile.summary.officialCount = profile.officialResults.length;
-          profile.summary.mockCount = profile.mockResults.length;
-          profile.summary.officialPassed = profile.officialResults.filter(e => e.passed === true).length;
-          const allOfficial = summarizeOfficialEntries(profile.officialResults);
-          profile.summary.officialAverage = allOfficial.average;
-          profile.summary.officialPassRate = allOfficial.passRate;
-          profile.summary.officialClassification = allOfficial.classification;
-          profile.summary.officialLast30Days = summarizeOfficialEntries(profile.officialResults, last30DaysWindow());
-          profile.summary.latestOfficial = profile.officialResults[0] || null;
-          const mockScores = profile.mockResults.map(e => e.score).filter((v): v is number => v !== null);
-          profile.summary.mockAverage = mockScores.length ? Math.round((mockScores.reduce((a,b)=>a+b,0)/mockScores.length)*10)/10 : null;
-          profile.summary.latestMock = profile.mockResults[0] || null;
-        }
-        profile.attendance = profile.attendance || { present: 0, absent: 0, excused: 0, pending: 0, total: 0, rate: null, makeupPending: 0, unavailable: true };
-        profile.suggestions = profile.suggestions || [];
-        return profile;
+        // Một nguồn attempts duy nhất: chi tiết trong hồ sơ tổng hợp được
+        // bổ sung attempts máy chủ đã tải, rồi summary tính lại từ chính
+        // danh sách đó. Aggregate không attemptId không thành lượt giả.
+        return reconcileLearnerProfile(profile, {
+          userId,
+          topics: fallback.topics,
+          progress: fallback.progress,
+          quizAttempts: fallback.quizAttempts,
+          examAttempts: fallback.examAttempts,
+          exams: fallback.exams,
+          remoteResults: fallback.remoteResults,
+        });
       }
     } catch {
       // Máy chủ cũ chưa có endpoint tổng hợp: chuyển sang tổng hợp bên dưới.
