@@ -75,7 +75,7 @@ export function ChatComposer({
           />
         </form>
         {showDisclaimer && (
-          <AppCaption align="center" truncate className="text-[var(--app-color-text-muted)] px-1 leading-tight">
+          <AppCaption align="center" className="break-words text-[var(--app-color-text-muted)] px-1 leading-snug">
             {disclaimer}
           </AppCaption>
         )}
