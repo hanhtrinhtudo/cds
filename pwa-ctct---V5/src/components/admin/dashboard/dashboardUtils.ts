@@ -50,6 +50,25 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
 };
 
 export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
+/**
+ * Overview KPI labels/definitions mirror Báo cáo (buildUnifiedReport) so the
+ * two screens reconcile at the same period/scope — display only, the stats
+ * definitions themselves are unchanged:
+ * - practice: valid unique scored QUIZ_SUBMIT only (aggregatePracticeEvents),
+ *   labelled "Điểm ôn tập trung bình" / "Lượt ôn tập có điểm" as in Báo cáo;
+ * - login: distinct people who logged in within the selected range
+ *   ("Người đã đăng nhập", lượt in the description), not today-only when a
+ *   7/30-day range is selected;
+ * - lessons: unique completions ("Bài học đã hoàn thành (duy nhất)") with the
+ *   raw MARK_COMPLETE event count in the description, as in Báo cáo;
+ * - plans: numerator is Báo cáo's "Đã phê duyệt / đang thực hiện" status set,
+ *   but the denominator is every registered plan (Overview has no plan
+ *   period filter) while Báo cáo's denominator is "Kế hoạch trong kỳ" — the
+ *   description states this instead of implying the same fraction.
+ * Without the event set (legacy summary fallback) labels say exactly what the
+ * summary counts (today-only login, completion events), never the Báo cáo
+ * definition the value does not follow.
+ */
 export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}, range: "today"|"7d"|"30d" = "today", events?: AnalyticsEventRecord[]): CommandKpi[] => {
   const practice = events ? aggregatePracticeEvents(events) : null;
   const rangeLabel = range === "today" ? "hôm nay" : range === "7d" ? "7 ngày qua" : "30 ngày qua";
@@ -58,69 +77,67 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
   const overdue=finiteMetric(work.overdue), averageScore=practice ? (practice.average ?? undefined) : finiteMetric(summary.averageScore);
   const weakLearners=finiteMetric(work.remediationNeeded)??finiteMetric(summary.weakLearners);
   const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
-  const loginEvents=finiteMetric(summary.loginEventsToday);
+  const loginEvents=events ? events.filter(event => event.eventType === "LOGIN") : null;
+  const loggedInPeople=loginEvents
+    ? new Set(loginEvents.map(event => String(event.userId || event.username || "")).filter(Boolean)).size
+    : finiteMetric(summary.loggedInToday);
+  const completionEvents=events ? events.filter(event => event.eventType === "MARK_COMPLETE") : null;
+  const uniqueCompletions=completionEvents
+    ? new Set(completionEvents.map(event => `${event.userId || event.username || ""}:${event.resourceId || ""}`)).size
+    : undefined;
   return [
     { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${formatViPercent(rate, 1)})`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
-    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`${practice ? `${practice.count} lượt luyện tập hợp lệ duy nhất` : "Lượt luyện tập hợp lệ duy nhất"} ${rangeLabel} trong phạm vi đơn vị đã chọn, cùng định nghĩa với Báo cáo; không phải kết quả kiểm tra chính thức, tách riêng thi thử.`},
+    { id:"averageScore",label:"Điểm ôn tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`${practice ? `Từ ${practice.count} lượt ôn tập có điểm` : "Lượt ôn tập có điểm"} ${rangeLabel} trong phạm vi đơn vị đã chọn, cùng định nghĩa với Báo cáo; không phải kết quả kiểm tra chính thức, tách riêng thi thử.`},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
-    { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
-    { id:"submissions",label:"Lượt luyện tập hợp lệ",value:practice ? practice.count : finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Lượt ôn tập duy nhất có điểm ${rangeLabel}, cùng định nghĩa với Báo cáo; số lượt, không phải số người.`},
-    { id:"plans",label:"Kế hoạch đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt hoặc đang thực hiện trên tổng kế hoạch đã đăng ký."},
-    { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
+    completionEvents
+      ? { id:"completedToday",label:"Bài học đã hoàn thành (duy nhất)",value:uniqueCompletions,tone:"good" as const,description:`${completionEvents.length} sự kiện ghi nhận ${rangeLabel} trong phạm vi đơn vị đã chọn; đếm duy nhất theo người và bài học, cùng định nghĩa với Báo cáo.`}
+      : { id:"completedToday",label:"Sự kiện hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good" as const,description:"Số sự kiện ghi nhận hoàn thành; khác chỉ số bài học hoàn thành duy nhất trong Báo cáo khi một bài được ghi nhận nhiều lần."},
+    { id:"submissions",label:"Lượt ôn tập có điểm",value:practice ? practice.count : finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Lượt ôn tập duy nhất có điểm ${rangeLabel}, cùng định nghĩa với Báo cáo; số lượt, không phải số người.`},
+    { id:"plans",label:"Kế hoạch đã phê duyệt / đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Tử số theo trạng thái đã phê duyệt/đang thực hiện như Báo cáo; mẫu số là tổng kế hoạch đã đăng ký, không lọc theo kỳ Tổng quan. Báo cáo dùng mẫu số kế hoạch trong kỳ đã chọn nên hai mẫu số có thể khác nhau."},
+    loginEvents
+      ? { id:"loggedInToday",label:"Người đã đăng nhập",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người ${rangeLabel} trong phạm vi đơn vị đã chọn (${loginEvents.length} lượt đăng nhập), cùng định nghĩa với Báo cáo. Chỉ là thông tin tham khảo.`}
+      : { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người hôm nay, không theo lượt${finiteMetric(summary.loginEventsToday)!==undefined?` (${finiteMetric(summary.loginEventsToday)} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
 };
-export const deriveLearners = (events: AnalyticsEventRecord[], users: User[], evidence: { quizAttempts?: any[]; progress?: any[]; range?: string } = {}): LearnerSignal[] => {
+/**
+ * Learner rows on Tổng quan use the SAME display source as the practice KPI
+ * and Báo cáo: the range/unit-filtered analytics events, aggregated by
+ * aggregatePracticeEvents (valid unique scored QUIZ_SUBMIT only). Merging
+ * quizAttempts/progress rows from other scopes (review-pack derivations,
+ * all-time progress, attempts outside the selected range or with no valid
+ * timestamp/score range) made a learner show 0/10 while the KPI showed
+ * 5,88/10 from the event set — the two numbers could not reconcile.
+ * Completed lessons likewise count unique MARK_COMPLETE resources within
+ * the selected range, matching "Bài học đã hoàn thành (duy nhất)".
+ */
+export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): LearnerSignal[] => {
   const map = new Map<string, LearnerSignal>();
   const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
-  events.forEach(event => { const known:any=directory.get(event.userId)||directory.get(event.username||""); if(known){event={...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)};}
-    const id = event.userId || event.username || event.fullName;
-    if (!id) return;
-    const existing = map.get(id);
+  const resolve = (rawId: unknown) => {
+    const known:any=directory.get(String(rawId || ""));
+    return { known, key: known?.id || String(rawId || "") };
+  };
+  events.forEach(event => { const { known, key } = resolve(event.userId || event.username);
+    if (!key) return;
+    const existing = map.get(key);
     const next: LearnerSignal = existing || {
-      userId: event.userId || id,
-      username: event.username,
-      fullName: event.fullName || event.username || "Học viên",
-      unit: canonicalUnitName(event.unit),
+      userId: key,
+      username: known?.username || known?.email || event.username,
+      fullName: known?.fullName || event.fullName || event.username || "Học viên",
+      unit: canonicalUnitName(known ? resolveUserUnitName(known) : event.unit),
       activityCount: 0
     };
     next.activityCount += 1;
     if (event.createdAt && (!next.latestActivity || Date.parse(event.createdAt) > Date.parse(next.latestActivity))) next.latestActivity = event.createdAt;
-    // Practice score comes from aggregatePracticeEvents below, not any scored event.
-    if (event.eventType === "MARK_COMPLETE") { const done = ((next as any).completedTopicIds ||= new Set<string>()); if (event.resourceId) done.add(event.resourceId); next.completedTopics = done.size || 1; }
-    map.set(id, next);
+    if (event.eventType === "MARK_COMPLETE") { const done = ((next as any).completedTopicIds ||= new Set<string>()); done.add(event.resourceId || ""); next.completedTopics = done.size; }
+    map.set(key, next);
   });
-  // Summary average can exist while recentEvents carry no scored rows;
-  // merge server attempts/progress (same evidence as Report) so the
-  // learner score list is not empty. Dedupe by attempt id vs QUIZ_SUBMIT.
-  const days = evidence.range === "today" ? 1 : evidence.range === "7d" ? 7 : 30;
-  const since = Date.now() - days * 86400000;
   const practice = aggregatePracticeEvents(events);
-  const scoredEventIds = new Set(practice.events.map(e => String(e.eventId || "").replace(/^quiz_/, "")));
-  practice.byUser.forEach((g, id) => { const known:any=directory.get(id); const key=known?.id||id; let item=map.get(key); if(!item && known){item={userId:key,username:known.username||known.email,fullName:known.fullName,unit:resolveUserUnitName(known),activityCount:0};map.set(key,item);} if(item){(item as any).scoreCount=g.count;(item as any).scoreTotal=g.total;item.averageScore=g.average ?? undefined;} });
-  const ensure = (userId: string) => {
-    let item = map.get(userId);
-    if (!item) { const u: any = directory.get(userId); if (!u) return undefined;
-      item = { userId, username: u.username || u.email, fullName: u.fullName, unit: resolveUserUnitName(u), activityCount: 0 }; map.set(userId, item); }
-    return item;
-  };
-  (evidence.quizAttempts || []).forEach(a => {
-    const at = Date.parse(a.submittedAt || a.startedAt || "");
-    if (!a.userId || a.status !== "submitted" || !Number.isFinite(Number(a.score)) || scoredEventIds.has(String(a.id)) || (Number.isFinite(at) && at < since)) return;
-    const item = ensure(a.userId); if (!item) return;
-    const count = ((item as any).scoreCount || 0) + 1; (item as any).scoreCount = count;
-    (item as any).scoreTotal = ((item as any).scoreTotal || 0) + Number(a.score);
-    item.averageScore = (item as any).scoreTotal / count;
-    item.activityCount += 1;
-  });
-  const completedKeys = new Set<string>();
-  (evidence.progress || []).forEach(pr => {
-    if (String(pr.status).toUpperCase() !== "COMPLETED" || !pr.userId || !pr.topicId) return;
-    const k = `${pr.userId}:${pr.topicId}`; if (completedKeys.has(k)) return; completedKeys.add(k);
-    const item = ensure(pr.userId); if (!item) return;
-    item.completedTopics = Math.max(item.completedTopics || 0, [...completedKeys].filter(x => x.startsWith(`${pr.userId}:`)).length);
-    if (!item.activityCount) item.activityCount = 1;
-  });
+  practice.byUser.forEach((g, id) => { const { known, key } = resolve(id);
+    let item=map.get(key) || map.get(id);
+    if(!item){item={userId:key,username:known?.username||known?.email,fullName:known?.fullName||"Học viên",unit:canonicalUnitName(known ? resolveUserUnitName(known) : undefined),activityCount:0};map.set(key,item);}
+    item.scoreCount=g.count; item.averageScore=g.average ?? undefined; });
   users.forEach(user => {
     if (map.has(user.id)) return;
     map.set(user.id, {

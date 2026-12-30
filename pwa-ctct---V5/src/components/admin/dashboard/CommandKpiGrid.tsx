@@ -44,6 +44,7 @@ export default function CommandKpiGrid({ loading, available, kpis, onSelect }: C
           <button
             key={kpi.id}
             type="button"
+            aria-label={`${kpi.label}: ${kpi.id === "averageScore" && finiteMetric(kpi.value) !== undefined ? formatViScore(kpi.value) : metricText(kpi.value)}${kpi.description ? `. ${kpi.description}` : ""}`}
             onClick={() => onSelect(kpi)}
             className="motion-card min-h-[86px] rounded-[var(--app-radius-card)] bg-[var(--app-color-surface)] p-3 text-left shadow-[var(--app-shadow-subtle)] ring-1 ring-[var(--app-color-border)] transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-emerald-800/25"
           >

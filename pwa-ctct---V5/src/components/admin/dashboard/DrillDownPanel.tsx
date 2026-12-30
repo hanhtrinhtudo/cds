@@ -33,9 +33,13 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
     if (selection.mode === "event") return event.eventId === selection.event?.eventId;
     if (selection.mode === "unit") return event.unit === selection.unit?.unit;
     if (selection.mode === "learner") return event.userId === learnerId(selection.learner);
-    if (selection.mode === "kpi" && selection.kpiId === "submissions") return event.eventType === "QUIZ_SUBMIT";
+    if (selection.mode === "kpi" && (selection.kpiId === "submissions" || selection.kpiId === "averageScore")) return event.eventType === "QUIZ_SUBMIT";
     if (selection.mode === "kpi" && selection.kpiId === "learningToday") return ["OPEN_TOPIC", "READ_PROGRESS", "MARK_COMPLETE"].includes(event.eventType);
+    if (selection.mode === "kpi" && selection.kpiId === "completedToday") return event.eventType === "MARK_COMPLETE";
     if (selection.mode === "kpi" && selection.kpiId === "loggedInToday") return event.eventType === "LOGIN";
+    // Other KPIs (plans, participation, overdue, weak learners) are not
+    // derived from this event list; showing unrelated events would mislead.
+    if (selection.mode === "kpi") return false;
     return true;
   }).slice(0, 12);
 
@@ -49,10 +53,15 @@ export default function DrillDownPanel({ selection, events, onClose, onOpenLearn
       </div>
 
       <div className="mt-4 space-y-3">
+        {selection.mode === "kpi" && selection.kpiDescription && (
+          <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
+            <AppCaption>{selection.kpiDescription}</AppCaption>
+          </div>
+        )}
         {selection.mode === "unit" && selection.unit && (
           <div className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3">
             <AppText weight="black">{canonicalUnitName(selection.unit.unit)}</AppText>
-            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm luyện tập trung bình {finiteMetric(selection.unit.averageScore) !== undefined ? formatViScore(selection.unit.averageScore) : "--"}</AppCaption>
+            <AppCaption>{(finiteMetric(selection.unit.completionDenominator)||0) > 0 ? `Hoàn thành ${metricText(selection.unit.completionNumerator)}/${metricText(selection.unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(selection.unit.completionRate, "%")})` : "Chưa có nhiệm vụ bắt buộc đến hạn để tính tiến độ"} • Điểm ôn tập trung bình {finiteMetric(selection.unit.averageScore) !== undefined ? formatViScore(selection.unit.averageScore) : "--"}</AppCaption>
           </div>
         )}
 

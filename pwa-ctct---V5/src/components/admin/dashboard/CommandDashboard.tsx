@@ -35,7 +35,7 @@ const rangeOptions: Array<{ value: CommandDashboardFilters["range"]; label: stri
 
 const emptySummary: AnalyticsSummary = {};
 
-export default function CommandDashboard({ users, progress = [], quizAttempts = [], onNavigateSection, onOpenLearner, onOpenEvent, onOpenRisk }: CommandDashboardProps) {
+export default function CommandDashboard({ users, onNavigateSection, onOpenLearner, onOpenEvent, onOpenRisk }: CommandDashboardProps) {
   const [filters, setFilters] = useState<CommandDashboardFilters>({ range: "today", unit: "all" });
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(false);
@@ -111,7 +111,10 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
     });
     return Array.from(merged.values());
   }, [summary.units, unitProgress]);
-  const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER), { quizAttempts, progress, range: filters.range }), [events, users, quizAttempts, progress, filters.range]);
+  // Learner rows derive from the same filtered event set as the KPIs;
+  // quizAttempts/progress props are not a display source here (see
+  // deriveLearners) so learner averages reconcile with the KPI/Báo cáo.
+  const learners = useMemo(() => deriveLearners(events, users.filter(user => user.role === UserRole.MEMBER)), [events, users]);
   const kpis = useMemo(() => deriveKpis(summary, available, work, filters.range, events), [summary, available, work, filters.range, events]);
   const alerts = useMemo(() => deriveAlerts(summary, units, learners, available), [summary, units, learners, available]);
 
@@ -167,10 +170,10 @@ export default function CommandDashboard({ users, progress = [], quizAttempts = 
         loading={loading}
         available={available}
         kpis={kpis}
-        onSelect={kpi => setSelection({ mode: "kpi", title: kpi.label, kpiId: kpi.id })}
+        onSelect={kpi => setSelection({ mode: "kpi", title: kpi.label, kpiId: kpi.id, kpiDescription: kpi.description })}
       />
 
-      <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id })} />
+      <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id, kpiDescription: alert.description })} />
       <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
 
       <div>
