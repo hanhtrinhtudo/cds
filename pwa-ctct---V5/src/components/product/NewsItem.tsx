@@ -37,19 +37,22 @@ export function NewsItem({ title, summary, category, source, imageUrl, thumbnail
   return (
     <Card variant={onOpen ? "interactive" : "default"} className={["overflow-hidden", compact ? "p-2.5" : "flex h-full flex-col p-3.5", className].filter(Boolean).join(" ")} onClick={onOpen}>
       <div className={compact ? "flex min-h-11 gap-2" : "flex flex-1 flex-col gap-2.5"}>
-        {resolvedImage && !imageFailed ? (
-          <img
-            src={resolvedImage}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImageFailed(true)}
-            width={compact ? 48 : 640}
-            height={compact ? 44 : 320}
-            className={compact ? "h-11 w-12 rounded-[8px] object-cover shrink-0 bg-[var(--app-color-surface-soft)]" : "aspect-[16/9] h-auto max-h-44 w-full rounded-[8px] object-cover bg-[var(--app-color-surface-soft)]"}
-          />
-) : null}
+        <div className={compact ? "app-news-thumbnail h-11 w-12 shrink-0 rounded-[8px]" : "app-news-thumbnail aspect-[16/9] max-h-44 min-h-32 w-full rounded-[8px]"} aria-hidden="true">
+          <span className="app-news-thumbnail-label">{placeholderLabel}</span>
+          {resolvedImage && !imageFailed && (
+            <img
+              src={resolvedImage}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setImageFailed(true)}
+              width={compact ? 48 : 640}
+              height={compact ? 44 : 320}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+          )}
+        </div>
 
         <div className="min-w-0">
           <AppText variant="bodyS" weight="bold" className={compact ? "line-clamp-2 text-[var(--app-color-text-primary)]" : "line-clamp-2 text-[16px] text-[var(--app-color-text-primary)]"}>{cleanTitle}</AppText>
