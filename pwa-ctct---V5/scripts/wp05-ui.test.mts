@@ -2,7 +2,7 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { displayPersonName, formatViDate, formatViDateTime, formatViDateTimePrecise, formatViDateTimeSaigon, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime } from "../src/utils/display.ts";
+import { displayPersonName, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
 import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 
@@ -270,7 +270,7 @@ ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "pro
 // Admin shell: role badge contrast, section switch scrolls main to top,
 // no hidden duplicate heading in CdsV2Center.
 ok(ratio("#ffffff", finalToken("--app-color-brand-primary-dark")) >= 4.5, "inverse badge dark text on white >= 4.5:1");
-ok(read("src/components/ui/Badge.tsx").includes('inverse: "bg-white text-[var(--app-color-brand-primary-dark)]'), "Badge inverse variant solid contrast");
+ok(read("src/components/ui/Badge.tsx").includes('inverse: "app-badge-inverse bg-white text-[var(--app-color-brand-primary-dark)]'), "Badge inverse variant solid contrast");
 const adminShell = read("src/components/admin/AdminCommandShell.tsx");
 ok(adminShell.includes('<Badge variant="inverse"'), "Admin role badge uses inverse variant");
 ok(!adminShell.includes("bg-white/10 text-[#f3dfae]"), "Admin role badge no pale-on-neutral override");
@@ -492,6 +492,56 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "eb2bc2b breadcrumb focus/icon indicator >= 3:1");
   ok(css.lastIndexOf(".app-breadcrumb--on-dark") > css.lastIndexOf(".app-top-bar button {"),
     "eb2bc2b breadcrumb variant wins after legacy top-bar button rule");
+}
+
+
+// WP-05 FINAL Admin live audit HEAD 2db1686 regression guards.
+{
+  // Vietnamese date/month/datetime inputs keep ISO storage values.
+  eq(formatViDateInputValue("2026-12-25"), "25/12/2026", "2db1686 date input dd/mm/yyyy");
+  eq(parseViDateInputValue("25/12/2026"), "2026-12-25", "2db1686 date parse ISO");
+  eq(parseViDateInputValue("31/02/2026"), "", "2db1686 impossible date rejected");
+  eq(formatViMonthInputValue("2026-12"), "12/2026", "2db1686 month input mm/yyyy");
+  eq(parseViMonthInputValue("12/2026"), "2026-12", "2db1686 month parse ISO");
+  eq(parseViMonthInputValue("13/2026"), "", "2db1686 impossible month rejected");
+  eq(formatViMonthLabel("2026-12"), "tháng 12/2026", "2db1686 month label Vietnamese");
+  eq(formatViDateTimeInputValue("2026-12-25T08:00"), "25/12/2026 08:00", "2db1686 datetime input dd/mm/yyyy hh:mm");
+  eq(parseViDateTimeInputValue("25/12/2026 08:00"), "2026-12-25T08:00", "2db1686 datetime parse ISO local");
+  for (const file of ["src/components/AdminPanel.tsx", "src/components/CdsV2Center.tsx",
+    "src/components/PoliticalEducationQualityCenter.tsx", "src/components/admin/force/MilitiaManagement.tsx"]) {
+    const srcText = read(file);
+    ok(!/type="(date|month|datetime-local)"/.test(srcText), `2db1686 no native locale date input in ${file}`);
+  }
+  // Role pill: inverse badge class + CSS wins over topbar blanket white.
+  ok(read("src/components/ui/Badge.tsx").includes("app-badge-inverse"), "2db1686 badge inverse class");
+  ok(css.includes("#admin-command-topbar .app-badge-inverse") && css.includes("color: var(--app-color-brand-primary-dark) !important"),
+    "2db1686 inverse badge dark text authoritative");
+  ok(!css.includes(".admin-top-user *"), "2db1686 topbar blanket no longer covers badge descendants");
+  ok(ratio("#234026", "#ffffff") >= 4.5, "2db1686 role pill dark on white >= 4.5:1");
+  // One primary per area: selected tabs use app-tab-selected, list transitions secondary.
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(cds.includes("app-tab-selected") && css.includes(".app-tab-selected"), "2db1686 selected tab not solid primary");
+  ok(cds.includes('type === "interactive"') && cds.includes("showCentralized"), "2db1686 centralized only interactive tab");
+  ok(!cds.includes("to === \"draft\" ? btnSecondaryCls : btnPrimaryCls"), "2db1686 record transitions secondary");
+  const qb = read("src/components/admin/QuestionBankPanel.tsx");
+  ok(!qb.includes('text-white font-bold disabled:opacity-50">Phê duyệt') && !qb.includes('text-white font-bold disabled:opacity-50">Công bố'),
+    "2db1686 question approve/publish secondary");
+  ok(qb.includes("Chưa có chuyên đề — tạo chuyên đề trước"), "2db1686 question topic selector empty state");
+  // Người học skeleton timeout + scope labels + password hint removed.
+  ok(read("src/components/admin/force/ForceManagement.tsx").includes("withDisplayTimeout(analyticsService.health"),
+    "2db1686 analytics skeleton has display timeout");
+  const overview = read("src/components/admin/force/ForceOverview.tsx");
+  ok(overview.includes("Tài khoản trong phạm vi quản lý") && overview.includes("Quân số hiện tại Ban CHQS xã Yên Thế"),
+    "2db1686 force overview separates account/strength definitions");
+  ok(overview.includes("Chưa tải được") && !overview.includes("Tổng quân số/tài khoản"),
+    "2db1686 activity failure not fake zero, no mixed label");
+  for (const file of ["src/components/admin/force/MilitiaManagement.tsx", "src/components/Auth.tsx", "src/components/ResultsAndRanking.tsx"])
+    ok(!read(file).includes("123456"), `2db1686 no temporary-password literal in ${file}`);
+  // Verifier resolves rendered token colours and descendant state roles.
+  ok(verifierSrc.includes("resolveToken") && verifierSrc.includes("UNRESOLVED token"),
+    "2db1686 verifier UI-01 rendered token resolution");
+  ok(verifierSrc.includes('querySelector("[role]")') && verifierSrc.includes("stateDetail"),
+    "2db1686 verifier UI-06 descendant role detail");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

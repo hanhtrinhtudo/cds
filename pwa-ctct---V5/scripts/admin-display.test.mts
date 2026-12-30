@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ASSIGNMENT_REPORT_TIMEOUT_MS, currentForceScopeUsers, kpiWhileLoading,
+  ASSIGNMENT_REPORT_TIMEOUT_MS, currentForceScopeUsers, dedupeUsersByAccount, kpiWhileLoading,
   organizationSubtreeStats, paginateRows, withDisplayTimeout
 } from "../src/utils/adminDisplay";
 import { collectAnalyticsPages } from "../src/services/analyticsService";
@@ -121,8 +121,28 @@ eq(stats.get("ORG_PARENT")?.childMemberCount, 37, "child count breakdown");
 eq(stats.get("ORG_CHILD")?.memberCount, 34, "child keeps own 34");
 ok(admin.includes("organizationSubtreeStats(organizationTree, organizationStats)"),
   "org tree uses subtree stats");
-ok(admin.includes("Thành viên (gồm đơn vị con)"), "org detail labels subtree total");
+ok(admin.includes("Tài khoản đã liên kết tổ chức (gồm đơn vị con)"), "org detail labels linked accounts, not strength");
+ok(admin.includes("Quân số hiện tại theo hồ sơ lực lượng Ban CHQS xã Yên Thế"), "org reconciliation caption separates definitions");
+ok(admin.includes("Chưa chạy đồng bộ trong phiên này"), "sync state explicit before run");
+ok(!admin.includes("Quân số gồm đơn vị trực thuộc"), "org tree badge not labelled strength");
 ok(!admin.includes("alias.confidence"), "alias debug confidence % removed");
 ok(admin.includes("statusLabel(alias.status)"), "alias shows status label instead");
+
+// 5. WP-05 FINAL Admin live 2db1686: dedupe + scope labels + report wording.
+eq(dedupeUsersByAccount([{ id: "1", username: "a" }, { id: "2", username: "A" }, { id: "1", username: "b" }, { id: "3", email: "x@y" }, { id: "4", email: "X@y" }]).length,
+  2, "dedupe by id/username/email identity keys");
+eq(currentForceScopeUsers([
+  mkUser(200, { organizationName: "Phòng HC-KT" }),
+  mkUser(200),
+]).length, 1, "ineligible duplicate does not suppress eligible current-force record");
+const reportSrc = src("src/services/reportService.ts");
+ok(reportSrc.includes("Cặp người học–bài đã hoàn thành (duy nhất)"), "report completion pair scope label");
+ok(reportSrc.includes("Bản ghi bài giảng tạo/cập nhật trong kỳ"), "report lesson record scope label");
+ok(reportSrc.includes("Bài giảng thuộc kế hoạch trong kỳ"), "report plan lesson scope label");
+ok(reportSrc.includes("lượt gốc +") && reportSrc.includes("lượt kiểm tra lại ="), "report official arithmetic original+retake");
+ok(admin.includes("Tài khoản đã duyệt trong phạm vi quản lý"), "admin user list labelled accounts");
+ok(admin.includes("eligibleState") && admin.includes("Đã chọn ${newExamSelectedTopicIds.length} chuyên đề"),
+  "exam topic selector loading/ready state with spaced status");
+ok(!admin.includes("hiện có {eligibleQuestions"), "exam form no stuck uppercase count label");
 
 console.log(`ADMIN DISPLAY PASS (${n} checks)`);

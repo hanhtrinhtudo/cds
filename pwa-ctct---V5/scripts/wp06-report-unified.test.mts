@@ -68,8 +68,8 @@ assert.equal(official.metrics[0].value, kiemTraOfficial.count, "Báo cáo = Ki�
 assert.equal(official.metrics[0].value, 5, "gốc + kiểm tra lại + 2 lịch sử ra khỏi lực lượng + kỳ khóa sổ; thi thử/phòng ngoài phạm vi không cộng");
 assert.equal(official.metrics[1].value, kiemTraOfficial.people, "Báo cáo = Kiểm tra: số người");
 assert.equal(practice.metrics.find(m => m.label === "Lượt thi thử")?.value, kiemTraMock.length, "Báo cáo = Kiểm tra: lượt thi thử tách riêng");
-assert.match(official.metrics[0].detail || "", /kiểm tra lại 1 lượt/, "Báo cáo nêu kiểm tra lại, gốc giữ nguyên");
-assert.match(official.metrics[0].detail || "", /ra khỏi lực lượng 2 lượt/, "lịch sử ra khỏi lực lượng được bảo toàn trong Báo cáo");
+assert.match(official.metrics[0].detail || "", /4 lượt gốc \+ 1 lượt kiểm tra lại = 5 lượt/, "Báo cáo nêu phép cộng lượt gốc + kiểm tra lại, gốc giữ nguyên");
+assert.match(official.metrics[0].detail || "", /ra khỏi lực lượng: 2 lượt/, "lịch sử ra khỏi lực lượng được bảo toàn trong Báo cáo");
 const quality = officialSummary(merged, ["u1", "u2", "gone"], { exams, ...window30 });
 assert.equal(quality.count, official.metrics[0].value, "Chất lượng (đơn vị) = Báo cáo cùng kỳ/phạm vi");
 assert.equal(officialAttempts(merged, ["u1"], { exams, ...window30 }).length, 3, "Hồ sơ u1: gốc + kiểm tra lại + kỳ khóa sổ");
