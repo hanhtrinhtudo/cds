@@ -30,7 +30,7 @@ import { resolveVillage } from "../utils/militiaCatalog";
 import { isStrongPersonalPassword } from "../utils/passwordPolicy";
 import { forceStatusDisplayLabel, militiaCategoryDisplayLabel } from "../services/militiaService";
 import { learnerProfileService } from "../services/learnerProfileService";
-import { buildLearnerProfile, qualifiedRanking, summarizeOfficialEntries, LearnerProfile, ProfileHistoryEntry } from "../utils/learnerProfile";
+import { buildLearnerProfile, qualifiedRanking, reconcileLearnerProfile, summarizeOfficialEntries, LearnerProfile, ProfileHistoryEntry } from "../utils/learnerProfile";
 import { dedupeAttempts, last30DaysWindow } from "../utils/assessment";
 
 type ExamOption = {
@@ -293,7 +293,11 @@ export default function ResultsAndRanking({
     return () => { active = false; };
   }, [selectedBank, user.fullName, user.unitId, units, examOptions]);
 
-  const remoteResultsKey = remoteResults.map((r: any) => String(r?.attemptId || r?.id || "")).filter(Boolean).sort().join("|");
+  const remoteResultsKey = remoteResults.map((r: any) => [
+    r?.attemptId || r?.id || "aggregate", r?.apiSource || "", r?.bankId || r?.bank || r?.bankTitle || r?.title || "",
+    r?.attemptsUsed ?? r?.attempts ?? "", r?.pct ?? r?.percentAvg ?? r?.percent ?? r?.score ?? "",
+    r?.ts || r?.date || r?.submittedAt || "",
+  ].join(":")).sort().join("|");
   useEffect(() => {
     let active = true;
     if (profileLoadedForRef.current && profileLoadedForRef.current !== user.id) {
@@ -332,7 +336,7 @@ export default function ResultsAndRanking({
       reportProfileRefreshFailure("Chưa tải được hồ sơ từ máy chủ. Đồng chí bấm Tải lại hồ sơ.");
     }, 12000);
     learnerProfileService.load(user.id, {
-      topics, progress, quizAttempts, examAttempts, remoteResults: remoteResults.filter((r: any) => r?.attemptId)
+      topics, progress, quizAttempts, examAttempts, remoteResults
     }).then(loaded => {
       if (!active) return;
       window.clearTimeout(timeout);
@@ -352,10 +356,12 @@ export default function ResultsAndRanking({
   }, [user.id, profileReload, remoteResultsKey]);
 
   // Một nguồn số liệu duy nhất cho mọi mục trong hồ sơ.
-  const unifiedProfile = profile || buildLearnerProfile({
+  const unifiedProfile = reconcileLearnerProfile(profile || buildLearnerProfile({
     userId: user.id, topics, progress, quizAttempts, examAttempts,
-    reviews: reviewHistory, remoteResults: remoteResults.filter((r: any) => r?.attemptId), source: "dang-dong-bo",
+    reviews: reviewHistory, remoteResults, source: "dang-dong-bo",
     unavailable: profileLoading ? [] : ["hồ sơ máy chủ"]
+  }), {
+    userId: user.id, topics, progress, quizAttempts, examAttempts, remoteResults,
   });
 
   const displayTasks = dedupeDisplayRows(unifiedProfile.tasks, task => [
@@ -382,6 +388,33 @@ export default function ResultsAndRanking({
     result.attemptId || result.id ? `id:remote:${result.apiSource === "mock" ? "mock" : "official"}:${result.attemptId || result.id}` : "",
     `biz:remote:${result.apiSource === "mock" ? "mock" : "official"}:${normalizeDisplayTitle(cleanExamTitle(result.bankTitle || result.title))}:${displayTimeKey(result.ts || result.date || result.submittedAt)}:${result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? result.score ?? ""}`
   ]);
+  const remoteAggregateResults = displayRemoteResults.filter((result: any) => !result.attemptId);
+  const officialAggregate = remoteAggregateResults.find((result: any) => result.apiSource !== "mock");
+  const mockAggregate = remoteAggregateResults.find((result: any) => result.apiSource === "mock");
+  const aggregateAttempts = (result: any) => {
+    const value = Number(result?.attemptsUsed ?? result?.attempts ?? result?.attemptsTotal);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  const aggregatePercent = (result: any) => {
+    const value = Number(result?.pct ?? result?.PCT ?? result?.percentAvg ?? result?.percent);
+    return Number.isFinite(value) ? normalizePercentValue(value) : null;
+  };
+  const profileHasVisibleDetail = Boolean(
+    unifiedProfile.tasks.length || unifiedProfile.practiceHistory.length
+    || unifiedProfile.mockResults.length || unifiedProfile.officialResults.length
+    || unifiedProfile.reflections.length || unifiedProfile.remediation.length
+    || displayRemoteResults.length,
+  );
+  const profileUnavailable = unifiedProfile.unavailable.filter(label => {
+    if (label === "hồ sơ máy chủ" && profileHasVisibleDetail) return false;
+    if (label === "kết quả kiểm tra" && (unifiedProfile.officialResults.length || unifiedProfile.mockResults.length || remoteAggregateResults.length)) return false;
+    if (label === "nhiệm vụ học tập" && unifiedProfile.tasks.length) return false;
+    if (label === "bài thu hoạch/nhận xét" && unifiedProfile.reflections.length) return false;
+    if (label === "thành tích đã công bố" && unifiedProfile.achievements.length) return false;
+    if (label === "lịch sử tự luyện" && unifiedProfile.practiceHistory.length) return false;
+    return true;
+  });
+  const profilePartialVisible = profileUnavailable.length > 0;
   const displayReviewHistory = dedupeDisplayRows(reviewHistory, pack => [
     pack.attemptId ? `id:review:${pack.attemptId}` : "",
     pack.submittedAt ? `biz:review:${pack.sourceType}:${normalizeDisplayTitle(pack.title)}:${displayTimeKey(pack.submittedAt)}:${pack.score}:${pack.correct}/${pack.total}` : ""
@@ -520,18 +553,18 @@ export default function ResultsAndRanking({
           </span>
         </div>
       )}
-      {subTab === "profile" && !profileLoading && !profileRefreshNotice && profile && unifiedProfile.partial && !profilePartialDismissed && (
+      {subTab === "profile" && !profileLoading && !profileRefreshNotice && profilePartialVisible && !profilePartialDismissed && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-slate-50 p-3 text-sm font-semibold text-slate-800">
-          <span>Một số mục chưa cập nhật thêm được: {unifiedProfile.unavailable.join(", ")}. Dữ liệu máy chủ đã hiển thị vẫn dùng được.</span>
+          <span>Chưa cập nhật thêm được: {profileUnavailable.join(", ")}. Các mục máy chủ đã tải và đang hiển thị vẫn dùng được.</span>
           <span className="flex shrink-0 flex-wrap gap-2">
             <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-[var(--app-color-surface)] px-3 font-extrabold">Tải lại</button>
             <button type="button" onClick={() => setProfilePartialDismissed(true)} className="min-h-11 rounded-[9px] px-3 font-extrabold underline">Đóng</button>
           </span>
         </div>
       )}
-      {subTab === "profile" && !profileLoading && !profile && (profileError || unifiedProfile.partial) && (
+      {subTab === "profile" && !profileLoading && !profile && !profileHasVisibleDetail && (profileError || profilePartialVisible) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-amber-50 p-3 text-sm font-semibold text-amber-950">
-          <span>{profileError || `Chưa tải được: ${unifiedProfile.unavailable.join(", ")}. Mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
+          <span>{profileError || `Chưa tải được: ${profileUnavailable.join(", ")}. Mục chưa tải được không có nghĩa là chưa có dữ liệu.`}</span>
           <button type="button" onClick={() => setProfileReload(key => key + 1)} className="min-h-11 rounded-[9px] border bg-[var(--app-color-surface)] px-3 font-extrabold">Tải lại hồ sơ</button>
         </div>
       )}
@@ -556,7 +589,7 @@ export default function ResultsAndRanking({
         <div className="profile-desktop-grid mx-auto flex w-full max-w-[1220px] flex-col gap-3 motion-fade-in" id="profile-subtab-container">
           {displayRemoteResults.length > 0 && (
             <div className="profile-area-results order-4 pixel-surface space-y-2 p-3 lg:p-4">
-              <h2 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">Kết quả của tôi — {displayRemoteResults[0]?.apiSource === "mock" ? "thi thử" : "kiểm tra chính thức"}</h2>
+              <h2 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">{remoteAggregateResults.length && displayRemoteResults.every((result: any) => !result.attemptId) ? "Tóm tắt kỳ máy chủ đã ghi nhận" : "Kết quả của tôi"} — {displayRemoteResults[0]?.apiSource === "mock" ? "thi thử" : "kiểm tra chính thức"}</h2>
               {displayRemoteResults.map((result, index) => (
                 <div key={String(result.attemptId || result.id || index)} className="p-2.5 bg-slate-50 rounded-[9px] text-body-s flex justify-between gap-3">
                   <div className="min-w-0">
@@ -567,13 +600,13 @@ export default function ResultsAndRanking({
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-extrabold text-[var(--app-color-brand-primary)]">{(() => { const pct = result.pct ?? result.PCT ?? result.percentAvg ?? result.percent ?? (result.total && (result.correct ?? result.score) != null ? (Number(result.correct ?? result.score) / Number(result.total)) * 100 : null); return pct === null || !Number.isFinite(Number(pct)) ? "Chưa có điểm" : formatViPercent(normalizePercentValue(pct)); })()}</p>
-                    {(result.attemptsUsed ?? result.attempts) != null && <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptsUsed ?? result.attempts} lượt</p>}
+                    {(result.attemptsUsed ?? result.attempts) != null && <p className="text-caption text-[var(--app-color-text-muted)]">{result.attemptId ? `${result.attemptsUsed ?? result.attempts} lượt` : `Trung bình ${result.attemptsUsed ?? result.attempts} lượt đã ghi nhận`}</p>}
                   </div>
                 </div>
               ))}
             </div>
           )}
-          {!remoteLoading && !remoteFallback && remoteResultsEmpty && (
+          {!remoteLoading && !remoteFallback && remoteResultsEmpty && !profileLoading && !profilePartialVisible && !unifiedProfile.officialResults.length && !unifiedProfile.mockResults.length && !remoteAggregateResults.length && (
             <EmptyState
               variant="results"
               title="Chưa có kết quả"
@@ -613,7 +646,7 @@ export default function ResultsAndRanking({
               </div>
               <div>
                 <p className="font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra gần nhất</p>
-                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${formatViScore(latestExamAttempt.score)}${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : "Chưa có kết quả kiểm tra chính thức."}</p>
+                <p className="mt-1 text-[var(--app-color-text-muted)]">{latestExamAttempt ? `${latestExamAttempt.title} · ${formatViScore(latestExamAttempt.score)}${latestExamAttempt.passed === null ? "" : latestExamAttempt.passed ? " · Đạt" : " · Chưa đạt"} · ${formatViDate(latestExamAttempt.submittedAt) || "chưa ghi ngày"}` : officialAggregate && aggregateAttempts(officialAggregate) > 0 ? `Máy chủ đã ghi nhận ${aggregateAttempts(officialAggregate)} lượt${aggregatePercent(officialAggregate) !== null ? ` · trung bình ${formatViPercent(aggregatePercent(officialAggregate) as number)}` : ""}; chi tiết từng lượt chưa tải được.` : profileLoading || profilePartialVisible || examAttemptsLoadError ? "Kết quả kiểm tra chính thức chưa tải được; chưa kết luận là chưa có kết quả." : "Chưa có kết quả kiểm tra chính thức."}</p>
               </div>
             </div>
             {(unifiedProfile.suggestions || []).length > 1 && (
@@ -695,8 +728,8 @@ export default function ResultsAndRanking({
             )}
             <div className="grid gap-3 border-t border-[var(--app-color-divider)] pt-3 text-center text-xs sm:grid-cols-3">
               <div><p className="text-base font-extrabold">{unifiedProfile.summary.practiceCount}</p><p>Tự luyện{unifiedProfile.summary.practiceAverage !== null ? ` · TB ${formatViScore(unifiedProfile.summary.practiceAverage)}` : ""}</p></div>
-              <div><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : unifiedProfile.summary.mockAverage !== null && unifiedProfile.summary.mockAverage !== undefined ? ` · TB ${formatViScore(unifiedProfile.summary.mockAverage)}` : ""}</p></div>
-              <div><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${formatViScore(official30.average)}` : ""}${official30.passRate !== null ? ` · đạt ${formatViPercent(official30.passRate)}` : ""}`}</p></div>
+              <div><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.mockCount ? "—" : unifiedProfile.summary.mockCount}</p><p>Thi thử{!unifiedProfile.summary.mockCount && mockAggregate && aggregateAttempts(mockAggregate) > 0 ? ` · máy chủ ghi nhận ${aggregateAttempts(mockAggregate)} lượt, chi tiết chưa tải được` : examAttemptsLoadError && !unifiedProfile.summary.mockCount ? " · chưa tải được" : unifiedProfile.summary.mockAverage !== null && unifiedProfile.summary.mockAverage !== undefined ? ` · TB ${formatViScore(unifiedProfile.summary.mockAverage)}` : ""}</p></div>
+              <div><p className="text-base font-extrabold">{examAttemptsLoadError && !unifiedProfile.summary.officialCount ? "—" : unifiedProfile.summary.officialCount}</p><p>Kiểm tra chính thức{!unifiedProfile.summary.officialCount && officialAggregate && aggregateAttempts(officialAggregate) > 0 ? ` · máy chủ ghi nhận ${aggregateAttempts(officialAggregate)} lượt${aggregatePercent(officialAggregate) !== null ? `, trung bình ${formatViPercent(aggregatePercent(officialAggregate) as number)}` : ""}; chi tiết chưa tải được` : examAttemptsLoadError && !unifiedProfile.summary.officialCount ? " · chưa tải được (lỗi tải, không phải 0 lượt)" : ` · 30 ngày: ${official30.count} lượt${official30.average !== null ? ` · TB ${formatViScore(official30.average)}` : ""}${official30.passRate !== null ? ` · đạt ${formatViPercent(official30.passRate)}` : ""}`}</p></div>
             </div>
           </section>
 
@@ -866,8 +899,8 @@ export default function ResultsAndRanking({
             <h4 className="text-sm font-extrabold">Theo loại kết quả</h4>
             {([
               { label: "Tự luyện", entries: displayPracticeHistory, empty: "Chưa thực hiện tự luyện nào.", action: () => onNavigate("quiz"), actionLabel: "Bắt đầu tự luyện" },
-              { label: "Thi thử", entries: displayMockResults, empty: "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
-              { label: "Kiểm tra chính thức", entries: displayOfficialResults, empty: "Chưa có kết quả kiểm tra chính thức.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ kiểm tra" }
+              { label: "Thi thử", entries: displayMockResults, empty: mockAggregate && aggregateAttempts(mockAggregate) > 0 ? "Máy chủ đã ghi nhận kết quả thi thử; chi tiết từng lượt chưa tải được." : profileLoading || profilePartialVisible || examAttemptsLoadError ? "Kết quả thi thử chưa tải được; chưa kết luận là chưa có kết quả." : "Chưa có kết quả thi thử.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ thi thử" },
+              { label: "Kiểm tra chính thức", entries: displayOfficialResults, empty: officialAggregate && aggregateAttempts(officialAggregate) > 0 ? "Máy chủ đã ghi nhận kết quả kiểm tra chính thức; chi tiết từng lượt chưa tải được." : profileLoading || profilePartialVisible || examAttemptsLoadError ? "Kết quả kiểm tra chính thức chưa tải được; chưa kết luận là chưa có kết quả." : "Chưa có kết quả kiểm tra chính thức.", action: () => onNavigate("exams"), actionLabel: "Xem kỳ kiểm tra" }
             ]).map(group => (
               <div key={group.label} className="pixel-surface space-y-2 p-3">
                 <p className="text-caption font-extrabold text-[var(--app-color-text-muted)] uppercase tracking-wider">
