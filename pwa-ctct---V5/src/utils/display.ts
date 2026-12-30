@@ -42,9 +42,13 @@ export const cleanReference = (value?: unknown): string => {
   return text;
 };
 
+/** Kỳ lưu dạng yyyy-mm trong tên/mô tả phải đọc là tháng mm/yyyy. */
+export const formatViMonthInText = (value?: unknown): string =>
+  String(value ?? "").replace(/\b(\d{4})-(0[1-9]|1[0-2])\b/g, "tháng $2/$1");
+
 /** Tên kỳ thi/bài kiểm tra: bỏ đuôi file và mã kỹ thuật. */
 export const cleanExamTitle = (value?: unknown, fallback = "Kỳ kiểm tra"): string => {
-  let text = String(value || "")
+  let text = formatViMonthInText(value)
     .replace(/\.(xlsx?|docx?|pptx?|pdf|json)$/i, "")
     .replace(/\s*\(\d+\s*câu\)\s*$/i, "")
     .replace(/[_-]+/g, " ")

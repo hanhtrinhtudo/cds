@@ -6,7 +6,7 @@
 
 import { attemptByIdentity, attemptKeys, dedupeAttemptsByIdentity, remediationLinkKeys, resolveRemediationOutcome } from "./remediation.ts";
 import { attemptIdentityKeys, attemptScore, classifyOfficialScore, isOfficialPass, last30DaysWindow, normalizeAttemptKind, resolveAttemptKind } from "./assessment.ts";
-import { formatViDate, formatViScore } from "./display.ts";
+import { cleanExamTitle, formatViDate, formatViScore } from "./display.ts";
 
 export interface ProfileWrongAnswer {
   questionText: string;
@@ -310,7 +310,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const kind = resolveAttemptKind(e, exams) === "mock" ? "mock" as const : "official" as const;
     const review = reviewByAttempt.get(String(e.id));
     const reviewAllowed = exam ? exam.allowReview === true : false;
-    const title = String(e.examTitle || e.title || exam?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
+    const title = cleanExamTitle(e.examTitle || e.title || exam?.title, kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức");
     return {
       id: String(e.id), kind, examId: String(e.examId || e.bankId || exam?.id || ""),
       typeLabel: kind === "mock" ? "Thi thử" : (e.kind === "retake" || e.baselineAttemptId || e.remediationAssignmentId) ? "Kiểm tra lại" : "Kiểm tra chính thức",
@@ -334,7 +334,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     examEntries.push({
       id: String(review.attemptId), kind: review.sourceType === "mock" ? "mock" : "official",
       typeLabel: review.sourceType === "mock" ? "Thi thử" : (review.kind === "retake" || review.baselineAttemptId) ? "Kiểm tra lại" : "Kiểm tra chính thức",
-      title: String(review.title || (review.sourceType === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức")),
+      title: cleanExamTitle(review.title, review.sourceType === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"),
       topicTitle: "", submittedAt: validDate(review.submittedAt), score: finite(review.score),
       correct: finite(review.correct), wrong: finite(review.wrong), skip: finite(review.skip),
       total: finite(review.total),
@@ -356,7 +356,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const remoteKind = normalizeAttemptKind(r?.assessmentType || r?.apiSource || r?.sourceType);
     if (remoteKind !== "mock" && remoteKind !== "official") continue;
     const kind = remoteKind;
-    const title = String(r?.bankTitle || r?.title || (kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức"));
+    const title = cleanExamTitle(r?.bankTitle || r?.title, kind === "mock" ? "Kỳ thi thử" : "Kỳ kiểm tra chính thức");
     const submittedAt = validDate(r?.ts || r?.date || r?.submittedAt);
     const pctScore = finite(r?.pct ?? r?.PCT ?? r?.percentAvg ?? r?.percent);
     const score = finite(r?.score) ?? (pctScore !== null ? Math.round((pctScore > 10 ? pctScore / 10 : pctScore) * 10) / 10 : null);
