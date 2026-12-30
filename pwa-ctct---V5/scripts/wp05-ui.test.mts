@@ -265,4 +265,15 @@ ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'
 ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
 ok(!read("src/components/product/ChatComposer.tsx").includes("truncate"), "AI disclaimer wraps");
 ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "profile visible h1");
+// Admin shell: role badge contrast, section switch scrolls main to top,
+// no hidden duplicate heading in CdsV2Center.
+ok(ratio("#ffffff", finalToken("--app-color-brand-primary-dark")) >= 4.5, "inverse badge dark text on white >= 4.5:1");
+ok(read("src/components/ui/Badge.tsx").includes('inverse: "bg-white text-[var(--app-color-brand-primary-dark)]'), "Badge inverse variant solid contrast");
+const adminShell = read("src/components/admin/AdminCommandShell.tsx");
+ok(adminShell.includes('<Badge variant="inverse"'), "Admin role badge uses inverse variant");
+ok(!adminShell.includes("bg-white/10 text-[#f3dfae]"), "Admin role badge no pale-on-neutral override");
+ok(adminShell.includes("mainRef.current?.scrollTo({ top: 0") && shell.includes("[effectiveSection]"), "Admin section switch scrolls main to top");
+const cdsCenter = read("src/components/CdsV2Center.tsx");
+ok(!cdsCenter.includes('<h2 className="sr-only">'), "CdsV2Center no hidden duplicate heading");
+ok(cdsCenter.includes("{biz.title}</h2>"), "CdsV2Center visible business title is h2");
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

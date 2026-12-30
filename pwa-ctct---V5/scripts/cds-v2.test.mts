@@ -205,7 +205,7 @@ import {readFileSync as readOverviewFile} from "node:fs";
 const ev=normalizeAnalyticsEvents([{EventID:"e1",UserID:"u1",Username:"phase01lifecycle",FullName:"Phase01 Lifecycle Learner",Unit:"Ban CHQS xã Yên Thế",EventType:"QUIZ_SUBMIT",Score:5,CreatedAt:"2026-12-25T01:00:00Z"}]);
 assert.equal(ev[0].fullName,"Phase01 Lifecycle Learner");assert.equal(ev[0].unit,"Ban CHQS xã Yên Thế");assert.equal(ev[0].score,5);
 const kpis=deriveKpis({loggedInToday:2,loginEventsToday:9,averageScore:5,weakLearners:1,completedTopics:1,quizSubmissions:1,units:[{unit:"Ban CHQS xã Yên Thế",users:2,activeUsers:2,completionRate:null,averageScore:5,peqiAverage:null}]},true,{participation:{numerator:1,denominator:2,rate:50},overdue:1,plansActive:1,plansTotal:1});
-assert.equal(kpis.some(k=>k.id==="peqiAverage"),false);assert.match(String(kpis.find(k=>k.id==="loggedInToday")?.description),/9 lượt/);assert.equal(kpis[0].value,"1/2 (50.0%)");
+assert.equal(kpis.some(k=>k.id==="peqiAverage"),false);assert.match(String(kpis.find(k=>k.id==="loggedInToday")?.description),/9 lượt/);assert.equal(kpis[0].value,"1/2 (50%)"); // formatViPercent drops trailing ,0
 // UAT117-123: no old tracking description, no NaN, no duplicate panels, real unit progress, Vietnamese labels.
 const badEv=normalizeAnalyticsEvents([{EventID:"e2",UserID:"u2",FullName:"Học viên",Unit:"Ban CHQS xã Yên Thế",EventType:"UNKNOWN_CODE",Score:"NaN",ProgressPercent:"",CreatedAt:"2026-12-25T01:00:00Z"}]);
 assert.equal(badEv[0].score,undefined);assert.equal(badEv[0].progressPercent,undefined);assert.equal(metricText(NaN),"--");assert.equal(metricText("NaN","%"),"--");assert.equal(eventLabel("UNKNOWN_CODE"),"Hoạt động học tập");
@@ -220,8 +220,8 @@ console.log("ADMIN OVERVIEW UAT114-123 PASS");
 // Final overview acceptance: one title, historical log labels, practice-score naming,
 // time/unit filters, first-load parallel logic, desktop/mobile responsive classes.
 assert.equal((overviewSrc.match(/Tổng quan quản trị/g)||[]).length,1);
-assert.equal(resourceTitleLabel("ranking"),"Xếp hạng");assert.equal(resourceTitleLabel("exams"),"Kiểm tra");assert.equal(resourceTitleLabel("Bài học 1"),"Bài học 1");
-const practiceKpi=kpis.find(k=>k.id==="averageScore");assert.equal(practiceKpi?.label,"Điểm luyện tập trung bình");assert.match(String(practiceKpi?.description),/không phải kết quả kiểm tra chính thức/);
+assert.equal(resourceTitleLabel("ranking"),"Hồ sơ");assert.equal(resourceTitleLabel("exams"),"Kiểm tra");assert.equal(resourceTitleLabel("Bài học 1"),"Bài học 1");
+const practiceKpi=kpis.find(k=>k.id==="averageScore");assert.equal(practiceKpi?.label,"Điểm ôn tập trung bình");assert.match(String(practiceKpi?.description),/không phải kết quả kiểm tra chính thức/);
 assert.deepEqual(buildOverviewRequestFilters({range:"today",unit:"all"}),{range:"today",unit:undefined,eventType:undefined,query:undefined,limit:100});
 assert.deepEqual(buildOverviewRequestFilters({range:"7d",unit:"Ban CHQS xã Yên Thế"}),{range:"7d",unit:"Ban CHQS xã Yên Thế",eventType:undefined,query:undefined,limit:100});
 assert.equal(buildOverviewRequestFilters({range:"30d",unit:"all"}).range,"30d");

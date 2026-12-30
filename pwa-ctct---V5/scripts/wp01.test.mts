@@ -125,10 +125,21 @@ assert.equal(lcProgress.length,1); assert.equal(Math.round(lcProgress.length/10*
 // No reviewed reflection -> no invented completion; returned current blocks.
 const fb2=deriveAdminLearningData({reviews:fbReviews as any,qualityRecords:[{...fbQuality[0],status:"returned"}],topics:[{id:fbTopic,title:uatTitle}]});
 assert.equal(fb2.progress.filter(p=>String(p.status)==="completed").length,0);
-// Overview learner list from attempts when recentEvents have no scores.
-const learners=deriveLearners([], [{id:"lc",fullName:"Phase01 Lifecycle Learner",email:"lc@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any], {quizAttempts:fb.quizAttempts,progress:fb.progress,range:"30d"});
-assert.deepEqual([learners[0]?.averageScore,learners[0]?.completedTopics],[5.5,1]);
-console.log("PASS WP01 final blocker reviews->attempts/progress 1/10=10%, practice4, weak, overview learner");
+// Overview learner list uses the same event source as the practice KPI and
+// Báo cáo (valid unique scored QUIZ_SUBMIT in the selected range/scope).
+// quizAttempts/progress from other scopes are NOT merged: that wrong display
+// source showed a learner at 0/10 while the KPI showed 5,88/10.
+const lcUser={id:"lc",fullName:"Phase01 Lifecycle Learner",email:"lc@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any;
+const lcEvents=[
+ {eventId:"quiz_lc1",userId:"lc",eventType:"QUIZ_SUBMIT",resourceId:fbTopic,score:5,createdAt:new Date().toISOString(),unit:"Ban CHQS xã Yên Thế"},
+ {eventId:"quiz_lc2",userId:"lc",eventType:"QUIZ_SUBMIT",resourceId:fbTopic,score:6,createdAt:new Date().toISOString(),unit:"Ban CHQS xã Yên Thế"},
+ {eventId:"quiz_lc2",userId:"lc",eventType:"QUIZ_SUBMIT",resourceId:fbTopic,score:6,createdAt:new Date().toISOString(),unit:"Ban CHQS xã Yên Thế"},
+ {eventId:"done1",userId:"lc",eventType:"MARK_COMPLETE",resourceId:fbTopic,createdAt:new Date().toISOString(),unit:"Ban CHQS xã Yên Thế"},
+ {eventId:"done2",userId:"lc",eventType:"MARK_COMPLETE",resourceId:fbTopic,createdAt:new Date().toISOString(),unit:"Ban CHQS xã Yên Thế"}] as any;
+const learners=deriveLearners(lcEvents,[lcUser]);
+assert.deepEqual([learners[0]?.averageScore,learners[0]?.scoreCount,learners[0]?.completedTopics],[5.5,2,1]);
+assert.deepEqual(deriveLearners([],[lcUser]),[]); // no events -> no invented learner score/completion
+console.log("PASS WP01 final blocker reviews->attempts/progress 1/10=10%, practice4, weak, overview learner from KPI event source");
 
 // Final technical: learner weak content from server review packs only
 // (no quizAttempts rows) — 5/10 + 6/10 must show 11/20, latest 4 wrong.
@@ -145,6 +156,50 @@ const kpi30=deriveKpis({averageScore:5.9,quizSubmissions:4} as any,true,{}, "30d
 assert.match(String(kpi30.find(k=>k.id==="submissions")?.description),/30 ngày/);
 assert.match(String(kpi30.find(k=>k.id==="averageScore")?.description),/cùng định nghĩa với Báo cáo/);
 console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope labels");
+
+// Admin Tổng quan reconciliation: KPI 5,88/10 (4 scored practice attempts)
+// must equal the weighted learner averages from the same events; an official
+// 0/10, a mock score, a duplicate and an invalid score never enter either.
+// Login/lesson/plan labels mirror Báo cáo definitions and scope.
+{
+  const at=new Date().toISOString();
+  const ev=(eventId:string,userId:string,eventType:string,score?:number,resourceId="t1")=>({eventId,userId,eventType,resourceId,score,createdAt:at,unit:"Ban CHQS xã Yên Thế"});
+  const events=[ev("quiz_a1","lc","QUIZ_SUBMIT",5),ev("quiz_a2","lc","QUIZ_SUBMIT",6),
+    ev("quiz_b1","tl","QUIZ_SUBMIT",10),ev("quiz_b2","tl","QUIZ_SUBMIT",2.5),
+    ev("quiz_a2","lc","QUIZ_SUBMIT",6),ev("off0","lc","OFFICIAL_SUBMIT",0),
+    ev("mock9","tl","MOCK_SUBMIT",9),ev("bad","tl","QUIZ_SUBMIT",99),
+    ev("login1","lc","LOGIN"),ev("login2","lc","LOGIN"),ev("login3","tl","LOGIN"),
+    ev("done1","lc","MARK_COMPLETE",undefined,"t1"),ev("done2","lc","MARK_COMPLETE",undefined,"t1"),
+    ev("done3","tl","MARK_COMPLETE",undefined,"t1")] as any;
+  const users=[lcUser,{id:"tl",fullName:"Learner TL",email:"tl@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any];
+  const rows=deriveLearners(events,users);
+  const kpis=deriveKpis({loggedInToday:1,loginEventsToday:1,completedTopics:99} as any,true,{plansActive:1,plansTotal:3},"30d",events);
+  const kpiAvg=Number(kpis.find(k=>k.id==="averageScore")?.value);
+  assert.equal(Math.round(kpiAvg*100)/100,5.88);
+  assert.equal(kpis.find(k=>k.id==="averageScore")?.label,"Điểm ôn tập trung bình");
+  assert.equal(kpis.find(k=>k.id==="submissions")?.value,4);
+  assert.equal(kpis.find(k=>k.id==="submissions")?.label,"Lượt ôn tập có điểm");
+  const weighted=rows.reduce((s,r)=>s+(r.averageScore||0)*(r.scoreCount||0),0)/rows.reduce((s,r)=>s+(r.scoreCount||0),0);
+  assert.equal(Math.round(weighted*100)/100,5.88); // learner rows reconcile with KPI, no 0/10 leak
+  assert.deepEqual(rows.map(r=>[r.userId,r.averageScore,r.scoreCount,r.completedTopics]).sort(),
+    [["lc",5.5,2,1],["tl",6.25,2,1]]);
+  const login=kpis.find(k=>k.id==="loggedInToday");
+  assert.deepEqual([login?.label,login?.value],["Người đã đăng nhập",2]); // distinct people in range, not today-only summary
+  assert.match(String(login?.description),/3 lượt đăng nhập/);
+  assert.match(String(login?.description),/30 ngày qua/);
+  const done=kpis.find(k=>k.id==="completedToday");
+  assert.deepEqual([done?.label,done?.value],["Bài học đã hoàn thành (duy nhất)",2]); // unique, not 3 events / summary 99
+  assert.match(String(done?.description),/3 sự kiện ghi nhận/);
+  const plans=kpis.find(k=>k.id==="plans");
+  assert.deepEqual([plans?.label,plans?.value],["Kế hoạch đã phê duyệt / đang thực hiện","1/3"]);
+  assert.match(String(plans?.description),/tổng kế hoạch đã đăng ký/);
+  assert.match(String(plans?.description),/Kế hoạch trong kỳ|kế hoạch trong kỳ/);
+  // Legacy summary fallback labels state what the value actually counts.
+  const legacy=deriveKpis({loggedInToday:2,loginEventsToday:9,completedTopics:7} as any,true,{},"30d");
+  assert.equal(legacy.find(k=>k.id==="loggedInToday")?.label,"Người đã đăng nhập hôm nay");
+  assert.equal(legacy.find(k=>k.id==="completedToday")?.label,"Sự kiện hoàn thành bài học");
+  console.log("PASS Admin Tổng quan KPI/learner/Báo cáo reconciliation 5,88 + plan/login/lesson labels");
+}
 
 // BUG-08: Netlify UI env overriding netlify.toml must not strip preview backend
 {
