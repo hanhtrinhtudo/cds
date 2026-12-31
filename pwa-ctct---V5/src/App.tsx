@@ -135,7 +135,7 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
   if (record.type === "library" && publishedLibrary([record]).length === 0) return null;
   const legal = /pháp luật|luật|nghị định|thông tư/i.test(`${title} ${payload.topic || ""}`);
   return {
-    id: record.id, title,
+    id: record.id, topicId: String(payload.topicId || record.id), title,
     category: legal ? TopicCategory.LEGAL : TopicCategory.POLITICAL,
     description: String(payload.source || payload.scope || "Bài giảng đã phát hành"),
     objective: String(payload.objective || payload.reviewQuestions || payload.content || "").slice(0, 400),
@@ -146,6 +146,8 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
     createdBy: String(payload.instructor || ""), createdAt: record.createdAt || new Date().toISOString(),
     updatedAt: record.updatedAt || new Date().toISOString(), editorialStatus: "published",
     version: payload.versionLabel ? String(payload.versionLabel) : undefined,
+    versionLabel: payload.versionLabel ? String(payload.versionLabel) : undefined,
+    source: payload.source ? String(payload.source) : undefined,
     discussionQuestions: payload.reviewQuestions ? [String(payload.reviewQuestions)] : undefined,
     lessonFile: payload.fileId ? { fileId: String(payload.fileId), fileName: String(payload.fileName || title), fileMime: String(payload.fileMime || ""), fileSize: Number(payload.fileSize || 0), fileExt: String(payload.fileExt || "") } : undefined
   };

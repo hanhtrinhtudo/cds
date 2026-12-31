@@ -83,6 +83,7 @@ export enum LearningStatus {
 
 export interface LearningTopic {
   id: string;
+  topicId?: string;
   title: string;
   category: TopicCategory;
   description: string;
