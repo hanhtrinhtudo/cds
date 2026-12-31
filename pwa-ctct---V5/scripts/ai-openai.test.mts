@@ -199,7 +199,13 @@ try {
           ? "Thủ đô của Pháp là Paris. [S1]"
           : "Chưa đủ căn cứ từ học liệu đã duyệt." });
       }
-      return jsonResponse(200, { output_text: `“${goldenSentence}” [S1]` });
+      return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : `“${goldenSentence}” [S1]` });
+    }
+    if (target.includes("catalog.example")) {
+      const action = new URL(target).searchParams.get("action");
+      if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[{fileId:"legacy_doan_ket","tieu-de":"Xây dựng mối quan hệ đoàn kết quân nhân","chu-de":"Tài liệu học tập"}]}});
+      if (action === "materials.sections") return jsonResponse(200,{ok:true,data:{items:[{content:"Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ."}]}});
+      if (action === "ai.tom-tat") return jsonResponse(200,{ok:true,data:{summary:"Xây dựng mối quan hệ đoàn kết quân nhân góp phần giữ vững kỷ luật và sức mạnh chiến đấu của đơn vị."}});
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
@@ -369,6 +375,16 @@ try {
   assert.equal(backendDown.statusCode, 502);
   assert.equal(backendDownBody.code, "AI_UPSTREAM");
   recordsFailure = false;
+  process.env.CDS_PREVIEW_CATALOG_URL="https://catalog.example/exec";
+  const legacyBody=JSON.parse((await handler({...goldenEvent,body:JSON.stringify({
+    question:"Đây là tài liệu gì, nói về nội dung gì?",mode:"DEEP",
+    context:{exact:{recordId:"cds_material_legacy_doan_ket",fileId:"legacy_doan_ket",lessonTitle:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"cds_material_legacy_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập"}}
+  })},null)).body);
+  assert.equal(legacyBody.data.answerMode,"grounded");
+  assert.ok(legacyBody.data.answer.includes("Đoàn kết quân nhân"));
+  assert.ok(legacyBody.data.answer.includes("[S1]"));
+  assert.equal(legacyBody.data.sources[0].title,"Xây dựng mối quan hệ đoàn kết quân nhân");
+  delete process.env.CDS_PREVIEW_CATALOG_URL;
   delete process.env.CONTEXT;
   delete process.env.CDS_PREVIEW_BACKEND_URL;
 
