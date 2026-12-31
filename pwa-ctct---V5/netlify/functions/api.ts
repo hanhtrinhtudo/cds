@@ -2,7 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -349,17 +349,26 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any):Promise<Verifi
   }catch{return {status:"unavailable"};}
 }
 // Returns null on backend failure (distinct from an empty record list).
+// Cache ngắn theo backend + hash token trong instance ấm: quality_records_list
+// là lượt Apps Script nặng nhất và lặp lại mỗi câu hỏi. 30 giây đủ cắt các
+// lượt hỏi liên tiếp; xác minh phiên/kỳ kiểm tra không cache.
+const qualityRecordsCache=new Map<string,{at:number;records:any[]}>();
 async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
+  const cacheKey=createHash("sha256").update(`${aiBackendUrl()}\0${backendToken(event)}`).digest("hex");
+  const cached=qualityRecordsCache.get(cacheKey);
+  if(cached&&Date.now()-cached.at<30_000)return cached.records;
   try{
     const out=await backendAction(event,{action:"quality_records_list",
       types:["lesson","library","scenario","plan"]});
     if(!out||!out.r.ok||out.data?.ok===false||!Array.isArray(out.data?.records))return null;
+    qualityRecordsCache.set(cacheKey,{at:Date.now(),records:out.data.records});
+    if(qualityRecordsCache.size>50)qualityRecordsCache.delete(qualityRecordsCache.keys().next().value as string);
     return out.data.records;
   }catch{return null;}
 }
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
   const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
-  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,4,aiScopeForContext(ctx),{allowTestSources});
+  const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,3,aiScopeForContext(ctx),{allowTestSources});
   return relevantSourcesForContext(found,ctx,question);
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
@@ -396,6 +405,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
+  const startedAt=Date.now();
   const aiCtx=normalizeAIContext(payload);
   // Bản UI cũ/cache suy task summary/review/concept từ mode cho mọi câu tự
   // do. Chỉ preset rõ ràng (hoặc explain_wrong từ ngữ cảnh câu sai) mới giữ
@@ -405,8 +415,14 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   // Verified context and the source record list are independent backend
   // calls; running them in parallel keeps two Apps Script round-trips from
   // stacking in front of the model call inside the function time budget.
-  const recordsPromise=fetchQualityRecords(event);
+  const documentBoundEarly=isDocumentBoundAIQuestion(question,aiCtx);
+  const hasSelectedContext=Boolean(aiCtx.topicId||aiCtx.lessonTitle||aiCtx.versionLabel||aiCtx.source||aiCtx.questionText||aiCtx.wrongAnswers.length);
+  const needsRecords=documentBoundEarly||hasSelectedContext;
+  const recordsStartedAt=Date.now();
+  const recordsPromise=needsRecords?fetchQualityRecords(event):Promise.resolve(null);
+  const verifiedStartedAt=Date.now();
   const verifiedResult=await fetchVerifiedAIContext(event,aiCtx);
+  const verifiedMs=Date.now()-verifiedStartedAt;
   if(verifiedResult.status==="unauthorized")
     return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
   if(verifiedResult.status!=="ok")
@@ -420,9 +436,16 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const refusal=sensitiveRequest(question)
     ? "AI không xử lý nội dung mật hoặc thông tin đăng nhập. Đồng chí chỉ hỏi nội dung học tập đã công bố."
     : aiBoundaryRefusal(question,aiCtx);
-  if(refusal)return jsonResponse(200,{ok:true,verified:false,data:{answer:refusal,sources:[],mode,warnings:["AI_BOUNDARY"]},answer:refusal,content:refusal});
-  const documentBound=isDocumentBoundAIQuestion(question,aiCtx);
+  if(refusal)return jsonResponse(200,{ok:true,verified:false,data:{answer:refusal,sources:[],mode,warnings:["AI_BOUNDARY"],timingsMs:{verified:verifiedMs,total:Date.now()-startedAt}},answer:refusal,content:refusal});
+  // Chào hỏi/cảm ơn: đã xác minh phiên + kỳ kiểm tra ở trên, trả lời xác
+  // định ngay, không tải học liệu, không gọi model, không nhãn tra cứu.
+  if(isAISmallTalk(question)&&!documentBoundEarly){
+    const answer=aiSmallTalkAnswer(question);
+    return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"general",warnings:[],timingsMs:{verified:verifiedMs,records:0,model:0,total:Date.now()-startedAt}},answer,content:answer});
+  }
+  const documentBound=documentBoundEarly;
   const records=await recordsPromise;
+  const recordsMs=needsRecords?Date.now()-recordsStartedAt:0;
   if(records===null&&documentBound)
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
   const aiSources=records===null?[]:approvedSourcesFromRecords(records,question,aiCtx);
@@ -437,10 +460,17 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
       return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED"]},answer:preset.answer,content:preset.answer});
     }
     if(aiSources.length){
+      const deterministic=deterministicGroundedQuote(question,aiSources,aiCtx);
+      if(deterministic){
+        return jsonResponse(200,{ok:true,verified:true,data:{answer:deterministic.answer,sources:deterministic.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:deterministic.answer,content:deterministic.answer});
+      }
+      const modelStartedAt=Date.now();
       const generated = await generateAIText({
         systemInstruction: AI_GROUNDED_SYSTEM_INSTRUCTION,
-        messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}]
+        messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}],
+        maxOutputTokens: 240
       });
+      const modelMs=Date.now()-modelStartedAt;
       const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx,question);
       if(guarded.ok||documentBound){
         return jsonResponse(200, {
@@ -455,17 +485,22 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
             provider: generated.provider,
             warnings: generated.blocked
               ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-              : guarded.ok ? [] : ["UNGROUNDED"]
+              : guarded.ok ? [] : ["UNGROUNDED"],
+            timingsMs:{verified:verifiedMs,records:recordsMs,model:modelMs,total:Date.now()-startedAt}
           },
           answer: guarded.answer,
           content: guarded.answer
         });
       }
     }
+    const conversation=Array.isArray(asRecord(payload.context).conversation)?asRecord(payload.context).conversation:[];
+    const modelStartedAt=Date.now();
     const generated = await generateAIText({
       systemInstruction: AI_GENERAL_SYSTEM_INSTRUCTION,
-      messages: [{role:"user",content:aiGeneralPrompt(question)}]
+      messages: [{role:"user",content:aiGeneralPrompt(question,conversation)}],
+      maxOutputTokens: mode==="FAST"?800:1200
     });
+    const modelMs=Date.now()-modelStartedAt;
     const answer=formatGeneralAIAnswer(generated.blocked?"":generated.text||"");
     return jsonResponse(200, {
       ok: true,
@@ -479,7 +514,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
         provider: generated.provider,
         warnings: generated.blocked
           ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-          : ["GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"]
+          : ["GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"],
+        timingsMs:{verified:verifiedMs,records:recordsMs,model:modelMs,total:Date.now()-startedAt}
       },
       answer,
       content: answer

@@ -308,7 +308,8 @@ async function callOpenAI(
   systemInstruction: string,
   messages: AIMessage[],
   timeoutMs: number,
-  simplified: boolean
+  simplified: boolean,
+  maxOutputTokens = 800
 ): Promise<{ text?: string; blocked?: boolean; failure?: ProviderFailure }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
@@ -329,7 +330,7 @@ async function callOpenAI(
           role: message.role,
           content: message.content
         })),
-        max_output_tokens: 2048,
+        max_output_tokens: maxOutputTokens,
         store: false
       }),
       signal: controller.signal
@@ -396,7 +397,8 @@ async function callGemini(
   systemInstruction: string,
   messages: AIMessage[],
   timeoutMs: number,
-  simplified: boolean
+  simplified: boolean,
+  maxOutputTokens = 800
 ): Promise<{ text?: string; blocked?: boolean; failure?: ProviderFailure }> {
   const contents = normalizeMessages(messages, simplified).map(message => ({
     role: message.role === "assistant" ? "model" : "user",
@@ -414,7 +416,7 @@ async function callGemini(
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents,
-          generationConfig: { temperature: 0.1, maxOutputTokens: 2048 }
+          generationConfig: { temperature: 0.1, maxOutputTokens }
         }),
         signal: controller.signal
       }
@@ -446,6 +448,7 @@ export async function generateAIText(options: {
   systemInstruction: string;
   messages: AIMessage[];
   env?: NodeJS.ProcessEnv;
+  maxOutputTokens?: number;
 }): Promise<AIGenerationResult> {
   const config = resolveAIConfig(options.env);
   if (config.configurationIssue === "rename_gemini_key_to_openai") {
@@ -480,7 +483,8 @@ export async function generateAIText(options: {
               options.systemInstruction,
               options.messages,
               Math.min(12000, remainingMs - 500),
-              simplifiedRetryUsed
+              simplifiedRetryUsed,
+              options.maxOutputTokens
             )
           : await callGemini(
               config,
@@ -488,7 +492,8 @@ export async function generateAIText(options: {
               options.systemInstruction,
               options.messages,
               Math.min(12000, remainingMs - 500),
-              simplifiedRetryUsed
+              simplifiedRetryUsed,
+              options.maxOutputTokens
             );
 
       if (result.text) {
