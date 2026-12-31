@@ -255,6 +255,7 @@ export default function App() {
   const [pendingSync, setPendingSync] = useState({ pending: 0, deadLetter: 0 });
   const [syncNotice, setSyncNotice] = useState("");
   const [syncBannerCollapsed, setSyncBannerCollapsed] = useState(false);
+  const [aiSyncExpanded, setAiSyncExpanded] = useState(false);
   const [reviewVersion, setReviewVersion] = useState(0);
   const sourceStatesRef = React.useRef<SourceLoadStates>({});
   const qualityRecordsRef = React.useRef<any[]>([]);
@@ -274,6 +275,7 @@ export default function App() {
   const hasSyncBanner = Boolean(dataLoadError || persistenceLoadError || pendingSync.pending > 0 || !isOnline || syncNotice);
   const hasSeriousSyncBanner = Boolean(dataLoadError || persistenceLoadError || pendingSync.deadLetter > 0 || syncNotice);
   const syncBannerSignatureRef = React.useRef("");
+  React.useEffect(() => { setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]);
   React.useEffect(() => {
     if (!hasSyncBanner) { syncBannerSignatureRef.current = ""; setSyncBannerCollapsed(false); return; }
     if (syncBannerSignatureRef.current !== syncBannerSignature) {
@@ -1261,8 +1263,31 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     );
   }
 
-  const renderSyncBanners = () => {
+  const renderSyncBanners = (compactAi = false) => {
     if (!hasSyncBanner) return null;
+    if (compactAi) {
+      const label = hasSeriousSyncBanner ? "Có cảnh báo đồng bộ" : pendingSync.pending > 0 ? `Đồng bộ: ${pendingSync.pending} mục chờ` : "Trạng thái đồng bộ";
+      return (
+        <div className="app-sync-banners-ai" aria-label="Thông báo đồng bộ thu gọn">
+          <button type="button" className="app-sync-panel app-sync-panel--warning flex min-h-11 max-w-[calc(100vw-16px)] items-center rounded-full px-3 text-sm font-extrabold shadow" onClick={() => setAiSyncExpanded(open => !open)} aria-expanded={aiSyncExpanded}>
+            <span className="truncate">{label} · {aiSyncExpanded ? "Thu gọn" : "Xem"}</span>
+          </button>
+          {aiSyncExpanded && (
+            <div className="app-sync-banners-ai-panel" role="status">
+              {(dataLoadError || persistenceLoadError) && <p>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</p>}
+              {pendingSync.pending > 0 && <p>Trên thiết bị còn {pendingSync.pending} mục chưa được máy chủ xác nhận{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục đồng bộ chưa thành công)` : ""}; chưa tính vào điểm, tiến độ và báo cáo.</p>}
+              {!isOnline && <p>Đang ngoại tuyến — bài làm mới được giữ chờ đồng bộ.</p>}
+              {syncNotice && <p>{syncNotice}</p>}
+              <div className="flex flex-wrap gap-2">
+                {pendingSync.pending > 0 && <button type="button" className="min-h-11 font-bold underline" onClick={() => { if (currentUser) { const user = currentUser; const binding = bindSession(user.id); void flushPendingSync(user, true, binding).then(() => { if (isSessionCurrent(binding)) return hydratePersistenceData(user, undefined, binding); }); } }}>Đồng bộ lại</button>}
+                {(dataLoadError || persistenceLoadError) && <button type="button" className="min-h-11 font-bold underline" onClick={() => void retryFailedSources()}>Thử lại phần chưa tải</button>}
+                <button type="button" className="min-h-11 font-bold underline" onClick={() => setAiSyncExpanded(false)}>Thu gọn</button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
     if (syncBannerCollapsed) {
       return (
         <div className="app-sync-banners app-sync-banners-collapsed" aria-label="Thông báo đồng bộ đã thu gọn">
@@ -1566,7 +1591,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </div>
         )}
 
-        {renderSyncBanners()}
+        {renderSyncBanners(activeTab === "aitutor")}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
         <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-3" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
