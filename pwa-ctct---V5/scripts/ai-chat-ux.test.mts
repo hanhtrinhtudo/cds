@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
@@ -66,3 +66,14 @@ for(const task of ["summary","review","explain_wrong"]){
   ok(guarded.ok&&guarded.citations[0].versionLabel==="golden-v1",`${task} grounded Golden citation`);
 }
 console.log(`AI PRESET LIVE FIX PASS ${n}/${n}`);
+
+// Chốt 2026-12-31: tra cứu chung ngoài tài liệu vẫn trả lời; câu gắn tài
+// liệu/preset giữ grounded, không rơi xuống kiến thức chung giả citation.
+ok(!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",{wrongAnswers:[]}),"general lookup not document-bound");
+ok(!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",{...goldenCtx,task:undefined}),"selected document does not trap unrelated general question");
+ok(isDocumentBoundAIQuestion(goldenPrompt,{wrongAnswers:[]}),"theo bài học is document-bound");
+ok(isDocumentBoundAIQuestion("Tóm tắt",goldenCtx),"preset summary document-bound");
+const general=formatGeneralAIAnswer("Thủ đô của Pháp là Paris. [S1]\nNguồn đã duyệt: bịa");
+ok(general.includes("Paris")&&general.includes("không phải học liệu đã duyệt hay nguồn chính thức")&&general.includes("đối chiếu văn bản")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled, fake citation stripped");
+ok(!!aiBoundaryRefusal("Thủ đô của Pháp là gì?",{wrongAnswers:[],activeOfficialExam:true}),"official exam blocks even general lookup");
+console.log(`AI GENERAL LOOKUP PASS ${n}/${n}`);

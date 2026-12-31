@@ -178,6 +178,8 @@ try {
   const goldenTitle = "TEST WP04 Golden bài học kiểm chứng AI";
   let openAIRequest: any = null;
   let recordsFailure = false;
+  let activeOfficialExam = false;
+  let generalCalls = 0;
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
     "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
@@ -185,11 +187,20 @@ try {
     const target = String(url);
     if (target.includes("api.openai.com")) {
       openAIRequest = JSON.parse(init.body);
+      const promptText = JSON.stringify(openAIRequest);
+      if (promptText.includes("Thủ đô của Pháp")) {
+        generalCalls += 1;
+        // Lần gọi grounded (khi đang chọn Golden) không bám nguồn; lần gọi
+        // tra cứu chung cố tình kèm citation giả để kiểm tra bị gỡ bỏ.
+        return jsonResponse(200, { output_text: promptText.includes("kiến thức chung")
+          ? "Thủ đô của Pháp là Paris. [S1]"
+          : "Chưa đủ căn cứ từ học liệu đã duyệt." });
+      }
       return jsonResponse(200, { output_text: `“${goldenSentence}” [S1]` });
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
-      return jsonResponse(200, { ok: true, activeOfficialExam: false, wrongAnswers: [], correctAnswer: "", explanation: "" });
+      return jsonResponse(200, { ok: true, activeOfficialExam, wrongAnswers: [], correctAnswer: "", explanation: "" });
     }
     if (action === "quality_records_list") {
       if (recordsFailure) return jsonResponse(200, { ok: false, code: "SERVER_ERROR", error: "boom" });
@@ -221,6 +232,39 @@ try {
   assert.equal(groundedBody.data.sources[0].title, goldenTitle);
   assert.ok(String(openAIRequest.instructions).includes("chỉ một câu trích nguyên văn"));
   assert.ok(!String(openAIRequest.instructions).includes("Kết thúc bằng dòng"));
+
+
+  // Tra cứu chung ngoài tài liệu: vẫn trả lời, nhãn rõ không chính thức,
+  // không citation giả, sources rỗng.
+  const generalEvent = { ...goldenEvent, body: JSON.stringify({
+    question: "Thủ đô của Pháp là gì?", mode: "FAST", context: {},
+  }) } as any;
+  const generalChat = await handler(generalEvent, null);
+  const generalBody = JSON.parse(generalChat.body);
+  assert.equal(generalChat.statusCode, 200);
+  assert.equal(generalBody.data.answerMode, "general");
+  assert.ok(generalBody.data.answer.includes("Paris"));
+  assert.ok(generalBody.data.answer.includes("không phải học liệu đã duyệt hay nguồn chính thức"));
+  assert.ok(!generalBody.data.answer.includes("[S1]"));
+  assert.deepEqual(generalBody.data.sources, []);
+  assert.ok(generalBody.data.warnings.includes("GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"));
+
+  // Đang chọn Golden nhưng hỏi ngoài tài liệu: grounded không bám nguồn thì
+  // chuyển tra cứu chung, không từ chối.
+  const unrelatedEvent = { ...goldenEvent, body: JSON.stringify({
+    question: "Thủ đô của Pháp là gì?", mode: "FAST",
+    context: { exact: { lessonTitle: goldenTitle, topicId: "topic_golden",
+      topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+  }) } as any;
+  const unrelatedBody = JSON.parse((await handler(unrelatedEvent, null)).body);
+  assert.equal(unrelatedBody.data.answerMode, "general");
+  assert.ok(unrelatedBody.data.answer.includes("Paris"));
+
+  // Kỳ kiểm tra chính thức chặn cả tra cứu chung.
+  activeOfficialExam = true;
+  const examBody = JSON.parse((await handler(generalEvent, null)).body);
+  assert.ok(examBody.data.answer.includes("không hỗ trợ trả lời trong kỳ kiểm tra chính thức"));
+  activeOfficialExam = false;
 
   // Backend record-list failure is AI_UPSTREAM (blocked), never disguised
   // as insufficient approved source.
