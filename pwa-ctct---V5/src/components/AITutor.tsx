@@ -37,6 +37,7 @@ interface AITutorProps {
 type TutorMessage = AIChatMessage & {
   sources?: PoliticalAISource[];
   warnings?: string[];
+  prompt?: { text: string; mode: PoliticalAIMode; task?: string };
 };
 
 const FAILURE_MESSAGE =
@@ -139,6 +140,12 @@ export default function AITutor({
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextDetailOpen, setContextDetailOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [copiedMessageId, setCopiedMessageId] = useState("");
+  const [canScrollDown, setCanScrollDown] = useState(false);
+  const feedbackKey = `cds_ai_feedback:${user.id}`;
+  const [feedback, setFeedback] = useState<Record<string, "like" | "dislike">>(() => {
+    try { return JSON.parse(localStorage.getItem(feedbackKey) || "{}"); } catch { return {}; }
+  });
   const conversationRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const toolsButtonRef = useRef<HTMLButtonElement>(null);
@@ -241,7 +248,35 @@ export default function AITutor({
 
   const handleConversationScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const viewport = event.currentTarget;
-    isNearBottomRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 140;
+    const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    isNearBottomRef.current = remaining < 140;
+    setCanScrollDown(remaining > 180);
+  };
+  const copyAnswer = async (message: TutorMessage) => {
+    const text = message.content.replace(/^Tra cứu chung · (?:Không phải nguồn chính thức|Chưa kiểm chứng)\s*/, "");
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const area = document.createElement("textarea");
+      area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
+      document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+    }
+    setCopiedMessageId(message.id);
+    window.setTimeout(() => setCopiedMessageId(current => current === message.id ? "" : current), 1800);
+  };
+  const saveFeedback = (messageId: string, value: "like" | "dislike") => {
+    setFeedback(previous => {
+      const next = { ...previous };
+      if (next[messageId] === value) delete next[messageId]; else next[messageId] = value;
+      // Chưa có endpoint feedback AI: chỉ lưu trên thiết bị này, không giả
+      // là đã gửi máy chủ. Giới hạn 100 mục để không phình localStorage.
+      const entries = Object.entries(next).slice(-100);
+      try { localStorage.setItem(feedbackKey, JSON.stringify(Object.fromEntries(entries))); } catch { /* thiết bị chặn lưu trữ */ }
+      return Object.fromEntries(entries);
+    });
+  };
+  const editQuestion = (question: string) => {
+    setInputText(question);
+    window.setTimeout(() => document.getElementById("ai-question-input")?.focus(), 0);
   };
 
   const scrollConversationToBottom = (behavior: ScrollBehavior = "smooth") => {
@@ -492,6 +527,7 @@ export default function AITutor({
           role: "model",
           content: response.answer,
           sources: response.sources,
+          prompt: { text: question, mode: requestMode, task: customTask },
           warnings: (response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE").map(w => w === "NO_APPROVED_SOURCE"
                 ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
                 : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI."
@@ -525,7 +561,7 @@ export default function AITutor({
         return (
           <ListTag
             key={index}
-            className={`mt-1 space-y-1 pl-5 text-body leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
+            className={`mt-1 space-y-0.5 pl-5 text-[15px] leading-6 sm:text-body sm:leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
           >
             {block.items.map((item, itemIndex) => (
               <li key={itemIndex} className="whitespace-pre-line break-words">{renderInlineMarkdown(item)}</li>
@@ -535,13 +571,13 @@ export default function AITutor({
       }
       if (block.kind === "heading") {
         return (
-          <p key={index} className="mt-2 text-body font-extrabold leading-relaxed">
+          <p key={index} className="mt-2 text-[15px] font-extrabold leading-6 sm:text-body sm:leading-relaxed">
             {renderInlineMarkdown(block.text)}
           </p>
         );
       }
       return (
-        <p key={index} className="mt-1 whitespace-pre-wrap break-words text-body leading-relaxed">
+        <p key={index} className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 sm:text-body sm:leading-relaxed">
           {renderInlineMarkdown(block.text)}
         </p>
       );
@@ -552,11 +588,11 @@ export default function AITutor({
       <AppWorkspace
         className="h-full min-h-0 overflow-hidden bg-white"
         topSlot={
-          <header className="ai-chat-header flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] px-1.5 sm:px-3" aria-label="AI Chính trị viên">
-            <button type="button" onClick={onBack} aria-label="Quay lại" title="Quay lại" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><ArrowLeft size={21} aria-hidden="true" /></button>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
+          <header className="ai-chat-header relative flex min-h-14 shrink-0 items-center gap-0.5 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] px-1 sm:gap-1 sm:px-3" aria-label="AI Chính trị viên">
+            <button type="button" onClick={onBack} aria-label="Quay lại" title="Quay lại" className="flex h-11 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] sm:w-11"><ArrowLeft size={21} aria-hidden="true" /></button>
+            <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white min-[380px]:flex"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
             <div className="min-w-0 flex-1">
-              <AppHeading level="h1" variant="title" className="truncate py-0.5 leading-[1.45]">AI Chính trị viên</AppHeading>
+              <AppHeading level="h1" variant="title" className="whitespace-nowrap py-0.5 text-[17px] leading-[1.45] sm:text-xl">AI Chính trị viên</AppHeading>
               {(statusCaption || selectedTopic || exactArg?.title) && (
                 <button type="button" disabled={!selectedTopic && !exactArg?.title} onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen}
                   className="block max-w-full truncate text-left text-xs font-semibold leading-4 text-[var(--app-color-text-muted)] disabled:cursor-default"
@@ -581,7 +617,7 @@ export default function AITutor({
             </div>
             {syncSlot}
             <div className="relative shrink-0">
-              <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><MoreVertical size={21} aria-hidden="true" /></button>
+              <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-10 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] sm:w-11"><MoreVertical size={21} aria-hidden="true" /></button>
               {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); toolsButtonRef.current = menuButtonRef.current; openTools(); }} className="min-h-11 w-full rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]">Công cụ hỗ trợ học tập</button>
                 {messages.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>}
@@ -614,7 +650,7 @@ export default function AITutor({
           ref={conversationRef}
           hideScrollbar
           onScroll={handleConversationScroll}
-          className="ai-conversation-scroll mx-auto w-full max-w-[1040px] overflow-x-hidden bg-white px-2 pb-2 pt-2 sm:px-3"
+          className="ai-conversation-scroll relative mx-auto w-full max-w-[1040px] overflow-x-hidden bg-white px-2.5 pb-2 pt-2 sm:px-3"
           id="ai-messages-viewport"
         >
           {!hasUserMessage && messages.length === 0 && (
@@ -626,15 +662,28 @@ export default function AITutor({
             </div>
           )}
 
-          {messages.map(message => (
-            <ChatBubble
-              key={message.id}
-              role={message.role === "model" ? "model" : "user"}
-              content={renderText(message.content)}
-              sources={message.sources}
-              warnings={message.warnings}
-            />
-          ))}
+          {messages.map((message, index) => {
+            const previousUser = [...messages.slice(0, index)].reverse().find(item => item.role === "user");
+            const prompt = message.prompt || (previousUser ? { text: previousUser.content, mode: detectMode(previousUser.content) } : undefined);
+            return (
+              <ChatBubble
+                key={message.id}
+                role={message.role === "model" ? "model" : "user"}
+                content={renderText(message.content)}
+                sources={message.sources}
+                warnings={message.warnings}
+                actions={message.role === "model" ? {
+                  copied: copiedMessageId === message.id,
+                  feedback: feedback[message.id] || null,
+                  disabled: loading,
+                  onCopy: () => void copyAnswer(message),
+                  onFeedback: value => saveFeedback(message.id, value),
+                  onRegenerate: prompt ? () => void handleSendMessage(undefined, prompt.text, prompt.mode, prompt.task, true) : undefined,
+                  onEditQuestion: prompt ? () => editQuestion(prompt.text) : undefined
+                } : undefined}
+              />
+            );
+          })}
 
           {loading && <ChatBubble role="model" content={null} loading />}
 
@@ -649,6 +698,13 @@ export default function AITutor({
             </div>
           )}
 
+          {canScrollDown && !loading && (
+            <button type="button" onClick={() => { forceScrollRef.current = true; scrollConversationToBottom("smooth"); setCanScrollDown(false); }}
+              aria-label="Cuộn xuống nội dung mới nhất" title="Xuống nội dung mới nhất"
+              className="sticky bottom-2 z-20 ml-auto flex h-11 w-11 items-center justify-center rounded-full border border-[var(--app-color-border)] bg-[var(--app-color-surface)] shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+              <ChevronDown size={20} aria-hidden="true" />
+            </button>
+          )}
           <div ref={messagesEndRef} />
         </AppScrollable>
       </AppWorkspace>
