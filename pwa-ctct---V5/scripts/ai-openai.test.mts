@@ -439,6 +439,19 @@ try {
   const legacyPdfSummary=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Tóm tắt tài liệu này",mode:"DEEP",context:{exact:{...legacyPdfCtx,task:"summary",taskOrigin:"preset"}}})},null)).body);
   assert.ok(legacyPdfSummary.data.answer.includes("[S1]"));
   assert.ok(!legacyPdfSummary.data.answer.includes(".pdf"));
+  // Chuỗi live 0bff26e: câu định nghĩa khi đang chọn PDF đoàn kết phải
+  // grounded đúng PDF (không general/gỡ context), follow-up nêu tiêu đề
+  // vẫn đúng PDF, không trích Golden khác chủ đề.
+  const legacyDefinition=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Đoàn kết quân nhân là gì và vì sao cần xây dựng mối quan hệ đoàn kết quân nhân?",mode:"DEEP",context:{exact:legacyPdfCtx}})},null)).body);
+  assert.equal(legacyDefinition.data.answerMode,"grounded");
+  assert.ok(legacyDefinition.data.answer.includes("[S1]"));
+  assert.equal(legacyDefinition.data.sources[0].title,"Xây dựng mối quan hệ đoàn kết quân nhân");
+  assert.ok(!legacyDefinition.data.answer.includes("Tra cứu chung"));
+  const legacyFollowUp=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Theo tài liệu Xây dựng mối quan hệ đoàn kết quân nhân, nội dung chính về đoàn kết là gì?",mode:"DEEP",context:{exact:legacyPdfCtx}})},null)).body);
+  assert.equal(legacyFollowUp.data.answerMode,"grounded");
+  assert.ok(legacyFollowUp.data.answer.includes("[S1]"));
+  assert.equal(legacyFollowUp.data.sources[0].title,"Xây dựng mối quan hệ đoàn kết quân nhân");
+  assert.ok(!JSON.stringify(legacyFollowUp.data.sources).includes("Golden"));
   legacyPdfMode=false;
   delete process.env.CDS_PREVIEW_CATALOG_URL;
   // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.

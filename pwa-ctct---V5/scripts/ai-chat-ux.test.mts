@@ -268,4 +268,16 @@ ok(wrappedSummary.ok&&wrappedSummary.answer.includes("[S1]")&&!wrappedSummary.an
 ok(wrappedReview.ok&&wrappedReview.answer.includes("[S1]")&&!wrappedReview.answer.includes("gắn bó đồng”")&&!wrappedReview.answer.includes("quả các mô hình")&&!wrappedReview.answer.includes("…"),"review uses complete sentences only, no line fragments or ellipsis");
 ok([...wrappedSummary.answer.matchAll(/- “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"every summary bullet ends a complete sentence before citation");
 ok([...wrappedReview.answer.matchAll(/Đáp án đối chiếu: “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"every review answer key ends a complete sentence before citation");
+// Live 0bff26e: đang chọn PDF đoàn kết, câu định nghĩa không nói "tài
+// liệu này" bị xếp general và UI gỡ context; follow-up nêu tiêu đề sau đó
+// trích Golden sai tài liệu. Cụm khái niệm của tiêu đề phải giữ exact
+// context, câu ngoài tài liệu vẫn general, nguồn nêu rõ tiêu đề bị khóa.
+ok(isDocumentBoundAIQuestion("Đoàn kết quân nhân là gì và vì sao cần xây dựng mối quan hệ đoàn kết quân nhân?",selectedDocCtx),"definition of selected title concept is document-bound, context kept");
+ok(isDocumentBoundAIQuestion("Quan hệ đoàn kết có vai trò gì?",selectedDocCtx),"selected title phrase question is document-bound");
+ok(!isDocumentBoundAIQuestion("Phan Bội Châu là ai?",selectedDocCtx)&&!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",selectedDocCtx),"unrelated questions remain general despite selected document");
+const namedDocSources=relevantSourcesForContext([
+  {id:"doan-ket",title:selectedDocRecord.payload.title,status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:"Đoàn kết quân nhân là sự thống nhất ý chí và hành động trong đơn vị."},
+  {id:"golden",title:"TEST WP04 Golden bài học kiểm chứng AI",status:"published",versionLabel:"golden-v1",source:"TEST WP04 Golden fixture",text:"Nội dung chính về đoàn kết được theo dõi trong học tập của đơn vị."}
+],{wrongAnswers:[]},"Theo tài liệu Xây dựng mối quan hệ đoàn kết quân nhân, nội dung chính về đoàn kết là gì?");
+ok(namedDocSources.length===1&&namedDocSources[0].id==="doan-ket","explicitly named document locks sources, Golden cannot substitute");
 console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
