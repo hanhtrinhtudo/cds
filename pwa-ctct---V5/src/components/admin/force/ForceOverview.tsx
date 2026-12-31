@@ -33,7 +33,7 @@ export default function ForceOverview({ users: rawUsers, activityToday, analytic
     </div>
     <p className="mt-2 rounded-[9px] bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">
       Quân số hiện tại Ban CHQS xã Yên Thế theo hồ sơ lực lượng (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {currentStrength} người.
-      Số tài khoản ở trên gồm cả vai trò quản lý và tài khoản ngoài quân số hiện tại nên hai số không thay thế cho nhau.
+      Số tài khoản ở trên gồm cả vai trò quản lý và tài khoản ngoài quân số hiện tại nên hai số không thay thế cho nhau. Số hồ sơ này cũng khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan; hai phạm vi không đối chiếu trực tiếp.
     </p>
   </section>;
 }

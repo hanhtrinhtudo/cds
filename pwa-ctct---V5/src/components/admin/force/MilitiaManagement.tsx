@@ -773,7 +773,7 @@ export default function MilitiaManagement({
             ))}
           </div>
 
-          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">Quân số hiện tại (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {summary.byStatus.active + summary.byStatus.temporarily_absent} người. Tổng hồ sơ ở trên gồm cả người đã ra khỏi lực lượng nên lớn hơn quân số hiện tại.</p>
+          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">Quân số hiện tại (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {summary.byStatus.active + summary.byStatus.temporarily_absent} người. Tổng hồ sơ ở trên gồm cả người đã ra khỏi lực lượng nên lớn hơn quân số hiện tại. Quân số hiện tại theo hồ sơ đã tải khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan; hai phạm vi không đối chiếu trực tiếp.</p>
           <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{MILITIA_CATEGORIES.map(category => `${category.label}: ${summary.byCategory[category.code]}`).join(" · ")}</p>
 
           <details className="pixel-surface-flat p-3 md:p-4" open={summary.byCategory.standing_militia > 0}>
@@ -976,7 +976,7 @@ export default function MilitiaManagement({
                     setNotice(result.message || "Đã xác nhận bàn giao. Người dùng đăng nhập và đổi mật khẩu trong 15 phút.");
                   })}>Xác nhận đã bàn giao trực tiếp</Button>
                 )}
-                <Button type="button" variant={selectedPerson.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
+                <Button type="button" aria-label={`${selectedPerson.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"} tài khoản ${selectedPerson.fullName}`} variant={selectedPerson.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${selectedPerson.id}`} onClick={() => toggleAccount(selectedPerson)}>
                   {selectedPerson.accountStatus === AccountStatus.ACTIVE ? "Khóa tài khoản" : "Mở khóa tài khoản"}
                 </Button>
               </div>
@@ -994,7 +994,7 @@ export default function MilitiaManagement({
                     aria-label="Mật khẩu tạm mới"
                     className={inputClass}
                   />
-                  <Button type="button" variant="dangerOutline" loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại mật khẩu</Button>
+                  <Button type="button" variant="dangerOutline" aria-label={`Đặt lại mật khẩu cho ${selectedPerson.fullName}`} loading={busy === "reset-password"} onClick={resetPersonPassword}>Đặt lại mật khẩu</Button>
                 </div>
                 {isMilitiaSharedTemporaryPassword(resetPassword.trim()) && (
                   <p className="mt-2 text-sm font-bold text-red-700">Cảnh báo: mật khẩu tạm chung chỉ dùng để đăng nhập lần đầu và bắt buộc đổi ngay; bàn giao trực tiếp, không gửi qua chat.</p>
@@ -1057,8 +1057,8 @@ export default function MilitiaManagement({
                     </div>
                     {(person.position || person.joinedForceAt) && <AppCaption className="mt-2 block">{person.position || "Chưa ghi chức vụ"} · Vào lực lượng: {formatDate(person.joinedForceAt)}</AppCaption>}
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" variant="secondary" onClick={() => setSelectedId(person.id)}>Mở hồ sơ</Button>
-                      <Button type="button" size="sm" variant={person.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${person.id}`} onClick={() => toggleAccount(person)}>
+                      <Button type="button" size="sm" variant="secondary" aria-label={`Mở hồ sơ ${person.fullName}${village?.name ? ` (${village.name})` : ""}`} onClick={() => setSelectedId(person.id)}>Mở hồ sơ</Button>
+                      <Button type="button" size="sm" aria-label={`${person.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"} tài khoản ${person.fullName}${village?.name ? ` (${village.name})` : ""}`} variant={person.accountStatus === AccountStatus.ACTIVE ? "dangerOutline" : "secondary"} loading={busy === `account-${person.id}`} onClick={() => toggleAccount(person)}>
                         {person.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"}
                       </Button>
                     </div>
