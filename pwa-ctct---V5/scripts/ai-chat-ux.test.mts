@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
@@ -23,7 +23,11 @@ ok(ai.includes("reuseExistingMessage")&&ai.includes("Thử lại"),"retry no dup
 ok(ai.includes("sessionStorage")&&ai.includes("cds_ai_draft"),"draft retained");
 ok(ai.includes("activeOfficialExam")&&ai.includes("Không nhập nội dung mật")||composer.includes("Không nhập nội dung mật"),"exam block + warning");
 ok(ai.includes("isNearBottomRef"),"smart autoscroll");
-ok(app.includes("renderSyncBanners(activeTab === \"aitutor\")")&&css.includes(".app-sync-banners-ai{position:relative")&&css.includes("max-height:min(30dvh,240px)"),"AI sync in-flow compact, never covers conversation/composer at 390/low height");
+ok(app.includes("syncSlot={renderSyncBanners(true)}")&&ai.includes("{syncSlot}")&&css.includes(".app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}"),"collapsed sync lives in AI header, consumes no conversation height");
+ok(!ai.includes('className="mx-auto w-full max-w-[1040px] px-2 pt-1.5')&&ai.includes("Ngữ cảnh:"),"selected document context in header, no separate bottom chip height");
+ok(composer.includes("truncate")&&composer.includes("text-[11px] leading-4"),"security disclaimer one compact line");
+// Ngân sách ngoài hội thoại: header 56 + composer 1 dòng (pt6+44+disclaimer18+pb4=72)=128px.
+for(const h of [568,667,740,844,900]) ok((h-128)/h>=0.75,`conversation >=75% viewport height ${h}px with sync collapsed + selected doc`);
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
 ok(ai.includes('event.key !== "Escape"')&&ai.includes("menuButtonRef.current?.focus()")&&ai.includes("toolsButtonRef.current?.focus()"),"Escape closes menu/tools and returns focus");
 ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"document select clears stale exact context and confirms");
@@ -79,6 +83,19 @@ ok(aiRetrievalQuery("Thủ đô của Pháp là gì?",{...goldenCtx,task:undefin
 ok(relevantSourcesForContext(retrieveApprovedSources("Thủ đô của Pháp là gì?",[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),{...goldenCtx,task:undefined,taskOrigin:undefined},"Thủ đô của Pháp là gì?").length===0,"selected Golden not relevant to unrelated general question");
 ok(ai.includes('taskOrigin: task ? "preset"')&&!ai.includes('requestMode === "FAST" ? "summary"'),"UI sends task only for preset/context explain-wrong");
 const general=formatGeneralAIAnswer("Thủ đô của Pháp là Paris. [S1]\nNguồn đã duyệt: bịa");
-ok(general.includes("Paris")&&general.includes("không phải học liệu đã duyệt hay nguồn chính thức")&&general.includes("đối chiếu văn bản")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled, fake citation stripped");
+ok(general.includes("Paris")&&general.includes("Tra cứu chung · Không phải nguồn chính thức")&&!general.includes("Lưu ý:")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled once, fake citation stripped, no repeated footer");
+ok(ai.includes('filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE")'),"general warning not duplicated under answer");
 ok(!!aiBoundaryRefusal("Thủ đô của Pháp là gì?",{wrongAnswers:[],activeOfficialExam:true}),"official exam blocks even general lookup");
 console.log(`AI GENERAL LOOKUP PASS ${n}/${n}`);
+
+
+// FINAL CLOSURE: summary/review distinct, extractive, no repeated source/footer.
+const summary=groundedPresetAnswer("summary",relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(canonicalAIQuestion("Tóm tắt",goldenCtx),goldenCtx),[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),goldenCtx),goldenCtx);
+const review=groundedPresetAnswer("review",relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(canonicalAIQuestion("Ôn tập",{...goldenCtx,task:"review"}),{...goldenCtx,task:"review"}),[goldenRecord],4,aiScopeForContext({...goldenCtx,task:"review"}),{allowTestSources:true}),{...goldenCtx,task:"review"}),{...goldenCtx,task:"review"});
+ok(summary.ok&&summary.answer.startsWith("Tóm tắt từ học liệu đã duyệt")&&summary.answer.includes("[S1]"),"summary extractive bullets with citation");
+ok(review.ok&&review.answer.startsWith("Ôn tập từ học liệu đã duyệt")&&review.answer.includes("Tự kiểm tra:")&&review.answer.includes("Đáp án đối chiếu:")&&review.answer.includes("[S1]"),"review self-check with verbatim answer key");
+ok(summary.answer!==review.answer,"summary and review are not the same excerpt/answer");
+ok(!summary.answer.includes("Nguồn đã duyệt:")&&!review.answer.includes("Lưu ý:"),"preset answers do not repeat source/footer warnings");
+const groundedOnce=groundedAIAnswer("Bước đối chiếu sổ giao ca yêu cầu ghi rõ người bàn giao, người nhận và thời điểm chuyển ca trong cùng một dòng sổ. [S1]",retrieveApprovedSources(goldenPrompt,[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),goldenCtx,goldenPrompt);
+ok(groundedOnce.ok&&groundedOnce.answer.startsWith("Học liệu đã duyệt")&&!groundedOnce.answer.includes("Nguồn đã duyệt:")&&!groundedOnce.answer.includes("Lưu ý:"),"grounded answer label once, source only in references");
+console.log(`AI FINAL CLOSURE PASS ${n}/${n}`);

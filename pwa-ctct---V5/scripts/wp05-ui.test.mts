@@ -270,7 +270,7 @@ ok(syncBannerCss.includes("max-height: min(38dvh, 360px)") && syncBannerCss.incl
 ok(css.includes(".app-top-bar :where(.app-breadcrumb"), "dark header text forced light");
 ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'), "explore news opens news tab by default");
 ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
-ok(!read("src/components/product/ChatComposer.tsx").includes("truncate"), "AI disclaimer wraps");
+ok(read("src/components/product/ChatComposer.tsx").includes("truncate")&&read("src/components/product/ChatComposer.tsx").includes("leading-4"), "AI disclaimer one compact line");
 ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "profile visible h1");
 // Admin shell: role badge contrast, section switch scrolls main to top,
 // no hidden duplicate heading in CdsV2Center.
@@ -287,7 +287,7 @@ ok(cdsCenter.includes("{biz.title}</h2>"), "CdsV2Center visible business title i
 const appSource = read("src/App.tsx");
 ok(appSource.includes("syncBannerCollapsed") && appSource.includes("Có cảnh báo đồng bộ · Xem"), "sync toast collapsible mandatory warning retained");
 ok(appSource.includes("setTimeout(() => setSyncBannerCollapsed(true), 10000)") && appSource.includes("hasSeriousSyncBanner"), "non-serious sync toast auto-collapses, serious does not auto-hide");
-ok(css.includes(".app-sync-banners-collapsed") && appSource.includes("{renderSyncBanners(activeTab === \"aitutor\")}") && css.includes(".app-sync-banners-ai{position:relative"), "learner sync in flow; AI focus compact in-flow pill never covers conversation/composer");
+ok(css.includes(".app-sync-banners-collapsed") && appSource.includes("syncSlot={renderSyncBanners(true)}") && css.includes(".app-sync-banners-ai{position:relative"), "learner sync in flow; AI collapsed sync in header consumes no conversation height");
 const profileSource = read("src/components/ResultsAndRanking.tsx");
 ok(profileSource.includes("}, 12000)") && profileSource.includes("hasVisibleServerData") && profileSource.includes("Chưa cập nhật thêm được hồ sơ ở nền"), "profile timeout distinguishes background refresh from initial load");
 ok(profileSource.includes("Dữ liệu máy chủ đã hiển thị vẫn dùng được") && profileSource.includes('role="status"') && profileSource.includes("profilePartialDismissed"), "visible profile data stays usable with dismissible refresh notice");

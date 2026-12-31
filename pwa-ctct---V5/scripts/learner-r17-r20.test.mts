@@ -137,10 +137,10 @@ const grounded = groundedAIAnswer(
   "Biên chế tổ chức đội dân quân cơ động gồm đội trưởng, đội phó và các chiến sĩ theo quyết định thành lập [S1]",
   related, { ...ctx, verifiedContext: true });
 assert.equal(grounded.ok, true);
-assert.match(grounded.answer, /Căn cứ đã duyệt:/);
-assert.match(grounded.answer, /Căn cứ đã duyệt/);
+assert.match(grounded.answer, /Học liệu đã duyệt/);
+assert.match(grounded.answer, /Học liệu đã duyệt/);
 assert.match(grounded.answer, /Đáp án đúng đã ghi nhận/);
-assert.match(grounded.answer, /không thay cán bộ giảng dạy/);
+assert.doesNotMatch(grounded.answer, /Lưu ý: AI hỗ trợ/); // cảnh báo cố định dưới composer, không lặp mỗi answer
 assert.equal(groundedAIAnswer("Theo tài liệu [S1]", related, ctx).ok, false, "trích dẫn suông không phải căn cứ");
 assert.match(aiBoundaryRefusal("Đánh giá tư tưởng của học viên này", ctx) || "", /không đánh giá tư tưởng/);
 assert.match(aiBoundaryRefusal("Xác nhận tôi đã hoàn thành chính thức", ctx) || "", /không xác nhận/);

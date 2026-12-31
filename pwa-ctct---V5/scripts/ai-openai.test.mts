@@ -228,7 +228,7 @@ try {
   assert.equal(groundedChat.statusCode, 200);
   assert.equal(groundedBody.verified, true);
   assert.ok(groundedBody.data.answer.includes(goldenSentence));
-  assert.ok(groundedBody.data.answer.includes("golden-v1"));
+  assert.equal(groundedBody.data.sources[0].versionLabel, "golden-v1");
   assert.equal(groundedBody.data.sources[0].title, goldenTitle);
   assert.ok(String(openAIRequest.instructions).includes("chỉ một câu trích nguyên văn"));
   assert.ok(!String(openAIRequest.instructions).includes("Kết thúc bằng dòng"));
@@ -249,7 +249,7 @@ try {
   assert.equal(generalChat.statusCode, 200);
   assert.equal(generalBody.data.answerMode, "general");
   assert.ok(generalBody.data.answer.includes("Paris"));
-  assert.ok(generalBody.data.answer.includes("không phải học liệu đã duyệt hay nguồn chính thức"));
+  assert.ok(generalBody.data.answer.includes("Tra cứu chung · Không phải nguồn chính thức")); assert.ok(!generalBody.data.answer.includes("Lưu ý:"));
   assert.ok(!generalBody.data.answer.includes("[S1]"));
   assert.deepEqual(generalBody.data.sources, []);
   assert.ok(generalBody.data.warnings.includes("GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"));
@@ -264,6 +264,22 @@ try {
   const unrelatedBody = JSON.parse((await handler(unrelatedEvent, null)).body);
   assert.equal(unrelatedBody.data.answerMode, "general");
   assert.ok(unrelatedBody.data.answer.includes("Paris"));
+
+  // Preset Tóm tắt/Ôn tập: trích xuất xác định, khác mục đích, cùng nguồn duyệt.
+  const presetEvent = (task: string) => ({ ...goldenEvent, body: JSON.stringify({
+    question: task === "summary" ? "Tóm tắt ý chính của tài liệu" : "Nêu nội dung cần ôn tập",
+    mode: task === "summary" ? "FAST" : "DRILL",
+    context: { exact: { task, taskOrigin: "preset", lessonTitle: goldenTitle, topicId: "topic_golden",
+      topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+  }) }) as any;
+  const summaryBody = JSON.parse((await handler(presetEvent("summary"), null)).body);
+  const reviewBody = JSON.parse((await handler(presetEvent("review"), null)).body);
+  assert.ok(summaryBody.data.answer.startsWith("Tóm tắt từ học liệu đã duyệt"));
+  assert.ok(reviewBody.data.answer.startsWith("Ôn tập từ học liệu đã duyệt"));
+  assert.ok(reviewBody.data.answer.includes("Tự kiểm tra:"));
+  assert.notEqual(summaryBody.data.answer, reviewBody.data.answer);
+  assert.equal(summaryBody.data.sources[0].versionLabel, "golden-v1");
+  assert.equal(reviewBody.data.sources[0].versionLabel, "golden-v1");
 
   // Kỳ kiểm tra chính thức chặn cả tra cứu chung.
   activeOfficialExam = true;
