@@ -366,19 +366,28 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
     return out.data.records;
   }catch{return null;}
 }
+let lastLessonContentDiagnostic="not_attempted";
 async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any){
+  lastLessonContentDiagnostic="not_attempted";
+  const titleNorm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
   const scoped=records.filter((r:any)=>r?.type==="lesson"&&r?.status==="published"&&r?.payload?.fileId
-    &&(!ctx.recordId||String(r.id)===String(ctx.recordId))
-    &&String(r.payload.content||"").trim().length<30).slice(0,3);
+    &&String(r.payload.content||"").trim().length<30
+    &&(!ctx.recordId&&!ctx.fileId&&!ctx.lessonTitle
+      ||String(r.id)===String(ctx.recordId||"")
+      ||String(r.payload.fileId)===String(ctx.fileId||"")
+      ||titleNorm(r.payload.title)===titleNorm(ctx.lessonTitle||ctx.topicTitle))).slice(0,3);
+  if(!scoped.length){lastLessonContentDiagnostic="no_matching_published_lesson_file";return records;}
   await Promise.all(scoped.map(async(r:any)=>{
     try{
       const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
       const text=String(out?.data?.content?.text||"").trim();
+      lastLessonContentDiagnostic=String(out?.data?.content?.status||out?.data?.code||(out?.r.ok?"empty_response":"backend_http_error")).slice(0,80);
       if(out?.r.ok&&out.data?.ok!==false&&text.length>=30){
         r.payload={...r.payload,content:text,contentExtracted:true,
           contentSha256:String(out.data.content.sha256||r.payload.fileSha256||"")};
+        lastLessonContentDiagnostic="indexed";
       }
-    }catch{/* backend cũ/chưa deploy: giữ nguyên, không giả nội dung */}
+    }catch{lastLessonContentDiagnostic="backend_timeout_or_network";}
   }));
   return records;
 }
@@ -466,7 +475,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
   const enrichedRecords=records===null?null:await enrichLessonFileContent(event,records,aiCtx);
   const aiSources=enrichedRecords===null?[]:approvedSourcesFromRecords(enrichedRecords,question,aiCtx);
-  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
+  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`]},answer,content:answer});}
   try {
     // Nguồn liên quan -> thử grounded trước. Không nguồn, hoặc câu tra cứu
     // chung không bám được nguồn (kể cả khi đang chọn tài liệu khác chủ đề)
