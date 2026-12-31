@@ -197,3 +197,19 @@ ok(!isDocumentBoundAIQuestion("Bạn biết gì về Phan Bội Châu",selectedD
 ok(ai.includes("isDocumentBoundAIQuestion(question, {")&&ai.includes('response.answerMode === "general" && !documentBoundQuestion'),"UI and handler share document-bound classifier; general response cannot clear deictic context");
 console.log(`AI DEICTIC SELECTED-DOCUMENT FIX PASS ${n}/${n}`);
 
+
+// Live FAIL 4c3daf1: lesson upload thật không có payload.content; chỉ có
+// objective/reviewQuestions/file metadata. QA/Tóm tắt/Ôn tập phải grounded
+// trên metadata đã duyệt và nói rõ chưa có toàn văn, không giả đọc file.
+const uploadDocRecord={id:"lesson_doan_ket_upload",type:"lesson",status:"published",payload:{title:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"2026",source:"Bài giảng đã phát hành",contentMethod:"upload",content:"",objective:"Giúp người học nắm yêu cầu tôn trọng, lắng nghe và giúp đỡ đồng chí trong học tập, công tác",reviewQuestions:"Vì sao đoàn kết quân nhân phải bắt đầu từ tôn trọng và lắng nghe đồng chí?",fileId:"file_doan_ket",fileName:"doan-ket-quan-nhan.pdf",fileMime:"application/pdf"}};
+const uploadCtx={recordId:uploadDocRecord.id,lessonTitle:uploadDocRecord.payload.title,topicTitle:uploadDocRecord.payload.title,topicId:"topic_khong_khop",versionLabel:"sai",source:"Nguồn UI suy ra",wrongAnswers:[]};
+const uploadSources=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(deicticQuestion,uploadCtx),[uploadDocRecord],3,aiScopeForContext(uploadCtx)),uploadCtx,deicticQuestion);
+ok(uploadSources.length===1&&uploadSources[0].metadataOnly&&uploadSources[0].text.includes("Mục tiêu học tập"),"upload lesson metadata retrieved by exact recordId despite scope mismatch");
+const uploadQa=groundedAIAnswer("Mục tiêu học tập của tài liệu là Giúp người học nắm yêu cầu tôn trọng, lắng nghe và giúp đỡ đồng chí trong học tập, công tác. [S1]",uploadSources,uploadCtx,deicticQuestion);
+ok(uploadQa.ok&&uploadQa.answer.includes("[S1]")&&uploadQa.answer.includes("chưa có toàn văn"),"upload lesson QA grounded citation with metadata-only limit");
+const uploadSummary=groundedPresetAnswer("summary",uploadSources,{...uploadCtx,task:"summary",taskOrigin:"preset"});
+const uploadReview=groundedPresetAnswer("review",uploadSources,{...uploadCtx,task:"review",taskOrigin:"preset"});
+ok(uploadSummary.ok&&uploadSummary.answer.includes("[S1]")&&uploadSummary.answer.includes("chưa có toàn văn"),"upload lesson summary grounded metadata");
+ok(uploadReview.ok&&uploadReview.answer.includes("[S1]")&&uploadReview.answer.includes("chưa có toàn văn")&&uploadReview.answer!==uploadSummary.answer,"upload lesson review grounded metadata distinct");
+ok(ai.includes("recordId: selectedTopicForRequest?.id"),"UI sends exact selected recordId");
+console.log(`AI UPLOAD-LESSON METADATA FIX PASS ${n}/${n}`);
