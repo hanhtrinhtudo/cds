@@ -131,7 +131,7 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
       title: [baseTitle, versionLabel ? `Phiên bản ${versionLabel}` : "", source ? `Nguồn: ${source}` : "", scope ? `Phạm vi: ${scope}` : ""]
         .filter(Boolean).join(" · "),
       id: row.id ? String(row.id) : undefined,
-      url: row.url ? String(row.url) : undefined,
+      url: row.url && /^https:\/\//i.test(String(row.url)) ? String(row.url) : undefined,
       versionLabel, source, scope
     };
   });
