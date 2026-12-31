@@ -6,7 +6,7 @@ const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
 let n=0; const ok=(c:boolean,m:string)=>{assert.ok(c,m);n++;};
 ok((app.match(/tab: "aitutor", label: "Hỏi AI"/g)||[]).length===2,"AI direct desktop+mobile nav");
-ok(app.includes('activeTab === "aitutor" ? "hidden" : ""'),'bottom nav hidden in AI');
+ok(app.includes('app-bottom-nav--ai-focus')&&css.includes('.app-bottom-nav--ai-focus { display: none !important; }'),'bottom nav hidden in AI focus, restored on exit');
 ok(css.includes("app-desktop-sidebar--ai-focus")&&css.includes("width: 76px"),"desktop sidebar collapsed");
 ok(ai.includes('className="flex h-14')&&ai.includes('aria-label="Quay lại"')&&ai.includes('aria-label="Menu thao tác phụ"'),"single 56px header back/menu");
 ok(!ai.includes("Sẵn sàng tiếp nhận câu hỏi"),"no unverified connected status");
@@ -39,3 +39,9 @@ const goldenScope={versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.
 ok(retrieveApprovedSources(goldenPrompt,[goldenRecord],4,{...goldenScope,topicId:"lesson_wp04_golden_run"},{allowTestSources:true}).length===0,"regression: lessonId as topicId yields no approved source");
 ok(retrieveApprovedSources(goldenPrompt,[goldenRecord],4,{...goldenScope,topicId:"topic_wp04_golden_run"},{allowTestSources:true}).length===1,"payload topicId retrieves Golden source");
 console.log(`AI GOLDEN CONTEXT PASS ${n}/${n}`);
+
+ok(app.includes('topicsLoadState={sourceStates.publishedLessons}')&&app.includes('onLoadTopics={() => loadPublishedLessonTopics'),'AI receives published topics load state/retry');
+ok(ai.includes('initialTopicsLoadRef')&&ai.includes('const openTools')&&ai.includes('loadTopics(); setToolsOpen(true)'),'published topics load on AI entry and plus');
+ok(ai.includes('Đang tải tài liệu đã phát hành...')&&ai.includes('topicsLoadError')&&ai.includes('Chưa có tài liệu đã phát hành'),'picker loading/error/empty states');
+ok(app.includes('publishedTopicsLoadRef'),'published topics concurrent loads deduped');
+console.log(`AI LIVE FIX PASS ${n}/${n}`);
