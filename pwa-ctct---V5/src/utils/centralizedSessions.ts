@@ -1,6 +1,17 @@
 export const SESSION_TRANSITIONS:Record<string,string[]>={draft:["approved","cancelled"],approved:["published","cancelled"],published:["completed","cancelled"],completed:[],cancelled:[]};
 export const SESSION_SCOPES=["all","village","category","village_category","users"];
 export const validSessionInput=(b:any)=>{const scope=String(b?.scope||"all");return !!String(b?.title||"").trim()&&!!String(b?.topicId||"").trim()&&!!String(b?.place||"").trim()&&!!String(b?.instructorName||"").trim()&&Number.isFinite(Date.parse(b?.startsAt))&&Number.isFinite(Date.parse(b?.endsAt))&&Date.parse(b.endsAt)>Date.parse(b.startsAt)&&SESSION_SCOPES.includes(scope)&&(!["village","village_category"].includes(scope)||!!String(b?.villageId||"").trim())&&(!["category","village_category"].includes(scope)||!!String(b?.militiaCategory||"").trim())&&(scope!=="users"||(Array.isArray(b?.participantUserIds)&&b.participantUserIds.filter(Boolean).length>0))&&(b?.capacity===undefined||(Number.isInteger(Number(b.capacity))&&Number(b.capacity)>0));};
+export const isHistoricalCentralizedSession=(s:any,now=new Date())=>{
+  if(["completed","cancelled"].includes(String(s?.status||"")))return true;
+  const endsAt=Date.parse(s?.endsAt||"");
+  return Number.isFinite(endsAt)&&endsAt<=now.getTime();
+};
+export const isCurrentInteractiveSession=(s:any,now=new Date())=>s?.status==="published"&&!isHistoricalCentralizedSession(s,now);
+export const centralizedSessionHistoryLabel=(s:any,now=new Date())=>{
+  if(s?.status==="completed")return "Lịch sử — đã kết thúc, chỉ xem";
+  if(s?.status==="cancelled")return "Lịch sử — đã hủy, chỉ xem";
+  return isHistoricalCentralizedSession(s,now)?"Lịch sử — đã qua thời gian buổi học, chỉ xem":"";
+};
 export const canTransitionSession=(s:any,next:string,now=new Date())=>{if(!(SESSION_TRANSITIONS[s?.status]||[]).includes(next))return false;if(next==="completed"&&Number.isFinite(Date.parse(s?.startsAt))&&now.getTime()<Date.parse(s.startsAt))return false;return true;};
 export const sessionInScope=(s:any,u:any)=>s.scope==="all"||(s.scope==="village"&&s.villageId===u.villageId)||(s.scope==="category"&&s.militiaCategory===u.militiaCategory)||(s.scope==="village_category"&&s.villageId===u.villageId&&s.militiaCategory===u.militiaCategory)||(s.scope==="users"&&(s.participantUserIds||[]).includes(u.id));
 // Actual-attendance statistics standard (WP-03 B2): only sessions that were
