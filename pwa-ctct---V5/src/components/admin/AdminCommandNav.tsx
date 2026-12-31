@@ -33,6 +33,7 @@ export default function AdminCommandNav({ active, allowedSections, onChange }: A
             <button
               key={item.id}
               type="button"
+              aria-label={`Phân hệ ${item.label}`}
               aria-current={selected ? "page" : undefined}
               onClick={() => onChange(item.id)}
               className={`motion-interactive app-admin-nav-item flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-[9px] px-1 py-1.5 text-center md:min-h-11 md:w-full md:flex-row md:justify-start md:gap-2 md:px-3 md:text-left ${selected ? "is-active bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
