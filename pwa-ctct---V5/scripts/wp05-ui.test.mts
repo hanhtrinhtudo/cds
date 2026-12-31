@@ -270,7 +270,7 @@ ok(syncBannerCss.includes("max-height: min(38dvh, 360px)") && syncBannerCss.incl
 ok(css.includes(".app-top-bar :where(.app-breadcrumb"), "dark header text forced light");
 ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'), "explore news opens news tab by default");
 ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
-ok(read("src/components/product/ChatComposer.tsx").includes("truncate")&&read("src/components/product/ChatComposer.tsx").includes("leading-4"), "AI disclaimer one compact line");
+ok(read("src/components/product/ChatComposer.tsx").includes("Không nhập nội dung mật · Đối chiếu")&&read("src/components/product/ChatComposer.tsx").includes("leading-4")&&!read("src/components/product/ChatComposer.tsx").includes("max-w-[1040px] truncate"), "AI disclaimer short, never truncated");
 ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "profile visible h1");
 // Admin shell: role badge contrast, section switch scrolls main to top,
 // no hidden duplicate heading in CdsV2Center.

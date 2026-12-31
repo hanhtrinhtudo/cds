@@ -180,12 +180,15 @@ try {
   let recordsFailure = false;
   let activeOfficialExam = false;
   let generalCalls = 0;
+  let recordsCalls = 0;
+  let modelCalls = 0;
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
     "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
   globalThis.fetch = (async (url: any, init: any) => {
     const target = String(url);
     if (target.includes("api.openai.com")) {
+      modelCalls += 1;
       openAIRequest = JSON.parse(init.body);
       const promptText = JSON.stringify(openAIRequest);
       if (promptText.includes("Thủ đô của Pháp")) {
@@ -203,6 +206,7 @@ try {
       return jsonResponse(200, { ok: true, activeOfficialExam, wrongAnswers: [], correctAnswer: "", explanation: "" });
     }
     if (action === "quality_records_list") {
+      recordsCalls += 1;
       if (recordsFailure) return jsonResponse(200, { ok: false, code: "SERVER_ERROR", error: "boom" });
       return jsonResponse(200, { ok: true, records: [{
         id: "lesson_golden", type: "lesson", status: "published",
@@ -230,8 +234,10 @@ try {
   assert.ok(groundedBody.data.answer.includes(goldenSentence));
   assert.equal(groundedBody.data.sources[0].versionLabel, "golden-v1");
   assert.equal(groundedBody.data.sources[0].title, goldenTitle);
-  assert.ok(String(openAIRequest.instructions).includes("chỉ một câu trích nguyên văn"));
-  assert.ok(!String(openAIRequest.instructions).includes("Kết thúc bằng dòng"));
+  // Fast path xác định: câu Golden khớp rõ nguồn nên không gọi model.
+  assert.equal(modelCalls, 0);
+  assert.equal(groundedBody.data.timingsMs.model, 0);
+  assert.equal(recordsCalls, 1);
 
 
   // Tra cứu chung ngoài tài liệu: vẫn trả lời, nhãn rõ không chính thức,
@@ -253,6 +259,9 @@ try {
   assert.ok(!generalBody.data.answer.includes("[S1]"));
   assert.deepEqual(generalBody.data.sources, []);
   assert.ok(generalBody.data.warnings.includes("GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"));
+  // Records cache 30s theo token: lượt thứ hai không gọi lại Apps Script.
+  assert.equal(recordsCalls, 1);
+  assert.equal(openAIRequest.max_output_tokens, 800);
 
   // Đang chọn Golden nhưng hỏi ngoài tài liệu: grounded không bám nguồn thì
   // chuyển tra cứu chung, không từ chối.
@@ -281,6 +290,28 @@ try {
   assert.equal(summaryBody.data.sources[0].versionLabel, "golden-v1");
   assert.equal(reviewBody.data.sources[0].versionLabel, "golden-v1");
 
+  // Chào hỏi: xác minh phiên vẫn chạy, nhưng không tải học liệu/không gọi
+  // model/không nhãn tra cứu chung.
+  const recordsBeforeSmallTalk = recordsCalls;
+  const modelBeforeSmallTalk = modelCalls;
+  const smallTalkBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "xin chào", mode: "FAST", context: { exact: {} },
+  }) }, null)).body);
+  assert.ok(smallTalkBody.data.answer.startsWith("Chào đồng chí"));
+  assert.ok(!smallTalkBody.data.answer.includes("Tra cứu chung"));
+  assert.deepEqual(smallTalkBody.data.warnings, []);
+  assert.equal(recordsCalls, recordsBeforeSmallTalk);
+  assert.equal(modelCalls, modelBeforeSmallTalk);
+  assert.equal(smallTalkBody.data.timingsMs.model, 0);
+
+  // Tra cứu chung không chọn tài liệu: bỏ qua quality_records_list.
+  const recordsBeforeGeneral = recordsCalls;
+  const plainGeneralBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "Thủ đô của Pháp là gì?", mode: "FAST", context: { exact: {} },
+  }) }, null)).body);
+  assert.equal(plainGeneralBody.data.answerMode, "general");
+  assert.equal(recordsCalls, recordsBeforeGeneral);
+
   // Kỳ kiểm tra chính thức chặn cả tra cứu chung.
   activeOfficialExam = true;
   const examBody = JSON.parse((await handler(generalEvent, null)).body);
@@ -290,7 +321,7 @@ try {
   // Backend record-list failure is AI_UPSTREAM (blocked), never disguised
   // as insufficient approved source.
   recordsFailure = true;
-  const backendDown = await handler(goldenEvent, null);
+  const backendDown = await handler({ ...goldenEvent, headers: { ...goldenEvent.headers, authorization: "Bearer test-token-other" } }, null);
   const backendDownBody = JSON.parse(backendDown.body);
   assert.equal(backendDown.statusCode, 502);
   assert.equal(backendDownBody.code, "AI_UPSTREAM");

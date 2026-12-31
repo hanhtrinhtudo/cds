@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -26,7 +26,7 @@ ok(ai.includes("activeOfficialExam")&&ai.includes("Không nhập nội dung mậ
 ok(ai.includes("isNearBottomRef"),"smart autoscroll");
 ok(app.includes("syncSlot={renderSyncBanners(true)}")&&ai.includes("{syncSlot}")&&css.includes(".app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}"),"collapsed sync lives in AI header, consumes no conversation height");
 ok(!ai.includes('className="mx-auto w-full max-w-[1040px] px-2 pt-1.5')&&ai.includes("Ngữ cảnh:"),"selected document context in header, no separate bottom chip height");
-ok(composer.includes("truncate")&&composer.includes("text-[11px] leading-4"),"security disclaimer one compact line");
+ok(composer.includes("text-[11px] leading-4"),"security disclaimer one compact line");
 // Ngân sách ngoài hội thoại: header 56 + composer 1 dòng (pt6+44+disclaimer18+pb4=72)=128px.
 for(const h of [568,667,740,844,900]) ok((h-128)/h>=0.75,`conversation >=75% viewport height ${h}px with sync collapsed + selected doc`);
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
@@ -110,3 +110,13 @@ const threeReviewLists=parseTutorTextBlocks("1. Tự kiểm tra: một\n   Đáp
 ok(threeReviewLists.length===1&&threeReviewLists[0].items.length===3,"review numbering renders 1-2-3, never restarts at 1");
 ok(ai.includes('className="whitespace-pre-line break-words"'),"list continuation line renders inside its item");
 console.log(`AI HEADER/REVIEW NUMBERING PASS ${n}/${n}`);
+
+// Ảnh nghiệm thu 2026-12-31: "xin chào" bị gắn nhãn tra cứu + latency.
+// Small-talk xác định, payload gọn, disclaimer không truncate.
+ok(isAISmallTalk("xin chào")&&isAISmallTalk("Cảm ơn!")&&!isAISmallTalk("xin chào, thủ đô Pháp là gì?"),"small-talk only pure greeting/thanks");
+ok(aiSmallTalkAnswer("xin chào").startsWith("Chào đồng chí")&&!aiSmallTalkAnswer("xin chào").includes("Tra cứu chung"),"greeting answer has no general-lookup label");
+ok(ai.includes("messages.slice(-4)")&&ai.includes("content.slice(0, 500)")&&!ai.includes("weakTopics:"),"AI payload trimmed: last 4 messages x500, no weakTopics/description dump");
+ok(composer.includes("Không nhập nội dung mật · Đối chiếu")&&!composer.includes("max-w-[1040px] truncate"),"disclaimer short, never truncated");
+const apiSource=read("netlify/functions/api.ts");
+ok(apiSource.includes("needsRecords")&&apiSource.includes("qualityRecordsCache")&&apiSource.includes("deterministicGroundedQuote")&&apiSource.includes("timingsMs"),"handler skips records for general/small-talk, caches records, deterministic grounded, timings");
+console.log(`AI LATENCY/SMALL-TALK PASS ${n}/${n}`);
