@@ -583,12 +583,12 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ok(/accountImportOnly\s*\?\s*\[\]/.test(militia) && militia.includes('accountImportOnly ? "import"')
     && !militia.includes('{ id: "import", label: "Nhập tài khoản" }'),
     "c8d3bc5 inner nav cannot contradict outer import tab");
-  ok(militia.includes('variant="dangerOutline" loading={busy === "reset-password"}')
-    && militia.includes('variant="secondary" onClick={() => setSelectedId(person.id)}')
+  ok(militia.includes('variant="dangerOutline" aria-label={`Đặt lại mật khẩu cho ${selectedPerson.fullName}`} loading={busy === "reset-password"}')
+    && militia.includes('variant="secondary" aria-label={`Mở hồ sơ ${person.fullName}')
     && militia.includes('variant={importRows.length ? "secondary" : "primary"}'),
     "c8d3bc5 detail/import repeated actions secondary, save/create sole primary by state");
   ok(read("src/components/admin/force/PersonnelRoster.tsx").includes('variant="secondary" aria-label={`Xem hồ sơ ${user.fullName}`} onClick={() => onOpenProfile(user)}')
-    && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="secondary" onClick={() => onUpdateUserStatus(user.id, AccountStatus.ACTIVE)}'),
+    && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="secondary" aria-label={`Duyệt tài khoản ${user.fullName}'),
     "c8d3bc5 repeated roster/approval actions secondary");
   ok(read("src/utils/learnerProfile.ts").includes("cleanExamTitle(e.examTitle")
     && militia.includes("cleanExamTitle(exam.title)"),
@@ -886,6 +886,59 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   const roster = read("src/components/admin/force/PersonnelRoster.tsx");
   ok(roster.includes("Thao tác thêm cho tài khoản ${user.fullName}"),
     "c469011 repeated card summaries named per account");
+}
+
+
+// WP-05 FINAL live Admin audit HEAD fc5dc5b regression guards.
+{
+  const nav = read("src/components/admin/AdminCommandNav.tsx");
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(nav.includes("aria-label={`Phân hệ ${item.label}`}") && cds.includes("aria-label={`Mục ${businessLabel(id)} trong ${AREAS[effectiveArea].heading}`}")
+    && cds.includes('plan: { type: "plan", label: "Kế hoạch"'),
+    "fc5dc5b main nav Kế hoạch vs plan subtab accessible names distinct");
+  const adminPanel = read("src/components/AdminPanel.tsx");
+  ok(adminPanel.includes("aria-label={`Phê duyệt kỳ kiểm tra ${cleanExamTitle(exam.title)}")
+    && adminPanel.includes("aria-label={`Công bố kỳ kiểm tra ${cleanExamTitle(exam.title)}")
+    && adminPanel.includes("aria-label={`Đóng/lưu trữ kỳ kiểm tra ${cleanExamTitle(exam.title)}")
+    && adminPanel.includes("examWindowRangeLabel(exam as any)"),
+    "fc5dc5b exam lifecycle buttons named per period/type/window");
+  ok(adminPanel.includes("aria-label={`Cấp phép kiểm tra lại cho ${a.userName || learnerName(a.userId)} — ${examTitleOf(a)}, điểm ${roundScore(a.score)}/10")
+    && adminPanel.includes("aria-label={`Cấp phép kiểm tra lại cho ${retakeGrant.learner}`}"),
+    "fc5dc5b retake grant buttons/form named per learner/exam/score");
+  ok(adminPanel.includes("aria-label={`Phê duyệt tài khoản ${u.fullName} (${unitName})`}")
+    && adminPanel.includes("aria-label={`Từ chối tài khoản ${u.fullName} (${unitName})`}")
+    && adminPanel.includes("aria-label={`Đặt lại mật khẩu cho ${u.fullName} (${unitName})`}")
+    && adminPanel.includes("aria-label={`Tạm khóa tài khoản ${u.fullName} (${unitName})`}")
+    && adminPanel.includes("aria-label={`Mở khóa tài khoản ${u.fullName} (${unitName})`}"),
+    "fc5dc5b AdminPanel learner row actions named per person/unit");
+  const roster = read("src/components/admin/force/PersonnelRoster.tsx");
+  const approval = read("src/components/admin/force/ApprovalQueue.tsx");
+  const militia = read("src/components/admin/force/MilitiaManagement.tsx");
+  ok(roster.includes('aria-label={`${user.accountStatus === AccountStatus.ACTIVE ? "Tạm khóa" : "Mở khóa"} tài khoản ${user.fullName}`}')
+    && approval.includes("aria-label={`Duyệt tài khoản ${user.fullName} (${resolveUserUnitName(user)})`}")
+    && approval.includes("aria-label={`Từ chối tài khoản ${user.fullName} (${resolveUserUnitName(user)})`}")
+    && militia.includes('aria-label={`${person.accountStatus === AccountStatus.ACTIVE ? "Khóa" : "Mở khóa"} tài khoản ${person.fullName}')
+    && militia.includes("aria-label={`Đặt lại mật khẩu cho ${selectedPerson.fullName}`}")
+    && militia.includes("aria-label={`Mở hồ sơ ${person.fullName}"),
+    "fc5dc5b force roster/approval/militia row actions named per person");
+  ok(cds.includes("currentInteractiveSessionIds") && cds.includes('x.status === "published"')
+    && cds.includes("interactiveScopeKnown") && cds.includes("historicalAnswerRows")
+    && cds.includes("Câu hỏi lịch sử ({historicalAnswerRows.length})")
+    && cds.includes("Lịch sử — không còn phiên hiện tại")
+    && cds.includes("Chưa có câu hỏi của phiên học hiện tại.")
+    && cds.includes("const open = !historical")
+    && cds.includes("currentPromptIds"),
+    "fc5dc5b interactive prompts current-session only; stale prompts labelled history and not answerable");
+  const dashboard = read("src/components/admin/dashboard/CommandDashboard.tsx");
+  const unitPanel = read("src/components/admin/dashboard/UnitProgressPanel.tsx");
+  const forceOverview = read("src/components/admin/force/ForceOverview.tsx");
+  ok(dashboard.includes("currentProfileCount={currentForceScopeUsers(users).length}")
+    && unitPanel.includes("Mẫu số người của từng đơn vị là quân số kế hoạch/danh sách đơn vị")
+    && unitPanel.includes("Hồ sơ lực lượng hiện tại đã tải theo cùng định nghĩa Người học/Báo cáo: {currentProfileCount} người")
+    && unitPanel.includes("người có hoạt động trên quân số kế hoạch của đơn vị")
+    && forceOverview.includes("khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan")
+    && militia.includes("khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan"),
+    "fc5dc5b overview planned-strength denominator vs current TEST profiles scope explained both ways");
 }
 
 
