@@ -2938,6 +2938,9 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   .app-desktop-sidebar--ai-focus .app-desktop-nav-item { justify-content: center; padding-inline: 0 !important; }
 }
 .ai-workspace { height: var(--ai-visual-viewport-height, 100dvh); }
+@media (max-width: 1023px) {
+  .app-bottom-nav--ai-focus { display: none !important; }
+}
 @media (min-width: 1024px) { .ai-workspace { height: 100%; } }
 
 /* AI focus sync: floating compact pill, never layout/expands over composer */

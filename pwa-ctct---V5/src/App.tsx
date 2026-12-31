@@ -263,6 +263,7 @@ export default function App() {
   const qualityRecordsRef = React.useRef<any[]>([]);
   const topicsRef = React.useRef<LearningTopic[]>([]);
   const publishedTopicsRef = React.useRef<LearningTopic[]>([]);
+  const publishedTopicsLoadRef = React.useRef<Promise<unknown> | null>(null);
   React.useEffect(() => { sourceStatesRef.current = sourceStates; }, [sourceStates]);
   React.useEffect(() => { topicsRef.current = topics; }, [topics]);
   React.useEffect(() => { publishedTopicsRef.current = publishedLessonTopics; }, [publishedLessonTopics]);
@@ -579,8 +580,13 @@ export default function App() {
     };
   };
 
-  const loadPublishedLessonTopics = async (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) =>
-    runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["publishedLessons"]), binding);
+  const loadPublishedLessonTopics = (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
+    if (publishedTopicsLoadRef.current) return publishedTopicsLoadRef.current;
+    const load = runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["publishedLessons"]), binding)
+      .finally(() => { if (publishedTopicsLoadRef.current === load) publishedTopicsLoadRef.current = null; });
+    publishedTopicsLoadRef.current = load;
+    return load;
+  };
 
   // R04: rankings (leaderboard action on the Kiểm tra backend) is only
   // rendered on the Xếp hạng screen, yet it loaded with every Home
@@ -1716,6 +1722,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                     <AITutor
                       user={learnerUser}
                       topics={assignedTopics}
+                      topicsLoadState={sourceStates.publishedLessons}
+                      onLoadTopics={() => loadPublishedLessonTopics(bindSession(currentUser.id))}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
                       onAnalyticsEvent={logAnalyticsEvent}
@@ -1835,7 +1843,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         />
 
         {/* 3. Điều hướng chính trên điện thoại: 7 mục gồm Hỏi AI trực tiếp, Chất lượng luôn hiển thị. */}
-        <nav className={`app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)] ${activeTab === "aitutor" ? "hidden" : ""}`} id="bottom-navigation-dock" aria-label="Điều hướng chính">
+        <nav className={`app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)] ${activeTab === "aitutor" ? "hidden app-bottom-nav--ai-focus" : ""}`} id="bottom-navigation-dock" aria-label="Điều hướng chính">
           <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-7 items-stretch px-0.5 py-0.5 text-center">
             {mobileNavItems.map(item => {
               const Icon = item.icon;
