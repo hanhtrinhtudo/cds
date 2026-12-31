@@ -127,6 +127,15 @@ ok(ai.includes('viewport?.addEventListener("scroll", update)')&&ai.includes("--a
 ok(css.includes("position: fixed")&&css.includes("top: var(--ai-visual-viewport-top, 0px)")&&css.includes("max-height: var(--ai-visual-viewport-height, 100dvh)"),"mobile AI frame locked to visual viewport above keyboard");
 ok(app.includes('activeTab === "aitutor" ? 0 : 6')&&app.includes('activeTab === "aitutor" ? 0 : -4'),"no transform ancestor trapping fixed AI frame");
 ok(composer.includes("ai-composer-shell")&&css.includes("html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }"),"disclaimer stays above keyboard, safe-area padding not pushed under it");
-ok(composer.includes("ai-composer-send h-12 w-12 min-w-12")&&composer.includes("touch-manipulation")&&css.includes(".ai-composer-send { min-width: 48px; min-height: 48px; }"),"send button 48px easy tap target");
+ok(composer.includes("ai-composer-send h-12 w-12 min-w-12")&&composer.includes("touch-manipulation")&&css.includes(".ai-composer-send { min-width: 48px; min-height: 48px; margin-right: 4px; }"),"send button 48px easy tap target");
 ok(composer.includes("onFocus={onFocus}")&&ai.includes("forceScrollRef.current = true"),"focusing composer keeps latest conversation visible");
 console.log(`AI MOBILE KEYBOARD PASS ${n}/${n}`);
+
+// Ảnh điện thoại thật 19:31 2026-12-31: vòng bàn tay là overlay ngoài app;
+// lỗi app là panel đồng bộ mở che hội thoại + disclaimer sát/cắt ở đáy.
+ok(app.includes("window.setTimeout(() => setAiSyncExpanded(false), 10000)")&&app.includes('closest(".app-sync-banners-ai")')&&app.includes('event.key === "Escape"'),"AI sync detail auto-collapses, outside tap/Escape closes, warning icon remains");
+ok(app.includes("onPointerDown={() => setAiSyncInteraction")&&app.includes("onFocusCapture={() => setAiSyncInteraction"),"interacting with AI sync panel resets auto-collapse timer");
+ok(css.includes("width:min(86vw,340px)")&&css.includes("max-height:min(26dvh,220px)")&&css.includes("overscroll-behavior:contain"),"mobile AI sync panel bounded, internal scroll, does not cover conversation excessively");
+ok(composer.includes('disclaimer = "Không nhập nội dung mật · Đối chiếu văn bản chính thức."')&&composer.includes("ai-composer-disclaimer")&&composer.includes("whitespace-normal break-words"),"mobile disclaimer shorter and wraps instead of clipping");
+ok(composer.includes("ai-composer-form")&&css.includes(".ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }")&&css.includes(".ai-composer-disclaimer { padding-right: max(20px, env(safe-area-inset-right));"),"composer/send/disclaimer inset from bottom-right browser/system overlay zone");
+console.log(`AI REAL-PHONE OVERLAY/SYNC PASS ${n}/${n}`);

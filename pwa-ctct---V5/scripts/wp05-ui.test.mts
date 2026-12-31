@@ -984,4 +984,17 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ])).size, 2, "6d31e1a exact duplicate assessment learner labels get ordinal");
 }
 
+{
+  const app = read("src/App.tsx");
+  const composer = read("src/components/product/ChatComposer.tsx");
+  ok(app.includes("setTimeout(() => setAiSyncExpanded(false), 10000)")
+    && css.includes("width:min(86vw,340px)")
+    && css.includes("max-height:min(26dvh,220px)"),
+    "real-phone AI sync detail bounded and auto-collapses to warning icon");
+  ok(composer.includes("ai-composer-disclaimer")
+    && composer.includes("whitespace-normal break-words")
+    && css.includes(".ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }"),
+    "real-phone AI disclaimer wraps; composer inset from bottom-right overlay zone");
+}
+
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
