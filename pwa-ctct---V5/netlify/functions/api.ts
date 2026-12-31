@@ -1,6 +1,7 @@
 import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
+import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote } from "../../src/utils/aiGuard";
 
@@ -367,6 +368,110 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
   }catch{return null;}
 }
 let lastLessonContentDiagnostic="not_attempted";
+const lessonPdfTextCache=new Map<string,string>();
+// PDF thật hầu như luôn nén content stream bằng FlateDecode; regex trên bytes
+// thô (backend Apps Script) không thấy Tj/TJ nên trả extract_empty. Netlify
+// tải file đã xác thực quyền qua lesson_file_download rồi inflate stream và
+// giải mã ToUnicode CMap tại đây. PDF scan không có text layer vẫn trả rỗng
+// để báo OCR required, không bịa nội dung từ metadata.
+export function extractPdfText(bytes:Uint8Array):string{
+  const buf=Buffer.from(bytes);
+  const raw=buf.toString("latin1");
+  const streams:string[]=[];
+  const streamRe=/stream\r?\n([\s\S]*?)\r?\nendstream/g;let m:RegExpExecArray|null;
+  while((m=streamRe.exec(raw))){
+    const data=Buffer.from(m[1],"latin1");
+    let decoded="";
+    for(const fn of [inflateSync,inflateRawSync]){try{decoded=fn(data).toString("latin1");break;}catch{}}
+    streams.push(decoded||m[1]);
+  }
+  const all=[raw,...streams].join("\n");
+  const cmap=new Map<number,string>();
+  for(const block of all.matchAll(/beginbfchar([\s\S]*?)endbfchar/g))
+    for(const pair of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)){
+      const dst=pair[2];let text="";
+      for(let i=0;i+3<dst.length;i+=4)text+=String.fromCharCode(parseInt(dst.slice(i,i+4),16));
+      cmap.set(parseInt(pair[1],16),text);
+    }
+  for(const block of all.matchAll(/beginbfrange([\s\S]*?)endbfrange/g))
+    for(const r of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)){
+      const a=parseInt(r[1],16),b=parseInt(r[2],16),d=parseInt(r[3].slice(-4),16);
+      if(b-a>=0&&b-a<2000)for(let code=a;code<=b;code++)cmap.set(code,String.fromCharCode(d+code-a));
+    }
+  const decodeHex=(hex:string)=>{
+    const clean=hex.replace(/\s+/g,"");let out="";
+    // Mã glyph 2 byte có ToUnicode; fallback UTF-16BE/latin1 khi in được.
+    if(clean.length%4===0&&[...Array(clean.length/4)].some((_,i)=>cmap.has(parseInt(clean.slice(i*4,i*4+4),16)))){
+      for(let i=0;i<clean.length;i+=4){const code=parseInt(clean.slice(i,i+4),16);out+=cmap.get(code)??(code>=32?String.fromCharCode(code):" ");}
+      return out;
+    }
+    for(let i=0;i+1<clean.length;i+=2){const code=parseInt(clean.slice(i,i+2),16);out+=cmap.get(code)??(code>=32?String.fromCharCode(code):" ");}
+    return out;
+  };
+  const decodeLiteral=(value:string)=>value
+    .replace(/\\([0-7]{1,3})/g,(_x,o)=>String.fromCharCode(parseInt(o,8)))
+    .replace(/\\(n|r|t|b|f|\(|\)|\\)/g,(_x,c)=>({n:"\n",r:"\n",t:" ",b:" ",f:"\n","(":"(",")":")","\\":"\\"} as any)[c]||c);
+  const out:string[]=[];
+  for(const stream of streams){
+    if(!/(Tj|TJ|Tf|BT)/.test(stream))continue;
+    for(const token of stream.matchAll(/\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{4,})>\s*Tj|\bT\*|\bTd\b|\bTD\b/g)){
+      const t=token[0];
+      if(/^(T\*|Td|TD)$/.test(t)){out.push("\n");continue;}
+      if(token[1]){out.push(decodeHex(token[1]));continue;}
+      const parts=[...t.matchAll(/\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]{4,})>/g)]
+        .map(x=>x[1]?decodeHex(x[1]):decodeLiteral(x[0].slice(1,-1)));
+      if(parts.length)out.push(parts.join(""));
+    }
+    out.push("\n");
+  }
+  return out.join(" ").replace(/[ \t]+/g," ").replace(/\n\s*\n+/g,"\n").trim().slice(0,45000);
+}
+const substantiveLessonText=(text:string,title="")=>{
+  const clean=String(text||"").replace(/\s+/g," ").trim();
+  if(clean.length<80)return "";
+  const folded=clean.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
+  const titleFolded=String(title||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
+  const withoutMeta=folded.replace(titleFolded,"").replace(/tai lieu bai giang dinh kem[^.]*\./g,"").replace(/[a-z0-9 _-]+\.pdf/g,"").trim();
+  return withoutMeta.length>=60?String(text).trim():"";
+};
+async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{text:string;row:any;diagnostic:string}>{
+  const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
+  if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured"};
+  const call=async(action:string,payload:any)=>{
+    const u=new URL(catalogUrl);u.searchParams.set("action",action);u.searchParams.set("payload",JSON.stringify(payload));
+    const r=await fetch(u,{signal:AbortSignal.timeout(20_000)});const d:any=await r.json().catch(()=>null);
+    if(d?.ok===false||d?.success===false)throw new Error(action);
+    return d?.data??d;
+  };
+  const collect=(value:any,depth=0):string[]=>{
+    if(depth>4||value==null)return[];
+    if(typeof value==="string")return[value];
+    if(Array.isArray(value))return value.flatMap(x=>collect(x,depth+1));
+    if(typeof value==="object"){
+      const preferred=["content","text","summary","tomtat","answer","html","body","description","moTa"];
+      const picked=preferred.flatMap(k=>k in value?collect(value[k],depth+1):[]);
+      return picked.length?picked:Object.values(value).flatMap(x=>collect(x,depth+1));
+    }
+    return[];
+  };
+  try{
+    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""});
+    const rows=Array.isArray(catalog?.items)?catalog.items:Array.isArray(catalog)?catalog:[];
+    const norm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
+    const row=rows.find((x:any)=>fileId&&String(x.fileId||x.fileID||x.id||x.ID||"")===fileId)
+      ||rows.find((x:any)=>title&&norm(x["tieu-de"]||x.title||x.name)===norm(title));
+    if(!row)return{text:"",row:null,diagnostic:"legacy_catalog_no_matching_file"};
+    const legacyFileId=String(row.fileId||row.fileID||row.id||row.ID||fileId);
+    const [sections,summary]=await Promise.all([
+      call("materials.sections",{fileId:legacyFileId}).catch(()=>null),
+      call("ai.tom-tat",{fileId:legacyFileId}).catch(()=>null)
+    ]);
+    const sectionText=substantiveLessonText(collect(sections?.items??sections).join("\n"),title);
+    const summaryText=substantiveLessonText(collect(summary).join("\n"),title);
+    const text=(sectionText||summaryText).slice(0,45000);
+    return{text,row,diagnostic:text?"legacy_catalog_indexed":"legacy_catalog_extract_empty"};
+  }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"};}
+}
 async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any){
   lastLessonContentDiagnostic="not_attempted";
   const titleNorm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
@@ -376,56 +481,59 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
       ||String(r.id)===String(ctx.recordId||"")
       ||String(r.payload.fileId)===String(ctx.fileId||"")
       ||titleNorm(r.payload.title)===titleNorm(ctx.lessonTitle||ctx.topicTitle))).slice(0,3);
-  if(!scoped.length){
-    // Tài liệu đoàn kết trong picker là legacy material cds_material_<fileId>
-    // (version "Hiện hành", source "Tài liệu học tập"), không phải lesson
-    // record. Xác minh file thuộc catalog rồi đọc sections/tóm tắt legacy.
-    const fileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
-    const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
-    if(fileId&&catalogUrl){
+  if(scoped.length){
+    for(const r of scoped){
+      const title=String(r.payload.title||ctx.lessonTitle||"");
       try{
-        const call=async(action:string,payload:any)=>{
-          const u=new URL(catalogUrl);u.searchParams.set("action",action);u.searchParams.set("payload",JSON.stringify(payload));
-          const r=await fetch(u,{signal:AbortSignal.timeout(20_000)});const d:any=await r.json().catch(()=>null);
-          return d?.data??d;
-        };
-        const catalog=await call("tailieu.danh-sach",{"tu-khoa":ctx.lessonTitle||""});
-        const rows=Array.isArray(catalog?.items)?catalog.items:[];
-        const row=rows.find((x:any)=>String(x.fileId||x.fileID||x.id||x.ID||"")===fileId);
-        if(row){
-          const [sections,summary]=await Promise.all([
-            call("materials.sections",{fileId}).catch(()=>null),
-            call("ai.tom-tat",{fileId}).catch(()=>null)
-          ]);
-          const sectionText=(Array.isArray(sections?.items)?sections.items:[])
-            .map((x:any)=>String(x.content||x.text||x.summary||"").trim()).filter(Boolean).join("\n");
-          const summaryText=String(summary?.summary||summary?.tomtat||summary?.answer||summary?.text||"").trim();
-          const text=[sectionText,summaryText].filter(Boolean).join("\n").slice(0,45000);
-          if(text.length>=30){
-            lastLessonContentDiagnostic="legacy_catalog_indexed";
-            return [...records,{id:`cds_material_${fileId}`,type:"lesson",status:"published",payload:{
-              title:String(row["tieu-de"]||row.title||ctx.lessonTitle||"Tài liệu học tập"),
-              topicId:`cds_material_${fileId}`,source:String(row.source||row.nguon||row["chu-de"]||"Tài liệu học tập"),
-              versionLabel:String(row.versionLabel||row.version||"Hiện hành"),fileId,content:text,contentExtracted:true}}];
-          }
-          lastLessonContentDiagnostic="legacy_catalog_extract_empty";
-        }else lastLessonContentDiagnostic="legacy_catalog_no_matching_file";
-      }catch{lastLessonContentDiagnostic="legacy_catalog_timeout_or_network";}
-    }else lastLessonContentDiagnostic="no_matching_published_lesson_file";
+        const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
+        const text=substantiveLessonText(String(out?.data?.content?.text||""),title);
+        lastLessonContentDiagnostic=String(out?.data?.content?.status||out?.data?.code||(out?.r.ok?"empty_response":"backend_http_error")).slice(0,80);
+        if(out?.r.ok&&out.data?.ok!==false&&text){
+          r.payload={...r.payload,content:text,contentExtracted:true,
+            contentSha256:String(out.data.content.sha256||r.payload.fileSha256||"")};
+          lastLessonContentDiagnostic="indexed";continue;
+        }
+      }catch{lastLessonContentDiagnostic="backend_timeout_or_network";}
+      // Backend Apps Script không inflate PDF: tải file đã xác thực quyền và
+      // trích xuất tại Netlify. Cache theo fileId+sha trong instance ấm.
+      if(String(r.payload.fileExt||"").toLowerCase()==="pdf"||/\.pdf$/i.test(String(r.payload.fileName||""))){
+        const cacheKey=`${r.payload.fileId}:${r.payload.fileSha256||""}`;
+        let text=lessonPdfTextCache.get(cacheKey)||"";
+        if(!text){
+          try{
+            const out=await backendAction(event,{action:"lesson_file_download",fileId:r.payload.fileId});
+            const encoded=String(out?.data?.file?.dataBase64||"");
+            if(out?.r.ok&&out.data?.ok!==false&&encoded){
+              text=substantiveLessonText(extractPdfText(Buffer.from(encoded,"base64")),title);
+              if(text){lessonPdfTextCache.set(cacheKey,text);if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);}
+            }else lastLessonContentDiagnostic=String(out?.data?.code||"lesson_file_download_failed").slice(0,80);
+          }catch{lastLessonContentDiagnostic="lesson_file_download_timeout";}
+        }
+        if(text){
+          r.payload={...r.payload,content:text,contentExtracted:true};
+          lastLessonContentDiagnostic="pdf_inflated_indexed";continue;
+        }
+        if(lastLessonContentDiagnostic==="extract_empty")lastLessonContentDiagnostic="pdf_extract_empty_ocr_required";
+      }
+      const legacy=await legacyCatalogText(ctx,String(ctx.fileId||r.payload.fileId||""),title);
+      if(legacy.text){
+        r.payload={...r.payload,content:legacy.text,contentExtracted:true};
+        lastLessonContentDiagnostic=legacy.diagnostic;
+      }else if(!/ocr_required|download/.test(lastLessonContentDiagnostic))lastLessonContentDiagnostic=legacy.diagnostic;
+    }
     return records;
   }
-  await Promise.all(scoped.map(async(r:any)=>{
-    try{
-      const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
-      const text=String(out?.data?.content?.text||"").trim();
-      lastLessonContentDiagnostic=String(out?.data?.content?.status||out?.data?.code||(out?.r.ok?"empty_response":"backend_http_error")).slice(0,80);
-      if(out?.r.ok&&out.data?.ok!==false&&text.length>=30){
-        r.payload={...r.payload,content:text,contentExtracted:true,
-          contentSha256:String(out.data.content.sha256||r.payload.fileSha256||"")};
-        lastLessonContentDiagnostic="indexed";
-      }
-    }catch{lastLessonContentDiagnostic="backend_timeout_or_network";}
-  }));
+  const fileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
+  if(fileId||ctx.lessonTitle){
+    const legacy=await legacyCatalogText(ctx,fileId,String(ctx.lessonTitle||ctx.topicTitle||""));
+    lastLessonContentDiagnostic=legacy.diagnostic;
+    if(legacy.text&&legacy.row){
+      return [...records,{id:String(ctx.recordId||`cds_material_${fileId}`),type:"lesson",status:"published",payload:{
+        title:String(legacy.row["tieu-de"]||legacy.row.title||ctx.lessonTitle||"Tài liệu học tập"),
+        topicId:String(ctx.topicId||`cds_material_${fileId}`),source:String(legacy.row.source||legacy.row.nguon||legacy.row["chu-de"]||ctx.source||"Tài liệu học tập"),
+        versionLabel:String(legacy.row.versionLabel||legacy.row.version||ctx.versionLabel||"Hiện hành"),fileId,content:legacy.text,contentExtracted:true}}];
+    }
+  }else lastLessonContentDiagnostic="no_matching_published_lesson_file";
   return records;
 }
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
@@ -520,7 +628,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // liệu không rơi xuống tra cứu chung khi guard từ chối.
     if(aiSources.length&&(aiCtx.task==="summary"||aiCtx.task==="review")&&aiCtx.taskOrigin==="preset"){
       const preset=groundedPresetAnswer(aiCtx.task,aiSources,aiCtx);
-      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED"]},answer:preset.answer,content:preset.answer});
+      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`]},answer:preset.answer,content:preset.answer});
     }
     if(aiSources.length){
       const deterministic=deterministicGroundedQuote(question,aiSources,aiCtx);
@@ -548,7 +656,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
             provider: generated.provider,
             warnings: generated.blocked
               ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-              : guarded.ok ? [] : ["UNGROUNDED"],
+              : guarded.ok ? [] : ["UNGROUNDED",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`],
             timingsMs:{verified:verifiedMs,records:recordsMs,model:modelMs,total:Date.now()-startedAt}
           },
           answer: guarded.answer,
