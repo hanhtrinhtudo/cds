@@ -2238,9 +2238,15 @@ table{font-size:14px}
   overflow-wrap: break-word;
 }
 
-/* WP-05: nav quản trị mobile cuộn ngang có dấu hiệu rõ (mờ cạnh phải + thanh cuộn mảnh). */
-.app-admin-nav-scroll { scrollbar-width: thin; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
-@media (min-width: 768px) { .app-admin-nav-scroll { mask-image: none; } }
+/* WP-05 FINAL live Admin c469011: nav quản trị mobile không cuộn ngang
+   nữa. Tám phân hệ xếp lưới 4 cột x 2 hàng trong đúng viewport; các nút
+   ngoài khung cuộn cũ bị đo là offenders tới ~513px ở 320/375/390px dù
+   scrollWidth của trang bằng innerWidth. Không dùng overflow mask. */
+.app-admin-nav-grid { min-width: 0; max-width: 100%; }
+.app-admin-nav-item { max-width: 100%; }
+#admin-command-topbar, #admin-command-topbar > div { min-width: 0; max-width: 100%; }
+#admin-command-topbar .admin-top-brand { min-width: 0; }
+#admin-command-topbar .admin-top-actions { max-width: 100%; }
 
 /* WP-06 a11y: mọi control tương tác trong shell Admin/Người học/Auth
    có vùng chạm tối thiểu 44x44px (kể cả icon-button, link, tab, select).
