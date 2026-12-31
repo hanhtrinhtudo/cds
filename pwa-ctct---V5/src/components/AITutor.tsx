@@ -37,7 +37,7 @@ interface AITutorProps {
 type TutorMessage = AIChatMessage & {
   sources?: PoliticalAISource[];
   warnings?: string[];
-  prompt?: { text: string; mode: PoliticalAIMode; task?: string };
+  prompt?: { text: string; mode: PoliticalAIMode; task?: string; selectedTopic?: LearningTopic; exactArg?: any; ignoreSelectedContext?: boolean };
 };
 
 const FAILURE_MESSAGE =
@@ -87,7 +87,7 @@ export default function AITutor({
   });
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [exactArg, setExactArg] = useState<any>(null);
-  const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode; task?: string } | null>(null);
+  const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode; task?: string; selectedTopic?: LearningTopic; exactArg?: any; ignoreSelectedContext?: boolean } | null>(null);
   useEffect(() => {
     try {
       if (inputText) sessionStorage.setItem(draftKey, inputText);
@@ -384,8 +384,10 @@ export default function AITutor({
     return selectedTopic ? "DEEP" : "FAST";
   };
 
-  const buildRequest = (question: string, requestMode: PoliticalAIMode, task?: string): PoliticalAIRequest => {
-    const fileId = fileIdFromTopic(selectedTopic);
+  const buildRequest = (question: string, requestMode: PoliticalAIMode, task?: string, ignoreSelectedContext = false, contextSnapshot?: { selectedTopic?: LearningTopic; exactArg?: any }): PoliticalAIRequest => {
+    const selectedTopicForRequest = ignoreSelectedContext ? undefined : contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic;
+    const exactArgForRequest = ignoreSelectedContext ? null : contextSnapshot ? contextSnapshot.exactArg : exactArg;
+    const fileId = fileIdFromTopic(selectedTopicForRequest);
     // Chỉ preset (task truyền rõ) mới là yêu cầu gắn tài liệu. Câu hỏi tự do
     // không được suy thành summary/review/concept theo mode: handler từng xếp
     // mọi câu tra cứu chung vào document-bound và từ chối NO_APPROVED_SOURCE.
@@ -393,16 +395,16 @@ export default function AITutor({
     const exact = {
       task: inferredTask,
       taskOrigin: task ? "preset" : inferredTask ? "context" : undefined,
-      lessonTitle: selectedTopic?.title || exactArg?.lessonTitle || exactArg?.title,
-      topicId: selectedTopic?.topicId || selectedTopic?.id || exactArg?.topicId,
-      topicTitle: selectedTopic?.title || exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
-      versionLabel: selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel,
-      source: selectedTopic?.source || (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : exactArg?.source),
-      scope: exactArg?.scope,
-      questionText: inferredTask === "explain_wrong" ? exactArg?.questionText : undefined,
-      chosenAnswer: inferredTask === "explain_wrong" ? exactArg?.chosenAnswer : undefined,
-      correctAnswer: inferredTask === "explain_wrong" ? exactArg?.correctAnswer : undefined,
-      explanation: inferredTask === "explain_wrong" ? exactArg?.explanation : undefined,
+      lessonTitle: selectedTopicForRequest?.title || exactArgForRequest?.lessonTitle || exactArgForRequest?.title,
+      topicId: selectedTopicForRequest?.topicId || selectedTopicForRequest?.id || exactArgForRequest?.topicId,
+      topicTitle: ignoreSelectedContext ? undefined : selectedTopicForRequest?.title || exactArgForRequest?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
+      versionLabel: selectedTopicForRequest?.versionLabel || selectedTopicForRequest?.version || exactArgForRequest?.versionLabel,
+      source: selectedTopicForRequest?.source || (selectedTopicForRequest?.description && !/^https?:\/\//i.test(selectedTopicForRequest.description) ? selectedTopicForRequest.description : exactArgForRequest?.source),
+      scope: exactArgForRequest?.scope,
+      questionText: inferredTask === "explain_wrong" ? exactArgForRequest?.questionText : undefined,
+      chosenAnswer: inferredTask === "explain_wrong" ? exactArgForRequest?.chosenAnswer : undefined,
+      correctAnswer: inferredTask === "explain_wrong" ? exactArgForRequest?.correctAnswer : undefined,
+      explanation: inferredTask === "explain_wrong" ? exactArgForRequest?.explanation : undefined,
       wrongAnswers: inferredTask === "explain_wrong" ? ownWrongAnswers : [],
       remediationTitle: profile?.remediation?.[0]?.title,
       activeOfficialExam: Boolean(profile?.activeOfficialExam)
@@ -411,20 +413,20 @@ export default function AITutor({
       mode: requestMode,
       question,
       fileId: fileId || undefined,
-      materialTitle: selectedTopic?.title || exactArg?.title,
-      section: selectedTopic?.description || exactArg?.description,
+      materialTitle: selectedTopicForRequest?.title || exactArgForRequest?.title,
+      section: selectedTopicForRequest?.description || exactArgForRequest?.description,
       user: toPoliticalAIUser(user),
       context: {
         exact,
         // Payload gọn: server chỉ cần định danh/phiên bản/nguồn + hội thoại
         // gần nhất cho câu tiếp nối; mô tả/mục tiêu/tags dài không gửi lặp.
-        currentMaterial: selectedTopic
+        currentMaterial: selectedTopicForRequest
           ? {
-              id: selectedTopic.id, topicId: selectedTopic.topicId || selectedTopic.id,
-              title: selectedTopic.title,
-              versionLabel: selectedTopic.versionLabel || selectedTopic.version, source: selectedTopic.source || (selectedTopic.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined)
+              id: selectedTopicForRequest.id, topicId: selectedTopicForRequest.topicId || selectedTopicForRequest.id,
+              title: selectedTopicForRequest.title,
+              versionLabel: selectedTopicForRequest.versionLabel || selectedTopicForRequest.version, source: selectedTopicForRequest.source || (selectedTopicForRequest.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopicForRequest.description : undefined)
             }
-          : (exactArg ? { title: exactArg.title, topicId: exactArg.topicId, versionLabel: exactArg.versionLabel, source: exactArg.source, scope: exactArg.scope } : {}),
+          : (exactArgForRequest ? { title: exactArgForRequest.title, topicId: exactArgForRequest.topicId, versionLabel: exactArgForRequest.versionLabel, source: exactArgForRequest.source, scope: exactArgForRequest.scope } : {}),
         conversation: messages.slice(-4).map(message => ({ role: message.role, content: message.content.slice(0, 500) }))
       }
     };
@@ -459,7 +461,8 @@ export default function AITutor({
     customPrompt?: string,
     customMode?: PoliticalAIMode,
     customTask?: string,
-    reuseExistingMessage = false
+    reuseExistingMessage = false,
+    contextSnapshot?: { selectedTopic?: LearningTopic; exactArg?: any; ignoreSelectedContext?: boolean }
   ) => {
     event?.preventDefault();
 
@@ -470,7 +473,22 @@ export default function AITutor({
       return;
     }
     const requestMode = customMode || detectMode(question);
-    setLastQuestion({ text: question, mode: requestMode, task: customTask });
+    // Câu tự do không nhắc tài liệu/bài học/chuyên đề là tra cứu chung:
+    // gỡ tài liệu đang chọn ngay trước khi gửi để header không còn hiện
+    // chuyên đề không liên quan (vd Phan Bội Châu cạnh tài liệu đoàn kết).
+    // Preset, chào hỏi và câu nhắc rõ tài liệu này vẫn giữ ngữ cảnh.
+    const lastModelMessage = [...messages].reverse().find(message => message.role === "model");
+    const followUpToGrounded = Boolean(lastModelMessage?.sources?.length) &&
+      /(ý (thứ )?(nhất|hai|ba|tư|năm|đó|này)|nội dung (đó|này|trên)|câu trả lời trên|tiếp tục|giải thích thêm|nói rõ hơn|vì sao vậy|thế còn)/i.test(question);
+    const documentBoundQuestion = Boolean(customTask) || isSmallTalkQuestion(question) || followUpToGrounded || Boolean(contextSnapshot?.selectedTopic || contextSnapshot?.exactArg?.title) ||
+      /(theo|trong|dựa trên|căn cứ).{0,30}(tài liệu|bài học|học liệu|chuyên đề|nguồn đã duyệt|văn bản đã duyệt)|(tài liệu|bài học|học liệu|chuyên đề) (này|đang chọn|đã chọn|trên)|(tóm tắt|ôn tập|giải thích).{0,30}(tài liệu|bài học|chuyên đề) (này|đang chọn|đã chọn)|(học liệu|nguồn) đã duyệt|chuyên đề.{0,50}(học liệu|tài liệu)/i.test(question);
+    const clearSelectedForGeneral = contextSnapshot ? Boolean(contextSnapshot.ignoreSelectedContext) : !documentBoundQuestion && Boolean(selectedTopic || exactArg?.title);
+    if (clearSelectedForGeneral) {
+      setSelectedTopicId("");
+      setExactArg(null);
+      setContextDetailOpen(false);
+    }
+    setLastQuestion({ text: question, mode: requestMode, task: customTask, selectedTopic: clearSelectedForGeneral ? undefined : contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic, exactArg: clearSelectedForGeneral ? null : contextSnapshot ? contextSnapshot.exactArg : exactArg, ignoreSelectedContext: clearSelectedForGeneral });
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setErrorMsg("Đang mất kết nối mạng. Câu hỏi đã được giữ lại; khi có mạng, đồng chí bấm Thử lại để gửi.");
       if (!reuseExistingMessage) {
@@ -504,7 +522,7 @@ export default function AITutor({
     });
 
     try {
-      const response = await requestAI(buildRequest(question, requestMode, customTask));
+      const response = await requestAI(buildRequest(question, requestMode, customTask, clearSelectedForGeneral, contextSnapshot));
       // Câu tra cứu chung không dùng tài liệu đang chọn thì gỡ ngữ cảnh cũ
       // khỏi header/payload lượt sau, tránh hiển thị chuyên đề không liên
       // quan (vd Dân tộc tôn giáo) cạnh câu hỏi Hoàng Hoa Thám. Preset và
@@ -538,8 +556,10 @@ export default function AITutor({
           role: "model",
           content: response.answer,
           sources: response.sources,
-          prompt: { text: question, mode: requestMode, task: customTask },
-          warnings: (response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE").map(w => w === "NO_APPROVED_SOURCE"
+          prompt: { text: question, mode: requestMode, task: customTask, selectedTopic: clearSelectedForGeneral ? undefined : contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic, exactArg: clearSelectedForGeneral ? null : contextSnapshot ? contextSnapshot.exactArg : exactArg, ignoreSelectedContext: clearSelectedForGeneral },
+          // Answer thiếu học liệu đã tự giải thích đầy đủ; không lặp lại
+          // cùng cảnh báo thành hộp cam phía dưới.
+          warnings: (response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE" && !((w === "NO_APPROVED_SOURCE" || w === "UNGROUNDED") && /^Chưa đủ (căn cứ|học liệu)/.test(response.answer))).map(w => w === "NO_APPROVED_SOURCE"
                 ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
                 : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI."
                 : w === "UNGROUNDED" ? "Chưa đủ căn cứ từ học liệu đã duyệt cho nội dung gắn tài liệu này." : w),
@@ -689,7 +709,7 @@ export default function AITutor({
                   disabled: loading,
                   onCopy: () => void copyAnswer(message),
                   onFeedback: value => saveFeedback(message.id, value),
-                  onRegenerate: prompt ? () => void handleSendMessage(undefined, prompt.text, prompt.mode, prompt.task, true) : undefined,
+                  onRegenerate: prompt ? () => void handleSendMessage(undefined, prompt.text, prompt.mode, prompt.task, true, prompt) : undefined,
                   onEditQuestion: prompt ? () => editQuestion(prompt.text) : undefined
                 } : undefined}
               />
@@ -703,7 +723,7 @@ export default function AITutor({
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
               {lastQuestion && !profile?.activeOfficialExam && (
-                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode, lastQuestion.task, true)}
+                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode, lastQuestion.task, true, lastQuestion)}
                   className="min-h-11 rounded-[9px] border border-red-200 bg-white px-3 font-extrabold disabled:opacity-50">Thử lại</button>
               )}
             </div>
@@ -737,7 +757,7 @@ export default function AITutor({
             {topicsLoading && <p role="status" className="mt-2 text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải tài liệu đã phát hành...</p>}
             {!topicsLoading && topicsLoadError && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"><span>{topicsLoadError}</span><button type="button" onClick={loadTopics} className="min-h-11 rounded-[9px] border border-red-200 bg-white px-3 font-extrabold">Thử lại</button></div>}
             {!topicsLoading && !topicsLoadError && topics.length === 0 && <p role="status" className="mt-2 text-sm font-semibold text-[var(--app-color-text-muted)]">Chưa có tài liệu đã phát hành để chọn.</p>}
-            {selectedTopic && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1 text-sm"><span className="min-w-0 truncate font-bold">Đã chọn: {selectedTopic.title}</span><button type="button" onClick={() => { setToolsOpen(false); toolsButtonRef.current?.focus(); }} className="min-h-11 shrink-0 font-extrabold text-[var(--app-color-brand-primary)]">Dùng tài liệu này</button></div>}
+            {selectedTopic && <button type="button" onClick={() => { setToolsOpen(false); toolsButtonRef.current?.focus(); }} className="mt-2 min-h-11 w-full rounded-[10px] bg-[var(--app-color-brand-primary)] px-3 font-extrabold text-white">Dùng tài liệu này</button>}
             {errorMsg && <p role="alert" className="mt-3 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{errorMsg}</p>}
             <div className="mt-4 grid gap-2" aria-label="Câu hỏi gợi ý">
               {presets.map(preset => (
