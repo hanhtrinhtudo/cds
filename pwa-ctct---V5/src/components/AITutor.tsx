@@ -43,6 +43,8 @@ type TutorMessage = AIChatMessage & {
 const FAILURE_MESSAGE =
   "AI Chính trị viên chưa sẵn sàng. Đồng chí vẫn có thể học tài liệu, làm bài ôn tập và xem lại đáp án.";
 
+const isSmallTalkQuestion = (text: string) => /^(xin chào|chào|chào bạn|chào đồng chí|hello|hi|hey|alo|cảm ơn|cảm ơn bạn|cảm ơn đồng chí|tạm biệt|hẹn gặp lại|ok|oke|vâng|dạ|uh|ừm)[!.?\s]*$/i.test(text.trim());
+
 type AIStatus = "unconfigured" | "unverified" | "available" | "unavailable";
 
 const fileIdFromTopic = (topic?: LearningTopic) =>
@@ -503,6 +505,15 @@ export default function AITutor({
 
     try {
       const response = await requestAI(buildRequest(question, requestMode, customTask));
+      // Câu tra cứu chung không dùng tài liệu đang chọn thì gỡ ngữ cảnh cũ
+      // khỏi header/payload lượt sau, tránh hiển thị chuyên đề không liên
+      // quan (vd Dân tộc tôn giáo) cạnh câu hỏi Hoàng Hoa Thám. Preset và
+      // câu grounded vẫn giữ đúng tài liệu; chào hỏi không làm mất ngữ cảnh.
+      if (response.answerMode === "general" && !customTask && !isSmallTalkQuestion(question)) {
+        setSelectedTopicId("");
+        setExactArg(null);
+        setContextDetailOpen(false);
+      }
       setAiStatus("available");
       setAiErrorCode("");
       onAnalyticsEvent?.("AI_RESPONSE", {
@@ -561,7 +572,7 @@ export default function AITutor({
         return (
           <ListTag
             key={index}
-            className={`mt-1 space-y-0.5 pl-5 text-[15px] leading-6 sm:text-body sm:leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
+            className={`mt-1 space-y-0.5 pl-5 text-[14.5px] leading-[22px] sm:text-body sm:leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
           >
             {block.items.map((item, itemIndex) => (
               <li key={itemIndex} className="whitespace-pre-line break-words">{renderInlineMarkdown(item)}</li>
@@ -571,13 +582,13 @@ export default function AITutor({
       }
       if (block.kind === "heading") {
         return (
-          <p key={index} className="mt-2 text-[15px] font-extrabold leading-6 sm:text-body sm:leading-relaxed">
+          <p key={index} className="mt-2 text-[14.5px] font-extrabold leading-[22px] sm:text-body sm:leading-relaxed">
             {renderInlineMarkdown(block.text)}
           </p>
         );
       }
       return (
-        <p key={index} className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 sm:text-body sm:leading-relaxed">
+        <p key={index} className="mt-1 whitespace-pre-wrap break-words text-[14.5px] leading-[22px] sm:text-body sm:leading-relaxed">
           {renderInlineMarkdown(block.text)}
         </p>
       );
@@ -592,12 +603,12 @@ export default function AITutor({
             <button type="button" onClick={onBack} aria-label="Quay lại" title="Quay lại" className="flex h-11 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] sm:w-11"><ArrowLeft size={21} aria-hidden="true" /></button>
             <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white min-[380px]:flex"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
             <div className="min-w-0 flex-1">
-              <AppHeading level="h1" variant="title" className="whitespace-nowrap py-0.5 text-[17px] leading-[1.45] sm:text-xl">AI Chính trị viên</AppHeading>
+              <AppHeading level="h1" variant="title" className="ai-chat-title whitespace-nowrap py-0.5">AI Chính trị viên</AppHeading>
               {(statusCaption || selectedTopic || exactArg?.title) && (
                 <button type="button" disabled={!selectedTopic && !exactArg?.title} onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen}
                   className="block max-w-full truncate text-left text-xs font-semibold leading-4 text-[var(--app-color-text-muted)] disabled:cursor-default"
                   title={selectedTopic?.title || exactArg?.title || statusCaption}>
-                  {statusCaption || `Ngữ cảnh: ${selectedTopic?.title || exactArg.title}`}
+                  {statusCaption || `Tài liệu đang chọn: ${selectedTopic?.title || exactArg.title}`}
                 </button>
               )}
               {contextDetailOpen && (selectedTopic || exactArg?.title) && (
@@ -672,7 +683,7 @@ export default function AITutor({
                 content={renderText(message.content)}
                 sources={message.sources}
                 warnings={message.warnings}
-                actions={message.role === "model" ? {
+                actions={message.role === "model" && !(prompt && isSmallTalkQuestion(prompt.text)) ? {
                   copied: copiedMessageId === message.id,
                   feedback: feedback[message.id] || null,
                   disabled: loading,
@@ -701,8 +712,8 @@ export default function AITutor({
           {canScrollDown && !loading && (
             <button type="button" onClick={() => { forceScrollRef.current = true; scrollConversationToBottom("smooth"); setCanScrollDown(false); }}
               aria-label="Cuộn xuống nội dung mới nhất" title="Xuống nội dung mới nhất"
-              className="sticky bottom-2 z-20 ml-auto flex h-11 w-11 items-center justify-center rounded-full border border-[var(--app-color-border)] bg-[var(--app-color-surface)] shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
-              <ChevronDown size={20} aria-hidden="true" />
+              className="ai-scroll-down sticky bottom-2 z-20 ml-auto mr-1 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--app-color-border)] bg-[var(--app-color-surface)]/90 shadow-sm backdrop-blur focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">
+              <ChevronDown size={18} aria-hidden="true" />
             </button>
           )}
           <div ref={messagesEndRef} />
