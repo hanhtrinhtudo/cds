@@ -2927,3 +2927,15 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   background: rgba(255, 255, 255, .06) !important;
   cursor: not-allowed;
 }
+
+/* AI CHAT UX: focus mode only on AI screen */
+.app-bottom-nav-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+@media (min-width: 1024px) {
+  .app-desktop-sidebar--ai-focus { width: 76px !important; flex-basis: 76px !important; padding-inline: 10px !important; }
+  .app-desktop-sidebar--ai-focus .app-desktop-brand-title,
+  .app-desktop-sidebar--ai-focus .app-desktop-brand-subtitle,
+  .app-desktop-sidebar--ai-focus .app-desktop-nav-item span { display: none !important; }
+  .app-desktop-sidebar--ai-focus .app-desktop-nav-item { justify-content: center; padding-inline: 0 !important; }
+}
+.ai-workspace { height: var(--ai-visual-viewport-height, 100dvh); }
+@media (min-width: 1024px) { .ai-workspace { height: 100%; } }

@@ -1363,6 +1363,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
     { tab: "ranking", label: "Hồ sơ", icon: Trophy },
+    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
     { tab: "quality", label: "Khám phá", icon: Target },
     ...(isAdminRole && !previewAsLearner ? [{ tab: "admin", label: "Quản trị", icon: Shield }] : [])
   ];
@@ -1372,13 +1373,14 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
     { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
+    { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
     { tab: "quality", label: "Khám phá", icon: Target }
   ];
-  // Pháp luật/Tin tức/Hỏi AI nằm trong Khám phá, không thêm mục điều hướng.
+  // Hỏi AI là mục trực tiếp; Pháp luật/Tin tức vẫn trong Khám phá.
   const breadcrumbLabels: Record<string, string> = {
     dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra",
     ranking: "Hồ sơ", quality: "Khám phá", legal: "Khám phá · Pháp luật",
-    news: "Khám phá · Tin tức", news_detail: "Khám phá · Tin tức", aitutor: "Khám phá · Hỏi AI",
+    news: "Khám phá · Tin tức", news_detail: "Khám phá · Tin tức", aitutor: "Hỏi AI",
     admin: "Quản trị"
   };
 
@@ -1423,7 +1425,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     <Wp05CaptureStrip role={currentUser.role} />
     <div className="w-full max-w-full min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)]" id="app-root-shell">
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
-        <aside className="app-desktop-sidebar hidden lg:flex" aria-label="Điều hướng chính">
+        <aside className={`app-desktop-sidebar hidden lg:flex ${activeTab === "aitutor" ? "app-desktop-sidebar--ai-focus" : ""}`} aria-label="Điều hướng chính">
           <div className="app-desktop-brand">
             <div className="app-desktop-brand-mark" aria-hidden="true"><span>★</span></div>
             <div className="min-w-0">
@@ -1434,7 +1436,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <nav className="app-desktop-nav">
             {desktopNavItems.map(item => {
               const Icon = item.icon;
-              const activeTabGroup = ["news", "news_detail", "legal", "aitutor"].includes(activeTab) ? "quality" : activeTab;
+              const activeTabGroup = ["news", "news_detail", "legal"].includes(activeTab) ? "quality" : activeTab;
               const active = activeTabGroup === item.tab;
               return (
                 <button key={item.tab} type="button" onClick={() => handleNavigate(item.tab)} aria-current={active ? "page" : undefined} className={`app-desktop-nav-item ${active ? "is-active" : ""}`}>
@@ -1449,7 +1451,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           Màn hình hiện tại: {breadcrumbLabels[activeTab] || "Trang chủ"}
         </p>
         {/* 1. TOP APP BAR */}
-        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden lg:flex" : "flex"}`}>
+        <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden" : "flex"}`}>
           <div className="app-top-brand flex min-w-0 flex-1 items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
             <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-white/10 text-lg font-black text-[#e3c47c] lg:hidden" aria-hidden="true">
@@ -1567,7 +1569,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         {renderSyncBanners()}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden pb-0 pt-0 lg:py-6" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-3" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${activeTab}-${navigationSequence}`}
@@ -1690,6 +1692,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
                       onAnalyticsEvent={logAnalyticsEvent}
+                      onBack={() => handleNavigate("dashboard")}
                     />
                   );
                 }
@@ -1804,12 +1807,12 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           onConfirm={() => { setShowLogoutConfirm(false); void handleLogout(); }}
         />
 
-        {/* 3. Điều hướng chính trên điện thoại: 6 mục, Chất lượng luôn hiển thị. */}
-        <nav className="app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)]" id="bottom-navigation-dock" aria-label="Điều hướng chính">
-          <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-6 items-stretch px-0.5 py-0.5 text-center">
+        {/* 3. Điều hướng chính trên điện thoại: 7 mục gồm Hỏi AI trực tiếp, Chất lượng luôn hiển thị. */}
+        <nav className={`app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)] ${activeTab === "aitutor" ? "hidden" : ""}`} id="bottom-navigation-dock" aria-label="Điều hướng chính">
+          <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-7 items-stretch px-0.5 py-0.5 text-center">
             {mobileNavItems.map(item => {
               const Icon = item.icon;
-              const activeTabGroup = ["news", "news_detail", "legal", "aitutor"].includes(activeTab)
+              const activeTabGroup = ["news", "news_detail", "legal"].includes(activeTab)
                 ? "quality" : activeTab;
               const active = activeTabGroup === item.tab;
               return (
