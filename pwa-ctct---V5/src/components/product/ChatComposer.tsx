@@ -21,7 +21,7 @@ export interface ChatComposerProps {
 export function ChatComposer({
   value, onChange, onSubmit, disabled = false, loading = false,
   placeholder = "Nhập câu hỏi...", showDisclaimer = true,
-  disclaimer = "Không nhập nội dung mật · Đối chiếu văn bản chính thức.",
+  disclaimer = "Không nhập nội dung mật · Đối chiếu nguồn chính thức.",
   onOpenTools, onFocus
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -47,7 +47,7 @@ export function ChatComposer({
           <IconButton type="button" disabled={disabled || loading} variant="ghost" size="md"
             icon={<Plus size={22} />} aria-label="Mở công cụ hỗ trợ học tập" title="Công cụ hỗ trợ học tập"
             onClick={onOpenTools} className="shrink-0" />
-          <textarea ref={textareaRef} value={value} rows={1}
+          <textarea id="ai-question-input" ref={textareaRef} value={value} rows={1}
             onChange={event => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { composingRef.current = true; }}
@@ -55,11 +55,11 @@ export function ChatComposer({
             onFocus={onFocus}
             disabled={disabled || loading} placeholder={placeholder}
             aria-label="Nhập câu hỏi cho AI Chính trị viên" enterKeyHint="enter" autoComplete="off"
-            className="motion-interactive max-h-[140px] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[18px] bg-[var(--app-color-surface-soft)] px-4 py-2.5 text-base leading-6 focus:outline-none focus:ring-2 focus:ring-emerald-800/40" />
+            className="ai-composer-textarea motion-interactive max-h-[140px] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[18px] border-0 bg-[var(--app-color-surface-soft)] px-3.5 py-2.5 text-base leading-6 shadow-none outline-none focus:outline-none focus:ring-2 focus:ring-emerald-800/40" />
           <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
             icon={<Send size={20} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="ai-composer-send h-12 w-12 min-w-12 shrink-0 touch-manipulation" />
         </form>
-        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="ai-composer-disclaimer mx-auto mt-0.5 block max-w-[1040px] whitespace-normal break-words px-3 text-[11px] leading-4 text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
+        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="ai-composer-disclaimer mx-auto mt-0.5 block max-w-[1040px] truncate whitespace-nowrap px-2 text-center text-[10.5px] leading-4 text-[var(--app-color-text-muted)] sm:text-[11px]">{disclaimer}</AppCaption>}
       </div>
     </div>
   );

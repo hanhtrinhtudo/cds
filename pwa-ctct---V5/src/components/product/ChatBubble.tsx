@@ -1,4 +1,5 @@
 import React from "react";
+import { Check, Copy, Pencil, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
 import { AppCaption } from "../ui";
 
 export interface ChatSource {
@@ -16,6 +17,15 @@ export interface ChatBubbleProps {
   timestamp?: string;
   loading?: boolean;
   compact?: boolean;
+  actions?: {
+    copied?: boolean;
+    feedback?: "like" | "dislike" | null;
+    disabled?: boolean;
+    onCopy?: () => void;
+    onFeedback?: (value: "like" | "dislike") => void;
+    onRegenerate?: () => void;
+    onEditQuestion?: () => void;
+  };
 }
 
 export function ChatBubble({
@@ -25,12 +35,13 @@ export function ChatBubble({
   warnings = [],
   timestamp,
   loading = false,
-  compact = false
+  compact = false,
+  actions
 }: ChatBubbleProps) {
   const isAI = role === "model" || role === "system";
 
   return (
-    <div className={`motion-message mb-3 flex min-w-0 ${isAI ? "mr-auto w-full max-w-full sm:max-w-[96%]" : "ml-auto max-w-[88%] flex-row-reverse sm:max-w-[72%]"}`}>
+    <div className={`motion-message mb-2 flex min-w-0 ${isAI ? "mr-auto w-full max-w-full sm:max-w-[96%]" : "ml-auto max-w-[88%] flex-row-reverse sm:max-w-[72%]"}`}>
       <div
         className={[
           "min-w-0 max-w-full overflow-wrap-anywhere rounded-[var(--app-radius-compact)]",
@@ -52,6 +63,18 @@ export function ChatBubble({
           <AppCaption className={isAI ? "mt-1 text-[var(--app-color-text-muted)]" : "mt-1 text-red-100"}>
             {timestamp}
           </AppCaption>
+        )}
+
+        {isAI && !loading && actions && (
+          <div className="-ml-2 mt-0.5 flex items-center" aria-label="Thao tác với câu trả lời">
+            {actions.onCopy && <button type="button" disabled={actions.disabled} onClick={actions.onCopy} aria-label={actions.copied ? "Đã sao chép câu trả lời" : "Sao chép câu trả lời"} title={actions.copied ? "Đã sao chép" : "Sao chép"} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--app-color-text-muted)] hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] disabled:opacity-40">{actions.copied ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}</button>}
+            {actions.onFeedback && <>
+              <button type="button" disabled={actions.disabled} onClick={() => actions.onFeedback?.("like")} aria-label="Câu trả lời hữu ích" aria-pressed={actions.feedback === "like"} title="Hữu ích" className={`flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] disabled:opacity-40 ${actions.feedback === "like" ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"}`}><ThumbsUp size={17} aria-hidden="true" /></button>
+              <button type="button" disabled={actions.disabled} onClick={() => actions.onFeedback?.("dislike")} aria-label="Câu trả lời chưa tốt" aria-pressed={actions.feedback === "dislike"} title="Chưa tốt" className={`flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] disabled:opacity-40 ${actions.feedback === "dislike" ? "text-red-700" : "text-[var(--app-color-text-muted)]"}`}><ThumbsDown size={17} aria-hidden="true" /></button>
+            </>}
+            {actions.onRegenerate && <button type="button" disabled={actions.disabled} onClick={actions.onRegenerate} aria-label="Tạo lại câu trả lời" title="Tạo lại" className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--app-color-text-muted)] hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] disabled:opacity-40"><RotateCcw size={17} aria-hidden="true" /></button>}
+            {actions.onEditQuestion && <button type="button" disabled={actions.disabled} onClick={actions.onEditQuestion} aria-label="Chỉnh sửa câu hỏi" title="Chỉnh sửa câu hỏi" className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--app-color-text-muted)] hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] disabled:opacity-40"><Pencil size={17} aria-hidden="true" /></button>}
+          </div>
         )}
 
         {isAI && sources.length > 0 && (
