@@ -376,7 +376,44 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
       ||String(r.id)===String(ctx.recordId||"")
       ||String(r.payload.fileId)===String(ctx.fileId||"")
       ||titleNorm(r.payload.title)===titleNorm(ctx.lessonTitle||ctx.topicTitle))).slice(0,3);
-  if(!scoped.length){lastLessonContentDiagnostic="no_matching_published_lesson_file";return records;}
+  if(!scoped.length){
+    // Tài liệu đoàn kết trong picker là legacy material cds_material_<fileId>
+    // (version "Hiện hành", source "Tài liệu học tập"), không phải lesson
+    // record. Xác minh file thuộc catalog rồi đọc sections/tóm tắt legacy.
+    const fileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
+    const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
+    if(fileId&&catalogUrl){
+      try{
+        const call=async(action:string,payload:any)=>{
+          const u=new URL(catalogUrl);u.searchParams.set("action",action);u.searchParams.set("payload",JSON.stringify(payload));
+          const r=await fetch(u,{signal:AbortSignal.timeout(20_000)});const d:any=await r.json().catch(()=>null);
+          return d?.data??d;
+        };
+        const catalog=await call("tailieu.danh-sach",{"tu-khoa":ctx.lessonTitle||""});
+        const rows=Array.isArray(catalog?.items)?catalog.items:[];
+        const row=rows.find((x:any)=>String(x.fileId||x.fileID||x.id||x.ID||"")===fileId);
+        if(row){
+          const [sections,summary]=await Promise.all([
+            call("materials.sections",{fileId}).catch(()=>null),
+            call("ai.tom-tat",{fileId}).catch(()=>null)
+          ]);
+          const sectionText=(Array.isArray(sections?.items)?sections.items:[])
+            .map((x:any)=>String(x.content||x.text||x.summary||"").trim()).filter(Boolean).join("\n");
+          const summaryText=String(summary?.summary||summary?.tomtat||summary?.answer||summary?.text||"").trim();
+          const text=[sectionText,summaryText].filter(Boolean).join("\n").slice(0,45000);
+          if(text.length>=30){
+            lastLessonContentDiagnostic="legacy_catalog_indexed";
+            return [...records,{id:`cds_material_${fileId}`,type:"lesson",status:"published",payload:{
+              title:String(row["tieu-de"]||row.title||ctx.lessonTitle||"Tài liệu học tập"),
+              topicId:`cds_material_${fileId}`,source:String(row.source||row.nguon||row["chu-de"]||"Tài liệu học tập"),
+              versionLabel:String(row.versionLabel||row.version||"Hiện hành"),fileId,content:text,contentExtracted:true}}];
+          }
+          lastLessonContentDiagnostic="legacy_catalog_extract_empty";
+        }else lastLessonContentDiagnostic="legacy_catalog_no_matching_file";
+      }catch{lastLessonContentDiagnostic="legacy_catalog_timeout_or_network";}
+    }else lastLessonContentDiagnostic="no_matching_published_lesson_file";
+    return records;
+  }
   await Promise.all(scoped.map(async(r:any)=>{
     try{
       const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
