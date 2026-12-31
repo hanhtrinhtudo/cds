@@ -144,7 +144,9 @@ export function guardAIAnswer(answer:string,sources:ApprovedSource[],focus=""):{
   // numbers, dates, objects and conditions are discarded, so a reversed or
   // altered claim cannot be presented as an official conclusion.
   if(!ex.source.source||(["lesson","library","scenario"].includes(ex.source.type||"")&&!ex.source.versionLabel))return{ok:false,answer:AI_NO_SOURCE,citations:[]};
-  const clean=`Theo học liệu đã duyệt: “${ex.quote}” [S${idx}]\n\nNguồn đã duyệt: [S${idx}] ${ex.source.title}${ex.source.versionLabel?` · Phiên bản ${ex.source.versionLabel}`:""}${ex.source.source?` — ${ex.source.source}`:""}`;
+  // Nguồn/phiên bản hiển thị một lần ở mục Nguồn tham khảo của giao diện;
+  // không lặp dòng nguồn trong từng câu trả lời.
+  const clean=`Học liệu đã duyệt${ex.source.versionLabel?` · ${ex.source.versionLabel}`:""}: “${ex.quote}” [S${idx}]`;
   return{ok:true,answer:clean,citations:[ex.source]};
 }
 // The grounded endpoint publishes only a verbatim approved excerpt, so the
@@ -291,7 +293,7 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
   const focus=[question,ctx.questionText||"",...ctx.wrongAnswers.map(w=>w.questionText)].join(" ");
   const guarded=guardAIAnswer(answer,sources,focus);
   if(!guarded.ok)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
-  const lines=[`Căn cứ đã duyệt: ${guarded.answer.replace(/^Theo học liệu đã duyệt:\s*/,"")}`];
+  const lines=[guarded.answer];
   const explainable=ctx.verifiedContext ? ctx.wrongAnswers.filter(w=>w.correctText||w.explanation) : [];
   if(ctx.questionText||explainable.length){
     lines.push("","Giải thích để ôn tập (tham khảo, không phải xác nhận chính thức):");
@@ -308,8 +310,49 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
     if(!(ctx.verifiedContext&&ctx.explanation)&&!explainable.some(w=>w.explanation))
       lines.push("- Chưa có giải thích đã ghi cho câu sai; phần trên chỉ đối chiếu đáp án đã chọn với đáp án đúng và căn cứ đã duyệt.");
   }
-  lines.push("","Lưu ý: AI hỗ trợ học tập và tham khảo, không thay cán bộ giảng dạy. Khi áp dụng vào công việc chính thức, cần đối chiếu văn bản, hướng dẫn và chỉ đạo có thẩm quyền.");
   return{ok:true,answer:lines.join("\n"),citations:guarded.citations};
+}
+
+// Tóm tắt/Ôn tập là trích xuất xác định từ chính nguồn đã duyệt, không qua
+// diễn giải của model và không nới extractive guard. Tóm tắt chọn các câu
+// trung tâm; ôn tập biến các câu khác (nếu có) thành câu hỏi tự kiểm tra,
+// đáp án đối chiếu vẫn là câu nguyên văn kèm citation.
+export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AIExactContext):{ok:boolean;answer:string;citations:ApprovedSource[]}{
+  if(task!=="summary"&&task!=="review")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
+  const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
+  const seen=new Set<string>();
+  sources.forEach(source=>{
+    if(!source.source||(["lesson","library","scenario"].includes(source.type||"")&&!source.versionLabel))return;
+    const all=sentences(source.text).filter(x=>x.length>=20);
+    const freq=new Map<string,number>();
+    all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
+    all.forEach((quote,index)=>{
+      const key=norm(quote); if(seen.has(key))return; seen.add(key);
+      let score=0; distinctive(quote).forEach(w=>score+=freq.get(w)||0);
+      // Ưu tiên câu mở đầu/kết luận vừa phải; tránh câu quá dài chiếm answer.
+      score+=index===0?4:index===all.length-1?2:0;
+      if(quote.length>360)score-=3;
+      candidates.push({quote:quote.length>520?`${quote.slice(0,520).replace(/\s+\S*$/,"")}…`:quote,source,index,score});
+    });
+  });
+  if(!candidates.length)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
+  const ranked=[...candidates].sort((a,b)=>b.score-a.score||a.index-b.index);
+  const summaryPicks=ranked.slice(0,3).sort((a,b)=>a.index-b.index);
+  const citation=(pick:{source:ApprovedSource})=>`[S${sources.indexOf(pick.source)+1}]`;
+  if(task==="summary"){
+    return{ok:true,citations:[...new Set(summaryPicks.map(x=>x.source))],
+      answer:[`Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].join("\n")};
+  }
+  const summaryKeys=new Set(summaryPicks.map(x=>norm(x.quote)));
+  const reviewPool=ranked.filter(x=>!summaryKeys.has(norm(x.quote)));
+  const reviewPicks=(reviewPool.length?reviewPool:ranked).slice(0,3).sort((a,b)=>a.index-b.index);
+  const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
+  reviewPicks.forEach((pick,i)=>{
+    const cue=[...distinctive(pick.quote)].slice(0,4).join(" ");
+    lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
+      `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
+  });
+  return{ok:true,answer:lines.join("\n"),citations:[...new Set(reviewPicks.map(x=>x.source))]};
 }
 export function aiPromptForContext(question:string,sources:ApprovedSource[],ctx:AIExactContext):string{
   // Every task is quote selection from the approved source; the published
@@ -371,5 +414,7 @@ export function formatGeneralAIAnswer(answer:string):string{
     .split(/\n+/).filter(line=>!/^\s*(nguồn đã duyệt|nguồn tham khảo|căn cứ đã duyệt)\s*:/i.test(line))
     .join("\n").trim();
   const body=clean||"AI chưa tạo được nội dung tra cứu cho câu hỏi này. Đồng chí thử diễn đạt lại ngắn gọn hơn.";
-  return `Tra cứu chung — không phải học liệu đã duyệt hay nguồn chính thức:\n\n${body}\n\nLưu ý: Nội dung trên chỉ để tham khảo. Với quy định, chính sách, số liệu hoặc việc áp dụng chính thức, đồng chí cần đối chiếu văn bản và nguồn chính thức hiện hành.`;
+  // Nhãn phân biệt chỉ xuất hiện một lần; cảnh báo bảo mật/đối chiếu văn bản
+  // chính thức nằm cố định một dòng dưới composer, không lặp cuối mỗi answer.
+  return `Tra cứu chung · Không phải nguồn chính thức\n\n${body}`;
 }
