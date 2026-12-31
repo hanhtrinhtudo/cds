@@ -21,7 +21,7 @@ export interface ChatComposerProps {
 export function ChatComposer({
   value, onChange, onSubmit, disabled = false, loading = false,
   placeholder = "Nhập câu hỏi...", showDisclaimer = true,
-  disclaimer = "Không nhập nội dung mật · Đối chiếu nguồn chính thức.",
+  disclaimer = "Không nhập nội dung mật · Đối chiếu nguồn.",
   onOpenTools, onFocus
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -59,7 +59,7 @@ export function ChatComposer({
           <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
             icon={<Send size={20} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="ai-composer-send h-12 w-12 min-w-12 shrink-0 touch-manipulation" />
         </form>
-        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="ai-composer-disclaimer mx-auto mt-0.5 block max-w-[1040px] truncate whitespace-nowrap px-2 text-center text-[10.5px] leading-4 text-[var(--app-color-text-muted)] sm:text-[11px]">{disclaimer}</AppCaption>}
+        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="ai-composer-disclaimer mx-auto mt-0.5 block max-w-[1040px] whitespace-nowrap px-1 text-center text-[10px] leading-4 tracking-[-0.01em] text-[var(--app-color-text-muted)] sm:text-[11px]">{disclaimer}</AppCaption>}
       </div>
     </div>
   );
