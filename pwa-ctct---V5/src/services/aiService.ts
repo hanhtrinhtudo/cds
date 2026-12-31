@@ -45,6 +45,7 @@ export interface PoliticalAIResponse {
   model: string;
   provider: string;
   warnings: string[];
+  answerMode?: "grounded" | "general";
 }
 
 export type AIErrorCode =
@@ -355,7 +356,8 @@ const postAI = async (
     mode: (data.mode || request.mode) as PoliticalAIMode,
     model: String(data.model || getAIModel() || ""),
     provider: String(data.provider || getAIProvider()),
-    warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : []
+    warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : [],
+    answerMode: data.answerMode === "general" || data.answerMode === "grounded" ? data.answerMode : undefined
   };
 };
 
