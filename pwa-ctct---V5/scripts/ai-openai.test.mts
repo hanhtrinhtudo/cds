@@ -309,6 +309,15 @@ try {
   }) }, null)).body);
   assert.equal(selectedOverviewBody.data.answerMode, "grounded");
   assert.ok(selectedOverviewBody.data.answer.includes(goldenSentence));
+  const deicticOverviewBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "Đây là tài liệu gì, nói về nội dung gì?", mode: "DEEP",
+    context: { exact: { lessonTitle: goldenTitle, topicId: "topic_golden", topicTitle: goldenTitle,
+      versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+  }) }, null)).body);
+  assert.equal(deicticOverviewBody.data.answerMode, "grounded");
+  assert.ok(deicticOverviewBody.data.answer.includes(goldenSentence));
+  assert.ok(deicticOverviewBody.data.answer.includes("[S1]"));
+  assert.equal(deicticOverviewBody.data.sources[0].versionLabel, "golden-v1");
   const followUpBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
     question: "Ý thứ hai nghĩa là gì?", mode: "FAST",
     context: { exact: {}, conversation: [

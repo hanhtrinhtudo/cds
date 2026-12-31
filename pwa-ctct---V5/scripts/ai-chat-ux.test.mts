@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -188,3 +188,12 @@ ok(ai.includes("followUpToGrounded")&&ai.includes("lastModelMessage?.sources?.le
 ok(ai.includes("contextSnapshot")&&ai.includes("handleSendMessage(undefined, prompt.text, prompt.mode, prompt.task, true, prompt)")&&ai.includes("lastQuestion, true, lastQuestion")||ai.includes("true, lastQuestion"),"regenerate/retry reuse exact context snapshot without duplicate user message");
 ok(read("src/services/aiService.ts").includes('/^https:\\/\\//i.test(String(row.url))'),"source links https-only");
 console.log(`AI FULL-FUNCTION AUDIT PASS ${n}/${n}`);
+const deicticQuestion="Đây là tài liệu gì, nói về nội dung gì?";
+ok(isSelectedDocumentQuestion(deicticQuestion,selectedDocCtx)&&isDocumentBoundAIQuestion(deicticQuestion,selectedDocCtx),"deictic Đây là tài liệu gì keeps selected document");
+ok(canonicalAIQuestion(deicticQuestion,selectedDocCtx).includes(selectedDocRecord.payload.title)&&aiRetrievalQuery(deicticQuestion,selectedDocCtx).includes(selectedDocRecord.payload.title),"deictic overview canonical/retrieval uses exact selected title");
+const deicticSources=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(deicticQuestion,selectedDocCtx),[selectedDocRecord],3,aiScopeForContext(selectedDocCtx)),selectedDocCtx,deicticQuestion);
+ok(deicticSources.length===1&&deicticSources[0].text.includes("Đoàn kết quân nhân"),"deictic overview retrieves approved document body");
+ok(!isDocumentBoundAIQuestion("Bạn biết gì về Phan Bội Châu",selectedDocCtx),"clearly unrelated question still general despite selected document");
+ok(ai.includes("isDocumentBoundAIQuestion(question, {")&&ai.includes('response.answerMode === "general" && !documentBoundQuestion'),"UI and handler share document-bound classifier; general response cannot clear deictic context");
+console.log(`AI DEICTIC SELECTED-DOCUMENT FIX PASS ${n}/${n}`);
+
