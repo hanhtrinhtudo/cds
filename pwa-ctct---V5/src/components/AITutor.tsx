@@ -161,7 +161,7 @@ export default function AITutor({
 
   useEffect(() => {
     if (!activeTopicArg) return;
-    const matchingTopic = topics.find(topic => topic.id === activeTopicArg.id || topic.id === activeTopicArg.topicId);
+    const matchingTopic = topics.find(topic => topic.id === activeTopicArg.id || topic.id === activeTopicArg.topicId || topic.topicId === activeTopicArg.topicId);
     if (matchingTopic) setSelectedTopicId(matchingTopic.id);
     // Ngữ cảnh chính xác từ bài học/tình huống/tin tức/câu sai được giữ nguyên
     // để máy chủ truy xuất đúng phạm vi, không suy từ tiêu đề chung chung.
@@ -290,10 +290,10 @@ export default function AITutor({
     const exact = {
       task: inferredTask,
       lessonTitle: selectedTopic?.title || exactArg?.lessonTitle || exactArg?.title,
-      topicId: selectedTopic?.id || exactArg?.topicId,
+      topicId: selectedTopic?.topicId || selectedTopic?.id || exactArg?.topicId,
       topicTitle: selectedTopic?.title || exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
-      versionLabel: selectedTopic?.version || exactArg?.versionLabel,
-      source: (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : exactArg?.source),
+      versionLabel: selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel,
+      source: selectedTopic?.source || (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : exactArg?.source),
       scope: exactArg?.scope,
       questionText: exactArg?.questionText,
       chosenAnswer: exactArg?.chosenAnswer,
@@ -314,11 +314,11 @@ export default function AITutor({
         exact,
         currentMaterial: selectedTopic
           ? {
-              id: selectedTopic.id, topicId: selectedTopic.id,
+              id: selectedTopic.id, topicId: selectedTopic.topicId || selectedTopic.id,
               title: selectedTopic.title, category: selectedTopic.category,
               description: selectedTopic.description, objective: selectedTopic.objective,
               tags: selectedTopic.tags, references: selectedTopic.references,
-              versionLabel: selectedTopic.version, source: selectedTopic.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined
+              versionLabel: selectedTopic.versionLabel || selectedTopic.version, source: selectedTopic.source || (selectedTopic.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined)
             }
           : (exactArg ? { title: exactArg.title, topicId: exactArg.topicId, versionLabel: exactArg.versionLabel, source: exactArg.source, scope: exactArg.scope } : {}),
         weakTopics: (profile?.weakTopics || []).map(item => ({ id: item.topicId, title: item.topicTitle })),
