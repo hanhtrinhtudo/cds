@@ -344,15 +344,17 @@ await check("SEC-01 RBAC matrix: 5 roles x permissions, guest/pending/suspended 
 });
 
 await check("SEC-01 exam entry/submit + militia scope: own learner only, unit scope enforced", () => {
+  const now = Date.now();
   const openExam = { id: "exam-off", lifecycleStatus: "published", status: "active",
     questionCount: 5,
-    startDate: "2026-01-01T00:00:00", endDate: "2027-01-01T00:00:00" } as any;
+    startDate: new Date(now - 86_400_000).toISOString(),
+    endDate: new Date(now + 86_400_000).toISOString() } as any;
   assert.equal(permissionService.canStartExam(learnerA, openExam), true);
   for (const user of [instructor, officer, leader, admin, null]) {
     assert.equal(permissionService.canStartExam(user as any, openExam), false);
   }
   assert.equal(permissionService.canStartExam(learnerA, { ...openExam, lifecycleStatus: "draft", status: "draft" }), false);
-  assert.equal(permissionService.canStartExam(learnerA, { ...openExam, endDate: "2026-06-01T00:00:00" }), false);
+  assert.equal(permissionService.canStartExam(learnerA, { ...openExam, endDate: new Date(now - 3_600_000).toISOString() }), false);
   assert.equal(permissionService.canStartExam(learnerA, { ...openExam, questionCount: 0 }), false);
   assert.equal(permissionService.canStartExam(learnerA, { ...openExam, endDate: "" }), true);
   const own = { userId: "learnerA", status: "in_progress" } as any;
@@ -569,7 +571,8 @@ await check("SEC-03 AI handler local: unauth 401, cross-origin 403, exam/injecti
     assert.deepEqual(injection.data.warnings, ["AI_BOUNDARY"]);
     const noSource = JSON.parse((await call(
       { question: "Nội dung chuyên đề chưa có học liệu đã duyệt là gì?" })).body);
-    assert.deepEqual(noSource.data.warnings, ["NO_APPROVED_SOURCE"]);
+    assert.deepEqual(noSource.data.warnings,
+      ["NO_APPROVED_SOURCE", "LESSON_CONTENT_NO_MATCHING_PUBLISHED_LESSON_FILE"]);
     assert.equal(noSource.verified, false);
   } finally {
     // ================= FIX-03: Học tập không hiện 0/empty giả khi đang tải ====
