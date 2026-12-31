@@ -155,7 +155,7 @@ export function guardAIAnswer(answer:string,sources:ApprovedSource[],focus=""):{
   // Publish only the verbatim approved excerpt. Model paraphrase, negation,
   // numbers, dates, objects and conditions are discarded, so a reversed or
   // altered claim cannot be presented as an official conclusion.
-  if(!ex.source.source||(["lesson","library","scenario"].includes(ex.source.type||"")&&!ex.source.versionLabel))return{ok:false,answer:AI_NO_SOURCE,citations:[]};
+  // Lesson published là đã duyệt; thiếu source/version không loại trích dẫn thật.
   // Nguồn/phiên bản hiển thị một lần ở mục Nguồn tham khảo của giao diện;
   // không lặp dòng nguồn trong từng câu trả lời.
   const clean=`Học liệu đã duyệt${ex.source.versionLabel?` · ${ex.source.versionLabel}`:""}: “${ex.quote}” [S${idx}]`;
@@ -214,7 +214,7 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
 // ---------------------------------------------------------------------------
 export interface AIWrongAnswer { questionId?:string; questionText:string; chosenText?:string; correctText?:string; explanation?:string; topicTitle?:string; }
 export interface AIExactContext {
-  task?:string; recordId?:string; lessonTitle?:string; topicId?:string; topicTitle?:string;
+  task?:string; recordId?:string; fileId?:string; lessonTitle?:string; topicId?:string; topicTitle?:string;
   versionLabel?:string; source?:string; scope?:string;
   questionText?:string; chosenAnswer?:string; correctAnswer?:string; explanation?:string;
   wrongAnswers:AIWrongAnswer[]; remediationTitle?:string; activeOfficialExam?:boolean; verifiedContext?:boolean; taskOrigin?:string;
@@ -238,6 +238,7 @@ export function normalizeAIContext(payload:any):AIExactContext{
     task:clip(exact.task||ctx.task||p.task,40)||undefined,
     taskOrigin:clip(exact.taskOrigin||ctx.taskOrigin||p.taskOrigin,20)||undefined,
     recordId:clip(exact.recordId||material.recordId||material.id||p.recordId,160)||undefined,
+    fileId:clip(exact.fileId||material.fileId||p.fileId,160)||undefined,
     lessonTitle:clip(exact.lessonTitle||material.title||p.materialTitle,300)||undefined,
     topicId:clip(exact.topicId||material.topicId||material.id||p.topicId,120)||undefined,
     topicTitle:clip(exact.topicTitle||material.topicTitle||review.title,300)||undefined,
@@ -381,7 +382,6 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
   const seen=new Set<string>();
   sources.forEach(source=>{
-    if(!source.source||(["lesson","library","scenario"].includes(source.type||"")&&!source.versionLabel))return;
     const all=sentences(source.text).filter(x=>x.length>=20);
     const freq=new Map<string,number>();
     all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
