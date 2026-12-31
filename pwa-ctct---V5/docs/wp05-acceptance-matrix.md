@@ -399,3 +399,78 @@ Phạm vi vòng này: chỉ UI/test/docs. Không business/API/RBAC/schema, khôn
 - **Lớp tương tác lịch sử chỉ xem:** buổi đã kết thúc/bị hủy hoặc đã qua `endsAt` đều là lịch sử, kể cả bản ghi gốc còn “Đã phát hành” như 2 phiên 26/12. Trạng thái hiển thị “Lịch sử — đã qua thời gian buổi học, chỉ xem” kèm bản ghi gốc; ẩn Kết thúc/Hủy/Phê duyệt/Công bố/Đăng ký, nút điểm danh Có mặt/Vắng/Có phép và biểu mẫu giao học bù. Danh sách đưa buổi hiện tại lên trước, lịch sử xếp sau. Câu hỏi tương tác và dropdown chọn buổi phát câu hỏi chỉ nhận buổi `published` chưa qua thời gian kết thúc; câu của buổi cũ nằm mục lịch sử, không trả lời/đóng được.
 - **Đánh giá nhãn duy nhất:** dropdown “Học viên được đánh giá” luôn kèm thôn/bản, nhóm lực lượng, chức vụ và đơn vị khi có; bản ghi trùng nguyên văn vẫn được phân biệt bằng số thứ tự hiển thị, không lộ ID. Thẻ kết quả đánh giá cũng dùng nhãn duy nhất theo người học/kỳ/đơn vị/kết luận/người ghi.
 - **Regression local PASS:** WP-01; WP-02; WP-03 batch1–4; WP-04 (news 96, WP-04 167, Golden local 166); WP-05 **440 assertions + responsive**; WP-06 toàn bộ (backend 1222, integration 28/28, evidence 12/12, a11y static Critical=0/Serious=0/Moderate=1 đã biết, release 10/10, exam-backends 257, live-verifier 140); AI; admin-display 51; lint; build main JS 769,67 kB/gzip 241,47 kB, CSS 146,54 kB/gzip 26,34 kB. Bằng chứng local không thay live Admin/Người học, ảnh, NVDA/VoiceOver, hiệu năng baseline, rollback thật và 7 Release Gate.
+
+## Chốt đối chiếu WP-05 FINAL tại HEAD `d936ca2` (2026-12-31)
+
+**Kết luận: CHƯA HOÀN THÀNH — WP-05 FINAL chưa DONE, chưa tuyên bố `WP-05 FINAL — DONE — PRODUCTION UI/UX VERIFIED`.** Đối chiếu 25 tiêu chí: **21 PASS, 4 PARTIAL/BLOCKED**. Mã chưa đóng: **UI-F05, UI-F20, UI-F21, UI-F25**. Không suy PASS từ bằng chứng thiếu; không merge main, không Production. Production vẫn NO-GO, 7 Release Gate vẫn chờ phê duyệt phát hành riêng, rollback deployment thật vẫn chưa thực hiện.
+
+### Định danh bản kiểm chứng và cách ly TEST/Production
+
+- PR #4, branch `nang-cap-desktop-quan-khu`, HEAD `d936ca20fdedae560bc84fcfb6c1f401e972b125`.
+- GitHub Actions **#938 SUCCESS**; Netlify Deploy Preview `https://deploy-preview-4--cdspct.netlify.app` ready đúng HEAD; Deploy ID `6b35b289b14bb76c3fe58d2c`.
+- Backend TEST: Auth **v80**, Kiểm tra **v14**, Thi thử **v13**.
+- Preview fail-closed vào backend TEST; learner-RBAC probe 5/5 bị từ chối, `leakedRows=0`, commitRef `d936ca2`; WP-06 verifier 39/39 xác nhận manifest/pagination/RBAC/remediation/Golden/a11y/backup. Không ghi dữ liệu thật, không mở khóa sổ Phòng HC-KT, không merge/Production.
+
+### Bằng chứng live tại HEAD cuối
+
+- **Người học synthetic:** đi trực tiếp Trang chủ, Học tập, Ôn tập, Kiểm tra, Hồ sơ, Khám phá, AI, Tin tức; các phân hệ tải được, không nộp/sửa dữ liệu. Hồ sơ/tóm tắt/lịch sử đã đối chiếu nhất quán ở vòng kiểm chứng liền trước và không còn mâu thuẫn trong traversal HEAD cuối; 1 mục chờ đồng bộ được ghi rõ là chưa được máy chủ xác nhận và chưa tính vào kết quả chính thức, không bị xóa hoặc tính giả.
+- **Admin synthetic:** đi trực tiếp Tổng quan, Kế hoạch, Bài giảng, Tổ chức giáo dục/Lớp tương tác, Kiểm tra, Người học, Chất lượng, Báo cáo, Quản trị cùng tab/form/dialog/detail/state; nhãn nút/option và phạm vi số liệu được phân biệt, lịch sử Lớp tương tác chỉ xem, số liệu chính đối chiếu được giữa Tổng quan/Kiểm tra/Chất lượng/Báo cáo. Không sửa/xóa/khóa/nộp thủ công.
+- **Verifier live:** WP-05 `?wp05_verify=1` **21/21 PASS cho Người học và 21/21 PASS cho Admin**; Golden-25 **25/25 PASS**; WP-06 `?wp06_verify=1` **39/39 PASS**, FAIL=0, BLOCKED=0; learner probe PASS, `leakedRows=0`.
+- **Regression local PASS:** WP-01; WP-02; WP-03 batch1–4; WP-04 (news 96, WP-04 167, Golden local 166 assertions); WP-05 **440 assertions + responsive**; WP-06 toàn bộ (backend 1222, integration 28/28, evidence 12/12, a11y static Critical=0/Serious=0/Moderate=1 đã biết, release 10/10, exam-backends 257, live-verifier 140); AI; admin-display 51; lint; build main JS 769,67 kB/gzip 241,47 kB, CSS 146,54 kB/gzip 26,34 kB.
+
+### Contrast / responsive / touch / accessibility
+
+- Dark navigation/onDark: chữ trắng trên xanh đậm **11,46:1**; muted/breadcrumb ancestor **9,07:1**; accent/focus/icon **8,72:1**; hover **7,47:1**; active **5,89:1**; border **3,07:1**; disabled **7,0:1**; breadcrumb current 11,46:1, hover 6,39:1, active 4,90:1; role badge inverse chữ xanh đậm trên trắng 11,46:1. Các tỷ lệ vượt ngưỡng chữ thường 4,5:1 và icon chức năng 3:1.
+- Responsive live exact cả hai vai trò tại **320/375/390/768/1024/1280/1440/1920px**: `innerWidth = scrollWidth = bề rộng đích`, không offender tràn ngang, h1=1, unnamed=0; Người học controls=12, Admin controls=15 tại mỗi mốc. Bảng cuộn trong khung focusable/có nhãn, dialog vừa viewport, không dùng che tràn toàn trang.
+- Touch target đạt sàn **44×44px** trong verifier live cả hai vai trò; focus/dialog/Escape/live-region/heading/landmark đạt trong phạm vi probe. Accessibility tree/probe **không thay** NVDA/VoiceOver thật; UI-F20 giữ PARTIAL/BLOCKED screen reader thật.
+
+### Ảnh capture desktop/mobile
+
+- Capture route TEST-only đã mở trên Preview, nhưng viewport trình duyệt kiểm chứng cố định nên ảnh chỉ **EXACT tại 1920px**; các mốc 320/375/390/768/1024/1280/1440 là **MISMATCH** vì actual viewport không đổi được tới bề rộng yêu cầu. Đo iframe responsive của verifier là exact đủ 8 mốc, nhưng không thay ảnh chụp thật Admin/Người học 390/1440 theo capturePlan.
+- Vì chưa có đủ ảnh desktop/mobile Admin + Người học đúng kích thước tại HEAD cuối, UI-F05 và UI-F25 giữ PARTIAL. Không ghi ảnh MISMATCH thành bằng chứng EXACT.
+
+### Danh sách thành phần thừa đã loại/gộp (removal list)
+
+- Tiêu đề/mô tả/slogan lặp, KPI/thẻ đếm trùng, badge thường trực/trang trí, khối rỗng không mục đích, card lồng và khoảng trắng thừa trên Admin/Người học.
+- Tên API, mã lượt/attempt ID, mã đơn vị/kỳ thô, build/debug, hướng dẫn kỹ thuật Apps Script và khối debug nhận diện đơn vị khỏi UI thường; verifier chỉ gated TEST.
+- Checkbox ghi nhớ đăng nhập không handler, banner offline/xem trước trùng, liên kết kho Công báo trùng ở empty state, click trùng trên thẻ bài học, CSS ẩn caption.
+- Tiến độ bắt buộc Trang chủ/Hồ sơ gộp về một nguồn hiển thị; khối Học tập trung/điểm danh không lặp trên mọi tab Tổ chức giáo dục; nhật ký/nguồn số liệu/bộ lọc phụ/thao tác phụ thu gọn hoặc chuyển vùng phụ.
+- Nút primary cạnh tranh được hạ secondary/dangerOutline theo khu vực; nhãn lọc “Tất cả …” phân biệt theo trường; nhãn nút/option/trạng thái trùng được phân biệt bằng ngữ cảnh nghiệp vụ; danh sách dài có phân trang hiển thị thay vì dồn toàn bộ; lịch sử Lớp tương tác chỉ xem, không còn thao tác stale.
+- Giữ lại nội dung nghiệp vụ bắt buộc, lỗi/xác nhận nguy hiểm, căn cứ bồi dưỡng/kiểm tra lại, trạng thái khóa sổ và thông tin kiểm tra/giám sát cần thiết.
+
+### Hiệu năng và giới hạn so baseline
+
+- Build local HEAD cuối: main JS **769,67 kB / gzip 241,47 kB**, CSS **146,54 kB / gzip 26,34 kB**; lint/build PASS. Verifier live ghi nhận tải trang trong ngân sách probe tại HEAD cuối.
+- **Không tuyên bố PASS hiệu năng so baseline cùng điều kiện:** baseline WP-05 FINAL `5124a67` không có archive/build thật trong repo local để build/serve/chạy xen kẽ baseline/final ≥5 lượt cùng phiên, cùng máy và cùng phương pháp; công cụ so sánh trả BLOCKED khi thiếu baseline thật. Số localhost/mock/probe không thay phép đo baseline/final cùng điều kiện hoặc latency Preview/Apps Script thật. UI-F21 giữ **PARTIAL/BLOCKED baseline**.
+
+### Đối chiếu UI-F01..25 tại HEAD `d936ca2`
+
+| ID | Bằng chứng chốt | Trạng thái |
+|---|---|---|
+| UI-F01 | Audit live trực tiếp Admin toàn phân hệ + Người học mọi màn hình chính tại HEAD cuối | PASS |
+| UI-F02 | Removal list đã triển khai và kiểm chứng live; không còn nhãn/thành phần thừa đã ghi nhận | PASS |
+| UI-F03 | Một h1/màn hình trong verifier cả hai vai trò; tiêu đề/nhãn cấu trúc phân biệt | PASS |
+| UI-F04 | Không thấy API/attempt ID/debug trong UI thường ở live traversal; verifier TEST gated | PASS |
+| UI-F05 | Nhận diện xanh quân đội/đỏ cảnh báo live; thiếu ảnh desktop/mobile đúng kích thước HEAD cuối | PARTIAL |
+| UI-F06 | Typography live Admin/Người học đọc được, nội dung chính không bị nhãn phụ lấn | PASS |
+| UI-F07 | Component/token dùng chung; WP-05 verifier 21/21 cả hai vai trò | PASS |
+| UI-F08 | Điều hướng Admin/Người học đi trực tiếp được; nhãn/aria phân biệt | PASS |
+| UI-F09 | Admin toàn phân hệ, tab/form/dialog/detail/state kiểm chứng trực tiếp | PASS |
+| UI-F10 | Người học mọi màn hình chính kiểm chứng trực tiếp; Hồ sơ nhất quán, sync chờ ghi rõ | PASS |
+| UI-F11 | Tổng quan live, KPI/phạm vi đối chiếu được, lỗi tải không thành 0 | PASS |
+| UI-F12 | Báo cáo live, lọc/CSV/phạm vi và số liệu đối chiếu được | PASS |
+| UI-F13 | Form Admin/Người học, nhãn/required/date aria và dialog live/verifier PASS | PASS |
+| UI-F14 | Một primary/khu vực, secondary/danger phân cấp; verifier PASS | PASS |
+| UI-F15 | Loading không số 0 giả; stale/sync warning ghi đúng nguồn/trạng thái | PASS |
+| UI-F16 | Empty/error/success phân biệt; lịch sử stale chỉ xem, sync chờ không tính giả | PASS |
+| UI-F17 | Tiếng Việt, kỳ tháng Việt, định dạng số/ngày Việt; không thuật ngữ kỹ thuật thừa | PASS |
+| UI-F18 | Responsive live exact 320/375/390/768/1024/1280/1440/1920 cả Admin và Người học | PASS |
+| UI-F19 | Touch target ≥44×44px trong verifier live cả hai vai trò | PASS |
+| UI-F20 | A11y DOM/probe live PASS; chưa NVDA/VoiceOver thật | PARTIAL/BLOCKED screen reader |
+| UI-F21 | Build/probe live có; chưa baseline/final xen kẽ cùng điều kiện | PARTIAL/BLOCKED baseline |
+| UI-F22 | Regression WP-01..06 + AI/admin-display/lint/build local PASS; WP-06 live 39/39 | PASS |
+| UI-F23 | Golden-25 live 25/25 tại HEAD cuối | PASS |
+| UI-F24 | Actions #938 SUCCESS; lint/build local PASS | PASS |
+| UI-F25 | Preview đúng HEAD/Deploy ID, live traversal/verifier đủ; ảnh capture MISMATCH trừ 1920, thiếu ảnh 390/1440 Admin+Người học | PARTIAL |
+
+**Tổng đối chiếu:** **21 PASS, 4 PARTIAL/BLOCKED** (UI-F05, UI-F20, UI-F21, UI-F25), 0 tiêu chí được suy PASS từ bằng chứng thiếu. Vì chưa đủ 25/25 PASS bằng bằng chứng trực tiếp, **không tuyên bố DONE**. Việc còn lại để đóng: chụp thật Admin + Người học 390/1440 đúng viewport (và lưu ảnh theo capturePlan), NVDA/VoiceOver thật hoặc quyết định phạm vi riêng của Product Owner, đo hiệu năng baseline/final cùng điều kiện; sau mọi sửa code phải rerun learner probe → Admin/Golden/WP-05/WP-06 verifier tại HEAD mới.
