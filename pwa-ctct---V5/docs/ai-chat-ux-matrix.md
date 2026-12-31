@@ -30,3 +30,10 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Nguyên nhân thiếu học liệu: preset generic “bài/chuyên đề đang chọn” từng gửi khi chưa chọn, đồng thời exactArg/recentPractice có thể thắng tài liệu vừa chọn làm lệch chủ đề. Không giả nguồn.
 - Prompt Golden chuẩn live: chọn tài liệu **TEST WP04 Golden bài học kiểm chứng AI**, bấm **Dùng tài liệu này**, hỏi: “Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?” Kỳ vọng nguồn Golden `golden-v1`, nội dung người bàn giao/người nhận/thời điểm chuyển ca. Preset Tóm tắt/Ôn tập chỉ bấm sau khi đã chọn tài liệu này.
 - Local: ai-chat-ux 28/28, AI PASS, WP04 PASS (Golden 166), WP05 440, WP06 PASS, lint/build PASS. Chờ upload + live verify, chưa DONE.
+
+## Khắc phục Golden refusal HEAD fb7b3e3 (2026-12-31)
+
+- Nguyên nhân gốc: `publishedRecordToTopic` đặt `LearningTopic.id=record.id` (lessonId) và làm mất `payload.topicId`; AITutor gửi lessonId làm `exact.topicId`. Backend/retrieval khóa nguồn theo `payload.topicId` riêng (`topic_wp04_golden_<runId>`), nên exact scope loại Golden và trả `NO_APPROVED_SOURCE`/insufficient. Golden verifier PASS vì seed và gửi đúng `topicId`, `versionLabel=golden-v1`, `source=TEST WP04 Golden fixture`, title chuẩn; dữ liệu TEST không thiếu.
+- Sửa: `LearningTopic.topicId` bảo toàn `payload.topicId`, đồng thời bảo toàn `source/versionLabel`; AITutor gửi `selectedTopic.topicId` cho exact/currentMaterial và khớp active context theo topicId. Không đổi backend, citation guard, RBAC hay giả nguồn.
+- Regression: record `lesson_wp04_golden_run` + payload `topic_wp04_golden_run`: scope lessonId cho 0 nguồn, scope payload topicId cho 1 nguồn Golden. ai-chat-ux 32/32, AI PASS, Golden 166, WP04 PASS, WP05 440, WP06 integration 28/28, lint/build PASS.
+- Cần upload + live verify prompt Golden chuẩn trên Preview TEST; chưa DONE cho tới khi UI trả nguồn `golden-v1`.
