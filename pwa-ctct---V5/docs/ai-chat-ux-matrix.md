@@ -21,3 +21,12 @@ Baseline PR #4 docs `9d2294c`, code `d936ca2`. Không đổi AI Service/backend/
 | 15 | Ảnh trước/sau + phiên AI TEST | UNVERIFIED | Cần browser Preview sau upload |
 
 Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
+
+## Khắc phục live HEAD fda386d (2026-12-31)
+
+- Sync notice trong AI focus: pill nổi gọn, không chiếm layout hội thoại/composer, không tự mở khi signature/tab đổi; chỉ mở khi người dùng bấm Xem, panel tối đa 40dvh. Hội thoại giữ flex còn lại, mục tiêu ≥75% trạng thái thường cần đo lại live.
+- Escape đóng header menu/tools/context và trả focus; tools tự focus nút đóng khi mở.
+- Chọn tài liệu: xóa exactArg cũ, hiện “Đã chọn” + “Dùng tài liệu này”; request ưu tiên selectedTopic cho lesson/topic/version/source. Preset tài liệu không gửi generic khi chưa chọn nguồn.
+- Nguyên nhân thiếu học liệu: preset generic “bài/chuyên đề đang chọn” từng gửi khi chưa chọn, đồng thời exactArg/recentPractice có thể thắng tài liệu vừa chọn làm lệch chủ đề. Không giả nguồn.
+- Prompt Golden chuẩn live: chọn tài liệu **TEST WP04 Golden bài học kiểm chứng AI**, bấm **Dùng tài liệu này**, hỏi: “Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?” Kỳ vọng nguồn Golden `golden-v1`, nội dung người bàn giao/người nhận/thời điểm chuyển ca. Preset Tóm tắt/Ôn tập chỉ bấm sau khi đã chọn tài liệu này.
+- Local: ai-chat-ux 28/28, AI PASS, WP04 PASS (Golden 166), WP05 440, WP06 PASS, lint/build PASS. Chờ upload + live verify, chưa DONE.
