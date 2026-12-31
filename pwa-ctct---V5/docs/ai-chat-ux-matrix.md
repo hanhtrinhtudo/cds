@@ -37,3 +37,9 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Sửa: `LearningTopic.topicId` bảo toàn `payload.topicId`, đồng thời bảo toàn `source/versionLabel`; AITutor gửi `selectedTopic.topicId` cho exact/currentMaterial và khớp active context theo topicId. Không đổi backend, citation guard, RBAC hay giả nguồn.
 - Regression: record `lesson_wp04_golden_run` + payload `topic_wp04_golden_run`: scope lessonId cho 0 nguồn, scope payload topicId cho 1 nguồn Golden. ai-chat-ux 32/32, AI PASS, Golden 166, WP04 PASS, WP05 440, WP06 integration 28/28, lint/build PASS.
 - Cần upload + live verify prompt Golden chuẩn trên Preview TEST; chưa DONE cho tới khi UI trả nguồn `golden-v1`.
+
+## Khắc phục live HEAD 43e7056 (2026-12-31)
+
+- Vào Hỏi AI trực tiếp lần đầu: AITutor tự gọi nạp `publishedLessons` khi mount và mỗi lần mở dấu cộng/menu công cụ/Đổi tài liệu; App khử trùng lượt nạp đồng thời. Picker có trạng thái đang tải (khóa select), lỗi/stale kèm Thử lại, trống thật phân biệt lỗi; không còn phụ thuộc mở Bài học trước để thấy Golden.
+- AI focus mobile: bottom navigation gắn `app-bottom-nav--ai-focus`, CSS `display:none !important` dưới 1024px (thắng rule display cũ), tự khôi phục khi rời AI vì class chỉ áp khi `activeTab=aitutor`.
+- Local: ai-chat-ux 36/36, AI PASS, WP04 PASS (Golden 166), WP05 440, WP06 PASS, lint/build PASS. Cần upload + live verify picker Golden lần đầu và ảnh 390 không bottom nav; chưa DONE.
