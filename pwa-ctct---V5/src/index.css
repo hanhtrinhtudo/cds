@@ -2940,8 +2940,24 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
 .ai-workspace { height: var(--ai-visual-viewport-height, 100dvh); }
 @media (max-width: 1023px) {
   .app-bottom-nav--ai-focus { display: none !important; }
+  /* Bàn phím thật: khóa khung AI vào visual viewport (kể cả offsetTop khi
+     iOS/Android cuộn trang để lộ ô nhập), nên header ở trên cùng vùng nhìn
+     thấy còn composer + disclaimer luôn nằm ngay trên bàn phím. */
+  .ai-workspace {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--ai-visual-viewport-top, 0px);
+    height: var(--ai-visual-viewport-height, 100dvh);
+    max-height: var(--ai-visual-viewport-height, 100dvh);
+    z-index: 40;
+  }
+  html.ai-keyboard-open, html.ai-keyboard-open body { overscroll-behavior: none; }
+  /* Khi bàn phím mở, safe-area đáy nằm dưới bàn phím; giữ đệm nhỏ cố định
+     để disclaimer không bị đẩy xuống vùng bị che. */
+  html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }
+  .ai-composer-send { min-width: 48px; min-height: 48px; }
 }
-@media (min-width: 1024px) { .ai-workspace { height: 100%; } }
+@media (min-width: 1024px) { .ai-workspace { position: static; height: 100%; } }
 
 /* AI focus sync lives inside the 56px AI header when collapsed, so it does
    not consume conversation height. Expanded details overlay below header. */

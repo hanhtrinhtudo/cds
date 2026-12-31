@@ -1607,9 +1607,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           <AnimatePresence mode="wait">
             <motion.div
               key={`${activeTab}-${navigationSequence}`}
-              initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 6 }}
+              initial={{ opacity: 0, y: prefersReducedMotion || activeTab === "aitutor" ? 0 : 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }}
+              exit={{ opacity: 0, y: prefersReducedMotion || activeTab === "aitutor" ? 0 : -4 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
               className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}
             >
