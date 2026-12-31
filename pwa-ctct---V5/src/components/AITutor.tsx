@@ -21,6 +21,7 @@ import { permissionService } from "../services/permissionService";
 import { parseTutorTextBlocks } from "../utils/aiTutorText";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { formatViScore } from "../utils/display";
+import { isDocumentBoundAIQuestion } from "../utils/aiGuard";
 
 interface AITutorProps {
   user: User;
@@ -480,8 +481,16 @@ export default function AITutor({
     const lastModelMessage = [...messages].reverse().find(message => message.role === "model");
     const followUpToGrounded = Boolean(lastModelMessage?.sources?.length) &&
       /(ý (thứ )?(nhất|hai|ba|tư|năm|đó|này)|nội dung (đó|này|trên)|câu trả lời trên|tiếp tục|giải thích thêm|nói rõ hơn|vì sao vậy|thế còn)/i.test(question);
+    const selectedForClassification = contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic;
+    const exactForClassification = contextSnapshot ? contextSnapshot.exactArg : exactArg;
     const documentBoundQuestion = Boolean(customTask) || isSmallTalkQuestion(question) || followUpToGrounded || Boolean(contextSnapshot?.selectedTopic || contextSnapshot?.exactArg?.title) ||
-      /(theo|trong|dựa trên|căn cứ).{0,30}(tài liệu|bài học|học liệu|chuyên đề|nguồn đã duyệt|văn bản đã duyệt)|(tài liệu|bài học|học liệu|chuyên đề) (này|đang chọn|đã chọn|trên)|(tóm tắt|ôn tập|giải thích).{0,30}(tài liệu|bài học|chuyên đề) (này|đang chọn|đã chọn)|(học liệu|nguồn) đã duyệt|chuyên đề.{0,50}(học liệu|tài liệu)/i.test(question);
+      isDocumentBoundAIQuestion(question, {
+        task: customTask, taskOrigin: customTask ? "preset" : undefined,
+        lessonTitle: selectedForClassification?.title || exactForClassification?.lessonTitle || exactForClassification?.title,
+        topicId: selectedForClassification?.topicId || selectedForClassification?.id || exactForClassification?.topicId,
+        topicTitle: selectedForClassification?.title || exactForClassification?.topicTitle,
+        wrongAnswers: []
+      });
     const clearSelectedForGeneral = contextSnapshot ? Boolean(contextSnapshot.ignoreSelectedContext) : !documentBoundQuestion && Boolean(selectedTopic || exactArg?.title);
     if (clearSelectedForGeneral) {
       setSelectedTopicId("");
@@ -527,7 +536,7 @@ export default function AITutor({
       // khỏi header/payload lượt sau, tránh hiển thị chuyên đề không liên
       // quan (vd Dân tộc tôn giáo) cạnh câu hỏi Hoàng Hoa Thám. Preset và
       // câu grounded vẫn giữ đúng tài liệu; chào hỏi không làm mất ngữ cảnh.
-      if (response.answerMode === "general" && !customTask && !isSmallTalkQuestion(question)) {
+      if (response.answerMode === "general" && !documentBoundQuestion && !customTask && !isSmallTalkQuestion(question)) {
         setSelectedTopicId("");
         setExactArg(null);
         setContextDetailOpen(false);
