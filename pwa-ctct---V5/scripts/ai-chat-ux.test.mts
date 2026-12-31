@@ -21,4 +21,10 @@ ok(ai.includes("reuseExistingMessage")&&ai.includes("Thử lại"),"retry no dup
 ok(ai.includes("sessionStorage")&&ai.includes("cds_ai_draft"),"draft retained");
 ok(ai.includes("activeOfficialExam")&&ai.includes("Không nhập nội dung mật")||composer.includes("Không nhập nội dung mật"),"exam block + warning");
 ok(ai.includes("isNearBottomRef"),"smart autoscroll");
+ok(app.includes("renderSyncBanners(activeTab === \"aitutor\")")&&css.includes(".app-sync-banners-ai{position:absolute"),"AI sync floating compact, no layout/composer cover");
+ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
+ok(ai.includes('event.key !== "Escape"')&&ai.includes("menuButtonRef.current?.focus()")&&ai.includes("toolsButtonRef.current?.focus()"),"Escape closes menu/tools and returns focus");
+ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"document select clears stale exact context and confirms");
+ok(ai.includes("topicTitle: selectedTopic?.title || exactArg?.topicTitle"),"selected document wins request context");
+ok(ai.includes("chọn tài liệu học tập trước"),"document presets require selected source, no generic fake source");
 console.log(`AI CHAT UX PASS ${n}/${n}`);
