@@ -183,6 +183,7 @@ try {
   let generalCalls = 0;
   let recordsCalls = 0;
   let pdfLessonMode=false;
+  let legacyPdfMode=false;
   let modelCalls = 0;
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
@@ -201,13 +202,19 @@ try {
           ? "Thủ đô của Pháp là Paris. [S1]"
           : "Chưa đủ căn cứ từ học liệu đã duyệt." });
       }
-      return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : `“${goldenSentence}” [S1]` });
+      return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : promptText.includes("thong nhat y chi") ? "“Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.” [S1]" : `“${goldenSentence}” [S1]` });
+    }
+    if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) {
+      const content="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Quan he doan ket ran nut khi thieu ton trong, thieu lang nghe va xu ly mau thuan khong kip thoi.) Tj ET";
+      const compressed=deflateSync(Buffer.from(content));
+      const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+      return new Response(pdf,{status:200,headers:{"content-type":"application/pdf","content-length":String(pdf.length)}});
     }
     if (target.includes("catalog.example")) {
       const action = new URL(target).searchParams.get("action");
       if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[{fileId:"legacy_doan_ket","tieu-de":"Xây dựng mối quan hệ đoàn kết quân nhân","chu-de":"Tài liệu học tập"}]}});
-      if (action === "materials.sections") return jsonResponse(200,{ok:true,data:{items:[{content:"Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ."}]}});
-      if (action === "ai.tom-tat") return jsonResponse(200,{ok:true,data:{summary:"Xây dựng mối quan hệ đoàn kết quân nhân góp phần giữ vững kỷ luật và sức mạnh chiến đấu của đơn vị."}});
+      if (action === "materials.sections") return jsonResponse(200,{ok:true,data:{items:legacyPdfMode?[]:[{content:"Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ."}]}});
+      if (action === "ai.tom-tat") return jsonResponse(200,{ok:true,data:legacyPdfMode?{}:{summary:"Xây dựng mối quan hệ đoàn kết quân nhân góp phần giữ vững kỷ luật và sức mạnh chiến đấu của đơn vị."}});
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
@@ -216,6 +223,10 @@ try {
     if (action === "quality_records_list") {
       recordsCalls += 1;
       if (recordsFailure) return jsonResponse(200, { ok: false, code: "SERVER_ERROR", error: "boom" });
+      if(legacyPdfMode)return jsonResponse(200,{ok:true,records:[{
+        id:"lesson_duplicate_title",type:"lesson",status:"published",
+        payload:{topicId:"topic_duplicate",title:"Xây dựng mối quan hệ đoàn kết quân nhân",content:"",
+          source:"Tài liệu học tập",versionLabel:"Hiện hành",fileId:"different_lesson_file",fileName:"tai-lieu-khong-duoi",fileExt:""}}]});
       if(pdfLessonMode)return jsonResponse(200,{ok:true,records:[{
         id:"lesson_doan_ket_pdf",type:"lesson",status:"published",
         payload:{topicId:"topic_doan_ket",title:"Xây dựng mối quan hệ đoàn kết quân nhân",content:"",
@@ -414,6 +425,22 @@ try {
   assert.ok(pdfSummary.data.answer.includes("[S1]"));
   assert.ok(!pdfSummary.data.answer.includes(".pdf"));
   pdfLessonMode=false;
+  // Shape live 262a221: chọn legacy cds_material, record trùng tiêu đề có
+  // file khác, sections/summary rỗng, PDF Drive 27 trang có text thật.
+  process.env.CDS_PREVIEW_CATALOG_URL="https://catalog.example/exec";
+  legacyPdfMode=true;
+  const legacyPdfCtx={recordId:"cds_material_legacy_doan_ket",fileId:"legacy_doan_ket",lessonTitle:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"cds_material_legacy_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập"};
+  const legacyPdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer legacy-pdf-token"}};
+  const legacyPdfQa=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Theo tài liệu đang chọn, những nguyên nhân nào làm quan hệ đoàn kết trong đơn vị bị rạn nứt? Hãy trích dẫn nguồn.",mode:"DEEP",context:{exact:legacyPdfCtx}})},null)).body);
+  assert.equal(legacyPdfQa.data.answerMode,"grounded");
+  assert.ok(legacyPdfQa.data.answer.includes("thong nhat y chi"));
+  assert.ok(legacyPdfQa.data.answer.includes("[S1]"));
+  assert.ok(!JSON.stringify(legacyPdfQa.data.warnings).includes("LEGACY_CATALOG_EXTRACT_EMPTY"));
+  const legacyPdfSummary=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Tóm tắt tài liệu này",mode:"DEEP",context:{exact:{...legacyPdfCtx,task:"summary",taskOrigin:"preset"}}})},null)).body);
+  assert.ok(legacyPdfSummary.data.answer.includes("[S1]"));
+  assert.ok(!legacyPdfSummary.data.answer.includes(".pdf"));
+  legacyPdfMode=false;
+  delete process.env.CDS_PREVIEW_CATALOG_URL;
   // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.
   const pdfContent="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong trong don vi.) Tj ET";
   const compressed=deflateSync(Buffer.from(pdfContent));
