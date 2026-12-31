@@ -54,6 +54,10 @@ export const cleanExamTitle = (value?: unknown, fallback = "Kỳ kiểm tra"): s
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  // Tên kỳ synthetic TEST hiển thị tiếng Việt trên Trang chủ, không lộ
+  // mã/tiếng Anh kỹ thuật cho người học; dữ liệu gốc không đổi.
+  if (/^TEST\b.*\bsynthetic\b/i.test(text)) return "Kiểm tra tổng hợp";
+  text = text.replace(/^TEST\s+WP\d+\s+/i, "").replace(/\bsynthetic\b/gi, "").replace(/\s+/g, " ").trim();
   // Bỏ tiền tố lặp do dữ liệu nguồn, vd "Đề thi thử: Đề thi thử: Chính trị".
   const repeatedPrefix = /^(đề thi thử|thi thử|kiểm tra chính thức|kiểm tra)\s*:\s*\1\s*:\s*/i;
   while (repeatedPrefix.test(text)) text = text.replace(repeatedPrefix, "$1: ").trim();
@@ -218,9 +222,11 @@ export const displayPersonName = (value?: unknown, username?: unknown): string =
     return maskedAccountLabel(account);
   }
   if (looksLikeAccount(raw)) return maskedAccountLabel(raw);
-  // Tên synthetic/mã chứa TEST, gạch nối, gạch dưới hoặc số là dữ liệu
-  // TEST có chủ đích: giữ nguyên, không title-case phá mã/tên.
-  if (/\bTEST\b|[-_]|\d/.test(raw)) return raw;
+  // Tên synthetic TEST hiển thị tiếng Việt; không đưa mã/tiếng Anh kỹ
+  // thuật lên Trang chủ. Tên thật có gạch nối/số vẫn giữ nguyên.
+  if (/phase\s*0?1\s+test\s+learner/i.test(raw)) return "Người học kiểm thử";
+  if (/\bTEST\b/i.test(raw)) return "Người học kiểm thử";
+  if (/[-_]|\d/.test(raw)) return raw;
   return titleCaseVietnameseName(raw);
 };
 
