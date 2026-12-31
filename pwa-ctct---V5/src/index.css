@@ -2974,3 +2974,13 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
    fixed height + tight leading + truncate clipped the top of glyphs.
    Header stays at least 56px and grows only for the device safe area. */
 .ai-chat-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+
+/* AI mobile polish: textarea scrollbar must not look like a stray vertical
+   bar beside Send; disclaimer stays one compact line. */
+.ai-composer-textarea { scrollbar-width: none; -ms-overflow-style: none; }
+.ai-composer-textarea::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.ai-composer-disclaimer { text-overflow: ellipsis; }
+@media (max-width: 1023px) {
+  .ai-composer-disclaimer { padding-right: max(8px, env(safe-area-inset-right)); }
+  .ai-conversation-scroll { font-size: 15px; }
+}

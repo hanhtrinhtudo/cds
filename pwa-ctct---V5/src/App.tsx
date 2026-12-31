@@ -23,7 +23,7 @@ import Wp05CaptureStrip from "./components/Wp05CaptureStrip";
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, RefreshCw } from "lucide-react";
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, RefreshCw, AlertTriangle } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
@@ -1298,8 +1298,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       const label = hasSeriousSyncBanner ? "Có cảnh báo đồng bộ" : pendingSync.pending > 0 ? `Đồng bộ: ${pendingSync.pending} mục chờ` : "Trạng thái đồng bộ";
       return (
         <div className="app-sync-banners-ai" aria-label="Thông báo đồng bộ thu gọn">
-          <button type="button" aria-label={`${label}. ${aiSyncExpanded ? "Thu gọn" : "Xem chi tiết"}`} title={`${label} · ${aiSyncExpanded ? "Thu gọn" : "Xem"}`} className="app-sync-panel app-sync-panel--warning flex h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-extrabold" onClick={() => setAiSyncExpanded(open => !open)} aria-expanded={aiSyncExpanded}>
-            <RefreshCw size={17} aria-hidden="true" />
+          <button type="button" aria-label={`${label}. ${aiSyncExpanded ? "Thu gọn" : "Xem chi tiết"}`} title={`${label} · ${aiSyncExpanded ? "Thu gọn" : "Xem"}`} className="app-sync-panel app-sync-panel--warning flex h-10 w-10 shrink-0 items-center justify-center gap-1 rounded-full px-0 text-sm font-extrabold sm:h-11 sm:w-auto sm:min-w-11 sm:px-2" onClick={() => setAiSyncExpanded(open => !open)} aria-expanded={aiSyncExpanded}>
+            {hasSeriousSyncBanner ? <AlertTriangle size={18} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
             <span className="hidden max-w-40 truncate sm:inline">{label}</span>
           </button>
           {aiSyncExpanded && (
