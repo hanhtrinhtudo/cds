@@ -31,6 +31,7 @@ interface AITutorProps {
   onClearTopicArg: () => void;
   onAnalyticsEvent?: (eventType: AnalyticsEventType, event?: Partial<AnalyticsEventPayload>) => void;
   onBack?: () => void;
+  syncSlot?: React.ReactNode;
 }
 
 type TutorMessage = AIChatMessage & {
@@ -70,7 +71,8 @@ export default function AITutor({
   activeTopicArg,
   onClearTopicArg,
   onAnalyticsEvent,
-  onBack
+  onBack,
+  syncSlot
 }: AITutorProps) {
   topics = topics.filter((topic, index) =>
     topic.editorialStatus === "published" &&
@@ -465,10 +467,9 @@ export default function AITutor({
           role: "model",
           content: response.answer,
           sources: response.sources,
-          warnings: (response.warnings || []).map(w => w === "NO_APPROVED_SOURCE"
+          warnings: (response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE").map(w => w === "NO_APPROVED_SOURCE"
                 ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
                 : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI."
-                : w === "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE" ? "Tra cứu chung: không phải học liệu đã duyệt hay nguồn chính thức; cần đối chiếu văn bản chính thức khi áp dụng."
                 : w === "UNGROUNDED" ? "Chưa đủ căn cứ từ học liệu đã duyệt cho nội dung gắn tài liệu này." : w),
           createdAt: new Date().toISOString()
         }
@@ -531,8 +532,29 @@ export default function AITutor({
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
             <div className="min-w-0 flex-1">
               <AppHeading level="h1" variant="title" className="truncate leading-tight">AI Chính trị viên</AppHeading>
-              {statusCaption && <AppCaption className="truncate leading-tight text-[var(--app-color-text-muted)]">{statusCaption}</AppCaption>}
+              {(statusCaption || selectedTopic || exactArg?.title) && (
+                <button type="button" disabled={!selectedTopic && !exactArg?.title} onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen}
+                  className="block max-w-full truncate text-left text-xs font-semibold leading-tight text-[var(--app-color-text-muted)] disabled:cursor-default"
+                  title={selectedTopic?.title || exactArg?.title || statusCaption}>
+                  {statusCaption || `Ngữ cảnh: ${selectedTopic?.title || exactArg.title}`}
+                </button>
+              )}
+              {contextDetailOpen && (selectedTopic || exactArg?.title) && (
+                <div className="absolute left-2 right-2 top-14 z-50 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-3 text-sm shadow-lg sm:left-auto sm:right-3 sm:w-96" role="status">
+                  <p className="font-extrabold">{selectedTopic?.title || exactArg.title}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
+                    {(selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel) ? `Phiên bản ${selectedTopic?.versionLabel || selectedTopic?.version || exactArg.versionLabel}. ` : ""}
+                    {(selectedTopic?.source || selectedTopic?.references?.[0] || exactArg?.source) ? `Nguồn: ${selectedTopic?.source || selectedTopic?.references?.[0] || exactArg.source}. ` : ""}
+                    {ownWrongAnswers.length ? `${ownWrongAnswers.length} câu sai đã ghi nhận.` : ""}
+                  </p>
+                  <div className="mt-1 flex gap-2">
+                    <button type="button" onClick={() => { setContextDetailOpen(false); openTools(); }} className="min-h-11 font-extrabold text-[var(--app-color-brand-primary)]">Đổi tài liệu</button>
+                    <button type="button" onClick={() => { setSelectedTopicId(""); setExactArg(null); setContextDetailOpen(false); }} className="min-h-11 font-extrabold">Bỏ chọn tài liệu</button>
+                  </div>
+                </div>
+              )}
             </div>
+            {syncSlot}
             <div className="relative shrink-0">
               <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><MoreVertical size={21} aria-hidden="true" /></button>
               {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
@@ -544,20 +566,6 @@ export default function AITutor({
         }
         bottomSlot={
           <AppBottomBar safeArea={false} elevated={false} className="shrink-0">
-            {(selectedTopic || exactArg?.title) && (
-              <div className="mx-auto w-full max-w-[1040px] px-2 pt-1.5 sm:px-3">
-                <div className="flex min-h-11 items-center gap-1 rounded-[12px] bg-[var(--app-color-surface-soft)] pl-3 pr-1 text-sm">
-                  <button type="button" onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen} className="min-w-0 flex-1 truncate py-2 text-left font-bold" title={selectedTopic?.title || exactArg.title}>Ngữ cảnh: {selectedTopic?.title || exactArg.title}</button>
-                  <button type="button" onClick={openTools} className="min-h-11 shrink-0 rounded-[9px] px-2 font-bold text-[var(--app-color-brand-primary)]">Đổi</button>
-                  <button type="button" aria-label="Bỏ chọn tài liệu" onClick={() => { setSelectedTopicId(""); setExactArg(null); setContextDetailOpen(false); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"><X size={18} aria-hidden="true" /></button>
-                </div>
-                {contextDetailOpen && <p className="px-3 py-1.5 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
-                  {(selectedTopic?.version || exactArg?.versionLabel) ? `Phiên bản ${selectedTopic?.version || exactArg.versionLabel}. ` : ""}
-                  {(selectedTopic?.references?.[0] || exactArg?.source) ? `Nguồn: ${selectedTopic?.references?.[0] || exactArg.source}. ` : ""}
-                  {ownWrongAnswers.length ? `${ownWrongAnswers.length} câu sai đã ghi nhận.` : ""}
-                </p>}
-              </div>
-            )}
             <ChatComposer
               value={inputText}
               onChange={setInputText}
