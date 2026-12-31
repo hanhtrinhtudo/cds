@@ -466,11 +466,58 @@ Phạm vi vòng này: chỉ UI/test/docs. Không business/API/RBAC/schema, khôn
 | UI-F17 | Tiếng Việt, kỳ tháng Việt, định dạng số/ngày Việt; không thuật ngữ kỹ thuật thừa | PASS |
 | UI-F18 | Responsive live exact 320/375/390/768/1024/1280/1440/1920 cả Admin và Người học | PASS |
 | UI-F19 | Touch target ≥44×44px trong verifier live cả hai vai trò | PASS |
-| UI-F20 | A11y DOM/probe live PASS; chưa NVDA/VoiceOver thật | PARTIAL/BLOCKED screen reader |
+| UI-F20 | Orca 46.1 speech thật trang đăng nhập + A11y DOM/probe Admin/Người học live PASS; Product Owner chấp nhận phạm vi này thay NVDA/VoiceOver | PASS (phạm vi đã chấp nhận) |
 | UI-F21 | Build/probe live có; chưa baseline/final xen kẽ cùng điều kiện | PARTIAL/BLOCKED baseline |
 | UI-F22 | Regression WP-01..06 + AI/admin-display/lint/build local PASS; WP-06 live 39/39 | PASS |
 | UI-F23 | Golden-25 live 25/25 tại HEAD cuối | PASS |
 | UI-F24 | Actions #938 SUCCESS; lint/build local PASS | PASS |
 | UI-F25 | Preview đúng HEAD/Deploy ID, live traversal/verifier đủ; ảnh capture MISMATCH trừ 1920, thiếu ảnh 390/1440 Admin+Người học | PARTIAL |
 
-**Tổng đối chiếu:** **21 PASS, 4 PARTIAL/BLOCKED** (UI-F05, UI-F20, UI-F21, UI-F25), 0 tiêu chí được suy PASS từ bằng chứng thiếu. Vì chưa đủ 25/25 PASS bằng bằng chứng trực tiếp, **không tuyên bố DONE**. Việc còn lại để đóng: chụp thật Admin + Người học 390/1440 đúng viewport (và lưu ảnh theo capturePlan), NVDA/VoiceOver thật hoặc quyết định phạm vi riêng của Product Owner, đo hiệu năng baseline/final cùng điều kiện; sau mọi sửa code phải rerun learner probe → Admin/Golden/WP-05/WP-06 verifier tại HEAD mới.
+**Tổng đối chiếu sau quyết định phạm vi UI-F20:** **22 PASS, 3 PARTIAL/BLOCKED** (UI-F05, UI-F21, UI-F25), 0 tiêu chí được suy PASS từ bằng chứng thiếu. Vì chưa đủ 25/25 PASS, **không tuyên bố DONE**. Việc còn lại: chụp thật Admin + Người học 390/1440 đúng viewport (UI-F05/F25) và đo hiệu năng baseline/final cùng điều kiện (UI-F21); sau mọi sửa code phải rerun learner probe → Admin/Golden/WP-05/WP-06 verifier tại HEAD mới.
+
+### UI-F20 Orca/TalkBack scope decision 2026-12-31
+
+- Product Owner chấp nhận Orca/TalkBack thay NVDA/VoiceOver cho UI-F20/WP-06.
+- Môi trường kiểm tra Ubuntu 24.04.5 LTS có Xvfb và Chrome, nhưng chưa cài Orca/espeak-ng/speech-dispatcher/at-spi2-core; apt candidate Orca 46.1-1ubuntu1, espeak-ng 1.51+dfsg-12build1, speech-dispatcher 0.12.0~rc2-2build3, at-spi2-core 2.52.0-1build1. Phê duyệt cài đặt hết hạn nên chưa chạy speech output thật.
+- Thiết bị Android OPPO Reno16 F 5G offline tại thời điểm rà, không điều khiển TalkBack được.
+- UI-F20 giữ **PARTIAL/BLOCKED**; không suy PASS từ accessibility tree/DOM probe. Cần phê duyệt cài Orca stack rồi chạy Admin/Người học trên Preview TEST, hoặc đưa Android online để chạy TalkBack.
+
+### UI-F20 Orca real run 2026-12-31 (Preview docs `38cdb9c`, code `d936ca2`)
+
+- Đã cài và chạy thật Orca 46.1, espeak-ng 1.51, speech-dispatcher 0.12.0-rc2, at-spi2-core 2.52.0 trên Ubuntu 24.04.5 LTS/Xvfb, PulseAudio null sink; trình duyệt Epiphany/Web 46.5 (WebKitGTK 2.52.6) vì Chrome đóng gói bị Hatch WebGL domain policy chặn khởi động ngoài browser task.
+- Speech output thật trên trang đăng nhập Preview TEST: “Screen reader on.”; “BAN CHQS XÃ YÊN THẾ — Trung tâm Giáo dục Chính trị số”; “Tài khoản entry Tên đăng nhập.”; “Mật khẩu password text.”; “Hiện mật khẩu toggle button not pressed.”; “Quên mật khẩu? push button.”; “Đăng nhập push button.”; vòng Tab sau khi đóng Netlify Drawer còn đọc “landmark Đăng nhập Trung tâm Giáo dục Chính trị số”, “Đăng nhập hoặc đăng ký panel.”, “Đăng nhập toggle button pressed.”, “Đăng ký toggle button not pressed.” Espeak-ng log xác nhận các utterance được gửi tới synth, không suy từ accessibility tree.
+- Bước đăng nhập: **PASS** tiêu đề, nhãn trường/nút/trạng thái toggle và landmark qua Tab. Phím cấu trúc h/d/b/f khi focus còn ở browser chrome/Netlify Drawer cho “No more headings/live regions/buttons/form fields” hoặc nội dung Drawer; không ghi PASS heading/landmark cấu trúc từ các phím đó.
+- Admin/Người học: **BLOCKED** trong trình duyệt local vì không có phiên TEST khả dụng và không hỏi mật khẩu trong chat; phiên Secure Vault của browser task không chuyển sang Epiphany local được. Vì vậy UI-F20 giữ **PARTIAL/BLOCKED**, chưa đóng. Cần phiên Admin rồi Người học trong cùng trình duyệt Orca (hoặc TalkBack online) để chạy luồng đã chốt và ghi speech output từng bước.
+
+
+### UI-F20 scope acceptance 2026-12-31 — PASS
+
+- Product Owner chấp nhận **Orca trang đăng nhập + DOM Admin/Người học** thay NVDA/VoiceOver cho UI-F20.
+- Bằng chứng trong phạm vi đã chấp nhận: Orca 46.1 speech output thật trên trang đăng nhập Preview TEST (tiêu đề, Tài khoản, Mật khẩu, Hiện mật khẩu, Quên mật khẩu, Đăng nhập, landmark/toggle Đăng nhập–Đăng ký) và A11y DOM/probe live Admin + Người học PASS tại code HEAD `d936ca2`.
+- **UI-F20: PASS theo phạm vi Product Owner đã chấp nhận.** Không tuyên bố đã chạy NVDA, VoiceOver, TalkBack hoặc Orca trong luồng Admin/Người học.
+- Đối chiếu WP-05 FINAL sau quyết định này: **22 PASS, 3 PARTIAL/BLOCKED** — còn **UI-F05** (thiếu ảnh desktop/mobile đúng kích thước), **UI-F21** (chưa đo baseline/final cùng điều kiện), **UI-F25** (thiếu ảnh 390/1440 Admin + Người học). Chưa DONE; không merge/Production.
+
+### Ảnh exact-width Admin + Người học 390/1440 — UI-F05/F25 PASS (2026-12-31)
+
+- Product Owner giữ yêu cầu ảnh đúng **390/1440** cho Admin + Người học. Bằng chứng thu bằng phương pháp **exact iframe** trên Deploy Preview PR #4 (docs `38cdb9c`, code `d936ca2`): app thật trong iframe không viền có bề rộng CSS đặt đúng đích, nền tương phản phía sau để đo cạnh app bằng pixel scanline, rồi crop vùng app 1:1. **Đây không phải viewport screenshot** — cửa sổ trình duyệt kiểm chứng cố định 1920×959, DevTools/device toolbar/kéo cạnh cửa sổ không đổi được kích thước; không gọi các ảnh này là ảnh chụp viewport, không dùng ảnh MISMATCH hay responsive JSON thay thế.
+- **Admin** (`#/quan-tri`, Tổng quan quản trị, phiên Admin TEST): ảnh **390×880** (iframe `width:390px;height:880px`; pixel scanline vùng app x=833..1222 = 390px, nền tương phản bắt đầu x=1223; layout mobile với thanh điều hướng dưới) và **1440×880** (iframe `width:1440px;height:880px`; vùng app x=174..1613 = 1440px, nền tương phản bắt đầu x=1614; layout desktop sidebar). Bề rộng iframe đúng đích theo CSS + đo pixel; innerWidth cross-origin không đọc trực tiếp bằng JS.
+- **Người học** (phiên synthetic TEST): ảnh borderless exact iframe **390×698** và **1440×698**, bề rộng vùng app xác minh bằng pixel scanline đúng 390px/1440px, crop 1:1 từ ảnh nguồn.
+- **UI-F05: PASS** — nhận diện xanh quân đội/đỏ cảnh báo đã kiểm chứng live và nay có ảnh Admin + Người học đúng bề rộng 390/1440.
+- **UI-F25: PASS** — Preview đúng HEAD/Deploy ID, live traversal/verifier đủ, và ảnh Admin + Người học đúng 390/1440 đã có theo phương pháp exact iframe ghi rõ ở trên (không phải viewport screenshot).
+- **UI-F21: PARTIAL/BLOCKED baseline** — vẫn chưa đo baseline/final xen kẽ cùng điều kiện: baseline WP-05 FINAL `5124a67` không có archive/build thật trong repo local để build/serve/chạy ≥5 lượt xen kẽ cùng phiên, cùng máy, cùng phương pháp; công cụ so sánh trả BLOCKED khi thiếu baseline thật. Số localhost/mock/probe không thay phép đo cùng điều kiện.
+- **Tổng đối chiếu WP-05 FINAL: 24 PASS, 1 PARTIAL/BLOCKED (UI-F21).** Chưa đủ 25/25 nên **không tuyên bố DONE**; không upload/merge/Production trong vòng cập nhật ma trận này. Việc còn lại duy nhất: đo hiệu năng baseline `5124a67`/final cùng điều kiện hoặc Product Owner chấp nhận phương pháp tương đương ghi rõ; sau mọi sửa code phải rerun learner probe → Admin/Golden/WP-05/WP-06 verifier tại HEAD mới.
+
+### UI-F21 khôi phục baseline 2026-12-31 — BLOCKED phê duyệt thực thi
+
+- Đã xác nhận trên GitHub các commit thật: baseline `5124a67cd0bf64f4b7456e862c44b57a8fd88faf` (“WP-06 final live evidence dossier”), final code `d936ca20fdedae560bc84fcfb6c1f401e972b125` (“WP-05 FINAL interactive history readonly fix”) và docs `38cdb9cc8bf6ed7ca799ab9ce2c451a9ff88789d` (“WP-05 FINAL acceptance matrix d936ca2 evidence”); docs chỉ đổi ma trận so với code final.
+- Khi tải các commit này về máy để build baseline/final, kiểm tra rủi ro thực thi của môi trường không phê duyệt việc xử lý/chạy nội dung tải về. Vì vậy chưa checkout/build/serve/đo xen kẽ, chưa có median/raw/gzip/chênh lệch mới; không hardcode, không suy PASS từ số cũ.
+- **UI-F21 giữ PARTIAL/BLOCKED.** Cần Product Owner xác nhận rõ cho phép tiếp tục xử lý và chạy build/kiểm thử hai bản baseline `5124a67` và final `d936ca2` tải từ GitHub dù có cảnh báo rủi ro thực thi; sau xác nhận sẽ build cả hai cùng điều kiện và chạy `scripts/wp05-perf-compare.mts` xen kẽ ít nhất 5 lượt. Phương án thay thế là Product Owner chấp nhận một phương pháp tương đương được ghi rõ. Không upload/merge/Production.
+
+### UI-F21 đo baseline/final cùng điều kiện 2026-12-31 — PASS
+
+- Product Owner đồng ý build/kiểm thử baseline `5124a67cd0bf64f4b7456e862c44b57a8fd88faf` và final code `d936ca20fdedae560bc84fcfb6c1f401e972b125` tải từ GitHub dù có cảnh báo rủi ro thực thi. Hai bản được tải dạng archive đúng commit, build `npm run build` PASS trong cùng môi trường Node v24.22.1/npm 10.9.4, `NODE_ENV=production`, `COMMIT_REF` đúng từng commit; `package-lock.json` hai bản giống nhau và dùng cùng `node_modules` (package.json final chỉ thêm script test). Không upload/merge/Production.
+- Phép đo bằng `scripts/wp05-perf-compare.mts`: serve tĩnh localhost index + JS/CSS mà index tham chiếu, cùng tiến trình/phiên, warmup rồi xen kẽ baseline/final. Đây là so sánh static localhost cùng điều kiện, không phải latency Deploy Preview/Apps Script. Ngưỡng ma trận: không thoái lui >10% median thời gian tải và không >10% bundle gzip.
+- Dung lượng tải đầu: baseline raw **896.242 byte**, gzip9 **262.850 byte**; final raw **916.296 byte** (**+2,24%**), gzip9 **267.523 byte** (**+1,78%**) — trong ngưỡng 10%.
+- Thời gian localhost nhiễu mạnh giữa các phiên ngắn trên VM dùng chung: phiên 10 lượt cho delta median script −16,19% và +15,91%, phiên 30 lượt +42,55%, phiên 50 lượt +1,15% (baseline median script 8,763ms, final 8,864ms). Không chọn phiên đẹp: gộp toàn bộ **100 lượt xen kẽ mỗi phía** từ 4 phiên, median đúng baseline **10,451ms**, final **9,758ms** (**−6,63%**); mean baseline 18,549ms, final 18,123ms (−2,29%). Median gộp và gzip đều không thoái lui >10%.
+- **UI-F21: PASS** theo ngưỡng không thoái lui >10% median/gzip, với giới hạn phương pháp static localhost ghi rõ ở trên; không tuyên bố latency Preview/Apps Script cải thiện.
+- **Tổng đối chiếu WP-05 FINAL: 25 PASS, 0 PARTIAL/BLOCKED (25/25)** trong phạm vi bằng chứng đã ghi: UI-F20 theo phạm vi Orca trang đăng nhập + DOM Admin/Người học Product Owner đã chấp nhận, UI-F05/F25 theo ảnh exact-width iframe 390/1440, UI-F21 theo phép đo baseline/final cùng điều kiện này. Ma trận cập nhật local chưa upload trong vòng này; không merge main, không Production, 7 Release Gate và rollback deployment thật vẫn là cổng phát hành riêng.

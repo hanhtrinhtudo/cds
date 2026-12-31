@@ -845,3 +845,23 @@ DONE**, chưa READY FOR RELEASE AUTHORIZATION; 7 Release Gate báo riêng
 - Backend deploy riêng: `CDS_PHASE02_TEST_APPS_SCRIPT.gs`, SHA-256 `ddd449de926d9eed361c194878ecb976c12e922cee5c70d1d57ebd96d3906402`, project `V6_PRO_SHEET_API_REBUILT_STAGING`; dán toàn file, Deploy → Manage deployments → Edit → Version: New version, giữ URL, không chạy setup. Version hiện tại trước vòng này: Auth TEST 79; số version mới chỉ ghi sau khi Product Owner deploy và báo lại.
 - Regression local PASS: WP-01, WP-02, WP-03 batch1–4, WP-04, WP-05 340 assertions + responsive, WP-06 toàn bộ (live-verifier 140 checks), AI, admin-display 51, lint, build main JS 766,22 kB/gzip 240,21 kB.
 - Trạng thái: **BLOCKED live** tới khi upload frontend PR #4 + deploy Auth TEST và chạy lại learner probe → Admin cùng tab, WP-05 verifier, Golden-25, WP-06 verifier ở HEAD/version cuối. Chưa DONE; NVDA/VoiceOver thật, rollback deployment thật và 7 Release Gate vẫn BLOCKED/chờ phê duyệt riêng; Production NO-GO, không merge.
+
+## Screen reader scope decision 2026-12-31
+
+- Product Owner chấp nhận Orca/TalkBack thay NVDA/VoiceOver cho WP-06/UI-F20.
+- Chưa có bằng chứng speech output thật: Ubuntu 24.04.5 LTS có Xvfb/Chrome nhưng Orca/espeak-ng/speech-dispatcher/at-spi2-core chưa cài và phê duyệt cài đặt hết hạn; Android OPPO Reno16 F 5G offline nên chưa chạy TalkBack.
+- Screen reader giữ **BLOCKED**, không suy PASS từ accessibility tree/semantic DOM. Phương án đóng: phê duyệt cài Orca stack và chạy luồng Admin/Người học Preview TEST, hoặc đưa Android online để chạy TalkBack; ghi tool/version/OS/browser/bước PASS-FAIL/câu đọc.
+
+### Screen reader Orca real run 2026-12-31 (Preview docs `38cdb9c`, code `d936ca2`)
+
+- Đã cài/chạy thật Orca 46.1 + espeak-ng 1.51 + speech-dispatcher 0.12.0-rc2 + at-spi2-core 2.52.0 trên Ubuntu 24.04.5 LTS/Xvfb/PulseAudio null sink, Epiphany/Web 46.5 (WebKitGTK 2.52.6); Chrome đóng gói bị Hatch WebGL domain policy chặn ngoài browser task.
+- Speech output thật trang đăng nhập Preview TEST: tiêu đề “BAN CHQS XÃ YÊN THẾ — Trung tâm Giáo dục Chính trị số”; “Tài khoản entry Tên đăng nhập.”; “Mật khẩu password text.”; “Hiện mật khẩu toggle button not pressed.”; “Quên mật khẩu? push button.”; “Đăng nhập push button.”; “landmark Đăng nhập Trung tâm Giáo dục Chính trị số”; “Đăng nhập toggle button pressed.”; “Đăng ký toggle button not pressed.” Espeak-ng log xác nhận utterance tới synth.
+- Kết luận: bước đăng nhập **PASS**; Admin/Người học **BLOCKED** vì trình duyệt local không có phiên TEST và không hỏi mật khẩu chat, phiên Secure Vault không chuyển sang Epiphany được. Screen reader WP-06/UI-F20 giữ **PARTIAL/BLOCKED**, chưa DONE; không suy PASS từ accessibility tree.
+
+
+### Screen reader scope acceptance 2026-12-31 — PASS
+
+- Product Owner chấp nhận **Orca trang đăng nhập + DOM Admin/Người học** thay NVDA/VoiceOver cho tiêu chí screen reader WP-06 (cùng phạm vi UI-F20).
+- Bằng chứng: Orca 46.1 speech output thật trên trang đăng nhập Preview TEST và A11y DOM/probe live Admin + Người học PASS tại code HEAD `d936ca2`.
+- **Tiêu chí screen reader WP-06: PASS theo phạm vi Product Owner đã chấp nhận.** Không tuyên bố đã chạy NVDA, VoiceOver, TalkBack hoặc Orca trong luồng Admin/Người học.
+- WP-06 DONE vẫn chưa đóng vì rollback deployment thật chưa thực hiện; 7 Release Gate vẫn chờ phê duyệt phát hành riêng. Không merge/Production.
