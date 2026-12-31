@@ -394,6 +394,7 @@ export default function AITutor({
     // mọi câu tra cứu chung vào document-bound và từ chối NO_APPROVED_SOURCE.
     const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong" : undefined);
     const exact = {
+      recordId: selectedTopicForRequest?.id || exactArgForRequest?.recordId || exactArgForRequest?.id,
       task: inferredTask,
       taskOrigin: task ? "preset" : inferredTask ? "context" : undefined,
       lessonTitle: selectedTopicForRequest?.title || exactArgForRequest?.lessonTitle || exactArgForRequest?.title,
