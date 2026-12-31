@@ -143,7 +143,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
 
       <section aria-label="Bộ lọc tổng quan">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex flex-wrap gap-2">
             {rangeOptions.map(option => (
               <Chip key={option.value} selected={filters.range === option.value} onClick={() => setFilters(current => ({ ...current, range: option.value }))}>
                 {option.label}
@@ -153,7 +153,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
           <label className="flex min-h-11 items-center gap-2 rounded-2xl bg-[var(--app-color-surface-soft)] px-3">
             <AppCaption as="span" className="font-bold">Đơn vị</AppCaption>
             <select
-              aria-label="Lọc theo đơn vị"
+              aria-label="Lọc tổng quan quản trị theo đơn vị"
               value={filters.unit}
               onChange={event => setFilters(current => ({ ...current, unit: event.target.value }))}
               className="min-h-11 bg-transparent text-bodyS font-bold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
@@ -185,7 +185,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         />
 
       <details className="pixel-surface p-3">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nhật ký hoạt động gần đây</summary>
+        <summary aria-label="Nhật ký hoạt động gần đây của tổng quan quản trị" className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nhật ký hoạt động gần đây</summary>
         <div className="mt-3">
           <RealtimeActivityFeed loading={loading} available={available} events={events} onSelect={event => event.userId && onOpenLearner ? onOpenLearner(event.userId) : onOpenEvent ? onOpenEvent(event.eventId, event.userId) : setSelection({ mode: "event", title: "Chi tiết hoạt động", event })} />
         </div>
