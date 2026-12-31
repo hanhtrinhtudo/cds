@@ -455,6 +455,15 @@ try {
   const streamObj=(id:number,text:string)=>{const c=deflateSync(Buffer.from(text));return Buffer.concat([Buffer.from(`${id} 0 obj<</Length ${c.length}/Filter/FlateDecode>>stream\n`),c,Buffer.from("\nendstream endobj\n")]);};
   const pdf2=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/ToUnicode 4 0 R>>endobj\n3 0 obj<</Type/Font/ToUnicode 5 0 R>>endobj\n6 0 obj<</Resources<</Font<</F1 2 0 R/F2 3 0 R>>>>>>endobj\n"),streamObj(4,cmap1),streamObj(5,cmap2),streamObj(7,content2),Buffer.from("%%EOF")]);
   assert.equal(extractPdfText(pdf2),"Đoàn ĐX");
+  // Live 3347fea: mỗi dòng hiển thị PDF từng thành một "câu" cụt. Dòng
+  // wrap + số trang + câu tiếp nối sang trang sau phải nối thành câu trọn.
+  const wrappedPage1="BT /F1 12 Tf (Quan he doan ket quan nhan la moi quan he gan bo giua cac quan nhan) Tj 0 -14 Td (trong cung don vi, duoc xay dung tren co so ton trong va lang nghe dong chi.) Tj 0 -28 Td (Viec xay dung moi quan he doan ket giup nang cao tinh gan bo dong) Tj ET";
+  const wrappedPage2="BT /F1 12 Tf (12) Tj 0 -14 Td (chi va tao suc manh tong hop de hoan thanh nhiem vu duoc giao.) Tj ET";
+  const pdf3=Buffer.concat([Buffer.from("%PDF-1.4\n"),streamObj(8,wrappedPage1),streamObj(9,wrappedPage2),Buffer.from("%%EOF")]);
+  const wrappedText=extractPdfText(pdf3);
+  assert.ok(wrappedText.includes("cac quan nhan trong cung don vi"));
+  assert.ok(wrappedText.includes("gan bo dong chi va tao suc manh"));
+  assert.ok(!wrappedText.includes("\n12\n"));
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;

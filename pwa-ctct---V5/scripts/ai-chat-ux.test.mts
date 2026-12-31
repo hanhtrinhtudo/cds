@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt, deterministicGroundedQuote, reconstructSourceText } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -234,3 +234,38 @@ ok(lessonApiSource.includes("LESSON_CONTENT_")&&lessonApiSource.includes("ctx.fi
 const cleanReview=groundedPresetAnswer("review",[{id:"clean",title:"Đoàn kết",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:"Mục đích xây dựng mối quan hệ đoàn kết quân nhân là thống nhất ý chí và hành động trong đơn vị. Yêu cầu đặt ra là tôn trọng, lắng nghe và giúp đỡ đồng chí khi học tập, công tác. Giải pháp trọng tâm là nêu gương, đối thoại dân chủ và xử lý kịp thời vướng mắc ở cơ sở. #@$% xaymoi doanket nhanbao giangkem tenxay yeuphap @@@ ### qwertzxcvbnm."}],{...uploadCtx,task:"review",taskOrigin:"preset"});
 ok(cleanReview.ok&&cleanReview.answer.includes("Mục đích xây dựng mối quan hệ")&&!cleanReview.answer.includes("dau moi")&&!cleanReview.answer.includes("#@$%"),"review labels keep Vietnamese diacritics and garbled PDF text ranks last");
 console.log(`AI LESSON CONTENT DEBUG FIX PASS ${n}/${n}`);
+
+// Live 3347fea: đủ dấu/citation nhưng QA/Tóm tắt/Ôn tập là mảnh dòng PDF
+// cụt ("gắn bó đồng", bullet kết thúc dấu phẩy). Nối dòng/trang, bỏ số
+// trang/mục lục, tách câu hoàn chỉnh và chỉ chọn câu trọn ý.
+const wrappedPdfText=[
+  "Phần thứ nhất",
+  "NHỮNG VẤN ĐỀ CHUNG",
+  "Quan hệ đoàn kết quân nhân là mối quan hệ gắn bó giữa các quân nhân",
+  "trong cùng đơn vị, được xây dựng trên cơ sở tôn trọng, lắng nghe và",
+  "giúp đỡ đồng chí trong học tập, công tác hằng ngày.",
+  "12",
+  "Việc xây dựng mối quan hệ đoàn kết quân nhân giúp thống nhất ý chí,",
+  "nâng cao tình đoàn kết, gắn bó đồng",
+  "chí và tạo sức mạnh tổng hợp để hoàn thành nhiệm vụ được giao.",
+  "Nguyên nhân làm quan hệ đoàn kết bị rạn nứt thường bắt đầu từ thiếu",
+  "tôn trọng, ít đối thoại và xử lý vướng mắc ở cơ sở chưa kịp thời.",
+  "Giải pháp trọng tâm là nêu gương, đối thoại dân chủ, lắng nghe ý kiến",
+  "và giải quyết kịp thời những vướng mắc chính đáng của quân nhân.",
+  "Mục lục ........ 3",
+  "quả các mô hình hoạt động, chưa xây dựng tốt mối đoàn kết, còn biểu hiện thờ ơ,",
+].join("\n");
+const rebuiltPdf=reconstructSourceText(wrappedPdfText);
+ok(rebuiltPdf.includes("gắn bó đồng chí và tạo sức mạnh")&&!rebuiltPdf.includes("\n12\n")&&!rebuiltPdf.includes("Mục lục"),"PDF visual lines/pages joined, page number and TOC removed");
+const wrappedSource=[{id:"wrapped",title:"Xây dựng mối quan hệ đoàn kết quân nhân",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:wrappedPdfText}];
+const wrappedQa=deterministicGroundedQuote("Theo tài liệu đang chọn, quan hệ đoàn kết quân nhân được xây dựng trên cơ sở tôn trọng và lắng nghe như thế nào?",wrappedSource,{...uploadCtx,wrongAnswers:[]});
+ok(!!wrappedQa?.ok&&wrappedQa.answer.includes("hằng ngày. [S1]")||!!wrappedQa?.ok&&wrappedQa.answer.includes("hằng ngày.” [S1]"),"QA deterministic publishes complete joined sentence with citation");
+const fragmentQuote=groundedAIAnswer("Việc xây dựng mối quan hệ đoàn kết quân nhân giúp thống nhất ý chí, nâng cao tình đoàn kết, gắn bó đồng [S1]",wrappedSource,uploadCtx,"Đoàn kết quân nhân có vai trò gì?");
+ok(fragmentQuote.ok&&fragmentQuote.answer.includes("gắn bó đồng chí và tạo sức mạnh")&&fragmentQuote.answer.includes("được giao.” [S1]"),"model line fragment expands to containing complete source sentence");
+const wrappedSummary=groundedPresetAnswer("summary",wrappedSource,{...uploadCtx,task:"summary",taskOrigin:"preset"});
+const wrappedReview=groundedPresetAnswer("review",wrappedSource,{...uploadCtx,task:"review",taskOrigin:"preset"});
+ok(wrappedSummary.ok&&wrappedSummary.answer.includes("[S1]")&&!wrappedSummary.answer.includes("gắn bó đồng”")&&!wrappedSummary.answer.includes("quả các mô hình")&&!wrappedSummary.answer.includes("…"),"summary uses complete sentences only, no line fragments or ellipsis");
+ok(wrappedReview.ok&&wrappedReview.answer.includes("[S1]")&&!wrappedReview.answer.includes("gắn bó đồng”")&&!wrappedReview.answer.includes("quả các mô hình")&&!wrappedReview.answer.includes("…"),"review uses complete sentences only, no line fragments or ellipsis");
+ok([...wrappedSummary.answer.matchAll(/- “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"every summary bullet ends a complete sentence before citation");
+ok([...wrappedReview.answer.matchAll(/Đáp án đối chiếu: “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"every review answer key ends a complete sentence before citation");
+console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
