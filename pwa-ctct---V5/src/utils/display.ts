@@ -234,6 +234,17 @@ export const displayPersonName = (value?: unknown, username?: unknown): string =
  */
 const SAIGON_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Ho_Chi_Minh = UTC+7, không DST.
 
+/** Ngày hôm nay theo Asia/Ho_Chi_Minh ở dạng lưu trữ yyyy-mm-dd.
+ * Không dùng toISOString().slice(0,10): buổi sáng Việt Nam vẫn là ngày
+ * hôm trước theo UTC, làm hạn bồi dưỡng mặc định lùi một ngày. */
+export const viTodayIso = (now: Date = new Date()): string => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(now);
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
 const saigonParts = (timestamp: number) => {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Saigon", day: "2-digit", month: "2-digit", year: "numeric",
