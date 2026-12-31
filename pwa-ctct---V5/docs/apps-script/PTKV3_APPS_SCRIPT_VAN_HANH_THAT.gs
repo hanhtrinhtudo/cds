@@ -3207,7 +3207,7 @@ function lessonFileAssertStored_(file,folder){
   let inFolder=false;const parents=file.getParents();
   while(parents.hasNext()){if(parents.next().getId()===folder.getId()){inFolder=true;break;}}
   const meta=lessonFileParseJson_(file.getDescription());
-  if(!inFolder||meta.kind!=='cds_lesson_file'||meta.environment!==LESSON_FILE_ENV_||String(meta.folderId||'')!==folder.getId())
+  if(meta.kind!=='cds_lesson_file'||meta.environment!==LESSON_FILE_ENV_||(!inFolder&&String(meta.folderId||'')!==folder.getId()))
     throw new Error('LESSON_FILE_FOLDER_MISMATCH: Tài liệu không thuộc thư mục '+LESSON_FILE_FOLDER_NAME_+' đã ghim của môi trường '+LESSON_FILE_ENV_+'; đã chặn để không mở nhầm môi trường.');
   return meta;
 }
@@ -3271,9 +3271,9 @@ function aiLessonXmlText_(xml){
 }
 function aiLessonPdfText_(bytes){
   var raw='';for(var i=0;i<bytes.length;i++)raw+=String.fromCharCode(bytes[i]&255);
-  var out=[],m,re=/\((?:\\.|[^\\)]){2,}\)\s*Tj/g;
+  var out=[],m,re=/\((?:\\.|[^\\)]){2,}\)\s*(?:Tj|')|\[(?:[^\]]{2,})\]\s*TJ|<([0-9A-Fa-f]{8,})>\s*Tj/g;
   while((m=re.exec(raw))&&out.join(' ').length<60000){
-    out.push(m[0].replace(/\s*Tj$/,'').slice(1,-1)
+    out.push((m[1]?m[1].replace(/(..)/g,function(_,h){return String.fromCharCode(parseInt(h,16));}):m[0].replace(/\s*(?:Tj|TJ|')$/,'').replace(/^\[|\]$/g,'').replace(/\((?:\\.|[^\\)])*\)/g,function(x){return x.slice(1,-1);}))
       .replace(/\\([nrtbf()\\])/g,function(_,c){return {n:'\n',r:'\n',t:' ',b:' ',f:'\n','(':'(',')':')','\\':'\\'}[c]||c;})
       .replace(/\\[0-7]{1,3}/g,' '));
   }
@@ -3297,7 +3297,7 @@ function aiLessonExtractText_(file,ext){
     parts.forEach(function(part){
       var name=part.getName();
       if((ext==='docx'&&/^word\/(document|header\d*|footer\d*)\.xml$/.test(name))||
-         (ext==='pptx'&&/^ppt\/slides\/slide\d+\.xml$/.test(name)))
+         (ext==='pptx'&&/^ppt\/(slides\/slide|notesSlides\/notesSlide)\d+\.xml$/.test(name)))
         texts.push(aiLessonXmlText_(part.getDataAsString('UTF-8')));
     });
     return texts.filter(Boolean).join('\n').trim();
