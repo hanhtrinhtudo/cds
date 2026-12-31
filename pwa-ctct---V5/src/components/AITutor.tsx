@@ -93,9 +93,37 @@ export default function AITutor({
   }, [draftKey, inputText]);
   useEffect(() => {
     const viewport = window.visualViewport;
-    const update = () => document.documentElement.style.setProperty("--ai-visual-viewport-height", `${viewport?.height || window.innerHeight}px`);
-    update(); viewport?.addEventListener("resize", update); window.addEventListener("orientationchange", update);
-    return () => { viewport?.removeEventListener("resize", update); window.removeEventListener("orientationchange", update); };
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const height = viewport?.height || window.innerHeight;
+        const offsetTop = viewport?.offsetTop || 0;
+        const keyboardInset = Math.max(0, window.innerHeight - height - offsetTop);
+        const root = document.documentElement;
+        root.style.setProperty("--ai-visual-viewport-height", `${height}px`);
+        root.style.setProperty("--ai-visual-viewport-top", `${offsetTop}px`);
+        root.style.setProperty("--ai-keyboard-inset", `${keyboardInset}px`);
+        root.classList.toggle("ai-keyboard-open", keyboardInset > 80);
+      });
+    };
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+      const root = document.documentElement;
+      root.classList.remove("ai-keyboard-open");
+      root.style.removeProperty("--ai-visual-viewport-height");
+      root.style.removeProperty("--ai-visual-viewport-top");
+      root.style.removeProperty("--ai-keyboard-inset");
+    };
   }, []);
   useEffect(() => {
     let active = true;
@@ -572,6 +600,7 @@ export default function AITutor({
               placeholder={aiEnabled ? "Nhập câu hỏi..." : "AI chưa được kích hoạt"}
               presets={[]}
               showDisclaimer
+              onFocus={() => { isNearBottomRef.current = true; forceScrollRef.current = true; }}
               onOpenTools={() => { toolsButtonRef.current = menuButtonRef.current; openTools(); }}
               onPresetClick={preset => {
                 const match = presets.find(item => item.label === preset.label);
