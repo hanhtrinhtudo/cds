@@ -430,6 +430,15 @@ const distinctive=(text:string)=>new Set([...words(text)].filter(w=>!STOP.has(w)
 export function relevantSourcesForContext(sources:ApprovedSource[],ctx:AIExactContext,question=""):ApprovedSource[]{
   return sources.filter(s=>{
     if(ctx.recordId)return norm(s.id)===norm(ctx.recordId);
+    // Câu nêu rõ "theo/trong tài liệu <tiêu đề>" chỉ được trích đúng tài
+    // liệu được nêu/đang chọn. Không có exact context thì thà báo thiếu
+    // căn cứ còn hơn lấy bài khác chủ đề (live: Golden thay PDF đoàn kết).
+    const qNorm=norm(question);
+    if(/(theo|trong|dua tren|can cu).{0,24}(tai lieu|bai hoc|hoc lieu|chuyen de)/.test(qNorm)){
+      const selectedTitle=norm(ctx.lessonTitle||ctx.topicTitle||"").trim();
+      if(selectedTitle)return norm(s.title).trim()===selectedTitle;
+      return norm(s.title).trim().length>=8&&qNorm.includes(norm(s.title).trim());
+    }
     if(ctx.topicId&&s.topicId&&norm(s.topicId)!==norm(ctx.topicId))return false;
     if(ctx.versionLabel&&s.versionLabel&&norm(s.versionLabel)!==norm(ctx.versionLabel))return false;
     const focus=ctx.task==="explain_wrong"
@@ -606,10 +615,28 @@ export function isSelectedDocumentQuestion(question:string,ctx:AIExactContext):b
     || /(tom tat|on tap|giai thich).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|bai|noi dung) (nay|dang chon|da chon|tren|do)\b/.test(q)
     || (hasSelected&&/^(tom tat|on tap|giai thich( khai niem)?|noi dung gi|noi ve noi dung gi|noi ve gi|gom nhung gi|y chinh la gi)( di| nhe| cho toi| giup toi)?$/.test(q));
 }
+function questionAboutSelectedTitle(question:string,ctx:AIExactContext):boolean{
+  const title=foldGuardText(ctx.lessonTitle||ctx.topicTitle||"");
+  if(!title)return false;
+  const q=foldGuardText(question);
+  if(q.includes(title))return true;
+  const titleWords=title.split(/[^a-z0-9]+/).filter(w=>w.length>2);
+  const questionWords=new Set(q.split(/[^a-z0-9]+/).filter(w=>w.length>2));
+  const overlap=titleWords.filter(w=>questionWords.has(w)).length;
+  // Cụm hai từ liên tiếp của tiêu đề là khái niệm trung tâm đang chọn
+  // (vd "đoàn kết quân nhân", "quan hệ đoàn kết"): câu định nghĩa/vai trò
+  // về cụm đó phải bám PDF đang chọn, không rơi sang tra cứu chung và
+  // không làm UI gỡ context. Câu ngoài tài liệu (Paris, Phan Bội Châu)
+  // không chứa cụm tiêu đề nên vẫn là tra cứu chung.
+  const hasTitlePhrase=titleWords.some((word,index)=>index+1<titleWords.length&&q.includes(`${word} ${titleWords[index+1]}`));
+  if(hasTitlePhrase&&overlap>=2)return true;
+  return overlap>=3&&titleWords.length>0&&overlap/titleWords.length>=0.45;
+}
 export function isDocumentBoundAIQuestion(question:string,ctx:AIExactContext):boolean{
   if(DOCUMENT_BOUND_TASKS.has(String(ctx.task||""))&&(ctx.taskOrigin==="preset"||(ctx.task==="explain_wrong"&&ctx.taskOrigin==="context")))return true;
   const q=foldGuardText(question);
-  return isSelectedDocumentQuestion(question,ctx)
+  return questionAboutSelectedTitle(question,ctx)
+    || isSelectedDocumentQuestion(question,ctx)
     || (Boolean(ctx.lessonTitle||ctx.topicTitle||ctx.recordId)&&/(trich dan|dan nguon|nguon tham khao|\[s\d+\])/.test(q))
     || /(theo|trong|dua tren|can cu).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|nguon da duyet|van ban da duyet)/.test(q)
     || /(hoc lieu|nguon) da duyet/.test(q)
