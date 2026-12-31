@@ -23,7 +23,7 @@ import Wp05CaptureStrip from "./components/Wp05CaptureStrip";
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target } from "lucide-react";
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
@@ -1277,8 +1277,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       const label = hasSeriousSyncBanner ? "Có cảnh báo đồng bộ" : pendingSync.pending > 0 ? `Đồng bộ: ${pendingSync.pending} mục chờ` : "Trạng thái đồng bộ";
       return (
         <div className="app-sync-banners-ai" aria-label="Thông báo đồng bộ thu gọn">
-          <button type="button" className="app-sync-panel app-sync-panel--warning flex min-h-11 max-w-[calc(100vw-16px)] items-center rounded-full px-3 text-sm font-extrabold shadow" onClick={() => setAiSyncExpanded(open => !open)} aria-expanded={aiSyncExpanded}>
-            <span className="truncate">{label} · {aiSyncExpanded ? "Thu gọn" : "Xem"}</span>
+          <button type="button" aria-label={`${label}. ${aiSyncExpanded ? "Thu gọn" : "Xem chi tiết"}`} title={`${label} · ${aiSyncExpanded ? "Thu gọn" : "Xem"}`} className="app-sync-panel app-sync-panel--warning flex h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-sm font-extrabold" onClick={() => setAiSyncExpanded(open => !open)} aria-expanded={aiSyncExpanded}>
+            <RefreshCw size={17} aria-hidden="true" />
+            <span className="hidden max-w-40 truncate sm:inline">{label}</span>
           </button>
           {aiSyncExpanded && (
             <div className="app-sync-banners-ai-panel" role="status">
@@ -1599,10 +1600,10 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </div>
         )}
 
-        {renderSyncBanners(activeTab === "aitutor")}
+        {activeTab !== "aitutor" && renderSyncBanners()}
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
-        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-3" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
+        <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-0" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${activeTab}-${navigationSequence}`}
@@ -1728,6 +1729,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       onClearTopicArg={clearNavArg}
                       onAnalyticsEvent={logAnalyticsEvent}
                       onBack={() => handleNavigate("dashboard")}
+                      syncSlot={renderSyncBanners(true)}
                     />
                   );
                 }

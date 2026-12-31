@@ -2943,10 +2943,8 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
 }
 @media (min-width: 1024px) { .ai-workspace { height: 100%; } }
 
-/* AI focus sync: in-flow compact bar above workspace. It reserves its own
-   height at 390px/low viewport, so pill/panel never cover conversation
-   text or composer; expanded panel scrolls within 30dvh in flow. */
-.app-sync-banners-ai{position:relative;z-index:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex-shrink:0;max-width:100%;padding:4px 8px;background:var(--app-color-bg)}
-.app-sync-banners-ai-panel{flex:1 1 100%;width:100%;max-height:min(30dvh,240px);overflow-y:auto;border:1px solid var(--app-color-border);border-radius:12px;background:var(--app-color-surface);color:var(--app-color-text-primary);padding:10px 12px;font-size:14px;line-height:1.45}
+/* AI focus sync lives inside the 56px AI header when collapsed, so it does
+   not consume conversation height. Expanded details overlay below header. */
+.app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}
+.app-sync-banners-ai-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(92vw,420px);max-height:min(40dvh,320px);overflow-y:auto;border:1px solid var(--app-color-border);border-radius:12px;background:var(--app-color-surface);color:var(--app-color-text-primary);padding:10px 12px;font-size:14px;line-height:1.45;box-shadow:0 16px 40px rgb(0 0 0 / 18%)}
 .app-sync-banners-ai-panel p+p{margin-top:6px}
-@media(min-width:1024px){.app-sync-banners-ai{padding:6px 16px}}
