@@ -2,7 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -416,32 +416,64 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? "AI không xử lý nội dung mật hoặc thông tin đăng nhập. Đồng chí chỉ hỏi nội dung học tập đã công bố."
     : aiBoundaryRefusal(question,aiCtx);
   if(refusal)return jsonResponse(200,{ok:true,verified:false,data:{answer:refusal,sources:[],mode,warnings:["AI_BOUNDARY"]},answer:refusal,content:refusal});
+  const documentBound=isDocumentBoundAIQuestion(question,aiCtx);
   const records=await recordsPromise;
-  if(records===null)
+  if(records===null&&documentBound)
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
-  const aiSources=approvedSourcesFromRecords(records,question,aiCtx);
-  if(!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
+  const aiSources=records===null?[]:approvedSourcesFromRecords(records,question,aiCtx);
+  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
   try {
+    // Nguồn liên quan -> thử grounded trước. Không nguồn, hoặc câu tra cứu
+    // chung không bám được nguồn (kể cả khi đang chọn tài liệu khác chủ đề)
+    // -> kiến thức chung có nhãn rõ, không giả citation. Preset/câu gắn tài
+    // liệu không rơi xuống tra cứu chung khi guard từ chối.
+    if(aiSources.length){
+      const generated = await generateAIText({
+        systemInstruction: AI_GROUNDED_SYSTEM_INSTRUCTION,
+        messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}]
+      });
+      const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx,question);
+      if(guarded.ok||documentBound){
+        return jsonResponse(200, {
+          ok: true,
+          verified: guarded.ok,
+          data: {
+            answer: guarded.answer,
+            sources: guarded.citations,
+            mode,
+            answerMode: "grounded",
+            model: generated.model,
+            provider: generated.provider,
+            warnings: generated.blocked
+              ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
+              : guarded.ok ? [] : ["UNGROUNDED"]
+          },
+          answer: guarded.answer,
+          content: guarded.answer
+        });
+      }
+    }
     const generated = await generateAIText({
-      systemInstruction: AI_GROUNDED_SYSTEM_INSTRUCTION,
-      messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}]
+      systemInstruction: AI_GENERAL_SYSTEM_INSTRUCTION,
+      messages: [{role:"user",content:aiGeneralPrompt(question)}]
     });
-    const guarded=groundedAIAnswer(generated.text||"",aiSources,aiCtx,question);
+    const answer=formatGeneralAIAnswer(generated.blocked?"":generated.text||"");
     return jsonResponse(200, {
       ok: true,
-      verified: guarded.ok,
+      verified: false,
       data: {
-        answer: guarded.answer,
-        sources: guarded.citations,
+        answer,
+        sources: [],
         mode,
+        answerMode: "general",
         model: generated.model,
         provider: generated.provider,
         warnings: generated.blocked
           ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-          : guarded.ok ? [] : ["UNGROUNDED"]
+          : ["GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"]
       },
-      answer: guarded.answer,
-      content: guarded.answer
+      answer,
+      content: answer
     });
   } catch (error: any) {
     const failure = {
