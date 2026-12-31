@@ -481,7 +481,7 @@ export default function AITutor({
     // Preset, chào hỏi và câu nhắc rõ tài liệu này vẫn giữ ngữ cảnh.
     const lastModelMessage = [...messages].reverse().find(message => message.role === "model");
     const followUpToGrounded = Boolean(lastModelMessage?.sources?.length) &&
-      /(ý (thứ )?(nhất|hai|ba|tư|năm|đó|này)|nội dung (đó|này|trên)|câu trả lời trên|tiếp tục|giải thích thêm|nói rõ hơn|vì sao vậy|thế còn)/i.test(question);
+      /(ý (thứ )?(nhất|hai|ba|tư|năm|đó|này)|nội dung (đó|này|trên|chính)|câu trả lời trên|tiếp tục|giải thích thêm|nói rõ hơn|vì sao vậy|thế còn|còn .{0,40}thì sao|(vai trò|ý nghĩa|nguyên nhân|giải pháp) của nó)/i.test(question);
     const selectedForClassification = contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic;
     const exactForClassification = contextSnapshot ? contextSnapshot.exactArg : exactArg;
     const documentBoundQuestion = Boolean(customTask) || isSmallTalkQuestion(question) || followUpToGrounded || Boolean(contextSnapshot?.selectedTopic || contextSnapshot?.exactArg?.title) ||
