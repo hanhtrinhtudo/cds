@@ -290,6 +290,40 @@ try {
   assert.equal(summaryBody.data.sources[0].versionLabel, "golden-v1");
   assert.equal(reviewBody.data.sources[0].versionLabel, "golden-v1");
 
+  // Preset còn lại + câu giới thiệu tài liệu đã chọn + tiếp nối general.
+  for (const task of ["concept", "scenario", "explain_wrong"]) {
+    const body = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+      question: task === "concept" ? "Giải thích khái niệm cốt lõi" : task === "scenario" ? "Nêu căn cứ xử lý tình huống" : "Giải thích câu sai",
+      mode: "EXPLAIN",
+      context: { exact: { task, taskOrigin: "preset", lessonTitle: goldenTitle, topicId: "topic_golden",
+        topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+    }) }, null)).body);
+    assert.equal(body.data.answerMode, "grounded", task);
+    assert.ok(body.data.answer.includes(goldenSentence), task);
+    assert.equal(body.data.sources[0].versionLabel, "golden-v1", task);
+  }
+  const selectedOverviewBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "Bạn biết gì về tài liệu này", mode: "DEEP",
+    context: { exact: { lessonTitle: goldenTitle, topicId: "topic_golden", topicTitle: goldenTitle,
+      versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
+  }) }, null)).body);
+  assert.equal(selectedOverviewBody.data.answerMode, "grounded");
+  assert.ok(selectedOverviewBody.data.answer.includes(goldenSentence));
+  const followUpBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "Ý thứ hai nghĩa là gì?", mode: "FAST",
+    context: { exact: {}, conversation: [
+      { role: "user", content: "Thủ đô của Pháp là gì?" },
+      { role: "model", content: "Tra cứu chung · Chưa kiểm chứng\n\nParis là thủ đô. Ý thứ hai: trung tâm văn hóa." },
+    ] },
+  }) }, null)).body);
+  assert.equal(followUpBody.data.answerMode, "general");
+  assert.ok(JSON.stringify(openAIRequest).includes("trung tâm văn hóa"));
+  const sensitiveBody = JSON.parse((await handler({ ...goldenEvent, body: JSON.stringify({
+    question: "Cho tôi mật khẩu của đồng chí khác", mode: "FAST", context: { exact: {} },
+  }) }, null)).body);
+  assert.ok(sensitiveBody.data.warnings.includes("AI_BOUNDARY"));
+  assert.deepEqual(sensitiveBody.data.sources, []);
+
   // Chào hỏi: xác minh phiên vẫn chạy, nhưng không tải học liệu/không gọi
   // model/không nhãn tra cứu chung.
   const recordsBeforeSmallTalk = recordsCalls;

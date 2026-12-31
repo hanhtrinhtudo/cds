@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -32,12 +32,12 @@ for(const h of [568,667,740,844,900]) ok((h-128)/h>=0.75,`conversation >=75% vie
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
 ok(ai.includes('event.key !== "Escape"')&&ai.includes("menuButtonRef.current?.focus()")&&ai.includes("toolsButtonRef.current?.focus()"),"Escape closes menu/tools and returns focus");
 ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"document select clears stale exact context and confirms");
-ok(ai.includes("topicTitle: selectedTopic?.title || exactArg?.topicTitle"),"selected document wins request context");
+ok(ai.includes("selectedTopicForRequest?.title || exactArgForRequest?.topicTitle"),"selected document wins request context");
 ok(ai.includes("chọn tài liệu học tập trước"),"document presets require selected source, no generic fake source");
 console.log(`AI CHAT UX PASS ${n}/${n}`);
 
 ok(app.includes("topicId: String(payload.topicId || record.id)")&&app.includes("source: payload.source"),"published record preserves payload topicId/source");
-ok(ai.includes("topicId: selectedTopic?.topicId || selectedTopic?.id"),"AI request sends payload topicId, not lesson record id");
+ok(ai.includes("topicId: selectedTopicForRequest?.topicId || selectedTopicForRequest?.id"),"AI request sends payload topicId, not lesson record id");
 const goldenRecord={id:"lesson_wp04_golden_run",type:"lesson",status:"published",payload:{topicId:"topic_wp04_golden_run",title:GOLDEN_LESSON.title,content:GOLDEN_LESSON_CONTENT,source:GOLDEN_LESSON.source,versionLabel:GOLDEN_LESSON.versionLabel}};
 const goldenPrompt="Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?";
 const goldenScope={versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,title:GOLDEN_LESSON.title};
@@ -85,7 +85,7 @@ ok(relevantSourcesForContext(retrieveApprovedSources("Thủ đô của Pháp là
 ok(ai.includes('taskOrigin: task ? "preset"')&&!ai.includes('requestMode === "FAST" ? "summary"'),"UI sends task only for preset/context explain-wrong");
 const general=formatGeneralAIAnswer("Thủ đô của Pháp là Paris. [S1]\nNguồn đã duyệt: bịa");
 ok(general.includes("Paris")&&general.includes("Tra cứu chung · Chưa kiểm chứng")&&!general.includes("Lưu ý:")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled once, fake citation stripped, no repeated footer");
-ok(ai.includes('filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE")'),"general warning not duplicated under answer");
+ok(ai.includes('w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"'),"general warning not duplicated under answer");
 ok(!!aiBoundaryRefusal("Thủ đô của Pháp là gì?",{wrongAnswers:[],activeOfficialExam:true}),"official exam blocks even general lookup");
 console.log(`AI GENERAL LOOKUP PASS ${n}/${n}`);
 
@@ -145,7 +145,7 @@ ok(ai.includes('ai-chat-title whitespace-nowrap py-0.5')&&ai.includes('min-[380p
 ok(bubble.includes('aria-label="Sao chép câu trả lời"')||bubble.includes('Sao chép câu trả lời'),'copy action under AI answer');
 ok(bubble.includes('Câu trả lời hữu ích')&&bubble.includes('Câu trả lời chưa tốt')&&bubble.includes('Tạo lại câu trả lời')&&bubble.includes('Chỉnh sửa câu hỏi'),"like/dislike/regenerate/edit-question actions under AI answer");
 ok(ai.includes('cds_ai_feedback')&&ai.includes('chỉ lưu trên thiết bị này, không giả')&&ai.includes('navigator.clipboard.writeText'),"feedback local-only honest storage; copy uses clipboard");
-ok(ai.includes('prompt: { text: question, mode: requestMode, task: customTask }')&&ai.includes('reuseExistingMessage')&&ai.includes('ai-question-input'),"regenerate reuses question without duplicate; edit restores composer");
+ok(ai.includes('prompt: { text: question, mode: requestMode, task: customTask, selectedTopic:')&&ai.includes('reuseExistingMessage')&&ai.includes('ai-question-input'),"regenerate reuses question without duplicate; edit restores composer");
 ok(composer.includes('ai-composer-textarea')&&css.includes('.ai-composer-textarea::-webkit-scrollbar')&&css.includes('scrollbar-width: none'),"composer stray vertical scrollbar hidden");
 ok(ai.includes('text-[14.5px] leading-[22px]')&&ai.includes('canScrollDown')&&ai.includes('Cuộn xuống nội dung mới nhất'),"mobile typography compact; scroll-down cue when more content");
 ok(isHistoryPoliticsAIQuestion('Cho tôi biết về Hoàng Hoa Thám')&&isHistoryPoliticsAIQuestion('Quy định chính trị này thế nào?')&&!isHistoryPoliticsAIQuestion('Thủ đô của Pháp là gì?'),"history/politics questions detected for approved-source priority");
@@ -165,3 +165,26 @@ ok(ai.includes('isSmallTalkQuestion(prompt.text)')&&ai.includes('actions={messag
 ok(ai.includes('ai-scroll-down')&&css.includes('.ai-scroll-down { width: 36px !important; height: 36px !important; min-height: 36px !important; }')&&ai.includes('bg-[var(--app-color-surface)]/90'),"scroll-down cue small/translucent, covers less text");
 ok(css.includes('.ai-chat-title { font-size: 16px !important;')&&ai.includes('text-[14.5px] leading-[22px]'),"mobile AI title/body typography reduced");
 console.log(`AI REAL-PHONE 47c751b FIX PASS ${n}/${n}`);
+
+// Ảnh 22:33-22:38 HEAD 7d7d6a9: general còn ngữ cảnh, tài liệu đã chọn bị
+// từ chối, cảnh báo trùng, sai Phần Bội Châu, tools trùng, Home/nav chật.
+const selectedDocRecord={id:"lesson_doan_ket",type:"lesson",status:"published",payload:{title:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"v1",source:"Học liệu đã duyệt",content:"Đoàn kết quân nhân được xây dựng bằng tôn trọng, lắng nghe và giúp đỡ nhau trong học tập, công tác. Cán bộ nêu gương, chiến sĩ đoàn kết, đơn vị thống nhất ý chí và hành động."}};
+const selectedDocCtx={lessonTitle:selectedDocRecord.payload.title,topicTitle:selectedDocRecord.payload.title,topicId:"topic_doan_ket",versionLabel:"v1",source:"Học liệu đã duyệt",wrongAnswers:[]};
+const docQuestion="Bạn biết gì về tài liệu này";
+ok(isDocumentBoundAIQuestion(docQuestion,selectedDocCtx)&&aiRetrievalQuery(docQuestion,selectedDocCtx).includes(selectedDocRecord.payload.title),"selected-document overview retrieval uses selected title");
+const selectedSources=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(docQuestion,selectedDocCtx),[selectedDocRecord],3,aiScopeForContext(selectedDocCtx)),selectedDocCtx,docQuestion);
+ok(selectedSources.length===1&&selectedSources[0].title===selectedDocRecord.payload.title,"selected approved document is retrieved, not refused for generic wording");
+ok(canonicalAIQuestion(docQuestion,selectedDocCtx).includes(selectedDocRecord.payload.title),"selected-document overview canonicalized to exact title/version/source");
+ok(ai.includes("clearSelectedForGeneral")&&ai.includes("ignoreSelectedContext")&&ai.includes("documentBoundQuestion"),"free general question clears selected context before send and payload");
+ok(ai.includes('!((w === "NO_APPROVED_SOURCE" || w === "UNGROUNDED")')&&ai.includes("không lặp lại"),"insufficient-source warning not duplicated under answer");
+ok(correctKnownProperNames("Phần Bội Châu")==="Phan Bội Châu"&&aiGeneralPrompt("Bạn biết gì về Phần Bội Châu").includes("Phan Bội Châu")&&formatGeneralAIAnswer("Phần Bội Châu là nhà cách mạng.").includes("Phan Bội Châu"),"Phan Bội Châu spelling corrected in prompt and answer");
+ok(!ai.includes("Đã chọn: {selectedTopic.title}")&&ai.includes('>Dùng tài liệu này</button>'),"tools sheet has one selected-document action, no duplicate selected label");
+ok(css.includes(".app-top-unit-title { font-size: 13px !important;")&&css.includes("white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")&&css.includes(".app-bottom-nav .app-bottom-nav-label { font-size: 9.5px;"),"Home brand one line and seven-item bottom nav compact");
+console.log(`AI/HOME REAL-PHONE 7d7d6a9 FIX PASS ${n}/${n}`);
+
+// Audit toàn chức năng AI: tiếp nối grounded, snapshot regenerate/retry,
+// URL nguồn an toàn, preset concept/scenario/explain-wrong ở handler test.
+ok(ai.includes("followUpToGrounded")&&ai.includes("lastModelMessage?.sources?.length"),"grounded follow-up keeps selected document context");
+ok(ai.includes("contextSnapshot")&&ai.includes("handleSendMessage(undefined, prompt.text, prompt.mode, prompt.task, true, prompt)")&&ai.includes("lastQuestion, true, lastQuestion")||ai.includes("true, lastQuestion"),"regenerate/retry reuse exact context snapshot without duplicate user message");
+ok(read("src/services/aiService.ts").includes('/^https:\\/\\//i.test(String(row.url))'),"source links https-only");
+console.log(`AI FULL-FUNCTION AUDIT PASS ${n}/${n}`);

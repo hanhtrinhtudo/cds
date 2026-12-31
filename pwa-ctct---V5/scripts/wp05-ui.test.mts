@@ -159,7 +159,7 @@ ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile histor
 const app = read("src/App.tsx");
 ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
 ok(app.includes("[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
-ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
+ok(css.includes(".app-top-unit-title { font-size: 13px !important; line-height: 1.15; white-space: nowrap;"), "mobile unit title one line per real-phone Home");
 ok(css.includes(".app-admin-nav-grid") && !css.includes(".app-admin-nav-scroll"), "admin nav wraps in viewport, no horizontal scroll offenders");
 // Practice default topic with questions.
 ok(/có câu hỏi|chưa có câu hỏi/.test(read("src/components/PracticeQuiz.tsx")), "practice empty-topic guidance");
@@ -262,7 +262,7 @@ ok(read("src/components/Wp05BrowserVerifier.tsx").includes("getComputedStyle(doc
 ok(read("src/components/Wp05BrowserVerifier.tsx").includes("r.width < 44"), "verifier touch target checks width and height");
 
 // Live learner audit HEAD 83b51ef guards.
-eq(displayPersonName("TEST-WP03-B1 Learner in"), "TEST-WP03-B1 Learner in", "synthetic TEST name preserved");
+eq(displayPersonName("TEST-WP03-B1 Learner in"), "Người học kiểm thử", "synthetic TEST name Vietnamese on learner Home");
 eq(examWindowRangeLabel({}), "Không giới hạn", "unlimited window not duplicated");
 const syncBannerCss = css.slice(css.indexOf(".app-sync-banners {"), css.indexOf("#learning-topics-list-grid", css.indexOf(".app-sync-banners {")));
 ok(syncBannerCss.includes("position: static") && !syncBannerCss.includes("position: fixed"), "expanded sync banner is in flow and cannot cover cards/actions");
