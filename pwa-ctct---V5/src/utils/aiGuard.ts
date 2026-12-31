@@ -106,7 +106,7 @@ const STOP=new Set(["theo","tai","lieu","nguon","duoc","trong","cua","cho","cac"
 // keep headings/list items apart, then split only on real sentence ends.
 // The published quote remains a verbatim substring of the rebuilt source
 // paragraph; nothing is paraphrased or completed by invention.
-const PDF_HEADING_RE=/^(?:phần|chương|mục|bài|chủ đề)\s+(?:thứ\s+)?(?:[ivx]+|\d+)\b/i;
+const PDF_HEADING_RE=/^(?:(?:phần|chương|mục|bài|chủ đề)\s+(?:thứ\s+)?(?:[ivx]+|\d+)\b|(?:mở đầu|kết luận|lời nói đầu)\s*[:.]?$)/i;
 const isPdfHeading=(line:string)=>{
   const s=line.trim(); if(s.length<3||s.length>120)return false;
   if(PDF_HEADING_RE.test(s))return true;
@@ -183,9 +183,61 @@ const splitParagraphSentences=(paragraph:string):string[]=>{
   if(rest)out.push(rest);
   return out;
 };
-const sentences=(t:string)=>reconstructSourceText(t)
-  .split(/\n\n+/).flatMap(splitParagraphSentences)
-  .map(x=>x.trim()).filter(x=>x.length>=12);
+interface SentenceEntry { sent:string; index:number; paragraphIndex:number; heading:string; }
+const sentenceEntries=(t:string):SentenceEntry[]=>{
+  const entries:SentenceEntry[]=[];let heading="";
+  reconstructSourceText(t).split(/\n\n+/).forEach((paragraph,paragraphIndex)=>{
+    const cleanParagraph=paragraph.trim(); if(!cleanParagraph)return;
+    if(isPdfHeading(cleanParagraph)){heading=cleanParagraph;return;}
+    for(const sent of splitParagraphSentences(cleanParagraph).map(x=>x.trim()).filter(x=>x.length>=12))
+      entries.push({sent,index:entries.length,paragraphIndex,heading});
+  });
+  return entries;
+};
+const sentences=(t:string)=>sentenceEntries(t).map(x=>x.sent);
+// PDF font/encoding failures leak mojibake into otherwise real source text:
+// replacement/private-use glyphs, UTF-8 bytes shown as Ã/Æ/â€/Ä‘/áº/á»,
+// symbol soup and vowel-less consonant tokens. Score it explicitly so a
+// clean complete sentence always beats a garbled keyword-heavy fragment;
+// the quote itself is never rewritten, only selected or rejected.
+const mojibakeScore=(s:string)=>{
+  const text=String(s||"");let score=0;
+  score+=(text.match(/�/g)||[]).length*10;
+  score+=(text.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ue000-\uf8ff]/g)||[]).length*8;
+  score+=(text.match(/Ã.|Æ.|â€.|Ä.|á[º»].|ð.|þ.|Ð.|Ñ.|Â(?=[\s.,;:!?)\]]|$)/g)||[]).length*6;
+  score+=(text.match(/[\u0300-\u036f]/g)||[]).length*2;
+  const strange=(text.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/:+\-–—]/g)||[]).length;
+  score+=Math.max(0,strange-1)*3;
+  const tokens=text.split(/\s+/).map(w=>w.replace(/^[^A-Za-zÀ-ỹĐđ0-9]+|[^A-Za-zÀ-ỹĐđ0-9]+$/g,"")).filter(Boolean);
+  for(const token of tokens){
+    const folded=norm(token);
+    if(token.length>26)score+=4;
+    if(folded.length>=5&&!/[aeiouy]/.test(folded))score+=4;
+    if(/[bcdfghjklmnpqrstvwxz]{6,}/i.test(folded))score+=4;
+    if(/^[A-Za-zÀ-ỹĐđ]+\d+[A-Za-zÀ-ỹĐđ]+$/.test(token))score+=2;
+  }
+  return score;
+};
+const isCleanSentence=(s:string)=>mojibakeScore(s)<=1;
+const isDefinitionQuestion=(focus:string)=>/(^|\b)(la gi|khai niem|dinh nghia|the nao la|vai tro|y nghia|vi sao can|tai sao can|su can thiet|can thiet phai)\b/.test(norm(focus));
+const definitionScore=(entry:SentenceEntry,focus:string)=>{
+  if(!isDefinitionQuestion(focus))return 0;
+  const sent=norm(entry.sent),heading=norm(entry.heading),q=norm(focus);let score=0;
+  // Definition/role answers live in the opening/general-issues part, not in
+  // later limitation/incident passages that merely repeat the keywords.
+  if(entry.index<=2)score+=22;else if(entry.index<=6)score+=15;else if(entry.index<=12)score+=7;
+  if(entry.paragraphIndex<=3)score+=8;
+  if(/\b(mo dau|phan thu nhat|nhung van de chung|khai niem|muc dich|yeu cau)\b/.test(heading))score+=18;
+  if(/\b(duoc hieu la|khai niem|ban chat)\b/.test(sent))score+=22;
+  if(/\b(quan he|doan ket|khai niem|noi dung|chuyen de)\b.{0,60}\bla\b/.test(sent))score+=26;
+  if(/^(quan he|doan ket|khai niem)\b/.test(sent))score+=14;
+  if(/\b(la|gom|bao gom)\b/.test(sent))score+=8;
+  if(/\b(vai tro|y nghia|can thiet|muc dich|yeu cau|giup|gop phan|tao suc manh|thong nhat|hoan thanh nhiem vu)\b/.test(sent))score+=12;
+  if(/^(muc dich|yeu cau|giai phap)\b/.test(sent)&&!/\b(muc dich|yeu cau|giai phap)\b/.test(q))score-=24;
+  const asksLimitation=/\b(han che|khuyet diem|ran nut|nguyen nhan|mat doan ket|vu viec)\b/.test(q);
+  if(!asksLimitation&&/\b(buong long|dan chu qua tron|han che|khuyet diem|mat doan ket|vu viec|ran nut)\b/.test(sent))score-=42;
+  return score;
+};
 const isCompleteSentence=(s:string)=>{
   const text=String(s||"").trim();
   return /[.!?。]["”')\]]*$/.test(text)
@@ -204,6 +256,10 @@ const sentenceQuality=(s:string)=>{
   if(isPdfHeading(text)||isPdfPageArtifact(text))score-=60;
   if(/(?:\.{3,}|…)/.test(text))score-=25;
   if(/[,;:]$/.test(text))score-=30;
+  score-=Math.min(110,mojibakeScore(text)*11);
+  if(isCleanSentence(text))score+=14;
+  // A punctuated clause can still be a fragment ("Và giải pháp...", "Để...").
+  if(/^(?:và|nhưng|tuy nhiên|để|qua đó|từ đó|do đó|vì vậy|đồng thời)(?=\s|$)/i.test(text))score-=16;
   return score;
 };
 export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{quote:string;source:ApprovedSource}|null{
@@ -228,7 +284,8 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
     const content=[...words(body)].filter(w=>!STOP.has(w));
     if(content.length<3)continue; // two shared words never select a quote
     const answerNumbers=[...body.matchAll(/\d+(?:[.,]\d+)?/g)].map(m=>m[0].replace(",","."));
-    for(const src of cited)for(const sent of sentences(src.text)){
+    for(const src of cited)for(const entry of sentenceEntries(src.text)){
+      const sent=entry.sent;
       const sw=words(sent);const score=content.filter(w=>sw.has(w)).length;
       const coverage=score/content.length;
       if(score<3||coverage<0.5)continue;
@@ -236,13 +293,28 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
       if(answerNumbers.some(n=>!sentNumbers.has(n)))continue;
       const focusScore=focusWords.filter(w=>sw.has(w)).length;
       const quality=sentenceQuality(sent);
-      // A complete sentence beats a line fragment with marginally more
-      // keyword overlap; relevance still dominates among complete quotes.
-      const rank=focusScore*12+score+coverage*5+quality/6;
+      // A clean complete definition/opening sentence beats a mojibake or
+      // limitation fragment with marginally more keyword overlap.
+      const exactFragment=norm(sent).includes(norm(body.replace(/[“”"]/g," ").trim()))?42:0;
+      const rank=focusScore*12+score+coverage*5+quality/6+definitionScore(entry,focus)*0.45+exactFragment;
       if(!best||rank>best.rank){
         best={quote:sent,source:src,score,coverage,focusScore,quality,rank};
       }
     }
+  }
+  if(best&&!(isDefinitionQuestion(focus)&&(mojibakeScore(best.quote)>1||mojibakeScore(raw)>1)))return{quote:best.quote,source:best.source};
+  // If the model itself quoted the garbled/off-point passage, do not publish
+  // it when the cited source has a clean complete definition/opening
+  // sentence matching the question. This remains a verbatim source quote.
+  if(isDefinitionQuestion(focus)){
+    const need=new Set(focusWords);
+    const candidates=cited.flatMap(src=>sentenceEntries(src.text).map(entry=>{
+      const have=words(entry.sent);let overlap=0;need.forEach(w=>{if(have.has(w))overlap++;});
+      return{entry,src,overlap,coverage:need.size?overlap/need.size:0,
+        rank:overlap*6+definitionScore(entry,focus)+sentenceQuality(entry.sent)/6};
+    })).filter(x=>isCompleteSentence(x.entry.sent)&&isCleanSentence(x.entry.sent)&&x.overlap>=3&&x.coverage>=0.3)
+      .sort((a,b)=>b.rank-a.rank||a.entry.index-b.entry.index);
+    if(candidates.length)return{quote:candidates[0].entry.sent,source:candidates[0].src};
   }
   return best?{quote:best.quote,source:best.source}:null;
 }
@@ -282,13 +354,18 @@ export const AI_GROUNDED_SYSTEM_INSTRUCTION=[
   "Nếu không câu nào trong nguồn trả lời trực tiếp, chỉ trả lời: Chưa đủ căn cứ từ học liệu đã duyệt."
 ].join("\n");
 const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400):string=>{
-  if(source.text.length<=maxChars)return reconstructSourceText(source.text);
+  const entries=sentenceEntries(source.text);
+  if(source.text.length<=maxChars&&!isDefinitionQuestion(question)&&entries.every(x=>isCleanSentence(x.sent)))
+    return reconstructSourceText(source.text);
   const need=distinctive(question);
-  const allSentences=sentences(source.text);
-  const complete=allSentences.filter(isCompleteSentence);
-  const ranked=(complete.length>=2?complete:allSentences).map((sent,index)=>{
+  const complete=entries.filter(x=>isCompleteSentence(x.sent));
+  const cleanComplete=complete.filter(x=>isCleanSentence(x.sent));
+  const pool=cleanComplete.length>=2||isDefinitionQuestion(question)&&cleanComplete.length
+    ?cleanComplete:complete.length>=2?complete:entries;
+  const ranked=pool.map(entry=>{
+    const sent=entry.sent,index=entry.index;
     const have=distinctive(sent);let score=0;need.forEach(w=>{if(have.has(w))score++;});
-    return{sent,index,score:score*10+sentenceQuality(sent)/6};
+    return{sent,index,score:score*10+sentenceQuality(sent)/6+definitionScore(entry,question)};
   }).sort((a,b)=>b.score-a.score||a.index-b.index);
   const picked:typeof ranked=[];let used=0;
   for(const item of ranked){
@@ -309,18 +386,21 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
   if(ctx.task==="summary"||ctx.task==="review")return null;
   const focus=[question,ctx.questionText||"",...ctx.wrongAnswers.map(w=>w.questionText)].join(" ");
   const need=distinctive(focus); if(need.size<2)return null;
-  const allRanked=sources.flatMap((source,sourceIndex)=>sentences(source.text).map(sent=>{
+  const allRanked=sources.flatMap((source,sourceIndex)=>sentenceEntries(source.text).map(entry=>{
+    const sent=entry.sent;
     const have=distinctive(sent);let overlap=0;need.forEach(w=>{if(have.has(w))overlap++;});
-    const quality=sentenceQuality(sent);
-    return{sent,source,sourceIndex,overlap,coverage:overlap/need.size,quality,
-      rank:overlap*12+(overlap/need.size)*5+quality/6};
+    const quality=sentenceQuality(sent),defScore=definitionScore(entry,focus);
+    return{sent,source,sourceIndex,overlap,coverage:overlap/need.size,quality,defScore,
+      rank:overlap*(isDefinitionQuestion(focus)?6:12)+(overlap/need.size)*5+quality/6+defScore};
   })).filter(x=>x.overlap>=2&&x.coverage>=0.35);
   const completeRanked=allRanked.filter(x=>isCompleteSentence(x.sent));
-  const ranked=(completeRanked.length?completeRanked:allRanked)
+  const cleanCompleteRanked=completeRanked.filter(x=>isCleanSentence(x.sent));
+  const ranked=(isDefinitionQuestion(focus)&&cleanCompleteRanked.length?cleanCompleteRanked
+    :completeRanked.length?completeRanked:allRanked)
     .sort((a,b)=>b.rank-a.rank||b.overlap-a.overlap||b.coverage-a.coverage);
   if(!ranked.length)return null;
   const top=ranked[0],second=ranked[1];
-  if(second&&second.sent!==top.sent&&second.overlap>=top.overlap&&second.rank>=top.rank-1)return null;
+  if(second&&second.sent!==top.sent&&second.overlap>=top.overlap&&second.rank>=top.rank-1&&second.defScore>=top.defScore-5)return null;
   const guarded=groundedAIAnswer(`“${top.sent}” [S${top.sourceIndex+1}]`,sources,ctx,question);
   return guarded.ok?guarded:null;
 }
@@ -508,43 +588,52 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
 export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AIExactContext):{ok:boolean;answer:string;citations:ApprovedSource[]}{
   if(task!=="summary"&&task!=="review")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
   const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
-  // Text PDF lỗi font thường chứa ký tự lạ, từ dính/méo và ít dấu tiếng Việt.
-  // Chỉ xếp hạng thấp các đoạn đó; citation vẫn nguyên văn từ nguồn thật.
-  const textQuality=(quote:string)=>{
-    const letters=(quote.match(/[A-Za-zÀ-ỹĐđ]/g)||[]).length;
-    const strange=(quote.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/-]/g)||[]).length;
-    const tokens=quote.split(/\s+/).filter(Boolean);
-    const odd=tokens.filter(w=>w.length>18||/^[bcdfghjklmnpqrstvwxz]{5,}$/i.test(norm(w))).length;
-    const accented=(quote.match(/[À-ỹĐđ]/g)||[]).length;
-    return (letters/Math.max(quote.length,1))*20-strange*2-odd*3+Math.min(accented,12)*0.35;
-  };
   const seen=new Set<string>();
   sources.forEach(source=>{
-    const rawSentences=sentences(source.text).filter(x=>x.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x));
-    const cleanSentences=rawSentences.filter(x=>((x.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/-]/g)||[]).length<3));
-    const cleanPool=cleanSentences.length>=1?cleanSentences:rawSentences;
-    // Live 3347fea: đủ dấu/citation nhưng bullet là mảnh dòng PDF cụt.
-    // Khi nguồn có câu hoàn chỉnh, preset chỉ dùng câu hoàn chỉnh; thà ít
-    // bullet trọn ý còn hơn đủ 3 mảnh. Chỉ nguồn metadata/câu ngắn không
-    // có câu hoàn chỉnh mới fallback như cũ.
-    const completeSentences=cleanPool.filter(isCompleteSentence);
-    const all=completeSentences.length?completeSentences:cleanPool;
+    const rawEntries=sentenceEntries(source.text)
+      .filter(x=>x.sent.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x.sent));
+    const completeEntries=rawEntries.filter(x=>isCompleteSentence(x.sent));
+    const cleanCompleteEntries=completeEntries.filter(x=>isCleanSentence(x.sent));
+    const cleanWholeEntries=cleanCompleteEntries.filter(x=>!/^(?:và|nhưng|tuy nhiên|để|qua đó|từ đó|do đó|vì vậy|đồng thời)(?=\s|$)/i.test(x.sent));
+    const cleanEntries=rawEntries.filter(x=>isCleanSentence(x.sent));
+    // Live eb3ccf0: scope/citation đúng nhưng summary/review còn mojibake
+    // và mảnh cụt. Có câu sạch hoàn chỉnh thì chỉ dùng nhóm đó, thà ít
+    // bullet trọn ý còn hơn trộn câu lỗi font để đủ số lượng.
+    const all=cleanWholeEntries.length>=3?cleanWholeEntries:cleanCompleteEntries.length?cleanCompleteEntries
+      :completeEntries.length?completeEntries:cleanEntries.length?cleanEntries:rawEntries;
     const freq=new Map<string,number>();
-    all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
-    all.forEach((quote,index)=>{
+    all.forEach(entry=>distinctive(entry.sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
+    all.forEach(entry=>{
+      const quote=entry.sent,index=entry.index;
       const key=norm(quote); if(seen.has(key))return; seen.add(key);
-      let score=0; distinctive(quote).forEach(w=>score+=freq.get(w)||0);
-      // Ưu tiên câu mở đầu/kết luận vừa phải; tránh câu quá dài chiếm answer.
-      score+=index===0?4:index===all.length-1?2:0;
-      if(quote.length>360)score-=3;
-      if(quote.length>620)score-=25; // prefer a readable complete sentence
-      score+=textQuality(quote)+sentenceQuality(quote)/4;
+      let centrality=0; distinctive(quote).forEach(w=>centrality+=freq.get(w)||0);
+      let score=Math.min(centrality,42);
+      if(index<=2)score+=12;else if(index<=6)score+=7;
+      if(/\b(mo dau|phan thu nhat|nhung van de chung|khai niem|muc dich|yeu cau)\b/.test(norm(entry.heading)))score+=12;
+      if(/\b(duoc hieu la|khai niem|ban chat|muc dich|yeu cau|giai phap)\b/.test(norm(quote)))score+=7;
+      if(quote.length>360)score-=5;
+      if(quote.length>620)score-=28; // prefer a readable complete sentence
+      score+=sentenceQuality(quote)/3;
       candidates.push({quote,source,index,score});
     });
   });
   if(!candidates.length)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
   const ranked=[...candidates].sort((a,b)=>b.score-a.score||a.index-b.index);
-  const summaryPicks=ranked.slice(0,3).sort((a,b)=>a.index-b.index);
+  const pickDiverse=(pool:typeof ranked,limit=3)=>{
+    const picks:typeof ranked=[];
+    for(const candidate of pool){
+      const wordsSet=distinctive(candidate.quote);
+      const nearDuplicate=picks.some(pick=>{
+        const other=distinctive(pick.quote);let overlap=0;
+        wordsSet.forEach(w=>{if(other.has(w))overlap++;});
+        return overlap/Math.max(1,Math.min(wordsSet.size,other.size))>=0.72;
+      });
+      if(!nearDuplicate)picks.push(candidate);
+      if(picks.length>=limit)break;
+    }
+    return (picks.length?picks:pool.slice(0,limit)).sort((a,b)=>a.index-b.index);
+  };
+  const summaryPicks=pickDiverse(ranked,3);
   const citation=(pick:{source:ApprovedSource})=>`[S${sources.indexOf(pick.source)+1}]`;
   if(task==="summary"){
     const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ tóm tắt mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
@@ -553,7 +642,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   }
   const summaryKeys=new Set(summaryPicks.map(x=>norm(x.quote)));
   const reviewPool=ranked.filter(x=>!summaryKeys.has(norm(x.quote)));
-  const reviewPicks=(reviewPool.length?reviewPool:ranked).slice(0,3).sort((a,b)=>a.index-b.index);
+  const reviewPicks=pickDiverse(reviewPool.length?reviewPool:ranked,3);
   const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
   if(reviewPicks.some(x=>x.source.metadataOnly))lines.push("Lưu ý: bản ghi chưa có toàn văn; câu ôn tập chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt.");
   reviewPicks.forEach((pick,i)=>{
@@ -566,7 +655,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       ?clause:body.split(/\s+/).slice(0,6).join(" ");
     phrase=phrase.replace(/[,;:]+$/,"")
       .replace(/\s+(?:và|của|trong|để|với|là|các|những|một|cho|theo|từ|đến|về|khi|nếu|thì|mà|ở|trên|dưới|sau|trước)$/i,"");
-    const cue=phrase&&!/^[a-zà-ỹđ]/.test(phrase)?phrase:"ý chính trong tài liệu";
+    const cue=phrase&&isCleanSentence(phrase)&&!/^[a-zà-ỹđ]/.test(phrase)?phrase:"ý chính trong tài liệu";
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
