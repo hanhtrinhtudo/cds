@@ -55,6 +55,7 @@ export async function handler(event: NetlifyEvent) {
   if (/\/ai\/(chat|status)/.test(String(event.path || ""))) {
     process.env.CONTEXT = "deploy-preview";
     process.env.CDS_PREVIEW_BACKEND_URL = backend;
+    process.env.CDS_PREVIEW_CATALOG_URL = "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec";
     const { handler: aiHandler } = await import("../functions/api");
     return aiHandler(event as any, null as any);
   }
