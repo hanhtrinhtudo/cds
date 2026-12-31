@@ -446,6 +446,15 @@ try {
   const compressed=deflateSync(Buffer.from(pdfContent));
   const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
   assert.ok(extractPdfText(pdf).includes("Doan ket quan nhan"));
+  // Hai font trùng mã glyph 0001 nhưng ToUnicode khác nhau: phải theo /Fxx
+  // đang chọn, không để CMap font sau ghi đè font trước. Kèm bfrange dạng
+  // mảng và khoảng TJ âm lớn tạo dấu cách.
+  const cmap1="1 beginbfchar\n<0001> <0110>\nendbfchar\n1 beginbfrange\n<0002> <0004> [<006F> <00E0> <006E>]\nendbfrange";
+  const cmap2="1 beginbfchar\n<0001> <0058>\nendbfchar";
+  const content2="BT /F1 12 Tf [<0001000200030004> -180 <0001>] TJ /F2 12 Tf <0001> Tj ET";
+  const streamObj=(id:number,text:string)=>{const c=deflateSync(Buffer.from(text));return Buffer.concat([Buffer.from(`${id} 0 obj<</Length ${c.length}/Filter/FlateDecode>>stream\n`),c,Buffer.from("\nendstream endobj\n")]);};
+  const pdf2=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/ToUnicode 4 0 R>>endobj\n3 0 obj<</Type/Font/ToUnicode 5 0 R>>endobj\n6 0 obj<</Resources<</Font<</F1 2 0 R/F2 3 0 R>>>>>>endobj\n"),streamObj(4,cmap1),streamObj(5,cmap2),streamObj(7,content2),Buffer.from("%%EOF")]);
+  assert.equal(extractPdfText(pdf2),"Đoàn ĐX");
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;
