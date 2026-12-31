@@ -194,3 +194,10 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Khắc phục: UI gửi exact `recordId`; retrieval/relevance khóa đúng record đã chọn, không bị loại bởi topicId/version/source UI suy ra lệch. Lesson/library metadata đã duyệt được dùng làm căn cứ giới hạn: mục tiêu, câu hỏi củng cố, rút kinh nghiệm, phạm vi và metadata file; answer ghi rõ bản ghi chưa có toàn văn, AI không tự nhận đã đọc/suy diễn file.
 - Test đúng shape upload đoàn kết: QA/Tóm tắt/Ôn tập grounded `[S1]`, có lưu ý metadata-only, summary/review khác nhau. ai-chat-ux 134/134; test:ai PASS; WP04 Golden 166; WP05 442 + responsive; WP06 toàn suite; lint/build PASS.
 - Chưa DONE: cần upload HEAD mới, CI/Preview exact và live lại đúng tài liệu đoàn kết QA/Tóm tắt/Ôn tập. Nếu muốn AI đọc toàn văn file bài giảng cần backend trích xuất/index nội dung file đã duyệt; bản này không giả khả năng đó.
+
+
+## Cập nhật đọc nội dung file bài giảng thật
+- Live HEAD a55a66e: tài liệu đoàn kết QA/Tóm tắt/Ôn tập chưa đủ căn cứ vì AI chỉ có metadata/objective, chưa đọc file Drive đính kèm.
+- Đã thêm backend `ai_lesson_content`: xác thực actor, chỉ current file của lesson published cùng đơn vị/manager, kiểm tra folder/sha256, trích xuất docx/pptx/pdf/doc/ppt, cache `AI_LESSON_TEXT_INDEX` theo fileId+sha256.
+- Netlify gọi action cho lesson đã chọn thiếu toàn văn và đưa text trích xuất vào guard/citation; backend cũ chưa deploy thì không giả nội dung.
+- Cần Trần deploy một file TEST gộp `CDS_PHASE02_TEST_APPS_SCRIPT.gs` vào V6_PRO_SHEET_API_REBUILT_STAGING, giữ URL, rồi live verify đoàn kết QA/Tóm tắt/Ôn tập.
