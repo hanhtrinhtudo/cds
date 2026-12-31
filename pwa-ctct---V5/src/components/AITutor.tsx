@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronDown, MoreVertical, Sparkles, Trash2, X } from "lucide-react";
 import { AIChatMessage, LearningStatus, LearningTopic, User } from "../types";
 import {
   AIError,
@@ -28,6 +28,7 @@ interface AITutorProps {
   activeTopicArg: any;
   onClearTopicArg: () => void;
   onAnalyticsEvent?: (eventType: AnalyticsEventType, event?: Partial<AnalyticsEventPayload>) => void;
+  onBack?: () => void;
 }
 
 type TutorMessage = AIChatMessage & {
@@ -64,7 +65,8 @@ export default function AITutor({
   topics,
   activeTopicArg,
   onClearTopicArg,
-  onAnalyticsEvent
+  onAnalyticsEvent,
+  onBack
 }: AITutorProps) {
   topics = topics.filter((topic, index) =>
     topic.editorialStatus === "published" &&
@@ -84,6 +86,12 @@ export default function AITutor({
     } catch { /* nháp chỉ để khôi phục khi tải lại trang */ }
   }, [draftKey, inputText]);
   useEffect(() => {
+    const viewport = window.visualViewport;
+    const update = () => document.documentElement.style.setProperty("--ai-visual-viewport-height", `${viewport?.height || window.innerHeight}px`);
+    update(); viewport?.addEventListener("resize", update); window.addEventListener("orientationchange", update);
+    return () => { viewport?.removeEventListener("resize", update); window.removeEventListener("orientationchange", update); };
+  }, []);
+  useEffect(() => {
     let active = true;
     learnerProfileService.load(user.id, { topics }).then(loaded => { if (active) setProfile(loaded); }).catch(() => undefined);
     return () => { active = false; };
@@ -93,6 +101,9 @@ export default function AITutor({
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [loading, setLoading] = useState(false);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [contextDetailOpen, setContextDetailOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const conversationRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -103,14 +114,10 @@ export default function AITutor({
   const [aiStatus, setAiStatus] = useState<AIStatus>("unverified");
   const [, setAiErrorCode] = useState("");
   const aiEnabled = aiStatus !== "unconfigured";
-  const statusCaption =
-    aiStatus === "available"
-      ? "Sẵn sàng hỗ trợ"
-      : aiStatus === "unverified"
-        ? "Sẵn sàng tiếp nhận câu hỏi"
-        : aiStatus === "unavailable"
-          ? "Tạm thời chưa sẵn sàng"
-          : "Chưa được kích hoạt";
+  const statusCaption = profile?.activeOfficialExam
+    ? "Đang trong kỳ kiểm tra chính thức"
+    : aiStatus === "unavailable" ? "Tạm thời chưa sẵn sàng"
+    : aiStatus === "unconfigured" ? "Chưa được kích hoạt" : "";
 
   useEffect(() => {
     let cancelled = false;
@@ -334,7 +341,8 @@ export default function AITutor({
     event?: React.FormEvent,
     customPrompt?: string,
     customMode?: PoliticalAIMode,
-    customTask?: string
+    customTask?: string,
+    reuseExistingMessage = false
   ) => {
     event?.preventDefault();
 
@@ -348,7 +356,10 @@ export default function AITutor({
     setLastQuestion({ text: question, mode: requestMode });
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setErrorMsg("Đang mất kết nối mạng. Câu hỏi đã được giữ lại; khi có mạng, đồng chí bấm Thử lại để gửi.");
-      setInputText(question);
+      if (!reuseExistingMessage) {
+        setMessages(previous => [...previous, { id: `msg_${Date.now()}`, userId: user.id, role: "user", content: question, createdAt: new Date().toISOString() }]);
+        setInputText("");
+      }
       return;
     }
 
@@ -364,7 +375,7 @@ export default function AITutor({
     };
 
     forceScrollRef.current = true;
-    setMessages(previous => [...previous, userMessage]);
+    if (!reuseExistingMessage) setMessages(previous => [...previous, userMessage]);
     setLoading(true);
     scrollConversationToBottom("auto");
     onAnalyticsEvent?.("AI_PROMPT", {
@@ -412,8 +423,7 @@ export default function AITutor({
       setAiStatus(notConfigured ? "unconfigured" : "unavailable");
       setAiErrorCode(error instanceof AIError ? error.code : "AI_UPSTREAM");
       setErrorMsg(error instanceof AIError ? error.userMessage : FAILURE_MESSAGE);
-      // Giữ lại câu hỏi để đồng chí gửi lại mà không phải gõ lại.
-      setInputText(previous => previous || question);
+      // Câu hỏi đã nằm trong hội thoại; Thử lại dùng lại tin nhắn này, không nhân đôi.
     } finally {
       setLoading(false);
     }
@@ -457,95 +467,52 @@ export default function AITutor({
     });
 
   return (
-    <AppPage variant="workspace" className="ai-workspace flex h-full min-h-0 flex-col overflow-hidden bg-white" id="ai-chat-screen-layout">
+    <AppPage variant="workspace" className="ai-workspace flex h-[var(--ai-visual-viewport-height,100dvh)] max-h-full min-h-0 flex-col overflow-hidden bg-white lg:h-full" id="ai-chat-screen-layout">
       <AppWorkspace
         className="h-full min-h-0 overflow-hidden bg-white"
         topSlot={
-          <>
-            <div className="pixel-toolbar ai-toolbar-compact flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 py-1.5" style={{ maxHeight: "none" }}>
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white">
-                  <Sparkles size={14} className="text-yellow-300" />
-                  <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-white ${aiStatus === "available" ? "bg-green-500" : aiStatus === "unverified" ? "bg-yellow-400" : "bg-slate-400"}`} />
-                </div>
-
-                <div className="min-w-0 shrink">
-                  <AppHeading level="h1" variant="title" className="whitespace-nowrap leading-tight">
-                    AI Chính trị viên
-                  </AppHeading>
-                  <AppCaption className="whitespace-nowrap text-[var(--app-color-text-muted)] leading-tight">{statusCaption}</AppCaption>
-                </div>
-              </div>
-
-              <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
-                <label className="relative block min-w-0 flex-1 sm:flex-none">
-                  <span className="sr-only">Tài liệu học tập</span>
-                  <select
-                    value={selectedTopicId}
-                    onChange={event => setSelectedTopicId(event.target.value)}
-                    className="min-h-11 w-full appearance-none truncate rounded-[9px] border border-[var(--app-color-border)] bg-slate-50 py-1 pl-3 pr-7 text-base font-bold text-[var(--app-color-text-secondary)] focus:outline-none sm:text-sm focus:ring-2 focus:ring-emerald-800/30 sm:w-[260px] sm:max-w-[260px] lg:w-[340px] lg:max-w-[340px]"
-                    aria-label="Tài liệu học tập (không bắt buộc)"
-                    title={selectedTopic?.title || "Chọn tài liệu học tập (không bắt buộc)"}
-                  >
-                    <option value="">Chọn tài liệu</option>
-                    {sortByAudiencePriority(topics, topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)).map(topic => (
-                      <option key={topic.id} value={topic.id}>
-                        {topic.title}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--app-color-text-muted)]" />
-                </label>
-
-                {messages.length > 0 && <button
-                  type="button"
-                  onClick={clearHistory}
-                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[9px] px-2.5 text-sm font-semibold text-[var(--app-color-text-muted)] transition hover:bg-[var(--brand-warm)] hover:text-[var(--app-color-brand-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-800/40"
-                  title="Xóa lịch sử trò chuyện"
-                  aria-label="Xóa lịch sử trò chuyện"
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                  <span className="hidden xl:inline">Xóa lịch sử</span>
-                </button>}
-              </div>
+          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] px-1.5 sm:px-3" aria-label="AI Chính trị viên">
+            <button type="button" onClick={onBack} aria-label="Quay lại" title="Quay lại" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><ArrowLeft size={21} aria-hidden="true" /></button>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
+            <div className="min-w-0 flex-1">
+              <AppHeading level="h1" variant="title" className="truncate leading-tight">AI Chính trị viên</AppHeading>
+              {statusCaption && <AppCaption className="truncate leading-tight text-[var(--app-color-text-muted)]">{statusCaption}</AppCaption>}
             </div>
-
-            <div className="border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
-              {profile?.activeOfficialExam ? (
-                <span><strong>Đang trong kỳ kiểm tra chính thức:</strong> AI không hỗ trợ trả lời trong kỳ kiểm tra.</span>
-              ) : selectedTopic || exactArg?.title ? (
-                <span><strong>Ngữ cảnh đối chiếu:</strong> {selectedTopic?.title || exactArg.title}
-                  {(selectedTopic?.version || exactArg?.versionLabel) ? ` · Phiên bản ${selectedTopic?.version || exactArg.versionLabel}` : ""}
-                  {(selectedTopic?.references?.[0] || exactArg?.source) ? ` · Nguồn: ${selectedTopic?.references?.[0] || exactArg.source}` : ""}
-                  {ownWrongAnswers.length ? ` · ${ownWrongAnswers.length} câu sai đã ghi nhận` : ""}.
-</span>
-              ) : (
-                <span>Không nhập nội dung mật hoặc dữ liệu cá nhân nhạy cảm.</span>
-              )}
+            <div className="relative shrink-0">
+              <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><MoreVertical size={21} aria-hidden="true" /></button>
+              {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setToolsOpen(true); }} className="min-h-11 w-full rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]">Công cụ hỗ trợ học tập</button>
+                {messages.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>}
+              </div>}
             </div>
-            {aiStatus === "unconfigured" && (
-              <div className="px-3 py-1.5 border-b border-amber-100 bg-amber-50 text-xs font-semibold text-amber-800">
-                AI chưa được kích hoạt.
-              </div>
-            )}
-            {aiStatus === "unavailable" && (
-              <div className="px-3 py-1.5 border-b border-red-100 bg-red-50 text-xs font-semibold text-red-800">
-                {errorMsg || "AI Chính trị viên tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc tiếp tục học tài liệu, ôn tập."}
-              </div>
-            )}
-          </>
+          </header>
         }
         bottomSlot={
-          <AppBottomBar safeArea={false} elevated={false} className="shrink-0 border-t border-[var(--app-color-divider)]">
+          <AppBottomBar safeArea={false} elevated={false} className="shrink-0">
+            {(selectedTopic || exactArg?.title) && (
+              <div className="mx-auto w-full max-w-[1040px] px-2 pt-1.5 sm:px-3">
+                <div className="flex min-h-11 items-center gap-1 rounded-[12px] bg-[var(--app-color-surface-soft)] pl-3 pr-1 text-sm">
+                  <button type="button" onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen} className="min-w-0 flex-1 truncate py-2 text-left font-bold" title={selectedTopic?.title || exactArg.title}>Ngữ cảnh: {selectedTopic?.title || exactArg.title}</button>
+                  <button type="button" onClick={() => setToolsOpen(true)} className="min-h-11 shrink-0 rounded-[9px] px-2 font-bold text-[var(--app-color-brand-primary)]">Đổi</button>
+                  <button type="button" aria-label="Bỏ chọn tài liệu" onClick={() => { setSelectedTopicId(""); setExactArg(null); setContextDetailOpen(false); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"><X size={18} aria-hidden="true" /></button>
+                </div>
+                {contextDetailOpen && <p className="px-3 py-1.5 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
+                  {(selectedTopic?.version || exactArg?.versionLabel) ? `Phiên bản ${selectedTopic?.version || exactArg.versionLabel}. ` : ""}
+                  {(selectedTopic?.references?.[0] || exactArg?.source) ? `Nguồn: ${selectedTopic?.references?.[0] || exactArg.source}. ` : ""}
+                  {ownWrongAnswers.length ? `${ownWrongAnswers.length} câu sai đã ghi nhận.` : ""}
+                </p>}
+              </div>
+            )}
             <ChatComposer
               value={inputText}
               onChange={setInputText}
               onSubmit={handleSendMessage}
               disabled={!aiEnabled}
               loading={loading}
-              placeholder={aiEnabled ? undefined : "AI chưa được kích hoạt"}
+              placeholder={aiEnabled ? "Nhập câu hỏi..." : "AI chưa được kích hoạt"}
               presets={[]}
-              showDisclaimer={!hasUserMessage}
+              showDisclaimer
+              onOpenTools={() => setToolsOpen(true)}
               onPresetClick={preset => {
                 const match = presets.find(item => item.label === preset.label);
                 if (match) void handleSendMessage(undefined, match.prompt, match.mode, match.task);
@@ -558,7 +525,7 @@ export default function AITutor({
           ref={conversationRef}
           hideScrollbar
           onScroll={handleConversationScroll}
-          className="ai-conversation-scroll overflow-x-hidden bg-white px-2.5 pb-2 pt-2"
+          className="ai-conversation-scroll mx-auto w-full max-w-[1040px] overflow-x-hidden bg-white px-2 pb-2 pt-2 sm:px-3"
           id="ai-messages-viewport"
         >
           {!hasUserMessage && messages.length === 0 && (
@@ -566,20 +533,7 @@ export default function AITutor({
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
-              <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
-              <div className="mt-5 grid w-full max-w-[680px] lg:max-w-[920px] gap-2 text-left sm:grid-cols-2" aria-label="Câu hỏi gợi ý">
-                {presets.map(preset => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    disabled={!aiEnabled || loading}
-                    onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task)}
-                    className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] px-3 py-2.5 text-left transition hover:border-[var(--app-color-brand-primary)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"
-                  >
-                    <span className="block break-words text-sm font-bold leading-snug text-[var(--app-color-text-primary)]">{preset.label}</span>
-                  </button>
-                ))}
-              </div>
+<p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Nhập câu hỏi bên dưới hoặc bấm dấu cộng để chọn tài liệu, gợi ý học tập.</p>
             </div>
           )}
 
@@ -600,7 +554,7 @@ export default function AITutor({
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
               {lastQuestion && !profile?.activeOfficialExam && (
-                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode)}
+                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode, undefined, true)}
                   className="min-h-11 rounded-[9px] border border-red-200 bg-white px-3 font-extrabold disabled:opacity-50">Thử lại</button>
               )}
             </div>
@@ -609,6 +563,31 @@ export default function AITutor({
           <div ref={messagesEndRef} />
         </AppScrollable>
       </AppWorkspace>
+      {toolsOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 sm:items-center" role="presentation" onClick={() => setToolsOpen(false)}>
+          <section role="dialog" aria-modal="true" aria-label="Công cụ hỗ trợ học tập" className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[18px] bg-[var(--app-color-surface)] p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:max-w-[560px] sm:rounded-[18px]" onClick={event => event.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-lg font-extrabold">Công cụ hỗ trợ học tập</h2>
+              <button type="button" onClick={() => setToolsOpen(false)} aria-label="Đóng công cụ" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)]"><X size={20} aria-hidden="true" /></button>
+            </div>
+            <label className="relative block">
+              <span className="mb-1 block text-sm font-extrabold">Tài liệu học tập <span className="font-semibold text-[var(--app-color-text-muted)]">(không bắt buộc)</span></span>
+              <select value={selectedTopicId} onChange={event => setSelectedTopicId(event.target.value)} aria-label="Tài liệu học tập (không bắt buộc)" className="min-h-11 w-full appearance-none truncate rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] py-2 pl-3 pr-9 text-base font-bold focus:outline-none focus:ring-2 focus:ring-emerald-800/30">
+                <option value="">Không chọn tài liệu</option>
+                {sortByAudiencePriority(topics, topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)).map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+              </select>
+              <ChevronDown size={16} className="pointer-events-none absolute bottom-3.5 right-3 text-[var(--app-color-text-muted)]" aria-hidden="true" />
+            </label>
+            <div className="mt-4 grid gap-2" aria-label="Câu hỏi gợi ý">
+              {presets.map(preset => (
+                <button key={preset.label} type="button" disabled={!aiEnabled || loading}
+                  onClick={() => { setToolsOpen(false); void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task); }}
+                  className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] px-3 py-2.5 text-left text-sm font-bold hover:border-[var(--app-color-brand-primary)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">{preset.label}</button>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
       <ConfirmDialog
         open={confirmClearHistory}
         title="Xóa lịch sử trò chuyện?"
