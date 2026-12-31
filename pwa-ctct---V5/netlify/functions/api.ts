@@ -377,54 +377,137 @@ const lessonPdfTextCache=new Map<string,string>();
 export function extractPdfText(bytes:Uint8Array):string{
   const buf=Buffer.from(bytes);
   const raw=buf.toString("latin1");
-  const streams:string[]=[];
+  type PdfStream={dict:string;body:string};
+  const streams:PdfStream[]=[];
   const streamRe=/stream\r?\n([\s\S]*?)\r?\nendstream/g;let m:RegExpExecArray|null;
   while((m=streamRe.exec(raw))){
+    const before=raw.slice(Math.max(0,m.index-1200),m.index);
+    const dict=before.slice(before.lastIndexOf("<<"));
     const data=Buffer.from(m[1],"latin1");
     let decoded="";
     for(const fn of [inflateSync,inflateRawSync]){try{decoded=fn(data).toString("latin1");break;}catch{}}
-    streams.push(decoded||m[1]);
+    streams.push({dict,body:decoded||m[1]});
   }
-  const all=[raw,...streams].join("\n");
-  const cmap=new Map<number,string>();
-  for(const block of all.matchAll(/beginbfchar([\s\S]*?)endbfchar/g))
-    for(const pair of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)){
-      const dst=pair[2];let text="";
-      for(let i=0;i+3<dst.length;i+=4)text+=String.fromCharCode(parseInt(dst.slice(i,i+4),16));
-      cmap.set(parseInt(pair[1],16),text);
+  // Object map để nối đúng /Fxx -> font object -> /ToUnicode object. Gộp mọi
+  // CMap vào một Map (bản cũ) làm font sau ghi đè font trước khi trùng mã
+  // glyph — nguyên nhân chính text tiếng Việt lỗi dấu/ký tự dù PDF có text.
+  const objects=new Map<number,{dict:string;stream?:string}>();
+  for(const obj of raw.matchAll(/(?:^|\n)(\d+)\s+\d+\s+obj\b([\s\S]*?)\bendobj/g)){
+    const body=obj[2],streamAt=body.search(/\bstream\r?\n/);
+    let stream:string|undefined;
+    if(streamAt>=0){
+      const start=body.indexOf("\n",streamAt)+1,end=body.lastIndexOf("endstream");
+      const data=Buffer.from(body.slice(start,end).replace(/\r?\n$/,""),"latin1");
+      for(const fn of [inflateSync,inflateRawSync]){try{stream=fn(data).toString("latin1");break;}catch{}}
+      stream??=body.slice(start,end);
     }
-  for(const block of all.matchAll(/beginbfrange([\s\S]*?)endbfrange/g))
-    for(const r of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)){
-      const a=parseInt(r[1],16),b=parseInt(r[2],16),d=parseInt(r[3].slice(-4),16);
-      if(b-a>=0&&b-a<2000)for(let code=a;code<=b;code++)cmap.set(code,String.fromCharCode(d+code-a));
+    objects.set(Number(obj[1]),{dict:streamAt>=0?body.slice(0,streamAt):body,stream});
+  }
+  const unicodeFromHex=(hex:string)=>{
+    const clean=hex.replace(/\s+/g,"");let text="";
+    if(clean.length>=4&&clean.length%4===0){
+      for(let i=0;i<clean.length;i+=4)text+=String.fromCharCode(parseInt(clean.slice(i,i+4),16));
+    }else for(let i=0;i+1<clean.length;i+=2)text+=String.fromCharCode(parseInt(clean.slice(i,i+2),16));
+    return text;
+  };
+  const parseCMap=(text:string)=>{
+    const cmap=new Map<number,string>();
+    for(const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g))
+      for(const pair of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g))
+        cmap.set(parseInt(pair[1],16),unicodeFromHex(pair[2]));
+    for(const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)){
+      for(const r of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]*)\]/g)){
+        const a=parseInt(r[1],16),targets=[...r[3].matchAll(/<([0-9A-Fa-f]+)>/g)].map(x=>unicodeFromHex(x[1]));
+        targets.forEach((dst,i)=>cmap.set(a+i,dst));
+      }
+      for(const r of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)){
+        const a=parseInt(r[1],16),b=parseInt(r[2],16),dst=unicodeFromHex(r[3]);
+        if(b-a>=0&&b-a<4000&&dst)for(let code=a;code<=b;code++)
+          cmap.set(code,dst.slice(0,-1)+String.fromCharCode(dst.charCodeAt(dst.length-1)+code-a));
+      }
     }
-  const decodeHex=(hex:string)=>{
-    const clean=hex.replace(/\s+/g,"");let out="";
-    // Mã glyph 2 byte có ToUnicode; fallback UTF-16BE/latin1 khi in được.
-    if(clean.length%4===0&&[...Array(clean.length/4)].some((_,i)=>cmap.has(parseInt(clean.slice(i*4,i*4+4),16)))){
-      for(let i=0;i<clean.length;i+=4){const code=parseInt(clean.slice(i,i+4),16);out+=cmap.get(code)??(code>=32?String.fromCharCode(code):" ");}
-      return out;
+    return cmap;
+  };
+  const cmapsByObject=new Map<number,Map<number,string>>();
+  for(const [id,obj] of objects)if(obj.stream&&/beginbf(?:char|range)/.test(obj.stream))cmapsByObject.set(id,parseCMap(obj.stream));
+  // Fallback chỉ dùng mã có ánh xạ duy nhất trên toàn PDF; mã mơ hồ không đoán.
+  const uniqueCMap=new Map<number,string>(),ambiguous=new Set<number>();
+  for(const cmap of cmapsByObject.values())for(const [code,text] of cmap){
+    if(uniqueCMap.has(code)&&uniqueCMap.get(code)!==text)ambiguous.add(code);else uniqueCMap.set(code,text);
+  }
+  for(const code of ambiguous)uniqueCMap.delete(code);
+  const fontCMaps=new Map<string,Map<number,string>>();
+  for(const match of raw.matchAll(/\/(F[A-Za-z0-9_-]*)\s+(\d+)\s+\d+\s+R/g)){
+    const font=objects.get(Number(match[2]));
+    const toUnicode=font?.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+    const cmap=toUnicode?cmapsByObject.get(Number(toUnicode[1])):undefined;
+    if(cmap)fontCMaps.set(match[1],cmap);
+  }
+  const winAnsi:Record<number,string>={0x80:"€",0x82:"‚",0x83:"ƒ",0x84:"„",0x85:"…",0x86:"†",0x87:"‡",0x88:"ˆ",0x89:"‰",0x8a:"Š",0x8b:"‹",0x8c:"Œ",0x8e:"Ž",0x91:"‘",0x92:"’",0x93:"“",0x94:"”",0x95:"•",0x96:"–",0x97:"—",0x98:"˜",0x99:"™",0x9a:"š",0x9b:"›",0x9c:"œ",0x9e:"ž",0x9f:"Ÿ"};
+  const decodeBytes=(data:number[],cmap?:Map<number,string>)=>{
+    let out="";
+    for(let i=0;i<data.length;){
+      const two=i+1<data.length?(data[i]<<8)|data[i+1]:-1;
+      if(cmap?.has(two)){out+=cmap.get(two);i+=2;continue;}
+      if(cmap?.has(data[i])){out+=cmap.get(data[i]);i++;continue;}
+      if(two>=0&&uniqueCMap.has(two)){out+=uniqueCMap.get(two);i+=2;continue;}
+      if(uniqueCMap.has(data[i])){out+=uniqueCMap.get(data[i]);i++;continue;}
+      const code=data[i++];
+      out+=winAnsi[code]||(code>=32&&code!==127?String.fromCharCode(code):" ");
     }
-    for(let i=0;i+1<clean.length;i+=2){const code=parseInt(clean.slice(i,i+2),16);out+=cmap.get(code)??(code>=32?String.fromCharCode(code):" ");}
     return out;
   };
-  const decodeLiteral=(value:string)=>value
-    .replace(/\\([0-7]{1,3})/g,(_x,o)=>String.fromCharCode(parseInt(o,8)))
-    .replace(/\\(n|r|t|b|f|\(|\)|\\)/g,(_x,c)=>({n:"\n",r:"\n",t:" ",b:" ",f:"\n","(":"(",")":")","\\":"\\"} as any)[c]||c);
+  const decodeHex=(hex:string,cmap?:Map<number,string>)=>{
+    const clean=hex.replace(/\s+/g,""),data:number[]=[];
+    for(let i=0;i+1<clean.length;i+=2)data.push(parseInt(clean.slice(i,i+2),16));
+    return decodeBytes(data,cmap);
+  };
+  const literalBytes=(value:string)=>{
+    const data:number[]=[];
+    for(let i=0;i<value.length;i++){
+      const ch=value[i];
+      if(ch!=="\\"){data.push(ch.charCodeAt(0)&255);continue;}
+      const next=value[++i]||"";
+      if(/[0-7]/.test(next)){
+        let oct=next;while(oct.length<3&&/[0-7]/.test(value[i+1]||""))oct+=value[++i];
+        data.push(parseInt(oct,8)&255);
+      }else if(next==="n"||next==="r"||next==="f")data.push(10);
+      else if(next==="t")data.push(9);
+      else if(next!=="\n"&&next!=="\r")data.push(next.charCodeAt(0)&255);
+    }
+    return data;
+  };
+  const normalize=(text:string)=>text.normalize("NFC")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd\ue000-\uf8ff]/g,"")
+    .replace(/([A-Za-zÀ-ỹ])\s+([\u0300-\u036f])/g,"$1$2")
+    .replace(/([.!?])([A-ZÀ-ỸĐ])/g,"$1 $2").replace(/\s+([,.;:!?%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
+    .replace(/[ \t]+/g," ").replace(/ ?\n ?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
   const out:string[]=[];
-  for(const stream of streams){
-    if(!/(Tj|TJ|Tf|BT)/.test(stream))continue;
-    for(const token of stream.matchAll(/\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{4,})>\s*Tj|\bT\*|\bTd\b|\bTD\b/g)){
+  for(const {body:stream} of streams){
+    if(!/(Tj|TJ|Tf|BT)/.test(stream)||/beginbf(?:char|range)/.test(stream))continue;
+    let cmap:Map<number,string>|undefined;
+    const append=(text:string)=>{if(text)out.push(text);};
+    const tokenRe=/\/(F[A-Za-z0-9_-]*)\s+[\d.]+\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+-?[\d.]+\s+T[dD]\b|\bET\b/g;
+    for(const token of stream.matchAll(tokenRe)){
       const t=token[0];
-      if(/^(T\*|Td|TD)$/.test(t)){out.push("\n");continue;}
-      if(token[1]){out.push(decodeHex(token[1]));continue;}
-      const parts=[...t.matchAll(/\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]{4,})>/g)]
-        .map(x=>x[1]?decodeHex(x[1]):decodeLiteral(x[0].slice(1,-1)));
-      if(parts.length)out.push(parts.join(""));
+      if(token[1]){cmap=fontCMaps.get(token[1]);continue;}
+      if(/^(T\*|ET)$/.test(t)||/\bT[dD]$/.test(t)){out.push("\n");continue;}
+      if(token[2]){append(decodeHex(token[2],cmap));continue;}
+      if(t.trimEnd().endsWith("TJ")){
+        const parts:string[]=[];
+        for(const part of t.matchAll(/\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]{2,})>|(-?\d+(?:\.\d+)?)/g)){
+          if(part[1])parts.push(decodeHex(part[1],cmap));
+          else if(part[2]!==undefined){if(Number(part[2])<=-120)parts.push(" ");}
+          else parts.push(decodeBytes(literalBytes(part[0].slice(1,-1)),cmap));
+        }
+        append(parts.join(""));continue;
+      }
+      const literal=t.match(/^\((?:\\.|[^\\()])*\)/);
+      if(literal)append(decodeBytes(literalBytes(literal[0].slice(1,-1)),cmap));
     }
     out.push("\n");
   }
-  return out.join(" ").replace(/[ \t]+/g," ").replace(/\n\s*\n+/g,"\n").trim().slice(0,45000);
+  return normalize(out.join("")).slice(0,45000);
 }
 const substantiveLessonText=(text:string,title="")=>{
   const clean=String(text||"").replace(/\s+/g," ").trim();
