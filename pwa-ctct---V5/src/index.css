@@ -2987,3 +2987,16 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   .ai-composer-disclaimer { padding-right: max(8px, env(safe-area-inset-right)); }
   .ai-conversation-scroll { font-size: 14.5px; }
 }
+
+/* Ảnh Home mobile 22:38: brand không xuống dòng, nav 7 mục không chật. */
+@media (max-width: 1023px) {
+  .app-top-bar { gap: 4px; padding-inline: 8px; }
+  .app-top-brand { gap: 6px; }
+  .app-top-brand-mark { width: 36px; height: 36px; }
+  .app-top-unit-title { font-size: 13px !important; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-top-unit-subtitle { font-size: 10.5px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-top-actions { gap: 4px; }
+  .app-bottom-nav-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+  .app-bottom-nav button { min-width: 0; padding-inline: 1px; gap: 1px; }
+  .app-bottom-nav .app-bottom-nav-label { font-size: 9.5px; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; }
+}
