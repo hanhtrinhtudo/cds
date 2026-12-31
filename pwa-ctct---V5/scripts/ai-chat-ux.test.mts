@@ -221,3 +221,12 @@ const testBackend=readFileSync('docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs
 ok(lessonApiSource.includes('action:"ai_lesson_content"')&&lessonApiSource.includes('contentExtracted:true'),'Netlify enriches selected lesson from backend extracted text');
 ok(testBackend.includes('function actionAiLessonContent_')&&testBackend.includes('AI_LESSON_TEXT_INDEX')&&testBackend.includes("record.status==='published'"),'Apps Script extracts/indexes only published current lesson file');
 ok(testBackend.includes('Utilities.unzip')&&testBackend.includes('aiLessonPdfText_'),'backend extracts docx/pptx/pdf lesson content');
+
+// Live FAIL b3b8d31: lesson published thiếu source/version bị guard/preset
+// loại dù đã trích xuất; citation không bịa metadata.
+const noMetaRecord={...uploadDocRecord,payload:{...uploadDocRecord.payload,source:"",versionLabel:"",content:"Đoàn kết quân nhân là yêu cầu tôn trọng, lắng nghe và giúp đỡ đồng chí trong học tập, công tác hằng ngày.",contentExtracted:true}};
+const noMetaSources=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(deicticQuestion,uploadCtx),[noMetaRecord],3,aiScopeForContext(uploadCtx)),uploadCtx,deicticQuestion);
+ok(noMetaSources.length===1&&groundedAIAnswer("Đoàn kết quân nhân là yêu cầu tôn trọng, lắng nghe và giúp đỡ đồng chí trong học tập, công tác hằng ngày. [S1]",noMetaSources,uploadCtx,deicticQuestion).ok,"published extracted lesson without source/version remains grounded");
+ok(groundedPresetAnswer("summary",noMetaSources,{...uploadCtx,task:"summary",taskOrigin:"preset"}).ok,"summary accepts published extracted lesson without source/version");
+ok(lessonApiSource.includes("LESSON_CONTENT_")&&lessonApiSource.includes("ctx.fileId"),"Netlify matches lesson by fileId/title and exposes extraction diagnostic code");
+console.log(`AI LESSON CONTENT DEBUG FIX PASS ${n}/${n}`);
