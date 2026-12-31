@@ -3256,6 +3256,97 @@ function actionLessonFileDownload_(body){
     fileSize:bytes.length,fileExt:meta.fileExt,fileSha256:sha256,environment:LESSON_FILE_ENV_,
     dataBase64:Utilities.base64Encode(bytes)}});
 }
+
+/* AI đọc nội dung thật của file bài giảng đã phát hành. Chỉ current file của
+ * lesson published cùng đơn vị (hoặc manager cùng đơn vị); trích xuất xác
+ * định docx/pptx/pdf/doc/ppt và cache index theo fileId+sha256. Không dùng
+ * metadata thay toàn văn; file scan/không trích được trả status rõ ràng. */
+function aiLessonXmlText_(xml){
+  return String(xml||'').replace(/<w:tab[^>]*\/>/g,' ')
+    .replace(/<\/(w:p|a:p|w:tr)>/g,'\n')
+    .replace(/<[^>]+>/g,' ')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+    .replace(/&apos;/g,"'").replace(/&amp;/g,'&')
+    .replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();
+}
+function aiLessonPdfText_(bytes){
+  var raw='';for(var i=0;i<bytes.length;i++)raw+=String.fromCharCode(bytes[i]&255);
+  var out=[],m,re=/\((?:\\.|[^\\)]){2,}\)\s*Tj/g;
+  while((m=re.exec(raw))&&out.join(' ').length<60000){
+    out.push(m[0].replace(/\s*Tj$/,'').slice(1,-1)
+      .replace(/\\([nrtbf()\\])/g,function(_,c){return {n:'\n',r:'\n',t:' ',b:' ',f:'\n','(':'(',')':')','\\':'\\'}[c]||c;})
+      .replace(/\\[0-7]{1,3}/g,' '));
+  }
+  return out.join(' ').replace(/\s+/g,' ').trim();
+}
+function aiLessonOleText_(bytes){
+  var out=[],run='';
+  for(var i=0;i<bytes.length-1;i+=2){
+    var code=(bytes[i]&255)|((bytes[i+1]&255)<<8);
+    if(code>=32&&code!==65533)run+=String.fromCharCode(code);
+    else{if(run.trim().length>=20)out.push(run.trim());run='';}
+    if(out.join(' ').length>60000)break;
+  }
+  if(run.trim().length>=20)out.push(run.trim());
+  return out.join('\n').replace(/[ \t]+/g,' ').trim();
+}
+function aiLessonExtractText_(file,ext){
+  var blob=file.getBlob(),bytes=blob.getBytes();
+  if(ext==='docx'||ext==='pptx'){
+    var parts=Utilities.unzip(blob),texts=[];
+    parts.forEach(function(part){
+      var name=part.getName();
+      if((ext==='docx'&&/^word\/(document|header\d*|footer\d*)\.xml$/.test(name))||
+         (ext==='pptx'&&/^ppt\/slides\/slide\d+\.xml$/.test(name)))
+        texts.push(aiLessonXmlText_(part.getDataAsString('UTF-8')));
+    });
+    return texts.filter(Boolean).join('\n').trim();
+  }
+  if(ext==='pdf')return aiLessonPdfText_(bytes);
+  if(ext==='doc'||ext==='ppt')return aiLessonOleText_(bytes);
+  return '';
+}
+function aiLessonIndexSheet_(){
+  var ss=getOrCreateSpreadsheet_();
+  var sh=ss.getSheetByName('AI_LESSON_TEXT_INDEX');
+  if(!sh){sh=ss.insertSheet('AI_LESSON_TEXT_INDEX');
+    sh.appendRow(['fileId','sha256','recordId','title','fileExt','status','text','updatedAt']);}
+  return sh;
+}
+function actionAiLessonContent_(body){
+  const actor=requireActor_(body.token);
+  const recordId=String(body.recordId||'').trim(),fileId=String(body.fileId||'').trim();
+  if(!recordId||!fileId)throw new Error('Thiếu bài giảng/tài liệu cần đọc.');
+  const record=qualityRows_().filter(function(r){return r.id===recordId&&r.type==='lesson';})[0];
+  if(!record||String((record.payload||{}).fileId||'')!==fileId)
+    throw new Error('LESSON_FILE_NOT_CURRENT: File không phải bản hiện hành của bài giảng.');
+  const manager=qualityIsManager_(actor)&&qualitySameUnit_(actor,record);
+  if(!manager&&!(record.status==='published'&&qualitySameUnit_(actor,record)))
+    throw new Error('FORBIDDEN: Đồng chí không có quyền đọc tài liệu này.');
+  const folder=lessonFileFolder_();
+  let file;try{file=DriveApp.getFileById(fileId);}catch(e){throw new Error('LESSON_FILE_NOT_FOUND: Không tìm thấy tài liệu bài giảng.');}
+  const meta=lessonFileAssertStored_(file,folder);
+  if(file.getSize()>LESSON_FILE_MAX_BYTES_)throw new Error('Tài liệu vượt quá giới hạn đọc 10 MB.');
+  const bytes=file.getBlob().getBytes(),sha256=lessonFileSha256_(bytes);
+  lessonFileAssertContent_(String(meta.fileExt||''),bytes);
+  if(meta.fileSha256&&String(meta.fileSha256)!==sha256)
+    throw new Error('LESSON_FILE_INTEGRITY: Tài liệu đã thay đổi so với bản đã tải lên; đã chặn.');
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const sh=aiLessonIndexSheet_(),values=sh.getDataRange().getValues();
+    for(var i=1;i<values.length;i++){
+      if(String(values[i][0])===fileId&&String(values[i][1])===sha256&&String(values[i][6]||'').trim().length>=30)
+        return j({ok:true,content:{recordId:recordId,fileId:fileId,sha256:sha256,fileExt:meta.fileExt,
+          status:String(values[i][5]||'indexed'),text:String(values[i][6]),cached:true}});
+    }
+    var text=aiLessonExtractText_(file,String(meta.fileExt||'')).slice(0,45000);
+    var status=text.length>=30?'indexed':'extract_empty';
+    sh.appendRow([fileId,sha256,recordId,String(record.payload.title||''),meta.fileExt,status,text,nowISO()]);
+    return j({ok:true,content:{recordId:recordId,fileId:fileId,sha256:sha256,fileExt:meta.fileExt,
+      status:status,text:text,cached:false}});
+  }finally{lock.releaseLock();}
+}
+
 /* FILE03/04 at record write: a lesson may only reference files stored in
  * this environment's pinned folder and unit, metadata is rewritten from the
  * stored file (client cannot spoof it), and replacing/removing the current
@@ -5386,7 +5477,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','interactive_answer','interactive_aggregate','spaced_review_answer','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','listNews','searchDocs','persistence.health','analytics.health']};
+      'admin_assign_militia','admin_confirm_handover','lesson_file_upload','lesson_file_download','ai_lesson_content','assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','interactive_answer','interactive_aggregate','spaced_review_answer','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','listNews','searchDocs','persistence.health','analytics.health']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -5485,6 +5576,7 @@ function doPost(e){
     if (action === 'assignment_progress') return actionAssignmentProgress_(body);
     if (action === 'lesson_file_upload') return actionLessonFileUpload_(body);
     if (action === 'lesson_file_download') return actionLessonFileDownload_(body);
+    if (action === 'ai_lesson_content') return actionAiLessonContent_(body);
     if (action === 'assessment_questions_list') return actionAssessmentQuestionsList_(body);
     if (action === 'assessment_question_upsert') return actionAssessmentQuestionUpsert_(body);
     if (action === 'assessment_question_transition') return actionAssessmentQuestionTransition_(body);
