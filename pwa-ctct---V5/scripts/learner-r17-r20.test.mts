@@ -172,11 +172,11 @@ assert.throws(
   /phương án|giải thích/i
 );
 
-// ---------- R20: điều hướng 6 mục, không lộ kỹ thuật, bảo mật ----------
+// ---------- R20: điều hướng 7 mục gồm Hỏi AI, không lộ kỹ thuật, bảo mật ----------
 assert.deepEqual(learnerNav, ["Trang chủ", "Học tập", "Ôn tập", "Kiểm tra", "Hồ sơ", "Khám phá"]);
 const app = read("src/App.tsx");
 assert.ok(!app.includes("app-desktop-more"), "không còn mục Khám phá trùng trên desktop");
-assert.match(app, /grid-cols-6/);
+assert.match(app, /grid-cols-7/);
 const results = read("src/components/ResultsAndRanking.tsx");
 assert.match(results, /Tài khoản và mật khẩu/);
 assert.ok(!results.includes("Lịch sử xem lại được lưu trên thiết bị"));

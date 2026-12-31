@@ -116,11 +116,11 @@ assert.ok(390 * 0.036 * 11.2 <= 182, "unit title fits 390px text room");
 // Sáu mục người học trên thanh dưới, mỗi mục có nhánh hiển thị tương ứng.
 const mobileNav = app.slice(app.indexOf("const mobileNavItems"), app.indexOf("];", app.indexOf("const mobileNavItems")));
 const mobileTabs = [...mobileNav.matchAll(/tab: "(\w+)"/g)].map(match => match[1]);
-assert.deepEqual(mobileTabs, ["dashboard", "learning", "quiz", "exams", "ranking", "quality"]);
+assert.deepEqual(mobileTabs, ["dashboard", "learning", "quiz", "exams", "ranking", "aitutor", "quality"]);
 for (const tab of mobileTabs) {
   assert.match(app, new RegExp(`activeTab === "${tab}"`), `learner section ${tab} renders`);
 }
-assert.match(app, /app-bottom-nav-grid grid min-h-\[58px\] grid-cols-6/);
+assert.match(app, /app-bottom-nav-grid grid min-h-\[58px\] grid-cols-7/);
 assert.match(css, /\.app-bottom-nav-grid \{ grid-template-columns: repeat\(6, minmax\(0, 1fr\)\); \}/);
 assert.match(css, /\.app-bottom-nav \{ flex: 0 0 auto; \}/);
 assert.match(uat03, /\.app-bottom-nav-label \{ font-size: 10\.5px; \}/);
@@ -137,7 +137,7 @@ assert.match(uat03, /\.app-main-viewport :where\(button, a, input, select, texta
 assert.match(uat03, /overflow-wrap: break-word;/);
 assert.match(css, /\.app-main-viewport > div \{ min-width: 0; max-width: 100%; \}/);
 
-console.log("UAT-03 mobile 360/390 header, six-section nav and overflow checks passed.");
+console.log("UAT-03 mobile 360/390 header, seven-section nav with direct AI and overflow checks passed.");
 
 // WP-05 evidence: khung kiểm chứng live đủ 11 kích thước trên màn nghiệp vụ thật.
 assert.match(app, /\[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920\]/, "wp04_mobile frame widths include 670px");

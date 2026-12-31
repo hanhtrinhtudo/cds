@@ -425,7 +425,7 @@ for (const [file, needles] of [
 ] as const) for (const needle of needles) ok(!read(file).includes(needle), `${file} simplified: no ${needle}`);
 ok(read("src/components/PoliticalEducationQualityCenter.tsx").includes("không kết luận về tư tưởng hay kỷ luật"), "quality non-judgment warning kept");
 ok(read("src/components/AdminPanel.tsx").includes("Thi thử tách riêng, không vào sổ chính thức"), "mock/official separation kept");
-ok(read("src/components/AITutor.tsx").includes("Không nhập nội dung mật"), "AI sensitive-data warning kept");
+ok(read("src/components/product/ChatComposer.tsx").includes("Không nhập nội dung mật"), "AI sensitive-data warning kept");
 ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn vị/kỳ"), "register lock warning kept");
 
 // WP-05 FINAL live learner audit HEAD 831e77b regression guards.
@@ -469,8 +469,9 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "831e77b screen-reader live region robustly hidden");
   ok(css.includes(".app-desktop-brand-title, .app-brand-title") && css.includes("white-space: nowrap"),
     "831e77b sidebar title one line");
-  ok((appSource.match(/activeTabGroup = \["news", "news_detail", "legal", "aitutor"\]/g) || []).length >= 2,
-    "831e77b desktop+mobile AI/news/legal active Khám phá");
+  ok((appSource.match(/tab: "aitutor", label: "Hỏi AI"/g) || []).length === 2
+    && (appSource.match(/activeTabGroup = \["news", "news_detail", "legal"\]/g) || []).length >= 2,
+    "AI CHAT UX desktop+mobile direct Hỏi AI; news/legal active Khám phá");
   ok(newsItemSrc.includes("app-news-thumbnail") && newsItemSrc.includes("placeholderLabel")
     && newsCenterSrc.includes('loadedSrc === resolvedSrc ? "opacity-100" : "opacity-0"'),
     "831e77b news thumbnail labelled frame before image load");
