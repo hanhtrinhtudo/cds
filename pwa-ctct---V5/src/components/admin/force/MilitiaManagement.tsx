@@ -748,7 +748,7 @@ export default function MilitiaManagement({
       {actionError && <Alert variant="danger" description={actionError} onDismiss={() => setActionError("")} />}
       {notice && <Alert variant="success" description={notice} onDismiss={() => setNotice("")} />}
 
-      {visibleSubtabs.length > 0 && <nav aria-label="Chức năng quản lý dân quân" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      {visibleSubtabs.length > 0 && <nav aria-label="Chức năng quản lý dân quân" className="flex flex-wrap gap-2 pb-1">
         {visibleSubtabs.map(item => (
           <Chip key={item.id} selected={effectiveSubtab === item.id} selectedTone="soft" onClick={() => setSubtab(item.id)} className="font-extrabold">
             {item.label}
@@ -798,7 +798,7 @@ export default function MilitiaManagement({
               <AppHeading level="h3" variant="title">Quân số theo thôn/bản</AppHeading>
               <AppCaption>Dân quân thường trực có ghi thôn/bản cư trú được tính vào thôn; lực lượng thường trực Ban CHQS không tính vào ma trận thôn.</AppCaption>
             </div>
-            <div className="app-table-scroll hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
+            <div className="app-table-scroll hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Bảng quân số theo thôn/bản, cuộn ngang để xem thêm cột">
               <table className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--app-color-border)] text-left">
@@ -862,7 +862,7 @@ export default function MilitiaManagement({
               <div className="rounded-[10px] bg-[var(--app-color-section)] p-3"><AppCaption>Điểm TB</AppCaption><p className="text-xl font-extrabold">{scoreText(overallLearning.averageScore)}</p></div>
             </div>
             <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng học tập theo thôn/bản, cuộn ngang để xem thêm cột">
                 <p className="mb-2 font-extrabold">Theo thôn/bản</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Thôn/bản</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
@@ -877,7 +877,7 @@ export default function MilitiaManagement({
                   ))}</tbody>
                 </table>
               </div>
-              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng học tập theo đối tượng, cuộn ngang để xem thêm cột">
                 <p className="mb-2 font-extrabold">Theo đối tượng</p>
                 <table className="w-full min-w-[460px] border-collapse text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Đối tượng</th><th scope="col" className="p-2 text-center">Quân số</th><th scope="col" className="p-2 text-center">Hoàn thành</th><th scope="col" className="p-2 text-center">Điểm TB</th><th scope="col" className="p-2 text-center">Cần bồi dưỡng</th></tr></thead>
@@ -1156,7 +1156,7 @@ export default function MilitiaManagement({
                   Tạo {validImportRows.length} tài khoản hợp lệ
                 </Button>
               </div>
-              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
+              <div className="app-table-scroll min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng xem trước nhập tài khoản dân quân, cuộn ngang để xem thêm cột">
                 <table className="w-full min-w-[920px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b text-left">
@@ -1196,7 +1196,7 @@ export default function MilitiaManagement({
               <p className="mt-1 text-sm font-bold text-red-800">
                 Mật khẩu tạm chỉ hiển thị lần này và không lưu trên trình duyệt. Xuất CSV một lần, lưu nơi bảo mật, bàn giao trực tiếp; sau khi xuất, mật khẩu sẽ bị xóa khỏi màn hình.
               </p>
-              <div className="app-table-scroll mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột">
+              <div className="app-table-scroll mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label="Bảng bàn giao tài khoản vừa tạo, cuộn ngang để xem thêm cột">
                 <table className="w-full min-w-[680px] border-collapse bg-white text-sm">
                   <thead><tr className="border-b text-left"><th scope="col" className="p-2">Họ tên</th><th scope="col" className="p-2">Tài khoản</th><th scope="col" className="p-2">Mật khẩu tạm</th><th scope="col" className="p-2">Thôn/bản</th></tr></thead>
                   <tbody>{handoffRows.map(row => (
