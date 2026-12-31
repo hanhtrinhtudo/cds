@@ -319,10 +319,13 @@ export default function AITutor({
 
   const buildRequest = (question: string, requestMode: PoliticalAIMode, task?: string): PoliticalAIRequest => {
     const fileId = fileIdFromTopic(selectedTopic);
-    const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong"
-      : requestMode === "FAST" ? "summary" : requestMode === "DRILL" ? "review" : "concept");
+    // Chỉ preset (task truyền rõ) mới là yêu cầu gắn tài liệu. Câu hỏi tự do
+    // không được suy thành summary/review/concept theo mode: handler từng xếp
+    // mọi câu tra cứu chung vào document-bound và từ chối NO_APPROVED_SOURCE.
+    const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong" : undefined);
     const exact = {
       task: inferredTask,
+      taskOrigin: task ? "preset" : inferredTask ? "context" : undefined,
       lessonTitle: selectedTopic?.title || exactArg?.lessonTitle || exactArg?.title,
       topicId: selectedTopic?.topicId || selectedTopic?.id || exactArg?.topicId,
       topicTitle: selectedTopic?.title || exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
