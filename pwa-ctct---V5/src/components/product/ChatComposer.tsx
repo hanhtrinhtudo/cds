@@ -20,7 +20,7 @@ export interface ChatComposerProps {
 export function ChatComposer({
   value, onChange, onSubmit, disabled = false, loading = false,
   placeholder = "Nhập câu hỏi...", showDisclaimer = true,
-  disclaimer = "Không nhập nội dung mật hoặc dữ liệu nhạy cảm. AI hỗ trợ học tập; đối chiếu văn bản chính thức khi áp dụng.",
+  disclaimer = "Không nhập nội dung mật/dữ liệu nhạy cảm · Đối chiếu văn bản chính thức khi áp dụng.",
   onOpenTools
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -41,7 +41,7 @@ export function ChatComposer({
   };
   return (
     <div className="shrink-0 overflow-hidden bg-[var(--app-color-surface)]">
-      <div className="border-t border-[var(--app-color-divider)] px-2 pb-[max(6px,env(safe-area-inset-bottom))] pt-2 sm:px-3">
+      <div className="border-t border-[var(--app-color-divider)] px-2 pb-[max(4px,env(safe-area-inset-bottom))] pt-1.5 sm:px-3">
         <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-[1040px] items-end gap-1.5">
           <IconButton type="button" disabled={disabled || loading} variant="ghost" size="md"
             icon={<Plus size={22} />} aria-label="Mở công cụ hỗ trợ học tập" title="Công cụ hỗ trợ học tập"
@@ -57,7 +57,7 @@ export function ChatComposer({
           <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
             icon={<Send size={18} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="shrink-0" />
         </form>
-        {showDisclaimer && <AppCaption align="center" className="mx-auto mt-1 max-w-[1040px] break-words px-1 leading-snug text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
+        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="mx-auto mt-0.5 block max-w-[1040px] truncate px-1 text-[11px] leading-4 text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
       </div>
     </div>
   );
