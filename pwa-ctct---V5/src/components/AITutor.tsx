@@ -503,7 +503,7 @@ export default function AITutor({
             className={`mt-1 space-y-1 pl-5 text-body leading-relaxed ${block.kind === "bulletList" ? "list-disc" : "list-decimal"}`}
           >
             {block.items.map((item, itemIndex) => (
-              <li key={itemIndex} className="break-words">{renderInlineMarkdown(item)}</li>
+              <li key={itemIndex} className="whitespace-pre-line break-words">{renderInlineMarkdown(item)}</li>
             ))}
           </ListTag>
         );
@@ -527,14 +527,14 @@ export default function AITutor({
       <AppWorkspace
         className="h-full min-h-0 overflow-hidden bg-white"
         topSlot={
-          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] px-1.5 sm:px-3" aria-label="AI Chính trị viên">
+          <header className="ai-chat-header flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] px-1.5 sm:px-3" aria-label="AI Chính trị viên">
             <button type="button" onClick={onBack} aria-label="Quay lại" title="Quay lại" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><ArrowLeft size={21} aria-hidden="true" /></button>
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white"><Sparkles size={16} className="text-yellow-300" aria-hidden="true" /></div>
             <div className="min-w-0 flex-1">
-              <AppHeading level="h1" variant="title" className="truncate leading-tight">AI Chính trị viên</AppHeading>
+              <AppHeading level="h1" variant="title" className="truncate py-0.5 leading-[1.45]">AI Chính trị viên</AppHeading>
               {(statusCaption || selectedTopic || exactArg?.title) && (
                 <button type="button" disabled={!selectedTopic && !exactArg?.title} onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen}
-                  className="block max-w-full truncate text-left text-xs font-semibold leading-tight text-[var(--app-color-text-muted)] disabled:cursor-default"
+                  className="block max-w-full truncate text-left text-xs font-semibold leading-4 text-[var(--app-color-text-muted)] disabled:cursor-default"
                   title={selectedTopic?.title || exactArg?.title || statusCaption}>
                   {statusCaption || `Ngữ cảnh: ${selectedTopic?.title || exactArg.title}`}
                 </button>
