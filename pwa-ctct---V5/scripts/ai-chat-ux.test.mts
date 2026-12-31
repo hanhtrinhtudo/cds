@@ -213,3 +213,11 @@ ok(uploadSummary.ok&&uploadSummary.answer.includes("[S1]")&&uploadSummary.answer
 ok(uploadReview.ok&&uploadReview.answer.includes("[S1]")&&uploadReview.answer.includes("chưa có toàn văn")&&uploadReview.answer!==uploadSummary.answer,"upload lesson review grounded metadata distinct");
 ok(ai.includes("recordId: selectedTopicForRequest?.id"),"UI sends exact selected recordId");
 console.log(`AI UPLOAD-LESSON METADATA FIX PASS ${n}/${n}`);
+
+
+// AI đọc nội dung file bài giảng thật, không dùng metadata thay toàn văn.
+const lessonApiSource=readFileSync('netlify/functions/api.ts','utf8');
+const testBackend=readFileSync('docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs','utf8');
+ok(lessonApiSource.includes('action:"ai_lesson_content"')&&lessonApiSource.includes('contentExtracted:true'),'Netlify enriches selected lesson from backend extracted text');
+ok(testBackend.includes('function actionAiLessonContent_')&&testBackend.includes('AI_LESSON_TEXT_INDEX')&&testBackend.includes("record.status==='published'"),'Apps Script extracts/indexes only published current lesson file');
+ok(testBackend.includes('Utilities.unzip')&&testBackend.includes('aiLessonPdfText_'),'backend extracts docx/pptx/pdf lesson content');
