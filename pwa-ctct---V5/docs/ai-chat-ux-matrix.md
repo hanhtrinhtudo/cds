@@ -203,3 +203,5 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Cần Trần deploy một file TEST gộp `CDS_PHASE02_TEST_APPS_SCRIPT.gs` vào V6_PRO_SHEET_API_REBUILT_STAGING, giữ URL, rồi live verify đoàn kết QA/Tóm tắt/Ôn tập.
 
 - Live FAIL `b3b8d31` sau deploy backend: guard/preset còn loại lesson published thiếu source/version dù đã trích xuất; Netlify chỉ khớp recordId. Đã sửa guard/preset, khớp recordId/fileId/tiêu đề, thêm mã chẩn đoán `LESSON_CONTENT_*`, nới folder check theo record hiện hành + môi trường, cải thiện PDF TJ/hex và PPTX notes. Cần upload frontend + deploy lại backend TEST một lần rồi live đoàn kết; chưa PASS live.
+
+- Live `LESSON_CONTENT_NO_MATCHING_PUBLISHED_LESSON_FILE` tại HEAD `6a2b3f3`: tài liệu đoàn kết là legacy material `cds_material_<fileId>` (Hiện hành/Tài liệu học tập), không phải lesson record. Netlify xác minh catalog, đọc `materials.sections`/`ai.tom-tat`, tạo nguồn grounded; UI gửi exact `fileId` gồm `lessonFile`. Test shape legacy PASS; cần upload/live verify, không cần deploy backend TEST thêm.
