@@ -14,6 +14,7 @@ import { resolveSessionTitle, resolveTopicTitle } from "../utils/topicTitle";
 import { attendanceStatusLabel, completionStatusLabel, sessionStatusLabel } from "../utils/statusLabels";
 import { cleanUserFacingText, formatViDate, formatViMonthInText, formatViMonthLabel, formatViPercent, formatViScore } from "../utils/display";
 import PaginationControls, { pageView } from "./ui/PaginationControls";
+import { dedupeUsersByAccount, uniqueDisplayLabels } from "../utils/adminDisplay";
 import { ViDateInput, ViDateTimeInput, ViMonthInput } from "./ui/ViDateInput";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
@@ -151,7 +152,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [form, setForm] = useState<any>({});
   const [editing, setEditing] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
-  const [interactiveAggregates, setInteractiveAggregates] = useState<Record<string, any>>({});
+  const [interactiveAggregates, setInteractiveAggregates] = useState<Record<string, { status: "loading" | "ready" | "error"; data: any | null }>>({});
   const [opened, setOpened] = useState<any>(null);
   const [takeaway, setTakeaway] = useState("");
   const [scenarioChoice, setScenarioChoice] = useState("");
@@ -167,7 +168,16 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [selectedLessonFile, setSelectedLessonFile] = useState<File|null>(null);
   const [fileStatus, setFileStatus] = useState("");
   const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
-  const biz = BUSINESS[type];
+  const businessLabel = (id: RecType) => id === "lesson"
+    ? effectiveArea === "admin-plan" ? "Bài giảng trong kế hoạch"
+      : effectiveArea === "admin-education" ? "Bài giảng tổ chức giáo dục" : BUSINESS[id].label
+    : id === "register" ? effectiveArea === "admin-quality" ? "Sổ đăng ký chất lượng" : "Sổ đăng ký kết quả"
+    : BUSINESS[id].label;
+  const businessTitle = (id: RecType) => id === "lesson"
+    ? effectiveArea === "admin-plan" ? "Danh sách bài giảng trong kế hoạch"
+      : effectiveArea === "admin-education" ? "Danh sách bài giảng tổ chức giáo dục" : BUSINESS[id].title
+    : id === "register" ? "Danh sách sổ đăng ký kết quả giáo dục" : BUSINESS[id].title;
+  const biz = { ...BUSINESS[type], label: businessLabel(type), title: businessTitle(type) };
 
   const sessionGuard = () => `${currentUser?.id || ""}:${localStorage.getItem("app_auth_token") || ""}`;
   const loadSessions = async (guard = sessionGuard()) => {
@@ -184,8 +194,17 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       // INT-03: official aggregate from backend per launch; never derive
       // eligible/unanswered from the full session participant list.
       const promptIds = Array.from(new Set(records.filter((r:any) => r.type === "interactive" && r.payload?.kind === "prompt").map((r:any) => r.id)));
-      const entries = await Promise.all(promptIds.map(async (id:string) => { try { return [id, mapInteractiveAggregate(await educationQualityService.interactiveAggregate(id))] as const; } catch { return [id, null] as const; } }));
-      if (guard === sessionGuard()) setInteractiveAggregates(Object.fromEntries(entries)); }
+      // Stale is per prompt/source: reload clears that prompt's old error
+      // and keeps its last confirmed aggregate visible while loading.
+      if (guard === sessionGuard()) setInteractiveAggregates(previous => Object.fromEntries(promptIds.map(id => [id, { status: "loading" as const, data: previous[id]?.data || null }])));
+      const entries = await Promise.all(promptIds.map(async (id:string) => {
+        try {
+          const data = mapInteractiveAggregate(await educationQualityService.interactiveAggregate(id));
+          return [id, data ? { status: "ready" as const, data } : { status: "error" as const, data: null }] as const;
+        } catch { return [id, { status: "error" as const, data: null }] as const; }
+      }));
+      if (guard === sessionGuard()) setInteractiveAggregates(previous => Object.fromEntries(entries.map(([id, next]) => [id,
+        next.status === "ready" ? next : { status: "error" as const, data: previous[id]?.data || null }]))); }
     catch { ok = false; if (guard === sessionGuard() && !silent) setLoadError("Chưa tải được dữ liệu. Đây là lỗi tải, không phải mục trống; đồng chí thử tải lại."); }
     finally { if (!silent && guard === sessionGuard()) setLoading(false); }
     return (await loadSessions(guard)) && ok;
@@ -454,14 +473,31 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     const set = (v: string) => setForm({ ...form, [f.key]: v });
     let control: React.ReactNode;
     if (f.kind === "textarea") control = <textarea className={inputCls} rows={3} value={value} required={f.required} onChange={e => set(e.target.value)} />;
-    else if (f.kind === "plan") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn kế hoạch đã phê duyệt</option>{plans.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
-    else if (f.kind === "lesson") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn bài giảng</option>{lessons.map(p => <option key={p.id} value={p.id}>{p.payload?.title}</option>)}</select>;
-    else if (f.kind === "learner" || f.kind === "partyLearner") {
-      const options = users.filter(u => f.kind !== "partyLearner" || resolutionApplicable(u));
-      control = <select className={inputCls} value={value} required={f.required} disabled={type === "inspection" && form.kind === "inspection"} onChange={e => setForm({ ...form, [f.key]: e.target.value, ...(type === "inspection" ? { linkedRef: "" } : {}) })}><option value="">{type === "inspection" && form.kind === "inspection" ? "Phúc tra theo kỳ/đơn vị — không gắn người học" : "Chọn người học"}</option>{options.map(u => <option key={u.id} value={u.id}>{u.fullName}{u.unitName ? ` — ${u.unitName}` : ""}</option>)}</select>;
+    else if (f.kind === "plan") {
+      const labels = uniqueDisplayLabels(plans.map(p => ({ label: p.payload?.title || "Kế hoạch chưa đặt tên", detail: [p.payload?.approver, p.payload?.audience, statusVn(p.status), fmtDate(p.payload?.startsAt)].filter(Boolean).join(" · ") })));
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn kế hoạch đã phê duyệt</option>{plans.map((p, index) => <option key={p.id} value={p.id}>{labels[index]}</option>)}</select>;
     }
-    else if (f.kind === "question") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn câu hỏi từ ngân hàng</option>{questions.map(q => <option key={q.id} value={q.id}>{q.questionText || q.question || q.title}</option>)}</select>;
-    else if (f.kind === "session") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn buổi học tập trung đã công bố</option>{sessions.filter(t => t.status === "published").map(t => <option key={t.id} value={t.id}>{t.title} · {fmtDate(t.startsAt)} · {t.place || ""}</option>)}</select>;
+    else if (f.kind === "lesson") {
+      const labels = uniqueDisplayLabels(lessons.map(p => ({ label: p.payload?.title || "Bài giảng chưa đặt tên", detail: [planTitle(p.payload?.planId), p.payload?.source, p.payload?.versionLabel, statusVn(p.status)].filter(Boolean).join(" · ") })));
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn bài giảng</option>{lessons.map((p, index) => <option key={p.id} value={p.id}>{labels[index]}</option>)}</select>;
+    }
+    else if (f.kind === "learner" || f.kind === "partyLearner") {
+      const options = dedupeUsersByAccount(users.filter(u => f.kind !== "partyLearner" || resolutionApplicable(u)));
+      const labels = uniqueDisplayLabels(options.map(u => ({
+        label: `${u.fullName || "Người học chưa ghi tên"}${u.unitName || u.organizationName ? ` — ${u.unitName || u.organizationName}` : ""}`,
+        detail: [u.village, u.militiaCategory, u.position, u.unit].filter(Boolean).join(" · ")
+      })));
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} disabled={type === "inspection" && form.kind === "inspection"} onChange={e => setForm({ ...form, [f.key]: e.target.value, ...(type === "inspection" ? { linkedRef: "" } : {}) })}><option value="">{type === "inspection" && form.kind === "inspection" ? "Phúc tra theo kỳ/đơn vị — không gắn người học" : "Chọn người học"}</option>{options.map((u, index) => <option key={u.id} value={u.id}>{labels[index]}</option>)}</select>;
+    }
+    else if (f.kind === "question") {
+      const labels = uniqueDisplayLabels(questions.map(q => ({ label: q.questionText || q.question || q.title || "Câu hỏi chưa ghi nội dung", detail: [resolveTopicTitle(q, { topics }), q.category, q.bankStatus || q.status].filter(Boolean).join(" · ") })));
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn câu hỏi từ ngân hàng</option>{questions.map((q, index) => <option key={q.id} value={q.id}>{labels[index]}</option>)}</select>;
+    }
+    else if (f.kind === "session") {
+      const publishedSessions = sessions.filter(t => t.status === "published");
+      const labels = uniqueDisplayLabels(publishedSessions.map(t => ({ label: `${resolveSessionTitle(t, { topics, rows })} · ${fmtDate(t.startsAt)}${t.place ? ` · ${t.place}` : ""}`, detail: [resolveTopicTitle(t, { topics, rows }), t.instructorName, sessionStatusLabel(t.status)].filter(Boolean).join(" · ") })));
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn buổi học tập trung đã công bố</option>{publishedSessions.map((t, index) => <option key={t.id} value={t.id}>{labels[index]}</option>)}</select>;
+    }
     else if (f.kind === "phase") control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>{Object.entries(PHASE_VN).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
     else if (f.kind === "inspectionKind") control = <select className={inputCls} value={value} required={f.required} disabled={!!editing} onChange={e => setForm({ ...form, kind: e.target.value, linkedRef: "", ...(e.target.value === "inspection" ? { learnerId: "", learnerName: "" } : {}) })}><option value="retest">Kiểm tra lại</option><option value="appeal">Phúc khảo</option><option value="inspection">Phúc tra</option></select>;
     else if (f.kind === "sourceRef" || f.kind === "linkedRef") {
@@ -472,10 +508,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         && (!form.learnerId || a.userId === form.learnerId));
       const recordOpts = f.kind === "sourceRef" ? []
         : rows.filter(r => (unitDossier ? ["assessment", "recognition", "register", "plan"] : ["assessment", "recognition", "register"]).includes(r.type) && (unitDossier || !form.learnerId || r.learnerId === form.learnerId));
-      control = <select className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>
+      const optionLabels = uniqueDisplayLabels([
+        ...attemptOpts.map(a => ({ label: `${learnerName(a.userId)} · Kiểm tra chính thức · ${formatViScore(a.score)}${a.classification ? ` · ${a.classification}` : ""} · ${a.submittedAt ? fmtDate(a.submittedAt) : "chưa ghi thời điểm"}`, detail: a.examTitle || a.title || "" })),
+        ...recordOpts.map(r => ({ label: `${r.learnerId ? `${learnerName(r.learnerId)} · ` : ""}${r.type === "register" ? "Sổ đăng ký kết quả" : r.type === "plan" ? "Kế hoạch" : "Hồ sơ đã ghi nhận"} · ${r.payload?.period ? `Kỳ ${formatViMonthLabel(r.payload.period)}` : "Kỳ chưa ghi"} · ${cleanUserFacingText(formatViMonthInText(r.payload?.result || r.payload?.title || r.payload?.evidence)) || statusVn(r.status)}`, detail: [registerUnitLabel(r), statusVn(r.status), fmtDate(r.updatedAt || r.createdAt)].filter(Boolean).join(" · ") }))
+      ]);
+      control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}>
         <option value="">{f.kind === "sourceRef" ? "Chọn kết quả kiểm tra chính thức đã ghi nhận" : "Chọn kết quả/hồ sơ gốc"}</option>
-        {attemptOpts.map(a => <option key={a.id} value={a.id}>{learnerName(a.userId)} · Kiểm tra chính thức · {formatViScore(a.score)} · {a.classification || ""} · {a.submittedAt ? fmtDate(a.submittedAt) : "chưa ghi thời điểm"}</option>)}
-        {recordOpts.map(r => <option key={r.id} value={r.id}>{r.learnerId ? `${learnerName(r.learnerId)} · ` : ""}{r.type === "register" ? "Sổ đăng ký" : r.type === "plan" ? "Kế hoạch" : "Hồ sơ đã ghi nhận"} · {r.payload?.period ? `Kỳ ${formatViMonthLabel(r.payload.period)}` : "Kỳ chưa ghi"} · {cleanUserFacingText(formatViMonthInText(r.payload?.result || r.payload?.title || r.payload?.evidence)) || statusVn(r.status)}</option>)}
+        {attemptOpts.map((a, index) => <option key={a.id} value={a.id}>{optionLabels[index]}</option>)}
+        {recordOpts.map((r, index) => <option key={r.id} value={r.id}>{optionLabels[attemptOpts.length + index]}</option>)}
       </select>;
       if (!attemptOpts.length && !recordOpts.length) control = <><p className="mt-1 text-sm font-semibold text-amber-800">Chưa có kết quả chính thức đã ghi nhận cho người học đã chọn trong dữ liệu đã tải; không nhập mã/kết quả thủ công.</p>{control}</>;
     }
@@ -506,13 +546,19 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     return p.source || p.basis || "";
   };
 
-  const answerCards = (type === "interactive" || type === "spaced_review") && (
-    <div className="space-y-2">
-      {visible.filter(r => type === "spaced_review" ? r.status !== "completed" && Date.parse(r.payload?.dueAt || "") <= Date.now() : true)
+  const answerRows = (type === "interactive" || type === "spaced_review")
+    ? visible.filter(r => type === "spaced_review" ? r.status !== "completed" && Date.parse(r.payload?.dueAt || "") <= Date.now() : true)
         // One card per launch: retries/legacy rows sharing a launchId must
         // not render the same question twice.
         .filter((r, i, arr) => arr.findIndex(x => (x.payload?.launchId || x.id) === (r.payload?.launchId || r.id)) === i)
-        .map(r => {
+    : [];
+  const answerLabels = uniqueDisplayLabels(answerRows.map(r => ({
+    label: r.payload?.questionText || r.payload?.title || (type === "interactive" ? "Câu hỏi trong buổi học" : "Câu hỏi ôn tập"),
+    detail: [type === "interactive" ? sessionTitle(r.payload?.sessionId) : "", PHASE_VN[r.payload?.phase] || "", fmtDate(r.payload?.closesAt || r.payload?.dueAt)].filter(Boolean).join(" · ")
+  })));
+  const answerCards = (type === "interactive" || type === "spaced_review") && (
+    <div className="space-y-2">
+      {answerRows.map((r, answerIndex) => {
         let opts: string[] = []; try { opts = JSON.parse(r.payload?.optionsJson || "[]"); } catch { /* backend prompt without options */ }
         // Unique answers only: earliest answer per learner counts, legacy
         // duplicate rows for the same learner/launch never inflate totals.
@@ -520,7 +566,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const answers = rows.filter(x => x.payload?.kind === "answer" && x.payload?.promptId === r.id)
           .sort((a, b) => String(a.payload?.answeredAt || a.createdAt || "").localeCompare(String(b.payload?.answeredAt || b.createdAt || "")))
           .filter(x => { const k = String(x.learnerId || x.id); return !seenLearner.has(k) && seenLearner.add(k); });
-        const agg = type === "interactive" ? interactiveAggregates[r.id] : null;
+        const aggState = type === "interactive" ? interactiveAggregates[r.id] : undefined;
+        const agg = aggState?.data || null;
         const myAnswer = answers.find(x => x.learnerId === currentUser.id);
         const mine = Boolean(myAnswer);
         const nowMs = Date.now();
@@ -531,8 +578,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const stateLabel = type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
         const myCorrectKnown = myAnswer && ["true", "false", true, false].includes(myAnswer.payload?.correct);
         const showAggregate = type === "interactive" && manager;
-        return <article key={r.id} className="rounded-[10px] border bg-white p-4">
-          <strong>{r.payload?.questionText || r.payload?.title || "Câu hỏi ôn tập"}</strong>
+        return <article key={r.id} aria-label={`${biz.label}: ${answerLabels[answerIndex]}`} className="rounded-[10px] border bg-white p-4">
+          <strong className="break-words [overflow-wrap:anywhere]">{answerLabels[answerIndex]}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
           <p className="mt-1 text-sm font-semibold">Trạng thái: {stateLabel}{mine ? " · Đồng chí đã trả lời" : type === "interactive" && open ? " · Đồng chí chưa trả lời" : ""}</p>
           <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button type="button" key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{optionLabelVn(o)}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
@@ -540,9 +587,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             : myCorrectKnown ? `Đã tham gia và ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
             : "Đã tham gia và ghi nhận kết quả."} Không trả lời lại để tránh ghi trùng.</p>}
           {!mine && closed && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng; đồng chí chưa trả lời câu này.</p>}
-          {manager && type === "interactive" && open && <button type="button" disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
+          {manager && type === "interactive" && open && <button type="button" aria-label={`Đóng câu hỏi: ${answerLabels[answerIndex]}`} disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
           {showAggregate && (
-            <div className="mt-3 rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm" aria-label="Tổng hợp ẩn danh">
+            <div className="mt-3 rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm" role="region" aria-label={`Tổng hợp ẩn danh: ${answerLabels[answerIndex]}`}>
               <p className="font-bold">Tổng hợp ẩn danh{closed ? "" : " (đang nhận trả lời; đúng/sai công bố sau khi đóng)"}</p>
               {agg ? <>
               <p>Quân số đăng ký: {agg.registered ?? "chưa xác định"} · Đủ điều kiện trả lời: {agg.eligible ?? "chưa xác định"} · Đã trả lời: {agg.answered ?? "chưa xác định"} · Chưa trả lời: {agg.unanswered ?? "chưa xác định"}</p>
@@ -552,7 +599,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                 : <p>Chưa công bố số trả lời đúng khi câu hỏi còn mở.</p>}
               <ul className="mt-1 list-disc pl-5">
                 {opts.map((o, i) => { const n = agg.byChoice[String(i)]; return <li key={i}>{optionLabelVn(o)}: {n == null ? "chưa công bố" : `${n} lượt${agg.answered ? ` (${formatViPercent(n / agg.answered * 100, 1)} số đã trả lời)` : ""}`}</li>; })}
-              </ul></> : <p>Chưa tải được tổng hợp chính thức từ máy chủ; không tự tính từ danh sách tham dự.</p>}
+              </ul>{aggState?.status === "loading" && <p role="status">Đang cập nhật tổng hợp; số liệu đã tải trước đó vẫn hiển thị.</p>}
+              {aggState?.status === "error" && <p role="alert">Chưa cập nhật được tổng hợp của câu hỏi này; đang hiển thị bản đã tải trước đó. <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại tổng hợp</button></p>}</>
+              : aggState?.status === "loading" || !aggState ? <p role="status">Đang tải tổng hợp chính thức của câu hỏi này…</p>
+              : <p role="alert">Chưa tải được tổng hợp chính thức của câu hỏi này từ máy chủ; không tự tính từ danh sách tham dự. <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại tổng hợp</button></p>}
             </div>
           )}
         </article>;
@@ -568,13 +618,22 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const sessionView = pageView(visibleSessions, sessionPage, 10);
   const sessionTopicTitle = (x: any) => resolveTopicTitle(x, { topics, rows });
   const sessionDisplayTitle = (x: any) => resolveSessionTitle(x, { topics, rows });
+  const sessionLabels = uniqueDisplayLabels(sessionView.rows.map((x: any) => ({
+    label: sessionDisplayTitle(x),
+    detail: [sessionTopicTitle(x), fmtDate(x.startsAt), x.place, x.instructorName, sessionStatusLabel(x.status)].filter(Boolean).join(" · ")
+  })));
+  const sessionTopicOptions = [
+    ...topics.map((t: any) => ({ value: t.id, label: t.title || "Chuyên đề chưa đặt tên", detail: [t.category, t.versionLabel || t.version, t.estimatedMinutes ? `${t.estimatedMinutes} phút` : ""].filter(Boolean).join(" · ") })),
+    ...lessons.filter((l: any) => l.status === "published").map((l: any) => ({ value: l.id, label: `${l.payload?.title || "Bài giảng chưa đặt tên"} (bài giảng đã phát hành)`, detail: [planTitle(l.payload?.planId), l.payload?.source, l.payload?.versionLabel].filter(Boolean).join(" · ") }))
+  ];
+  const sessionTopicLabels = uniqueDisplayLabels(sessionTopicOptions);
   const centralizedSection = showCentralized && (
-    <section className="rounded-[10px] border bg-white p-4" aria-label="Học tập trung">
+    <section className="rounded-[10px] border bg-white p-4" aria-label={`Học tập trung — ${AREAS[effectiveArea].heading}`}>
       <h3 className="text-lg font-extrabold">Học tập trung</h3>
       
       {sessionsError && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold" role="alert">{sessionsError} <button type="button" onClick={() => void loadSessions()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
       {manager && (
-        <details className="mt-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Tạo buổi học</summary>
+        <details className="mt-3"><summary aria-label={`Tạo buổi học — ${AREAS[effectiveArea].heading}`} className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Tạo buổi học</summary>
         <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={async e => { e.preventDefault();
           try { const chosenLesson = lessons.find((l: any) => l.id === sessionForm.topicId && l.status === "published"); await militiaService.createCentralizedSession({ ...sessionForm, lessonId: chosenLesson?.id, planId: chosenLesson?.payload?.planId, startsAt: new Date(sessionForm.startsAt).toISOString(), endsAt: new Date(sessionForm.endsAt).toISOString() });
             setMsg("Đã tạo buổi học ở trạng thái đang soạn thảo và hiển thị ngay bên dưới.");
@@ -583,17 +642,16 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           catch { setMsg("Chưa tạo được buổi học; kiểm tra chuyên đề, thời gian và phạm vi."); } }}>
           <label className="block text-sm font-semibold">Tên buổi học *<input required className={inputCls} value={sessionForm.title} onChange={e => setSessionForm({ ...sessionForm, title: e.target.value })} /></label>
           <label className="block text-sm font-semibold">Chuyên đề / bài giảng đã phát hành *
-            <select required className={inputCls} value={sessionForm.topicId} onChange={e => { const l = lessons.find((x: any) => (x.payload?.topicId || x.id) === e.target.value); setSessionForm({ ...sessionForm, topicId: e.target.value, lessonVersion: l?.payload?.versionLabel || "" }); }}>
+            <select aria-label="Chuyên đề hoặc bài giảng đã phát hành cho buổi học" required className={inputCls} value={sessionForm.topicId} onChange={e => { const l = lessons.find((x: any) => (x.payload?.topicId || x.id) === e.target.value); setSessionForm({ ...sessionForm, topicId: e.target.value, lessonVersion: l?.payload?.versionLabel || "" }); }}>
               <option value="">Chọn chuyên đề</option>
-              {topics.map((t: any) => <option key={t.id} value={t.id}>{t.title}</option>)}
-              {lessons.filter((l: any) => l.status === "published").map((l: any) => <option key={l.id} value={l.id}>{l.payload?.title} (bài giảng đã phát hành)</option>)}
+              {sessionTopicOptions.map((option, index) => <option key={`${option.value}-${index}`} value={option.value}>{sessionTopicLabels[index]}</option>)}
             </select></label>
           <label className="block text-sm font-semibold">Bắt đầu *<ViDateTimeInput required className={inputCls} value={sessionForm.startsAt} onChange={v => setSessionForm({ ...sessionForm, startsAt: v })} /></label>
           <label className="block text-sm font-semibold">Kết thúc *<ViDateTimeInput required className={inputCls} value={sessionForm.endsAt} onChange={v => setSessionForm({ ...sessionForm, endsAt: v })} /></label>
           <label className="block text-sm font-semibold">Địa điểm *<input required className={inputCls} value={sessionForm.place} onChange={e => setSessionForm({ ...sessionForm, place: e.target.value })} /></label>
           <label className="block text-sm font-semibold">Người giảng *<input required className={inputCls} value={sessionForm.instructorName} onChange={e => setSessionForm({ ...sessionForm, instructorName: e.target.value })} /></label>
           <label className="block text-sm font-semibold">Phạm vi
-            <select className={inputCls} value={sessionForm.scope} onChange={e => setSessionForm({ ...sessionForm, scope: e.target.value })}>
+            <select aria-label="Phạm vi buổi học tập trung" className={inputCls} value={sessionForm.scope} onChange={e => setSessionForm({ ...sessionForm, scope: e.target.value })}>
               <option value="all">Tất cả lực lượng</option><option value="village">Theo thôn/bản</option><option value="category">Theo đối tượng</option>
             </select></label>
           {sessionForm.scope !== "all" && <label className="block text-sm font-semibold">{sessionForm.scope === "village" ? "Thôn/bản" : "Đối tượng"}
@@ -603,9 +661,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </form></details>
       )}
       <div className="mt-4 space-y-3">
-        {sessionView.rows.map((x: any) => (
-          <article key={x.id} className="rounded-lg border p-3 text-sm">
-            <strong>{sessionDisplayTitle(x)}</strong>
+        {sessionView.rows.map((x: any, sessionIndex: number) => (
+          <article key={x.id} aria-label={`Buổi học tập trung: ${sessionLabels[sessionIndex]}`} className="rounded-lg border p-3 text-sm">
+            <strong className="break-words [overflow-wrap:anywhere]">{sessionLabels[sessionIndex]}</strong>
             <p>{sessionTopicTitle(x)} · {fmtDate(x.startsAt)} · {x.place || "Địa điểm chưa ghi"} · {x.instructorName || "Người giảng chưa ghi"}</p>
             <p>Trạng thái: {sessionStatusLabel(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${attendanceStatusLabel(x.myParticipant.attendanceStatus)} / ${completionStatusLabel(x.myParticipant.completionStatus)}` : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -627,8 +685,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                 }}>{attendanceStatusLabel(a)}</button>)}
                 {["absent", "excused"].includes(pt.attendanceStatus) && pt.completionStatus !== "completed" && !pt.makeupAssignmentId && ["published", "completed"].includes(x.status) && (() => { const k = `${x.id}:${pt.userId}`; const mf = makeupForm[k] || {}; return (
                   <span className="flex flex-wrap items-center gap-2">
-                    <input aria-label="Lý do học bù" placeholder="Lý do học bù *" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
-                    <ViDateTimeInput aria-label="Hạn học bù" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.deadline || ""} onChange={v => setMakeupForm({ ...makeupForm, [k]: { ...mf, deadline: v } })} />
+                    <input aria-label={`Lý do học bù cho ${pt.learnerName || "người học"} — ${sessionLabels[sessionIndex]}`} placeholder="Lý do học bù *" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
+                    <ViDateTimeInput aria-label={`Hạn học bù cho ${pt.learnerName || "người học"} — ${sessionLabels[sessionIndex]}`} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.deadline || ""} onChange={v => setMakeupForm({ ...makeupForm, [k]: { ...mf, deadline: v } })} />
                     <button type="button" disabled={busy || !mf.reason?.trim() || !mf.deadline} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => { setBusy(true); try { await militiaService.makeupCentralizedSession(x.id, pt.userId, mf.reason.trim(), new Date(mf.deadline).toISOString(), x.lessonVersion || undefined); setMsg(`Đã giao học bù cho ${pt.learnerName || "người học"}.`); await loadSessions(); } catch (e: any) { setMsg(e.message || "Chưa giao được học bù."); } finally { setBusy(false); } }}>Giao học bù</button>
                   </span>); })()}
                 {pt.makeupAssignmentId && <span className="font-semibold">Học bù: {pt.makeupReason || "đã giao"}{pt.makeupDeadline ? ` · hạn ${fmtDate(pt.makeupDeadline)}` : ""}{pt.lessonVersion ? ` · bài giảng ${pt.lessonVersion}` : ""}</span>}
@@ -649,12 +707,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const report = sessionReport(visibleSessions, participants);
         const actualBySession = report.bySession.filter((x: any) => !x.excludedFromStats);
         return (
-          <div className="mt-4 rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm" aria-label="Khai thác kết quả học tập trung">
+          <div className="mt-4 rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm" role="region" aria-label={`Khai thác kết quả học tập trung — ${AREAS[effectiveArea].heading}`}>
             <h4 className="font-extrabold">Khai thác kết quả buổi học</h4>
             <p className="mt-1">Điểm danh buổi thực tế: {report.attendanceDenominator ? `${report.present}/${report.attendanceDenominator} có mặt (${formatViPercent(report.attendanceRate, 1)})` : "Chưa có mẫu số điểm danh"} · danh sách {report.participants} · vắng {report.absent} · có phép {report.excused} · chưa điểm danh {report.pending}</p>
             <p className="mt-1">Học bù: {report.makeupCompleted}/{report.makeupRequired} đã hoàn thành{report.makeupRate == null ? " (chưa có trường hợp phải học bù)" : ` (${formatViPercent(report.makeupRate, 1)})`} · đã giao {report.makeupAssigned} · còn chờ {report.makeupPending}</p>
             {actualBySession.length > 0 && (
-              <ul className="mt-1 list-disc pl-5" aria-label="Học bù theo buổi">
+              <ul className="mt-1 list-disc pl-5" aria-label={`Học bù theo buổi — ${AREAS[effectiveArea].heading}`}>
                 {actualBySession.map((x: any) => <li key={x.sessionId}>{(() => { const s = visibleSessions.find((v: any) => v.id === x.sessionId); return s ? sessionDisplayTitle(s) : "Buổi học"; })()}: điểm danh {x.present}/{x.attendanceDenominator}{x.attendanceRate == null ? "" : ` (${formatViPercent(x.attendanceRate, 1)})`} · học bù {x.makeupCompleted}/{x.makeupRequired}{x.makeupRate == null ? "" : ` (${formatViPercent(x.makeupRate, 1)})`} · đã giao {x.makeupAssigned} · còn chờ {x.makeupPending}</li>)}
               </ul>
             )}
@@ -706,6 +764,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(listPage, pageCount);
   const pagedRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const recordBaseTitle = (r: any) => type === "register"
+    ? `Sổ đăng ký ${learnerName(r.payload?.learnerId || r.learnerId)}${r.payload?.period ? ` kỳ ${formatViMonthLabel(r.payload.period)}` : " kỳ chưa ghi"}${registerUnitLabel(r) ? ` (${registerUnitLabel(r)})` : ""}`
+    : r.payload?.title || r.payload?.questionText || `${biz.label} chưa đặt tên`;
+  const pagedRecordLabels = uniqueDisplayLabels(pagedRows.map(r => ({
+    label: recordBaseTitle(r),
+    detail: [statusVn(r.status), cleanUserFacingText(formatViMonthInText(recordSummary(r))), fmtDate(r.updatedAt || r.createdAt)].filter(Boolean).join(" · ")
+  })));
+  const listStatusLabels = uniqueDisplayLabels(listStatusOptions.map(status => ({ label: statusVn(status) })));
   return (
     <section className="mx-auto w-full min-w-0 max-w-6xl space-y-3 px-0 py-1 sm:px-2" aria-label={`Nghiệp vụ ${AREAS[effectiveArea].heading}`}>
       {/* No sr-only heading here: the page h1 plus this section's aria-label
@@ -718,15 +784,15 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} border bg-white`}>Hỏi AI</button>
         </nav>
       )}
-      <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{BUSINESS[id].label}</button>)}</nav>
+      <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{businessLabel(id)}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
       {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2>{type === "lesson" && <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{listRows.length} bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này); khác danh mục chuyên đề/bài học người học gộp chuyên đề gốc và bài giảng/học liệu đã phát hành.</p>}</div>
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
-        <form className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) { setEditing(null); setForm({}); setFormOpen(false); } }}>
-          {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {editing.payload?.title || biz.label}</p>}
+        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) { setEditing(null); setForm({}); setFormOpen(false); } }}>
+          {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {recordBaseTitle(editing)}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
               <legend className="px-1 text-sm font-extrabold">Phương thức thêm bài giảng</legend>
@@ -772,7 +838,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </details>
       ) : answerCards}
       {opened && ["lesson","library","scenario"].includes(type) && (
-        <article className="rounded-[10px] border bg-white p-4">
+        <article aria-label={`${biz.label} đã mở: ${opened.payload?.title || biz.label}`} className="rounded-[10px] border bg-white p-4">
           <h3 className="text-lg font-extrabold">{opened.payload?.title}</h3>
           {type !== "scenario" && <p className="text-sm">Phiên bản: {opened.payload?.versionLabel || "—"} · Nguồn: {opened.payload?.source || "—"}{opened.payload?.scope ? ` · Phạm vi: ${opened.payload.scope}` : ""}{opened.payload?.topic ? ` · Chủ đề: ${opened.payload.topic}` : ""}</p>}
           {type === "scenario" && (
@@ -780,7 +846,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               <p className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">Bài tập tình huống tự luyện, không phải thi thử hay kiểm tra chính thức và không ghi điểm chính thức.</p>
               <div><strong>Bối cảnh</strong><p className="mt-1 whitespace-pre-wrap">{opened.payload?.context}</p></div>
               <div><strong>Câu hỏi</strong><p className="mt-1 whitespace-pre-wrap">{opened.payload?.question}</p></div>
-              <div className="space-y-2" role="radiogroup" aria-label="Phương án xử lý">
+              <div className="space-y-2" role="radiogroup" aria-label={`Phương án xử lý tình huống: ${opened.payload?.title || biz.label}`}>
                 {scenarioOptions(opened).map((option, index) => (
                   <label key={index} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border bg-white p-3 text-sm">
                     <input type="radio" name="scenario-option" checked={scenarioChoice === option} onChange={() => { setScenarioChoice(option); setScenarioRevealed(false); }} />
@@ -828,15 +894,15 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       {type === "resolution_task" && (() => { const st = resolutionStats(rows); return (
         <p className="rounded-[10px] border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${formatViPercent(st.completionRate, 1)})`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
       {planListTools && !["interactive", "spaced_review"].includes(type) && (
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label="Tìm và lọc danh sách">
-          <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label={`Tìm và lọc ${biz.title.toLocaleLowerCase("vi")}`}>
+          <label className="block min-w-0 text-sm font-semibold">Tìm kiếm {biz.label.toLocaleLowerCase("vi")}
             <input type="search" value={listSearch} placeholder="Tên, căn cứ, đối tượng, người học…"
               onChange={e => { setListSearch(e.target.value); setListPage(1); }} className={inputCls} />
           </label>
-          <label className="block min-w-0 text-sm font-semibold">Trạng thái
+          <label className="block min-w-0 text-sm font-semibold">Trạng thái {biz.label.toLocaleLowerCase("vi")}
             <select value={listStatusFilter} onChange={e => { setListStatusFilter(e.target.value); setListPage(1); }} className={inputCls}>
               <option value="all">Tất cả trạng thái</option>
-              {listStatusOptions.map(status => <option key={status} value={status}>{statusVn(status)}</option>)}
+              {listStatusOptions.map((status, index) => <option key={status} value={status}>{listStatusLabels[index]}</option>)}
             </select>
           </label>
           {(listSearch || listStatusFilter !== "all") && <button type="button" className={`${btnCls} border bg-white`}
@@ -849,18 +915,18 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </div>
       )}
       <div className="space-y-2">
-        {pagedRows.map(r => (
-          <article key={r.id} className="rounded-[10px] border bg-white p-4">
+        {pagedRows.map((r, recordIndex) => (
+          <article key={r.id} aria-label={`${biz.label}: ${pagedRecordLabels[recordIndex]}`} className="rounded-[10px] border bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{r.payload?.title || r.payload?.questionText || biz.label}</strong>
+              <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{pagedRecordLabels[recordIndex]}</strong>
                 <p className="text-sm">Trạng thái: {statusVn(r.status)}</p>
                 <p className="break-words text-sm [overflow-wrap:anywhere]">{cleanUserFacingText(formatViMonthInText(recordSummary(r)))}</p></div>
               <div className="flex flex-wrap items-start gap-2">
-                {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button type="button" onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} className={manager ? btnSecondaryCls : btnPrimaryCls}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
+                {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button type="button" onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} aria-label={`${type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}: ${pagedRecordLabels[recordIndex]}`} className={manager ? btnSecondaryCls : btnPrimaryCls}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
               {manager && <div className="flex flex-wrap gap-2">
-                <details><summary className="flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border bg-white px-3 text-center font-bold leading-snug">Thao tác thêm</summary><div className="mt-2 flex flex-wrap gap-2">{!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                <details><summary aria-label={`Thao tác thêm cho ${pagedRecordLabels[recordIndex]}`} className="flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border bg-white px-3 text-center font-bold leading-snug">Thao tác thêm</summary><div className="mt-2 flex flex-wrap gap-2">{!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} aria-label={`Chỉnh sửa ${pagedRecordLabels[recordIndex]}`} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                 </div></details>
-                {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button type="button" key={to} onClick={() => transition(r, to)} className={["retired", "closed", "locked"].includes(to) ? btnDangerCls : btnSecondaryCls}>{label}</button>)}
+                {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button type="button" key={to} onClick={() => transition(r, to)} aria-label={`${label}: ${pagedRecordLabels[recordIndex]}`} className={["retired", "closed", "locked"].includes(to) ? btnDangerCls : btnSecondaryCls}>{label}</button>)}
               </div>}</div>
             </div>
             {type === "resolution_task" && !manager && r.learnerId === currentUser?.id && r.status !== "completed" && (

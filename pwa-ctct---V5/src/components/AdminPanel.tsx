@@ -1056,19 +1056,19 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
       {/* 1. USERS LIST & APPROVAL PANEL */}
       {adminTab === "users" && (
         <div className="space-y-3 motion-fade-in" id="admin-users-subpanel">
-          <section className="space-y-3" aria-label="Tìm kiếm tài khoản">
+          <section className="space-y-3" aria-label="Khu vực tìm kiếm tài khoản người học">
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_minmax(190px,0.55fr)_minmax(190px,0.55fr)_minmax(220px,0.7fr)]">
               <label className="flex min-h-11 items-center gap-2 rounded-[9px] border border-[var(--app-color-border)] px-3">
                 <Search size={16} aria-hidden="true" />
-                <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]" aria-label="Tìm kiếm tài khoản" />
+                <input value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Tìm họ tên, tài khoản, đơn vị" className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]" aria-label="Tìm kiếm tài khoản người học" />
               </label>
-              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo trạng thái">
+              <select value={userStatusFilter} onChange={event => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc tài khoản người học theo trạng thái">
                 <option value="all">Tất cả trạng thái</option><option value="pending">Chờ phê duyệt</option><option value="active">Đang hoạt động</option><option value="suspended">Tạm khóa</option>
               </select>
               <select value={userRoleFilter} onChange={event => setUserRoleFilter(event.target.value as typeof userRoleFilter)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo vai trò">
                 <option value="all">Tất cả vai trò</option><option value={UserRole.MEMBER}>Học viên</option><option value={UserRole.INSTRUCTOR}>Giảng viên</option><option value={UserRole.POLITICAL_OFFICER}>Chính trị viên</option><option value={UserRole.LEADER}>Lãnh đạo / Chỉ huy</option><option value={UserRole.ADMIN}>Quản trị viên</option>
               </select>
-              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc theo đơn vị">
+              <select value={userUnitFilter} onChange={event => setUserUnitFilter(event.target.value)} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] px-3 text-sm font-bold" aria-label="Lọc tài khoản người học theo đơn vị">
                 <option value="all">Tất cả đơn vị</option>
                 {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                 <option value={UNKNOWN_UNIT_NAME}>{UNKNOWN_UNIT_NAME}</option>
@@ -1852,7 +1852,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
               </label>
             </div>
             <details>
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Bộ lọc thêm</summary>
+              <summary aria-label="Bộ lọc thêm của báo cáo" className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Bộ lọc thêm</summary>
               <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Thôn/bản
                 <select value={reportFilters.villageId || ""} aria-label="Thôn/bản"
@@ -1988,7 +1988,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
 
           {reportDisplay.showNumbers && (
           <details className="pixel-surface p-4">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Nhật ký và nguồn số liệu</summary>
+            <summary aria-label="Nhật ký và nguồn số liệu của báo cáo" className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Nhật ký và nguồn số liệu</summary>
             <div className="mt-3 space-y-3">
             {report.audit.note && (
               <p className={`rounded-[9px] p-3 text-caption font-semibold ${report.audit.state === "error" || report.audit.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
