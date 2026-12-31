@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -485,14 +485,21 @@ export function extractPdfText(bytes:Uint8Array):string{
   const out:string[]=[];
   for(const {body:stream} of streams){
     if(!/(Tj|TJ|Tf|BT)/.test(stream)||/beginbf(?:char|range)/.test(stream))continue;
-    let cmap:Map<number,string>|undefined;
+    let cmap:Map<number,string>|undefined;let fontSize=12;
     const append=(text:string)=>{if(text)out.push(text);};
-    const tokenRe=/\/(F[A-Za-z0-9_-]*)\s+[\d.]+\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+-?[\d.]+\s+T[dD]\b|\bET\b/g;
+    const lineBreak=(paragraph=false)=>{
+      const tail=out[out.length-1]||"";
+      if(!out.length||tail.endsWith("\n\n"))return;
+      out.push(paragraph?"\n\n":tail.endsWith("\n")?"":"\n");
+    };
+    const tokenRe=/\/(F[A-Za-z0-9_-]*)\s+([\d.]+)\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+(-?[\d.]+)\s+T[dD]\b|\bBT\b|\bET\b/g;
     for(const token of stream.matchAll(tokenRe)){
       const t=token[0];
-      if(token[1]){cmap=fontCMaps.get(token[1]);continue;}
-      if(/^(T\*|ET)$/.test(t)||/\bT[dD]$/.test(t)){out.push("\n");continue;}
-      if(token[2]){append(decodeHex(token[2],cmap));continue;}
+      if(token[1]){cmap=fontCMaps.get(token[1]);fontSize=Number(token[2])||fontSize;continue;}
+      if(t==="BT"||t==="T*"){lineBreak();continue;}
+      if(t==="ET")continue; // block end is not a paragraph/page sentence break
+      if(/\bT[dD]$/.test(t)){lineBreak(Math.abs(Number(token[4]||0))>fontSize*1.8);continue;}
+      if(token[3]){append(decodeHex(token[3],cmap));continue;}
       if(t.trimEnd().endsWith("TJ")){
         const parts:string[]=[];
         for(const part of t.matchAll(/\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]{2,})>|(-?\d+(?:\.\d+)?)/g)){
@@ -505,9 +512,15 @@ export function extractPdfText(bytes:Uint8Array):string{
       const literal=t.match(/^\((?:\\.|[^\\()])*\)/);
       if(literal)append(decodeBytes(literalBytes(literal[0].slice(1,-1)),cmap));
     }
-    out.push("\n");
+    lineBreak(); // page/stream break: single newline, sentence may continue
   }
-  return normalize(out.join("")).slice(0,45000);
+  // Join visual lines/pages into paragraphs before caching: a PDF line is
+  // not a sentence, and page numbers/running headers must not split one.
+  const rebuilt=reconstructSourceText(normalize(out.join("")));
+  if(rebuilt.length<=45000)return rebuilt;
+  const cut=rebuilt.slice(0,45000);
+  const lastEnd=Math.max(cut.lastIndexOf(". "),cut.lastIndexOf("! "),cut.lastIndexOf("? "));
+  return lastEnd>40000?cut.slice(0,lastEnd+1):cut;
 }
 const substantiveLessonText=(text:string,title="")=>{
   const clean=String(text||"").replace(/\s+/g," ").trim();
