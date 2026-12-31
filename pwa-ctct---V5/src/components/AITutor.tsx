@@ -82,7 +82,7 @@ export default function AITutor({
   });
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [exactArg, setExactArg] = useState<any>(null);
-  const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode } | null>(null);
+  const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode; task?: string } | null>(null);
   useEffect(() => {
     try {
       if (inputText) sessionStorage.setItem(draftKey, inputText);
@@ -170,11 +170,22 @@ export default function AITutor({
   );
 
   const recentPractice = profile?.summary.latestPractice || null;
+  const contextTitle = selectedTopic?.title || exactArg?.title || exactArg?.topicTitle || "";
+  const contextVersion = selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel || "";
+  const contextSource = selectedTopic?.source || exactArg?.source || "";
   const ownWrongAnswers = useMemo(() => {
     const fromArg = Array.isArray(exactArg?.wrongAnswers) ? exactArg.wrongAnswers : [];
     if (fromArg.length) return fromArg;
-    return recentPractice?.wrongAnswers || [];
-  }, [exactArg, recentPractice]);
+    const recent = recentPractice?.wrongAnswers || [];
+    if (!contextTitle) return recent;
+    // Khi đã chọn đúng tài liệu (vd Golden), không trộn câu sai của lượt
+    // luyện khác chủ đề vào preset: chúng làm lệch truy xuất và guard.
+    const norm = (value: unknown) => String(value || "").trim().toLowerCase();
+    return recent.filter((item: any) =>
+      norm(item.topicTitle) === norm(contextTitle) ||
+      norm(recentPractice?.topicTitle) === norm(contextTitle) ||
+      norm(recentPractice?.title) === norm(contextTitle));
+  }, [contextTitle, exactArg, recentPractice]);
 
   useEffect(() => {
     if (!activeTopicArg) return;
@@ -226,33 +237,39 @@ export default function AITutor({
     return undefined;
   }, [messages.length, loading]);
 
+  const exactContextLabel = contextTitle
+    ? `tài liệu “${contextTitle}”${contextVersion ? `, phiên bản ${contextVersion}` : ""}${contextSource ? `, nguồn ${contextSource}` : ""}`
+    : "tài liệu đang chọn";
+  const groundedOnly = "Chỉ bám đúng học liệu đã duyệt của tài liệu này; nêu căn cứ nguyên văn trong học liệu, không thêm ví dụ/ý ngoài nguồn.";
   const presets: Array<{ label: string; mode: PoliticalAIMode; prompt: string; task: string }> = [
     {
       label: "Giải thích câu sai",
       mode: "EXPLAIN", task: "explain_wrong",
       prompt: ownWrongAnswers.length
-        ? `Giải thích ${ownWrongAnswers.length} câu sai gần nhất của tôi${recentPractice ? ` trong “${recentPractice.title}” (${formatViScore(recentPractice.score)})` : ""}: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào.`
-        : "Giải thích câu sai gần nhất của tôi: vì sao đáp án đã chọn chưa đúng và cần ôn nội dung nào."
+        ? `Dựa đúng ${exactContextLabel}, giải thích câu sai: “${ownWrongAnswers[0].questionText}”. ${groundedOnly}`
+        : contextTitle
+          ? `Dựa đúng ${exactContextLabel}, nêu nội dung cốt lõi cần nắm để tránh trả lời sai. ${groundedOnly}`
+          : "Giải thích câu sai gần nhất của tôi dựa đúng học liệu đã duyệt của chuyên đề câu sai; nêu căn cứ nguyên văn trong học liệu, không thêm ý ngoài nguồn."
     },
     {
       label: "Giải thích khái niệm",
       mode: "EXPLAIN", task: "concept",
-      prompt: `Giải thích khái niệm cốt lõi của tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}” bằng ngôn ngữ dễ hiểu, kèm ví dụ tại địa phương.`
+      prompt: `Giải thích khái niệm cốt lõi trong ${exactContextLabel}. ${groundedOnly}`
     },
     {
       label: "Tóm tắt",
       mode: "FAST", task: "summary",
-      prompt: `Tóm tắt tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}”; nêu 3 ý chính và điểm áp dụng tại địa phương.`
+      prompt: `Tóm tắt ý chính của ${exactContextLabel}. ${groundedOnly}`
     },
     {
       label: "Ôn tập",
       mode: "DRILL", task: "review",
-      prompt: `Tạo câu hỏi ôn tập từ tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}”, ưu tiên nội dung tôi còn chưa vững.`
+      prompt: `Nêu nội dung cần ôn tập trong ${exactContextLabel}. ${groundedOnly}`
     },
     {
       label: "Tình huống",
       mode: "DEEP", task: "scenario",
-      prompt: `Đưa một tình huống thực tiễn thuộc tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}” và hướng xử lý để tôi tự đối chiếu.`
+      prompt: `Nêu căn cứ xử lý tình huống thuộc ${exactContextLabel}. ${groundedOnly}`
     }
   ];
 
@@ -312,11 +329,11 @@ export default function AITutor({
       versionLabel: selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel,
       source: selectedTopic?.source || (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : exactArg?.source),
       scope: exactArg?.scope,
-      questionText: exactArg?.questionText,
-      chosenAnswer: exactArg?.chosenAnswer,
-      correctAnswer: exactArg?.correctAnswer,
-      explanation: exactArg?.explanation,
-      wrongAnswers: inferredTask === "explain_wrong" ? ownWrongAnswers : (exactArg?.wrongAnswers || []),
+      questionText: inferredTask === "explain_wrong" ? exactArg?.questionText : undefined,
+      chosenAnswer: inferredTask === "explain_wrong" ? exactArg?.chosenAnswer : undefined,
+      correctAnswer: inferredTask === "explain_wrong" ? exactArg?.correctAnswer : undefined,
+      explanation: inferredTask === "explain_wrong" ? exactArg?.explanation : undefined,
+      wrongAnswers: inferredTask === "explain_wrong" ? ownWrongAnswers : [],
       remediationTitle: profile?.remediation?.[0]?.title,
       activeOfficialExam: Boolean(profile?.activeOfficialExam)
     };
@@ -386,7 +403,7 @@ export default function AITutor({
       return;
     }
     const requestMode = customMode || detectMode(question);
-    setLastQuestion({ text: question, mode: requestMode });
+    setLastQuestion({ text: question, mode: requestMode, task: customTask });
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setErrorMsg("Đang mất kết nối mạng. Câu hỏi đã được giữ lại; khi có mạng, đồng chí bấm Thử lại để gửi.");
       if (!reuseExistingMessage) {
@@ -587,7 +604,7 @@ export default function AITutor({
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
               {lastQuestion && !profile?.activeOfficialExam && (
-                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode, undefined, true)}
+                <button type="button" disabled={loading} onClick={() => void handleSendMessage(undefined, lastQuestion.text, lastQuestion.mode, lastQuestion.task, true)}
                   className="min-h-11 rounded-[9px] border border-red-200 bg-white px-3 font-extrabold disabled:opacity-50">Thử lại</button>
               )}
             </div>
@@ -620,7 +637,7 @@ export default function AITutor({
               {presets.map(preset => (
                 <button key={preset.label} type="button" disabled={!aiEnabled || loading}
                   onClick={() => {
-                    if (preset.task !== "explain_wrong" && !selectedTopic && !exactArg?.title) {
+                    if ((!selectedTopic && !exactArg?.title) && (preset.task !== "explain_wrong" || !ownWrongAnswers.length)) {
                       setErrorMsg("Đồng chí chọn tài liệu học tập trước, rồi bấm lại gợi ý để AI trả lời đúng nguồn đã duyệt.");
                       return;
                     }
