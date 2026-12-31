@@ -351,19 +351,16 @@ export default function AITutor({
       user: toPoliticalAIUser(user),
       context: {
         exact,
+        // Payload gọn: server chỉ cần định danh/phiên bản/nguồn + hội thoại
+        // gần nhất cho câu tiếp nối; mô tả/mục tiêu/tags dài không gửi lặp.
         currentMaterial: selectedTopic
           ? {
               id: selectedTopic.id, topicId: selectedTopic.topicId || selectedTopic.id,
-              title: selectedTopic.title, category: selectedTopic.category,
-              description: selectedTopic.description, objective: selectedTopic.objective,
-              tags: selectedTopic.tags, references: selectedTopic.references,
+              title: selectedTopic.title,
               versionLabel: selectedTopic.versionLabel || selectedTopic.version, source: selectedTopic.source || (selectedTopic.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined)
             }
           : (exactArg ? { title: exactArg.title, topicId: exactArg.topicId, versionLabel: exactArg.versionLabel, source: exactArg.source, scope: exactArg.scope } : {}),
-        weakTopics: (profile?.weakTopics || []).map(item => ({ id: item.topicId, title: item.topicTitle })),
-        policyDocs: [],
-        questionBank: [],
-        conversation: messages.slice(-6).map(message => ({ role: message.role, content: message.content }))
+        conversation: messages.slice(-4).map(message => ({ role: message.role, content: message.content.slice(0, 500) }))
       }
     };
   };
