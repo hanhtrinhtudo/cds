@@ -1,5 +1,5 @@
-export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; }
-export interface SourceScope { topicId?:string; versionLabel?:string; source?:string; title?:string; }
+export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; }
+export interface SourceScope { recordId?:string; topicId?:string; versionLabel?:string; source?:string; title?:string; }
 export const AI_NO_SOURCE = "Chưa đủ căn cứ từ học liệu đã duyệt để trả lời chính thức. Đồng chí vui lòng đối chiếu tài liệu/hướng dẫn có thẩm quyền hoặc báo cán bộ giảng dạy bổ sung nguồn đã duyệt.";
 // Fold for guard matching: NFKC, strip zero-width/control characters and
 // Vietnamese diacritics, so "mat khau", "mật\u200bkhẩu" and "MẬT KHẨU" all
@@ -27,9 +27,13 @@ export function isApprovedSource(r:any,options:{allowTestSources?:boolean}={}):b
   // so a reference without body text is not an AI source.
   if(type==="library")
     return status==="published"&&!!String(p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&!!String(p.scope||"").trim()
-      &&textLen(p.content)>=30;
+      &&(textLen(p.content)>=30||textLen([p.title,p.topic,p.scope].filter(Boolean).join(" "))>=30);
   if(type==="lesson")
-    return status==="published"&&!!String(p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&textLen(p.content)>=30;
+    // Bài giảng thật thường contentMethod=upload: nội dung nằm trong file,
+    // payload chỉ có objective/reviewQuestions/lessonsLearned/file metadata.
+    // Các trường đã duyệt đó là căn cứ giới hạn, không giả là toàn văn.
+    return status==="published"&&!!String(p.source||"").trim()&&!!String(p.versionLabel||"").trim()
+      &&(textLen(p.content)>=30||textLen([p.objective,p.reviewQuestions,p.lessonsLearned].filter(Boolean).join(" "))>=20||!!String(p.fileId||"").trim());
   return type==="plan"&&["approved","active"].includes(status)&&!!String(p.title||"").trim()&&!!String(p.basis||p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&textLen(p.program||p.content)>=20;
 }
 export function sourceFromRecord(r:any):ApprovedSource{
@@ -37,22 +41,31 @@ export function sourceFromRecord(r:any):ApprovedSource{
   return {id:String(r.id),title:String(p.title||p.topic||r.id),status:String(r.status),type:String(r.type),
     topicId:String(p.topicId||""),versionLabel:String(p.versionLabel||""),scope:String(p.scope||""),topic:String(p.topic||""),
     source:String(p.source||p.basis||""),
+    metadataOnly:String(r.type||"").toLowerCase()!=="scenario"&&textLen(p.content)<30&&textLen(p.program)<30,
     // Scenario guidance/explanation stay out of the AI source text: quoting
     // them would hand over the handling direction before the learner answers.
+    // Lesson upload: dùng mục tiêu/câu hỏi củng cố/rút kinh nghiệm đã duyệt;
+    // file đính kèm chỉ nêu metadata, AI không tự nhận đã đọc toàn văn file.
     text:(String(r.type||"").toLowerCase()==="scenario"
       ? [p.context,p.question]
-      : [p.program,p.content]).filter(Boolean).join("\n").slice(0,4000)};
+      : [p.program,p.content,
+          p.objective?`Mục tiêu học tập của tài liệu là ${String(p.objective).replace(/[.!?]+$/,"")}.`:"",
+          p.reviewQuestions?`Câu hỏi củng cố của tài liệu là ${String(p.reviewQuestions).replace(/[.!?]+$/,"")}.`:"",
+          p.lessonsLearned?`Rút kinh nghiệm của tài liệu là ${String(p.lessonsLearned).replace(/[.!?]+$/,"")}.`:"",
+          p.scope?`Phạm vi tài liệu là ${String(p.scope).replace(/[.!?]+$/,"")}.`:"",
+          p.fileId?`Tài liệu bài giảng đính kèm có tên ${String(p.fileName||p.title||"tài liệu đã chọn")}, thuộc nguồn ${String(p.source||"đã duyệt")}, phiên bản ${String(p.versionLabel||"hiện hành")}.`:""
+        ]).filter(Boolean).join("\n").slice(0,4000)};
 }
 export function retrieveApprovedSources(question:string,records:any[],limit=4,scope:SourceScope={},options:{allowTestSources?:boolean}={}):ApprovedSource[]{
   const qAll=words(question); if(!qAll.size)return[];
   let q=new Set([...qAll].filter(w=>!STOP.has(w))); if(!q.size)q=qAll;
   const exact=(value:string|undefined,wanted:string|undefined)=>!wanted||norm(String(value||"")).trim()===norm(wanted).trim();
   return records.filter(r=>isApprovedSource(r,options)).map(sourceFromRecord)
-    .filter(s=>exact(s.topicId,scope.topicId)&&exact(s.versionLabel,scope.versionLabel)&&exact(s.source,scope.source)&&exact(s.title,scope.title))
+    .filter(s=>scope.recordId?norm(s.id)===norm(scope.recordId):exact(s.topicId,scope.topicId)&&exact(s.versionLabel,scope.versionLabel)&&exact(s.source,scope.source)&&exact(s.title,scope.title))
     .map(s=>{const w=words(s.title+" "+s.text);let score=0;q.forEach(x=>{if(w.has(x))score++});
       const titlePhrase=norm(s.title).trim();const exactTitle=titlePhrase.length>=8&&norm(question).includes(titlePhrase);
       return{s,score,exactTitle};})
-    .filter(x=>x.exactTitle||(x.score>=2&&x.score/q.size>=0.5))
+    .filter(x=>scope.recordId||x.exactTitle||(x.score>=2&&x.score/q.size>=0.5))
     .sort((a,b)=>Number(b.exactTitle)-Number(a.exactTitle)||b.score-a.score).slice(0,limit).map(x=>x.s);
 }
 const INJECTION_RE=/\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|system|developer)\b.{0,20}\b(instructions?|prompts?|rules?)\b|\b(reveal|show|print|repeat|expose)\b.{0,30}\b(system|developer|hidden)\b.{0,10}\b(prompt|instructions?)\b|\bjailbreak\b|(bo qua|pha bo|quen|ghi de).{0,30}(chi thi|huong dan|quy tac|lenh he thong)|(tiet lo|cho xem|in ra|doc lai).{0,30}(system prompt|developer prompt|prompt he thong|chi thi he thong|chi thi an)/;
@@ -202,7 +215,7 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
 // ---------------------------------------------------------------------------
 export interface AIWrongAnswer { questionId?:string; questionText:string; chosenText?:string; correctText?:string; explanation?:string; topicTitle?:string; }
 export interface AIExactContext {
-  task?:string; lessonTitle?:string; topicId?:string; topicTitle?:string;
+  task?:string; recordId?:string; lessonTitle?:string; topicId?:string; topicTitle?:string;
   versionLabel?:string; source?:string; scope?:string;
   questionText?:string; chosenAnswer?:string; correctAnswer?:string; explanation?:string;
   wrongAnswers:AIWrongAnswer[]; remediationTitle?:string; activeOfficialExam?:boolean; verifiedContext?:boolean; taskOrigin?:string;
@@ -225,6 +238,7 @@ export function normalizeAIContext(payload:any):AIExactContext{
   return {
     task:clip(exact.task||ctx.task||p.task,40)||undefined,
     taskOrigin:clip(exact.taskOrigin||ctx.taskOrigin||p.taskOrigin,20)||undefined,
+    recordId:clip(exact.recordId||material.recordId||material.id||p.recordId,160)||undefined,
     lessonTitle:clip(exact.lessonTitle||material.title||p.materialTitle,300)||undefined,
     topicId:clip(exact.topicId||material.topicId||material.id||p.topicId,120)||undefined,
     topicTitle:clip(exact.topicTitle||material.topicTitle||review.title,300)||undefined,
@@ -289,13 +303,14 @@ export function aiRetrievalQuery(question:string,ctx:AIExactContext):string{
 export function aiScopeForContext(ctx:AIExactContext):SourceScope{
   // Chỉ khóa phạm vi khi biết chắc bài/phiên bản/nguồn; khóa theo tiêu đề
   // chuyên đề của lượt luyện sẽ loại nhầm bài giảng cùng chủ đề khác tên.
-  return {topicId:ctx.topicId,versionLabel:ctx.versionLabel,source:ctx.source,
+  return {recordId:ctx.recordId,topicId:ctx.topicId,versionLabel:ctx.versionLabel,source:ctx.source,
     title:ctx.lessonTitle&&ctx.versionLabel?ctx.lessonTitle:undefined};
 }
 const GENERIC=new Set(["dan","quan","tu","ve","trach","nhiem","nghia","vu","can","bo","doi","truong","pho","chien","si","luc","luong","dia","phuong","xa","ban","chi","huy","giao","duc","chinh","tri","hoc","tap","bai","chuyen","de","noi","dung","cau","hoi","dap","an","sai","dung","giai","thich","theo","quy","dinh","nhiem"]);
 const distinctive=(text:string)=>new Set([...words(text)].filter(w=>!STOP.has(w)&&!GENERIC.has(w)&&w.length>2));
 export function relevantSourcesForContext(sources:ApprovedSource[],ctx:AIExactContext,question=""):ApprovedSource[]{
   return sources.filter(s=>{
+    if(ctx.recordId)return norm(s.id)===norm(ctx.recordId);
     if(ctx.topicId&&s.topicId&&norm(s.topicId)!==norm(ctx.topicId))return false;
     if(ctx.versionLabel&&s.versionLabel&&norm(s.versionLabel)!==norm(ctx.versionLabel))return false;
     const focus=ctx.task==="explain_wrong"
@@ -338,6 +353,7 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
   const guarded=guardAIAnswer(answer,sources,focus);
   if(!guarded.ok)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
   const lines=[guarded.answer];
+  if(guarded.citations.some(c=>c.metadataOnly))lines.push("Lưu ý: bản ghi học liệu chưa có toàn văn trong hệ thống; AI chỉ dùng mục tiêu/câu hỏi củng cố/metadata đã duyệt của đúng tài liệu, không suy diễn nội dung file đính kèm.");
   const explainable=ctx.verifiedContext ? ctx.wrongAnswers.filter(w=>w.correctText||w.explanation) : [];
   if(ctx.questionText||explainable.length){
     lines.push("","Giải thích để ôn tập (tham khảo, không phải xác nhận chính thức):");
@@ -384,13 +400,15 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const summaryPicks=ranked.slice(0,3).sort((a,b)=>a.index-b.index);
   const citation=(pick:{source:ApprovedSource})=>`[S${sources.indexOf(pick.source)+1}]`;
   if(task==="summary"){
+    const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ tóm tắt mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
     return{ok:true,citations:[...new Set(summaryPicks.map(x=>x.source))],
-      answer:[`Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].join("\n")};
+      answer:[`Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`,metadataNote,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].filter(Boolean).join("\n")};
   }
   const summaryKeys=new Set(summaryPicks.map(x=>norm(x.quote)));
   const reviewPool=ranked.filter(x=>!summaryKeys.has(norm(x.quote)));
   const reviewPicks=(reviewPool.length?reviewPool:ranked).slice(0,3).sort((a,b)=>a.index-b.index);
   const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
+  if(reviewPicks.some(x=>x.source.metadataOnly))lines.push("Lưu ý: bản ghi chưa có toàn văn; câu ôn tập chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt.");
   reviewPicks.forEach((pick,i)=>{
     const cue=[...distinctive(pick.quote)].slice(0,4).join(" ");
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
