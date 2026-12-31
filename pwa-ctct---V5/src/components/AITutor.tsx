@@ -464,7 +464,9 @@ export default function AITutor({
           sources: response.sources,
           warnings: (response.warnings || []).map(w => w === "NO_APPROVED_SOURCE"
                 ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
-                : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI." : w),
+                : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI."
+                : w === "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE" ? "Tra cứu chung: không phải học liệu đã duyệt hay nguồn chính thức; cần đối chiếu văn bản chính thức khi áp dụng."
+                : w === "UNGROUNDED" ? "Chưa đủ căn cứ từ học liệu đã duyệt cho nội dung gắn tài liệu này." : w),
           createdAt: new Date().toISOString()
         }
       ]);
