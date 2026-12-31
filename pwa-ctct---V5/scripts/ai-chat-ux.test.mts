@@ -4,7 +4,7 @@ import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantS
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
-const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
+const indexHtml=read("index.html"), app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
 let n=0; const ok=(c:boolean,m:string)=>{assert.ok(c,m);n++;};
 ok((app.match(/tab: "aitutor", label: "Hỏi AI"/g)||[]).length===2,"AI direct desktop+mobile nav");
 ok(app.includes('app-bottom-nav--ai-focus')&&css.includes('.app-bottom-nav--ai-focus { display: none !important; }'),'bottom nav hidden in AI focus, restored on exit');
@@ -120,3 +120,13 @@ ok(composer.includes("Không nhập nội dung mật · Đối chiếu")&&!compo
 const apiSource=read("netlify/functions/api.ts");
 ok(apiSource.includes("needsRecords")&&apiSource.includes("qualityRecordsCache")&&apiSource.includes("deterministicGroundedQuote")&&apiSource.includes("timingsMs"),"handler skips records for general/small-talk, caches records, deterministic grounded, timings");
 console.log(`AI LATENCY/SMALL-TALK PASS ${n}/${n}`);
+
+// Điện thoại thật 2026-12-31: bàn phím che composer/nút gửi.
+ok(indexHtml.includes("viewport-fit=cover")&&indexHtml.includes("interactive-widget=resizes-content"),"Android keyboard resizes layout viewport, safe-area enabled");
+ok(ai.includes('viewport?.addEventListener("scroll", update)')&&ai.includes("--ai-visual-viewport-top")&&ai.includes("--ai-keyboard-inset")&&ai.includes('classList.toggle("ai-keyboard-open"'),"visualViewport height+offsetTop+keyboard inset tracked on resize and scroll");
+ok(css.includes("position: fixed")&&css.includes("top: var(--ai-visual-viewport-top, 0px)")&&css.includes("max-height: var(--ai-visual-viewport-height, 100dvh)"),"mobile AI frame locked to visual viewport above keyboard");
+ok(app.includes('activeTab === "aitutor" ? 0 : 6')&&app.includes('activeTab === "aitutor" ? 0 : -4'),"no transform ancestor trapping fixed AI frame");
+ok(composer.includes("ai-composer-shell")&&css.includes("html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }"),"disclaimer stays above keyboard, safe-area padding not pushed under it");
+ok(composer.includes("ai-composer-send h-12 w-12 min-w-12")&&composer.includes("touch-manipulation")&&css.includes(".ai-composer-send { min-width: 48px; min-height: 48px; }"),"send button 48px easy tap target");
+ok(composer.includes("onFocus={onFocus}")&&ai.includes("forceScrollRef.current = true"),"focusing composer keeps latest conversation visible");
+console.log(`AI MOBILE KEYBOARD PASS ${n}/${n}`);
