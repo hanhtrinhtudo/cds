@@ -1,4 +1,4 @@
-export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; }
+export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; fileId?:string; fileExt?:string; extracted?:boolean; }
 export interface SourceScope { recordId?:string; topicId?:string; versionLabel?:string; source?:string; title?:string; }
 export const AI_NO_SOURCE = "Chưa đủ căn cứ từ học liệu đã duyệt để trả lời chính thức. Đồng chí vui lòng đối chiếu tài liệu/hướng dẫn có thẩm quyền hoặc báo cán bộ giảng dạy bổ sung nguồn đã duyệt.";
 // Fold for guard matching: NFKC, strip zero-width/control characters and
@@ -29,10 +29,9 @@ export function isApprovedSource(r:any,options:{allowTestSources?:boolean}={}):b
     return status==="published"&&!!String(p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&!!String(p.scope||"").trim()
       &&(textLen(p.content)>=30||textLen([p.title,p.topic,p.scope].filter(Boolean).join(" "))>=30);
   if(type==="lesson")
-    // Bài giảng thật thường contentMethod=upload: nội dung nằm trong file,
-    // payload chỉ có objective/reviewQuestions/lessonsLearned/file metadata.
-    // Các trường đã duyệt đó là căn cứ giới hạn, không giả là toàn văn.
-    return status==="published"&&!!String(p.source||"").trim()&&!!String(p.versionLabel||"").trim()
+    // Published là trạng thái đã duyệt/phát hành. Source/version thiếu không
+    // được làm AI mù trước bài thật; citation sẽ ghi thiếu thay vì bịa.
+    return status==="published"&&!!String(p.title||"").trim()
       &&(textLen(p.content)>=30||textLen([p.objective,p.reviewQuestions,p.lessonsLearned].filter(Boolean).join(" "))>=20||!!String(p.fileId||"").trim());
   return type==="plan"&&["approved","active"].includes(status)&&!!String(p.title||"").trim()&&!!String(p.basis||p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&textLen(p.program||p.content)>=20;
 }
@@ -40,8 +39,8 @@ export function sourceFromRecord(r:any):ApprovedSource{
   const p=r.payload||{};
   return {id:String(r.id),title:String(p.title||p.topic||r.id),status:String(r.status),type:String(r.type),
     topicId:String(p.topicId||""),versionLabel:String(p.versionLabel||""),scope:String(p.scope||""),topic:String(p.topic||""),
-    source:String(p.source||p.basis||""),
-    metadataOnly:String(r.type||"").toLowerCase()!=="scenario"&&textLen(p.content)<30&&textLen(p.program)<30,
+    source:String(p.source||p.basis||""),fileId:String(p.fileId||""),fileExt:String(p.fileExt||""),extracted:p.contentExtracted===true,
+    metadataOnly:String(r.type||"").toLowerCase()!=="scenario"&&p.contentExtracted!==true&&textLen(p.content)<30&&textLen(p.program)<30,
     // Scenario guidance/explanation stay out of the AI source text: quoting
     // them would hand over the handling direction before the learner answers.
     // Lesson upload: dùng mục tiêu/câu hỏi củng cố/rút kinh nghiệm đã duyệt;
