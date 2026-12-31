@@ -21,7 +21,7 @@ export interface ChatComposerProps {
 export function ChatComposer({
   value, onChange, onSubmit, disabled = false, loading = false,
   placeholder = "Nhập câu hỏi...", showDisclaimer = true,
-  disclaimer = "Không nhập nội dung mật · Đối chiếu văn bản chính thức khi áp dụng.",
+  disclaimer = "Không nhập nội dung mật · Đối chiếu văn bản chính thức.",
   onOpenTools, onFocus
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -42,8 +42,8 @@ export function ChatComposer({
   };
   return (
     <div className="shrink-0 overflow-hidden bg-[var(--app-color-surface)]">
-      <div className="ai-composer-shell border-t border-[var(--app-color-divider)] px-2 pb-[max(4px,env(safe-area-inset-bottom))] pt-1.5 sm:px-3">
-        <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-[1040px] items-end gap-1.5">
+      <div className="ai-composer-shell border-t border-[var(--app-color-divider)] px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-1.5 sm:px-3">
+        <form onSubmit={onSubmit} className="ai-composer-form mx-auto flex w-full max-w-[1040px] items-end gap-1.5">
           <IconButton type="button" disabled={disabled || loading} variant="ghost" size="md"
             icon={<Plus size={22} />} aria-label="Mở công cụ hỗ trợ học tập" title="Công cụ hỗ trợ học tập"
             onClick={onOpenTools} className="shrink-0" />
@@ -59,7 +59,7 @@ export function ChatComposer({
           <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
             icon={<Send size={20} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="ai-composer-send h-12 w-12 min-w-12 shrink-0 touch-manipulation" />
         </form>
-        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="mx-auto mt-0.5 block max-w-[1040px] px-1 text-[11px] leading-4 text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
+        {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="ai-composer-disclaimer mx-auto mt-0.5 block max-w-[1040px] whitespace-normal break-words px-3 text-[11px] leading-4 text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
       </div>
     </div>
   );
