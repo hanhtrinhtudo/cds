@@ -32,7 +32,7 @@ export function isApprovedSource(r:any,options:{allowTestSources?:boolean}={}):b
     // Published là trạng thái đã duyệt/phát hành. Source/version thiếu không
     // được làm AI mù trước bài thật; citation sẽ ghi thiếu thay vì bịa.
     return status==="published"&&!!String(p.title||"").trim()
-      &&(textLen(p.content)>=30||textLen([p.objective,p.reviewQuestions,p.lessonsLearned].filter(Boolean).join(" "))>=20||!!String(p.fileId||"").trim());
+      &&(textLen(p.content)>=30||textLen(p.program)>=30||textLen([p.objective,p.reviewQuestions,p.lessonsLearned].filter(Boolean).join(" "))>=60);
   return type==="plan"&&["approved","active"].includes(status)&&!!String(p.title||"").trim()&&!!String(p.basis||p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&textLen(p.program||p.content)>=20;
 }
 export function sourceFromRecord(r:any):ApprovedSource{
@@ -51,8 +51,7 @@ export function sourceFromRecord(r:any):ApprovedSource{
           p.objective?`Mục tiêu học tập của tài liệu là ${String(p.objective).replace(/[.!?]+$/,"")}.`:"",
           p.reviewQuestions?`Câu hỏi củng cố của tài liệu là ${String(p.reviewQuestions).replace(/[.!?]+$/,"")}.`:"",
           p.lessonsLearned?`Rút kinh nghiệm của tài liệu là ${String(p.lessonsLearned).replace(/[.!?]+$/,"")}.`:"",
-          p.scope?`Phạm vi tài liệu là ${String(p.scope).replace(/[.!?]+$/,"")}.`:"",
-          p.fileId?`Tài liệu bài giảng đính kèm có tên ${String(p.fileName||p.title||"tài liệu đã chọn")}, thuộc nguồn ${String(p.source||"đã duyệt")}, phiên bản ${String(p.versionLabel||"hiện hành")}.`:""
+          p.scope?`Phạm vi tài liệu là ${String(p.scope).replace(/[.!?]+$/,"")}.`:""
         ]).filter(Boolean).join("\n").slice(0,4000)};
 }
 export function retrieveApprovedSources(question:string,records:any[],limit=4,scope:SourceScope={},options:{allowTestSources?:boolean}={}):ApprovedSource[]{
@@ -382,7 +381,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
   const seen=new Set<string>();
   sources.forEach(source=>{
-    const all=sentences(source.text).filter(x=>x.length>=20);
+    const all=sentences(source.text).filter(x=>x.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x));
     const freq=new Map<string,number>();
     all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
     all.forEach((quote,index)=>{
@@ -462,6 +461,7 @@ export function isDocumentBoundAIQuestion(question:string,ctx:AIExactContext):bo
   if(DOCUMENT_BOUND_TASKS.has(String(ctx.task||""))&&(ctx.taskOrigin==="preset"||(ctx.task==="explain_wrong"&&ctx.taskOrigin==="context")))return true;
   const q=foldGuardText(question);
   return isSelectedDocumentQuestion(question,ctx)
+    || (Boolean(ctx.lessonTitle||ctx.topicTitle||ctx.recordId)&&/(trich dan|dan nguon|nguon tham khao|\[s\d+\])/.test(q))
     || /(theo|trong|dua tren|can cu).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|nguon da duyet|van ban da duyet)/.test(q)
     || /(hoc lieu|nguon) da duyet/.test(q)
     || /chuyen de.{0,50}(hoc lieu|tai lieu)/.test(q);
