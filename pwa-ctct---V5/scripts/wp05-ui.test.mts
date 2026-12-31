@@ -9,6 +9,7 @@ import { lockedRegisterLabels } from "../src/utils/registerLock.ts";
 import { dedupeUsersByAccount, paginateRows, uniqueDisplayLabels } from "../src/utils/adminDisplay.ts";
 import { beginSources, errorState, failedSourceKeys, loadingState, sourceLoadMessage, successState } from "../src/utils/loadState.ts";
 import { WP05_CAPTURE_PLAN, WP05_RESPONSIVE_WIDTHS, wp05CaptureUrl, wp05ResponsiveProblems } from "../src/utils/wp05Responsive.ts";
+import { centralizedSessionHistoryLabel, isCurrentInteractiveSession, isHistoricalCentralizedSession } from "../src/utils/centralizedSessions.ts";
 
 let n = 0;
 const eq = (a: unknown, b: unknown, msg: string) => { assert.deepEqual(a, b, msg); n++; };
@@ -941,5 +942,45 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "fc5dc5b overview planned-strength denominator vs current TEST profiles scope explained both ways");
 }
 
+
+// WP-05 FINAL live Admin audit HEAD 6d31e1a regression guards.
+{
+  const now = new Date("2026-12-31T01:00:00.000Z");
+  const pastPublished = { status: "published", startsAt: "2026-12-26T01:00:00.000Z", endsAt: "2026-12-26T03:00:00.000Z" };
+  const currentPublished = { status: "published", startsAt: "2026-12-31T00:00:00.000Z", endsAt: "2026-12-31T02:00:00.000Z" };
+  ok(isHistoricalCentralizedSession(pastPublished, now) && !isCurrentInteractiveSession(pastPublished, now),
+    "6d31e1a past published session is history, not current interactive");
+  ok(!isHistoricalCentralizedSession(currentPublished, now) && isCurrentInteractiveSession(currentPublished, now),
+    "6d31e1a published session before endsAt remains current");
+  ok(isHistoricalCentralizedSession({ status: "completed", endsAt: "2027-01-01T00:00:00.000Z" }, now)
+    && isHistoricalCentralizedSession({ status: "cancelled", endsAt: "2027-01-01T00:00:00.000Z" }, now),
+    "6d31e1a completed/cancelled sessions are history regardless of scheduled end");
+  eq(centralizedSessionHistoryLabel(pastPublished, now), "Lịch sử — đã qua thời gian buổi học, chỉ xem",
+    "6d31e1a past published history label explicit");
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(cds.includes("sessions.filter(t => isCurrentInteractiveSession(t))")
+    && cds.includes("isCurrentInteractiveSession(x)")
+    && cds.includes("const historicalSession = isHistoricalCentralizedSession(x)")
+    && cds.includes("Buổi học lịch sử chỉ để xem lại; không kết thúc, hủy, đăng ký, điểm danh hoặc giao học bù"),
+    "6d31e1a historical session read-only in prompt select/current prompts/session card");
+  ok(cds.includes("manager && !historicalSession && x.status === \"published\"")
+    && cds.includes("manager && !historicalSession && [\"draft\", \"approved\", \"published\"]")
+    && cds.includes("!manager && !historicalSession && x.status === \"published\"")
+    && cds.includes("{!historicalSession && [\"present\", \"absent\", \"excused\"].map")
+    && cds.includes("{!historicalSession && [\"absent\", \"excused\"].includes(pt.attendanceStatus)"),
+    "6d31e1a end/cancel/register/attendance/makeup actions hidden for historical sessions");
+  const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+  ok(quality.includes("assessmentLearnerOptionLabels")
+    && quality.includes("label: [displayPersonName(learner.fullName), learnerDetailOf(learner)]")
+    && quality.includes("{assessmentLearnerOptionLabels[index]}")
+    && quality.includes("assessmentLabels")
+    && quality.includes("aria-label={`Đánh giá: ${assessmentLabels[index]}`}")
+    && quality.includes("<strong>{assessmentLabels[index]}</strong>"),
+    "6d31e1a assessment learner options/cards carry distinguishing detail and unique labels");
+  eq(new Set(uniqueDisplayLabels([
+    { label: "TEST-WP03-B1 Learner in — Thôn Đề Nắm · Dân quân cơ động · Ban CHQS xã Yên Thế", detail: "Thôn Đề Nắm · Dân quân cơ động · Ban CHQS xã Yên Thế" },
+    { label: "TEST-WP03-B1 Learner in — Thôn Đề Nắm · Dân quân cơ động · Ban CHQS xã Yên Thế", detail: "Thôn Đề Nắm · Dân quân cơ động · Ban CHQS xã Yên Thế" },
+  ])).size, 2, "6d31e1a exact duplicate assessment learner labels get ordinal");
+}
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
