@@ -5,7 +5,7 @@ import { militiaService } from "../services/militiaService";
 import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv, inspectionKind, resolutionApplicable, resolutionStats } from "../utils/cdsV2";
 import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
 import { attemptScore, dedupeAttempts, resolveAttemptKind } from "../utils/assessment";
-import { sessionReport } from "../utils/centralizedSessions";
+import { centralizedSessionHistoryLabel, isCurrentInteractiveSession, isHistoricalCentralizedSession, sessionReport } from "../utils/centralizedSessions";
 import { lessonFileService } from "../services/lessonFileService";
 import { LESSON_FILE_ACCEPT, formatFileSize, validateLessonFile } from "../utils/lessonFile";
 import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
@@ -494,7 +494,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn câu hỏi từ ngân hàng</option>{questions.map((q, index) => <option key={q.id} value={q.id}>{labels[index]}</option>)}</select>;
     }
     else if (f.kind === "session") {
-      const publishedSessions = sessions.filter(t => t.status === "published");
+      const publishedSessions = sessions.filter(t => isCurrentInteractiveSession(t));
       const labels = uniqueDisplayLabels(publishedSessions.map(t => ({ label: `${resolveSessionTitle(t, { topics, rows })} · ${fmtDate(t.startsAt)}${t.place ? ` · ${t.place}` : ""}`, detail: [resolveTopicTitle(t, { topics, rows }), t.instructorName, sessionStatusLabel(t.status)].filter(Boolean).join(" · ") })));
       control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={f.required} onChange={e => set(e.target.value)}><option value="">Chọn buổi học tập trung đã công bố</option>{publishedSessions.map((t, index) => <option key={t.id} value={t.id}>{labels[index]}</option>)}</select>;
     }
@@ -556,12 +556,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     label: r.payload?.questionText || r.payload?.title || (type === "interactive" ? "Câu hỏi trong buổi học" : "Câu hỏi ôn tập"),
     detail: [type === "interactive" ? sessionTitle(r.payload?.sessionId) : "", PHASE_VN[r.payload?.phase] || "", fmtDate(r.payload?.closesAt || r.payload?.dueAt)].filter(Boolean).join(" · ")
   })));
-  // A prompt is current only while its centralized session is published.
-  // Once sessions have loaded successfully, prompts whose session ended,
-  // was cancelled, or no longer exists are history — never presented as a
-  // live class question. While loading / on session-load error the scope is
+  // A prompt is current only while its centralized session is published
+  // and its scheduled end has not passed. A past published session is
+  // history even if nobody recorded the completed transition. Once
+  // sessions have loaded successfully, prompts whose session ended, was
+  // cancelled, or no longer exists are history — never presented as a live
+  // class question. While loading / on session-load error the scope is
   // unverified, so prompts are not reclassified as history on a guess.
-  const currentInteractiveSessionIds = new Set(sessions.filter((x: any) => x.status === "published").map((x: any) => x.id));
+  const currentInteractiveSessionIds = new Set(sessions.filter((x: any) => isCurrentInteractiveSession(x)).map((x: any) => x.id));
   const interactiveScopeKnown = type !== "interactive" || (!loading && !sessionsError);
   const isHistoricalInteractive = (r: any) => type === "interactive" && interactiveScopeKnown
     && !currentInteractiveSessionIds.has(r.payload?.sessionId);
@@ -644,13 +646,15 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   // Attendance/centralized sessions belong to the interactive-class tab only;
   // repeating the block on Bài giảng/Thư viện/Tình huống tabs was the live defect.
   const showCentralized = (effectiveArea === "admin-education" || effectiveArea === "learner-learning") && type === "interactive";
-  const visibleSessions = sessions.filter((x: any) => manager || ["published", "completed"].includes(x.status));
+  const visibleSessions = sessions.filter((x: any) => manager || ["published", "completed"].includes(x.status))
+    .slice().sort((a: any, b: any) => Number(isHistoricalCentralizedSession(a)) - Number(isHistoricalCentralizedSession(b))
+      || String(isHistoricalCentralizedSession(a) ? b.startsAt || "" : a.startsAt || "").localeCompare(String(isHistoricalCentralizedSession(a) ? a.startsAt || "" : b.startsAt || "")));
   const sessionView = pageView(visibleSessions, sessionPage, 10);
   const sessionTopicTitle = (x: any) => resolveTopicTitle(x, { topics, rows });
   const sessionDisplayTitle = (x: any) => resolveSessionTitle(x, { topics, rows });
   const sessionLabels = uniqueDisplayLabels(sessionView.rows.map((x: any) => ({
     label: sessionDisplayTitle(x),
-    detail: [sessionTopicTitle(x), fmtDate(x.startsAt), x.place, x.instructorName, sessionStatusLabel(x.status)].filter(Boolean).join(" · ")
+    detail: [sessionTopicTitle(x), fmtDate(x.startsAt), x.place, x.instructorName, centralizedSessionHistoryLabel(x) || sessionStatusLabel(x.status)].filter(Boolean).join(" · ")
   })));
   const sessionTopicOptions = [
     ...topics.map((t: any) => ({ value: t.id, label: t.title || "Chuyên đề chưa đặt tên", detail: [t.category, t.versionLabel || t.version, t.estimatedMinutes ? `${t.estimatedMinutes} phút` : ""].filter(Boolean).join(" · ") })),
@@ -691,29 +695,30 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </form></details>
       )}
       <div className="mt-4 space-y-3">
-        {sessionView.rows.map((x: any, sessionIndex: number) => (
+        {sessionView.rows.map((x: any, sessionIndex: number) => { const historicalSession = isHistoricalCentralizedSession(x); const historyLabel = centralizedSessionHistoryLabel(x); return (
           <article key={x.id} aria-label={`Buổi học tập trung: ${sessionLabels[sessionIndex]}`} className="rounded-lg border p-3 text-sm">
             <strong className="break-words [overflow-wrap:anywhere]">{sessionLabels[sessionIndex]}</strong>
             <p>{sessionTopicTitle(x)} · {fmtDate(x.startsAt)} · {x.place || "Địa điểm chưa ghi"} · {x.instructorName || "Người giảng chưa ghi"}</p>
-            <p>Trạng thái: {sessionStatusLabel(x.status)}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${attendanceStatusLabel(x.myParticipant.attendanceStatus)} / ${completionStatusLabel(x.myParticipant.completionStatus)}` : ""}</p>
+            <p>Trạng thái: {historyLabel || sessionStatusLabel(x.status)}{historicalSession && x.status === "published" ? " · Bản ghi gốc: Đã phát hành" : ""}{manager && Array.isArray(x.participants) ? ` · Tham dự: ${x.participants.length}` : ""}{x.myParticipant ? ` · Của tôi: ${attendanceStatusLabel(x.myParticipant.attendanceStatus)} / ${completionStatusLabel(x.myParticipant.completionStatus)}` : ""}</p>
+            {historicalSession && <p className="mt-1 font-semibold">Buổi học lịch sử chỉ để xem lại; không kết thúc, hủy, đăng ký, điểm danh hoặc giao học bù trên bản ghi này.</p>}
             <div className="mt-2 flex flex-wrap gap-2">
-              {manager && x.status === "draft" && <button type="button" className={btnSecondaryCls} onClick={() => setPendingConfirm({ title: `Phê duyệt buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã phê duyệt; người học vẫn chưa thấy buổi này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); })() })}>Phê duyệt</button>}
-              {manager && x.status === "approved" && <button type="button" className={btnSecondaryCls} onClick={() => setPendingConfirm({ title: `Công bố buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ được công bố; người học thuộc diện sẽ thấy lịch buổi học và xác nhận tham dự được. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); })() })}>Công bố</button>}
-              {!manager && x.status === "published" && x.myParticipant && x.myParticipant.registrationStatus !== "registered" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không đăng ký tham dự bằng tài khoản quản trị."); return; } await militiaService.registerCentralizedSession(x.id); await loadSessions(); }}>Xác nhận tham dự</button>}
-              {manager && x.status === "published" && <button type="button" className={btnDangerCls} onClick={() => setPendingConfirm({ title: `Kết thúc buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã kết thúc; không điểm danh trực tiếp trên buổi này nữa, lịch sử điểm danh và học bù vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Kết thúc buổi", danger: true, onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); })() })}>Kết thúc buổi</button>}
-              {manager && ["draft", "approved", "published"].includes(x.status) && <button type="button" className={btnDangerCls} onClick={() => setPendingConfirm({ title: `Hủy buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ bị hủy; lịch sử buổi học được giữ nguyên. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Hủy buổi học", danger: true, inputLabel: "Lý do hủy buổi học (bắt buộc, lịch sử được giữ nguyên)", inputRequired: true, inputMultiline: true, onConfirm: value => { const reason = value?.trim(); if (!reason) return; void (async () => { await militiaService.transitionCentralizedSession(x.id, "cancelled", x.version, reason); await loadSessions(); })(); } })}>Hủy buổi</button>}
+              {manager && !historicalSession && x.status === "draft" && <button type="button" className={btnSecondaryCls} onClick={() => setPendingConfirm({ title: `Phê duyệt buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã phê duyệt; người học vẫn chưa thấy buổi này cho đến khi được công bố. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Phê duyệt", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "approved", x.version); await loadSessions(); })() })}>Phê duyệt</button>}
+              {manager && !historicalSession && x.status === "approved" && <button type="button" className={btnSecondaryCls} onClick={() => setPendingConfirm({ title: `Công bố buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ được công bố; người học thuộc diện sẽ thấy lịch buổi học và xác nhận tham dự được. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Công bố", onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "published", x.version); await loadSessions(); })() })}>Công bố</button>}
+              {!manager && !historicalSession && x.status === "published" && x.myParticipant && x.myParticipant.registrationStatus !== "registered" && <button type="button" className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`} onClick={async () => { if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không đăng ký tham dự bằng tài khoản quản trị."); return; } await militiaService.registerCentralizedSession(x.id); await loadSessions(); }}>Xác nhận tham dự</button>}
+              {manager && !historicalSession && x.status === "published" && <button type="button" className={btnDangerCls} onClick={() => setPendingConfirm({ title: `Kết thúc buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ chuyển sang đã kết thúc; không điểm danh trực tiếp trên buổi này nữa, lịch sử điểm danh và học bù vẫn giữ nguyên. Hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Kết thúc buổi", danger: true, onConfirm: () => void (async () => { await militiaService.transitionCentralizedSession(x.id, "completed", x.version); await loadSessions(); })() })}>Kết thúc buổi</button>}
+              {manager && !historicalSession && ["draft", "approved", "published"].includes(x.status) && <button type="button" className={btnDangerCls} onClick={() => setPendingConfirm({ title: `Hủy buổi học “${sessionDisplayTitle(x)}”?`, description: "Buổi học sẽ bị hủy; lịch sử buổi học được giữ nguyên. Để trống hoặc hủy bỏ sẽ không ghi dữ liệu.", confirmLabel: "Hủy buổi học", danger: true, inputLabel: "Lý do hủy buổi học (bắt buộc, lịch sử được giữ nguyên)", inputRequired: true, inputMultiline: true, onConfirm: value => { const reason = value?.trim(); if (!reason) return; void (async () => { await militiaService.transitionCentralizedSession(x.id, "cancelled", x.version, reason); await loadSessions(); })(); } })}>Hủy buổi</button>}
             </div>
             {manager && x.participants?.map((pt: any) => (
               <div key={pt.id || pt.userId} className="mt-2 flex flex-wrap items-center gap-2">
                 <span>{pt.learnerName || "Người học"}: {attendanceStatusLabel(pt.attendanceStatus)} / {completionStatusLabel(pt.completionStatus)}</span>
-                {["present", "absent", "excused"].map(a => <button key={a} type="button" disabled={busy || pt.attendanceStatus === a || x.status !== "published" || pt.completionStatus === "completed"} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => {
+                {!historicalSession && ["present", "absent", "excused"].map(a => <button key={a} type="button" disabled={busy || pt.attendanceStatus === a || x.status !== "published" || pt.completionStatus === "completed"} className={`${btnCls} border bg-white disabled:opacity-50`} onClick={async () => {
                   if (busy || pt.attendanceStatus === a) return;
                   setBusy(true);
                   try { await militiaService.attendanceCentralizedSession(x.id, pt.userId, a, pt.version); setMsg(`Đã điểm danh ${pt.learnerName || "người học"}: ${attendanceStatusLabel(a)}.`); await loadSessions(); }
                   catch (e: any) { setMsg(e.message || "Chưa điểm danh được; tải lại danh sách rồi thử lại để tránh ghi trùng."); await loadSessions(); }
                   finally { setBusy(false); }
                 }}>{attendanceStatusLabel(a)}</button>)}
-                {["absent", "excused"].includes(pt.attendanceStatus) && pt.completionStatus !== "completed" && !pt.makeupAssignmentId && ["published", "completed"].includes(x.status) && (() => { const k = `${x.id}:${pt.userId}`; const mf = makeupForm[k] || {}; return (
+                {!historicalSession && ["absent", "excused"].includes(pt.attendanceStatus) && pt.completionStatus !== "completed" && !pt.makeupAssignmentId && ["published", "completed"].includes(x.status) && (() => { const k = `${x.id}:${pt.userId}`; const mf = makeupForm[k] || {}; return (
                   <span className="flex flex-wrap items-center gap-2">
                     <input aria-label={`Lý do học bù cho ${pt.learnerName || "người học"} — ${sessionLabels[sessionIndex]}`} placeholder="Lý do học bù *" className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.reason || ""} onChange={e => setMakeupForm({ ...makeupForm, [k]: { ...mf, reason: e.target.value } })} />
                     <ViDateTimeInput aria-label={`Hạn học bù cho ${pt.learnerName || "người học"} — ${sessionLabels[sessionIndex]}`} className="min-h-11 w-full min-w-0 rounded-[9px] border border-[var(--app-color-border)] bg-white p-2 text-base font-normal sm:w-56 sm:text-sm" value={mf.deadline || ""} onChange={v => setMakeupForm({ ...makeupForm, [k]: { ...mf, deadline: v } })} />
@@ -723,7 +728,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               </div>
             ))}
           </article>
-        ))}
+        ); })}
         {!loading && !sessionsError && !visibleSessions.length && <p className="rounded-lg bg-[var(--app-color-surface-soft)] p-4 text-center font-semibold">{manager ? "Chưa có buổi học tập trung nào." : "Chưa có buổi học tập trung đã công bố."}</p>}
       </div>
       <div className="mt-3"><PaginationControls {...sessionView} label="buổi học tập trung" onPageChange={setSessionPage} /></div>

@@ -287,6 +287,13 @@ export default function PoliticalEducationQualityCenter({
     label: `${displayPersonName(learner.fullName)} — ${unitLabelOf(learner)}`,
     detail: learnerDetailOf(learner)
   })));
+  // Assessment choices always carry the distinguishing business detail
+  // (village / force group / position / unit), not only when the base
+  // name+unit happens to collide; exact duplicates still get an ordinal.
+  const assessmentLearnerOptionLabels = uniqueDisplayLabels(learners.map(learner => ({
+    label: [displayPersonName(learner.fullName), learnerDetailOf(learner)].filter(Boolean).join(" — "),
+    detail: learnerDetailOf(learner)
+  })));
   const topicOptionLabels = uniqueDisplayLabels(topics.map(topic => ({
     label: topic.title,
     detail: [topic.category, topic.versionLabel || topic.version ? `phiên bản ${topic.versionLabel || topic.version}` : "", topic.estimatedMinutes ? `${topic.estimatedMinutes} phút` : ""].filter(Boolean).join(" · ")
@@ -337,6 +344,10 @@ export default function PoliticalEducationQualityCenter({
   const visibleAssessments = canManageQuality
     ? records.assessments
     : records.assessments.filter(item => item.learnerId === user.id);
+  const assessmentLabels = uniqueDisplayLabels(visibleAssessments.map(item => ({
+    label: `${personName(item.learnerId, item.learnerName)} · ${cleanNote(item.period) || "Kỳ chưa ghi"}`,
+    detail: [item.unitName || unitLabelOf(users.find(person => person.id === item.learnerId)), item.result, item.assessorName].filter(Boolean).join(" · ")
+  })));
   const visibleRecognitions = canManageQuality
     ? records.recognitions
     : records.recognitions.filter(item => item.status !== "proposed" || item.proposedBy === user.id || (item as any).nomineeId === user.id);
@@ -908,7 +919,7 @@ export default function PoliticalEducationQualityCenter({
             <p className="text-sm text-[var(--app-color-text-muted)]">Kết luận phải kèm minh chứng thật, không suy từ thang điểm.</p>
             <div><label className={labelClass} htmlFor="assessment-learner">Học viên được đánh giá</label>
               <select id="assessment-learner" className={inputClass} value={assessment.learnerId} onChange={event => setAssessment({ ...assessment, learnerId: event.target.value })}>
-                {learners.map((learner, index) => <option key={learner.id} value={learner.id}>{learnerOptionLabels[index]}</option>)}
+                {learners.map((learner, index) => <option key={`${learner.id}-${index}`} value={learner.id}>{assessmentLearnerOptionLabels[index]}</option>)}
               </select></div>
             <div><label className={labelClass} htmlFor="assessment-period">Kỳ đánh giá</label>
               <input id="assessment-period" required className={inputClass} value={assessment.period} onChange={event => setAssessment({ ...assessment, period: event.target.value })} placeholder="Ví dụ: Quý I năm 2026" /></div>
@@ -926,9 +937,9 @@ export default function PoliticalEducationQualityCenter({
           <section className={cardClass}>
             <h3 className="text-lg font-extrabold">Kết quả đã ghi</h3>
             <div className="mt-3 space-y-3">
-              {visibleAssessments.length ? visibleAssessments.map(item => (
-                <article key={item.id} aria-label={`Đánh giá: ${personName(item.learnerId, item.learnerName)} · ${cleanNote(item.period)}`} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
-                  <strong>{personName(item.learnerId, item.learnerName)} · {cleanNote(item.period)}</strong>
+              {visibleAssessments.length ? visibleAssessments.map((item, index) => (
+                <article key={item.id} aria-label={`Đánh giá: ${assessmentLabels[index]}`} className="rounded-[10px] border border-[var(--app-color-border)] p-3 text-sm">
+                  <strong>{assessmentLabels[index]}</strong>
                   <p className="mt-1 text-[var(--app-color-text-muted)]">{item.unitName || unitLabelOf(users.find(person => person.id === item.learnerId))}</p>
                   <p className="mt-2"><strong>Kết luận:</strong> {item.result || "Bản ghi cũ chưa có kết luận kèm minh chứng"}</p>
                   <p className="mt-2 whitespace-pre-line text-[var(--app-color-text-muted)]">{cleanNote(item.evidence)}</p>
