@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { retrieveApprovedSources } from "../src/utils/aiGuard.ts";
+import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
 let n=0; const ok=(c:boolean,m:string)=>{assert.ok(c,m);n++;};
@@ -28,3 +30,12 @@ ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"docu
 ok(ai.includes("topicTitle: selectedTopic?.title || exactArg?.topicTitle"),"selected document wins request context");
 ok(ai.includes("chọn tài liệu học tập trước"),"document presets require selected source, no generic fake source");
 console.log(`AI CHAT UX PASS ${n}/${n}`);
+
+ok(app.includes("topicId: String(payload.topicId || record.id)")&&app.includes("source: payload.source"),"published record preserves payload topicId/source");
+ok(ai.includes("topicId: selectedTopic?.topicId || selectedTopic?.id"),"AI request sends payload topicId, not lesson record id");
+const goldenRecord={id:"lesson_wp04_golden_run",type:"lesson",status:"published",payload:{topicId:"topic_wp04_golden_run",title:GOLDEN_LESSON.title,content:GOLDEN_LESSON_CONTENT,source:GOLDEN_LESSON.source,versionLabel:GOLDEN_LESSON.versionLabel}};
+const goldenPrompt="Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?";
+const goldenScope={versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,title:GOLDEN_LESSON.title};
+ok(retrieveApprovedSources(goldenPrompt,[goldenRecord],4,{...goldenScope,topicId:"lesson_wp04_golden_run"},{allowTestSources:true}).length===0,"regression: lessonId as topicId yields no approved source");
+ok(retrieveApprovedSources(goldenPrompt,[goldenRecord],4,{...goldenScope,topicId:"topic_wp04_golden_run"},{allowTestSources:true}).length===1,"payload topicId retrieves Golden source");
+console.log(`AI GOLDEN CONTEXT PASS ${n}/${n}`);
