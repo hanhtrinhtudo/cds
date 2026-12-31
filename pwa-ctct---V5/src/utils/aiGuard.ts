@@ -52,7 +52,7 @@ export function sourceFromRecord(r:any):ApprovedSource{
           p.reviewQuestions?`Câu hỏi củng cố của tài liệu là ${String(p.reviewQuestions).replace(/[.!?]+$/,"")}.`:"",
           p.lessonsLearned?`Rút kinh nghiệm của tài liệu là ${String(p.lessonsLearned).replace(/[.!?]+$/,"")}.`:"",
           p.scope?`Phạm vi tài liệu là ${String(p.scope).replace(/[.!?]+$/,"")}.`:""
-        ]).filter(Boolean).join("\n").slice(0,4000)};
+        ]).filter(Boolean).join("\n").slice(0,p.contentExtracted===true?45000:4000)};
 }
 export function retrieveApprovedSources(question:string,records:any[],limit=4,scope:SourceScope={},options:{allowTestSources?:boolean}={}):ApprovedSource[]{
   const qAll=words(question); if(!qAll.size)return[];
@@ -98,8 +98,114 @@ export function sanitizeAIContextText(text:string):string{
     .filter(line=>!INJECTION_RE.test(foldGuardText(line))).join("\n")).trim();
 }
 const STOP=new Set(["theo","tai","lieu","nguon","duoc","trong","cua","cho","cac","mot","nhung","la","va","co","khong","can","phai","khi","voi","nay","do","da","se","tu","den","ve","tren","duoi","sau","truoc","nguoi","hoc","giao","duc","chinh","tri"]);
-const sentences=(t:string)=>String(t||"")
-  .split(/(?<=[.!?。])\s+(?=[A-ZÀ-Ỹ0-9“"'])|\n+/).map(x=>x.trim()).filter(x=>x.length>=12);
+// PDF extraction emits one visual line per newline (and a break at every
+// page). Splitting on those newlines published line fragments such as
+// "bản để xây dựng ... gắn bó đồng" as if they were sentences. Rebuild
+// paragraphs first: drop page numbers/TOC dot leaders/repeated running
+// headers, join wrapped lines (including across pages and soft hyphens),
+// keep headings/list items apart, then split only on real sentence ends.
+// The published quote remains a verbatim substring of the rebuilt source
+// paragraph; nothing is paraphrased or completed by invention.
+const PDF_HEADING_RE=/^(?:phần|chương|mục|bài|chủ đề)\s+(?:thứ\s+)?(?:[ivx]+|\d+)\b/i;
+const isPdfHeading=(line:string)=>{
+  const s=line.trim(); if(s.length<3||s.length>120)return false;
+  if(PDF_HEADING_RE.test(s))return true;
+  if(/^[IVX]{1,6}[.)]\s+\S/.test(s)&&!/[.!?]$/.test(s))return true;
+  if(/^\d+(?:\.\d+){1,3}[.)]?\s+\S/.test(s)&&!/[.!?]$/.test(s)&&s.length<=100)return true;
+  const letters=s.replace(/[^A-Za-zÀ-ỹĐđ]/g,"");
+  if(letters.length>=8&&letters===letters.toUpperCase()&&letters!==letters.toLowerCase())return true;
+  return /:$/.test(s)&&s.length<=90&&s.split(/\s+/).length<=12;
+};
+const isPdfListItem=(line:string)=>/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+\S/i.test(line.trim());
+const isPdfPageArtifact=(line:string)=>{
+  const s=line.trim();
+  return /^(?:[-–—]\s*)?\d{1,4}(?:\s*[-–—])?$/.test(s)
+    ||/^trang\s+\d{1,4}(?:\s*\/\s*\d{1,4})?$/i.test(s)
+    ||/(?:\.{3,}|…{2,}|·{3,})\s*\d{0,4}$/.test(s);
+};
+export function reconstructSourceText(t:string):string{
+  const rawLines=String(t||"").normalize("NFC")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,"")
+    .split(/\r\n|\r|\n/).map(x=>x.replace(/[ \t]+/g," ").trim());
+  // Running header/footer: same short line repeated on many pages.
+  const freq=new Map<string,number>();
+  for(const line of rawLines)if(line&&line.length<=90&&!/[.!?]$/.test(line))
+    freq.set(norm(line),(freq.get(norm(line))||0)+1);
+  const paragraphs:string[]=[];let current="";
+  const flush=()=>{if(current.trim())paragraphs.push(current.trim());current="";};
+  for(const line of rawLines){
+    if(!line){flush();continue;}
+    if(isPdfPageArtifact(line))continue; // page break alone never ends a sentence
+    if(line.length<=90&&!/[.!?]$/.test(line)&&(freq.get(norm(line))||0)>=3)continue;
+    if(isPdfHeading(line)){flush();paragraphs.push(line);continue;}
+    if(isPdfListItem(line)){flush();current=line;continue;}
+    if(!current){current=line;continue;}
+    if(/[A-Za-zÀ-ỹ]-$/.test(current)&&/^[a-zà-ỹđ]/.test(line)){
+      // Vietnamese compound split at a hyphen keeps it ("đồng-chí");
+      // plain Latin syllable hyphenation drops it.
+      current=/[À-ỹĐđ]/.test(current.slice(-8)+line.slice(0,8))
+        ?current+line:current.slice(0,-1)+line;
+      continue;
+    }
+    const prevTerminal=/[.!?。]["”')\]]*$/.test(current);
+    if(!prevTerminal)current=`${current} ${line}`;
+    else{flush();current=line;}
+  }
+  flush();
+  return paragraphs.join("\n\n")
+    .replace(/\s+([,.;:!?%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
+    .replace(/([.!?])([A-ZÀ-ỸĐ])/g,"$1 $2").trim();
+}
+const SENTENCE_ABBREV=new Set(["ts","ths","pgs","gs","bs","tp","q","h","x","st","dr","mr","mrs","vs","etc","vd","tr","sđt","nxb"]);
+const splitParagraphSentences=(paragraph:string):string[]=>{
+  const out:string[]=[];let start=0;
+  for(let i=0;i<paragraph.length;i++){
+    const ch=paragraph[i];
+    if(!".!?。".includes(ch))continue;
+    if(ch==="."&&/\d/.test(paragraph[i-1]||"")&&/\d/.test(paragraph[i+1]||""))continue;
+    if(ch==="."&&paragraph[i+1]===".")continue; // ellipsis: judge at its end
+    let end=i+1;
+    while(end<paragraph.length&&/["”')\]]/.test(paragraph[end]))end++;
+    const next=paragraph[end]||"";
+    if(next&&!/\s/.test(next))continue;
+    if(ch==="."){
+      const prev=(paragraph.slice(start,i).match(/([A-Za-zÀ-ỹĐđ]+)$/)?.[1]||"");
+      if(prev.length===1&&prev===prev.toUpperCase())continue;
+      if(SENTENCE_ABBREV.has(norm(prev)))continue;
+    }
+    const sent=paragraph.slice(start,end).trim();
+    if(sent)out.push(sent);
+    start=end;
+    while(start<paragraph.length&&/\s/.test(paragraph[start]))start++;
+    i=start-1;
+  }
+  const rest=paragraph.slice(start).trim();
+  if(rest)out.push(rest);
+  return out;
+};
+const sentences=(t:string)=>reconstructSourceText(t)
+  .split(/\n\n+/).flatMap(splitParagraphSentences)
+  .map(x=>x.trim()).filter(x=>x.length>=12);
+const isCompleteSentence=(s:string)=>{
+  const text=String(s||"").trim();
+  return /[.!?。]["”')\]]*$/.test(text)
+    &&!/^[a-zà-ỹđ]/.test(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,""))
+    &&text.length>=35&&text.split(/\s+/).filter(Boolean).length>=7
+    &&!isPdfHeading(text)&&!isPdfPageArtifact(text)&&!/(?:\.{3,}|…)/.test(text);
+};
+const sentenceQuality=(s:string)=>{
+  const text=String(s||"").trim();let score=0;
+  if(isCompleteSentence(text))score+=60;
+  if(/[.!?。]["”')\]]*$/.test(text))score+=20;else score-=45;
+  if(/^[a-zà-ỹđ]/.test(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,"")))score-=35;
+  if(text.length>=60&&text.length<=420)score+=18;
+  else if(text.length>520)score-=18;
+  else if(text.length<35)score-=20;
+  if(isPdfHeading(text)||isPdfPageArtifact(text))score-=60;
+  if(/(?:\.{3,}|…)/.test(text))score-=25;
+  if(/[,;:]$/.test(text))score-=30;
+  return score;
+};
 export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{quote:string;source:ApprovedSource}|null{
   // Coverage is judged per claim segment (sentence/line), not over the whole
   // answer: a mandated footer, bullet intro or extra summary lines must not
@@ -116,7 +222,7 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
   // When the model quotes several sentences, rank passing quotes by
   // relevance to the question/context first, not by sentence length.
   const focusWords=[...words(focus)].filter(w=>!STOP.has(w));
-  let best:{quote:string;source:ApprovedSource;score:number;coverage:number;focusScore:number}|null=null;
+  let best:{quote:string;source:ApprovedSource;score:number;coverage:number;focusScore:number;quality:number;rank:number}|null=null;
   for(const segment of segments){
     const body=segment.replace(/\[S\d+\]/g," ");
     const content=[...words(body)].filter(w=>!STOP.has(w));
@@ -129,10 +235,12 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
       const sentNumbers=new Set([...sent.matchAll(/\d+(?:[.,]\d+)?/g)].map(m=>m[0].replace(",",".")));
       if(answerNumbers.some(n=>!sentNumbers.has(n)))continue;
       const focusScore=focusWords.filter(w=>sw.has(w)).length;
-      if(!best||focusScore>best.focusScore
-        ||(focusScore===best.focusScore&&(score>best.score||(score===best.score&&coverage>best.coverage)))){
-        const quote=sent.length>900?`${sent.slice(0,900).replace(/\s+\S*$/,"")}…`:sent;
-        best={quote,source:src,score,coverage,focusScore};
+      const quality=sentenceQuality(sent);
+      // A complete sentence beats a line fragment with marginally more
+      // keyword overlap; relevance still dominates among complete quotes.
+      const rank=focusScore*12+score+coverage*5+quality/6;
+      if(!best||rank>best.rank){
+        best={quote:sent,source:src,score,coverage,focusScore,quality,rank};
       }
     }
   }
@@ -174,15 +282,22 @@ export const AI_GROUNDED_SYSTEM_INSTRUCTION=[
   "Nếu không câu nào trong nguồn trả lời trực tiếp, chỉ trả lời: Chưa đủ căn cứ từ học liệu đã duyệt."
 ].join("\n");
 const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400):string=>{
-  if(source.text.length<=maxChars)return source.text;
+  if(source.text.length<=maxChars)return reconstructSourceText(source.text);
   const need=distinctive(question);
-  const ranked=sentences(source.text).map((sent,index)=>{
+  const allSentences=sentences(source.text);
+  const complete=allSentences.filter(isCompleteSentence);
+  const ranked=(complete.length>=2?complete:allSentences).map((sent,index)=>{
     const have=distinctive(sent);let score=0;need.forEach(w=>{if(have.has(w))score++;});
-    return{sent,index,score};
+    return{sent,index,score:score*10+sentenceQuality(sent)/6};
   }).sort((a,b)=>b.score-a.score||a.index-b.index);
   const picked:typeof ranked=[];let used=0;
-  for(const item of ranked){if(used+item.sent.length>maxChars&&picked.length)continue;picked.push(item);used+=item.sent.length+1;if(used>=maxChars)break;}
-  return picked.sort((a,b)=>a.index-b.index).map(x=>x.sent).join("\n").slice(0,maxChars);
+  for(const item of ranked){
+    if(used+item.sent.length>maxChars)continue; // never cut a sentence mid-thought
+    picked.push(item);used+=item.sent.length+1;
+    if(used>=maxChars)break;
+  }
+  if(!picked.length&&ranked.length)picked.push(ranked[0]);
+  return picked.sort((a,b)=>a.index-b.index).map(x=>x.sent).join("\n");
 };
 export function aiPromptWithSources(question:string,sources:ApprovedSource[]):string{
   return `Chọn đúng một câu trong nguồn đã duyệt dưới đây trả lời trực tiếp câu hỏi và chép lại nguyên văn từng chữ, kết thúc bằng [S1], [S2]... đúng số nguồn chứa câu đó. Chỉ xuất ra câu trích kèm [S#]: không mở đầu, không gạch đầu dòng, không tóm tắt/diễn giải lại, không thêm số liệu/thời gian/đối tượng/điều kiện ngoài câu trích, không dòng lưu ý. Nếu không câu nào trả lời trực tiếp, chỉ nói chưa đủ căn cứ.\n\n${sources.map((s,i)=>`[S${i+1}] ${s.title}${s.versionLabel?` · phiên bản ${s.versionLabel}`:""}\n${compactSourceExcerpt(question,s)}`).join("\n\n")}\n\nCâu hỏi: ${redactSensitivePII(correctKnownProperNames(question))}`;
@@ -194,13 +309,18 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
   if(ctx.task==="summary"||ctx.task==="review")return null;
   const focus=[question,ctx.questionText||"",...ctx.wrongAnswers.map(w=>w.questionText)].join(" ");
   const need=distinctive(focus); if(need.size<2)return null;
-  const ranked=sources.flatMap((source,sourceIndex)=>sentences(source.text).map(sent=>{
+  const allRanked=sources.flatMap((source,sourceIndex)=>sentences(source.text).map(sent=>{
     const have=distinctive(sent);let overlap=0;need.forEach(w=>{if(have.has(w))overlap++;});
-    return{sent,source,sourceIndex,overlap,coverage:overlap/need.size};
-  })).filter(x=>x.overlap>=2&&x.coverage>=0.35).sort((a,b)=>b.overlap-a.overlap||b.coverage-a.coverage);
+    const quality=sentenceQuality(sent);
+    return{sent,source,sourceIndex,overlap,coverage:overlap/need.size,quality,
+      rank:overlap*12+(overlap/need.size)*5+quality/6};
+  })).filter(x=>x.overlap>=2&&x.coverage>=0.35);
+  const completeRanked=allRanked.filter(x=>isCompleteSentence(x.sent));
+  const ranked=(completeRanked.length?completeRanked:allRanked)
+    .sort((a,b)=>b.rank-a.rank||b.overlap-a.overlap||b.coverage-a.coverage);
   if(!ranked.length)return null;
   const top=ranked[0],second=ranked[1];
-  if(second&&second.sent!==top.sent&&second.overlap>=top.overlap)return null;
+  if(second&&second.sent!==top.sent&&second.overlap>=top.overlap&&second.rank>=top.rank-1)return null;
   const guarded=groundedAIAnswer(`“${top.sent}” [S${top.sourceIndex+1}]`,sources,ctx,question);
   return guarded.ok?guarded:null;
 }
@@ -393,7 +513,13 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   sources.forEach(source=>{
     const rawSentences=sentences(source.text).filter(x=>x.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x));
     const cleanSentences=rawSentences.filter(x=>((x.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/-]/g)||[]).length<3));
-    const all=cleanSentences.length>=1?cleanSentences:rawSentences;
+    const cleanPool=cleanSentences.length>=1?cleanSentences:rawSentences;
+    // Live 3347fea: đủ dấu/citation nhưng bullet là mảnh dòng PDF cụt.
+    // Khi nguồn có câu hoàn chỉnh, preset chỉ dùng câu hoàn chỉnh; thà ít
+    // bullet trọn ý còn hơn đủ 3 mảnh. Chỉ nguồn metadata/câu ngắn không
+    // có câu hoàn chỉnh mới fallback như cũ.
+    const completeSentences=cleanPool.filter(isCompleteSentence);
+    const all=completeSentences.length?completeSentences:cleanPool;
     const freq=new Map<string,number>();
     all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
     all.forEach((quote,index)=>{
@@ -402,8 +528,9 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       // Ưu tiên câu mở đầu/kết luận vừa phải; tránh câu quá dài chiếm answer.
       score+=index===0?4:index===all.length-1?2:0;
       if(quote.length>360)score-=3;
-      score+=textQuality(quote);
-      candidates.push({quote:quote.length>520?`${quote.slice(0,520).replace(/\s+\S*$/,"")}…`:quote,source,index,score});
+      if(quote.length>620)score-=25; // prefer a readable complete sentence
+      score+=textQuality(quote)+sentenceQuality(quote)/4;
+      candidates.push({quote,source,index,score});
     });
   });
   if(!candidates.length)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
@@ -423,9 +550,14 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   reviewPicks.forEach((pick,i)=>{
     // Nhãn giữ nguyên dấu và cụm từ thật trong đoạn trích; không dùng
     // distinctive() đã bỏ dấu (từng hiện “dau moi nhan bao”, “yeu phap xay moi”).
-    const heading=pick.quote.match(/^\s*(?:[IVX]+\.|\d+[.)])?\s*([^:.;]{3,60})[:.]/)?.[1]?.trim();
-    const phrase=pick.quote.replace(/^[\s\d.)IVX-]+/,"").split(/\s+/).slice(0,6).join(" ").replace(/[,;:]+$/,"");
-    const cue=heading&&/[À-ỹĐđ]/.test(heading)?heading:phrase||"ý chính trong tài liệu";
+    const body=pick.quote.replace(/^\s*(?:[-•*+]|[a-zđ][.)]|\d+[.)]|[IVX]+[.)])\s+/i,"").trim();
+    const clause=(body.split(/[,;:]/)[0]||"").trim();
+    const clauseWords=clause.split(/\s+/).filter(Boolean);
+    let phrase=clauseWords.length>=3&&clauseWords.length<=8&&clause.length<=72
+      ?clause:body.split(/\s+/).slice(0,6).join(" ");
+    phrase=phrase.replace(/[,;:]+$/,"")
+      .replace(/\s+(?:và|của|trong|để|với|là|các|những|một|cho|theo|từ|đến|về|khi|nếu|thì|mà|ở|trên|dưới|sau|trước)$/i,"");
+    const cue=phrase&&!/^[a-zà-ỹđ]/.test(phrase)?phrase:"ý chính trong tài liệu";
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
