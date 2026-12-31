@@ -247,7 +247,7 @@ export function canonicalAIQuestion(question:string,ctx:AIExactContext):string{
     // "Bạn biết gì về tài liệu này" là yêu cầu giới thiệu đúng tài liệu đã
     // chọn: chuẩn hóa theo tiêu đề/phiên bản/nguồn để retrieval + guard bám
     // nguồn, thay vì tìm theo các từ chung "bạn biết gì".
-    const genericDocumentOverview=/(biet gi|noi gi|gioi thieu|tom tat|noi dung).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de) (nay|dang chon|da chon)|(tai lieu|bai hoc|hoc lieu|chuyen de) (nay|dang chon|da chon).{0,30}(noi gi|noi dung gi|la gi)/.test(foldGuardText(question));
+    const genericDocumentOverview=isSelectedDocumentQuestion(question,ctx);
     if(genericDocumentOverview&&(ctx.lessonTitle||ctx.topicTitle)){
       const title=ctx.lessonTitle||ctx.topicTitle||"tài liệu đang chọn";
       const exact=`“${title}”${ctx.versionLabel?`, phiên bản ${ctx.versionLabel}`:""}${ctx.source?`, nguồn ${ctx.source}`:""}`;
@@ -432,12 +432,20 @@ export function aiPromptForContext(question:string,sources:ApprovedSource[],ctx:
 // ---------------------------------------------------------------------------
 export type AIAnswerMode="grounded"|"general";
 const DOCUMENT_BOUND_TASKS=new Set(["summary","review","concept","scenario","explain_wrong"]);
+export function isSelectedDocumentQuestion(question:string,ctx:AIExactContext):boolean{
+  const q=foldGuardText(question);
+  const hasSelected=Boolean(ctx.lessonTitle||ctx.topicTitle||ctx.topicId);
+  return /(^|\b)(day|do) la (tai lieu|bai hoc|hoc lieu|chuyen de|bai)( gi| nao)?\b/.test(q)
+    || /(tai lieu|bai hoc|hoc lieu|chuyen de|bai) (nay|dang chon|da chon|tren|do)\b/.test(q)
+    || /(noi dung|y chinh|muc tieu) (cua )?(tai lieu|bai hoc|hoc lieu|chuyen de|bai)( nay| dang chon| da chon| tren| do)?( la gi| gi| nao)?\b/.test(q)
+    || /(tom tat|on tap|giai thich).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|bai|noi dung) (nay|dang chon|da chon|tren|do)\b/.test(q)
+    || (hasSelected&&/^(tom tat|on tap|giai thich( khai niem)?|noi dung gi|noi ve noi dung gi|noi ve gi|gom nhung gi|y chinh la gi)( di| nhe| cho toi| giup toi)?$/.test(q));
+}
 export function isDocumentBoundAIQuestion(question:string,ctx:AIExactContext):boolean{
   if(DOCUMENT_BOUND_TASKS.has(String(ctx.task||""))&&(ctx.taskOrigin==="preset"||(ctx.task==="explain_wrong"&&ctx.taskOrigin==="context")))return true;
   const q=foldGuardText(question);
-  return /(theo|trong|dua tren|can cu).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|nguon da duyet|van ban da duyet)/.test(q)
-    || /(tai lieu|bai hoc|hoc lieu|chuyen de) (nay|dang chon|da chon|tren)/.test(q)
-    || /(tom tat|on tap|giai thich).{0,30}(tai lieu|bai hoc|chuyen de) (nay|dang chon|da chon)/.test(q)
+  return isSelectedDocumentQuestion(question,ctx)
+    || /(theo|trong|dua tren|can cu).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|nguon da duyet|van ban da duyet)/.test(q)
     || /(hoc lieu|nguon) da duyet/.test(q)
     || /chuyen de.{0,50}(hoc lieu|tai lieu)/.test(q);
 }
