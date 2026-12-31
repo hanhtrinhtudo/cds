@@ -15,13 +15,14 @@ export interface ChatComposerProps {
   showDisclaimer?: boolean;
   disclaimer?: string;
   onOpenTools?: () => void;
+  onFocus?: () => void;
 }
 
 export function ChatComposer({
   value, onChange, onSubmit, disabled = false, loading = false,
   placeholder = "Nhập câu hỏi...", showDisclaimer = true,
   disclaimer = "Không nhập nội dung mật · Đối chiếu văn bản chính thức khi áp dụng.",
-  onOpenTools
+  onOpenTools, onFocus
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composingRef = useRef(false);
@@ -41,7 +42,7 @@ export function ChatComposer({
   };
   return (
     <div className="shrink-0 overflow-hidden bg-[var(--app-color-surface)]">
-      <div className="border-t border-[var(--app-color-divider)] px-2 pb-[max(4px,env(safe-area-inset-bottom))] pt-1.5 sm:px-3">
+      <div className="ai-composer-shell border-t border-[var(--app-color-divider)] px-2 pb-[max(4px,env(safe-area-inset-bottom))] pt-1.5 sm:px-3">
         <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-[1040px] items-end gap-1.5">
           <IconButton type="button" disabled={disabled || loading} variant="ghost" size="md"
             icon={<Plus size={22} />} aria-label="Mở công cụ hỗ trợ học tập" title="Công cụ hỗ trợ học tập"
@@ -51,11 +52,12 @@ export function ChatComposer({
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
+            onFocus={onFocus}
             disabled={disabled || loading} placeholder={placeholder}
             aria-label="Nhập câu hỏi cho AI Chính trị viên" enterKeyHint="enter" autoComplete="off"
             className="motion-interactive max-h-[140px] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[18px] bg-[var(--app-color-surface-soft)] px-4 py-2.5 text-base leading-6 focus:outline-none focus:ring-2 focus:ring-emerald-800/40" />
           <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
-            icon={<Send size={18} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="shrink-0" />
+            icon={<Send size={20} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="ai-composer-send h-12 w-12 min-w-12 shrink-0 touch-manipulation" />
         </form>
         {showDisclaimer && <AppCaption align="center" aria-label={disclaimer} className="mx-auto mt-0.5 block max-w-[1040px] px-1 text-[11px] leading-4 text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
       </div>
