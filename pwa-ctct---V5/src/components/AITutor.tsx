@@ -49,7 +49,7 @@ const isSmallTalkQuestion = (text: string) => /^(xin chào|chào|chào bạn|ch�
 type AIStatus = "unconfigured" | "unverified" | "available" | "unavailable";
 
 const fileIdFromTopic = (topic?: LearningTopic) =>
-  topic?.id.startsWith("cds_material_") ? topic.id.replace(/^cds_material_/, "") : "";
+  topic?.lessonFile?.fileId || (topic?.id.startsWith("cds_material_") ? topic.id.replace(/^cds_material_/, "") : "");
 
 function renderInlineMarkdown(text: string) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -394,7 +394,7 @@ export default function AITutor({
     // mọi câu tra cứu chung vào document-bound và từ chối NO_APPROVED_SOURCE.
     const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong" : undefined);
     const exact = {
-      recordId: selectedTopicForRequest?.id || exactArgForRequest?.recordId || exactArgForRequest?.id,
+      recordId: selectedTopicForRequest?.id, fileId: fileId || undefined || exactArgForRequest?.recordId || exactArgForRequest?.id,
       task: inferredTask,
       taskOrigin: task ? "preset" : inferredTask ? "context" : undefined,
       lessonTitle: selectedTopicForRequest?.title || exactArgForRequest?.lessonTitle || exactArgForRequest?.title,
