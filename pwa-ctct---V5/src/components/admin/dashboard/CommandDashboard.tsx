@@ -16,6 +16,7 @@ import { buildOverviewRequestFilters, deriveAlerts, deriveKpis, deriveLearners, 
 import { militiaService } from "../../../services/militiaService";
 import { educationQualityService } from "../../../services/educationQualityService";
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
+import { currentForceScopeUsers } from "../../../utils/adminDisplay";
 
 export interface CommandDashboardProps {
   users: User[];
@@ -175,7 +176,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
       />
 
       <CommandAlertsPanel loading={loading} available={available} alerts={alerts} onSelect={alert => onOpenRisk ? onOpenRisk(alert.id) : setSelection({ mode: "kpi", title: alert.title, kpiId: alert.id, kpiDescription: alert.description })} />
-      <UnitProgressPanel loading={loading} available={available} units={units} onSelect={openUnit} />
+      <UnitProgressPanel loading={loading} available={available} units={units} currentProfileCount={currentForceScopeUsers(users).length} onSelect={openUnit} />
 
         <TopLearnersPanel
           loading={loading}
