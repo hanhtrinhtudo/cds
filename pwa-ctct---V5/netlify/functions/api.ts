@@ -2,7 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -432,6 +432,10 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // chung không bám được nguồn (kể cả khi đang chọn tài liệu khác chủ đề)
     // -> kiến thức chung có nhãn rõ, không giả citation. Preset/câu gắn tài
     // liệu không rơi xuống tra cứu chung khi guard từ chối.
+    if(aiSources.length&&(aiCtx.task==="summary"||aiCtx.task==="review")&&aiCtx.taskOrigin==="preset"){
+      const preset=groundedPresetAnswer(aiCtx.task,aiSources,aiCtx);
+      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED"]},answer:preset.answer,content:preset.answer});
+    }
     if(aiSources.length){
       const generated = await generateAIText({
         systemInstruction: AI_GROUNDED_SYSTEM_INSTRUCTION,
