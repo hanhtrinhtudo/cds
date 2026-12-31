@@ -379,9 +379,21 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
 export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AIExactContext):{ok:boolean;answer:string;citations:ApprovedSource[]}{
   if(task!=="summary"&&task!=="review")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
   const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
+  // Text PDF lỗi font thường chứa ký tự lạ, từ dính/méo và ít dấu tiếng Việt.
+  // Chỉ xếp hạng thấp các đoạn đó; citation vẫn nguyên văn từ nguồn thật.
+  const textQuality=(quote:string)=>{
+    const letters=(quote.match(/[A-Za-zÀ-ỹĐđ]/g)||[]).length;
+    const strange=(quote.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/-]/g)||[]).length;
+    const tokens=quote.split(/\s+/).filter(Boolean);
+    const odd=tokens.filter(w=>w.length>18||/^[bcdfghjklmnpqrstvwxz]{5,}$/i.test(norm(w))).length;
+    const accented=(quote.match(/[À-ỹĐđ]/g)||[]).length;
+    return (letters/Math.max(quote.length,1))*20-strange*2-odd*3+Math.min(accented,12)*0.35;
+  };
   const seen=new Set<string>();
   sources.forEach(source=>{
-    const all=sentences(source.text).filter(x=>x.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x));
+    const rawSentences=sentences(source.text).filter(x=>x.length>=20&&!/\.pdf\b|tài liệu bài giảng đính kèm/i.test(x));
+    const cleanSentences=rawSentences.filter(x=>((x.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/-]/g)||[]).length<3));
+    const all=cleanSentences.length>=1?cleanSentences:rawSentences;
     const freq=new Map<string,number>();
     all.forEach(sent=>distinctive(sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
     all.forEach((quote,index)=>{
@@ -390,6 +402,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       // Ưu tiên câu mở đầu/kết luận vừa phải; tránh câu quá dài chiếm answer.
       score+=index===0?4:index===all.length-1?2:0;
       if(quote.length>360)score-=3;
+      score+=textQuality(quote);
       candidates.push({quote:quote.length>520?`${quote.slice(0,520).replace(/\s+\S*$/,"")}…`:quote,source,index,score});
     });
   });
@@ -408,7 +421,11 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
   if(reviewPicks.some(x=>x.source.metadataOnly))lines.push("Lưu ý: bản ghi chưa có toàn văn; câu ôn tập chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt.");
   reviewPicks.forEach((pick,i)=>{
-    const cue=[...distinctive(pick.quote)].slice(0,4).join(" ");
+    // Nhãn giữ nguyên dấu và cụm từ thật trong đoạn trích; không dùng
+    // distinctive() đã bỏ dấu (từng hiện “dau moi nhan bao”, “yeu phap xay moi”).
+    const heading=pick.quote.match(/^\s*(?:[IVX]+\.|\d+[.)])?\s*([^:.;]{3,60})[:.]/)?.[1]?.trim();
+    const phrase=pick.quote.replace(/^[\s\d.)IVX-]+/,"").split(/\s+/).slice(0,6).join(" ").replace(/[,;:]+$/,"");
+    const cue=heading&&/[À-ỹĐđ]/.test(heading)?heading:phrase||"ý chính trong tài liệu";
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
