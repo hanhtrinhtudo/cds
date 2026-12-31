@@ -106,6 +106,9 @@ export default function AITutor({
   const [contextDetailOpen, setContextDetailOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const conversationRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const toolsButtonRef = useRef<HTMLButtonElement>(null);
+  const toolsCloseRef = useRef<HTMLButtonElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
@@ -119,6 +122,19 @@ export default function AITutor({
     : aiStatus === "unavailable" ? "Tạm thời chưa sẵn sàng"
     : aiStatus === "unconfigured" ? "Chưa được kích hoạt" : "";
 
+  useEffect(() => {
+    if (toolsOpen) toolsCloseRef.current?.focus();
+  }, [toolsOpen]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (toolsOpen) { setToolsOpen(false); toolsButtonRef.current?.focus(); }
+      else if (menuOpen) { setMenuOpen(false); menuButtonRef.current?.focus(); }
+      else if (contextDetailOpen) setContextDetailOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [toolsOpen, menuOpen, contextDetailOpen]);
   useEffect(() => {
     let cancelled = false;
     // Kiểm tra nhẹ máy chủ đã có khóa AI chưa; kết quả mơ hồ không chặn gửi
@@ -204,22 +220,22 @@ export default function AITutor({
     {
       label: "Giải thích khái niệm",
       mode: "EXPLAIN", task: "concept",
-      prompt: "Giải thích khái niệm cốt lõi của bài/chuyên đề đang chọn bằng ngôn ngữ dễ hiểu, kèm ví dụ tại địa phương."
+      prompt: `Giải thích khái niệm cốt lõi của tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}” bằng ngôn ngữ dễ hiểu, kèm ví dụ tại địa phương.`
     },
     {
       label: "Tóm tắt",
       mode: "FAST", task: "summary",
-      prompt: "Tóm tắt bài/chuyên đề đang chọn; nêu 3 ý chính và điểm áp dụng tại địa phương."
+      prompt: `Tóm tắt tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}”; nêu 3 ý chính và điểm áp dụng tại địa phương.`
     },
     {
       label: "Ôn tập",
       mode: "DRILL", task: "review",
-      prompt: "Tạo câu hỏi ôn tập từ bài/chuyên đề đang chọn, ưu tiên nội dung tôi còn chưa vững."
+      prompt: `Tạo câu hỏi ôn tập từ tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}”, ưu tiên nội dung tôi còn chưa vững.`
     },
     {
       label: "Tình huống",
       mode: "DEEP", task: "scenario",
-      prompt: "Đưa một tình huống thực tiễn thuộc bài/chuyên đề đang chọn và hướng xử lý để tôi tự đối chiếu."
+      prompt: `Đưa một tình huống thực tiễn thuộc tài liệu “${selectedTopic?.title || exactArg?.title || "đang chọn"}” và hướng xử lý để tôi tự đối chiếu.`
     }
   ];
 
@@ -273,11 +289,11 @@ export default function AITutor({
       : requestMode === "FAST" ? "summary" : requestMode === "DRILL" ? "review" : "concept");
     const exact = {
       task: inferredTask,
-      lessonTitle: exactArg?.lessonTitle || selectedTopic?.title || exactArg?.title,
-      topicId: exactArg?.topicId || selectedTopic?.id,
-      topicTitle: exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title || selectedTopic?.title,
-      versionLabel: exactArg?.versionLabel || selectedTopic?.version,
-      source: exactArg?.source || (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : undefined),
+      lessonTitle: selectedTopic?.title || exactArg?.lessonTitle || exactArg?.title,
+      topicId: selectedTopic?.id || exactArg?.topicId,
+      topicTitle: selectedTopic?.title || exactArg?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
+      versionLabel: selectedTopic?.version || exactArg?.versionLabel,
+      source: (selectedTopic?.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopic.description : exactArg?.source),
       scope: exactArg?.scope,
       questionText: exactArg?.questionText,
       chosenAnswer: exactArg?.chosenAnswer,
@@ -479,9 +495,9 @@ export default function AITutor({
               {statusCaption && <AppCaption className="truncate leading-tight text-[var(--app-color-text-muted)]">{statusCaption}</AppCaption>}
             </div>
             <div className="relative shrink-0">
-              <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><MoreVertical size={21} aria-hidden="true" /></button>
+              <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]"><MoreVertical size={21} aria-hidden="true" /></button>
               {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
-                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setToolsOpen(true); }} className="min-h-11 w-full rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]">Công cụ hỗ trợ học tập</button>
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); toolsButtonRef.current = menuButtonRef.current; setToolsOpen(true); }} className="min-h-11 w-full rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]">Công cụ hỗ trợ học tập</button>
                 {messages.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>}
               </div>}
             </div>
@@ -512,7 +528,7 @@ export default function AITutor({
               placeholder={aiEnabled ? "Nhập câu hỏi..." : "AI chưa được kích hoạt"}
               presets={[]}
               showDisclaimer
-              onOpenTools={() => setToolsOpen(true)}
+              onOpenTools={() => { toolsButtonRef.current = menuButtonRef.current; setToolsOpen(true); }}
               onPresetClick={preset => {
                 const match = presets.find(item => item.label === preset.label);
                 if (match) void handleSendMessage(undefined, match.prompt, match.mode, match.task);
@@ -568,20 +584,28 @@ export default function AITutor({
           <section role="dialog" aria-modal="true" aria-label="Công cụ hỗ trợ học tập" className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[18px] bg-[var(--app-color-surface)] p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:max-w-[560px] sm:rounded-[18px]" onClick={event => event.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-lg font-extrabold">Công cụ hỗ trợ học tập</h2>
-              <button type="button" onClick={() => setToolsOpen(false)} aria-label="Đóng công cụ" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)]"><X size={20} aria-hidden="true" /></button>
+              <button ref={toolsCloseRef} type="button" onClick={() => { setToolsOpen(false); toolsButtonRef.current?.focus(); }} aria-label="Đóng công cụ" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)]"><X size={20} aria-hidden="true" /></button>
             </div>
             <label className="relative block">
               <span className="mb-1 block text-sm font-extrabold">Tài liệu học tập <span className="font-semibold text-[var(--app-color-text-muted)]">(không bắt buộc)</span></span>
-              <select value={selectedTopicId} onChange={event => setSelectedTopicId(event.target.value)} aria-label="Tài liệu học tập (không bắt buộc)" className="min-h-11 w-full appearance-none truncate rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] py-2 pl-3 pr-9 text-base font-bold focus:outline-none focus:ring-2 focus:ring-emerald-800/30">
+              <select value={selectedTopicId} onChange={event => { setSelectedTopicId(event.target.value); setExactArg(null); setContextDetailOpen(false); setErrorMsg(""); }} aria-label="Tài liệu học tập (không bắt buộc)" className="min-h-11 w-full appearance-none truncate rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface-soft)] py-2 pl-3 pr-9 text-base font-bold focus:outline-none focus:ring-2 focus:ring-emerald-800/30">
                 <option value="">Không chọn tài liệu</option>
                 {sortByAudiencePriority(topics, topic => classifyAudienceFit(topic.title, topic.description, topic.category, topic.tags, topic.objective)).map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
               </select>
               <ChevronDown size={16} className="pointer-events-none absolute bottom-3.5 right-3 text-[var(--app-color-text-muted)]" aria-hidden="true" />
             </label>
+            {selectedTopic && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--app-color-surface-soft)] px-3 py-1 text-sm"><span className="min-w-0 truncate font-bold">Đã chọn: {selectedTopic.title}</span><button type="button" onClick={() => { setToolsOpen(false); toolsButtonRef.current?.focus(); }} className="min-h-11 shrink-0 font-extrabold text-[var(--app-color-brand-primary)]">Dùng tài liệu này</button></div>}
+            {errorMsg && <p role="alert" className="mt-3 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{errorMsg}</p>}
             <div className="mt-4 grid gap-2" aria-label="Câu hỏi gợi ý">
               {presets.map(preset => (
                 <button key={preset.label} type="button" disabled={!aiEnabled || loading}
-                  onClick={() => { setToolsOpen(false); void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task); }}
+                  onClick={() => {
+                    if (preset.task !== "explain_wrong" && !selectedTopic && !exactArg?.title) {
+                      setErrorMsg("Đồng chí chọn tài liệu học tập trước, rồi bấm lại gợi ý để AI trả lời đúng nguồn đã duyệt.");
+                      return;
+                    }
+                    setToolsOpen(false); void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task);
+                  }}
                   className="min-h-11 rounded-[10px] border border-[var(--app-color-border)] px-3 py-2.5 text-left text-sm font-bold hover:border-[var(--app-color-brand-primary)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)]">{preset.label}</button>
               ))}
             </div>
