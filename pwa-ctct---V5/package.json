@@ -84,7 +84,8 @@
     "test:wp06:remediation-unified": "tsx scripts/wp06-remediation-unified.test.mts",
     "test:wp06:live-verifier": "tsx scripts/wp06-live-verifier.test.mts",
     "test:admin-display": "tsx scripts/admin-display.test.mts",
-    "test:wp05:perf-compare": "tsx scripts/wp05-perf-compare.mts"
+    "test:wp05:perf-compare": "tsx scripts/wp05-perf-compare.mts",
+    "test:ai-chat-ux": "tsx scripts/ai-chat-ux.test.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
