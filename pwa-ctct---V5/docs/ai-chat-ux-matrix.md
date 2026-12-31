@@ -180,3 +180,10 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 | Draft/retry/dedupe/error | PASS code/handler backend-down | Mất mạng/API lỗi live |
 | Exam block/RBAC/security/sources | PASS handler/guard/https source | Kỳ kiểm tra TEST live |
 | Keyboard/responsive/speed | PASS visualViewport/responsive/cache/timings | Bàn phím + latency điện thoại thật |
+
+## Lỗi lớn ảnh 23:01–23:02 HEAD 31108b0 — câu chỉ định tài liệu bị gỡ ngữ cảnh
+
+- Lỗi: đã chọn “Xây dựng mối quan hệ đoàn kết…”, hỏi “Đây là tài liệu gì, nói về nội dung gì?” nhưng UI/handler chỉ nhận diện “tài liệu này”, nên gỡ selected context trước gửi và trả tra cứu chung yêu cầu người học gửi tài liệu.
+- Khắc phục triệt để: classifier dùng chung UI/handler `isSelectedDocumentQuestion` nhận diện “đây/đó là tài liệu/bài/chuyên đề gì”, “tài liệu/bài này/đang chọn”, “nội dung/ý chính/mục tiêu của tài liệu”, tóm tắt/ôn tập/giải thích tài liệu này và câu ngắn “nội dung gì/tóm tắt” khi đang chọn tài liệu. Các câu này giữ payload selected doc, canonical/retrieval/relevance dùng đúng tiêu đề/phiên bản/nguồn, đọc `objective/program/content` của record học liệu đã duyệt và trả grounded `[S1]`; response general không được gỡ ngữ cảnh câu document-bound. Chỉ câu rõ ràng ngoài tài liệu (vd Phan Bội Châu) mới tra cứu chung/gỡ ngữ cảnh.
+- Regression local: ai-chat-ux 129/129 gồm đúng câu trong ảnh + tài liệu đoàn kết; test:ai handler đúng câu trả grounded `[S1]`/golden-v1; WP04 PASS Golden 166; WP05 442 + responsive; WP06 toàn suite PASS; lint/build PASS.
+- Chưa DONE: cần upload HEAD mới, CI/Preview exact, Trần thử lại điện thoại thật đúng tài liệu đoàn kết + câu trong ảnh; PARTIAL lỗi mạng/API live, chặn kỳ kiểm tra live, ảnh trước/sau vẫn giữ. Không suy PASS live từ local.
