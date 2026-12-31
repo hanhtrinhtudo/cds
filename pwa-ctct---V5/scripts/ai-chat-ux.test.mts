@@ -308,4 +308,33 @@ ok(qualitySummary.ok&&qualitySummary.answer.includes("[S1]")&&!qualitySummary.an
 ok(qualityReview.ok&&qualityReview.answer.includes("[S1]")&&!qualityReview.answer.includes("ÄoÃ")&&!qualityReview.answer.includes("Và giải pháp xây dựng"),"review excludes mojibake and fragment when clean complete sentences exist");
 ok([...qualitySummary.answer.matchAll(/- “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"quality summary bullets are complete sentences before citation");
 ok([...qualityReview.answer.matchAll(/Đáp án đối chiếu: “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"quality review answer keys are complete sentences before citation");
+// Live 5636ed3: summary clean + citation, but definition QA quoted
+// "t hực hiện toàn quân một ý chí" (split glyph), follow-up "không ẫn đến
+// tập thể mất đoàn kết" (missing initial d), review cue "Sự “qua lại ”".
+// Spacing that cannot be a word boundary is repaired; a missing-glyph
+// broken token is never clean, so QA/preset drop it while clean exists.
+ok(reconstructSourceText("Mọi quân nhân t hực hiện toàn quân một ý chí.").includes("thực hiện"),"split glyph t+hực rejoined");
+ok(reconstructSourceText("Mọi quân nhân th ực hiện nhiệm vụ.").includes("thực hiện"),"split onset th+ực rejoined");
+ok(reconstructSourceText("Sự “ qua lại ” ở đây là quan hệ hai chiều.").includes("“qua lại”"),"quote inner spacing normalized");
+const brokenSource=[{id:"doan-ket-broken",title:"Xây dựng mối quan hệ đoàn kết quân nhân",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:[
+  "MỞ ĐẦU",
+  "Quan hệ đoàn kết quân nhân là mối quan hệ gắn bó, tôn trọng và giúp đỡ lẫn nhau để t hực hiện toàn quân một ý chí trong đơn vị.",
+  "Xây dựng mối quan hệ đoàn kết quân nhân giúp thống nhất ý chí và hành động, tạo sức mạnh tổng hợp để hoàn thành nhiệm vụ được giao.",
+  "Đoàn kết quan trọng vì giúp tập thể thống nhất ý chí, giữ vững kỷ luật và không để mất đoàn kết trong đơn vị.",
+  "Đoàn kết quan trọng đối với tập thể vì nếu buông lỏng sẽ không ẫn đến tập thể mất đoàn kết, kỷ luật và sức mạnh chiến đấu.",
+  "Sự “ qua lại ” ở đây là quan hệ hai chiều giữa cán bộ với chiến sĩ, trên cơ sở tôn trọng, lắng nghe và giúp đỡ lẫn nhau.",
+  "Mục đích xây dựng mối quan hệ đoàn kết quân nhân là củng cố niềm tin, kỷ luật và sự gắn bó giữa cán bộ với chiến sĩ.",
+  "Yêu cầu đặt ra là mỗi quân nhân phải tôn trọng, lắng nghe, chia sẻ và giúp đỡ đồng chí trong học tập, công tác hằng ngày."
+].join("\n")}];
+const brokenDefinitionQa=deterministicGroundedQuote(definitionQuestion,brokenSource,{...selectedDocCtx,wrongAnswers:[]});
+ok(!!brokenDefinitionQa?.ok&&brokenDefinitionQa.answer.includes("thực hiện toàn quân một ý chí")&&!brokenDefinitionQa.answer.includes("t hực")&&brokenDefinitionQa.answer.includes("[S1]"),"definition QA clean repaired definition sentence, no split glyph");
+const followUpQuestion="Vì sao đoàn kết quan trọng đối với tập thể?";
+const brokenFollowUp=deterministicGroundedQuote(followUpQuestion,brokenSource,{...selectedDocCtx,wrongAnswers:[]});
+ok(!!brokenFollowUp?.ok&&!brokenFollowUp.answer.includes("ẫn")&&brokenFollowUp.answer.includes("không để mất đoàn kết")&&brokenFollowUp.answer.includes("[S1]"),"follow-up QA drops missing-glyph sentence while clean sentence exists");
+const modelBrokenQuote=groundedAIAnswer("Đoàn kết quan trọng đối với tập thể vì nếu buông lỏng sẽ không ẫn đến tập thể mất đoàn kết, kỷ luật và sức mạnh chiến đấu. [S1]",brokenSource,selectedDocCtx,followUpQuestion);
+ok(modelBrokenQuote.ok&&!modelBrokenQuote.answer.includes("ẫn")&&modelBrokenQuote.answer.includes("[S1]"),"guard replaces model broken-token quote with clean cited sentence");
+const brokenSummary=groundedPresetAnswer("summary",brokenSource,{...selectedDocCtx,task:"summary",taskOrigin:"preset"});
+const brokenReview=groundedPresetAnswer("review",brokenSource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
+ok(brokenSummary.ok&&brokenSummary.answer.includes("[S1]")&&!brokenSummary.answer.includes("không ẫn")&&!brokenSummary.answer.includes("t hực"),"summary excludes broken-token sentence while clean sentences exist");
+ok(brokenReview.ok&&brokenReview.answer.includes("[S1]")&&!brokenReview.answer.includes("không ẫn")&&!brokenReview.answer.includes("qua lại ”")&&!brokenReview.answer.includes("t hực"),"review excludes broken-token sentence and quote spacing repaired");
 console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
