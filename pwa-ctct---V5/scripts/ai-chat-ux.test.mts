@@ -337,4 +337,28 @@ const brokenSummary=groundedPresetAnswer("summary",brokenSource,{...selectedDocC
 const brokenReview=groundedPresetAnswer("review",brokenSource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
 ok(brokenSummary.ok&&brokenSummary.answer.includes("[S1]")&&!brokenSummary.answer.includes("không ẫn")&&!brokenSummary.answer.includes("t hực"),"summary excludes broken-token sentence while clean sentences exist");
 ok(brokenReview.ok&&brokenReview.answer.includes("[S1]")&&!brokenReview.answer.includes("không ẫn")&&!brokenReview.answer.includes("qua lại ”")&&!brokenReview.answer.includes("t hực"),"review excludes broken-token sentence and quote spacing repaired");
+// Live 0b77cb7: QA/follow-up/summary/answers sạch + citation, nhưng nhãn
+// Ôn tập là mảnh mở đầu “Sự “qua lại” ở đây nói”, “Là hệ thống các quan
+// hệ”, “Thực chất, các luận thuyết này”. Nhãn phải là cụm khái niệm trọn
+// ý từ heading/câu sạch, đáp án vẫn nguyên văn [S1].
+const cueSource=[{id:"doan-ket-cue",title:"Xây dựng mối quan hệ đoàn kết quân nhân",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:[
+  "MỞ ĐẦU",
+  "Sự “qua lại” ở đây là quan hệ hai chiều giữa cán bộ với chiến sĩ, trên cơ sở tôn trọng, lắng nghe và giúp đỡ lẫn nhau.",
+  "Là hệ thống các quan hệ xã hội trong đơn vị, quan hệ đoàn kết quân nhân gắn bó cán bộ với chiến sĩ trong học tập và công tác.",
+  "Thực chất, các luận thuyết này đều nhấn mạnh vai trò của đoàn kết trong xây dựng tập thể quân nhân vững mạnh toàn diện."
+].join("\n")}];
+const cueReview=groundedPresetAnswer("review",cueSource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
+const cueLabels=[...cueReview.answer.matchAll(/nhắc lại nội dung về “([^”]+)”/g)].map(m=>m[1]);
+ok(cueReview.ok&&cueLabels.length===3&&cueReview.answer.includes("[S1]"),"review cue labels present with citation");
+ok(cueLabels.every(label=>label.split(/\s+/).length>=3&&!/^(Sự|Là|Thực chất)\b/.test(label)&&!/\b(này|đó|ở đây nói)$/.test(label)),"review cue labels are complete concept phrases, not opening fragments");
+ok(cueLabels.some(label=>label.includes("quan hệ hai chiều"))&&cueLabels.some(label=>label.includes("hệ thống các quan hệ"))&&cueLabels.some(label=>label.includes("vai trò của đoàn kết")),"review cue labels name the concept in each answer");
+ok(!cueReview.answer.includes("“Sự “qua lại” ở đây nói”")&&!cueReview.answer.includes("“Là hệ thống các quan hệ”")&&!cueReview.answer.includes("“Thực chất, các luận thuyết này”"),"live fragment cue labels gone");
+const headingCueSource=[{id:"doan-ket-heading",title:"Xây dựng mối quan hệ đoàn kết quân nhân",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:[
+  "II. Yêu cầu, giải pháp xây dựng mối quan hệ đoàn kết quân nhân",
+  "Mỗi quân nhân phải tôn trọng, lắng nghe, chia sẻ và giúp đỡ đồng chí trong học tập, công tác và sinh hoạt hằng ngày ở đơn vị.",
+  "Cán bộ phải gương mẫu, gần gũi, sâu sát chiến sĩ và kịp thời giải quyết vướng mắc nảy sinh trong tập thể quân nhân.",
+  "Tập thể phải giữ vững kỷ luật, thống nhất ý chí và hành động để hoàn thành tốt mọi nhiệm vụ được giao trong đơn vị."
+].join("\n")}];
+const headingReview=groundedPresetAnswer("review",headingCueSource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
+ok(headingReview.ok&&headingReview.answer.includes("Yêu cầu, giải pháp xây dựng mối quan hệ đoàn kết quân nhân"),"review cue prefers real section heading");
 console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
