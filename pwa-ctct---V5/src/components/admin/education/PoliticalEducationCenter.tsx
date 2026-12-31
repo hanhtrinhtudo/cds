@@ -116,7 +116,7 @@ export default function PoliticalEducationCenter({
     <section className="space-y-4" id="political-education-center">
       <div className="space-y-2">
         <div
-          className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-1"
+          className="flex flex-wrap items-stretch gap-2 pb-1"
           role="group" aria-label="Nội dung theo dõi"
         >
           {specs.map(spec => (
@@ -131,7 +131,7 @@ export default function PoliticalEducationCenter({
         </div>
 
         <div
-          className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-1"
+          className="flex flex-wrap items-stretch gap-2 pb-1"
           aria-label="Khoảng thời gian phân tích"
         >
           {rangeLabels.map(item => (
