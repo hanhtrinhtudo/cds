@@ -175,7 +175,7 @@ export interface AIExactContext {
   task?:string; lessonTitle?:string; topicId?:string; topicTitle?:string;
   versionLabel?:string; source?:string; scope?:string;
   questionText?:string; chosenAnswer?:string; correctAnswer?:string; explanation?:string;
-  wrongAnswers:AIWrongAnswer[]; remediationTitle?:string; activeOfficialExam?:boolean; verifiedContext?:boolean;
+  wrongAnswers:AIWrongAnswer[]; remediationTitle?:string; activeOfficialExam?:boolean; verifiedContext?:boolean; taskOrigin?:string;
 }
 const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
 const asObj=(v:any)=>v&&typeof v==="object"&&!Array.isArray(v)?v:{};
@@ -194,6 +194,7 @@ export function normalizeAIContext(payload:any):AIExactContext{
     topicTitle:clip(a.topicTitle||a.topic,200)})).filter(a=>a.questionText);
   return {
     task:clip(exact.task||ctx.task||p.task,40)||undefined,
+    taskOrigin:clip(exact.taskOrigin||ctx.taskOrigin||p.taskOrigin,20)||undefined,
     lessonTitle:clip(exact.lessonTitle||material.title||p.materialTitle,300)||undefined,
     topicId:clip(exact.topicId||material.topicId||material.id||p.topicId,120)||undefined,
     topicTitle:clip(exact.topicTitle||material.topicTitle||review.title,300)||undefined,
@@ -210,6 +211,9 @@ export function normalizeAIContext(payload:any):AIExactContext{
   };
 }
 export function canonicalAIQuestion(question:string,ctx:AIExactContext):string{
+  // Câu tự do giữ nguyên câu hỏi (kể cả bản UI cũ suy task theo mode);
+  // chỉ preset rõ ràng mới chuẩn hóa thành yêu cầu trích nguyên văn.
+  if(ctx.taskOrigin!=="preset"&&!(ctx.task==="explain_wrong"&&ctx.taskOrigin==="context"))return question;
   const title=ctx.lessonTitle||ctx.topicTitle||"tài liệu đang chọn";
   const exact=`“${title}”${ctx.versionLabel?`, phiên bản ${ctx.versionLabel}`:""}${ctx.source?`, nguồn ${ctx.source}`:""}`;
   const grounded="Chỉ bám đúng học liệu đã duyệt của tài liệu này; chọn câu nguyên văn trong học liệu làm căn cứ, không thêm ví dụ, câu hỏi tự tạo hay ý ngoài nguồn.";
@@ -233,6 +237,7 @@ export function aiRetrievalQuery(question:string,ctx:AIExactContext):string{
     return [ctx.lessonTitle||ctx.topicTitle||"",...ctx.wrongAnswers.map(w=>w.questionText)].join(" ").slice(0,2000);
   if(ctx.task==="explain_wrong"&&ctx.questionText)
     return [ctx.lessonTitle||ctx.topicTitle||"",ctx.questionText].join(" ").slice(0,2000);
+  if(ctx.taskOrigin!=="preset")return question.slice(0,2000);
   return [ctx.lessonTitle||ctx.topicTitle||"",canonicalAIQuestion(question,ctx)].join(" ").slice(0,2000);
 }
 export function aiScopeForContext(ctx:AIExactContext):SourceScope{
@@ -243,18 +248,18 @@ export function aiScopeForContext(ctx:AIExactContext):SourceScope{
 }
 const GENERIC=new Set(["dan","quan","tu","ve","trach","nhiem","nghia","vu","can","bo","doi","truong","pho","chien","si","luc","luong","dia","phuong","xa","ban","chi","huy","giao","duc","chinh","tri","hoc","tap","bai","chuyen","de","noi","dung","cau","hoi","dap","an","sai","dung","giai","thich","theo","quy","dinh","nhiem"]);
 const distinctive=(text:string)=>new Set([...words(text)].filter(w=>!STOP.has(w)&&!GENERIC.has(w)&&w.length>2));
-export function relevantSourcesForContext(sources:ApprovedSource[],ctx:AIExactContext):ApprovedSource[]{
+export function relevantSourcesForContext(sources:ApprovedSource[],ctx:AIExactContext,question=""):ApprovedSource[]{
   return sources.filter(s=>{
     if(ctx.topicId&&s.topicId&&norm(s.topicId)!==norm(ctx.topicId))return false;
     if(ctx.versionLabel&&s.versionLabel&&norm(s.versionLabel)!==norm(ctx.versionLabel))return false;
     const focus=ctx.task==="explain_wrong"
       ? [ctx.lessonTitle||ctx.topicTitle||"",ctx.questionText||"",...ctx.wrongAnswers.map(w=>`${w.topicTitle||""} ${w.questionText}`)].join(" ")
-      : [ctx.lessonTitle||ctx.topicTitle||""].join(" ");
+      : ctx.taskOrigin==="preset" ? [ctx.lessonTitle||ctx.topicTitle||""].join(" ") : question;
     if(!focus.trim())return true;
     const need=distinctive(focus); if(!need.size)return true;
     const have=distinctive(`${s.title} ${s.text}`);
     let overlap=0; need.forEach(w=>{if(have.has(w))overlap++;});
-    const topicPhrase=norm(ctx.lessonTitle||ctx.topicTitle||"").trim();
+    const topicPhrase=ctx.taskOrigin==="preset"||ctx.task==="explain_wrong"?norm(ctx.lessonTitle||ctx.topicTitle||"").trim():"";
     const exactTopic=topicPhrase.length>=8&&(norm(s.title).includes(topicPhrase)||norm(s.text).includes(topicPhrase));
     // Trùng từ chung (dân quân, trách nhiệm...) không phải liên quan: cần
     // trùng nội dung đặc trưng của đúng câu sai/chuyên đề.
@@ -341,7 +346,7 @@ export function aiPromptForContext(question:string,sources:ApprovedSource[],ctx:
 export type AIAnswerMode="grounded"|"general";
 const DOCUMENT_BOUND_TASKS=new Set(["summary","review","concept","scenario","explain_wrong"]);
 export function isDocumentBoundAIQuestion(question:string,ctx:AIExactContext):boolean{
-  if(DOCUMENT_BOUND_TASKS.has(String(ctx.task||"")))return true;
+  if(DOCUMENT_BOUND_TASKS.has(String(ctx.task||""))&&(ctx.taskOrigin==="preset"||(ctx.task==="explain_wrong"&&ctx.taskOrigin==="context")))return true;
   const q=foldGuardText(question);
   return /(theo|trong|dua tren|can cu).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|nguon da duyet|van ban da duyet)/.test(q)
     || /(tai lieu|bai hoc|hoc lieu|chuyen de) (nay|dang chon|da chon|tren)/.test(q)
