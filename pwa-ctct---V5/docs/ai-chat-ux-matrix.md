@@ -159,3 +159,24 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Khắc phục: disclaimer rút “Không nhập nội dung mật · Đối chiếu nguồn.”, 10px, bỏ truncate/ellipsis; `answerMode` được đưa từ handler qua aiService tới UI, câu general không preset/chào hỏi tự gỡ tài liệu đang chọn khỏi header và payload lượt sau, nhãn đổi “Tài liệu đang chọn” cho đúng nghĩa; prompt general yêu cầu phân biệt tên thật/biệt danh và địa danh cũ/hiện nay, lớp format sửa khẳng định sai rõ ràng về Đề Thám/Yên Thế; greeting không hiện hàng action; nút cuộn 36px mờ; tiêu đề AI mobile 16px (CSS riêng thắng `.text-title`), chữ hội thoại 14.5px/22px.
 - Kiểm thử local: ai-chat-ux 113/113, test:ai PASS, WP-04 PASS (Golden 166), WP-05 442 assertions + responsive PASS, WP-06 toàn suite PASS, lint/build PASS.
 - Chưa DONE: cần upload HEAD mới, CI/Preview exact, Trần thử lại điện thoại thật cùng câu Hoàng Hoa Thám (disclaimer đủ chữ, không còn ngữ cảnh Dân tộc tôn giáo sau tra cứu chung, tên/địa danh đúng, greeting không action, nút cuộn/font/header gọn). PARTIAL lỗi mạng/API live, chặn kỳ kiểm tra live, ảnh trước/sau vẫn giữ.
+
+## Ảnh 22:33–22:38 HEAD 7d7d6a9 + audit toàn chức năng AI (2026-12-31)
+
+- Đạt trong ảnh: màn AI trống gọn; greeting không nhãn/action thừa; general có nhãn một dòng và gạch đầu dòng; tools sheet đủ tài liệu + 5 preset; actions sao chép/thích/không thích/tạo lại/chỉnh sửa; disclaimer đủ chữ; Home có Hỏi AI trực tiếp.
+- Lỗi ảnh và nguyên nhân: (1) tài liệu “Xây dựng mối quan hệ đoàn kết…” còn hiện cạnh câu Phan Bội Châu vì chỉ gỡ ngữ cảnh sau khi general trả về; (2) “Bạn biết gì về tài liệu này” bị từ chối vì retrieval tìm theo từ chung “bạn biết gì”, không dùng tiêu đề tài liệu đã chọn, relevance cũng theo câu hỏi chung; (3) answer thiếu học liệu và hộp cảnh báo cam lặp cùng ý; (4) “Phần Bội Châu” không được sửa thành Phan Bội Châu; (5) tools sheet lặp “Đã chọn” + “Dùng tài liệu này”; (6) Home brand xuống dòng, tên/kỳ TEST tiếng Anh, bottom nav 7 mục chật.
+- Khắc phục: câu tự do không nhắc tài liệu gỡ selected context ngay trước gửi và payload không gửi tài liệu cũ; câu tiếp nối grounded giữ ngữ cảnh; retrieval/relevance/canonical cho câu giới thiệu tài liệu dùng đúng tiêu đề/phiên bản/nguồn đã chọn; bỏ cảnh báo trùng; sửa tên riêng Phan Bội Châu trong prompt và answer; tools chỉ còn một nút “Dùng tài liệu này”; Home brand một dòng, nhãn synthetic/kỳ kiểm tra tiếng Việt, nav 7 mục font/icon gọn; regenerate/retry giữ snapshot đúng tài liệu của lượt hỏi; URL nguồn chỉ https.
+- Regression local: ai-chat-ux 124/124; test:ai handler gồm greeting/general/follow-up/selected-doc overview/summary/review/concept/scenario/explain-wrong/exam/sensitive/backend-down; WP04 PASS Golden 166; WP05 442 + responsive; WP06 toàn suite PASS; lint/build PASS.
+- Chưa DONE: cần upload HEAD mới, CI/Preview exact, Trần thử lại điện thoại thật các câu Phan Bội Châu + “Bạn biết gì về tài liệu này”, bàn phím/nút gửi, lỗi mạng/API-retry live, chặn kỳ kiểm tra live, ảnh trước/sau. Không chuyển PARTIAL thành PASS từ local.
+
+| Chức năng | Local/handler | Live còn thiếu |
+|---|---|---|
+| Direct nav Hỏi AI | PASS | Ảnh Home đã có |
+| Greeting | PASS, không nhãn/action | Thử lại HEAD mới |
+| General + follow-up | PASS handler, nhãn một lần, không citation giả | Live HEAD mới |
+| Selected doc overview | PASS retrieval đúng tài liệu | Live tài liệu thật TEST |
+| Summary/review | PASS extractive khác nhau | Live HEAD mới |
+| Explain wrong/concept/scenario | PASS handler grounded | Live HEAD mới |
+| Copy/feedback/regenerate/edit | PASS code/test; feedback local-only | Bấm thật điện thoại |
+| Draft/retry/dedupe/error | PASS code/handler backend-down | Mất mạng/API lỗi live |
+| Exam block/RBAC/security/sources | PASS handler/guard/https source | Kỳ kiểm tra TEST live |
+| Keyboard/responsive/speed | PASS visualViewport/responsive/cache/timings | Bàn phím + latency điện thoại thật |
