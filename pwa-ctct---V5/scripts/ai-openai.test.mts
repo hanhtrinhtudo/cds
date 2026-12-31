@@ -2,7 +2,8 @@
 // Chạy: npm run test:ai
 import assert from "node:assert/strict";
 import { generateAIText, getAIStatus, resolveAIConfig } from "../netlify/functions/aiProvider";
-import { handler } from "../netlify/functions/api";
+import { handler, extractPdfText } from "../netlify/functions/api";
+import { deflateSync } from "node:zlib";
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -181,6 +182,7 @@ try {
   let activeOfficialExam = false;
   let generalCalls = 0;
   let recordsCalls = 0;
+  let pdfLessonMode=false;
   let modelCalls = 0;
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
@@ -214,11 +216,22 @@ try {
     if (action === "quality_records_list") {
       recordsCalls += 1;
       if (recordsFailure) return jsonResponse(200, { ok: false, code: "SERVER_ERROR", error: "boom" });
+      if(pdfLessonMode)return jsonResponse(200,{ok:true,records:[{
+        id:"lesson_doan_ket_pdf",type:"lesson",status:"published",
+        payload:{topicId:"topic_doan_ket",title:"Xây dựng mối quan hệ đoàn kết quân nhân",content:"",
+          source:"Tài liệu học tập",versionLabel:"Hiện hành",fileId:"file_doan_ket_pdf",fileName:"Xây dựng mối quan hệ đoàn kết quân nhân.pdf",fileExt:"pdf"}}]});
       return jsonResponse(200, { ok: true, records: [{
         id: "lesson_golden", type: "lesson", status: "published",
         payload: { topicId: "topic_golden", title: goldenTitle, content: goldenSentence,
           source: "TEST WP04 Golden fixture", versionLabel: "golden-v1" },
       }] });
+    }
+    if(action==="ai_lesson_content")return jsonResponse(200,{ok:true,content:{status:"extract_empty",text:""}});
+    if(action==="lesson_file_download"){
+      const content="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Xay dung doan ket giup don vi giu vung ky luat va suc manh chien dau.) Tj ET";
+      const compressed=deflateSync(Buffer.from(content));
+      const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+      return jsonResponse(200,{ok:true,file:{fileId:"file_doan_ket_pdf",fileExt:"pdf",dataBase64:pdf.toString("base64")}});
     }
     return jsonResponse(404, { ok: false });
   }) as typeof fetch;
@@ -388,6 +401,24 @@ try {
   delete process.env.CONTEXT;
   delete process.env.CDS_PREVIEW_BACKEND_URL;
 
+  process.env.CONTEXT="deploy-preview";
+  process.env.CDS_PREVIEW_BACKEND_URL="https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
+  pdfLessonMode=true;
+  const pdfCtx={recordId:"lesson_doan_ket_pdf",fileId:"file_doan_ket_pdf",lessonTitle:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập"};
+  const pdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer <redacted>"}};
+  const pdfQa=JSON.parse((await handler({...pdfEvent,body:JSON.stringify({question:"Theo tài liệu đã chọn, đoàn kết quân nhân là gì? Hãy trích dẫn nguồn [S1].",mode:"DEEP",context:{exact:pdfCtx}})},null)).body);
+  assert.equal(pdfQa.data.answerMode,"grounded");
+  assert.ok(pdfQa.data.answer.includes("thong nhat y chi"));
+  assert.ok(!pdfQa.data.answer.includes(".pdf"));
+  const pdfSummary=JSON.parse((await handler({...pdfEvent,body:JSON.stringify({question:"Tóm tắt tài liệu này",mode:"DEEP",context:{exact:{...pdfCtx,task:"summary",taskOrigin:"preset"}}})},null)).body);
+  assert.ok(pdfSummary.data.answer.includes("[S1]"));
+  assert.ok(!pdfSummary.data.answer.includes(".pdf"));
+  pdfLessonMode=false;
+  // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.
+  const pdfContent="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong trong don vi.) Tj ET";
+  const compressed=deflateSync(Buffer.from(pdfContent));
+  const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+  assert.ok(extractPdfText(pdf).includes("Doan ket quan nhan"));
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;

@@ -211,6 +211,8 @@ const uploadSummary=groundedPresetAnswer("summary",uploadSources,{...uploadCtx,t
 const uploadReview=groundedPresetAnswer("review",uploadSources,{...uploadCtx,task:"review",taskOrigin:"preset"});
 ok(uploadSummary.ok&&uploadSummary.answer.includes("[S1]")&&uploadSummary.answer.includes("chưa có toàn văn"),"upload lesson summary grounded metadata");
 ok(uploadReview.ok&&uploadReview.answer.includes("[S1]")&&uploadReview.answer.includes("chưa có toàn văn")&&uploadReview.answer!==uploadSummary.answer,"upload lesson review grounded metadata distinct");
+const filenameOnlyRecord={id:"lesson_filename_only",type:"lesson",status:"published",payload:{title:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập",content:"",fileId:"file_doan_ket",fileName:"Xây dựng mối quan hệ đoàn kết quân nhân.pdf"}};
+ok(retrieveApprovedSources("Tóm tắt tài liệu Xây dựng mối quan hệ đoàn kết quân nhân",[filenameOnlyRecord],3,{recordId:filenameOnlyRecord.id}).length===0,"filename/metadata alone is never an approved AI source");
 ok(ai.includes("recordId: selectedTopicForRequest?.id"),"UI sends exact selected recordId");
 console.log(`AI UPLOAD-LESSON METADATA FIX PASS ${n}/${n}`);
 
