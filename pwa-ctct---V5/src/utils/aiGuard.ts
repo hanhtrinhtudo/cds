@@ -98,6 +98,9 @@ export function sanitizeAIContextText(text:string):string{
     .filter(line=>!INJECTION_RE.test(foldGuardText(line))).join("\n")).trim();
 }
 const STOP=new Set(["theo","tai","lieu","nguon","duoc","trong","cua","cho","cac","mot","nhung","la","va","co","khong","can","phai","khi","voi","nay","do","da","se","tu","den","ve","tren","duoi","sau","truoc","nguoi","hoc","giao","duc","chinh","tri"]);
+// Explicit lowercase set: the range à-ỹ also contains uppercase Đ/Â/Ê/Ô,
+// which made complete sentences starting "Đoàn kết..." look like fragments.
+const startsWithViLowercase=(s:string)=>/^[a-zàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/.test(String(s||""));
 // PDF extraction emits one visual line per newline (and a break at every
 // page). Splitting on those newlines published line fragments such as
 // "bản để xây dựng ... gắn bó đồng" as if they were sentences. Rebuild
@@ -123,9 +126,30 @@ const isPdfPageArtifact=(line:string)=>{
     ||/^trang\s+\d{1,4}(?:\s*\/\s*\d{1,4})?$/i.test(s)
     ||/(?:\.{3,}|…{2,}|·{3,})\s*\d{0,4}$/.test(s);
 };
-export function reconstructSourceText(t:string):string{
-  const rawLines=String(t||"").normalize("NFC")
+// PDF glyph positioning also splits one syllable into "t hực"/"th ực" and
+// leaves spaces inside quotes ("“ qua lại ”"). Repair only spacing that
+// cannot be a Vietnamese word boundary: a lone lowercase consonant or a
+// bare onset (ch/gh/ngh/th/tr...) is never a standalone word, and quote/
+// bracket spacing is typographic. Missing glyphs are NOT invented here;
+// brokenTokenScore below rejects those sentences when a clean one exists.
+const normalizeGlyphSpacing=(text:string)=>{
+  let out=String(text||"").normalize("NFC")
+    .replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g," ")
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,"")
+    .replace(/(\S)[ \t]+([\u0300-\u036f])/g,"$1$2")
+    .replace(/([“‘«(\[])[ \t]+/g,"$1")
+    .replace(/[ \t]+([”’».,;:!?%)\]])/g,"$1");
+  for(let i=0;i<3;i++){
+    const before=out;
+    out=out
+      .replace(/(^|[ \t“"'(])(ngh|ch|gh|gi|kh|ng|nh|ph|qu|th|tr|Ngh|Ch|Gh|Gi|Kh|Ng|Nh|Ph|Qu|Th|Tr)[ \t]+(?=[aăâeêioôơuưyà-ỹ])/g,"$1$2")
+      .replace(/(^|[ \t“"'(])([bcdfghjklmnpqrstvwxzđ])[ \t]+(?=[a-zà-ỹđ]{2,})/g,"$1$2");
+    if(out===before)break;
+  }
+  return out.normalize("NFC");
+};
+export function reconstructSourceText(t:string):string{
+  const rawLines=normalizeGlyphSpacing(String(t||""))
     .split(/\r\n|\r|\n/).map(x=>x.replace(/[ \t]+/g," ").trim());
   // Running header/footer: same short line repeated on many pages.
   const freq=new Map<string,number>();
@@ -140,7 +164,7 @@ export function reconstructSourceText(t:string):string{
     if(isPdfHeading(line)){flush();paragraphs.push(line);continue;}
     if(isPdfListItem(line)){flush();current=line;continue;}
     if(!current){current=line;continue;}
-    if(/[A-Za-zÀ-ỹ]-$/.test(current)&&/^[a-zà-ỹđ]/.test(line)){
+    if(/[A-Za-zÀ-ỹ]-$/.test(current)&&startsWithViLowercase(line)){
       // Vietnamese compound split at a hyphen keeps it ("đồng-chí");
       // plain Latin syllable hyphenation drops it.
       current=/[À-ỹĐđ]/.test(current.slice(-8)+line.slice(0,8))
@@ -152,8 +176,7 @@ export function reconstructSourceText(t:string):string{
     else{flush();current=line;}
   }
   flush();
-  return paragraphs.join("\n\n")
-    .replace(/\s+([,.;:!?%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
+  return normalizeGlyphSpacing(paragraphs.join("\n\n"))
     .replace(/([.!?])([A-ZÀ-ỸĐ])/g,"$1 $2").trim();
 }
 const SENTENCE_ABBREV=new Set(["ts","ths","pgs","gs","bs","tp","q","h","x","st","dr","mr","mrs","vs","etc","vd","tr","sđt","nxb"]);
@@ -200,8 +223,26 @@ const sentences=(t:string)=>sentenceEntries(t).map(x=>x.sent);
 // symbol soup and vowel-less consonant tokens. Score it explicitly so a
 // clean complete sentence always beats a garbled keyword-heavy fragment;
 // the quote itself is never rewritten, only selected or rejected.
-const mojibakeScore=(s:string)=>{
+// Broken glyph tokens that survive spacing repair: a missing initial
+// consonant leaves a vowel-initial ngã closed syllable that is not a
+// Vietnamese word ("ẫn" from "dẫn", "ỡn", "ữc"), a bare onset/consonant
+// token, or spaces stranded inside quotes. Such a sentence is never
+// "clean", so QA/preset/excerpt pools drop it whenever a clean complete
+// sentence exists instead of publishing the fragment with a citation.
+const brokenTokenScore=(s:string)=>{
   const text=String(s||"");let score=0;
+  if(/[“‘«(\[][ \t]/.test(text)||/[ \t][”’».,;:!?%)\]]/.test(text))score+=4;
+  const tokens=text.split(/\s+/).map(w=>w.replace(/^[^A-Za-zÀ-ỹĐđ0-9]+|[^A-Za-zÀ-ỹĐđ0-9]+$/g,"")).filter(Boolean);
+  for(const token of tokens){
+    if(/^[bcdfghjklmnpqrstvwxzđ]$/.test(token))score+=8;
+    else if(/^(?:ngh|ch|gh|gi|kh|ng|nh|ph|qu|th|tr)$/i.test(token))score+=8;
+    else if(/^[ẫẵỡữ]/i.test(token))score+=8;
+    else if(/^[aàáảãạăằắẳẵặâầấẩẫậeèéẻẽẹêềếểễệiìíỉĩịoòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵ][a-zà-ỹđ]*[ãẵẫẽễĩõỗỡũữỹ][bcdfghjklmnpqrstvwxzđ]+$/i.test(token))score+=8;
+  }
+  return score;
+};
+const mojibakeScore=(s:string)=>{
+  const text=String(s||"");let score=brokenTokenScore(text);
   score+=(text.match(/�/g)||[]).length*10;
   score+=(text.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ue000-\uf8ff]/g)||[]).length*8;
   score+=(text.match(/Ã.|Æ.|â€.|Ä.|á[º»].|ð.|þ.|Ð.|Ñ.|Â(?=[\s.,;:!?)\]]|$)/g)||[]).length*6;
@@ -241,7 +282,7 @@ const definitionScore=(entry:SentenceEntry,focus:string)=>{
 const isCompleteSentence=(s:string)=>{
   const text=String(s||"").trim();
   return /[.!?。]["”')\]]*$/.test(text)
-    &&!/^[a-zà-ỹđ]/.test(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,""))
+    &&!startsWithViLowercase(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,""))
     &&text.length>=35&&text.split(/\s+/).filter(Boolean).length>=7
     &&!isPdfHeading(text)&&!isPdfPageArtifact(text)&&!/(?:\.{3,}|…)/.test(text);
 };
@@ -249,7 +290,7 @@ const sentenceQuality=(s:string)=>{
   const text=String(s||"").trim();let score=0;
   if(isCompleteSentence(text))score+=60;
   if(/[.!?。]["”')\]]*$/.test(text))score+=20;else score-=45;
-  if(/^[a-zà-ỹđ]/.test(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,"")))score-=35;
+  if(startsWithViLowercase(text.replace(/^(?:[-•*+]|[a-zđ][.)]|\d+[.)])\s+/i,"")))score-=35;
   if(text.length>=60&&text.length<=420)score+=18;
   else if(text.length>520)score-=18;
   else if(text.length<35)score-=20;
@@ -302,11 +343,12 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
       }
     }
   }
-  if(best&&!(isDefinitionQuestion(focus)&&(mojibakeScore(best.quote)>1||mojibakeScore(raw)>1)))return{quote:best.quote,source:best.source};
-  // If the model itself quoted the garbled/off-point passage, do not publish
-  // it when the cited source has a clean complete definition/opening
-  // sentence matching the question. This remains a verbatim source quote.
-  if(isDefinitionQuestion(focus)){
+  const bestBroken=!!best&&mojibakeScore(best.quote)>1;
+  if(best&&!bestBroken&&!(isDefinitionQuestion(focus)&&mojibakeScore(raw)>1))return{quote:best.quote,source:best.source};
+  // If the model itself quoted the garbled/broken-token passage, do not
+  // publish it when the cited source has a clean complete sentence
+  // matching the question. This remains a verbatim source quote.
+  if(isDefinitionQuestion(focus)||bestBroken){
     const need=new Set(focusWords);
     const candidates=cited.flatMap(src=>sentenceEntries(src.text).map(entry=>{
       const have=words(entry.sent);let overlap=0;need.forEach(w=>{if(have.has(w))overlap++;});
@@ -360,8 +402,7 @@ const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400)
   const need=distinctive(question);
   const complete=entries.filter(x=>isCompleteSentence(x.sent));
   const cleanComplete=complete.filter(x=>isCleanSentence(x.sent));
-  const pool=cleanComplete.length>=2||isDefinitionQuestion(question)&&cleanComplete.length
-    ?cleanComplete:complete.length>=2?complete:entries;
+  const pool=cleanComplete.length?cleanComplete:complete.length>=2?complete:entries;
   const ranked=pool.map(entry=>{
     const sent=entry.sent,index=entry.index;
     const have=distinctive(sent);let score=0;need.forEach(w=>{if(have.has(w))score++;});
@@ -395,7 +436,9 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
   })).filter(x=>x.overlap>=2&&x.coverage>=0.35);
   const completeRanked=allRanked.filter(x=>isCompleteSentence(x.sent));
   const cleanCompleteRanked=completeRanked.filter(x=>isCleanSentence(x.sent));
-  const ranked=(isDefinitionQuestion(focus)&&cleanCompleteRanked.length?cleanCompleteRanked
+  // A broken-token/mojibake sentence never wins while a clean complete
+  // sentence matches, definition or follow-up alike (live 5636ed3 "ẫn").
+  const ranked=(cleanCompleteRanked.length?cleanCompleteRanked
     :completeRanked.length?completeRanked:allRanked)
     .sort((a,b)=>b.rank-a.rank||b.overlap-a.overlap||b.coverage-a.coverage);
   if(!ranked.length)return null;
@@ -655,7 +698,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       ?clause:body.split(/\s+/).slice(0,6).join(" ");
     phrase=phrase.replace(/[,;:]+$/,"")
       .replace(/\s+(?:và|của|trong|để|với|là|các|những|một|cho|theo|từ|đến|về|khi|nếu|thì|mà|ở|trên|dưới|sau|trước)$/i,"");
-    const cue=phrase&&isCleanSentence(phrase)&&!/^[a-zà-ỹđ]/.test(phrase)?phrase:"ý chính trong tài liệu";
+    const cue=phrase&&isCleanSentence(phrase)&&!startsWithViLowercase(phrase)?phrase:"ý chính trong tài liệu";
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
