@@ -624,13 +624,83 @@ export function groundedAIAnswer(answer:string,sources:ApprovedSource[],ctx:AIEx
   return{ok:true,answer:lines.join("\n"),citations:guarded.citations};
 }
 
+// Nhãn tự kiểm tra phải là cụm khái niệm trọn ý, không phải 6 từ đầu câu.
+// Live 0b77cb7 hiện “Sự “qua lại” ở đây nói”, “Là hệ thống các quan hệ”,
+// “Thực chất, các luận thuyết này” — đều là mảnh mở đầu. Ưu tiên heading
+// thật của mục; nếu heading chung chung (MỞ ĐẦU/Phần thứ nhất...) thì lấy
+// cụm danh từ khái niệm trong câu sạch: vế sau “là/bao gồm” khi chủ ngữ là
+// mảnh chỉ định, hoặc cụm quanh đầu khái niệm (quan hệ/đoàn kết/vai trò/
+// nguyên tắc/giải pháp...). Nhãn chỉ là gợi ý ôn tập; đáp án đối chiếu vẫn
+// là câu nguyên văn kèm citation, không bịa nội dung.
+const REVIEW_CUE_STOP_END=new Set(["và","của","trong","để","với","là","các","những","một","cho","theo","từ","đến","về","khi","nếu","thì","mà","ở","trên","dưới","sau","trước","này","đó","ấy","đây","được","bị","sẽ","đã","đang","cần","phải","nên","cũng","đều","rất","hơn","nhất","qua","bằng","như","tại","giữa"]);
+const cleanReviewCue=(raw:string,maxWords=10):string=>{
+  let cue=normalizeGlyphSpacing(String(raw||""))
+    .replace(/^\s*(?:[-•*+]|[a-zđ][.)]|\d+[.)]|[IVX]+[.)])\s+/i,"")
+    .replace(/^(?:phần|chương|mục|bài|chủ đề)\s+(?:thứ\s+)?(?:[ivx]+|\d+)\s*[:.\-–—]?\s*/i,"")
+    .replace(/[“”"']/g,"")
+    .replace(/[,;:]+$/,"").replace(/[.!?]+$/,"").trim();
+  const words=cue.split(/\s+/).filter(Boolean);
+  while(words.length&&REVIEW_CUE_STOP_END.has(norm(words[words.length-1])))words.pop();
+  cue=words.join(" ");
+  if(words.length<3||words.length>maxWords||cue.length<14||cue.length>110)return"";
+  if(!isCleanSentence(cue))return"";
+  const folded=norm(cue);
+  if(/^(la|su .{0,24} o day|thuc chat|ve ban chat|nhu vay|co the thay|qua do|tu do|do do|vi vay|dong thoi|va|nhung|tuy nhien|de)\b/.test(folded))return"";
+  if(/\b(nay|do|ay|day)$/.test(folded))return"";
+  if(/^(mo dau|ket luan|loi noi dau|phan thu|nhung van de chung)$/.test(folded))return"";
+  return cue;
+};
+const reviewCueCandidates=(quote:string,heading:string,title:string):string[]=>{
+  const out:string[]=[];const push=(raw:string,maxWords=10)=>{const cue=cleanReviewCue(raw,maxWords);if(cue&&!out.some(x=>norm(x)===norm(cue)))out.push(cue);};
+  push(heading,14);
+  const body=normalizeGlyphSpacing(quote)
+    .replace(/^\s*(?:[-•*+]|[a-zđ][.)]|\d+[.)]|[IVX]+[.)])\s+/i,"")
+    .replace(/^(?:thực chất|về bản chất|như vậy|có thể thấy|qua đó|từ đó|do đó|vì vậy|đồng thời)\s*,\s*/i,"")
+    .replace(/[.!?]+$/,"").trim();
+  // “X là Y”: chủ ngữ trọn ý thì lấy X, chủ ngữ mảnh chỉ định
+  // (“Sự “qua lại” ở đây”, “các luận thuyết này”) thì lấy cụm khái niệm Y.
+  const copula=body.match(/^(.{3,80}?)\s+(?:được hiểu là|là|bao gồm|gồm)\s+(.+)$/i);
+  if(copula){
+    const subject=cleanReviewCue(copula[1]);
+    const objectClause=(copula[2].split(/[,;:]/)[0]||"").trim();
+    if(subject&&!/^(sự|các|những)\b/i.test(subject))push(subject);
+    push(objectClause);
+    // Cụm sau “là” dài: cắt tại giới từ giữ trọn cụm danh từ đầu.
+    push(objectClause.split(/\s+(?:trên cơ sở|nhằm|để|qua đó|từ đó)\s+/i)[0]);
+  }
+  // Cụm quanh đầu khái niệm: “vai trò của đoàn kết trong...”,
+  // “hệ thống các quan hệ xã hội trong đơn vị”, “mối quan hệ đoàn kết...”.
+  const conceptHeads=["hệ thống các quan hệ","mối quan hệ","vai trò","ý nghĩa","mục đích","yêu cầu","giải pháp","nguyên tắc","bản chất","khái niệm","nội dung","nhiệm vụ","trách nhiệm","sự gắn bó","sự thống nhất","quan hệ","đoàn kết","kỷ luật","tổ chức","lãnh đạo","chỉ huy","tập thể","niềm tin"];
+  const foldedBody=norm(body);
+  for(const head of conceptHeads){
+    const at=foldedBody.indexOf(norm(head));if(at<0)continue;
+    // Map folded offset back approximately by word count.
+    const beforeWords=foldedBody.slice(0,at).split(/\s+/).filter(Boolean).length;
+    const words=body.split(/\s+/).filter(Boolean);
+    const start=Math.max(0,beforeWords-(/^(mối|hệ thống|sự)$/i.test(words[beforeWords-1]||"")?1:0));
+    for(const len of [8,7,6,5,4]){
+      const slice=words.slice(start,start+len).join(" ").replace(/[,;:].*$/,"");
+      if(norm(slice).includes(norm(head)))push(slice);
+    }
+  }
+  // Chủ ngữ trước động từ khẳng định: “các luận thuyết này đều nhấn mạnh
+  // vai trò...” đã có cụm khái niệm ở trên; chỉ dùng khi trọn ý.
+  const verbSplit=body.split(/\s+(?:đều\s+)?(?:nhấn mạnh|khẳng định|thể hiện|phản ánh|cho thấy|đòi hỏi|giúp|góp phần|tạo nên|giữ vững)\s+/i);
+  if(verbSplit.length>1){
+    push((verbSplit[1].split(/[,;:]/)[0]||"").trim());
+    push(verbSplit[0]);
+  }
+  if(title)push(`nội dung chính của ${title.replace(/\.pdf$/i,"")}`);
+  return out;
+};
+
 // Tóm tắt/Ôn tập là trích xuất xác định từ chính nguồn đã duyệt, không qua
 // diễn giải của model và không nới extractive guard. Tóm tắt chọn các câu
 // trung tâm; ôn tập biến các câu khác (nếu có) thành câu hỏi tự kiểm tra,
 // đáp án đối chiếu vẫn là câu nguyên văn kèm citation.
 export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AIExactContext):{ok:boolean;answer:string;citations:ApprovedSource[]}{
   if(task!=="summary"&&task!=="review")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
-  const candidates:{quote:string;source:ApprovedSource;index:number;score:number}[]=[];
+  const candidates:{quote:string;source:ApprovedSource;index:number;score:number;heading:string}[]=[];
   const seen=new Set<string>();
   sources.forEach(source=>{
     const rawEntries=sentenceEntries(source.text)
@@ -657,7 +727,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       if(quote.length>360)score-=5;
       if(quote.length>620)score-=28; // prefer a readable complete sentence
       score+=sentenceQuality(quote)/3;
-      candidates.push({quote,source,index,score});
+      candidates.push({quote,source,index,score,heading:entry.heading});
     });
   });
   if(!candidates.length)return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
@@ -688,17 +758,15 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const reviewPicks=pickDiverse(reviewPool.length?reviewPool:ranked,3);
   const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
   if(reviewPicks.some(x=>x.source.metadataOnly))lines.push("Lưu ý: bản ghi chưa có toàn văn; câu ôn tập chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt.");
+  const usedCues=new Set<string>();
   reviewPicks.forEach((pick,i)=>{
-    // Nhãn giữ nguyên dấu và cụm từ thật trong đoạn trích; không dùng
-    // distinctive() đã bỏ dấu (từng hiện “dau moi nhan bao”, “yeu phap xay moi”).
-    const body=pick.quote.replace(/^\s*(?:[-•*+]|[a-zđ][.)]|\d+[.)]|[IVX]+[.)])\s+/i,"").trim();
-    const clause=(body.split(/[,;:]/)[0]||"").trim();
-    const clauseWords=clause.split(/\s+/).filter(Boolean);
-    let phrase=clauseWords.length>=3&&clauseWords.length<=8&&clause.length<=72
-      ?clause:body.split(/\s+/).slice(0,6).join(" ");
-    phrase=phrase.replace(/[,;:]+$/,"")
-      .replace(/\s+(?:và|của|trong|để|với|là|các|những|một|cho|theo|từ|đến|về|khi|nếu|thì|mà|ở|trên|dưới|sau|trước)$/i,"");
-    const cue=phrase&&isCleanSentence(phrase)&&!startsWithViLowercase(phrase)?phrase:"ý chính trong tài liệu";
+    // Nhãn là cụm khái niệm trọn ý từ heading/câu sạch, không cắt 6 từ
+    // đầu câu (live 0b77cb7: “Sự “qua lại” ở đây nói”, “Là hệ thống các
+    // quan hệ”, “Thực chất, các luận thuyết này”).
+    const title=ctx.lessonTitle||ctx.topicTitle||pick.source.title||"";
+    const options=reviewCueCandidates(pick.quote,pick.heading,title);
+    const cue=options.find(x=>!usedCues.has(norm(x)))||options[0]||"ý chính trong tài liệu";
+    usedCues.add(norm(cue));
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
