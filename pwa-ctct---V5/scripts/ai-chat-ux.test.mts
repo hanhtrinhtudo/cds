@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, formatGeneralAIAnswer, aiBoundaryRefusal } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
+import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
 let n=0; const ok=(c:boolean,m:string)=>{assert.ok(c,m);n++;};
 ok((app.match(/tab: "aitutor", label: "Hỏi AI"/g)||[]).length===2,"AI direct desktop+mobile nav");
 ok(app.includes('app-bottom-nav--ai-focus')&&css.includes('.app-bottom-nav--ai-focus { display: none !important; }'),'bottom nav hidden in AI focus, restored on exit');
 ok(css.includes("app-desktop-sidebar--ai-focus")&&css.includes("width: 76px"),"desktop sidebar collapsed");
-ok(ai.includes('className="flex h-14')&&ai.includes('aria-label="Quay lại"')&&ai.includes('aria-label="Menu thao tác phụ"'),"single 56px header back/menu");
+ok(ai.includes('className="ai-chat-header flex min-h-14')&&ai.includes('aria-label="Quay lại"')&&ai.includes('aria-label="Menu thao tác phụ"'),"single 56px header back/menu");
 ok(!ai.includes("Sẵn sàng tiếp nhận câu hỏi"),"no unverified connected status");
 ok(bubble.includes("max-w-full sm:max-w-[96%]")&&bubble.includes("ml-auto"),"AI wide left, user right");
 ok(!bubble.includes('"AI" : "ĐC"'),"no repeated avatar");
@@ -99,3 +100,13 @@ ok(!summary.answer.includes("Nguồn đã duyệt:")&&!review.answer.includes("L
 const groundedOnce=groundedAIAnswer("Bước đối chiếu sổ giao ca yêu cầu ghi rõ người bàn giao, người nhận và thời điểm chuyển ca trong cùng một dòng sổ. [S1]",retrieveApprovedSources(goldenPrompt,[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),goldenCtx,goldenPrompt);
 ok(groundedOnce.ok&&groundedOnce.answer.startsWith("Học liệu đã duyệt")&&!groundedOnce.answer.includes("Nguồn đã duyệt:")&&!groundedOnce.answer.includes("Lưu ý:"),"grounded answer label once, source only in references");
 console.log(`AI FINAL CLOSURE PASS ${n}/${n}`);
+
+// Live 9df922f: title diacritics clipped; review numbering restarted at 1.
+ok(ai.includes('truncate py-0.5 leading-[1.45]')&&!ai.includes('truncate leading-tight">AI Chính trị viên')&&css.includes('.ai-chat-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }'),"AI header safe-area + line-height do not clip Vietnamese diacritics");
+const reviewBlocks=parseTutorTextBlocks(review.answer);
+const reviewLists=reviewBlocks.filter(block=>block.kind==="numberedList");
+ok(reviewLists.length===1&&reviewLists[0].items.length>=2&&reviewLists[0].items.every(item=>item.includes("Tự kiểm tra:")&&item.includes("\nĐáp án đối chiếu:")),"review answer keys stay inside one numbered list");
+const threeReviewLists=parseTutorTextBlocks("1. Tự kiểm tra: một\n   Đáp án đối chiếu: A\n2. Tự kiểm tra: hai\nĐáp án đối chiếu: B\n3. Tự kiểm tra: ba\n   Đáp án đối chiếu: C").filter(block=>block.kind==="numberedList");
+ok(threeReviewLists.length===1&&threeReviewLists[0].items.length===3,"review numbering renders 1-2-3, never restarts at 1");
+ok(ai.includes('className="whitespace-pre-line break-words"'),"list continuation line renders inside its item");
+console.log(`AI HEADER/REVIEW NUMBERING PASS ${n}/${n}`);
