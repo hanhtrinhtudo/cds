@@ -2955,15 +2955,20 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   /* Khi bàn phím mở, safe-area đáy nằm dưới bàn phím; giữ đệm nhỏ cố định
      để disclaimer không bị đẩy xuống vùng bị che. */
   html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }
-  .ai-composer-send { min-width: 48px; min-height: 48px; }
+  /* Chừa khoảng ở góc dưới-phải cho nút nổi của trình duyệt/hệ thống và
+     safe-area; nút gửi vẫn 48px nhưng không sát mép màn hình. */
+  .ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }
+  .ai-composer-send { min-width: 48px; min-height: 48px; margin-right: 4px; }
+  .ai-composer-disclaimer { padding-right: max(20px, env(safe-area-inset-right)); overflow-wrap: anywhere; }
 }
 @media (min-width: 1024px) { .ai-workspace { position: static; height: 100%; } }
 
 /* AI focus sync lives inside the 56px AI header when collapsed, so it does
    not consume conversation height. Expanded details overlay below header. */
 .app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}
-.app-sync-banners-ai-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(92vw,420px);max-height:min(40dvh,320px);overflow-y:auto;border:1px solid var(--app-color-border);border-radius:12px;background:var(--app-color-surface);color:var(--app-color-text-primary);padding:10px 12px;font-size:14px;line-height:1.45;box-shadow:0 16px 40px rgb(0 0 0 / 18%)}
+.app-sync-banners-ai-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(calc(100vw - 24px),360px);max-height:min(30dvh,240px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--app-color-border);border-radius:12px;background:var(--app-color-surface);color:var(--app-color-text-primary);padding:8px 10px;font-size:13px;line-height:1.4;box-shadow:0 16px 40px rgb(0 0 0 / 18%)}
 .app-sync-banners-ai-panel p+p{margin-top:6px}
+@media (max-width:1023px){.app-sync-banners-ai-panel{width:min(86vw,340px);max-height:min(26dvh,220px)}}
 
 /* Vietnamese diacritics in the AI title need vertical breathing room;
    fixed height + tight leading + truncate clipped the top of glyphs.

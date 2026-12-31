@@ -258,6 +258,7 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState("");
   const [syncBannerCollapsed, setSyncBannerCollapsed] = useState(false);
   const [aiSyncExpanded, setAiSyncExpanded] = useState(false);
+  const [aiSyncInteraction, setAiSyncInteraction] = useState(0);
   const [reviewVersion, setReviewVersion] = useState(0);
   const sourceStatesRef = React.useRef<SourceLoadStates>({});
   const qualityRecordsRef = React.useRef<any[]>([]);
@@ -279,6 +280,26 @@ export default function App() {
   const hasSeriousSyncBanner = Boolean(dataLoadError || persistenceLoadError || pendingSync.deadLetter > 0 || syncNotice);
   const syncBannerSignatureRef = React.useRef("");
   React.useEffect(() => { setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]);
+  // Panel chi tiết trong AI chỉ là lớp phủ tạm thời: tự thu về biểu tượng
+  // cảnh báo sau khi xem, đóng khi chạm ngoài/Escape để không che hội thoại.
+  // Tương tác bên trong panel đặt lại hẹn giờ; cảnh báo thu gọn vẫn còn.
+  React.useEffect(() => {
+    if (!aiSyncExpanded) return;
+    const timer = window.setTimeout(() => setAiSyncExpanded(false), 10000);
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target as Element | null)?.closest(".app-sync-banners-ai")) setAiSyncExpanded(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAiSyncExpanded(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [aiSyncExpanded, aiSyncInteraction]);
   React.useEffect(() => {
     if (!hasSyncBanner) { syncBannerSignatureRef.current = ""; setSyncBannerCollapsed(false); return; }
     if (syncBannerSignatureRef.current !== syncBannerSignature) {
@@ -1282,7 +1303,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
             <span className="hidden max-w-40 truncate sm:inline">{label}</span>
           </button>
           {aiSyncExpanded && (
-            <div className="app-sync-banners-ai-panel" role="status">
+            <div className="app-sync-banners-ai-panel" role="status" onPointerDown={() => setAiSyncInteraction(value => value + 1)} onFocusCapture={() => setAiSyncInteraction(value => value + 1)}>
               {(dataLoadError || persistenceLoadError) && <p>{[dataLoadError, persistenceLoadError].filter(Boolean).join(" ")}</p>}
               {pendingSync.pending > 0 && <p>Trên thiết bị còn {pendingSync.pending} mục chưa được máy chủ xác nhận{pendingSync.deadLetter > 0 ? ` (${pendingSync.deadLetter} mục đồng bộ chưa thành công)` : ""}; chưa tính vào điểm, tiến độ và báo cáo.</p>}
               {!isOnline && <p>Đang ngoại tuyến — bài làm mới được giữ chờ đồng bộ.</p>}
