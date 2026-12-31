@@ -112,3 +112,9 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 | 10 | PARTIAL | Live network/API error, draft, retry, dedupe |
 | 11 | PARTIAL | Live chặn kỳ kiểm tra chính thức TEST |
 | 15 | PARTIAL | Ảnh trước/sau desktop/mobile tại HEAD cuối |
+
+## Khắc phục live HEAD 9df922f — header + đánh số Ôn tập (2026-12-31)
+
+- Header “AI Chính trị viên” bị cắt đỉnh chữ: nguyên nhân header cố định `h-14`, tiêu đề `leading-tight` + `truncate` (overflow ẩn) không đủ khoảng cho dấu tiếng Việt; AppPage AI không có top safe-area inset. Sửa header `min-h-14` + `padding-top: max(4px, env(safe-area-inset-top))`, padding-bottom 4px; tiêu đề `py-0.5 leading-[1.45]`, dòng phụ `leading-4`. Header vẫn tối thiểu 56px, chỉ cao hơn khi safe-area thiết bị yêu cầu.
+- Ôn tập đánh số lặp 1: dòng “Đáp án đối chiếu” bị parser tách thành đoạn văn giữa hai mục, nên mỗi mục tạo `<ol>` riêng và trình duyệt đánh lại từ 1. Sửa parser giữ dòng tiếp nối thụt lề/“Đáp án đối chiếu” trong cùng `<li>`; render `whitespace-pre-line`, một `<ol>` duy nhất đánh số 1–2–3.
+- Local PASS: ai-chat-ux 79/79, WP05 440 + responsive, lint, build. Chưa DONE; cần upload + live verify header/Ôn tập tại HEAD mới cùng các PARTIAL còn lại.
