@@ -366,6 +366,22 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
     return out.data.records;
   }catch{return null;}
 }
+async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any){
+  const scoped=records.filter((r:any)=>r?.type==="lesson"&&r?.status==="published"&&r?.payload?.fileId
+    &&(!ctx.recordId||String(r.id)===String(ctx.recordId))
+    &&String(r.payload.content||"").trim().length<30).slice(0,3);
+  await Promise.all(scoped.map(async(r:any)=>{
+    try{
+      const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
+      const text=String(out?.data?.content?.text||"").trim();
+      if(out?.r.ok&&out.data?.ok!==false&&text.length>=30){
+        r.payload={...r.payload,content:text,contentExtracted:true,
+          contentSha256:String(out.data.content.sha256||r.payload.fileSha256||"")};
+      }
+    }catch{/* backend cũ/chưa deploy: giữ nguyên, không giả nội dung */}
+  }));
+  return records;
+}
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
   const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
   const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,3,aiScopeForContext(ctx),{allowTestSources});
@@ -448,7 +464,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const recordsMs=needsRecords?Date.now()-recordsStartedAt:0;
   if(records===null&&documentBound)
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
-  const aiSources=records===null?[]:approvedSourcesFromRecords(records,question,aiCtx);
+  const enrichedRecords=records===null?null:await enrichLessonFileContent(event,records,aiCtx);
+  const aiSources=enrichedRecords===null?[]:approvedSourcesFromRecords(enrichedRecords,question,aiCtx);
   if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE"]},answer,content:answer});}
   try {
     // Nguồn liên quan -> thử grounded trước. Không nguồn, hoặc câu tra cứu
