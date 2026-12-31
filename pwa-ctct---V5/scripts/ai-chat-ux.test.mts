@@ -280,4 +280,32 @@ const namedDocSources=relevantSourcesForContext([
   {id:"golden",title:"TEST WP04 Golden bài học kiểm chứng AI",status:"published",versionLabel:"golden-v1",source:"TEST WP04 Golden fixture",text:"Nội dung chính về đoàn kết được theo dõi trong học tập của đơn vị."}
 ],{wrongAnswers:[]},"Theo tài liệu Xây dựng mối quan hệ đoàn kết quân nhân, nội dung chính về đoàn kết là gì?");
 ok(namedDocSources.length===1&&namedDocSources[0].id==="doan-ket","explicitly named document locks sources, Golden cannot substitute");
+// Live eb3ccf0: scope đúng PDF đoàn kết nhưng QA định nghĩa mojibake/lạc
+// sang buông lỏng/dân chủ quá trớn; summary/review còn mojibake/cụt. Câu
+// sạch hoàn chỉnh ở MỞ ĐẦU/Phần thứ nhất phải thắng câu lỗi font nhiều
+// từ khóa, preset không trộn mojibake khi còn câu sạch.
+const mojibakeOffpoint="ÄoÃ n káº¿t quÃ¢n nhÃ¢n bá»‹ buÃ´ng lá»ng, dÃ¢n chá»§ quÃ¡ trá»›n lÃ m quan há»‡ Ä‘oÃ n káº¿t trong Ä‘Æ¡n vá»‹ ráº¡n ná»©t vÃ  phÃ¡t sinh vá»¥ viá»‡c máº¥t Ä‘oÃ n káº¿t.";
+const qualitySource=[{id:"doan-ket-quality",title:"Xây dựng mối quan hệ đoàn kết quân nhân",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:[
+  "MỞ ĐẦU",
+  "Quan hệ đoàn kết quân nhân là mối quan hệ gắn bó, tôn trọng và giúp đỡ lẫn nhau giữa các quân nhân trong cùng đơn vị.",
+  "Xây dựng mối quan hệ đoàn kết quân nhân giúp thống nhất ý chí và hành động, tạo sức mạnh tổng hợp để hoàn thành nhiệm vụ được giao.",
+  "Phần thứ nhất",
+  "NHỮNG VẤN ĐỀ CHUNG",
+  "Mục đích xây dựng mối quan hệ đoàn kết quân nhân là củng cố niềm tin, kỷ luật và sự gắn bó giữa cán bộ với chiến sĩ.",
+  "Yêu cầu đặt ra là mỗi quân nhân phải tôn trọng, lắng nghe, chia sẻ và giúp đỡ đồng chí trong học tập, công tác hằng ngày.",
+  "Giải pháp trọng tâm là nêu gương, đối thoại dân chủ, xử lý kịp thời vướng mắc và giữ vững nguyên tắc tập trung dân chủ trong đơn vị.",
+  mojibakeOffpoint,
+  "Và giải pháp xây dựng mối quan hệ đoàn kết quân nhân trong đơn vị."
+].join("\n")}];
+const definitionQuestion="Đoàn kết quân nhân là gì và vì sao cần xây dựng mối quan hệ đoàn kết quân nhân?";
+const definitionQa=deterministicGroundedQuote(definitionQuestion,qualitySource,{...selectedDocCtx,wrongAnswers:[]});
+ok(!!definitionQa?.ok&&definitionQa.answer.includes("mối quan hệ gắn bó, tôn trọng")&&definitionQa.answer.includes("[S1]")&&!definitionQa.answer.includes("buÃ´ng")&&!definitionQa.answer.includes("dân chủ quá trớn"),"definition QA prefers clean opening definition over mojibake off-point passage");
+const modelMojibakeQuote=groundedAIAnswer(`${mojibakeOffpoint} [S1]`,qualitySource,selectedDocCtx,definitionQuestion);
+ok(modelMojibakeQuote.ok&&modelMojibakeQuote.answer.includes("mối quan hệ gắn bó, tôn trọng")&&!modelMojibakeQuote.answer.includes("ÄoÃ"),"guard replaces model mojibake definition quote with clean cited opening sentence");
+const qualitySummary=groundedPresetAnswer("summary",qualitySource,{...selectedDocCtx,task:"summary",taskOrigin:"preset"});
+const qualityReview=groundedPresetAnswer("review",qualitySource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
+ok(qualitySummary.ok&&qualitySummary.answer.includes("[S1]")&&!qualitySummary.answer.includes("ÄoÃ")&&!qualitySummary.answer.includes("Và giải pháp xây dựng"),"summary excludes mojibake and fragment when clean complete sentences exist");
+ok(qualityReview.ok&&qualityReview.answer.includes("[S1]")&&!qualityReview.answer.includes("ÄoÃ")&&!qualityReview.answer.includes("Và giải pháp xây dựng"),"review excludes mojibake and fragment when clean complete sentences exist");
+ok([...qualitySummary.answer.matchAll(/- “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"quality summary bullets are complete sentences before citation");
+ok([...qualityReview.answer.matchAll(/Đáp án đối chiếu: “([^”]+)” \[S1\]/g)].every(m=>/[.!?]$/.test(m[1])),"quality review answer keys are complete sentences before citation");
 console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
