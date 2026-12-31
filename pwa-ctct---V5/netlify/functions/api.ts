@@ -2,7 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -417,7 +417,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   // stacking in front of the model call inside the function time budget.
   const documentBoundEarly=isDocumentBoundAIQuestion(question,aiCtx);
   const hasSelectedContext=Boolean(aiCtx.topicId||aiCtx.lessonTitle||aiCtx.versionLabel||aiCtx.source||aiCtx.questionText||aiCtx.wrongAnswers.length);
-  const needsRecords=documentBoundEarly||hasSelectedContext;
+  const needsRecords=documentBoundEarly||hasSelectedContext||isHistoryPoliticsAIQuestion(question);
   const recordsStartedAt=Date.now();
   const recordsPromise=needsRecords?fetchQualityRecords(event):Promise.resolve(null);
   const verifiedStartedAt=Date.now();
@@ -498,7 +498,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     const generated = await generateAIText({
       systemInstruction: AI_GENERAL_SYSTEM_INSTRUCTION,
       messages: [{role:"user",content:aiGeneralPrompt(question,conversation)}],
-      maxOutputTokens: mode==="FAST"?800:1200
+      maxOutputTokens: mode==="FAST"?600:900
     });
     const modelMs=Date.now()-modelStartedAt;
     const answer=formatGeneralAIAnswer(generated.blocked?"":generated.text||"");
