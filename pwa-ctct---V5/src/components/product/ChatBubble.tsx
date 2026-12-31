@@ -30,27 +30,19 @@ export function ChatBubble({
   const isAI = role === "model" || role === "system";
 
   return (
-    <div className={`motion-message mb-3 flex min-w-0 gap-2 ${isAI ? "mr-auto max-w-[82%]" : "ml-auto max-w-[84%] flex-row-reverse"}`}>
-      <div
-        className={`w-6 h-6 rounded-full flex items-center justify-center font-extrabold text-overline shrink-0 ${
-          isAI ? "bg-[var(--app-color-brand-primary)]" : "bg-[var(--app-color-text-primary)]"
-        } text-white`}
-      >
-        {isAI ? "AI" : "ĐC"}
-      </div>
-
+    <div className={`motion-message mb-3 flex min-w-0 ${isAI ? "mr-auto w-full max-w-full sm:max-w-[96%]" : "ml-auto max-w-[88%] flex-row-reverse sm:max-w-[72%]"}`}>
       <div
         className={[
           "min-w-0 max-w-full overflow-wrap-anywhere rounded-[var(--app-radius-compact)]",
-          compact ? "p-2" : "p-2",
-          isAI ? "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-primary)] rounded-tl-md" : "bg-[var(--app-color-brand-primary)] text-white rounded-tr-md"
+          compact ? "p-2" : isAI ? "px-2 py-1.5 sm:px-3" : "px-3 py-2",
+          isAI ? "bg-transparent text-[var(--app-color-text-primary)]" : "bg-[var(--app-color-brand-primary)] text-white rounded-tr-md"
         ].join(" ")}
       >
         {loading ? (
-          <div className="flex items-center gap-1 py-1" aria-label="AI Chính trị viên đang phân tích">
+          <div className="flex items-center gap-1 py-1" aria-label="AI đang trả lời" role="status">
             <span className="motion-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--app-color-brand-primary)]" />
             <span className="motion-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--app-color-brand-primary)]" />
-            <span className="motion-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--app-color-brand-primary)]" />
+            <span className="motion-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--app-color-brand-primary)]" /><span className="ml-1 text-sm font-semibold text-[var(--app-color-text-muted)]">AI đang trả lời...</span>
           </div>
         ) : (
           content

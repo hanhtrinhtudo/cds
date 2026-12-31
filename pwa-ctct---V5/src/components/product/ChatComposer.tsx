@@ -1,12 +1,8 @@
-import React from "react";
-import { Send } from "lucide-react";
-import { Chip, IconButton, AppCaption } from "../ui";
+import React, { useEffect, useRef } from "react";
+import { Plus, Send } from "lucide-react";
+import { IconButton, AppCaption } from "../ui";
 
-export interface ChatPreset {
-  label: string;
-  value?: string;
-}
-
+export interface ChatPreset { label: string; value?: string; }
 export interface ChatComposerProps {
   value: string;
   onChange: (value: string) => void;
@@ -18,70 +14,52 @@ export interface ChatComposerProps {
   onPresetClick?: (preset: ChatPreset) => void;
   showDisclaimer?: boolean;
   disclaimer?: string;
+  onOpenTools?: () => void;
 }
 
 export function ChatComposer({
-  value,
-  onChange,
-  onSubmit,
-  disabled = false,
-  loading = false,
-  placeholder = "Trao đổi về tài liệu, câu hỏi hoặc văn bản...",
-  presets = [],
-  onPresetClick,
-  showDisclaimer = true,
-  disclaimer = "AI hỗ trợ học tập; cần đối chiếu văn bản chính thức khi áp dụng."
+  value, onChange, onSubmit, disabled = false, loading = false,
+  placeholder = "Nhập câu hỏi...", showDisclaimer = true,
+  disclaimer = "Không nhập nội dung mật hoặc dữ liệu nhạy cảm. AI hỗ trợ học tập; đối chiếu văn bản chính thức khi áp dụng.",
+  onOpenTools
 }: ChatComposerProps) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const lineHeight = 24;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 44), lineHeight * 5 + 20)}px`;
+  }, [value]);
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || composingRef.current || (event.nativeEvent as any).isComposing) return;
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+    if (coarse || (typeof window !== "undefined" && window.innerWidth < 768)) return;
+    event.preventDefault();
+    if (value.trim() && !disabled && !loading) onSubmit();
+  };
   return (
     <div className="shrink-0 overflow-hidden bg-[var(--app-color-surface)]">
-      {presets.length > 0 && !value.trim() && (
-        <div className="px-2.5 py-1">
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain touch-pan-x">
-            {presets.slice(0, 5).map(preset => (
-              <Chip
-                key={preset.label}
-                onClick={() => onPresetClick?.(preset)}
-                disabled={disabled || loading}
-                variant="brand"
-                className="min-h-11 whitespace-nowrap !px-3"
-              >
-                {preset.label}
-              </Chip>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-0.5 border-t border-[var(--app-color-divider)] px-2.5 pb-1 pt-1">
-        <form onSubmit={onSubmit} className="flex gap-2">
-          <input
-            value={value}
+      <div className="border-t border-[var(--app-color-divider)] px-2 pb-[max(6px,env(safe-area-inset-bottom))] pt-2 sm:px-3">
+        <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-[1040px] items-end gap-1.5">
+          <IconButton type="button" disabled={disabled || loading} variant="ghost" size="md"
+            icon={<Plus size={22} />} aria-label="Mở công cụ hỗ trợ học tập" title="Công cụ hỗ trợ học tập"
+            onClick={onOpenTools} className="shrink-0" />
+          <textarea ref={textareaRef} value={value} rows={1}
             onChange={event => onChange(event.target.value)}
-            disabled={disabled || loading}
-            placeholder={placeholder}
-            aria-label="Nhập câu hỏi cho AI Chính trị viên"
-            enterKeyHint="send"
-            autoComplete="off"
-            className="motion-interactive flex-1 h-11 px-4 text-sm bg-[var(--app-color-surface-soft)] rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-800/40 min-w-0"
-          />
-          <IconButton
-            type="submit"
-            disabled={!value.trim() || disabled || loading}
-            variant="primary"
-            size="md"
-            icon={<Send size={18} />}
-            id="btn-ai-send"
-            aria-label="Gửi câu hỏi cho AI Chính trị viên"
-          />
+            onKeyDown={handleKeyDown}
+            onCompositionStart={() => { composingRef.current = true; }}
+            onCompositionEnd={() => { composingRef.current = false; }}
+            disabled={disabled || loading} placeholder={placeholder}
+            aria-label="Nhập câu hỏi cho AI Chính trị viên" enterKeyHint="enter" autoComplete="off"
+            className="motion-interactive max-h-[140px] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[18px] bg-[var(--app-color-surface-soft)] px-4 py-2.5 text-base leading-6 focus:outline-none focus:ring-2 focus:ring-emerald-800/40" />
+          <IconButton type="submit" disabled={!value.trim() || disabled || loading} variant="primary" size="md"
+            icon={<Send size={18} />} id="btn-ai-send" aria-label="Gửi câu hỏi cho AI Chính trị viên" className="shrink-0" />
         </form>
-        {showDisclaimer && (
-          <AppCaption align="center" className="break-words text-[var(--app-color-text-muted)] px-1 leading-snug">
-            {disclaimer}
-          </AppCaption>
-        )}
+        {showDisclaimer && <AppCaption align="center" className="mx-auto mt-1 max-w-[1040px] break-words px-1 leading-snug text-[var(--app-color-text-muted)]">{disclaimer}</AppCaption>}
       </div>
     </div>
   );
 }
-
 export default ChatComposer;
