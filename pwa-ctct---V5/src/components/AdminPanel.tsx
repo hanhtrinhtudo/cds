@@ -1158,14 +1158,14 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                       </label>
                     )}
                     {canApproveAccounts && <div className="flex items-center gap-2 pt-1">
-                      <button type="button"
+                      <button type="button" aria-label={`Phê duyệt tài khoản ${u.fullName} (${unitName})`}
                         onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 border border-[var(--app-color-border-strong)] bg-white text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-[9px] transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
                         <CheckCircle size={12} />
                         <span>{userActionBusyId === u.id ? "Đang xử lý..." : "Phê duyệt"}</span>
                       </button>
-                      <button type="button"
+                      <button type="button" aria-label={`Từ chối tài khoản ${u.fullName} (${unitName})`}
                         onClick={() => void runUserStatusAction(u, AccountStatus.REJECTED)} disabled={userActionBusyId === u.id}
                         className="flex-1 py-2.5 bg-white hover:bg-[var(--brand-warm)] text-red-700 font-extrabold text-caption uppercase rounded-[9px] border border-red-200 transition flex items-center justify-center gap-1 cursor-pointer min-h-11"
                       >
@@ -1231,7 +1231,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                           </select>
                         )}
                         {!isStaticLegacyMode && (
-                          <button type="button"
+                          <button type="button" aria-label={`Đặt lại mật khẩu cho ${u.fullName} (${unitName})`}
                             onClick={() => requestPasswordReset(u)}
                             className="min-h-11 py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-caption uppercase rounded-lg border border-amber-100"
                           >
@@ -1239,14 +1239,14 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                           </button>
                         )}
                         {u.accountStatus === "active" ? (
-                          <button type="button"
+                          <button type="button" aria-label={`Tạm khóa tài khoản ${u.fullName} (${unitName})`}
                             onClick={() => void runUserStatusAction(u, AccountStatus.SUSPENDED)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-red-100 text-red-700 font-bold text-caption uppercase rounded-lg transition border border-red-100 cursor-pointer"
                           >
                             Tạm khóa tài khoản
                           </button>
                         ) : (
-                          <button type="button"
+                          <button type="button" aria-label={`Mở khóa tài khoản ${u.fullName} (${unitName})`}
                             onClick={() => void runUserStatusAction(u, AccountStatus.ACTIVE)} disabled={userActionBusyId === u.id}
                             className="min-h-11 py-1.5 px-3 bg-[var(--brand-warm)] hover:bg-[var(--brand-warm)] text-[var(--app-color-brand-primary)] font-bold text-caption uppercase rounded-lg transition border border-[var(--app-color-border)] cursor-pointer"
                           >
@@ -1720,9 +1720,9 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                           Cho xem lại bài và đáp án
                         </label>
                       )}
-                      {lifeStatus === "draft" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
-                      {lifeStatus === "approved" && <button type="button" disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
-                      {lifeStatus === "published" && exam.status === "active" && <button type="button" disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
+                      {lifeStatus === "draft" && <button type="button" aria-label={`Phê duyệt kỳ kiểm tra ${cleanExamTitle(exam.title)} (${type === "mock" ? "thi thử" : "chính thức"}, ${examWindowRangeLabel(exam as any)})`} disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "approve")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Phê duyệt</button>}
+                      {lifeStatus === "approved" && <button type="button" aria-label={`Công bố kỳ kiểm tra ${cleanExamTitle(exam.title)} (${type === "mock" ? "thi thử" : "chính thức"}, ${examWindowRangeLabel(exam as any)})`} disabled={examActionBusyId === exam.id || !countResolution.valid} title={!countResolution.valid ? countResolution.blockReason || undefined : undefined} onClick={() => confirmExamLifecycle(exam, "publish")} className="min-h-11 px-3 border border-[var(--app-color-border-strong)] bg-white disabled:opacity-50 text-[var(--app-color-text-primary)] font-extrabold text-caption uppercase rounded-lg">Công bố</button>}
+                      {lifeStatus === "published" && exam.status === "active" && <button type="button" aria-label={`Đóng/lưu trữ kỳ kiểm tra ${cleanExamTitle(exam.title)} (${type === "mock" ? "thi thử" : "chính thức"}, ${examWindowRangeLabel(exam as any)})`} disabled={examActionBusyId === exam.id} onClick={() => confirmExamLifecycle(exam, "archive")} className="min-h-11 px-3 bg-slate-100 disabled:opacity-50 font-extrabold text-caption uppercase rounded-lg flex items-center gap-1"><Archive size={11} />Đóng/lưu trữ</button>}
                     </div>
                   )}
                 </div>
@@ -1752,7 +1752,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
               : <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chính thức 30 ngày: {summaryText}. Danh sách dưới gồm mọi thời gian theo bộ lọc kỳ{results.length > 100 ? `, hiển thị toàn bộ ${results.length} lượt trên trang này` : ""}; ôn tập không tính vào kết quả chính thức.</p>}
             {!results.length && !examAttemptsLoadError && !resultsUnverified && <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Chưa có kết quả kiểm tra/thi thử nào trong dữ liệu đã tải cho phạm vi quản lý này.</p>}
             {retakeGrant && (
-              <form className="space-y-2 rounded-[9px] border border-[var(--app-color-border)] bg-white p-3" aria-label="Cấp phép kiểm tra lại"
+              <form className="space-y-2 rounded-[9px] border border-[var(--app-color-border)] bg-white p-3" aria-label={`Cấp phép kiểm tra lại cho ${retakeGrant.learner}`}
                 onSubmit={async event => {
                   event.preventDefault();
                   if (!retakeGrant.reason.trim()) { setRetakeGrant({ ...retakeGrant, message: "Cần ghi căn cứ nhiệm vụ/quyết định." }); return; }
@@ -1791,7 +1791,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   <span>{a.submittedAt ? formatViDateTime(a.submittedAt, "Chưa ghi thời điểm") : "Chưa ghi thời điểm"}</span>
                   <span className="font-extrabold">{roundScore(a.score)}/10 · {classifyOfficialScore(a.score)} · đúng {a.correctCount} sai {a.wrongCount}{a.totalQuestions ? `/${a.totalQuestions}` : ""}</span>
                   {resolveAttemptKind(a, exams) !== "mock" && a.forceStatus !== "left_force" && a.retakeEligible !== false && (
-                    <button type="button" className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption"
+                    <button type="button" aria-label={`Cấp phép kiểm tra lại cho ${a.userName || learnerName(a.userId)} — ${examTitleOf(a)}, điểm ${roundScore(a.score)}/10${a.submittedAt ? `, nộp ${formatViDateTime(a.submittedAt, "chưa ghi thời điểm")}` : ""}`} className="min-h-11 px-3 rounded-lg border bg-white font-extrabold text-caption"
                       onClick={() => setRetakeGrant({ attemptId: a.id, bankId: String(a.examId), userId: a.userId, learner: learnerName(a.userId), reason: "", busy: false, message: "" })}>
                       Cấp phép kiểm tra lại
                     </button>

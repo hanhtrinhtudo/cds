@@ -556,9 +556,21 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     label: r.payload?.questionText || r.payload?.title || (type === "interactive" ? "Câu hỏi trong buổi học" : "Câu hỏi ôn tập"),
     detail: [type === "interactive" ? sessionTitle(r.payload?.sessionId) : "", PHASE_VN[r.payload?.phase] || "", fmtDate(r.payload?.closesAt || r.payload?.dueAt)].filter(Boolean).join(" · ")
   })));
-  const answerCards = (type === "interactive" || type === "spaced_review") && (
+  // A prompt is current only while its centralized session is published.
+  // Once sessions have loaded successfully, prompts whose session ended,
+  // was cancelled, or no longer exists are history — never presented as a
+  // live class question. While loading / on session-load error the scope is
+  // unverified, so prompts are not reclassified as history on a guess.
+  const currentInteractiveSessionIds = new Set(sessions.filter((x: any) => x.status === "published").map((x: any) => x.id));
+  const interactiveScopeKnown = type !== "interactive" || (!loading && !sessionsError);
+  const isHistoricalInteractive = (r: any) => type === "interactive" && interactiveScopeKnown
+    && !currentInteractiveSessionIds.has(r.payload?.sessionId);
+  const currentAnswerRows = answerRows.filter(r => !isHistoricalInteractive(r));
+  const historicalAnswerRows = answerRows.filter(r => isHistoricalInteractive(r));
+  const renderAnswerCards = (rowsToRender: any[], historical = false) => (
     <div className="space-y-2">
-      {answerRows.map((r, answerIndex) => {
+      {rowsToRender.map(r => {
+        const answerIndex = answerRows.indexOf(r);
         let opts: string[] = []; try { opts = JSON.parse(r.payload?.optionsJson || "[]"); } catch { /* backend prompt without options */ }
         // Unique answers only: earliest answer per learner counts, legacy
         // duplicate rows for the same learner/launch never inflate totals.
@@ -573,21 +585,24 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         const nowMs = Date.now();
         const notYetOpen = type === "interactive" && Number.isFinite(Date.parse(r.payload?.opensAt || "")) && Date.parse(r.payload.opensAt) > nowMs;
         const closed = type === "interactive" && (r.status === "closed" || (Number.isFinite(Date.parse(r.payload?.closesAt || "")) && Date.parse(r.payload.closesAt) <= nowMs));
-        const open = type !== "interactive" || (!closed && !notYetOpen);
-        // Single derived state label: never "đang nhận" once closed/not yet open.
-        const stateLabel = type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
+        const open = !historical && (type !== "interactive" || (!closed && !notYetOpen));
+        // Single derived state label: never "đang nhận" once closed/not yet
+        // open, and never for a historical prompt with no current session.
+        const stateLabel = historical ? "Lịch sử — không còn phiên hiện tại"
+          : type !== "interactive" ? "Đến hạn ôn" : closed ? "Đã đóng nhận trả lời" : notYetOpen ? `Chưa mở (mở lúc ${fmtDate(r.payload?.opensAt)})` : "Đang nhận trả lời";
         const myCorrectKnown = myAnswer && ["true", "false", true, false].includes(myAnswer.payload?.correct);
         const showAggregate = type === "interactive" && manager;
         return <article key={r.id} aria-label={`${biz.label}: ${answerLabels[answerIndex]}`} className="rounded-[10px] border bg-white p-4">
           <strong className="break-words [overflow-wrap:anywhere]">{answerLabels[answerIndex]}</strong>
           <p className="text-sm">{type === "interactive" ? `${sessionTitle(r.payload?.sessionId)} · ${PHASE_VN[r.payload?.phase] || ""} · Nhận trả lời tới ${fmtDate(r.payload?.closesAt)}` : `Đến hạn ôn: ${fmtDate(r.payload?.dueAt)}`}</p>
           <p className="mt-1 text-sm font-semibold">Trạng thái: {stateLabel}{mine ? " · Đồng chí đã trả lời" : type === "interactive" && open ? " · Đồng chí chưa trả lời" : ""}</p>
+          {historical && <p className="mt-1 text-sm font-semibold">Câu hỏi lịch sử của buổi đã kết thúc hoặc không còn phiên hiện tại; chỉ xem lại, không phải câu hỏi đang mở.</p>}
           <div className="mt-2 flex flex-wrap gap-2">{opts.map((o, i) => <button type="button" key={i} disabled={mine || !open || busy} onClick={() => answer(r, i)} aria-pressed={mine && Number(myAnswer.payload?.choice) === i} className={`${btnCls} border disabled:opacity-50 ${mine && Number(myAnswer.payload?.choice) === i ? "bg-[var(--app-color-brand-primary)] text-white" : ""}`}>{optionLabelVn(o)}{mine && Number(myAnswer.payload?.choice) === i ? " (đã chọn)" : ""}</button>)}</div>
           {mine && <p className="mt-2 text-sm font-semibold">{type === "interactive" && !closed ? "Đã tham gia và ghi nhận câu trả lời; kết quả công bố sau khi đóng câu hỏi."
             : myCorrectKnown ? `Đã tham gia và ghi nhận kết quả: ${myAnswer.payload.correct === "true" || myAnswer.payload.correct === true ? "trả lời đúng" : "trả lời chưa đúng"}.`
             : "Đã tham gia và ghi nhận kết quả."} Không trả lời lại để tránh ghi trùng.</p>}
           {!mine && closed && <p className="mt-2 text-sm font-semibold">Câu hỏi đã đóng; đồng chí chưa trả lời câu này.</p>}
-          {manager && type === "interactive" && open && <button type="button" aria-label={`Đóng câu hỏi: ${answerLabels[answerIndex]}`} disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
+          {manager && type === "interactive" && open && !historical && <button type="button" aria-label={`Đóng câu hỏi: ${answerLabels[answerIndex]}`} disabled={busy} onClick={() => transition(r, "closed")} className={`${btnCls} border bg-white mt-2 disabled:opacity-50`}>Đóng câu hỏi</button>}
           {showAggregate && (
             <div className="mt-3 rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm" role="region" aria-label={`Tổng hợp ẩn danh: ${answerLabels[answerIndex]}`}>
               <p className="font-bold">Tổng hợp ẩn danh{closed ? "" : " (đang nhận trả lời; đúng/sai công bố sau khi đóng)"}</p>
@@ -609,7 +624,22 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       })}
     </div>
   );
-
+  const answerCards = (type === "interactive" || type === "spaced_review") && (
+    <div className="space-y-3">
+      {currentAnswerRows.length > 0 && renderAnswerCards(currentAnswerRows)}
+      {type === "interactive" && interactiveScopeKnown && !currentAnswerRows.length && historicalAnswerRows.length > 0 && (
+        <p className="rounded-[10px] border bg-white p-4 text-center font-semibold">Chưa có câu hỏi của phiên học hiện tại.</p>
+      )}
+      {historicalAnswerRows.length > 0 && (
+        <details className="rounded-[10px] border bg-white">
+          <summary aria-label={`Câu hỏi lịch sử lớp tương tác (${historicalAnswerRows.length} câu)`} className="flex min-h-11 cursor-pointer items-center px-4 py-3 font-extrabold">
+            Câu hỏi lịch sử ({historicalAnswerRows.length}) — buổi đã kết thúc/không còn phiên hiện tại
+          </summary>
+          <div className="space-y-2 border-t border-[var(--app-color-divider)] p-3">{renderAnswerCards(historicalAnswerRows, true)}</div>
+        </details>
+      )}
+    </div>
+  );
 
   // Attendance/centralized sessions belong to the interactive-class tab only;
   // repeating the block on Bài giảng/Thư viện/Tình huống tabs was the live defect.
@@ -698,7 +728,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       </div>
       <div className="mt-3"><PaginationControls {...sessionView} label="buổi học tập trung" onPageChange={setSessionPage} /></div>
       {manager && visibleSessions.length > 0 && (() => {
-        const agg = interactivePhaseAggregate(rows);
+        const currentPromptIds = new Set(currentAnswerRows.map((r: any) => r.id));
+        const agg = interactivePhaseAggregate(rows.filter((r: any) => r.type !== "interactive"
+          || (r.payload?.kind === "prompt" ? currentPromptIds.has(r.id) : currentPromptIds.has(r.payload?.promptId))));
         // Same standard as report/backend: actual sessions only (draft/
         // approved/cancelled personnel excluded), denominator is the unique
         // roster minus excused — never present/checked, which would hide
@@ -784,7 +816,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} border bg-white`}>Hỏi AI</button>
         </nav>
       )}
-      <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{businessLabel(id)}</button>)}</nav>
+      <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }} aria-label={`Mục ${businessLabel(id)} trong ${AREAS[effectiveArea].heading}`} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{businessLabel(id)}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
       {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
@@ -832,8 +864,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </div>
       )}
       {answerCards && type === "interactive" && !manager ? (
-        <details className="rounded-[10px] border bg-white" open={visible.some(r => r.status !== "closed")}>
-          <summary className="flex min-h-11 cursor-pointer items-center px-4 py-3 font-extrabold">Câu hỏi trên lớp ({visible.length})</summary>
+        <details className="rounded-[10px] border bg-white" open={currentAnswerRows.some(r => r.status !== "closed")}>
+          <summary aria-label={`Câu hỏi trên lớp phiên hiện tại (${currentAnswerRows.length} câu)`} className="flex min-h-11 cursor-pointer items-center px-4 py-3 font-extrabold">Câu hỏi trên lớp ({currentAnswerRows.length})</summary>
           <div className="space-y-2 border-t border-[var(--app-color-divider)] p-3">{answerCards}</div>
         </details>
       ) : answerCards}
@@ -946,7 +978,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           </article>
         ))}
         {!loading && !loadError && !filteredRows.length && !planListTools && !(type === "interactive" || type === "spaced_review") && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{manager ? (listRows.length ? "Không có bản ghi phù hợp tìm kiếm/bộ lọc hiện tại." : "Chưa có dữ liệu cho mục này.") : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
-        {!loading && !loadError && (type === "interactive" || type === "spaced_review") && !visible.length && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{type === "spaced_review" ? "Chưa có câu hỏi đến hạn ôn." : "Chưa có câu hỏi trong buổi học đang mở."}</p>}
+        {!loading && !loadError && (type === "interactive" || type === "spaced_review") && !currentAnswerRows.length && !historicalAnswerRows.length && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{type === "spaced_review" ? "Chưa có câu hỏi đến hạn ôn." : "Chưa có câu hỏi trong buổi học đang mở."}</p>}
       </div>
       {filteredRows.length > 0 && <PaginationControls page={safePage} totalPages={pageCount} total={filteredRows.length} from={(safePage - 1) * pageSize + 1} to={Math.min(safePage * pageSize, filteredRows.length)} label="bản ghi" onPageChange={setListPage} />}
       {type === "register" && lockedLabels.length > 0 && <p className="text-sm font-semibold">Sổ đã khóa theo đơn vị/kỳ: {lockedLabels.join("; ")}. Đơn vị/kỳ đã khóa chỉ đọc/xuất, không ghi thêm hoặc điều chỉnh; đơn vị khác cùng kỳ vẫn ghi được.</p>}
