@@ -255,13 +255,13 @@ try {
   assert.equal(generalChat.statusCode, 200);
   assert.equal(generalBody.data.answerMode, "general");
   assert.ok(generalBody.data.answer.includes("Paris"));
-  assert.ok(generalBody.data.answer.includes("Tra cứu chung · Không phải nguồn chính thức")); assert.ok(!generalBody.data.answer.includes("Lưu ý:"));
+  assert.ok(generalBody.data.answer.includes("Tra cứu chung · Chưa kiểm chứng")); assert.ok(!generalBody.data.answer.includes("Lưu ý:"));
   assert.ok(!generalBody.data.answer.includes("[S1]"));
   assert.deepEqual(generalBody.data.sources, []);
   assert.ok(generalBody.data.warnings.includes("GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"));
   // Records cache 30s theo token: lượt thứ hai không gọi lại Apps Script.
   assert.equal(recordsCalls, 1);
-  assert.equal(openAIRequest.max_output_tokens, 800);
+  assert.equal(openAIRequest.max_output_tokens, 600);
 
   // Đang chọn Golden nhưng hỏi ngoài tài liệu: grounded không bám nguồn thì
   // chuyển tra cứu chung, không từ chối.

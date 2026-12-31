@@ -270,7 +270,7 @@ ok(syncBannerCss.includes("max-height: min(38dvh, 360px)") && syncBannerCss.incl
 ok(css.includes(".app-top-bar :where(.app-breadcrumb"), "dark header text forced light");
 ok(!read("src/App.tsx").includes('category: "Tra cứu văn bản chính sách"'), "explore news opens news tab by default");
 ok(read("src/components/CdsV2Center.tsx").includes('optionLabelVn') && read("src/components/CdsV2Center.tsx").includes("Câu hỏi trên lớp"), "interactive options Vietnamese and collapsed");
-ok(read("src/components/product/ChatComposer.tsx").includes("Không nhập nội dung mật · Đối chiếu")&&read("src/components/product/ChatComposer.tsx").includes("leading-4")&&!read("src/components/product/ChatComposer.tsx").includes("max-w-[1040px] truncate"), "AI disclaimer short, never truncated");
+ok(read("src/components/product/ChatComposer.tsx").includes("Không nhập nội dung mật · Đối chiếu")&&read("src/components/product/ChatComposer.tsx").includes("leading-4")&&read("src/components/product/ChatComposer.tsx").includes("truncate whitespace-nowrap"), "AI disclaimer short one line");
 ok(read("src/components/ResultsAndRanking.tsx").includes('>Hồ sơ</h1>'), "profile visible h1");
 // Admin shell: role badge contrast, section switch scrolls main to top,
 // no hidden duplicate heading in CdsV2Center.
@@ -992,9 +992,9 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     && css.includes("max-height:min(26dvh,220px)"),
     "real-phone AI sync detail bounded and auto-collapses to warning icon");
   ok(composer.includes("ai-composer-disclaimer")
-    && composer.includes("whitespace-normal break-words")
+    && composer.includes("truncate whitespace-nowrap")
     && css.includes(".ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }"),
-    "real-phone AI disclaimer wraps; composer inset from bottom-right overlay zone");
+    "real-phone AI disclaimer one line; composer inset from bottom-right overlay zone");
 }
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);
