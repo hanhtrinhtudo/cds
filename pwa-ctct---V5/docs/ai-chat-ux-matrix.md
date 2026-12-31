@@ -43,3 +43,39 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Vào Hỏi AI trực tiếp lần đầu: AITutor tự gọi nạp `publishedLessons` khi mount và mỗi lần mở dấu cộng/menu công cụ/Đổi tài liệu; App khử trùng lượt nạp đồng thời. Picker có trạng thái đang tải (khóa select), lỗi/stale kèm Thử lại, trống thật phân biệt lỗi; không còn phụ thuộc mở Bài học trước để thấy Golden.
 - AI focus mobile: bottom navigation gắn `app-bottom-nav--ai-focus`, CSS `display:none !important` dưới 1024px (thắng rule display cũ), tự khôi phục khi rời AI vì class chỉ áp khi `activeTab=aitutor`.
 - Local: ai-chat-ux 36/36, AI PASS, WP04 PASS (Golden 166), WP05 440, WP06 PASS, lint/build PASS. Cần upload + live verify picker Golden lần đầu và ảnh 390 không bottom nav; chưa DONE.
+
+## Đối chiếu live HEAD 4c85827 (2026-12-31)
+
+- HEAD `4c85827`, GitHub Actions #958 SUCCESS, Deploy Preview PR #4.
+- Live TEST: vào Hỏi AI trực tiếp; picker nạp tài liệu; chọn Golden và nhận câu trả lời có nguồn Golden; hội thoại gửi/nhận hoạt động.
+- Live 390px: AI focus không còn bottom navigation, sync notice dạng pill gọn không chiếm layout, Escape đóng menu/công cụ và trả focus. Live 1440px: layout desktop/hội thoại hiển thị đúng, không tràn/che composer.
+- Regression local gần nhất: ai-chat-ux 36/36, AI PASS, WP04 PASS (Golden 166), WP05 440, WP06 PASS, lint/build PASS.
+
+| # | Kết luận tại 4c85827 | Căn cứ / còn thiếu |
+|---|---|---|
+| 1 | PASS | Hỏi AI trực tiếp từ điều hướng Người học, live |
+| 2 | PASS | Composer dùng ngay, chọn tài liệu là tùy chọn; hội thoại live |
+| 3 | PASS | Header một lớp, công cụ trong dấu cộng; live 390/1440 |
+| 4 | PARTIAL | Layout/sync gọn live, chưa có số đo hội thoại ≥75% chiều cao khả dụng |
+| 5 | PARTIAL | Chưa kiểm chứng bàn phím ảo thật trên thiết bị |
+| 6 | PASS | Bong bóng AI rộng, markdown/break-words local; hội thoại live 390 đọc được |
+| 7 | PASS | Live 390/1440 không tràn ngang, không che nút gửi/composer |
+| 8 | PASS | Local đủ 320/375/390/768/1024/1280/1440/1920; live xác nhận 390/1440 |
+| 9 | PARTIAL | Live gửi/nhận, picker và Golden; chưa đủ live câu sai/tóm tắt/ôn tập/câu tiếp nối trong cùng đợt |
+| 10 | PARTIAL | Local giữ tin/retry/chống trùng/draft; chưa lỗi mạng/API-retry live |
+| 11 | PARTIAL | Guard kỳ kiểm tra chính thức giữ nguyên local; chưa chặn live trong kỳ TEST |
+| 12 | PASS | Nguồn Golden hiển thị live; cảnh báo dữ liệu nhạy cảm giữ nguyên |
+| 13 | PASS | AI/WP04/WP05/WP06 regression local PASS; Golden live có nguồn |
+| 14 | PASS | Lint/build local PASS; Actions #958 SUCCESS tại HEAD 4c85827 |
+| 15 | PARTIAL | Có ảnh/bằng chứng sau 390/1440 và phiên AI TEST; thiếu ảnh trước để đối chiếu trước/sau |
+
+**Tổng: 9 PASS, 6 PARTIAL (4, 5, 9, 10, 11, 15). Chưa DONE.**
+
+## Khắc phục live HEAD 4c85827 — preset UNGROUNDED + sync pill (2026-12-31)
+
+- Nguyên nhân preset: Tóm tắt yêu cầu “3 ý + áp dụng địa phương”, Ôn tập yêu cầu “tạo câu hỏi”, Giải thích câu sai trộn câu sai lượt luyện khác chủ đề; các yêu cầu diễn giải/tạo nội dung xung đột extractive guard chỉ công bố câu nguyên văn có `[S#]`, nên model trả paraphrase bị `UNGROUNDED` dù hỏi tay đúng Golden grounded. Summary/review còn gửi `exactArg.wrongAnswers`, làm truy xuất ưu tiên câu sai cũ thay tài liệu đã chọn.
+- Sửa frontend: preset dùng exact selected title + version + source, chỉ bám học liệu đã duyệt và căn cứ nguyên văn; bỏ áp dụng địa phương/tạo câu hỏi. Giải thích câu sai chỉ dùng câu sai khớp tài liệu/ngữ cảnh chính xác; nếu Golden không có câu sai khớp thì nêu nội dung cốt lõi của đúng Golden. Summary/review không gửi wrongAnswers/questionText cũ. Retry giữ nguyên preset task.
+- Sửa guard/backend prompt: `canonicalAIQuestion` chuẩn hóa summary/review/concept/scenario/explain_wrong theo exact lesson/topic/version/source; retrieval/relevance chỉ dùng wrongAnswers cho `explain_wrong`; prompt yêu cầu chọn một câu nguyên văn, không diễn giải/tạo câu hỏi/ví dụ ngoài nguồn. Không giả nguồn, không nới citation guard/RBAC.
+- Sync pill: bỏ `position:absolute` phủ hội thoại; đưa pill + panel mở rộng vào flow phía trên workspace, panel tối đa `30dvh` cuộn nội bộ. Ở 390px/chiều cao thấp, pill chiếm chiều cao riêng nên không che text hội thoại/composer; hội thoại co trong flex còn lại.
+- Local: ai-chat-ux 51/51 (summary/review/explain_wrong exact Golden title/version/source, retrieval 1 nguồn, prompt aligned, grounded citation `golden-v1`), AI PASS, Golden 166, WP04 PASS, WP05 440 + responsive, WP06 PASS, lint/build PASS.
+- Cần upload + live verify lại 3 preset với Golden và sync pill 390/chiều cao thấp; chưa DONE.
