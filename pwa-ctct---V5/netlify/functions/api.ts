@@ -468,13 +468,53 @@ async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{te
     ]);
     const sectionText=substantiveLessonText(collect(sections?.items??sections).join("\n"),title);
     const summaryText=substantiveLessonText(collect(summary).join("\n"),title);
-    const text=(sectionText||summaryText).slice(0,45000);
-    return{text,row,diagnostic:text?"legacy_catalog_indexed":"legacy_catalog_extract_empty"};
+    const catalogText=(sectionText||summaryText).slice(0,45000);
+    if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed"};
+    // Live đoàn kết: catalog khớp đúng file và viewer Drive hiện PDF 27
+    // trang, nhưng sections/summary rỗng. Chỉ sau khi catalog xác minh
+    // fileId thuộc danh mục học liệu mới tải PDF legacy từ Drive, kiểm
+    // magic bytes/dung lượng rồi inflate text; không dùng metadata.
+    const cacheKey=`legacy:${legacyFileId}`;
+    let pdfText=lessonPdfTextCache.get(cacheKey)||"";
+    if(!pdfText){
+      let downloadFailed=false,sawPdf=false;
+      for(const url of [
+        `https://drive.usercontent.google.com/download?id=${encodeURIComponent(legacyFileId)}&export=download&confirm=t`,
+        `https://drive.google.com/uc?export=download&id=${encodeURIComponent(legacyFileId)}`
+      ]){
+        try{
+          const r=await fetch(url,{signal:AbortSignal.timeout(20_000),redirect:"follow"});
+          const declared=Number(r.headers.get("content-length")||0);
+          if(!r.ok||declared>12_000_000){downloadFailed=true;continue;}
+          const bytes=new Uint8Array(await r.arrayBuffer());
+          if(bytes.length>12_000_000||Buffer.from(bytes.slice(0,5)).toString("latin1")!=="%PDF-"){downloadFailed=true;continue;}
+          sawPdf=true;
+          pdfText=substantiveLessonText(extractPdfText(bytes),title);
+          if(pdfText){lessonPdfTextCache.set(cacheKey,pdfText);if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);break;}
+        }catch{downloadFailed=true;}
+      }
+      if(!pdfText)return{text:"",row,diagnostic:sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed"};
+    }
+    return{text:pdfText.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed"};
   }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"};}
 }
 async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any){
   lastLessonContentDiagnostic="not_attempted";
   const titleNorm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
+  // Tài liệu người học chọn là legacy cds_material_<fileId>: exact file đó
+  // thắng lesson record trùng tiêu đề. Trước đây code enrich record trùng
+  // tiêu đề, sections legacy rỗng rồi dừng, không hề tải PDF đang xem.
+  const selectedFileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
+  if(String(ctx.recordId||"").startsWith("cds_material_")&&selectedFileId){
+    const legacy=await legacyCatalogText(ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""));
+    lastLessonContentDiagnostic=legacy.diagnostic;
+    if(legacy.text&&legacy.row){
+      return [...records,{id:String(ctx.recordId),type:"lesson",status:"published",payload:{
+        title:String(legacy.row["tieu-de"]||legacy.row.title||ctx.lessonTitle||"Tài liệu học tập"),
+        topicId:String(ctx.topicId||ctx.recordId),source:String(legacy.row.source||legacy.row.nguon||legacy.row["chu-de"]||ctx.source||"Tài liệu học tập"),
+        versionLabel:String(legacy.row.versionLabel||legacy.row.version||ctx.versionLabel||"Hiện hành"),fileId:selectedFileId,content:legacy.text,contentExtracted:true}}];
+    }
+  }
   const scoped=records.filter((r:any)=>r?.type==="lesson"&&r?.status==="published"&&r?.payload?.fileId
     &&String(r.payload.content||"").trim().length<30
     &&(!ctx.recordId&&!ctx.fileId&&!ctx.lessonTitle
@@ -496,7 +536,9 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
       }catch{lastLessonContentDiagnostic="backend_timeout_or_network";}
       // Backend Apps Script không inflate PDF: tải file đã xác thực quyền và
       // trích xuất tại Netlify. Cache theo fileId+sha trong instance ấm.
-      if(String(r.payload.fileExt||"").toLowerCase()==="pdf"||/\.pdf$/i.test(String(r.payload.fileName||""))){
+      // Không tin fileExt/fileName (live có thể thiếu/lệch): luôn thử tải
+      // file hiện hành đã xác thực quyền và sniff magic bytes %PDF-.
+      {
         const cacheKey=`${r.payload.fileId}:${r.payload.fileSha256||""}`;
         let text=lessonPdfTextCache.get(cacheKey)||"";
         if(!text){
@@ -504,7 +546,9 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
             const out=await backendAction(event,{action:"lesson_file_download",fileId:r.payload.fileId});
             const encoded=String(out?.data?.file?.dataBase64||"");
             if(out?.r.ok&&out.data?.ok!==false&&encoded){
-              text=substantiveLessonText(extractPdfText(Buffer.from(encoded,"base64")),title);
+              const bytes=Buffer.from(encoded,"base64");
+              if(bytes.slice(0,5).toString("latin1")==="%PDF-")text=substantiveLessonText(extractPdfText(bytes),title);
+              else lastLessonContentDiagnostic="lesson_file_not_pdf";
               if(text){lessonPdfTextCache.set(cacheKey,text);if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);}
             }else lastLessonContentDiagnostic=String(out?.data?.code||"lesson_file_download_failed").slice(0,80);
           }catch{lastLessonContentDiagnostic="lesson_file_download_timeout";}
@@ -519,7 +563,8 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
       if(legacy.text){
         r.payload={...r.payload,content:legacy.text,contentExtracted:true};
         lastLessonContentDiagnostic=legacy.diagnostic;
-      }else if(!/ocr_required|download/.test(lastLessonContentDiagnostic))lastLessonContentDiagnostic=legacy.diagnostic;
+      }else if(lastLessonContentDiagnostic==="not_attempted"||lastLessonContentDiagnostic==="extract_empty")lastLessonContentDiagnostic=legacy.diagnostic;
+      else lastLessonContentDiagnostic=`${lastLessonContentDiagnostic}+${legacy.diagnostic}`.slice(0,120);
     }
     return records;
   }
