@@ -360,7 +360,7 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
   const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
   const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,4,aiScopeForContext(ctx),{allowTestSources});
-  return relevantSourcesForContext(found,ctx);
+  return relevantSourcesForContext(found,ctx,question);
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
@@ -397,6 +397,11 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     : "FAST";
 
   const aiCtx=normalizeAIContext(payload);
+  // Bản UI cũ/cache suy task summary/review/concept từ mode cho mọi câu tự
+  // do. Chỉ preset rõ ràng (hoặc explain_wrong từ ngữ cảnh câu sai) mới giữ
+  // task; còn lại bỏ task để phân loại theo chính câu hỏi, tránh khóa câu
+  // tra cứu chung và tránh canonical hóa câu Golden tự do thành concept.
+  if(aiCtx.task&&aiCtx.taskOrigin!=="preset"&&!(aiCtx.task==="explain_wrong"&&aiCtx.taskOrigin==="context"))delete aiCtx.task;
   // Verified context and the source record list are independent backend
   // calls; running them in parallel keeps two Apps Script round-trips from
   // stacking in front of the model call inside the function time budget.
