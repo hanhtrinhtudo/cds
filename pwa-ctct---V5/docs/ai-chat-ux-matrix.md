@@ -95,3 +95,20 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Sửa guard: canonical chỉ cho preset/context explain_wrong; retrieval câu tự do chỉ dùng chính câu hỏi (không chèn tiêu đề tài liệu đang chọn), relevance câu tự do theo câu hỏi nên Golden không còn “liên quan” với câu ngoài tài liệu; câu Golden tự do giữ nguyên prompt và vẫn grounded theo exact topic/version/source. Không giả nguồn; exam/RBAC/sensitive giữ nguyên.
 - Test mô phỏng payload live cũ: handler nhận task summary/concept không taskOrigin + đang chọn Golden → general Paris `answerMode=general`, sources rỗng, không citation; Golden task concept không origin → grounded `golden-v1`. ai-chat-ux 62/62, test:ai PASS, WP04 PASS (Golden 166), WP05 440, WP06 integration 28/28, lint/build PASS, preview-function bundle chứa general/taskOrigin.
 - File cần upload PR #4: `src/components/AITutor.tsx`, `src/utils/aiGuard.ts`, `netlify/functions/api.ts`, `scripts/ai-chat-ux.test.mts`, `scripts/ai-openai.test.mts`, `docs/ai-chat-ux-matrix.md`. Chưa DONE cho tới live verify general + Golden + preset tại HEAD mới.
+
+## AI CHAT UX FINAL CLOSURE — local sau HEAD 5eb1ded (2026-12-31)
+
+- Hội thoại ≥75%: sync collapsed chuyển vào header AI 56px (nút biểu tượng + nhãn gọn, panel chi tiết overlay khi bấm Xem); ngữ cảnh tài liệu chuyển vào dòng phụ header, chi tiết/Đổi/Bỏ chọn trong popover; bỏ chip riêng trên composer. Disclaimer bảo mật một dòng 11px/16px. Ngân sách ngoài hội thoại khi composer một dòng, menu đóng: header 56 + composer 72 = 128px; hội thoại đạt 77,5% tại 568px, 80,8% tại 667px, 84,8% tại 844px (chưa tính safe-area). Cần đo DOM/pixel live trên HEAD cuối với sync collapsed + đã chọn tài liệu.
+- Cảnh báo trùng: general chỉ nhãn “Tra cứu chung · Không phải nguồn chính thức” một lần, UI lọc warning general trùng; grounded chỉ nhãn “Học liệu đã duyệt · <version>” + citation, nguồn/phiên bản chi tiết ở Nguồn tham khảo; bỏ footer “Lưu ý” lặp mỗi answer. Cảnh báo mật/đối chiếu văn bản chính thức giữ cố định một dòng dưới composer.
+- Tóm tắt/Ôn tập: preset trích xuất xác định từ nguồn đã duyệt, không qua diễn giải model, không nới guard. Tóm tắt = tối đa 3 câu trung tâm nguyên văn; Ôn tập = tối đa 3 câu tự kiểm tra (ưu tiên câu khác tóm tắt) kèm đáp án đối chiếu nguyên văn + citation. Hai answer khác nhau cả khi nguồn chỉ một câu (khác khung/mục đích).
+- Local PASS: ai-chat-ux 75/75, test:ai handler (general/Golden/preset/exam/backend-down), WP-01, WP-02, WP-03 batch1–4, WP-04 (Golden 166), WP-05 440 + responsive, WP-06 toàn suite, lint, build.
+- Chưa DONE: cần upload HEAD mới, CI SUCCESS, live Preview đúng HEAD cho free/follow-up/Golden/summary/review/explain-wrong; network/API error + draft/retry/dedupe; điện thoại thật mở bàn phím; chặn AI trong kỳ kiểm tra chính thức TEST; đo hội thoại ≥75% live; ảnh trước/sau. Không chuyển PARTIAL thành PASS từ mã nguồn/local.
+
+| # | Trạng thái chờ live HEAD cuối | Còn thiếu |
+|---|---|---|
+| 4 | PARTIAL | Đo live ≥75% với sync collapsed + selected doc |
+| 5 | PARTIAL | Bàn phím thật trên điện thoại |
+| 9 | PARTIAL | Live đủ free/follow/Golden/summary/review/wrong tại HEAD cuối |
+| 10 | PARTIAL | Live network/API error, draft, retry, dedupe |
+| 11 | PARTIAL | Live chặn kỳ kiểm tra chính thức TEST |
+| 15 | PARTIAL | Ảnh trước/sau desktop/mobile tại HEAD cuối |
