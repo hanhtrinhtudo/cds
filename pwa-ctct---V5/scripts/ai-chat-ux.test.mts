@@ -19,14 +19,14 @@ ok(composer.includes("isComposing")&&composer.includes("event.shiftKey")&&compos
 ok(composer.includes("env(safe-area-inset-bottom)")&&ai.includes("visualViewport"),"safe-area/dynamic viewport");
 ok(composer.includes('aria-label="Mở công cụ hỗ trợ học tập"')&&ai.includes('role="dialog"'),"plus bottom sheet");
 for(const label of ["Giải thích câu sai","Giải thích khái niệm","Tóm tắt","Ôn tập","Tình huống"]) ok(ai.includes(label),`preset ${label}`);
-ok(ai.includes("Ngữ cảnh:")&&ai.includes("Bỏ chọn tài liệu"),"context chip");
+ok(ai.includes("Tài liệu đang chọn:")&&ai.includes("Bỏ chọn tài liệu"),"context chip");
 ok(ai.includes("reuseExistingMessage")&&ai.includes("Thử lại"),"retry no duplicate");
 ok(ai.includes("sessionStorage")&&ai.includes("cds_ai_draft"),"draft retained");
 ok(ai.includes("activeOfficialExam")&&ai.includes("Không nhập nội dung mật")||composer.includes("Không nhập nội dung mật"),"exam block + warning");
 ok(ai.includes("isNearBottomRef"),"smart autoscroll");
 ok(app.includes("syncSlot={renderSyncBanners(true)}")&&ai.includes("{syncSlot}")&&css.includes(".app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}"),"collapsed sync lives in AI header, consumes no conversation height");
-ok(!ai.includes('className="mx-auto w-full max-w-[1040px] px-2 pt-1.5')&&ai.includes("Ngữ cảnh:"),"selected document context in header, no separate bottom chip height");
-ok(composer.includes("truncate whitespace-nowrap")&&composer.includes("text-[10.5px] leading-4"),"security disclaimer one compact line");
+ok(!ai.includes('className="mx-auto w-full max-w-[1040px] px-2 pt-1.5')&&ai.includes("Tài liệu đang chọn:"),"selected document context in header, no separate bottom chip height");
+ok(!composer.includes("truncate whitespace-nowrap")&&composer.includes("text-[10px] leading-4"),"security disclaimer one compact line, never ellipsized");
 // Ngân sách ngoài hội thoại: header 56 + composer 1 dòng (pt6+44+disclaimer18+pb4=72)=128px.
 for(const h of [568,667,740,844,900]) ok((h-128)/h>=0.75,`conversation >=75% viewport height ${h}px with sync collapsed + selected doc`);
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
@@ -102,7 +102,7 @@ ok(groundedOnce.ok&&groundedOnce.answer.startsWith("Học liệu đã duyệt")&
 console.log(`AI FINAL CLOSURE PASS ${n}/${n}`);
 
 // Live 9df922f: title diacritics clipped; review numbering restarted at 1.
-ok(ai.includes('whitespace-nowrap py-0.5 text-[17px] leading-[1.45]')&&!ai.includes('truncate leading-tight">AI Chính trị viên')&&css.includes('.ai-chat-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }'),"AI header safe-area + line-height do not clip Vietnamese diacritics");
+ok(ai.includes('ai-chat-title whitespace-nowrap py-0.5')&&css.includes('.ai-chat-title { font-size: 16px !important;')&&!ai.includes('truncate leading-tight">AI Chính trị viên')&&css.includes('.ai-chat-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }'),"AI header safe-area + line-height do not clip Vietnamese diacritics");
 const reviewBlocks=parseTutorTextBlocks(review.answer);
 const reviewLists=reviewBlocks.filter(block=>block.kind==="numberedList");
 ok(reviewLists.length===1&&reviewLists[0].items.length>=2&&reviewLists[0].items.every(item=>item.includes("Tự kiểm tra:")&&item.includes("\nĐáp án đối chiếu:")),"review answer keys stay inside one numbered list");
@@ -116,7 +116,7 @@ console.log(`AI HEADER/REVIEW NUMBERING PASS ${n}/${n}`);
 ok(isAISmallTalk("xin chào")&&isAISmallTalk("Cảm ơn!")&&!isAISmallTalk("xin chào, thủ đô Pháp là gì?"),"small-talk only pure greeting/thanks");
 ok(aiSmallTalkAnswer("xin chào").startsWith("Chào đồng chí")&&!aiSmallTalkAnswer("xin chào").includes("Tra cứu chung"),"greeting answer has no general-lookup label");
 ok(ai.includes("messages.slice(-4)")&&ai.includes("content.slice(0, 500)")&&!ai.includes("weakTopics:"),"AI payload trimmed: last 4 messages x500, no weakTopics/description dump");
-ok(composer.includes("Không nhập nội dung mật · Đối chiếu nguồn chính thức.")&&composer.includes("truncate whitespace-nowrap"),"disclaimer short one line");
+ok(composer.includes("Không nhập nội dung mật · Đối chiếu nguồn.")&&!composer.includes("truncate"),"disclaimer short one line, no ellipsis");
 const apiSource=read("netlify/functions/api.ts");
 ok(apiSource.includes("needsRecords")&&apiSource.includes("qualityRecordsCache")&&apiSource.includes("deterministicGroundedQuote")&&apiSource.includes("timingsMs"),"handler skips records for general/small-talk, caches records, deterministic grounded, timings");
 console.log(`AI LATENCY/SMALL-TALK PASS ${n}/${n}`);
@@ -136,19 +136,32 @@ console.log(`AI MOBILE KEYBOARD PASS ${n}/${n}`);
 ok(app.includes("window.setTimeout(() => setAiSyncExpanded(false), 10000)")&&app.includes('closest(".app-sync-banners-ai")')&&app.includes('event.key === "Escape"'),"AI sync detail auto-collapses, outside tap/Escape closes, warning icon remains");
 ok(app.includes("onPointerDown={() => setAiSyncInteraction")&&app.includes("onFocusCapture={() => setAiSyncInteraction"),"interacting with AI sync panel resets auto-collapse timer");
 ok(css.includes("width:min(86vw,340px)")&&css.includes("max-height:min(26dvh,220px)")&&css.includes("overscroll-behavior:contain"),"mobile AI sync panel bounded, internal scroll, does not cover conversation excessively");
-ok(composer.includes('disclaimer = "Không nhập nội dung mật · Đối chiếu nguồn chính thức."')&&composer.includes("ai-composer-disclaimer")&&composer.includes("truncate whitespace-nowrap"),"mobile disclaimer one compact line");
+ok(composer.includes('disclaimer = "Không nhập nội dung mật · Đối chiếu nguồn."')&&composer.includes("ai-composer-disclaimer")&&!composer.includes("truncate"),"mobile disclaimer one compact line, readable in full");
 ok(composer.includes("ai-composer-form")&&css.includes(".ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }")&&css.includes(".ai-composer-disclaimer { padding-right: max(8px, env(safe-area-inset-right));"),"composer/send/disclaimer inset from bottom-right browser/system overlay zone");
 console.log(`AI REAL-PHONE OVERLAY/SYNC PASS ${n}/${n}`);
 
 // Ảnh điện thoại 20:44 + duyệt 2026-12-31: header/nhãn/actions/typography.
-ok(ai.includes('whitespace-nowrap py-0.5 text-[17px]')&&ai.includes('min-[380px]:flex')&&app.includes('hasSeriousSyncBanner ? <AlertTriangle')&&app.includes('h-10 w-10 shrink-0'),"full AI title on mobile; sync icon compact only when warning exists");
+ok(ai.includes('ai-chat-title whitespace-nowrap py-0.5')&&ai.includes('min-[380px]:flex')&&app.includes('hasSeriousSyncBanner ? <AlertTriangle')&&app.includes('h-10 w-10 shrink-0'),"full AI title on mobile; sync icon compact only when warning exists");
 ok(bubble.includes('aria-label="Sao chép câu trả lời"')||bubble.includes('Sao chép câu trả lời'),'copy action under AI answer');
 ok(bubble.includes('Câu trả lời hữu ích')&&bubble.includes('Câu trả lời chưa tốt')&&bubble.includes('Tạo lại câu trả lời')&&bubble.includes('Chỉnh sửa câu hỏi'),"like/dislike/regenerate/edit-question actions under AI answer");
 ok(ai.includes('cds_ai_feedback')&&ai.includes('chỉ lưu trên thiết bị này, không giả')&&ai.includes('navigator.clipboard.writeText'),"feedback local-only honest storage; copy uses clipboard");
 ok(ai.includes('prompt: { text: question, mode: requestMode, task: customTask }')&&ai.includes('reuseExistingMessage')&&ai.includes('ai-question-input'),"regenerate reuses question without duplicate; edit restores composer");
 ok(composer.includes('ai-composer-textarea')&&css.includes('.ai-composer-textarea::-webkit-scrollbar')&&css.includes('scrollbar-width: none'),"composer stray vertical scrollbar hidden");
-ok(ai.includes('text-[15px] leading-6')&&ai.includes('canScrollDown')&&ai.includes('Cuộn xuống nội dung mới nhất'),"mobile typography compact; scroll-down cue when more content");
+ok(ai.includes('text-[14.5px] leading-[22px]')&&ai.includes('canScrollDown')&&ai.includes('Cuộn xuống nội dung mới nhất'),"mobile typography compact; scroll-down cue when more content");
 ok(isHistoryPoliticsAIQuestion('Cho tôi biết về Hoàng Hoa Thám')&&isHistoryPoliticsAIQuestion('Quy định chính trị này thế nào?')&&!isHistoryPoliticsAIQuestion('Thủ đô của Pháp là gì?'),"history/politics questions detected for approved-source priority");
 ok(apiSource.includes('isHistoryPoliticsAIQuestion(question)')&&AI_GENERAL_SYSTEM_INSTRUCTION.includes('không quá khoảng 180 từ')&&AI_GENERAL_SYSTEM_INSTRUCTION.includes('không khẳng định năm sinh'),"history/politics fetch approved records first; general answer concise and cautious");
 ok(apiSource.includes('maxOutputTokens: mode==="FAST"?600:900'),"general answer default length capped");
 console.log(`AI MOBILE POLISH/ACTIONS PASS ${n}/${n}`);
+
+// Ảnh điện thoại 22:08 HEAD 47c751b: disclaimer vẫn cắt, ngữ cảnh Dân tộc
+// tôn giáo cạnh câu Hoàng Hoa Thám, sai tên thật/địa danh, greeting có
+// actions thừa, nút cuộn che chữ, font/header còn lớn.
+const correctedGeneral=formatGeneralAIAnswer("- Tên thật là Đề Thám.\n- Lãnh đạo nghĩa binh tại Yên Thế (Bắc Giang).");
+ok(correctedGeneral.includes("Tên thật là Trương Văn Thám")&&correctedGeneral.includes("“Đề Thám” là tên gọi quen thuộc")&&!correctedGeneral.includes("Tên thật là Đề Thám"),"Đề Thám is not presented as real name");
+ok(correctedGeneral.includes("Bắc Giang cũ, nay thuộc tỉnh Bắc Ninh")&&AI_GENERAL_SYSTEM_INSTRUCTION.includes("Phân biệt tên thật với biệt danh")&&AI_GENERAL_SYSTEM_INSTRUCTION.includes("phân biệt tên cũ và tên hiện nay"),"historical place name distinguished old/current");
+ok(ai.includes('response.answerMode === "general"')&&ai.includes('setSelectedTopicId("")')&&ai.includes('Tài liệu đang chọn:')&&!ai.includes('Ngữ cảnh: ${'),"general answer clears unrelated selected-document context from header");
+ok(read("src/services/aiService.ts").includes('answerMode?: "grounded" | "general"'),"answerMode plumbed from handler to UI");
+ok(ai.includes('isSmallTalkQuestion(prompt.text)')&&ai.includes('actions={message.role === "model" && !(prompt'),"greeting answer has no copy/feedback/regenerate/edit row");
+ok(ai.includes('ai-scroll-down')&&css.includes('.ai-scroll-down { width: 36px !important; height: 36px !important; min-height: 36px !important; }')&&ai.includes('bg-[var(--app-color-surface)]/90'),"scroll-down cue small/translucent, covers less text");
+ok(css.includes('.ai-chat-title { font-size: 16px !important;')&&ai.includes('text-[14.5px] leading-[22px]'),"mobile AI title/body typography reduced");
+console.log(`AI REAL-PHONE 47c751b FIX PASS ${n}/${n}`);
