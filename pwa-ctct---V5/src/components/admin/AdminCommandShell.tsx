@@ -118,38 +118,38 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
   };
 
   return (
-    <div className="flex h-dvh min-h-dvh w-screen flex-col overflow-hidden bg-[var(--app-color-bg)] text-[var(--app-color-text-primary)]" id="admin-command-shell">
-      <header className="shrink-0 border-b border-white/10 bg-[var(--app-color-brand-primary-dark)] px-3 py-2 text-white md:px-5" id="admin-command-topbar">
-        <div className="mx-auto flex min-h-14 max-w-[1440px] items-center justify-between gap-3">
+    <div className="flex h-dvh min-h-dvh w-full min-w-0 max-w-full flex-col bg-[var(--app-color-bg)] text-[var(--app-color-text-primary)]" id="admin-command-shell">
+      <header className="min-w-0 shrink-0 border-b border-white/10 bg-[var(--app-color-brand-primary-dark)] px-2 py-2 text-white sm:px-3 md:px-5" id="admin-command-topbar">
+        <div className="mx-auto flex min-h-14 w-full min-w-0 max-w-[1440px] items-center justify-between gap-2 sm:gap-3">
           <div className="admin-top-brand flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] sm:h-11 sm:w-11 border border-[var(--app-color-on-dark-border)] bg-white/[.08] text-[var(--app-color-on-dark-accent)]">
               <span aria-hidden="true" className="inline-flex"><ShieldCheck size={22} /></span>
             </div>
-            <div className="min-w-0">
-              <p className="text-title font-extrabold uppercase leading-tight tracking-wide break-words">
+            <div className="min-w-0 flex-1">
+              <p className="text-title font-extrabold uppercase leading-tight tracking-wide break-words [overflow-wrap:anywhere]">
                 BAN CHQS XÃ YÊN THẾ
               </p>
-              <AppCaption color="inverse" className="admin-top-user-unit leading-tight break-words">
+              <AppCaption color="inverse" className="admin-top-user-unit leading-tight break-words [overflow-wrap:anywhere]">
                 Trung tâm Giáo dục Chính trị số
               </AppCaption>
             </div>
           </div>
 
-          <div className="admin-top-actions flex shrink-0 items-center gap-2">
-            <div className="admin-top-user hidden text-right sm:block">
+          <div className="admin-top-actions flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="admin-top-user hidden max-w-56 text-right lg:block">
               <AppCaption color="inverse" className="block font-bold">{adminProps.currentUser.fullName}</AppCaption>
               <Badge variant="inverse" className="mt-1">
                 {roleLabelOf(adminProps.currentUser.role)}
               </Badge>
             </div>
-            {onPreviewLearner && <Button type="button" variant="onDark" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="min-w-11 shrink-0 !px-2 sm:!px-3.5" leftIcon={<Eye size={20} aria-hidden="true" />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
+            {onPreviewLearner && <Button type="button" variant="onDark" size="sm" onClick={onPreviewLearner} aria-label="Xem trước giao diện người học" className="w-11 min-w-11 shrink-0 !px-0 lg:w-auto lg:!px-3.5" leftIcon={<Eye size={20} aria-hidden="true" />}><span className="hidden lg:inline">Xem trước người học</span></Button>}
             <Button
               type="button"
               variant="onDark"
               size="sm"
               onClick={onLogout}
               aria-label="Đăng xuất"
-              className="min-w-11 shrink-0 !px-2 sm:!px-3.5"
+              className="w-11 min-w-11 shrink-0 !px-0 sm:w-auto sm:!px-3.5"
               leftIcon={<LogOut size={20} aria-hidden="true" />}
             >
               <span className="hidden sm:inline">Đăng xuất</span>
@@ -162,14 +162,14 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
         Khu vực quản trị: {{ overview: "Tổng quan", plan: "Kế hoạch", education: "Tổ chức giáo dục", exams: "Kiểm tra", force: "Người học", quality: "Chất lượng", reports: "Báo cáo", system: "Quản trị" }[effectiveSection]}
       </p>
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
         <AdminCommandNav
           active={effectiveSection}
           allowedSections={allowedSections}
           onChange={next => selectSection(next, next === "force" ? "force" : next === "quality" ? "quality" : next === "reports" ? "reports" : "dashboard")}
         />
-        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
-          <div className="mx-auto w-full max-w-[1440px] p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:p-5 lg:p-8">
+        <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" id="admin-command-main">
+          <div className="mx-auto w-full min-w-0 max-w-[1440px] p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:p-5 lg:p-8">
             {renderSection()}
           </div>
         </main>

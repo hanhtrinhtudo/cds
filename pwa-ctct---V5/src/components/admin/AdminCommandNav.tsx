@@ -24,8 +24,8 @@ export interface AdminCommandNavProps {
 export default function AdminCommandNav({ active, allowedSections, onChange }: AdminCommandNavProps) {
   const visibleItems = allowedSections ? items.filter(item => allowedSections.includes(item.id)) : items;
   return (
-    <nav aria-label="Điều hướng quản trị" className="shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
-      <div className="app-admin-nav-scroll flex gap-1 overflow-x-auto px-2 py-2 md:flex-col md:overflow-visible md:p-3" role="group" aria-label="Phân hệ quản trị">
+    <nav aria-label="Điều hướng quản trị" className="min-w-0 shrink-0 border-b border-[var(--app-color-divider)] bg-[var(--app-color-surface)] md:w-60 md:border-b-0 md:border-r">
+      <div className="app-admin-nav-grid grid grid-cols-4 gap-1 px-2 py-2 md:flex md:flex-col md:p-3" role="group" aria-label="Phân hệ quản trị">
         {visibleItems.map(item => {
           const Icon = item.icon;
           const selected = active === item.id;
@@ -35,10 +35,10 @@ export default function AdminCommandNav({ active, allowedSections, onChange }: A
               type="button"
               aria-current={selected ? "page" : undefined}
               onClick={() => onChange(item.id)}
-              className={`motion-interactive app-admin-nav-item flex min-h-11 min-w-11 shrink-0 items-center gap-2 rounded-[9px] px-3 text-left md:w-full ${selected ? "is-active bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
+              className={`motion-interactive app-admin-nav-item flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-[9px] px-1 py-1.5 text-center md:min-h-11 md:w-full md:flex-row md:justify-start md:gap-2 md:px-3 md:text-left ${selected ? "is-active bg-[var(--app-color-brand-primary)] text-white" : "text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)]"}`}
             >
               <span aria-hidden="true" className="inline-flex shrink-0"><Icon size={20} /></span>
-              <AppCaption as="span" color={selected ? "inverse" : "default"} className={selected ? "font-extrabold" : "font-bold"}>
+              <AppCaption as="span" color={selected ? "inverse" : "default"} className={`min-w-0 break-words leading-tight [overflow-wrap:anywhere] ${selected ? "font-extrabold" : "font-bold"}`}>
                 {item.label}
               </AppCaption>
             </button>
