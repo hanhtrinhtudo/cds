@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
 const app=read("src/App.tsx"), ai=read("src/components/AITutor.tsx"), bubble=read("src/components/product/ChatBubble.tsx"), composer=read("src/components/product/ChatComposer.tsx"), css=read("src/index.css");
@@ -23,7 +23,7 @@ ok(ai.includes("reuseExistingMessage")&&ai.includes("Thử lại"),"retry no dup
 ok(ai.includes("sessionStorage")&&ai.includes("cds_ai_draft"),"draft retained");
 ok(ai.includes("activeOfficialExam")&&ai.includes("Không nhập nội dung mật")||composer.includes("Không nhập nội dung mật"),"exam block + warning");
 ok(ai.includes("isNearBottomRef"),"smart autoscroll");
-ok(app.includes("renderSyncBanners(activeTab === \"aitutor\")")&&css.includes(".app-sync-banners-ai{position:absolute"),"AI sync floating compact, no layout/composer cover");
+ok(app.includes("renderSyncBanners(activeTab === \"aitutor\")")&&css.includes(".app-sync-banners-ai{position:relative")&&css.includes("max-height:min(30dvh,240px)"),"AI sync in-flow compact, never covers conversation/composer at 390/low height");
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
 ok(ai.includes('event.key !== "Escape"')&&ai.includes("menuButtonRef.current?.focus()")&&ai.includes("toolsButtonRef.current?.focus()"),"Escape closes menu/tools and returns focus");
 ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"document select clears stale exact context and confirms");
@@ -45,3 +45,24 @@ ok(ai.includes('initialTopicsLoadRef')&&ai.includes('const openTools')&&ai.inclu
 ok(ai.includes('Đang tải tài liệu đã phát hành...')&&ai.includes('topicsLoadError')&&ai.includes('Chưa có tài liệu đã phát hành'),'picker loading/error/empty states');
 ok(app.includes('publishedTopicsLoadRef'),'published topics concurrent loads deduped');
 console.log(`AI LIVE FIX PASS ${n}/${n}`);
+
+// Live 4c85827: presets with Golden context were UNGROUNDED while manual
+// factual question grounded. Preset wording must not ask model to paraphrase,
+// invent review questions/local examples against extractive guard; stale
+// wrong answers must not pollute summary/review retrieval.
+ok(ai.includes("Chỉ bám đúng học liệu đã duyệt")&&!ai.includes("điểm áp dụng tại địa phương")&&!ai.includes("Tạo câu hỏi ôn tập"),"presets grounded exact material, no paraphrase/invented questions");
+ok(ai.includes("wrongAnswers: inferredTask === \"explain_wrong\" ? ownWrongAnswers : []"),"summary/review do not send stale wrong answers");
+ok(ai.includes("không trộn câu sai của lượt")&&ai.includes("lastQuestion.task"),"explain-wrong filters unrelated wrong; retry keeps preset task");
+const goldenCtx:any={task:"summary",lessonTitle:GOLDEN_LESSON.title,topicId:"topic_wp04_golden_run",topicTitle:GOLDEN_LESSON.title,versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,wrongAnswers:[{questionText:"Câu sai khác chủ đề về biên chế",topicTitle:"Chuyên đề khác"}]};
+for(const task of ["summary","review","explain_wrong"]){
+  const ctx={...goldenCtx,task,wrongAnswers:task==="explain_wrong"?[]:goldenCtx.wrongAnswers};
+  const q=canonicalAIQuestion(task==="summary"?"Tóm tắt; nêu 3 ý và điểm áp dụng địa phương":task==="review"?"Tạo câu hỏi ôn tập":"Giải thích câu sai",ctx);
+  ok(q.includes(GOLDEN_LESSON.title)&&q.includes(GOLDEN_LESSON.versionLabel)&&q.includes(GOLDEN_LESSON.source)&&q.includes("nguyên văn"),`${task} canonical exact Golden title/version/source`);
+  const found=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(q,ctx),[goldenRecord],4,aiScopeForContext(ctx),{allowTestSources:true}),ctx);
+  ok(found.length===1,`${task} retrieves exact Golden source despite stale wrong context`);
+  const prompt=aiPromptForContext(q,found,ctx);
+  ok(prompt.includes("không diễn giải, không tạo câu hỏi")&&!prompt.includes("điểm áp dụng địa phương"),`${task} prompt aligned extractive guard`);
+  const guarded=groundedAIAnswer(`Bước đối chiếu sổ giao ca yêu cầu ghi rõ người bàn giao, người nhận và thời điểm chuyển ca trong cùng một dòng sổ. [S1]`,found,ctx,q);
+  ok(guarded.ok&&guarded.citations[0].versionLabel==="golden-v1",`${task} grounded Golden citation`);
+}
+console.log(`AI PRESET LIVE FIX PASS ${n}/${n}`);
