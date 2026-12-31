@@ -2,7 +2,7 @@
 // contrast, plus source guards (supplementary) for dialog/responsive rules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanExamTitle, cleanUserFacingText, displayPersonName, formatViMonthInText, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue } from "../src/utils/display.ts";
+import { cleanExamTitle, cleanUserFacingText, displayPersonName, formatViMonthInText, formatViDate, formatViDateInputValue, formatViDateTime, formatViDateTimeInputValue, formatViDateTimePrecise, formatViDateTimeSaigon, formatViMonthInputValue, formatViMonthLabel, formatViNumber, formatViPercent, formatViScore, formatViTime, parseDisplayDateTime, parseViDateInputValue, parseViDateTimeInputValue, parseViMonthInputValue, viTodayIso } from "../src/utils/display.ts";
 import { examWindowRangeLabel } from "../src/utils/examMeta.ts";
 import { classificationLabel, statusBadgeVariant, statusLabel } from "../src/utils/statusLabels.ts";
 import { lockedRegisterLabels } from "../src/utils/registerLock.ts";
@@ -159,7 +159,7 @@ const app = read("src/App.tsx");
 ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
 ok(app.includes("[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
 ok(!/app-top-unit-title[^}]*white-space:\s*nowrap/.test(css), "mobile unit title wraps, not truncated");
-ok(css.includes("app-admin-nav-scroll"), "admin nav scroll affordance");
+ok(css.includes(".app-admin-nav-grid") && !css.includes(".app-admin-nav-scroll"), "admin nav wraps in viewport, no horizontal scroll offenders");
 // Practice default topic with questions.
 ok(/có câu hỏi|chưa có câu hỏi/.test(read("src/components/PracticeQuiz.tsx")), "practice empty-topic guidance");
 
@@ -587,7 +587,7 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     && militia.includes('variant="secondary" onClick={() => setSelectedId(person.id)}')
     && militia.includes('variant={importRows.length ? "secondary" : "primary"}'),
     "c8d3bc5 detail/import repeated actions secondary, save/create sole primary by state");
-  ok(read("src/components/admin/force/PersonnelRoster.tsx").includes('variant="secondary" onClick={() => onOpenProfile(user)}')
+  ok(read("src/components/admin/force/PersonnelRoster.tsx").includes('variant="secondary" aria-label={`Xem hồ sơ ${user.fullName}`} onClick={() => onOpenProfile(user)}')
     && read("src/components/admin/force/ApprovalQueue.tsx").includes('variant="secondary" onClick={() => onUpdateUserStatus(user.id, AccountStatus.ACTIVE)}'),
     "c8d3bc5 repeated roster/approval actions secondary");
   ok(read("src/utils/learnerProfile.ts").includes("cleanExamTitle(e.examTitle")
@@ -678,7 +678,7 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     && adminPanel.includes("editorialStatusLabel(t.editorialStatus)"),
     "8c82edf exam topic checkboxes distinguish duplicate titles");
   ok(adminPanel.includes("xl:grid-cols-[minmax(220px,1fr)_minmax(190px,0.55fr)")
-    && adminPanel.includes('aria-label="Lọc theo trạng thái"'),
+    && adminPanel.includes('aria-label="Lọc tài khoản người học theo trạng thái"'),
     "8c82edf learner status filter has full-label width");
   ok(adminPanel.includes("whitespace-normal break-words")
     && adminPanel.includes("[overflow-wrap:anywhere]"),
@@ -814,5 +814,79 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ok(perf.includes('"BLOCKED"') && perf.includes("interleaved") && perf.includes("not Preview/Apps Script latency"),
     "ed36a1d perf compare interleaved same-session or honest BLOCKED");
 }
+
+// WP-05 FINAL live Admin audit HEAD c469011 regression guards.
+{
+  eq(viTodayIso(new Date("2026-12-30T17:30:00.000Z")), "2026-12-31",
+    "c469011 Vietnam morning default date is today, not UTC yesterday");
+  eq(viTodayIso(new Date("2026-12-30T16:59:59.000Z")), "2026-12-30",
+    "c469011 Vietnam date boundary before midnight");
+  const nav = read("src/components/admin/AdminCommandNav.tsx");
+  const shell = read("src/components/admin/AdminCommandShell.tsx");
+  const cssText = read("src/index.css");
+  ok(nav.includes("grid grid-cols-4") && !nav.includes("overflow-x-auto")
+    && nav.includes("min-w-0") && nav.includes("[overflow-wrap:anywhere]"),
+    "c469011 Admin nav wraps 4x2 inside 320/375/390, no scroll offenders");
+  ok(shell.includes("w-full min-w-0 max-w-full") && !shell.includes("w-screen")
+    && shell.includes('className="w-11 min-w-11 shrink-0 !px-0 lg:w-auto')
+    && cssText.includes(".app-admin-nav-grid") && !cssText.includes(".app-admin-nav-scroll"),
+    "c469011 Admin header constrained without overflow masking");
+  for (const file of [
+    "src/components/PoliticalEducationQualityCenter.tsx",
+    "src/components/admin/dashboard/CommandDashboard.tsx",
+    "src/components/admin/education/PoliticalEducationCenter.tsx",
+    "src/components/admin/force/ForceManagement.tsx",
+    "src/components/admin/force/MilitiaManagement.tsx",
+  ]) ok(!read(file).includes('flex gap-2 overflow-x-auto') && !read(file).includes('items-stretch gap-2 overflow-x-auto'),
+    `c469011 Admin tab nav wraps instead of horizontal scroll in ${file}`);
+
+  const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+  ok(quality.includes("const today = () => viTodayIso();")
+    && !quality.includes("new Date().toISOString().slice(0, 10)"),
+    "c469011 remediation/effectiveness/recognition defaults use Vietnam today");
+  ok(quality.includes("Học viên cần bồi dưỡng") && quality.includes("Học viên được đánh giá")
+    && quality.includes("Người học được đề xuất thi đua") && quality.includes("officialExamLabels")
+    && quality.includes("discussionLabels") && quality.includes("Thảo luận: ${discussionLabels[index]}"),
+    "c469011 quality select/card names distinguish remediation/assessment/recognition/discussion");
+  eq(uniqueDisplayLabels([
+    { label: "Bài học chưa xác định tên", detail: "TEST-WP03-B1 · 29/12/2026" },
+    { label: "Bài học chưa xác định tên", detail: "TEST-WP03-B1 · 29/12/2026" },
+  ]).length, 2, "c469011 unknown lesson cards still unique");
+  ok(new Set(uniqueDisplayLabels([
+    { label: "Bài học chưa xác định tên", detail: "A" },
+    { label: "Bài học chưa xác định tên", detail: "A" },
+  ])).size === 2, "c469011 unknown lesson labels are not exact duplicates");
+
+  const cds = read("src/components/CdsV2Center.tsx");
+  ok(cds.includes("Bài giảng trong kế hoạch") && cds.includes("Bài giảng tổ chức giáo dục")
+    && cds.includes("Danh sách bài giảng trong kế hoạch")
+    && cds.includes("Danh sách bài giảng tổ chức giáo dục"),
+    "c469011 lesson labels distinguish plan vs education organization");
+  ok(cds.includes("recordBaseTitle") && cds.includes("pagedRecordLabels")
+    && cds.includes("Sổ đăng ký ${learnerName") && cds.includes("Thao tác thêm cho ${pagedRecordLabels[recordIndex]}"),
+    "c469011 register cards and summaries unique by learner/period/unit/detail");
+  eq(new Set(uniqueDisplayLabels(Array.from({ length: 5 }, () => ({
+    label: "Sổ đăng ký TEST-WP03-B1 kỳ tháng 12/2026 (Ban CHQS xã Yên Thế)",
+    detail: "Đã khóa kỳ · Kết quả: Giỏi"
+  })))).size, 5, "c469011 five identical register records get five display labels");
+  ok(cds.includes("uniqueDisplayLabels(plans.map") && cds.includes("uniqueDisplayLabels(lessons.map")
+    && cds.includes("dedupeUsersByAccount(users.filter") && cds.includes("uniqueDisplayLabels(questions.map")
+    && cds.includes("sessionTopicLabels") && cds.includes("optionLabels = uniqueDisplayLabels"),
+    "c469011 Cds select options unique across plan/lesson/learner/question/session/source");
+  ok(cds.includes('status: "loading" | "ready" | "error"')
+    && cds.includes("previous[id]?.data || null")
+    && cds.includes("Đang tải tổng hợp chính thức của câu hỏi này")
+    && cds.includes("Chưa cập nhật được tổng hợp của câu hỏi này")
+    && cds.includes("Tổng hợp ẩn danh: ${answerLabels[answerIndex]}"),
+    "c469011 interactive aggregate stale/loading/error is per prompt, last confirmed kept");
+  const militia = read("src/components/admin/force/MilitiaManagement.tsx");
+  ok(!militia.includes('aria-label="Bảng dữ liệu, cuộn ngang để xem thêm cột"')
+    && militia.includes("Bảng quân số theo thôn/bản") && militia.includes("Bảng bàn giao tài khoản vừa tạo"),
+    "c469011 table regions have contextual unique names");
+  const roster = read("src/components/admin/force/PersonnelRoster.tsx");
+  ok(roster.includes("Thao tác thêm cho tài khoản ${user.fullName}"),
+    "c469011 repeated card summaries named per account");
+}
+
 
 console.log(`wp05-ui.test.mts: ${n} assertions PASS`);

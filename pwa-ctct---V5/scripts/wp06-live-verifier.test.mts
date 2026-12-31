@@ -358,8 +358,9 @@ ok(css.slice(touchFloorAt).includes("#admin-command-topbar .admin-top-actions > 
   && css.slice(touchFloorAt).includes("flex-shrink: 0;"),
   "Admin/learner header action buttons cannot flex-shrink below 44px");
 ok(adminShell.includes('className="admin-top-actions flex shrink-0')
-  && (adminShell.match(/variant="onDark"[\s\S]{0,180}className="min-w-11 shrink-0/g) || []).length === 2,
-  "preview-learner and logout header buttons are shrink-0 with min-w-11");
+  && adminShell.includes('className="w-11 min-w-11 shrink-0 !px-0 lg:w-auto')
+  && adminShell.includes('className="w-11 min-w-11 shrink-0 !px-0 sm:w-auto'),
+  "preview-learner and logout header buttons stay 44px icon-only until labels fit");
 ok(viewportFrameProblems(frames.map(f => [360, 390, 430].includes(f.width)
   ? { ...f, smallTouch: 2, smallTouchDetails: ["Xem trước giao diện người học 43x52", "Đăng xuất 43x52"] }
   : f)).length > 0,
