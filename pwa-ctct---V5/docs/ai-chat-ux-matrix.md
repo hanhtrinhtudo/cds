@@ -201,3 +201,5 @@ Kết luận: **READY FOR PREVIEW UPLOAD / LIVE VERIFICATION**, chưa DONE.
 - Đã thêm backend `ai_lesson_content`: xác thực actor, chỉ current file của lesson published cùng đơn vị/manager, kiểm tra folder/sha256, trích xuất docx/pptx/pdf/doc/ppt, cache `AI_LESSON_TEXT_INDEX` theo fileId+sha256.
 - Netlify gọi action cho lesson đã chọn thiếu toàn văn và đưa text trích xuất vào guard/citation; backend cũ chưa deploy thì không giả nội dung.
 - Cần Trần deploy một file TEST gộp `CDS_PHASE02_TEST_APPS_SCRIPT.gs` vào V6_PRO_SHEET_API_REBUILT_STAGING, giữ URL, rồi live verify đoàn kết QA/Tóm tắt/Ôn tập.
+
+- Live FAIL `b3b8d31` sau deploy backend: guard/preset còn loại lesson published thiếu source/version dù đã trích xuất; Netlify chỉ khớp recordId. Đã sửa guard/preset, khớp recordId/fileId/tiêu đề, thêm mã chẩn đoán `LESSON_CONTENT_*`, nới folder check theo record hiện hành + môi trường, cải thiện PDF TJ/hex và PPTX notes. Cần upload frontend + deploy lại backend TEST một lần rồi live đoàn kết; chưa PASS live.
