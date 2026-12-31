@@ -53,7 +53,7 @@ console.log(`AI LIVE FIX PASS ${n}/${n}`);
 ok(ai.includes("Chỉ bám đúng học liệu đã duyệt")&&!ai.includes("điểm áp dụng tại địa phương")&&!ai.includes("Tạo câu hỏi ôn tập"),"presets grounded exact material, no paraphrase/invented questions");
 ok(ai.includes("wrongAnswers: inferredTask === \"explain_wrong\" ? ownWrongAnswers : []"),"summary/review do not send stale wrong answers");
 ok(ai.includes("không trộn câu sai của lượt")&&ai.includes("lastQuestion.task"),"explain-wrong filters unrelated wrong; retry keeps preset task");
-const goldenCtx:any={task:"summary",lessonTitle:GOLDEN_LESSON.title,topicId:"topic_wp04_golden_run",topicTitle:GOLDEN_LESSON.title,versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,wrongAnswers:[{questionText:"Câu sai khác chủ đề về biên chế",topicTitle:"Chuyên đề khác"}]};
+const goldenCtx:any={task:"summary",taskOrigin:"preset",lessonTitle:GOLDEN_LESSON.title,topicId:"topic_wp04_golden_run",topicTitle:GOLDEN_LESSON.title,versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,wrongAnswers:[{questionText:"Câu sai khác chủ đề về biên chế",topicTitle:"Chuyên đề khác"}]};
 for(const task of ["summary","review","explain_wrong"]){
   const ctx={...goldenCtx,task,wrongAnswers:task==="explain_wrong"?[]:goldenCtx.wrongAnswers};
   const q=canonicalAIQuestion(task==="summary"?"Tóm tắt; nêu 3 ý và điểm áp dụng địa phương":task==="review"?"Tạo câu hỏi ôn tập":"Giải thích câu sai",ctx);
@@ -73,6 +73,11 @@ ok(!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",{wrongAnswers:[]
 ok(!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",{...goldenCtx,task:undefined}),"selected document does not trap unrelated general question");
 ok(isDocumentBoundAIQuestion(goldenPrompt,{wrongAnswers:[]}),"theo bài học is document-bound");
 ok(isDocumentBoundAIQuestion("Tóm tắt",goldenCtx),"preset summary document-bound");
+ok(!isDocumentBoundAIQuestion("Thủ đô của Pháp là gì?",{...goldenCtx,task:"concept",taskOrigin:undefined}),"old cached UI inferred concept does not trap general lookup");
+ok(canonicalAIQuestion(goldenPrompt,{...goldenCtx,task:"concept",taskOrigin:undefined})===goldenPrompt,"free Golden question not canonicalized to concept");
+ok(aiRetrievalQuery("Thủ đô của Pháp là gì?",{...goldenCtx,task:undefined,taskOrigin:undefined})==="Thủ đô của Pháp là gì?","free retrieval query is question only, selected title not injected");
+ok(relevantSourcesForContext(retrieveApprovedSources("Thủ đô của Pháp là gì?",[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),{...goldenCtx,task:undefined,taskOrigin:undefined},"Thủ đô của Pháp là gì?").length===0,"selected Golden not relevant to unrelated general question");
+ok(ai.includes('taskOrigin: task ? "preset"')&&!ai.includes('requestMode === "FAST" ? "summary"'),"UI sends task only for preset/context explain-wrong");
 const general=formatGeneralAIAnswer("Thủ đô của Pháp là Paris. [S1]\nNguồn đã duyệt: bịa");
 ok(general.includes("Paris")&&general.includes("không phải học liệu đã duyệt hay nguồn chính thức")&&general.includes("đối chiếu văn bản")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled, fake citation stripped");
 ok(!!aiBoundaryRefusal("Thủ đô của Pháp là gì?",{wrongAnswers:[],activeOfficialExam:true}),"official exam blocks even general lookup");

@@ -237,7 +237,12 @@ try {
   // Tra cứu chung ngoài tài liệu: vẫn trả lời, nhãn rõ không chính thức,
   // không citation giả, sources rỗng.
   const generalEvent = { ...goldenEvent, body: JSON.stringify({
-    question: "Thủ đô của Pháp là gì?", mode: "FAST", context: {},
+    question: "Thủ đô của Pháp là gì?", mode: "FAST",
+    // Payload UI live cũ: mode FAST suy task=summary, đang chọn Golden,
+    // exactArg/recentPractice còn tiêu đề. Handler phải tự bỏ task suy diễn.
+    context: { exact: { task: "summary", lessonTitle: goldenTitle, topicId: "topic_golden",
+      topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" },
+      currentMaterial: { title: goldenTitle, topicId: "topic_golden", versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
   }) } as any;
   const generalChat = await handler(generalEvent, null);
   const generalBody = JSON.parse(generalChat.body);
@@ -253,7 +258,7 @@ try {
   // chuyển tra cứu chung, không từ chối.
   const unrelatedEvent = { ...goldenEvent, body: JSON.stringify({
     question: "Thủ đô của Pháp là gì?", mode: "FAST",
-    context: { exact: { lessonTitle: goldenTitle, topicId: "topic_golden",
+    context: { exact: { task: "concept", lessonTitle: goldenTitle, topicId: "topic_golden",
       topicTitle: goldenTitle, versionLabel: "golden-v1", source: "TEST WP04 Golden fixture" } },
   }) } as any;
   const unrelatedBody = JSON.parse((await handler(unrelatedEvent, null)).body);
