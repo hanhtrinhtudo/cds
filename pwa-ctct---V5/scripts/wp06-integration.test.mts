@@ -552,7 +552,7 @@ await check("SEC-03 AI handler local: unauth 401, cross-origin 403, exam/injecti
     const call = (body: unknown, headers: Record<string, string> = {}) => handler({
       httpMethod: "POST", path: "/api/ai/chat",
       headers: { origin: "https://app.example", host: "app.example",
-        authorization: "Bearer synthetic-token-wp06",
+        authorization: "Bearer "+"wp06-session-"+ip,
         "x-forwarded-for": `10.0.0.${++ip}`, ...headers },
       body: JSON.stringify(body),
     } as any, null as any);

@@ -191,11 +191,24 @@ for (const [action, handler] of [["ai_verified_context", "actionAiVerifiedContex
   ok(prodRoutes.get(action) === handler, `${action} routes to ${handler}`);
   const body = functionBody(prod, handler);
   ok(body.length > 0, `${handler} defined in Production candidate`);
-  ok(body.includes("requireActor_(body.token)"),
-    `${handler} guards permission via requireActor_(body.token)`);
+  ok(body.includes("requireActor_(body.token)")||body.includes("aiVerifiedActor_(ss,body.token)"),
+    `${handler} guards permission via authenticated actor`);
 }
 ok(functionBody(prod, "actionAiVerifiedContext_").includes("actor.id"),
   "ai_verified_context scopes data to the authenticated actor");
+// Live 9334e37: minimal đã deploy nhưng vẫn timeout vì requireActor_ kéo
+// ensureTables_ và qbAttemptRows_/assessmentExamRows_ quét toàn bộ
+// attempts/exams gồm SnapshotJSON. Fast path minimal-v2 phải tìm theo cột
+// khóa, không ensure/ghi header, không quét snapshot trên critical path.
+for (const [label, src] of [["TEST", read(TEST_GS)], ["Production candidate", prod]] as const) {
+  const verifiedBody = functionBody(src, "actionAiVerifiedContext_");
+  ok(verifiedBody.includes("aiVerifiedActor_(ss,body.token)"), `${label} ai_verified_context uses fast actor lookup`);
+  ok(verifiedBody.includes("aiVerifiedActiveOfficialExam_(ss,actor.id)"), `${label} ai_verified_context uses indexed exam lookup`);
+  ok(verifiedBody.includes("verifiedContextVersion:'minimal-v2'"), `${label} ai_verified_context exposes minimal-v2 marker`);
+  ok(!verifiedBody.includes("qbAttemptRows_()"), `${label} ai_verified_context does not scan all attempts/snapshots`);
+  ok(!verifiedBody.includes("assessmentExamRows_()"), `${label} ai_verified_context does not scan all exams`);
+  ok(src.includes("createTextFinder(wanted).matchEntireCell(true)"), `${label} verified lookup uses TextFinder key columns`);
+}
 
 // Quality-domain parity (WP-06 FIX-01): library/scenario/register/
 // inspection/resolution_task are ported to the Production candidate WITH

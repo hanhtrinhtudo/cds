@@ -179,7 +179,7 @@ try {
   const goldenTitle = "TEST WP04 Golden bài học kiểm chứng AI";
   let openAIRequest: any = null;
   let recordsFailure = false;
-  let verifiedTransientFailures=0;let verifiedFailure=false;let lastVerifiedContext:any=null;
+  let verifiedTransientFailures=0;let verifiedFailure=false;let lastVerifiedContext:any=null;let verifiedCalls=0;
   let activeOfficialExam = false;
   let generalCalls = 0;
   let recordsCalls = 0;
@@ -231,6 +231,7 @@ try {
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
+      verifiedCalls+=1;
       lastVerifiedContext=JSON.parse(init.body).context;
       if(verifiedFailure)return jsonResponse(500,{ok:false,code:"SERVER_ERROR"});
       if(verifiedTransientFailures>0){verifiedTransientFailures-=1;return jsonResponse(500,{ok:false,code:"SERVER_ERROR"});}
@@ -403,7 +404,7 @@ try {
 
   // Kỳ kiểm tra chính thức chặn cả tra cứu chung.
   activeOfficialExam = true;
-  const examBody = JSON.parse((await handler(generalEvent, null)).body);
+  const examBody = JSON.parse((await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer "+"exam-active-session"}}, null)).body);
   assert.ok(examBody.data.answer.includes("không hỗ trợ trả lời trong kỳ kiểm tra chính thức"));
   activeOfficialExam = false;
 
@@ -412,12 +413,12 @@ try {
   // Records lỗi không chặn câu chung (kể cả đang chọn tài liệu/câu lịch sử
   // từng ưu tiên nguồn duyệt): model vẫn trả Paris, không citation giả.
   recordsFailure = true;
-  const generalRecordsDown=JSON.parse((await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer <redacted>"}},null)).body);
-  assert.equal(generalRecordsDown.data.answerMode,"general");assert.ok(generalRecordsDown.data.answer.includes("Paris"));assert.deepEqual(generalRecordsDown.data.sources,[]);
+  const generalRecordsDown=JSON.parse((await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer "+"records-down-session"}},null)).body);
+  assert.equal(generalRecordsDown.data?.answerMode,"general",JSON.stringify(generalRecordsDown));assert.ok(generalRecordsDown.data.answer.includes("Paris"));assert.deepEqual(generalRecordsDown.data.sources,[]);
   assert.equal(lastVerifiedContext.minimal,true);
   // Verified context lỗi thật: mã riêng, không gộp AI_UPSTREAM/Tạm thời chưa sẵn sàng.
   verifiedFailure=true;
-  const verifiedDown=await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer <redacted>"}},null);
+  const verifiedDown=await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer "+"verified-down-session"}},null);
   assert.equal(verifiedDown.statusCode,502);assert.equal(JSON.parse(verifiedDown.body).code,"AI_CONTEXT_UNAVAILABLE");
   assert.ok(JSON.parse(verifiedDown.body).message.includes("xác minh được phiên"));
   verifiedFailure=false;
@@ -443,7 +444,7 @@ try {
   process.env.CDS_PREVIEW_BACKEND_URL="https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
   pdfLessonMode=true;
   const pdfCtx={recordId:"lesson_doan_ket_pdf",fileId:"file_doan_ket_pdf",lessonTitle:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập"};
-  const pdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer <redacted>"}};
+  const pdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer "+"backend-down-session"}};
   const pdfQa=JSON.parse((await handler({...pdfEvent,body:JSON.stringify({question:"Theo tài liệu đã chọn, đoàn kết quân nhân là gì? Hãy trích dẫn nguồn [S1].",mode:"DEEP",context:{exact:pdfCtx}})},null)).body);
   assert.equal(pdfQa.data.answerMode,"grounded");
   assert.ok(pdfQa.data.answer.includes("thong nhat y chi"));
@@ -457,7 +458,7 @@ try {
   process.env.CDS_PREVIEW_CATALOG_URL="https://catalog.example/exec";
   legacyPdfMode=true;
   const legacyPdfCtx={recordId:"cds_material_legacy_doan_ket",fileId:"legacy_doan_ket",lessonTitle:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"cds_material_legacy_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập"};
-  const legacyPdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer legacy-pdf-token"}};
+  const legacyPdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer "+"verified-retry-session"}};
   const legacyPdfQa=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Theo tài liệu đang chọn, những nguyên nhân nào làm quan hệ đoàn kết trong đơn vị bị rạn nứt? Hãy trích dẫn nguồn.",mode:"DEEP",context:{exact:legacyPdfCtx}})},null)).body);
   assert.equal(legacyPdfQa.data.answerMode,"grounded");
   assert.ok(/thong nhat y chi|thống nhất ý chí/.test(legacyPdfQa.data.answer));
@@ -495,6 +496,10 @@ try {
   assert.ok(!JSON.stringify(danTocOverview).includes("LESSON_CONTENT_"));
   assert.equal(modelCalls,modelBeforeOverview);
   // Preload khi chọn tài liệu + summary/review dùng cache, không timeout.
+  // Live 9334e37: chip đúng nhưng ai_verified_context timeout lặp lại ở
+  // summary/review. Verified minimal cache 8s + in-flight dedupe phải để
+  // preload/overview/summary/review cùng phiên chỉ gọi backend một lượt.
+  const verifiedBeforePreload=verifiedCalls;
   const preload=await handler({...legacyPdfEvent,path:"/.netlify/functions/api/ai/preload",body:JSON.stringify({recordId:danTocCtx.recordId,fileId:danTocCtx.fileId,title:danTocCtx.lessonTitle,topicId:danTocCtx.topicId,versionLabel:danTocCtx.versionLabel,source:danTocCtx.source})},null);
   assert.equal(preload.statusCode,200);assert.equal(JSON.parse(preload.body).indexed,true);
   for(const task of ["summary","review"]){
@@ -502,6 +507,7 @@ try {
     assert.equal(preset.data.answerMode,"grounded",task);assert.ok(preset.data.answer.includes("[S1]"),task);
     assert.ok(!preset.data.answer.includes("D©n"),task);assert.deepEqual(preset.data.warnings,[],task);
   }
+  assert.equal(verifiedCalls,verifiedBeforePreload,"preload/summary/review reuse 8s verified-context cache");
   // Live ae5d0b6: currentMaterial suy sai Xây dựng đội ngũ cán bộ không
   // được ghi đè exact Dân tộc tôn giáo; câu gõ tay overview/summary/review
   // (không preset) vẫn grounded citation/nguồn đúng tài liệu.
@@ -516,7 +522,7 @@ try {
   // catalog/PDF đã cache. Overview legacy phải chạy song song và không phụ
   // thuộc quality_records_list; verified transient được retry một lần.
   recordsFailure=true; verifiedTransientFailures=1;
-  const danTocRetry=JSON.parse((await handler({...legacyPdfEvent,headers:{...legacyPdfEvent.headers,authorization:"Bearer <redacted>"},body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:danTocCtx}})},null)).body);
+  const danTocRetry=JSON.parse((await handler({...legacyPdfEvent,headers:{...legacyPdfEvent.headers,authorization:"Bearer "+"legacy-hang-session"},body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:danTocCtx}})},null)).body);
   assert.equal(danTocRetry.data.answerMode,"grounded");
   assert.ok(danTocRetry.data.answer.includes("Dân tộc và tôn giáo là hai vấn đề"));
   assert.ok(danTocRetry.data.answer.includes("[S1]"));
