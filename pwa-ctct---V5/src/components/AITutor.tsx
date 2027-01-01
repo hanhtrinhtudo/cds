@@ -89,7 +89,10 @@ export default function AITutor({
     try { return sessionStorage.getItem(draftKey) || ""; } catch { return ""; }
   });
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
-  const [exactArg, setExactArg] = useState<any>(null);
+  const contextKey = `cds_ai_context:${user.id}`;
+  const [exactArg, setExactArg] = useState<any>(() => {
+    try { return JSON.parse(sessionStorage.getItem(contextKey) || "null")?.exactArg || null; } catch { return null; }
+  });
   const [lastQuestion, setLastQuestion] = useState<{ text: string; mode: PoliticalAIMode; task?: string; selectedTopic?: LearningTopic; exactArg?: any; ignoreSelectedContext?: boolean } | null>(null);
   useEffect(() => {
     try {
@@ -138,7 +141,9 @@ export default function AITutor({
     // Chỉ tải hồ sơ của chính người học một lần khi mở AI.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id]);
-  const [selectedTopicId, setSelectedTopicId] = useState("");
+  const [selectedTopicId, setSelectedTopicId] = useState(() => {
+    try { return String(JSON.parse(sessionStorage.getItem(contextKey) || "null")?.selectedTopicId || ""); } catch { return ""; }
+  });
   const [loading, setLoading] = useState(false);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -210,6 +215,23 @@ export default function AITutor({
     () => topics.find(topic => topic.id === selectedTopicId),
     [selectedTopicId, topics]
   );
+
+  useEffect(() => {
+    // Reload không mất chip tài liệu: chỉ lưu định danh exact đã làm sạch
+    // trong sessionStorage theo user, không lưu câu sai/đáp án/nội dung.
+    try {
+      if (!selectedTopicId && !exactArg?.title && !exactArg?.id) { sessionStorage.removeItem(contextKey); return; }
+      const cleanExact = exactArg ? {
+        id: exactArg.id, recordId: exactArg.recordId,
+        fileId: fileIdFromExactArg(exactArg) || undefined,
+        lessonFile: fileIdFromExactArg(exactArg) ? { fileId: fileIdFromExactArg(exactArg) } : undefined,
+        title: exactArg.title, lessonTitle: exactArg.lessonTitle, topicId: exactArg.topicId,
+        topicTitle: exactArg.topicTitle, versionLabel: exactArg.versionLabel, version: exactArg.version,
+        source: exactArg.source, scope: exactArg.scope
+      } : null;
+      sessionStorage.setItem(contextKey, JSON.stringify({ selectedTopicId, exactArg: cleanExact }));
+    } catch { /* thiết bị chặn lưu trữ: chip chỉ sống trong phiên trang */ }
+  }, [contextKey, exactArg, selectedTopicId]);
 
   const preloadedTopicRef = useRef("");
   useEffect(() => {
