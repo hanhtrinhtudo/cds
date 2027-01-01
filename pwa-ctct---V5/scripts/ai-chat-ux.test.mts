@@ -406,3 +406,8 @@ ok(aiProviderSrc.includes("options.timeoutMs")&&!aiProviderSrc.includes("Date.no
 console.log(`AI DEADLINE/NO-BLANK PASS ${n}/${n}`);
 
 ok(ai.includes("{errorMsg && (")&&!ai.includes('errorMsg && aiStatus !== "unavailable"'),"AI error detail remains visible when status unavailable");
+
+// Live 60bfd2f: preload khi chọn + catalog retry trừ deadline + sections first-clean.
+ok(aiApiSrc.includes("/api/ai/preload")&&aiApiSrc.includes("preloadDeadline")&&aiApiSrc.includes("verifiedCatalogTextPromise")&&aiApiSrc.includes("Retry phải trừ deadline tổng"),"preload/index on select, parallel sections, deadline-aware catalog retry");
+ok(aiServiceSrc.includes("preloadMaterial")&&ai.includes("aiService.preloadMaterial"),"UI preloads selected document");
+console.log(`AI PRELOAD/INDEX PASS ${n}/${n}`);

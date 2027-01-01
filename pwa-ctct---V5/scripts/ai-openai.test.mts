@@ -494,6 +494,14 @@ try {
   assert.deepEqual(danTocOverview.data.warnings,[]);
   assert.ok(!JSON.stringify(danTocOverview).includes("LESSON_CONTENT_"));
   assert.equal(modelCalls,modelBeforeOverview);
+  // Preload khi chọn tài liệu + summary/review dùng cache, không timeout.
+  const preload=await handler({...legacyPdfEvent,path:"/.netlify/functions/api/ai/preload",body:JSON.stringify({recordId:danTocCtx.recordId,fileId:danTocCtx.fileId,title:danTocCtx.lessonTitle,topicId:danTocCtx.topicId,versionLabel:danTocCtx.versionLabel,source:danTocCtx.source})},null);
+  assert.equal(preload.statusCode,200);assert.equal(JSON.parse(preload.body).indexed,true);
+  for(const task of ["summary","review"]){
+    const preset=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:task==="summary"?"Tóm tắt tài liệu này":"Ôn tập tài liệu này",mode:task==="summary"?"FAST":"DRILL",context:{exact:{...danTocCtx,task,taskOrigin:"preset"}}})},null)).body);
+    assert.equal(preset.data.answerMode,"grounded",task);assert.ok(preset.data.answer.includes("[S1]"),task);
+    assert.ok(!preset.data.answer.includes("D©n"),task);assert.deepEqual(preset.data.warnings,[],task);
+  }
   // Live e26e40f: records/backend chập chờn làm AI unavailable dù legacy
   // catalog/PDF đã cache. Overview legacy phải chạy song song và không phụ
   // thuộc quality_records_list; verified transient được retry một lần.
