@@ -569,10 +569,11 @@ export default function AITutor({
           prompt: { text: question, mode: requestMode, task: customTask, selectedTopic: clearSelectedForGeneral ? undefined : contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic, exactArg: clearSelectedForGeneral ? null : contextSnapshot ? contextSnapshot.exactArg : exactArg, ignoreSelectedContext: clearSelectedForGeneral },
           // Answer thiếu học liệu đã tự giải thích đầy đủ; không lặp lại
           // cùng cảnh báo thành hộp cam phía dưới.
-          warnings: (response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE" && !((w === "NO_APPROVED_SOURCE" || w === "UNGROUNDED") && /^Chưa đủ (căn cứ|học liệu)/.test(response.answer))).map(w => w === "NO_APPROVED_SOURCE"
+          warnings: [...new Set((response.warnings || []).filter(w => w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE" && !/^LESSON_CONTENT_.*_INDEXED$/.test(w) && !((w === "NO_APPROVED_SOURCE" || w === "UNGROUNDED") && /^Chưa đủ (căn cứ|học liệu)/.test(response.answer))).map(w => w === "NO_APPROVED_SOURCE"
                 ? "Chưa đủ học liệu đã duyệt đúng chủ đề; AI không dùng nguồn khác chủ đề."
                 : w === "AI_BOUNDARY" ? "Nội dung ngoài phạm vi hỗ trợ của AI."
-                : w === "UNGROUNDED" ? "Chưa đủ căn cứ từ học liệu đã duyệt cho nội dung gắn tài liệu này." : w),
+                : w === "UNGROUNDED" ? "Chưa đủ căn cứ từ học liệu đã duyệt cho nội dung gắn tài liệu này."
+                : /^LESSON_CONTENT_/.test(w) || /^[A-Z][A-Z0-9_]{5,}$/.test(w) ? "Chưa đọc được nội dung tài liệu đã chọn; đồng chí đối chiếu tài liệu gốc hoặc báo cán bộ giảng dạy." : w))],
           createdAt: new Date().toISOString()
         }
       ]);
@@ -713,7 +714,7 @@ export default function AITutor({
                 content={renderText(message.content)}
                 sources={message.sources}
                 warnings={message.warnings}
-                actions={message.role === "model" && !(prompt && isSmallTalkQuestion(prompt.text)) ? {
+                actions={message.role === "model" && prompt && !isSmallTalkQuestion(prompt.text) && !/^Chào đồng chí\. Đồng chí cần tra cứu hay ôn tập nội dung nào\?$/.test(message.content.trim()) ? {
                   copied: copiedMessageId === message.id,
                   feedback: feedback[message.id] || null,
                   disabled: loading,
