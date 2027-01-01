@@ -245,11 +245,13 @@ export default function AITutor({
         source: exactArg.source, scope: exactArg.scope
       } : null;
       sessionStorage.setItem(contextKey, JSON.stringify({ selectedTopicId, exactArg: cleanExact }));
-      // Chip cũng nằm trên URL (?topicId=cds_material_<fileId>) để reload/
+      // Chip cũng nằm trên URL theo mã tài liệu để reload/
       // chia sẻ link khôi phục exact tài liệu kể cả sessionStorage bị xóa.
       const urlTopicId = selectedTopicId || cleanExact?.id || (cleanExact?.fileId ? `cds_material_${cleanExact.fileId}` : "");
-      if (urlTopicId && window.location.hash.startsWith("#/hoi-ai"))
-        window.history.replaceState(null, "", `#/hoi-ai?topicId=${encodeURIComponent(urlTopicId)}`);
+      if (urlTopicId && window.location.hash.startsWith("#/hoi-ai")) {
+        const params = new URLSearchParams(); params.set("topicId", urlTopicId);
+        window.history.replaceState(null, "", `#/hoi-ai?${params.toString()}`);
+      }
     } catch { /* thiết bị chặn lưu trữ: chip chỉ sống trong phiên trang */ }
   }, [contextKey, exactArg, selectedTopicId]);
 
@@ -319,7 +321,7 @@ export default function AITutor({
     setSelectedTopicId(matchingTopic?.id || (urlTopicId.startsWith("cds_material_") ? urlTopicId : ""));
     // Ngữ cảnh chính xác từ bài học/tình huống/tin tức/câu sai được giữ nguyên
     // để máy chủ truy xuất đúng phạm vi, không suy từ tiêu đề chung chung.
-    // Reload chỉ còn ?topicId=... không được ghi đè exact giàu tiêu đề đã lưu.
+    // Reload chỉ còn mã tài liệu trên URL không ghi đè exact đã lưu.
     setExactArg(resolvedExact);
     const title = resolvedExact.title || resolvedExact.name || resolvedExact.topicTitle || matchingTopic?.title || "tài liệu đang học";
     if (activeTopicArg.questionText || activeTopicArg.wrongAnswers?.length) {
