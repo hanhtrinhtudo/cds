@@ -313,7 +313,7 @@ async function callOpenAI(
 ): Promise<{ text?: string; blocked?: boolean; failure?: ProviderFailure }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
-  let response: Response;
+  let response: Response; let data: any;
   try {
     // Responses API là định dạng hiện hành của OpenAI. Khóa chỉ ở header
     // phía server; không gửi khóa/model bí mật nào xuống trình duyệt.
@@ -335,11 +335,8 @@ async function callOpenAI(
       }),
       signal: controller.signal
     });
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const data: any = await response.json().catch(() => null);
+    data = await response.json().catch(() => null);
+  } finally { clearTimeout(timeout); }
   if (!response.ok) return { failure: classifyOpenAIFailure(response.status, data, model) };
   const extracted = extractOpenAIText(data);
   return { text: extracted.text, blocked: extracted.blocked && !extracted.text };
@@ -406,7 +403,7 @@ async function callGemini(
   }));
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
-  let response: Response;
+  let response: Response; let data: any;
   try {
     response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -421,11 +418,8 @@ async function callGemini(
         signal: controller.signal
       }
     );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const data: any = await response.json().catch(() => null);
+    data = await response.json().catch(() => null);
+  } finally { clearTimeout(timeout); }
   if (!response.ok) return { failure: classifyGeminiFailure(response.status, data, model) };
 
   const candidate = Array.isArray(data?.candidates) ? data.candidates[0] : undefined;

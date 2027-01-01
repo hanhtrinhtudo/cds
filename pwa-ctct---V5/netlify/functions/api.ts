@@ -164,7 +164,7 @@ const jsonResponse = (statusCode: number, body: unknown): FunctionResponse => ({
   body: JSON.stringify(body)
 });
 
-type AIErrorDetails = { upstreamStatus?: number; retryable?: boolean };
+type AIErrorDetails = { upstreamStatus?: number; retryable?: boolean; reason?: string };
 
 const aiError = (
   statusCode: number,
@@ -176,6 +176,8 @@ const aiError = (
     ok: false,
     code,
     error: message,
+    message,
+    ...(details.reason ? { reason: details.reason } : {}),
     ...(details.upstreamStatus ? { upstreamStatus: details.upstreamStatus } : {}),
     ...(details.retryable !== undefined ? { retryable: details.retryable } : {})
   });
@@ -322,8 +324,8 @@ function aiBackendUrl(){
 // guard failure. Only a missing/expired session is AI_UNAUTHORIZED.
 type VerifiedResult =
   | { status: "ok"; data: any }
-  | { status: "unauthorized" }
-  | { status: "unavailable" };
+  | { status: "unauthorized"; reason: "missing_token" | "session_rejected" }
+  | { status: "unavailable"; reason: "backend_not_configured" | "backend_timeout" | "backend_unavailable" };
 const backendToken=(event:NetlifyEvent)=>headerValue(event,"authorization").replace(/^Bearer\s+/i,"");
 const sleepMs=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 // Ngân sách tổng một lượt AI: Netlify/Apps Script/catalog/Drive/model không
@@ -332,14 +334,15 @@ const sleepMs=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const aiDeadlineMs=()=>Math.min(22_000,Math.max(4_000,Number(process.env.CDS_AI_DEADLINE_MS||18_000)||18_000));
 const remainingMs=(deadline:number,reserveMs=700)=>Math.max(0,deadline-Date.now()-reserveMs);
 const boundedTimeout=(deadline:number,capMs:number,reserveMs=700)=>Math.max(250,Math.min(capMs,remainingMs(deadline,reserveMs)||250));
-async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeoutMs=12_000,retries=0){
+async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeoutMs=12_000,retries=0,deadline?:number){
   const url=aiBackendUrl();const token=backendToken(event);
   if(!url||!token)return null;
   let lastError:unknown=null;
   for(let attempt=0;attempt<=retries;attempt++){
     try{
+      const attemptTimeout=deadline?Math.max(250,Math.min(timeoutMs,remainingMs(deadline,700)||250)):timeoutMs;
       const r=await fetch(url,{method:"POST",headers:{"content-type":"text/plain;charset=utf-8"},
-        signal:AbortSignal.timeout(timeoutMs),
+        signal:AbortSignal.timeout(attemptTimeout),
         body:JSON.stringify({...payload,token})});
       const data:any=await r.json().catch(()=>null);
       const transient=r.status>=500||["SERVER_ERROR","BACKEND_TIMEOUT","TEMPORARILY_UNAVAILABLE"].includes(String(data?.code||""));
@@ -354,21 +357,23 @@ async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeo
   throw lastError;
 }
 async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.now()+aiDeadlineMs()):Promise<VerifiedResult>{
-  if(!backendToken(event))return {status:"unauthorized"};
-  if(!aiBackendUrl())return {status:"unavailable"};
+  if(!backendToken(event))return {status:"unauthorized",reason:"missing_token"};
+  if(!aiBackendUrl())return {status:"unavailable",reason:"backend_not_configured"};
+  const minimal=!ctx.questionText&&!(Array.isArray(ctx.wrongAnswers)&&ctx.wrongAnswers.length);
   try{
     const out=await backendAction(event,{action:"ai_verified_context",
-      context:{wrongAnswers:ctx.wrongAnswers,questionText:ctx.questionText}},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0);
-    if(!out)return {status:"unavailable"};
+      context:{minimal,wrongAnswers:minimal?[]:ctx.wrongAnswers,questionText:minimal?"":ctx.questionText}},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0,deadline);
+    if(!out)return {status:"unavailable",reason:"backend_unavailable"};
     const {r,data}=out;
-    if(data?.ok===false&&["SESSION_EXPIRED","FORBIDDEN","ACCOUNT_NOT_ACTIVE"].includes(String(data.code||"")))
-      return {status:"unauthorized"};
+    if(data?.ok===false&&["SESSION_EXPIRED","FORBIDDEN","ACCOUNT_NOT_ACTIVE","UNAUTHORIZED"].includes(String(data.code||"")))
+      return {status:"unauthorized",reason:"session_rejected"};
     if(!r.ok||data?.ok===false||typeof data?.activeOfficialExam!=="boolean")
-      return {status:"unavailable"};
+      return {status:"unavailable",reason:"backend_unavailable"};
     return {status:"ok",data};
-  }catch{return {status:"unavailable"};}
+  }catch(error:any){
+    return {status:"unavailable",reason:error?.name==="TimeoutError"||error?.name==="AbortError"?"backend_timeout":"backend_unavailable"};
+  }
 }
-// Returns null on backend failure (distinct from an empty record list).
 // Cache ngắn theo backend + hash token trong instance ấm: quality_records_list
 // là lượt Apps Script nặng nhất và lặp lại mỗi câu hỏi. 30 giây đủ cắt các
 // lượt hỏi liên tiếp; xác minh phiên/kỳ kiểm tra không cache.
@@ -383,7 +388,7 @@ async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDead
   const request=(async()=>{
     try{
       const out=await backendAction(event,{action:"quality_records_list",
-        types:["lesson","library","scenario","plan"]},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0);
+        types:["lesson","library","scenario","plan"]},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0,deadline);
       if(!out||!out.r.ok||out.data?.ok===false||!Array.isArray(out.data?.records))
         return cached&&Date.now()-cached.at<10*60_000?cached.records:null;
       qualityRecordsCache.set(cacheKey,{at:Date.now(),records:out.data.records});
@@ -906,7 +911,7 @@ function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
-    return jsonResponse(200, getAIStatus());
+    return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",deadlineMs:aiDeadlineMs()});
   }
 
   if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message") {
@@ -968,7 +973,11 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   if(verifiedResult.status==="unauthorized")
     return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
   if(verifiedResult.status!=="ok")
-    return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa xác minh được ngữ cảnh. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
+    return aiError(502,"AI_CONTEXT_UNAVAILABLE",verifiedResult.reason==="backend_not_configured"
+      ?"Máy chủ AI chưa được nối với máy chủ học tập để xác minh phiên. Đồng chí báo quản trị kiểm tra cấu hình kết nối."
+      :verifiedResult.reason==="backend_timeout"
+        ?"Máy chủ học tập xác minh phiên quá lâu nên AI chưa thể trả lời an toàn. Đồng chí thử lại sau ít phút."
+        :"Máy chủ học tập tạm thời chưa xác minh được phiên và kỳ kiểm tra. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:verifiedResult.reason});
   const verified=verifiedResult.data;
   aiCtx.activeOfficialExam=verified.activeOfficialExam===true;
   aiCtx.verifiedContext=true;
@@ -986,12 +995,16 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"general",warnings:[],timingsMs:{verified:verifiedMs,records:0,model:0,total:Date.now()-startedAt}},answer,content:answer});
   }
   const documentBound=documentBoundEarly;
-  const records=await recordsPromise;
+  // Câu chung chỉ ưu tiên nguồn duyệt khi records về kịp; records lỗi/chậm
+  // không được chặn model. Câu gắn tài liệu vẫn chờ records trong deadline.
+  const records=documentBoundEarly||!needsRecords
+    ? await recordsPromise
+    : await Promise.race([recordsPromise,sleepMs(Math.max(250,remainingMs(deadline,8_500))).then(()=>null)]);
   const recordsMs=needsRecords?Date.now()-recordsStartedAt:0;
   const legacyRecords=legacyPromise?await legacyPromise:null;
   if(records===null&&documentBound&&!(legacyRecords&&legacyRecords.length)){
     if(selectedLegacy){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});}
-    return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
+    return aiError(502,"AI_RECORDS_UNAVAILABLE","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt cho tài liệu này. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:"records_unavailable"});
   }
   const enrichedRecords=records===null
     ? legacyRecords
