@@ -996,7 +996,7 @@ export function correctKnownProperNames(text:string):string{
     .replace(/phan bội châu/gi,"Phan Bội Châu");
 }
 export function aiGeneralPrompt(question:string,conversation:{role:string;content:string}[]=[]):string{
-  const history=conversation.slice(-4).map(m=>`${m.role==="assistant"||m.role==="model"?"AI":"Người học"}: ${sanitizeAIContextText(String(m.content||"").replace(/^Tra cứu chung(?: · (?:Không phải nguồn chính thức|Chưa kiểm chứng))?\s*/,"")).slice(0,500)}`).filter(x=>x.length>8).join("\n");
+  const history=conversation.slice(-4).map(m=>`${m.role==="assistant"||m.role==="model"?"AI":"Người học"}: ${sanitizeAIContextText(String(m.content||"").replace(/^(?:Tra cứu chung(?: · (?:Không phải nguồn chính thức|Chưa kiểm chứng))?|Thông tin tham khảo · Ngoài học liệu đã duyệt)\s*/,"")).slice(0,500)}`).filter(x=>x.length>8).join("\n");
   return `Trả lời câu hỏi tra cứu chung sau bằng kiến thức chung. Không gắn citation [S#], không tự nhận là nguồn chính thức/học liệu đã duyệt.${history?`\n\nHội thoại gần nhất (chỉ để hiểu câu tiếp nối):\n${history}`:""}\n\nCâu hỏi: ${redactSensitivePII(correctKnownProperNames(question))}`;
 }
 const SMALL_TALK_RE=/^(xin chao|chao|chao ban|chao dong chi|hello|hi|hey|alo|cam on|cam on ban|cam on dong chi|tam biet|hen gap lai|ok|oke|vang|da|uh|um)[!.?\s]*$/;
@@ -1016,11 +1016,12 @@ export function formatGeneralAIAnswer(answer:string):string{
     .replace(/Tên thật (?:của (?:ông|bà) )?là\s*[“"']?Đề Thám[”"']?/gi,"Tên thật là Trương Văn Thám; “Đề Thám” là tên gọi quen thuộc")
     .replace(/Yên Thế\s*\(Bắc Giang\)/gi,"Yên Thế (Bắc Giang cũ, nay thuộc tỉnh Bắc Ninh)");
   const clean=corrected
+    .replace(/^\s*(?:Tra cứu chung(?:\s*·\s*(?:Không phải nguồn chính thức|Chưa kiểm chứng))?|Thông tin tham khảo\s*·\s*Ngoài học liệu đã duyệt)\s*/i,"")
     .replace(/\[S\d+\]/g,"")
     .split(/\n+/).filter(line=>!/^\s*(nguồn đã duyệt|nguồn tham khảo|căn cứ đã duyệt)\s*:/i.test(line))
     .join("\n").trim();
   const body=clean||"AI chưa tạo được nội dung tra cứu cho câu hỏi này. Đồng chí thử diễn đạt lại ngắn gọn hơn.";
-  // Nhãn phân biệt chỉ xuất hiện một lần; cảnh báo bảo mật/đối chiếu văn bản
-  // chính thức nằm cố định một dòng dưới composer, không lặp cuối mỗi answer.
-  return `Tra cứu chung · Chưa kiểm chứng\n\n${body}`;
+  // Không gắn nhãn trước câu trả lời; cảnh báo đối chiếu nguồn chính thức
+  // nằm cố định một dòng dưới composer.
+  return body;
 }
