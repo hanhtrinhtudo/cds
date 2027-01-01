@@ -729,7 +729,7 @@ export default function AITutor({
 
           {loading && <ChatBubble role="model" content={null} loading />}
 
-          {errorMsg && aiStatus !== "unavailable" && (
+          {errorMsg && (
             <div className="mr-auto flex max-w-[94%] flex-wrap items-center gap-2 rounded-[10px] bg-red-50 px-3 py-2 text-sm font-semibold text-red-800" role="alert">
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMsg}</span>
