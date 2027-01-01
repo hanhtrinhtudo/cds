@@ -179,6 +179,7 @@ try {
   const goldenTitle = "TEST WP04 Golden bài học kiểm chứng AI";
   let openAIRequest: any = null;
   let recordsFailure = false;
+  let verifiedTransientFailures=0;
   let activeOfficialExam = false;
   let generalCalls = 0;
   let recordsCalls = 0;
@@ -225,6 +226,7 @@ try {
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
+      if(verifiedTransientFailures>0){verifiedTransientFailures-=1;return jsonResponse(500,{ok:false,code:"SERVER_ERROR"});}
       return jsonResponse(200, { ok: true, activeOfficialExam, wrongAnswers: [], correctAnswer: "", explanation: "" });
     }
     if (action === "quality_records_list") {
@@ -440,7 +442,7 @@ try {
   const legacyPdfEvent={...goldenEvent,headers:{...goldenEvent.headers,authorization:"Bearer legacy-pdf-token"}};
   const legacyPdfQa=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Theo tài liệu đang chọn, những nguyên nhân nào làm quan hệ đoàn kết trong đơn vị bị rạn nứt? Hãy trích dẫn nguồn.",mode:"DEEP",context:{exact:legacyPdfCtx}})},null)).body);
   assert.equal(legacyPdfQa.data.answerMode,"grounded");
-  assert.ok(legacyPdfQa.data.answer.includes("thong nhat y chi"));
+  assert.ok(/thong nhat y chi|thống nhất ý chí/.test(legacyPdfQa.data.answer));
   assert.ok(legacyPdfQa.data.answer.includes("[S1]"));
   assert.ok(!JSON.stringify(legacyPdfQa.data.warnings).includes("LEGACY_CATALOG_EXTRACT_EMPTY"));
   const legacyPdfSummary=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Tóm tắt tài liệu này",mode:"DEEP",context:{exact:{...legacyPdfCtx,task:"summary",taskOrigin:"preset"}}})},null)).body);
@@ -474,6 +476,16 @@ try {
   assert.deepEqual(danTocOverview.data.warnings,[]);
   assert.ok(!JSON.stringify(danTocOverview).includes("LESSON_CONTENT_"));
   assert.equal(modelCalls,modelBeforeOverview);
+  // Live e26e40f: records/backend chập chờn làm AI unavailable dù legacy
+  // catalog/PDF đã cache. Overview legacy phải chạy song song và không phụ
+  // thuộc quality_records_list; verified transient được retry một lần.
+  recordsFailure=true; verifiedTransientFailures=1;
+  const danTocRetry=JSON.parse((await handler({...legacyPdfEvent,headers:{...legacyPdfEvent.headers,authorization:"Bearer <redacted>"},body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:danTocCtx}})},null)).body);
+  assert.equal(danTocRetry.data.answerMode,"grounded");
+  assert.ok(danTocRetry.data.answer.includes("Dân tộc và tôn giáo là hai vấn đề"));
+  assert.ok(danTocRetry.data.answer.includes("[S1]"));
+  assert.deepEqual(danTocRetry.data.warnings,[]);
+  recordsFailure=false;
   legacyPdfMode=false;
   delete process.env.CDS_PREVIEW_CATALOG_URL;
   // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.
