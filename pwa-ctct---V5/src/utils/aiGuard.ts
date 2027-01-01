@@ -267,7 +267,10 @@ export function reconstructSourceText(t:string):string{
   for(const line of rawLines){
     if(!line){flush();continue;}
     if(isPdfPageArtifact(line))continue; // page break alone never ends a sentence
-    if(line.length<=90&&!/[.!?]$/.test(line)&&(freq.get(norm(line))||0)>=3)continue;
+    // Chỉ bỏ running header/footer là dòng trọn; mảnh từ của PDF slide
+    // (mỗi từ một BT block) lặp lại khắp bài nhưng là nội dung thật,
+    // bỏ chúng làm mất gần hết text Dân tộc tôn giáo (20k -> 3,6k).
+    if(line.length>=25&&line.split(/\s+/).length>=3&&line.length<=90&&!/[.!?]$/.test(line)&&(freq.get(norm(line))||0)>=3)continue;
     if(isPdfHeading(line)){flush();paragraphs.push(line);continue;}
     if(isPdfListItem(line)){flush();current=line;continue;}
     if(!current){current=line;continue;}
