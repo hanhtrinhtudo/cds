@@ -256,7 +256,7 @@ export default function AITutor({
     setCanScrollDown(remaining > 180);
   };
   const copyAnswer = async (message: TutorMessage) => {
-    const text = message.content.replace(/^Tra cứu chung · (?:Không phải nguồn chính thức|Chưa kiểm chứng)\s*/, "");
+    const text = message.content.replace(/^(?:Tra cứu chung · (?:Không phải nguồn chính thức|Chưa kiểm chứng)|Thông tin tham khảo · Ngoài học liệu đã duyệt)\s*/, "");
     try { await navigator.clipboard.writeText(text); }
     catch {
       const area = document.createElement("textarea");
