@@ -359,17 +359,18 @@ async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeo
   }
   throw lastError;
 }
-// Cache verified-context minimal tối đa 8 giây theo backend + hash token
-// trong instance ấm, khử trùng preload -> overview/summary/review. Chỉ
-// cache kết quả ok không kèm câu sai/đáp án; hết 8 giây xác minh lại
-// phiên + kỳ kiểm tra chính thức. Không cache unauthorized/unavailable.
+// Cache verified-context minimal tối đa 30 giây theo backend + hash token
+// trong instance ấm, khử trùng preload -> overview/summary/review. Backend
+// minimal-v3 còn CacheService actor 5 phút/exam 15-60 giây qua instance
+// lạnh. Chỉ cache kết quả ok không kèm câu sai/đáp án; hết TTL xác minh
+// lại phiên + kỳ kiểm tra chính thức. Không cache unauthorized/unavailable.
 const verifiedContextCache=new Map<string,{at:number;data:any}>();
 const verifiedContextInFlight=new Map<string,Promise<VerifiedResult>>();
 async function fetchVerifiedAIContextOnce(event:NetlifyEvent,ctx:any,deadline:number):Promise<VerifiedResult>{
   const minimal=!ctx.questionText&&!(Array.isArray(ctx.wrongAnswers)&&ctx.wrongAnswers.length);
   try{
     const out=await backendAction(event,{action:"ai_verified_context",
-      context:{minimal,wrongAnswers:minimal?[]:ctx.wrongAnswers,questionText:minimal?"":ctx.questionText}},boundedTimeout(deadline,9_500,2_500),remainingMs(deadline,7_000)>0?1:0,deadline,false);
+      context:{minimal,wrongAnswers:minimal?[]:ctx.wrongAnswers,questionText:minimal?"":ctx.questionText}},boundedTimeout(deadline,12_000,2_500),remainingMs(deadline,7_000)>0?1:0,deadline,false);
     if(!out)return {status:"unavailable",reason:"backend_unavailable"};
     const {r,data}=out;
     if(data?.ok===false&&["SESSION_EXPIRED","FORBIDDEN","ACCOUNT_NOT_ACTIVE","UNAUTHORIZED"].includes(String(data.code||"")))
@@ -388,7 +389,7 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.n
   if(!minimal)return fetchVerifiedAIContextOnce(event,ctx,deadline);
   const cacheKey=createHash("sha256").update(`${aiBackendUrl()}\0${backendToken(event)}\0minimal`).digest("hex");
   const cached=verifiedContextCache.get(cacheKey);
-  if(cached&&Date.now()-cached.at<8_000)
+  if(cached&&Date.now()-cached.at<30_000)
     return {status:"ok",data:JSON.parse(JSON.stringify(cached.data))};
   let pending=verifiedContextInFlight.get(cacheKey);
   if(!pending){
@@ -726,7 +727,35 @@ const substantiveLessonText=(text:string,title="")=>{
 };
 const legacyCatalogCache=new Map<string,{at:number;text:string;row:any;diagnostic:string}>();
 const legacyCatalogInFlight=new Map<string,{promise:Promise<{text:string;row:any;diagnostic:string}>;deadline:number}>();
-async function legacyCatalogText(ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
+
+// Index bền vững ở backend (AI_LESSON_TEXT_INDEX + CacheService chunk,
+// TTL sheet 7 ngày): cache Map trong Netlify mất khi instance lạnh nên
+// preload một instance, summary instance khác từng tải catalog/PDF lại
+// từ số 0. Backend tự xác minh catalog khi put, client không ghi text giả.
+async function durableDocumentIndexGet(event:NetlifyEvent,fileId:string,title:string,deadline:number){
+  try{
+    const out=await backendAction(event,{action:"ai_document_index_get",fileId,title},
+      boundedTimeout(deadline,4_000,1_500),0,deadline,false);
+    const content=out?.data?.content;
+    const text=substantiveLessonText(String(content?.text||""),title);
+    if(!out?.r.ok||out.data?.ok===false||!out.data?.indexed||!text)return null;
+    return{text,row:{"tieu-de":String(content.title||title),title:String(content.title||title),
+      source:String(content.source||"Tài liệu học tập"),versionLabel:String(content.versionLabel||"Hiện hành")},
+      diagnostic:"legacy_durable_index_hit"};
+  }catch{return null;}
+}
+async function durableDocumentIndexPut(event:NetlifyEvent,catalogUrl:string,fileId:string,title:string,
+  result:{text:string;row:any;diagnostic:string},deadline:number){
+  if(!result.text||!result.row)return;
+  try{
+    await backendAction(event,{action:"ai_document_index_put",catalogUrl,fileId,
+      title:String(result.row["tieu-de"]||result.row.title||title),text:result.text.slice(0,45000),
+      source:String(result.row.source||result.row.nguon||result.row["chu-de"]||"Tài liệu học tập"),
+      versionLabel:String(result.row.versionLabel||result.row.version||"Hiện hành")},
+      boundedTimeout(deadline,4_000,700),0,deadline,false);
+  }catch{/* index bền là tối ưu; lỗi put không chặn câu trả lời đã grounded */}
+}
+async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
   const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
   if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured"};
   const cacheKey=createHash("sha256").update(`${catalogUrl}\0${fileId}\0${String(title||"").trim().toLowerCase()}`).digest("hex");
@@ -736,7 +765,21 @@ async function legacyCatalogText(ctx:any,fileId:string,title:string,deadline=Dat
   // Lượt preload có deadline dài hơn: lượt hỏi sau join đúng promise đó.
   // Promise cũ đã hết ngân sách thì không bắt lượt mới chờ kết quả fail.
   if(pending&&pending.deadline>Date.now()+500)return pending.promise;
-  const request=legacyCatalogTextUncached(catalogUrl,fileId,title,deadline).then(result=>{
+  const uncached=legacyCatalogTextUncached(catalogUrl,fileId,title,deadline);
+  const durable=durableDocumentIndexGet(event,fileId,title,deadline);
+  const raced=new Promise<any>(resolve=>{
+    let pending=2;let settled=false;
+    const done=(result:any)=>{if(settled)return;
+      if(result?.text){settled=true;resolve(result);}
+      else if(--pending===0){settled=true;resolve(result||{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"});}};
+    durable.then(hit=>done(hit?{...hit,fromDurable:true}:null)).catch(()=>done(null));
+    uncached.then(result=>done({...result,fromDurable:false})).catch(()=>done(null));
+  });
+  // Lượt thua vẫn hoàn tất nền: uncached thắng thì ghi index bền; durable
+  // thắng thì không chờ catalog/Drive nữa.
+  void uncached.then(result=>{if(result.text&&result.row)
+    return durableDocumentIndexPut(event,catalogUrl,fileId,title,result,Date.now()+6_000);}).catch(()=>undefined);
+  const request=raced.then(result=>{
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
       if(legacyCatalogCache.size>30)legacyCatalogCache.delete(legacyCatalogCache.keys().next().value as string);
@@ -864,7 +907,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,
   // tiêu đề, sections legacy rỗng rồi dừng, không hề tải PDF đang xem.
   const selectedFileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
   if(String(ctx.recordId||"").startsWith("cds_material_")&&selectedFileId){
-    const legacy=await legacyCatalogText(ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
+    const legacy=await legacyCatalogText(event,ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
     lastLessonContentDiagnostic=legacy.diagnostic;
     if(legacy.text&&legacy.row){
       return [...records,{id:String(ctx.recordId),type:"lesson",status:"published",payload:{
@@ -917,7 +960,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,
         }
         if(lastLessonContentDiagnostic==="extract_empty")lastLessonContentDiagnostic="pdf_extract_empty_ocr_required";
       }
-      const legacy=await legacyCatalogText(ctx,String(ctx.fileId||r.payload.fileId||""),title,deadline);
+      const legacy=await legacyCatalogText(event,ctx,String(ctx.fileId||r.payload.fileId||""),title,deadline);
       if(legacy.text){
         r.payload={...r.payload,content:legacy.text,contentExtracted:true};
         lastLessonContentDiagnostic=legacy.diagnostic;
@@ -928,7 +971,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,
   }
   const fileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
   if(fileId||ctx.lessonTitle){
-    const legacy=await legacyCatalogText(ctx,fileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
+    const legacy=await legacyCatalogText(event,ctx,fileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
     lastLessonContentDiagnostic=legacy.diagnostic;
     if(legacy.text&&legacy.row){
       return [...records,{id:String(ctx.recordId||`cds_material_${fileId}`),type:"lesson",status:"published",payload:{
@@ -957,7 +1000,7 @@ function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
-    return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",deadlineMs:aiDeadlineMs()});
+    return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",verifiedContextVersion:"minimal-v3",verifiedCacheMs:30_000,durableDocumentIndex:true,deadlineMs:aiDeadlineMs()});
   }
 
   if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message" && pathname !== "/api/ai/preload") {
@@ -985,13 +1028,20 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // gõ câu hỏi; lượt overview/summary/review sau join in-flight hoặc hit
     // cache thay vì bắt đầu catalog+Drive từ số 0 rồi timeout >20s.
     const preloadDeadline=Date.now()+25_000;
-    const verifiedResult=await fetchVerifiedAIContext(event,{},preloadDeadline);
+    const preloadCtx={recordId:String(body.recordId||""),fileId:String(body.fileId||""),lessonTitle:String(body.title||body.lessonTitle||""),topicId:String(body.topicId||body.recordId||""),versionLabel:String(body.versionLabel||""),source:String(body.source||""),wrongAnswers:[]};
+    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false});
+    // Verified và index chạy song song: bản cũ chờ verified xong mới bắt
+    // đầu catalog/Drive nên verified timeout là preload không index được
+    // gì, summary sau lại bắt đầu từ số 0. Kết quả index chỉ báo dùng
+    // được khi phiên/kỳ kiểm tra xác minh ok; ghi index bền vẫn cần actor
+    // hợp lệ ở backend put.
+    const [verifiedResult,records]=await Promise.all([
+      fetchVerifiedAIContext(event,{},preloadDeadline),
+      enrichLessonFileContent(event,[],preloadCtx,preloadDeadline).catch(()=>[] as any[])
+    ]);
     if(verifiedResult.status==="unauthorized")return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ.");
     if(verifiedResult.status!=="ok")return jsonResponse(200,{ok:true,indexed:false});
     if(verifiedResult.data.activeOfficialExam===true)return jsonResponse(200,{ok:true,indexed:false,blocked:true});
-    const preloadCtx={recordId:String(body.recordId||""),fileId:String(body.fileId||""),lessonTitle:String(body.title||body.lessonTitle||""),topicId:String(body.topicId||body.recordId||""),versionLabel:String(body.versionLabel||""),source:String(body.source||""),wrongAnswers:[]};
-    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false});
-    const records=await enrichLessonFileContent(event,[],preloadCtx,preloadDeadline).catch(()=>[] as any[]);
     return jsonResponse(200,{ok:true,indexed:records.some((record:any)=>String(record?.payload?.content||"").trim().length>=80)});
   }
   // Chấp nhận cả {question|message, mode, context} và định dạng cũ {action, payload:{...}}.
