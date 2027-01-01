@@ -95,6 +95,7 @@ const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
  */
 export const AI_FUNCTION_ENDPOINT = "/.netlify/functions/api/ai/chat";
 export const AI_FUNCTION_STATUS_ENDPOINT = "/.netlify/functions/api/ai/status";
+export const AI_FUNCTION_PRELOAD_ENDPOINT = "/.netlify/functions/api/ai/preload";
 /** Đường dự phòng khi chạy server Express local hoặc khi quản trị đã cấu hình redirect /api/*. */
 const AI_API_ENDPOINT = "/api/ai/chat";
 
@@ -464,6 +465,21 @@ export const aiService = {
     } finally {
       window.clearTimeout(timeout);
     }
+  },
+
+  /** Preload/index tài liệu ngay khi chọn; lỗi preload không chặn chat. */
+  preloadMaterial(material: { recordId?: string; fileId?: string; title?: string; topicId?: string; versionLabel?: string; source?: string }): void {
+    if (!material.fileId) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 26000);
+    const token = window.localStorage?.getItem("app_auth_token");
+    void fetch(AI_FUNCTION_PRELOAD_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(material),
+      cache: "no-store",
+      signal: controller.signal
+    }).catch(() => undefined).finally(() => window.clearTimeout(timeout));
   },
 
   async chatWithPoliticalAI(payload: PoliticalAIRequest): Promise<PoliticalAIResponse> {
