@@ -449,6 +449,7 @@ export async function generateAIText(options: {
   messages: AIMessage[];
   env?: NodeJS.ProcessEnv;
   maxOutputTokens?: number;
+  timeoutMs?: number;
 }): Promise<AIGenerationResult> {
   const config = resolveAIConfig(options.env);
   if (config.configurationIssue === "rename_gemini_key_to_openai") {
@@ -458,7 +459,7 @@ export async function generateAIText(options: {
     throw aiFailureError("AI_NOT_CONFIGURED", config.provider);
   }
 
-  const deadline = Date.now() + 25000;
+  const deadline = Date.now() + Math.min(12_000,Math.max(1_500,options.timeoutMs||10_000));
   const queue = [...config.models];
   const transientRetries = new Map<string, number>();
   let simplifiedRetryUsed = false;
@@ -482,7 +483,7 @@ export async function generateAIText(options: {
               model,
               options.systemInstruction,
               options.messages,
-              Math.min(12000, remainingMs - 500),
+              Math.min(8_000, remainingMs - 300),
               simplifiedRetryUsed,
               options.maxOutputTokens
             )
@@ -491,7 +492,7 @@ export async function generateAIText(options: {
               model,
               options.systemInstruction,
               options.messages,
-              Math.min(12000, remainingMs - 500),
+              Math.min(8_000, remainingMs - 300),
               simplifiedRetryUsed,
               options.maxOutputTokens
             );

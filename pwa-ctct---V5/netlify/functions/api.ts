@@ -326,6 +326,12 @@ type VerifiedResult =
   | { status: "unavailable" };
 const backendToken=(event:NetlifyEvent)=>headerValue(event,"authorization").replace(/^Bearer\s+/i,"");
 const sleepMs=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+// Ngân sách tổng một lượt AI: Netlify/Apps Script/catalog/Drive/model không
+// được xếp timeout nối tiếp thành >60 giây. Mọi chặng dùng chung deadline;
+// chặng sau chỉ nhận phần còn lại và fallback xác định chạy trước hạn.
+const aiDeadlineMs=()=>Math.min(22_000,Math.max(4_000,Number(process.env.CDS_AI_DEADLINE_MS||18_000)||18_000));
+const remainingMs=(deadline:number,reserveMs=700)=>Math.max(0,deadline-Date.now()-reserveMs);
+const boundedTimeout=(deadline:number,capMs:number,reserveMs=700)=>Math.max(250,Math.min(capMs,remainingMs(deadline,reserveMs)||250));
 async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeoutMs=12_000,retries=0){
   const url=aiBackendUrl();const token=backendToken(event);
   if(!url||!token)return null;
@@ -347,12 +353,12 @@ async function backendAction(event:NetlifyEvent,payload:Record<string,any>,timeo
   }
   throw lastError;
 }
-async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any):Promise<VerifiedResult>{
+async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.now()+aiDeadlineMs()):Promise<VerifiedResult>{
   if(!backendToken(event))return {status:"unauthorized"};
   if(!aiBackendUrl())return {status:"unavailable"};
   try{
     const out=await backendAction(event,{action:"ai_verified_context",
-      context:{wrongAnswers:ctx.wrongAnswers,questionText:ctx.questionText}},12_000,1);
+      context:{wrongAnswers:ctx.wrongAnswers,questionText:ctx.questionText}},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0);
     if(!out)return {status:"unavailable"};
     const {r,data}=out;
     if(data?.ok===false&&["SESSION_EXPIRED","FORBIDDEN","ACCOUNT_NOT_ACTIVE"].includes(String(data.code||"")))
@@ -368,7 +374,7 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any):Promise<Verifi
 // lượt hỏi liên tiếp; xác minh phiên/kỳ kiểm tra không cache.
 const qualityRecordsCache=new Map<string,{at:number;records:any[]}>();
 const qualityRecordsInFlight=new Map<string,Promise<any[]|null>>();
-async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
+async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDeadlineMs()):Promise<any[]|null>{
   const cacheKey=createHash("sha256").update(`${aiBackendUrl()}\0${backendToken(event)}`).digest("hex");
   const cached=qualityRecordsCache.get(cacheKey);
   if(cached&&Date.now()-cached.at<30_000)return cached.records;
@@ -377,7 +383,7 @@ async function fetchQualityRecords(event:NetlifyEvent):Promise<any[]|null>{
   const request=(async()=>{
     try{
       const out=await backendAction(event,{action:"quality_records_list",
-        types:["lesson","library","scenario","plan"]},12_000,1);
+        types:["lesson","library","scenario","plan"]},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0);
       if(!out||!out.r.ok||out.data?.ok===false||!Array.isArray(out.data?.records))
         return cached&&Date.now()-cached.at<10*60_000?cached.records:null;
       qualityRecordsCache.set(cacheKey,{at:Date.now(),records:out.data.records});
@@ -680,7 +686,7 @@ const substantiveLessonText=(text:string,title="")=>{
 };
 const legacyCatalogCache=new Map<string,{at:number;text:string;row:any;diagnostic:string}>();
 const legacyCatalogInFlight=new Map<string,Promise<{text:string;row:any;diagnostic:string}>>();
-async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{text:string;row:any;diagnostic:string}>{
+async function legacyCatalogText(ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
   const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
   if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured"};
   const cacheKey=createHash("sha256").update(`${catalogUrl}\0${fileId}\0${title}`).digest("hex");
@@ -688,7 +694,7 @@ async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{te
   if(cached?.text&&Date.now()-cached.at<10*60_000)return cached;
   const pending=legacyCatalogInFlight.get(cacheKey);
   if(pending)return pending;
-  const request=legacyCatalogTextUncached(catalogUrl,fileId,title).then(result=>{
+  const request=legacyCatalogTextUncached(catalogUrl,fileId,title,deadline).then(result=>{
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
       if(legacyCatalogCache.size>30)legacyCatalogCache.delete(legacyCatalogCache.keys().next().value as string);
@@ -701,7 +707,7 @@ async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{te
   legacyCatalogInFlight.set(cacheKey,request);
   return request;
 }
-async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:string):Promise<{text:string;row:any;diagnostic:string}>{
+async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
   const call=async(action:string,payload:any,timeoutMs=8_000,retries=1)=>{
     let lastError:unknown=null;
     for(let attempt=0;attempt<=retries;attempt++){
@@ -726,7 +732,7 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     return[];
   };
   try{
-    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""});
+    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""},boundedTimeout(deadline,4_000,2_000),remainingMs(deadline,7_000)>0?1:0);
     const rows=Array.isArray(catalog?.items)?catalog.items:Array.isArray(catalog)?catalog:[];
     const norm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
     const row=rows.find((x:any)=>fileId&&String(x.fileId||x.fileID||x.id||x.ID||"")===fileId)
@@ -734,25 +740,30 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     if(!row)return{text:"",row:null,diagnostic:"legacy_catalog_no_matching_file"};
     const legacyFileId=String(row.fileId||row.fileID||row.id||row.ID||fileId);
     const cachedPdf=lessonPdfTextCache.get(`legacy:${legacyFileId}`)||"";
-    const [sections,summary]=cachedPdf?[null,null]:await Promise.all([
-      call("materials.sections",{fileId:legacyFileId},5_000,0).catch(()=>null),
-      call("ai.tom-tat",{fileId:legacyFileId},5_000,0).catch(()=>null)
-    ]);
-    const sectionText=substantiveLessonText(collect(sections?.items??sections).join("\n"),title);
-    const summaryText=substantiveLessonText(collect(summary).join("\n"),title);
-    const catalogText=(cachedPdf||sectionText||summaryText).slice(0,45000);
-    if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed"};
+    if(cachedPdf)return{text:cachedPdf.slice(0,45000),row,diagnostic:"legacy_catalog_indexed"};
+    // Sections/summary và Drive chạy song song: trước đây chờ sections đủ
+    // 5 giây rồi mới bắt đầu Drive 10 giây. Catalog text sạch về trước thì
+    // dùng ngay; rỗng/chậm thì Drive đã chạy được một đoạn.
+    const catalogTextPromise=Promise.all([
+      call("materials.sections",{fileId:legacyFileId},boundedTimeout(deadline,2_500,1_500),0).catch(()=>null),
+      call("ai.tom-tat",{fileId:legacyFileId},boundedTimeout(deadline,2_500,1_500),0).catch(()=>null)
+    ]).then(([sections,summary])=>{
+      const sectionText=substantiveLessonText(collect(sections?.items??sections).join("\n"),title);
+      const summaryText=substantiveLessonText(collect(summary).join("\n"),title);
+      return (sectionText||summaryText).slice(0,45000);
+    }).catch(()=> "");
     // Live đoàn kết: catalog khớp đúng file và viewer Drive hiện PDF 27
     // trang, nhưng sections/summary rỗng. Chỉ sau khi catalog xác minh
     // fileId thuộc danh mục học liệu mới tải PDF legacy từ Drive, kiểm
     // magic bytes/dung lượng rồi inflate text; không dùng metadata.
     const cacheKey=`legacy:${legacyFileId}`;
     let pdfText=lessonPdfTextCache.get(cacheKey)||"";
-    if(!pdfText){
+    const drivePromise=(async():Promise<{text:string;sawPdf:boolean}>=>{
+      if(pdfText)return{text:pdfText,sawPdf:true};
       let sawPdf=false;
       const controllers=[new AbortController(),new AbortController()];
       const download=async(url:string,index:number)=>{
-        const timer=setTimeout(()=>controllers[index].abort(),10_000);
+        const timer=setTimeout(()=>controllers[index].abort(),boundedTimeout(deadline,8_000,700));
         try{
           const r=await fetch(url,{signal:controllers[index].signal,redirect:"follow"});
           const declared=Number(r.headers.get("content-length")||0);
@@ -774,12 +785,27 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
         lessonPdfTextCache.set(cacheKey,pdfText);
         if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);
       }catch{pdfText="";}
-      if(!pdfText)return{text:"",row,diagnostic:sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed"};
+      return{text:pdfText,sawPdf};
+    })();
+    const first=await Promise.race([
+      catalogTextPromise.then(text=>({kind:"catalog" as const,text})),
+      drivePromise.then(result=>({kind:"drive" as const,...result}))
+    ]);
+    if(first.kind==="catalog"&&first.text)return{text:first.text,row,diagnostic:"legacy_catalog_indexed"};
+    const drive=first.kind==="drive"?first:await drivePromise;
+    if(drive.text){
+      // Drive có thể về trước nhưng text không dấu/kém hơn sections; cho
+      // catalog một khoảng chờ ngắn để ưu tiên bản sạch, vẫn trong deadline.
+      const catalogSoon=await Promise.race([catalogTextPromise,sleepMs(Math.min(700,remainingMs(deadline,500))).then(()=> "")]);
+      if(catalogSoon)return{text:catalogSoon,row,diagnostic:"legacy_catalog_indexed"};
+      return{text:drive.text.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed"};
     }
-    return{text:pdfText.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed"};
+    const catalogText=await catalogTextPromise;
+    if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed"};
+    return{text:"",row,diagnostic:drive.sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed"};
   }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"};}
 }
-async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any){
+async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,deadline=Date.now()+aiDeadlineMs()){
   lastLessonContentDiagnostic="not_attempted";
   const titleNorm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
   // Tài liệu người học chọn là legacy cds_material_<fileId>: exact file đó
@@ -787,7 +813,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
   // tiêu đề, sections legacy rỗng rồi dừng, không hề tải PDF đang xem.
   const selectedFileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
   if(String(ctx.recordId||"").startsWith("cds_material_")&&selectedFileId){
-    const legacy=await legacyCatalogText(ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""));
+    const legacy=await legacyCatalogText(ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
     lastLessonContentDiagnostic=legacy.diagnostic;
     if(legacy.text&&legacy.row){
       return [...records,{id:String(ctx.recordId),type:"lesson",status:"published",payload:{
@@ -801,12 +827,12 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
     &&(!ctx.recordId&&!ctx.fileId&&!ctx.lessonTitle
       ||String(r.id)===String(ctx.recordId||"")
       ||String(r.payload.fileId)===String(ctx.fileId||"")
-      ||titleNorm(r.payload.title)===titleNorm(ctx.lessonTitle||ctx.topicTitle))).slice(0,3);
+      ||titleNorm(r.payload.title)===titleNorm(ctx.lessonTitle||ctx.topicTitle))).slice(0,ctx.recordId||ctx.fileId?1:2);
   if(scoped.length){
     for(const r of scoped){
       const title=String(r.payload.title||ctx.lessonTitle||"");
       try{
-        const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId});
+        const out=await backendAction(event,{action:"ai_lesson_content",recordId:r.id,fileId:r.payload.fileId},boundedTimeout(deadline,4_000,1_500),0);
         const text=substantiveLessonText(String(out?.data?.content?.text||""),title);
         lastLessonContentDiagnostic=String(out?.data?.content?.status||out?.data?.code||(out?.r.ok?"empty_response":"backend_http_error")).slice(0,80);
         if(out?.r.ok&&out.data?.ok!==false&&text){
@@ -824,7 +850,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
         let text=lessonPdfTextCache.get(cacheKey)||"";
         if(!text){
           try{
-            const out=await backendAction(event,{action:"lesson_file_download",fileId:r.payload.fileId});
+            const out=await backendAction(event,{action:"lesson_file_download",fileId:r.payload.fileId},boundedTimeout(deadline,6_000,700),0);
             const encoded=String(out?.data?.file?.dataBase64||"");
             if(out?.r.ok&&out.data?.ok!==false&&encoded){
               const bytes=Buffer.from(encoded,"base64");
@@ -840,7 +866,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
         }
         if(lastLessonContentDiagnostic==="extract_empty")lastLessonContentDiagnostic="pdf_extract_empty_ocr_required";
       }
-      const legacy=await legacyCatalogText(ctx,String(ctx.fileId||r.payload.fileId||""),title);
+      const legacy=await legacyCatalogText(ctx,String(ctx.fileId||r.payload.fileId||""),title,deadline);
       if(legacy.text){
         r.payload={...r.payload,content:legacy.text,contentExtracted:true};
         lastLessonContentDiagnostic=legacy.diagnostic;
@@ -851,7 +877,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
   }
   const fileId=String(ctx.fileId||String(ctx.recordId||"").replace(/^cds_material_/,"")).trim();
   if(fileId||ctx.lessonTitle){
-    const legacy=await legacyCatalogText(ctx,fileId,String(ctx.lessonTitle||ctx.topicTitle||""));
+    const legacy=await legacyCatalogText(ctx,fileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
     lastLessonContentDiagnostic=legacy.diagnostic;
     if(legacy.text&&legacy.row){
       return [...records,{id:String(ctx.recordId||`cds_material_${fileId}`),type:"lesson",status:"published",payload:{
@@ -911,7 +937,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
-  const startedAt=Date.now();
+  const startedAt=Date.now();const deadline=startedAt+aiDeadlineMs();
   const aiCtx=normalizeAIContext(payload);
   // Bản UI cũ/cache suy task summary/review/concept từ mode cho mọi câu tự
   // do. Chỉ preset rõ ràng (hoặc explain_wrong từ ngữ cảnh câu sai) mới giữ
@@ -923,18 +949,21 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   // stacking in front of the model call inside the function time budget.
   const documentBoundEarly=isDocumentBoundAIQuestion(question,aiCtx);
   const hasSelectedContext=Boolean(aiCtx.topicId||aiCtx.lessonTitle||aiCtx.versionLabel||aiCtx.source||aiCtx.questionText||aiCtx.wrongAnswers.length);
-  const needsRecords=documentBoundEarly||hasSelectedContext||isHistoryPoliticsAIQuestion(question);
+  const selectedLegacyEarly=String(aiCtx.recordId||"").startsWith("cds_material_")&&Boolean(aiCtx.fileId);
+  // Exact legacy đã chọn chỉ cần catalog/PDF của chính file đó; chờ thêm
+  // quality_records_list (Apps Script nặng) là critical path thừa.
+  const needsRecords=!selectedLegacyEarly&&(documentBoundEarly||hasSelectedContext||isHistoryPoliticsAIQuestion(question));
   const recordsStartedAt=Date.now();
-  const recordsPromise=needsRecords?fetchQualityRecords(event):Promise.resolve(null);
+  const recordsPromise=needsRecords?fetchQualityRecords(event,deadline):Promise.resolve(null);
   // Legacy đã chọn không cần chờ quality_records_list mới bắt đầu xác minh
   // catalog/tải PDF. Chạy song song với xác minh phiên + records; kết quả
   // chỉ được dùng sau khi phiên/kỳ kiểm tra xác minh thành công ở dưới.
-  const selectedLegacy=String(aiCtx.recordId||"").startsWith("cds_material_")&&Boolean(aiCtx.fileId);
+  const selectedLegacy=selectedLegacyEarly;
   const legacyPromise=selectedLegacy&&documentBoundEarly
-    ? enrichLessonFileContent(event,[],aiCtx).catch(()=>[] as any[])
+    ? enrichLessonFileContent(event,[],aiCtx,deadline).catch(()=>[] as any[])
     : null;
   const verifiedStartedAt=Date.now();
-  const verifiedResult=await fetchVerifiedAIContext(event,aiCtx);
+  const verifiedResult=await fetchVerifiedAIContext(event,aiCtx,deadline);
   const verifiedMs=Date.now()-verifiedStartedAt;
   if(verifiedResult.status==="unauthorized")
     return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
@@ -960,13 +989,15 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const records=await recordsPromise;
   const recordsMs=needsRecords?Date.now()-recordsStartedAt:0;
   const legacyRecords=legacyPromise?await legacyPromise:null;
-  if(records===null&&documentBound&&!(legacyRecords&&legacyRecords.length))
+  if(records===null&&documentBound&&!(legacyRecords&&legacyRecords.length)){
+    if(selectedLegacy){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});}
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
+  }
   const enrichedRecords=records===null
     ? legacyRecords
     : legacyRecords&&legacyRecords.length
       ? [...records,...legacyRecords.filter((item:any)=>!records.some((record:any)=>String(record.id)===String(item.id)))]
-      : await enrichLessonFileContent(event,records,aiCtx);
+      : await enrichLessonFileContent(event,records,aiCtx,deadline);
   const aiSources=enrichedRecords===null?[]:approvedSourcesFromRecords(enrichedRecords,question,aiCtx);
   if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()]},answer,content:answer});}
   try {
@@ -991,8 +1022,13 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
       if(deterministic){
         return jsonResponse(200,{ok:true,verified:true,data:{answer:deterministic.answer,sources:deterministic.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:deterministic.answer,content:deterministic.answer});
       }
+      if(remainingMs(deadline,0)<2_500){
+        const fallback=groundedPresetAnswer(isSelectedDocumentQuestion(question,aiCtx)?"overview":aiCtx.task==="summary"||aiCtx.task==="review"?aiCtx.task:"overview",aiSources,aiCtx);
+        if(fallback.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:fallback.answer,sources:fallback.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:fallback.answer,content:fallback.answer});
+      }
       const modelStartedAt=Date.now();
       const generated = await generateAIText({
+        timeoutMs:boundedTimeout(deadline,8_000,700),
         systemInstruction: AI_GROUNDED_SYSTEM_INSTRUCTION,
         messages: [{role:"user",content:aiPromptForContext(question,aiSources,aiCtx)}],
         maxOutputTokens: 240
@@ -1023,6 +1059,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     const conversation=Array.isArray(asRecord(payload.context).conversation)?asRecord(payload.context).conversation:[];
     const modelStartedAt=Date.now();
     const generated = await generateAIText({
+      timeoutMs:boundedTimeout(deadline,8_000,700),
       systemInstruction: AI_GENERAL_SYSTEM_INSTRUCTION,
       messages: [{role:"user",content:aiGeneralPrompt(question,conversation)}],
       maxOutputTokens: mode==="FAST"?600:900
@@ -1052,7 +1089,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // (overview/tóm tắt/ôn tập/trích câu) thay vì AI unavailable treo im.
     if(documentBound&&aiSources.length){
       const presetTask=aiCtx.task==="summary"||aiCtx.task==="review"?aiCtx.task:isSelectedDocumentQuestion(question,aiCtx)?"overview":null;
-      const fallback=presetTask?groundedPresetAnswer(presetTask,aiSources,aiCtx):null;
+      const fallback=groundedPresetAnswer(presetTask||"overview",aiSources,aiCtx);
       const deterministic=fallback?.ok?null:deterministicGroundedQuote(question,aiSources,aiCtx);
       const answer=fallback?.ok?fallback.answer:deterministic?.answer;
       const citations=fallback?.ok?fallback.citations:deterministic?.citations;
