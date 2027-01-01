@@ -83,7 +83,13 @@ export default function AITutor({
   topics = topics.filter((topic, index) =>
     topic.editorialStatus === "published" &&
     topics.findIndex(item => item.id === topic.id && String((item as any).version || "") === String((topic as any).version || "")) === index);
-  const [messages, setMessages] = useState<TutorMessage[]>([]);
+  const conversationKey = `cds_ai_conversation:${user.id}`;
+  const [messages, setMessages] = useState<TutorMessage[]>(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(conversationKey) || "[]");
+      return Array.isArray(saved) ? saved.filter((m:any)=>m&&(m.role==="user"||m.role==="model")&&typeof m.content==="string").slice(-20) : [];
+    } catch { return []; }
+  });
   const draftKey = `cds_ai_draft:${user.id}`;
   const [inputText, setInputText] = useState(() => {
     try { return sessionStorage.getItem(draftKey) || ""; } catch { return ""; }
@@ -100,6 +106,15 @@ export default function AITutor({
       else sessionStorage.removeItem(draftKey);
     } catch { /* nháp chỉ để khôi phục khi tải lại trang */ }
   }, [draftKey, inputText]);
+  useEffect(() => {
+    // Reload giữ hội thoại trong cùng phiên tab; chỉ text/citation đã hiện,
+    // không prompt/câu sai/đáp án. Xóa lịch sử sẽ xóa cả bản lưu này.
+    try {
+      const clean = messages.slice(-20).map(({prompt, ...message}) => message);
+      if (clean.length) sessionStorage.setItem(conversationKey, JSON.stringify(clean));
+      else sessionStorage.removeItem(conversationKey);
+    } catch { /* thiết bị chặn lưu trữ */ }
+  }, [conversationKey, messages]);
   useEffect(() => {
     const viewport = window.visualViewport;
     let frame = 0;
@@ -230,6 +245,11 @@ export default function AITutor({
         source: exactArg.source, scope: exactArg.scope
       } : null;
       sessionStorage.setItem(contextKey, JSON.stringify({ selectedTopicId, exactArg: cleanExact }));
+      // Chip cũng nằm trên URL (?topicId=cds_material_<fileId>) để reload/
+      // chia sẻ link khôi phục exact tài liệu kể cả sessionStorage bị xóa.
+      const urlTopicId = selectedTopicId || cleanExact?.id || (cleanExact?.fileId ? `cds_material_${cleanExact.fileId}` : "");
+      if (urlTopicId && window.location.hash.startsWith("#/hoi-ai"))
+        window.history.replaceState(null, "", `#/hoi-ai?topicId=${encodeURIComponent(urlTopicId)}`);
     } catch { /* thiết bị chặn lưu trữ: chip chỉ sống trong phiên trang */ }
   }, [contextKey, exactArg, selectedTopicId]);
 
@@ -282,11 +302,26 @@ export default function AITutor({
       topics.find(topic => activeFileId && fileIdFromTopic(topic) === activeFileId) ||
       topics.find(topic => activeTitle && topic.title.trim().toLowerCase() === activeTitle) ||
       (byTopicId.length === 1 && (!activeTitle || byTopicId[0].title.trim().toLowerCase() === activeTitle) ? byTopicId[0] : undefined);
-    setSelectedTopicId(matchingTopic?.id || "");
+    const urlTopicId = String(activeTopicArg.topicId || activeTopicArg.id || "");
+    const storedExact = exactArg && (exactArg.id === urlTopicId || fileIdFromExactArg(exactArg) === activeFileId ||
+      (urlTopicId.startsWith("cds_material_") && fileIdFromExactArg(exactArg) === urlTopicId.replace(/^cds_material_/, ""))) ? exactArg : null;
+    const resolvedExact = activeTopicArg.title || activeTopicArg.lessonTitle || activeTopicArg.questionText
+      ? activeTopicArg
+      : storedExact || (matchingTopic ? {
+          id: matchingTopic.id, fileId: fileIdFromTopic(matchingTopic) || undefined,
+          lessonFile: fileIdFromTopic(matchingTopic) ? { fileId: fileIdFromTopic(matchingTopic) } : undefined,
+          title: matchingTopic.title, topicId: matchingTopic.topicId || matchingTopic.id,
+          versionLabel: matchingTopic.versionLabel || matchingTopic.version, source: matchingTopic.source
+        } : urlTopicId.startsWith("cds_material_") ? {
+          id: urlTopicId, fileId: urlTopicId.replace(/^cds_material_/, ""),
+          lessonFile: { fileId: urlTopicId.replace(/^cds_material_/, "") }, topicId: urlTopicId
+        } : activeTopicArg);
+    setSelectedTopicId(matchingTopic?.id || (urlTopicId.startsWith("cds_material_") ? urlTopicId : ""));
     // Ngữ cảnh chính xác từ bài học/tình huống/tin tức/câu sai được giữ nguyên
     // để máy chủ truy xuất đúng phạm vi, không suy từ tiêu đề chung chung.
-    setExactArg(activeTopicArg);
-    const title = activeTopicArg.title || activeTopicArg.name || activeTopicArg.topicTitle || "tài liệu đang học";
+    // Reload chỉ còn ?topicId=... không được ghi đè exact giàu tiêu đề đã lưu.
+    setExactArg(resolvedExact);
+    const title = resolvedExact.title || resolvedExact.name || resolvedExact.topicTitle || matchingTopic?.title || "tài liệu đang học";
     if (activeTopicArg.questionText || activeTopicArg.wrongAnswers?.length) {
       setInputText("Giải thích câu sai của tôi trong chuyên đề này.");
     } else if (!inputText) {
@@ -646,6 +681,7 @@ export default function AITutor({
   const executeClearHistory = () => {
     setConfirmClearHistory(false);
     setMessages([]);
+    try { sessionStorage.removeItem(conversationKey); } catch { /* ignore */ }
     setErrorMsg("");
     forceScrollRef.current = true;
   };
