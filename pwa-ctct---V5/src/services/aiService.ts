@@ -401,6 +401,15 @@ const withSafeLogging = async (operation: string, task: () => Promise<PoliticalA
   try {
     return await task();
   } catch (error) {
+    // Backend/catalog/Drive chập chờn thường qua ở lượt hai khi cache ấm.
+    // Chỉ thử lại đúng một lần với lỗi tạm thời; không retry unauthorized,
+    // cấu hình, quota hay rate-limit. Tin người học không bị nhân đôi vì
+    // UI chỉ thêm một tin và giữ nguyên request này.
+    const retryable=error instanceof AIError&&["AI_UPSTREAM","AI_TIMEOUT","AI_NETWORK"].includes(error.code);
+    if(retryable){
+      await new Promise(resolve=>window.setTimeout(resolve,800));
+      try{return await task();}catch(retryError){logDevelopmentError(operation,retryError);throw retryError;}
+    }
     logDevelopmentError(operation, error);
     throw error;
   }
