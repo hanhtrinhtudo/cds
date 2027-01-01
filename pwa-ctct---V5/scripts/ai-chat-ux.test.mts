@@ -400,6 +400,7 @@ console.log(`AI VIETNAMESE ENCODING REPAIR PASS ${n}/${n}`);
 const aiServiceSrc=read("src/services/aiService.ts");
 const aiApiSrc=read("netlify/functions/api.ts");
 const aiProviderSrc=read("netlify/functions/aiProvider.ts");
+const previewApiSrc=read("netlify/preview-functions/api.ts");
 ok(aiServiceSrc.includes("controller.abort(), 22000")&&!aiServiceSrc.includes("45000")&&aiServiceSrc.includes('["AI_UPSTREAM","AI_NETWORK"]')&&aiServiceSrc.includes("Date.now()-startedAt<6_000"),"client timeout 22s, no auto-retry after timeout/long wait");
 ok(aiApiSrc.includes("CDS_AI_DEADLINE_MS")&&aiApiSrc.includes("selectedLegacyEarly")&&aiApiSrc.includes("needsRecords=!selectedLegacyEarly")&&aiApiSrc.includes("timeoutMs:boundedTimeout(deadline,8_000,700)"),"server shared deadline, exact legacy skips records, model bounded");
 ok(aiProviderSrc.includes("options.timeoutMs")&&!aiProviderSrc.includes("Date.now() + 25000"),"provider deadline bounded by handler budget");
@@ -438,5 +439,18 @@ console.log(`AI EXACT CONTEXT CHIP/CITATION PASS ${n}/${n}`);
 ok(aiApiSrc.includes('@netlify/blobs')&&aiApiSrc.includes('cds-ai-preview-v1')&&aiApiSrc.includes('cds-ai-production-v1')&&aiApiSrc.includes('consistency:"strong"'),"Netlify Blobs durable cache isolated preview/production");
 ok(aiApiSrc.includes('blobGetJson(`verified/${cacheKey}`)')&&aiApiSrc.includes('Date.now()-Number(blobCached.at||0)<15_000'),"verified blob cache only ok result 15s, exam gate not loosened");
 ok(aiApiSrc.includes('blobGetJson(`document/${cacheKey}`)')&&aiApiSrc.includes('legacy_catalog_direct_indexed')&&aiApiSrc.includes('materials.sections')&&aiApiSrc.includes('ai.tom-tat'),"document blob index + direct catalog sections/summary exact fileId");
-ok(ai.includes('#/hoi-ai?topicId=')&&ai.includes('storedExact')&&ai.includes('cds_ai_conversation')&&ai.includes('sessionStorage.removeItem(conversationKey)'),"chip persists by URL/topicId and conversation persists reload, clear removes");
+ok(ai.includes('params.set("topicId", urlTopicId)')&&ai.includes('storedExact')&&ai.includes('cds_ai_conversation')&&ai.includes('sessionStorage.removeItem(conversationKey)'),"chip persists by URL/topicId and conversation persists reload, clear removes");
 console.log(`AI BLOBS/DIRECT CATALOG/PERSIST PASS ${n}/${n}`);
+
+// Live f5d285f: reload chip/conversation PASS nhưng Dân tộc tôn giáo vẫn
+// chưa tải/timeout, Actions #1123 fail learner-r17-r20 mã kỹ thuật AITutor.
+// Nguyên nhân: preview wrapper chỉ route ai/(chat|status) nên preload rơi
+// xuống proxy Apps Script không index; Lambda-compat thiếu connectLambda
+// nên Blobs không context/không hit; blob/durable write fire-and-forget bị
+// freeze sau response; Drive chỉ chạy sau sections+danh sách catalog.
+ok(previewApiSrc.includes("(chat|status|preload)"),"preview wrapper routes preload to AI handler, not Apps Script proxy");
+ok(aiApiSrc.includes("connectLambda(event"),"Lambda-compat Blobs context connected before getStore");
+ok(aiApiSrc.includes("await blobSetJson(`verified/${cacheKey}`")&&aiApiSrc.includes("await Promise.all([\n        blobSetJson(`document/${cacheKey}`"),"verified/document blob writes awaited before response");
+ok(aiApiSrc.includes("speculativeDrivePromise")&&aiApiSrc.includes("legacyFileId===fileId&&speculativeDrivePromise"),"Drive exact fileId parallel, used only after catalog row exact match");
+ok(!/topicId=|Apps Script|NaN|Invalid Date/.test(ai),"AITutor no technical code leak (learner-r17-r20)");
+console.log(`AI PRELOAD ROUTE/BLOBS CONNECT PASS ${n}/${n}`);
