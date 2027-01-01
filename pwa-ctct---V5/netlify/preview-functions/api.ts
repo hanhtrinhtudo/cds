@@ -52,7 +52,7 @@ export function resolvePreviewBackend(configured?: string): string | null {
 export async function handler(event: NetlifyEvent) {
   const backend = resolvePreviewBackend(process.env.CDS_PREVIEW_BACKEND_URL);
   if (!backend) return locked();
-  if (/\/ai\/(chat|status)/.test(String(event.path || ""))) {
+  if (/\/ai\/(chat|status|preload)/.test(String(event.path || ""))) {
     process.env.CONTEXT = "deploy-preview";
     process.env.CDS_PREVIEW_BACKEND_URL = backend;
     process.env.CDS_PREVIEW_CATALOG_URL = "https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec";
