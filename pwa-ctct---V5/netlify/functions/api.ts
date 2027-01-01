@@ -637,11 +637,12 @@ export function extractPdfText(bytes:Uint8Array):string{
     .replace(/([A-Za-zÀ-ỹ])\s+([\u0300-\u036f])/g,"$1$2")
     .replace(/([.!?])([A-ZÀ-ỸĐ])/g,"$1 $2").replace(/\s+([,.;:!?%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
     .replace(/[ \t]+/g," ").replace(/ ?\n ?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
-  const out:string[]=[];
+  const out:string[]=[];let outChars=0;
   for(const {body:stream} of streams){
+    if(outChars>70000)break; // đủ cho index 45k, không quét toàn bộ PDF dài
     if(!/(Tj|TJ|Tf|BT)/.test(stream)||/beginbf(?:char|range)/.test(stream))continue;
     let font:PdfFont|undefined;let fontSize=12;
-    const append=(text:string)=>{if(text)out.push(text);};
+    const append=(text:string)=>{if(text){out.push(text);outChars+=text.length;}};
     const lineBreak=(paragraph=false)=>{
       const tail=out[out.length-1]||"";
       if(!out.length||tail.endsWith("\n\n"))return;
@@ -690,15 +691,17 @@ const substantiveLessonText=(text:string,title="")=>{
   return withoutMeta.length>=60?repaired.trim():"";
 };
 const legacyCatalogCache=new Map<string,{at:number;text:string;row:any;diagnostic:string}>();
-const legacyCatalogInFlight=new Map<string,Promise<{text:string;row:any;diagnostic:string}>>();
+const legacyCatalogInFlight=new Map<string,{promise:Promise<{text:string;row:any;diagnostic:string}>;deadline:number}>();
 async function legacyCatalogText(ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
   const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
   if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured"};
-  const cacheKey=createHash("sha256").update(`${catalogUrl}\0${fileId}\0${title}`).digest("hex");
+  const cacheKey=createHash("sha256").update(`${catalogUrl}\0${fileId}\0${String(title||"").trim().toLowerCase()}`).digest("hex");
   const cached=legacyCatalogCache.get(cacheKey);
   if(cached?.text&&Date.now()-cached.at<10*60_000)return cached;
   const pending=legacyCatalogInFlight.get(cacheKey);
-  if(pending)return pending;
+  // Lượt preload có deadline dài hơn: lượt hỏi sau join đúng promise đó.
+  // Promise cũ đã hết ngân sách thì không bắt lượt mới chờ kết quả fail.
+  if(pending&&pending.deadline>Date.now()+500)return pending.promise;
   const request=legacyCatalogTextUncached(catalogUrl,fileId,title,deadline).then(result=>{
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
@@ -708,20 +711,23 @@ async function legacyCatalogText(ctx:any,fileId:string,title:string,deadline=Dat
     // Catalog/Drive chập chờn: dùng text đã xác minh trước đó trong cùng
     // instance ấm thay vì biến overview thành AI unavailable.
     return cached?.text&&Date.now()-cached.at<60*60_000?cached:result;
-  }).finally(()=>legacyCatalogInFlight.delete(cacheKey));
-  legacyCatalogInFlight.set(cacheKey,request);
+  }).finally(()=>{if(legacyCatalogInFlight.get(cacheKey)?.promise===request)legacyCatalogInFlight.delete(cacheKey);});
+  legacyCatalogInFlight.set(cacheKey,{promise:request,deadline});
   return request;
 }
 async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
-  const call=async(action:string,payload:any,timeoutMs=8_000,retries=1)=>{
+  const call=async(action:string,payload:any,capMs=8_000,retries=1,reserveMs=700)=>{
     let lastError:unknown=null;
     for(let attempt=0;attempt<=retries;attempt++){
+      // Retry phải trừ deadline tổng: bản cũ dùng lại timeout 4s cho lượt
+      // hai nên catalog riêng đã ăn >8s, summary/review vượt client 20s.
+      if(attempt>0&&remainingMs(deadline,reserveMs+500)<=0)break;
       try{
         const u=new URL(catalogUrl);u.searchParams.set("action",action);u.searchParams.set("payload",JSON.stringify(payload));
-        const r=await fetch(u,{signal:AbortSignal.timeout(timeoutMs)});const d:any=await r.json().catch(()=>null);
+        const r=await fetch(u,{signal:AbortSignal.timeout(boundedTimeout(deadline,capMs,reserveMs))});const d:any=await r.json().catch(()=>null);
         if(r.status>=500||d?.ok===false||d?.success===false)throw new Error(action);
         return d?.data??d;
-      }catch(error){lastError=error;if(attempt<retries)await sleepMs(300*(attempt+1));}
+      }catch(error){lastError=error;if(attempt<retries&&remainingMs(deadline,reserveMs+500)>0)await sleepMs(Math.min(300*(attempt+1),remainingMs(deadline,reserveMs)));}
     }
     throw lastError;
   };
@@ -737,7 +743,18 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     return[];
   };
   try{
-    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""},boundedTimeout(deadline,4_000,2_000),remainingMs(deadline,7_000)>0?1:0);
+    // Sections/summary theo exact fileId chạy song song với danh sách xác
+    // minh catalog; kết quả chỉ dùng khi row khớp file ở dưới. Trước đây
+    // chờ danh sách xong mới gọi sections nên cộng dồn 2 lượt Apps Script.
+    const firstClean=(promises:Promise<string>[])=>new Promise<string>(resolve=>{
+      let pending=promises.length;if(!pending)resolve("");
+      for(const promise of promises)promise.then(text=>{if(text)resolve(text);else if(--pending===0)resolve("");}).catch(()=>{if(--pending===0)resolve("");});
+    });
+    const catalogTextPromise=fileId?firstClean([
+      call("materials.sections",{fileId},2_500,0,1_500).then(sections=>substantiveLessonText(collect(sections?.items??sections).join("\n"),title).slice(0,45000)).catch(()=> ""),
+      call("ai.tom-tat",{fileId},2_500,0,1_500).then(summary=>substantiveLessonText(collect(summary).join("\n"),title).slice(0,45000)).catch(()=> "")
+    ]):Promise.resolve("");
+    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""},4_000,remainingMs(deadline,7_000)>0?1:0,2_000);
     const rows=Array.isArray(catalog?.items)?catalog.items:Array.isArray(catalog)?catalog:[];
     const norm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
     const row=rows.find((x:any)=>fileId&&String(x.fileId||x.fileID||x.id||x.ID||"")===fileId)
@@ -746,17 +763,12 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     const legacyFileId=String(row.fileId||row.fileID||row.id||row.ID||fileId);
     const cachedPdf=lessonPdfTextCache.get(`legacy:${legacyFileId}`)||"";
     if(cachedPdf)return{text:cachedPdf.slice(0,45000),row,diagnostic:"legacy_catalog_indexed"};
-    // Sections/summary và Drive chạy song song: trước đây chờ sections đủ
-    // 5 giây rồi mới bắt đầu Drive 10 giây. Catalog text sạch về trước thì
-    // dùng ngay; rỗng/chậm thì Drive đã chạy được một đoạn.
-    const catalogTextPromise=Promise.all([
-      call("materials.sections",{fileId:legacyFileId},boundedTimeout(deadline,2_500,1_500),0).catch(()=>null),
-      call("ai.tom-tat",{fileId:legacyFileId},boundedTimeout(deadline,2_500,1_500),0).catch(()=>null)
-    ]).then(([sections,summary])=>{
-      const sectionText=substantiveLessonText(collect(sections?.items??sections).join("\n"),title);
-      const summaryText=substantiveLessonText(collect(summary).join("\n"),title);
-      return (sectionText||summaryText).slice(0,45000);
-    }).catch(()=> "");
+    // Nếu row khớp theo tiêu đề nhưng fileId khác exact đã chọn, sections
+    // speculative theo fileId cũ không được dùng; gọi lại đúng legacyFileId.
+    const verifiedCatalogTextPromise=legacyFileId===fileId?catalogTextPromise:firstClean([
+      call("materials.sections",{fileId:legacyFileId},2_500,0,1_500).then(sections=>substantiveLessonText(collect(sections?.items??sections).join("\n"),title).slice(0,45000)).catch(()=> ""),
+      call("ai.tom-tat",{fileId:legacyFileId},2_500,0,1_500).then(summary=>substantiveLessonText(collect(summary).join("\n"),title).slice(0,45000)).catch(()=> "")
+    ]);
     // Live đoàn kết: catalog khớp đúng file và viewer Drive hiện PDF 27
     // trang, nhưng sections/summary rỗng. Chỉ sau khi catalog xác minh
     // fileId thuộc danh mục học liệu mới tải PDF legacy từ Drive, kiểm
@@ -793,7 +805,7 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       return{text:pdfText,sawPdf};
     })();
     const first=await Promise.race([
-      catalogTextPromise.then(text=>({kind:"catalog" as const,text})),
+      verifiedCatalogTextPromise.then(text=>({kind:"catalog" as const,text})),
       drivePromise.then(result=>({kind:"drive" as const,...result}))
     ]);
     if(first.kind==="catalog"&&first.text)return{text:first.text,row,diagnostic:"legacy_catalog_indexed"};
@@ -801,11 +813,11 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     if(drive.text){
       // Drive có thể về trước nhưng text không dấu/kém hơn sections; cho
       // catalog một khoảng chờ ngắn để ưu tiên bản sạch, vẫn trong deadline.
-      const catalogSoon=await Promise.race([catalogTextPromise,sleepMs(Math.min(700,remainingMs(deadline,500))).then(()=> "")]);
+      const catalogSoon=await Promise.race([verifiedCatalogTextPromise,sleepMs(Math.min(700,remainingMs(deadline,500))).then(()=> "")]);
       if(catalogSoon)return{text:catalogSoon,row,diagnostic:"legacy_catalog_indexed"};
       return{text:drive.text.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed"};
     }
-    const catalogText=await catalogTextPromise;
+    const catalogText=await verifiedCatalogTextPromise;
     if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed"};
     return{text:"",row,diagnostic:drive.sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed"};
   }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"};}
@@ -914,7 +926,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",deadlineMs:aiDeadlineMs()});
   }
 
-  if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message") {
+  if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message" && pathname !== "/api/ai/preload") {
     return aiError(404, "AI_ENDPOINT_NOT_FOUND", "Không tìm thấy điểm kết nối AI.");
   }
   if (event.httpMethod === "OPTIONS") {
@@ -934,6 +946,20 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
 
   const body = parseRequestBody(event);
   if (!body) return aiError(400, "AI_BAD_REQUEST", "Dữ liệu gửi tới AI không đúng định dạng JSON.");
+  if(pathname==="/api/ai/preload"){
+    // Chọn tài liệu là preload/index ngay trong lúc người học đọc tiêu đề/
+    // gõ câu hỏi; lượt overview/summary/review sau join in-flight hoặc hit
+    // cache thay vì bắt đầu catalog+Drive từ số 0 rồi timeout >20s.
+    const preloadDeadline=Date.now()+25_000;
+    const verifiedResult=await fetchVerifiedAIContext(event,{},preloadDeadline);
+    if(verifiedResult.status==="unauthorized")return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ.");
+    if(verifiedResult.status!=="ok")return jsonResponse(200,{ok:true,indexed:false});
+    if(verifiedResult.data.activeOfficialExam===true)return jsonResponse(200,{ok:true,indexed:false,blocked:true});
+    const preloadCtx={recordId:String(body.recordId||""),fileId:String(body.fileId||""),lessonTitle:String(body.title||body.lessonTitle||""),topicId:String(body.topicId||body.recordId||""),versionLabel:String(body.versionLabel||""),source:String(body.source||""),wrongAnswers:[]};
+    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false});
+    const records=await enrichLessonFileContent(event,[],preloadCtx,preloadDeadline).catch(()=>[] as any[]);
+    return jsonResponse(200,{ok:true,indexed:records.some((record:any)=>String(record?.payload?.content||"").trim().length>=80)});
+  }
   // Chấp nhận cả {question|message, mode, context} và định dạng cũ {action, payload:{...}}.
   const payload = { ...body, ...asRecord(body.payload) };
   const question = truncate(payload.question || payload.message, 8000).trim();
