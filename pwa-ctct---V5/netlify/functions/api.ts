@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
+import { getStore } from "@netlify/blobs";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText, decodeVietnameseLegacyBytes } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
@@ -328,6 +329,22 @@ type VerifiedResult =
   | { status: "unavailable"; reason: "backend_not_configured" | "backend_timeout" | "backend_unavailable" };
 const backendToken=(event:NetlifyEvent)=>headerValue(event,"authorization").replace(/^Bearer\s+/i,"");
 const sleepMs=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+// Netlify Blobs là cache bền qua instance lạnh (Map chỉ sống trong instance
+// ấm, nguyên nhân vòng lặp preload/summary timeout). Store tách Preview/
+// Production vì getStore site-wide dùng chung mọi deploy context; key luôn
+// hash backend/token/file, không lưu token thô. Blobs lỗi/chưa cấu hình
+// thì fallback backend, không nới RBAC: verified chỉ cache kết quả ok tối
+// đa 15 giây (bằng TTL exam backend), document chỉ ghi sau catalog xác minh
+// và chỉ dùng sau verified ok ở handleAIRequest.
+const blobStore=()=>{if(!(globalThis as any).netlifyBlobsContext&&!process.env.NETLIFY_BLOBS_CONTEXT)return null;try{return getStore({name:process.env.CONTEXT==="deploy-preview"?"cds-ai-preview-v1":"cds-ai-production-v1",consistency:"strong"});}catch{return null;}};
+async function blobGetJson(key:string,timeoutMs=1_200):Promise<any|null>{
+  const store=blobStore();if(!store)return null;
+  try{return await Promise.race([store.get(key,{type:"json"}),sleepMs(timeoutMs).then(()=>null)]);}catch{return null;}
+}
+async function blobSetJson(key:string,value:any,timeoutMs=1_500){
+  const store=blobStore();if(!store)return;
+  try{await Promise.race([store.setJSON(key,value),sleepMs(timeoutMs)]);}catch{/* cache bền là tối ưu */}
+}
 // Ngân sách tổng một lượt AI: Netlify/Apps Script/catalog/Drive/model không
 // được xếp timeout nối tiếp thành >60 giây. Mọi chặng dùng chung deadline;
 // chặng sau chỉ nhận phần còn lại và fallback xác định chạy trước hạn.
@@ -389,13 +406,19 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.n
   if(!minimal)return fetchVerifiedAIContextOnce(event,ctx,deadline);
   const cacheKey=createHash("sha256").update(`${aiBackendUrl()}\0${backendToken(event)}\0minimal`).digest("hex");
   const cached=verifiedContextCache.get(cacheKey);
-  if(cached&&Date.now()-cached.at<30_000)
+  if(cached&&Date.now()-cached.at<15_000)
     return {status:"ok",data:JSON.parse(JSON.stringify(cached.data))};
+  const blobCached=await blobGetJson(`verified/${cacheKey}`);
+  if(blobCached?.data&&typeof blobCached.data.activeOfficialExam==="boolean"&&Date.now()-Number(blobCached.at||0)<15_000){
+    verifiedContextCache.set(cacheKey,{at:Number(blobCached.at),data:blobCached.data});
+    return {status:"ok",data:JSON.parse(JSON.stringify(blobCached.data))};
+  }
   let pending=verifiedContextInFlight.get(cacheKey);
   if(!pending){
     pending=fetchVerifiedAIContextOnce(event,ctx,deadline).then(result=>{
       if(result.status==="ok"){
-        verifiedContextCache.set(cacheKey,{at:Date.now(),data:JSON.parse(JSON.stringify(result.data))});
+        const at=Date.now();verifiedContextCache.set(cacheKey,{at,data:JSON.parse(JSON.stringify(result.data))});
+        void blobSetJson(`verified/${cacheKey}`,{at,data:result.data});
         if(verifiedContextCache.size>50)verifiedContextCache.delete(verifiedContextCache.keys().next().value as string);
       }
       return result;
@@ -766,7 +789,13 @@ async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:
   // Promise cũ đã hết ngân sách thì không bắt lượt mới chờ kết quả fail.
   if(pending&&pending.deadline>Date.now()+500)return pending.promise;
   const uncached=legacyCatalogTextUncached(catalogUrl,fileId,title,deadline);
-  const durable=durableDocumentIndexGet(event,fileId,title,deadline);
+  const blobIndex=blobGetJson(`document/${cacheKey}`).then((hit:any)=>{
+    const text=substantiveLessonText(String(hit?.text||""),title);
+    return text&&hit?.row&&Date.now()-Number(hit.at||0)<7*86400000
+      ?{text,row:hit.row,diagnostic:"legacy_blob_index_hit",fromDurable:true}:null;
+  });
+  const durable=Promise.any([blobIndex,durableDocumentIndexGet(event,fileId,title,deadline)])
+    .catch(()=>null);
   const raced=new Promise<any>(resolve=>{
     let pending=2;let settled=false;
     const done=(result:any)=>{if(settled)return;
@@ -782,6 +811,7 @@ async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:
   const request=raced.then(result=>{
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
+      if(result.row)void blobSetJson(`document/${cacheKey}`,{at:Date.now(),text:result.text,row:result.row});
       if(legacyCatalogCache.size>30)legacyCatalogCache.delete(legacyCatalogCache.keys().next().value as string);
       return result;
     }
@@ -831,7 +861,20 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       call("materials.sections",{fileId},2_500,0,1_500).then(sections=>substantiveLessonText(collect(sections?.items??sections).join("\n"),title).slice(0,45000)).catch(()=> ""),
       call("ai.tom-tat",{fileId},2_500,0,1_500).then(summary=>substantiveLessonText(collect(summary).join("\n"),title).slice(0,45000)).catch(()=> "")
     ]):Promise.resolve("");
-    const catalog=await call("tailieu.danh-sach",{"tu-khoa":title||""},4_000,remainingMs(deadline,7_000)>0?1:0,2_000);
+    const catalogPromise=call("tailieu.danh-sach",{"tu-khoa":title||""},4_000,remainingMs(deadline,7_000)>0?1:0,2_000);
+    catalogPromise.catch(()=>null);
+    // Exact fileId: sections/summary của chính catalog là nguồn trực tiếp,
+    // không bắt chờ danh sách xác minh (Apps Script chậm) mới dùng. Chỉ
+    // nhận text sạch có khái niệm tiêu đề; rỗng/mojibake mới chờ danh
+    // sách + Drive PDF + encoding repair, cuối cùng OCR-required rõ ràng.
+    if(fileId&&title){
+      const direct=await Promise.race([catalogTextPromise,sleepMs(Math.min(2_600,remainingMs(deadline,1_500))).then(()=> "")]);
+      const fold=(v:string)=>v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
+      const titleTokens=fold(title).split(/[^a-z0-9]+/).filter(w=>w.length>=3);
+      if(direct&&titleTokens.some(w=>fold(direct).includes(w)))
+        return{text:direct,row:{fileId,"tieu-de":title,title,source:"Tài liệu học tập",versionLabel:"Hiện hành"},diagnostic:"legacy_catalog_direct_indexed"};
+    }
+    const catalog=await catalogPromise;
     const rows=Array.isArray(catalog?.items)?catalog.items:Array.isArray(catalog)?catalog:[];
     const norm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
     const row=rows.find((x:any)=>fileId&&String(x.fileId||x.fileID||x.id||x.ID||"")===fileId)
@@ -1000,7 +1043,7 @@ function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
     if (event.httpMethod !== "GET") return aiError(405, "AI_METHOD_NOT_ALLOWED", "Phương thức không được hỗ trợ.");
-    return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",verifiedContextVersion:"minimal-v3",verifiedCacheMs:30_000,durableDocumentIndex:true,deadlineMs:aiDeadlineMs()});
+    return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",verifiedCacheMs:15_000,durableDocumentIndex:true,durableBlobCache:true,verifiedContextVersion:"minimal-v3+blobs",deadlineMs:aiDeadlineMs()});
   }
 
   if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message" && pathname !== "/api/ai/preload") {
