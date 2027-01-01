@@ -50,6 +50,8 @@ type AIStatus = "unconfigured" | "unverified" | "available" | "unavailable";
 
 const fileIdFromTopic = (topic?: LearningTopic) =>
   topic?.lessonFile?.fileId || (topic?.id.startsWith("cds_material_") ? topic.id.replace(/^cds_material_/, "") : "");
+const fileIdFromExactArg = (arg: any) =>
+  arg?.lessonFile?.fileId || arg?.fileId || (String(arg?.id || "").startsWith("cds_material_") ? String(arg.id).replace(/^cds_material_/, "") : "");
 
 function renderInlineMarkdown(text: string) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -211,23 +213,26 @@ export default function AITutor({
 
   const preloadedTopicRef = useRef("");
   useEffect(() => {
-    if (!selectedTopic) return;
-    const fileId = fileIdFromTopic(selectedTopic);
-    const key = `${selectedTopic.id}:${fileId}`;
+    // Ngữ cảnh exact từ bài đang học thắng selectedTopic suy ra: live
+    // ae5d0b6 chip hiện "Xây dựng đội ngũ cán bộ" khi vào từ bài
+    // "Dân tộc tôn giáo" vì hai bài dùng chung topicId/category.
+    const recordId = exactArg?.id || exactArg?.recordId || selectedTopic?.id;
+    const fileId = fileIdFromExactArg(exactArg) || fileIdFromTopic(selectedTopic);
+    const key = `${recordId || ""}:${fileId}`;
     if (!fileId || preloadedTopicRef.current === key) return;
     preloadedTopicRef.current = key;
     aiService.preloadMaterial({
-      recordId: selectedTopic.id, fileId, title: selectedTopic.title,
-      topicId: selectedTopic.topicId || selectedTopic.id,
-      versionLabel: selectedTopic.versionLabel || selectedTopic.version,
-      source: selectedTopic.source
+      recordId, fileId, title: exactArg?.title || exactArg?.lessonTitle || selectedTopic?.title,
+      topicId: exactArg?.topicId || selectedTopic?.topicId || recordId,
+      versionLabel: exactArg?.versionLabel || exactArg?.version || selectedTopic?.versionLabel || selectedTopic?.version,
+      source: exactArg?.source || selectedTopic?.source
     });
-  }, [selectedTopic]);
+  }, [exactArg, selectedTopic]);
 
   const recentPractice = profile?.summary.latestPractice || null;
-  const contextTitle = selectedTopic?.title || exactArg?.title || exactArg?.topicTitle || "";
-  const contextVersion = selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel || "";
-  const contextSource = selectedTopic?.source || exactArg?.source || "";
+  const contextTitle = exactArg?.title || exactArg?.lessonTitle || exactArg?.topicTitle || selectedTopic?.title || "";
+  const contextVersion = exactArg?.versionLabel || exactArg?.version || selectedTopic?.versionLabel || selectedTopic?.version || "";
+  const contextSource = exactArg?.source || selectedTopic?.source || "";
   const ownWrongAnswers = useMemo(() => {
     const fromArg = Array.isArray(exactArg?.wrongAnswers) ? exactArg.wrongAnswers : [];
     if (fromArg.length) return fromArg;
@@ -244,8 +249,18 @@ export default function AITutor({
 
   useEffect(() => {
     if (!activeTopicArg) return;
-    const matchingTopic = topics.find(topic => topic.id === activeTopicArg.id || topic.id === activeTopicArg.topicId || topic.topicId === activeTopicArg.topicId);
-    if (matchingTopic) setSelectedTopicId(matchingTopic.id);
+    // Khớp exact theo thứ tự id -> fileId -> tiêu đề; topicId chỉ dùng khi
+    // duy nhất. Nhiều legacy dùng chung topicId/category nên find theo
+    // topicId từng chọn nhầm bài đầu danh sách (chip sai tài liệu).
+    const activeFileId = fileIdFromExactArg(activeTopicArg);
+    const activeTitle = String(activeTopicArg.title || activeTopicArg.lessonTitle || activeTopicArg.topicTitle || "").trim().toLowerCase();
+    const byTopicId = activeTopicArg.topicId ? topics.filter(topic => topic.topicId === activeTopicArg.topicId || topic.id === activeTopicArg.topicId) : [];
+    const matchingTopic =
+      topics.find(topic => activeTopicArg.id && topic.id === activeTopicArg.id) ||
+      topics.find(topic => activeFileId && fileIdFromTopic(topic) === activeFileId) ||
+      topics.find(topic => activeTitle && topic.title.trim().toLowerCase() === activeTitle) ||
+      (byTopicId.length === 1 && (!activeTitle || byTopicId[0].title.trim().toLowerCase() === activeTitle) ? byTopicId[0] : undefined);
+    setSelectedTopicId(matchingTopic?.id || "");
     // Ngữ cảnh chính xác từ bài học/tình huống/tin tức/câu sai được giữ nguyên
     // để máy chủ truy xuất đúng phạm vi, không suy từ tiêu đề chung chung.
     setExactArg(activeTopicArg);
@@ -403,20 +418,20 @@ export default function AITutor({
   const buildRequest = (question: string, requestMode: PoliticalAIMode, task?: string, ignoreSelectedContext = false, contextSnapshot?: { selectedTopic?: LearningTopic; exactArg?: any }): PoliticalAIRequest => {
     const selectedTopicForRequest = ignoreSelectedContext ? undefined : contextSnapshot ? contextSnapshot.selectedTopic : selectedTopic;
     const exactArgForRequest = ignoreSelectedContext ? null : contextSnapshot ? contextSnapshot.exactArg : exactArg;
-    const fileId = fileIdFromTopic(selectedTopicForRequest);
+    const fileId = fileIdFromExactArg(exactArgForRequest) || fileIdFromTopic(selectedTopicForRequest);
     // Chỉ preset (task truyền rõ) mới là yêu cầu gắn tài liệu. Câu hỏi tự do
     // không được suy thành summary/review/concept theo mode: handler từng xếp
     // mọi câu tra cứu chung vào document-bound và từ chối NO_APPROVED_SOURCE.
     const inferredTask = task || (question.toLowerCase().includes("câu sai") ? "explain_wrong" : undefined);
     const exact = {
-      recordId: selectedTopicForRequest?.id, fileId: fileId || undefined || exactArgForRequest?.recordId || exactArgForRequest?.id,
+      recordId: exactArgForRequest?.id || exactArgForRequest?.recordId || selectedTopicForRequest?.id, fileId: fileId || undefined,
       task: inferredTask,
       taskOrigin: task ? "preset" : inferredTask ? "context" : undefined,
-      lessonTitle: selectedTopicForRequest?.title || exactArgForRequest?.lessonTitle || exactArgForRequest?.title,
-      topicId: selectedTopicForRequest?.topicId || selectedTopicForRequest?.id || exactArgForRequest?.topicId,
-      topicTitle: ignoreSelectedContext ? undefined : selectedTopicForRequest?.title || exactArgForRequest?.topicTitle || recentPractice?.topicTitle || recentPractice?.title,
-      versionLabel: selectedTopicForRequest?.versionLabel || selectedTopicForRequest?.version || exactArgForRequest?.versionLabel,
-      source: selectedTopicForRequest?.source || (selectedTopicForRequest?.description && !/^https?:\/\//i.test(selectedTopicForRequest.description) ? selectedTopicForRequest.description : exactArgForRequest?.source),
+      lessonTitle: exactArgForRequest?.lessonTitle || exactArgForRequest?.title || selectedTopicForRequest?.title,
+      topicId: exactArgForRequest?.topicId || selectedTopicForRequest?.topicId || selectedTopicForRequest?.id,
+      topicTitle: ignoreSelectedContext ? undefined : exactArgForRequest?.topicTitle || exactArgForRequest?.title || selectedTopicForRequest?.title || recentPractice?.topicTitle || recentPractice?.title,
+      versionLabel: exactArgForRequest?.versionLabel || exactArgForRequest?.version || selectedTopicForRequest?.versionLabel || selectedTopicForRequest?.version,
+      source: exactArgForRequest?.source || selectedTopicForRequest?.source || (selectedTopicForRequest?.description && !/^https?:\/\//i.test(selectedTopicForRequest.description) ? selectedTopicForRequest.description : undefined),
       scope: exactArgForRequest?.scope,
       questionText: inferredTask === "explain_wrong" ? exactArgForRequest?.questionText : undefined,
       chosenAnswer: inferredTask === "explain_wrong" ? exactArgForRequest?.chosenAnswer : undefined,
@@ -430,20 +445,22 @@ export default function AITutor({
       mode: requestMode,
       question,
       fileId: fileId || undefined,
-      materialTitle: selectedTopicForRequest?.title || exactArgForRequest?.title,
-      section: selectedTopicForRequest?.description || exactArgForRequest?.description,
+      materialTitle: exactArgForRequest?.title || exactArgForRequest?.lessonTitle || selectedTopicForRequest?.title,
+      section: exactArgForRequest?.description || selectedTopicForRequest?.description,
       user: toPoliticalAIUser(user),
       context: {
         exact,
         // Payload gọn: server chỉ cần định danh/phiên bản/nguồn + hội thoại
         // gần nhất cho câu tiếp nối; mô tả/mục tiêu/tags dài không gửi lặp.
-        currentMaterial: selectedTopicForRequest
-          ? {
-              id: selectedTopicForRequest.id, topicId: selectedTopicForRequest.topicId || selectedTopicForRequest.id,
-              title: selectedTopicForRequest.title,
-              versionLabel: selectedTopicForRequest.versionLabel || selectedTopicForRequest.version, source: selectedTopicForRequest.source || (selectedTopicForRequest.description && !/^https?:\/\//i.test(selectedTopic.description) ? selectedTopicForRequest.description : undefined)
-            }
-          : (exactArgForRequest ? { title: exactArgForRequest.title, topicId: exactArgForRequest.topicId, versionLabel: exactArgForRequest.versionLabel, source: exactArgForRequest.source, scope: exactArgForRequest.scope } : {}),
+        currentMaterial: exactArgForRequest?.title || exactArgForRequest?.id
+          ? { id: exactArgForRequest.id || exactArgForRequest.recordId, fileId: fileId || undefined, title: exactArgForRequest.title || exactArgForRequest.lessonTitle, topicId: exactArgForRequest.topicId, versionLabel: exactArgForRequest.versionLabel || exactArgForRequest.version, source: exactArgForRequest.source, scope: exactArgForRequest.scope }
+          : selectedTopicForRequest
+            ? {
+                id: selectedTopicForRequest.id, fileId: fileId || undefined, topicId: selectedTopicForRequest.topicId || selectedTopicForRequest.id,
+                title: selectedTopicForRequest.title,
+                versionLabel: selectedTopicForRequest.versionLabel || selectedTopicForRequest.version, source: selectedTopicForRequest.source || (selectedTopicForRequest.description && !/^https?:\/\//i.test(selectedTopicForRequest.description) ? selectedTopicForRequest.description : undefined)
+              }
+            : {},
         conversation: messages.slice(-4).map(message => ({ role: message.role, content: message.content.slice(0, 500) }))
       }
     };
@@ -502,9 +519,9 @@ export default function AITutor({
     const documentBoundQuestion = Boolean(customTask) || isSmallTalkQuestion(question) || followUpToGrounded || Boolean(contextSnapshot?.selectedTopic || contextSnapshot?.exactArg?.title) ||
       isDocumentBoundAIQuestion(question, {
         task: customTask, taskOrigin: customTask ? "preset" : undefined,
-        lessonTitle: selectedForClassification?.title || exactForClassification?.lessonTitle || exactForClassification?.title,
-        topicId: selectedForClassification?.topicId || selectedForClassification?.id || exactForClassification?.topicId,
-        topicTitle: selectedForClassification?.title || exactForClassification?.topicTitle,
+        lessonTitle: exactForClassification?.lessonTitle || exactForClassification?.title || selectedForClassification?.title,
+        topicId: exactForClassification?.topicId || selectedForClassification?.topicId || selectedForClassification?.id,
+        topicTitle: exactForClassification?.topicTitle || exactForClassification?.title || selectedForClassification?.title,
         wrongAnswers: []
       });
     const clearSelectedForGeneral = contextSnapshot ? Boolean(contextSnapshot.ignoreSelectedContext) : !documentBoundQuestion && Boolean(selectedTopic || exactArg?.title);
@@ -653,16 +670,16 @@ export default function AITutor({
               {(statusCaption || selectedTopic || exactArg?.title) && (
                 <button type="button" disabled={!selectedTopic && !exactArg?.title} onClick={() => setContextDetailOpen(open => !open)} aria-expanded={contextDetailOpen}
                   className="block max-w-full truncate text-left text-xs font-semibold leading-4 text-[var(--app-color-text-muted)] disabled:cursor-default"
-                  title={selectedTopic?.title || exactArg?.title || statusCaption}>
-                  {statusCaption || `Tài liệu đang chọn: ${selectedTopic?.title || exactArg.title}`}
+                  title={contextTitle || statusCaption}>
+                  {statusCaption || `Tài liệu đang chọn: ${contextTitle}`}
                 </button>
               )}
               {contextDetailOpen && (selectedTopic || exactArg?.title) && (
                 <div className="absolute left-2 right-2 top-14 z-50 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-3 text-sm shadow-lg sm:left-auto sm:right-3 sm:w-96" role="status">
-                  <p className="font-extrabold">{selectedTopic?.title || exactArg.title}</p>
+                  <p className="font-extrabold">{contextTitle}</p>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--app-color-text-secondary)]">
-                    {(selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel) ? `Phiên bản ${selectedTopic?.versionLabel || selectedTopic?.version || exactArg.versionLabel}. ` : ""}
-                    {(selectedTopic?.source || selectedTopic?.references?.[0] || exactArg?.source) ? `Nguồn: ${selectedTopic?.source || selectedTopic?.references?.[0] || exactArg.source}. ` : ""}
+                    {contextVersion ? `Phiên bản ${contextVersion}. ` : ""}
+                    {(contextSource || selectedTopic?.references?.[0]) ? `Nguồn: ${contextSource || selectedTopic?.references?.[0]}. ` : ""}
                     {ownWrongAnswers.length ? `${ownWrongAnswers.length} câu sai đã ghi nhận.` : ""}
                   </p>
                   <div className="mt-1 flex gap-2">
