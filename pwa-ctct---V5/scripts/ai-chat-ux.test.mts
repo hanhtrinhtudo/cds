@@ -395,3 +395,12 @@ ok(!garbageOverview.ok&&!garbageOverview.answer.includes("[S1]")&&!isReadableSou
 const garbageSummary=groundedPresetAnswer("summary",garbageSource,{...danTocCtx,task:"summary",taskOrigin:"preset"});
 ok(!garbageSummary.ok&&!garbageSummary.answer.includes("[S1]"),"unreadable glyph garbage summary fails closed");
 console.log(`AI VIETNAMESE ENCODING REPAIR PASS ${n}/${n}`);
+// Live 549d74b blank >60s: deadline tổng phía server + client 22s, không
+// tự retry sau timeout/chờ lâu; exact legacy bỏ quality_records_list.
+const aiServiceSrc=read("src/services/aiService.ts");
+const aiApiSrc=read("netlify/functions/api.ts");
+const aiProviderSrc=read("netlify/functions/aiProvider.ts");
+ok(aiServiceSrc.includes("controller.abort(), 22000")&&!aiServiceSrc.includes("45000")&&aiServiceSrc.includes('["AI_UPSTREAM","AI_NETWORK"]')&&aiServiceSrc.includes("Date.now()-startedAt<6_000"),"client timeout 22s, no auto-retry after timeout/long wait");
+ok(aiApiSrc.includes("CDS_AI_DEADLINE_MS")&&aiApiSrc.includes("selectedLegacyEarly")&&aiApiSrc.includes("needsRecords=!selectedLegacyEarly")&&aiApiSrc.includes("timeoutMs:boundedTimeout(deadline,8_000,700)"),"server shared deadline, exact legacy skips records, model bounded");
+ok(aiProviderSrc.includes("options.timeoutMs")&&!aiProviderSrc.includes("Date.now() + 25000"),"provider deadline bounded by handler budget");
+console.log(`AI DEADLINE/NO-BLANK PASS ${n}/${n}`);

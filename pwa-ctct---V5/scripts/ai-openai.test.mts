@@ -186,12 +186,15 @@ try {
   let pdfLessonMode=false;
   let legacyPdfMode=false;
   let modelCalls = 0;
+  let hangLegacy=false;let hangModel=false;
+  const hangUntilAbort=(init:any)=>new Promise((_resolve,reject)=>{const signal=init?.signal;const keepAlive=setInterval(()=>undefined,1000);const fail=()=>{clearInterval(keepAlive);reject(new DOMException("aborted","AbortError"));};if(signal?.aborted)fail();else signal?.addEventListener?.("abort",fail,{once:true});});
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
     "https://script.google.com/macros/s/AKfycbzVtehPtdPfwNEy-A_Raz_cul3NSLHRf_CjTaJA0O1urhueo_5cIW2jsCK3O-GAjQfS/exec";
   globalThis.fetch = (async (url: any, init: any) => {
     const target = String(url);
     if (target.includes("api.openai.com")) {
+      if(hangModel)return hangUntilAbort(init);
       modelCalls += 1;
       openAIRequest = JSON.parse(init.body);
       const promptText = JSON.stringify(openAIRequest);
@@ -206,6 +209,7 @@ try {
       return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : promptText.includes("thong nhat y chi") ? "“Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.” [S1]" : `“${goldenSentence}” [S1]` });
     }
     if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) {
+      if(hangLegacy)return hangUntilAbort(init);
       const driveId=new URL(target).searchParams.get("id")||"";
       const content=driveId==="legacy_dan_toc_ton_giao"
         ? "BT /F1 12 Tf (D©n téc vµ t«n gi¸o lµ hai vÊn ®Ò cã quan hÖ chÆt chÏ trong ®êi sèng x· héi vµ c«ng t¸c qu¶n lý ë c¬ së.) Tj (ChÝnh s¸ch d©n téc vµ t«n gi¸o cña §¶ng, Nhµ n­íc h­íng tíi b×nh ®¼ng, ®oµn kÕt, t«n träng vµ gióp nhau cïng ph¸t triÓn.) Tj (C¸n bé cÇn n¾m v÷ng phong tôc, tÝn ng­ìng vµ quy ®Þnh ph¸p luËt ®Ó tuyªn truyÒn, vËn ®éng quÇn chóng ®óng ®¾n.) Tj ET"
@@ -216,6 +220,7 @@ try {
       return new Response(pdf,{status:200,headers:{"content-type":"application/pdf","content-length":String(pdf.length)}});
     }
     if (target.includes("catalog.example")) {
+      if(hangLegacy)return hangUntilAbort(init);
       const action = new URL(target).searchParams.get("action");
       if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[
         {fileId:"legacy_doan_ket","tieu-de":"Xây dựng mối quan hệ đoàn kết quân nhân","chu-de":"Tài liệu học tập"},
@@ -486,6 +491,26 @@ try {
   assert.ok(danTocRetry.data.answer.includes("[S1]"));
   assert.deepEqual(danTocRetry.data.warnings,[]);
   recordsFailure=false;
+  // Live 549d74b: Dân tộc tôn giáo blank >60s. Catalog/Drive treo phải
+  // bị deadline tổng cắt, không chờ quality_records_list, trả lỗi rõ
+  // (không blank/không citation giả) trong ngân sách test 4 giây.
+  process.env.CDS_AI_DEADLINE_MS="4000";hangLegacy=true;
+  const recordsBeforeHang=recordsCalls;const hangStartedAt=Date.now();
+  const danTocHang=await handler({...legacyPdfEvent,headers:{...legacyPdfEvent.headers,authorization:"Bearer <redacted>"},body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:{...danTocCtx,recordId:"cds_material_legacy_hang",fileId:"legacy_hang",topicId:"cds_material_legacy_hang"}}})},null);
+  const danTocHangBody=JSON.parse(danTocHang.body);
+  assert.ok(Date.now()-hangStartedAt<6_000,`legacy hang deadline ${Date.now()-hangStartedAt}ms`);
+  assert.equal(danTocHang.statusCode,200);assert.equal(danTocHangBody.data.answerMode,"grounded");
+  assert.ok(danTocHangBody.data.answer.includes("Chưa đủ căn cứ"));assert.deepEqual(danTocHangBody.data.sources,[]);
+  assert.ok(JSON.stringify(danTocHangBody.data.warnings).includes("Chưa tải được nội dung tài liệu"));
+  assert.equal(recordsCalls,recordsBeforeHang);
+  hangLegacy=false;
+  // Model treo cũng bị cùng deadline cắt thành AI_TIMEOUT rõ ràng, không
+  // xếp fallback model 25 giây sau Apps Script/catalog.
+  hangModel=true;const modelHangStartedAt=Date.now();
+  const modelHang=await handler({...goldenEvent,body:JSON.stringify({question:"Thủ đô của Pháp là gì?",mode:"FAST",context:{exact:{}}})},null);
+  assert.ok(Date.now()-modelHangStartedAt<6_000,`model hang deadline ${Date.now()-modelHangStartedAt}ms`);
+  assert.equal(modelHang.statusCode,504);assert.equal(JSON.parse(modelHang.body).code,"AI_TIMEOUT");
+  hangModel=false;delete process.env.CDS_AI_DEADLINE_MS;
   legacyPdfMode=false;
   delete process.env.CDS_PREVIEW_CATALOG_URL;
   // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.
