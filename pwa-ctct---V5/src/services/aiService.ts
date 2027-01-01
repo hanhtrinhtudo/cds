@@ -61,7 +61,9 @@ export type AIErrorCode =
   | "AI_TIMEOUT"
   | "AI_NETWORK"
   | "AI_EMPTY_ANSWER"
-  | "AI_PROVIDER_ERROR";
+  | "AI_PROVIDER_ERROR"
+  | "AI_CONTEXT_UNAVAILABLE"
+  | "AI_RECORDS_UNAVAILABLE";
 
 export class AIError extends Error {
   code: AIErrorCode;
@@ -172,7 +174,10 @@ const extractAnswer = (result: unknown): { answer: string; data: Record<string, 
   return { answer, data: Object.keys(data).length ? data : root };
 };
 
-const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number): AIError => {
+const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number, serverMessage?: string): AIError => {
+  if (serverCode === "AI_CONTEXT_UNAVAILABLE" || serverCode === "AI_RECORDS_UNAVAILABLE") {
+    return new AIError(serverCode, serverMessage || "Máy chủ học tập tạm thời chưa xác minh được phiên. Đồng chí vui lòng thử lại sau ít phút.", status, upstreamStatus);
+  }
   if (serverCode === "AI_KEY_MISPLACED") {
     return new AIError(
       "AI_KEY_MISPLACED",
@@ -342,7 +347,7 @@ const postAI = async (
   const upstreamStatus = Number(root.upstreamStatus || asRecord(root.error).upstreamStatus || 0) || undefined;
 
   if (!response.ok || root.ok === false || root.success === false) {
-    throw errorFromStatus(response.status || 502, serverCode || undefined, upstreamStatus);
+    throw errorFromStatus(response.status || 502, serverCode || undefined, upstreamStatus, String(root.message || asRecord(root.error).message || ""));
   }
 
   const { answer, data } = extractAnswer(result);
