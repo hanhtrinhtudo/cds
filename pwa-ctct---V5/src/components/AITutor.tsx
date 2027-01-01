@@ -209,6 +209,21 @@ export default function AITutor({
     [selectedTopicId, topics]
   );
 
+  const preloadedTopicRef = useRef("");
+  useEffect(() => {
+    if (!selectedTopic) return;
+    const fileId = fileIdFromTopic(selectedTopic);
+    const key = `${selectedTopic.id}:${fileId}`;
+    if (!fileId || preloadedTopicRef.current === key) return;
+    preloadedTopicRef.current = key;
+    aiService.preloadMaterial({
+      recordId: selectedTopic.id, fileId, title: selectedTopic.title,
+      topicId: selectedTopic.topicId || selectedTopic.id,
+      versionLabel: selectedTopic.versionLabel || selectedTopic.version,
+      source: selectedTopic.source
+    });
+  }, [selectedTopic]);
+
   const recentPractice = profile?.summary.latestPractice || null;
   const contextTitle = selectedTopic?.title || exactArg?.title || exactArg?.topicTitle || "";
   const contextVersion = selectedTopic?.versionLabel || selectedTopic?.version || exactArg?.versionLabel || "";
