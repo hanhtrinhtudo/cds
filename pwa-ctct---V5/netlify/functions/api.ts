@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -677,6 +677,16 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any)
   }else lastLessonContentDiagnostic="no_matching_published_lesson_file";
   return records;
 }
+function friendlyLessonContentWarning(){
+  // Diagnostic nội bộ (vd legacy_drive_pdf_indexed = đã đọc được PDF)
+  // không bao giờ hiện cho người học. Chỉ một câu thân thiện khi thật sự
+  // chưa trích được nội dung; thành công thì warnings rỗng.
+  const d=String(lastLessonContentDiagnostic||"");
+  if(!d||d==="not_attempted"||d.endsWith("_indexed")||d==="indexed"||d==="pdf_inflated_indexed")return [];
+  if(/ocr_required|extract_empty/.test(d))return ["Tài liệu dạng ảnh quét chưa đọc được chữ tự động; đồng chí mở tài liệu gốc để đối chiếu hoặc báo cán bộ giảng dạy bổ sung bản có chữ."];
+  if(/timeout|network|download_failed|backend/.test(d))return ["Chưa tải được nội dung tài liệu lúc này; đồng chí thử lại sau ít phút."];
+  return ["Chưa đọc được nội dung tài liệu đã chọn; đồng chí đối chiếu tài liệu gốc hoặc báo cán bộ giảng dạy."];
+}
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
   const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
   const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,3,aiScopeForContext(ctx),{allowTestSources});
@@ -761,7 +771,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return aiError(502,"AI_UPSTREAM","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true});
   const enrichedRecords=records===null?null:await enrichLessonFileContent(event,records,aiCtx);
   const aiSources=enrichedRecords===null?[]:approvedSourcesFromRecords(enrichedRecords,question,aiCtx);
-  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`]},answer,content:answer});}
+  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()]},answer,content:answer});}
   try {
     // Nguồn liên quan -> thử grounded trước. Không nguồn, hoặc câu tra cứu
     // chung không bám được nguồn (kể cả khi đang chọn tài liệu khác chủ đề)
@@ -769,7 +779,11 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // liệu không rơi xuống tra cứu chung khi guard từ chối.
     if(aiSources.length&&(aiCtx.task==="summary"||aiCtx.task==="review")&&aiCtx.taskOrigin==="preset"){
       const preset=groundedPresetAnswer(aiCtx.task,aiSources,aiCtx);
-      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`]},answer:preset.answer,content:preset.answer});
+      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED",...friendlyLessonContentWarning()]},answer:preset.answer,content:preset.answer});
+    }
+    if(aiSources.length&&isSelectedDocumentQuestion(question,aiCtx)&&aiCtx.taskOrigin!=="preset"){
+      const overview=groundedPresetAnswer("overview",aiSources,aiCtx);
+      if(overview.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:overview.answer,sources:overview.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:overview.answer,content:overview.answer});
     }
     if(aiSources.length){
       const deterministic=deterministicGroundedQuote(question,aiSources,aiCtx);
@@ -797,7 +811,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
             provider: generated.provider,
             warnings: generated.blocked
               ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
-              : guarded.ok ? [] : ["UNGROUNDED",`LESSON_CONTENT_${lastLessonContentDiagnostic.toUpperCase()}`],
+              : guarded.ok ? [] : ["UNGROUNDED",...friendlyLessonContentWarning()],
             timingsMs:{verified:verifiedMs,records:recordsMs,model:modelMs,total:Date.now()-startedAt}
           },
           answer: guarded.answer,
