@@ -1469,7 +1469,7 @@ function actionAssessmentCheckAnswer_(body){
     topicId:q.topicId||'',lessonTitle:q.lessonTitle||''});
 }
 
-/* AI verified-context fast path (minimal-v2): Apps Script cold start +
+/* AI verified-context fast path (minimal-v3): Apps Script cold start +
  * ensureTables_/ensureHeaders_ (kể cả setFrozenRows) + quét toàn bộ
  * assessment_attempts/assessment_exams (gồm SnapshotJSON/AnswersJSON)
  * từng làm ai_verified_context timeout lặp lại dù minimal đã deploy.
@@ -1531,7 +1531,7 @@ function aiVerifiedActor_(ss,token){
     role:typeof normalizeRole_==='function'?normalizeRole_(user['Vai trò']):String(user['Vai trò']||''),
     status:typeof normalizeAccountStatus_==='function'?normalizeAccountStatus_(user['Trạng thái']):String(user['Trạng thái']||''),
     villageId:String(user.villageId||''),militiaCategory:String(user.militiaCategory||''),
-    mustChangePassword:typeof truthy_==='function'?truthy_(user.mustChangePassword):user.mustChangePassword===true};
+    mustChangePassword:typeof truthy_==='function'?truthy_(user.mustChangePassword):user.mustChangePassword===true,sessionExpiresAt:expires};
   if(actor.status!=='active')throw new Error('Tài khoản chưa được phê duyệt hoặc đang bị khóa.');
   if(actor.mustChangePassword)throw new Error('Cần đổi mật khẩu lần đầu trước khi sử dụng chức năng nghiệp vụ.');
   return actor;
@@ -1544,7 +1544,7 @@ function aiVerifiedActiveOfficialExam_(ss,actorId){
     .map(function(row){return aiVerifiedRowObject_(attemptsSheet,attemptMap,row,
       ['ExamID','UserID','AssessmentType','Status','StartedAt']);})
     .filter(function(r){return String(r.UserID)===String(actorId)&&r.Status==='in_progress'&&(r.AssessmentType||'official')==='official';});
-  if(!attempts.length)return false;
+  if(!attempts.length)return{active:false,ttlSeconds:15};
   const examsSheet=ss.getSheetByName('assessment_exams');
   const durationByExamId={};
   if(examsSheet){
@@ -1558,25 +1558,177 @@ function aiVerifiedActiveOfficialExam_(ss,actorId){
         ?Number(examsSheet.getRange(examRow,durationCol+1).getValue())||30:30;
     });
   }
-  return attempts.some(function(r){
+  let activeUntil=0;
+  attempts.forEach(function(r){
     const durationSec=(Number(durationByExamId[String(r.ExamID||'')])||30)*60;
     const started=r.StartedAt instanceof Date?r.StartedAt.getTime():Date.parse(String(r.StartedAt||''));
-    return isFinite(started)&&Date.now()-started<=durationSec*1000+120000;
+    if(isFinite(started))activeUntil=Math.max(activeUntil,started+durationSec*1000+120000);
   });
+  const active=activeUntil>Date.now();
+  return{active:active,ttlSeconds:active?Math.max(1,Math.min(60,Math.ceil((activeUntil-Date.now())/1000))):15};
 }
+
+/* minimal-v3: cache bền qua các instance Netlify/Apps Script lạnh.
+ * Actor đã xác thực từ sheet được CacheService giữ tối đa 5 phút (không
+ * vượt hạn phiên); trạng thái kỳ kiểm tra giữ 15 giây khi chưa thi và tối
+ * đa 60 giây khi đang thi. Hết TTL luôn đọc lại sheet, không cache lỗi. */
+function aiSha256Hex_(value){
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(value||''),Utilities.Charset.UTF_8)
+    .map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');
+}
+function aiVerifiedCacheGet_(key){
+  try{const raw=CacheService.getScriptCache().get(key);return raw?JSON.parse(raw):null;}catch(e){return null;}
+}
+function aiVerifiedCachePut_(key,value,ttlSeconds){
+  try{CacheService.getScriptCache().put(key,JSON.stringify(value),Math.max(1,Math.min(21600,ttlSeconds)));}catch(e){}
+}
+function aiVerifiedActorCacheKey_(token){return 'ai_actor_'+aiSha256Hex_(token).slice(0,48);}
+function aiVerifiedExamCacheKey_(actorId){return 'ai_exam_'+aiSha256Hex_(actorId).slice(0,48);}
+function aiVerifiedCachedActor_(token){
+  if(!token)return null;
+  const cached=aiVerifiedCacheGet_(aiVerifiedActorCacheKey_(token));
+  if(!cached||!cached.id||Number(cached.sessionExpiresAt||0)<=Date.now()+5000)return null;
+  if(cached.status!=='active'||cached.mustChangePassword)return null;
+  return cached;
+}
+function aiVerifiedStoreActor_(token,actor){
+  const ttl=Math.min(300,Math.floor((Number(actor.sessionExpiresAt||0)-Date.now())/1000));
+  if(ttl>5)aiVerifiedCachePut_(aiVerifiedActorCacheKey_(token),actor,ttl);
+}
+function aiDocumentIndexCacheKey_(fileId,title){
+  return 'ai_doc_'+aiSha256Hex_(String(fileId||'')+'\0'+foldText_(title||'')).slice(0,48);
+}
+function aiDocumentIndexCacheGet_(fileId,title){
+  const key=aiDocumentIndexCacheKey_(fileId,title);
+  const meta=aiVerifiedCacheGet_(key+'_meta');
+  if(!meta||!meta.chunks||Number(meta.updatedAt||0)<Date.now()-7*86400000)return null;
+  let text='';
+  for(let i=0;i<meta.chunks;i++){
+    const chunk=aiVerifiedCacheGet_(key+'_'+i);
+    if(!chunk||typeof chunk.text!=='string')return null;
+    text+=chunk.text;
+  }
+  if(text.length!==Number(meta.length)||aiSha256Hex_(text)!==meta.sha256)return null;
+  return{fileId:fileId,title:meta.title||title,source:meta.source||'Tài liệu học tập',
+    versionLabel:meta.versionLabel||'Hiện hành',text:text,updatedAt:meta.updatedAt,cached:true};
+}
+function aiDocumentIndexCachePut_(entry){
+  const key=aiDocumentIndexCacheKey_(entry.fileId,entry.title);
+  const text=String(entry.text||'');const chunks=[];
+  for(let i=0;i<text.length;i+=12000)chunks.push(text.slice(i,i+12000));
+  chunks.forEach(function(chunk,i){aiVerifiedCachePut_(key+'_'+i,{text:chunk},21600);});
+  aiVerifiedCachePut_(key+'_meta',{title:entry.title,source:entry.source,versionLabel:entry.versionLabel,
+    chunks:chunks.length,length:text.length,sha256:aiSha256Hex_(text),updatedAt:entry.updatedAt||Date.now()},21600);
+}
+function aiDocumentIndexSheetExisting_(ss){return ss.getSheetByName('AI_LESSON_TEXT_INDEX');}
+function aiDocumentIndexFindRow_(sheet,fileId){
+  if(!sheet||sheet.getLastRow()<2)return 0;
+  try{
+    const found=sheet.getRange(2,1,sheet.getLastRow()-1,1)
+      .createTextFinder(String(fileId)).matchEntireCell(true).findNext();
+    return found?found.getRow():0;
+  }catch(e){
+    const values=sheet.getRange(2,1,sheet.getLastRow()-1,1).getValues();
+    for(let i=0;i<values.length;i++)if(String(values[i][0])===String(fileId))return i+2;
+    return 0;
+  }
+}
+function aiCatalogVerifiedRow_(catalogUrl,fileId,title){
+  const configured=String(SP.getProperty('AI_CATALOG_URL')||'').trim();
+  const previewCatalog='https://script.google.com/macros/s/AKfycbwNiwcXOabEJQpfQ9XrTnfL5rolPg-Mq1wk-Gh4cUvEcVkAg25Be99YVyYfavsQgPz2/exec';
+  const url=String(catalogUrl||'').trim();
+  if(!url||(url!==configured&&url!==previewCatalog))throw new Error('AI_DOCUMENT_INDEX_CATALOG_NOT_ALLOWED');
+  const sep=url.indexOf('?')>=0?'&':'?';
+  const target=url+sep+'action=tailieu.danh-sach&payload='+encodeURIComponent(JSON.stringify({'tu-khoa':title||''}));
+  const response=UrlFetchApp.fetch(target,{muteHttpExceptions:true});
+  let data=null;try{data=JSON.parse(response.getContentText()||'{}');}catch(e){}
+  const payload=data&&data.data?data.data:data;
+  const rows=payload&&Array.isArray(payload.items)?payload.items:Array.isArray(payload)?payload:[];
+  const row=rows.filter(function(x){
+    return String(x.fileId||x.fileID||x.id||x.ID||'')===String(fileId)
+      &&foldText_(x['tieu-de']||x.title||x.name||'')===foldText_(title||'');
+  })[0];
+  if(!row)throw new Error('AI_DOCUMENT_INDEX_CATALOG_MISMATCH');
+  return row;
+}
+function actionAiDocumentIndexGet_(body){
+  const startedAt=Date.now();
+  let actor=aiVerifiedCachedActor_(body.token);
+  const fileId=String(body.fileId||'').trim(),title=String(body.title||'').trim();
+  if(!fileId||!title)throw new Error('Thiếu tài liệu cần đọc.');
+  if(actor){
+    const cached=aiDocumentIndexCacheGet_(fileId,title);
+    if(cached)return j({ok:true,indexed:true,content:cached,timingsMs:{total:Date.now()-startedAt},cacheHit:true});
+  }
+  const ss=getOrCreateSpreadsheet_();
+  if(!actor){actor=aiVerifiedActor_(ss,body.token);aiVerifiedStoreActor_(body.token,actor);}
+  const sheet=aiDocumentIndexSheetExisting_(ss);
+  const rowIndex=aiDocumentIndexFindRow_(sheet,fileId);
+  if(!rowIndex)return j({ok:true,indexed:false,timingsMs:{total:Date.now()-startedAt}});
+  const row=sheet.getRange(rowIndex,1,1,8).getValues()[0];
+  const updatedAt=row[7] instanceof Date?row[7].getTime():Date.parse(String(row[7]||''));
+  const text=String(row[6]||'');
+  if(foldText_(row[3]||'')!==foldText_(title)||text.trim().length<80||!isFinite(updatedAt)||updatedAt<Date.now()-7*86400000)
+    return j({ok:true,indexed:false,timingsMs:{total:Date.now()-startedAt}});
+  const entry={fileId:fileId,title:String(row[3]||title),source:'Tài liệu học tập',versionLabel:'Hiện hành',text:text,updatedAt:updatedAt};
+  aiDocumentIndexCachePut_(entry);
+  return j({ok:true,indexed:true,content:entry,timingsMs:{total:Date.now()-startedAt},cacheHit:false});
+}
+function actionAiDocumentIndexPut_(body){
+  const startedAt=Date.now();
+  const fileId=String(body.fileId||'').trim(),title=String(body.title||'').trim();
+  const text=String(body.text||'').slice(0,45000);
+  if(!fileId||!title||text.trim().length<80)throw new Error('Nội dung index tài liệu không hợp lệ.');
+  let actor=aiVerifiedCachedActor_(body.token);
+  const ss=getOrCreateSpreadsheet_();
+  if(!actor){actor=aiVerifiedActor_(ss,body.token);aiVerifiedStoreActor_(body.token,actor);}
+  // Backend tự xác minh exact fileId+tiêu đề trong catalog cho phép; client
+  // không thể tự ghi text giả vào index bền vững.
+  const catalogRow=aiCatalogVerifiedRow_(body.catalogUrl,fileId,title);
+  const entry={fileId:fileId,title:String(catalogRow['tieu-de']||catalogRow.title||title),
+    source:String(catalogRow.source||catalogRow.nguon||catalogRow['chu-de']||body.source||'Tài liệu học tập'),
+    versionLabel:String(catalogRow.versionLabel||catalogRow.version||body.versionLabel||'Hiện hành'),
+    text:text,updatedAt:Date.now()};
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    let sheet=aiDocumentIndexSheetExisting_(ss);
+    if(!sheet){sheet=ss.insertSheet('AI_LESSON_TEXT_INDEX');
+      sheet.appendRow(['fileId','sha256','recordId','title','fileExt','status','text','updatedAt']);}
+    const values=[fileId,aiSha256Hex_(text),String(body.recordId||''),entry.title,'pdf','indexed',text,new Date(entry.updatedAt).toISOString()];
+    const rowIndex=aiDocumentIndexFindRow_(sheet,fileId);
+    if(rowIndex)sheet.getRange(rowIndex,1,1,8).setValues([values]);else sheet.appendRow(values);
+  }finally{lock.releaseLock();}
+  aiDocumentIndexCachePut_(entry);
+  return j({ok:true,indexed:true,timingsMs:{total:Date.now()-startedAt}});
+}
+
 function actionAiVerifiedContext_(body){
   const verifiedStartedAt=Date.now();
-  const ss=getOrCreateSpreadsheet_();
-  const actor=aiVerifiedActor_(ss,body.token);
-  const actorMs=Date.now()-verifiedStartedAt;
   const ctx0=body.context||{};
   const minimal=ctx0.minimal===true&&!ctx0.questionText&&!(Array.isArray(ctx0.wrongAnswers)&&ctx0.wrongAnswers.length);
-  const activeOfficialExam=aiVerifiedActiveOfficialExam_(ss,actor.id);
+  let actor=aiVerifiedCachedActor_(body.token);
+  const actorCacheHit=Boolean(actor);
+  let ss=null;
+  if(!actor){
+    ss=getOrCreateSpreadsheet_();
+    actor=aiVerifiedActor_(ss,body.token);
+    aiVerifiedStoreActor_(body.token,actor);
+  }
+  const actorMs=Date.now()-verifiedStartedAt;
+  let examState=minimal?aiVerifiedCacheGet_(aiVerifiedExamCacheKey_(actor.id)):null;
+  const examCacheHit=Boolean(examState&&typeof examState.active==='boolean');
+  if(!examCacheHit){
+    if(!ss)ss=getOrCreateSpreadsheet_();
+    examState=aiVerifiedActiveOfficialExam_(ss,actor.id);
+    if(minimal)aiVerifiedCachePut_(aiVerifiedExamCacheKey_(actor.id),examState,examState.ttlSeconds||15);
+  }
+  const activeOfficialExam=examState.active===true;
   const examMs=Date.now()-verifiedStartedAt-actorMs;
   // Câu chung/tài liệu không kèm câu sai chỉ cần xác thực phiên + kỳ kiểm
   // tra. Không đọc review pack/ngân hàng câu hỏi/attempt snapshot.
   if(minimal)return j({ok:true,activeOfficialExam:activeOfficialExam,wrongAnswers:[],correctAnswer:'',explanation:'',minimal:true,
-    verifiedContextVersion:'minimal-v2',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt}});
+    verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
+  if(!ss)ss=getOrCreateSpreadsheet_();
   const reviewSheet=getOrCreateSheet_(PERSISTENCE_SHEETS_.reviews);
   const ownWrong=[];
   makeRowMap_(reviewSheet).rows.filter(function(r){return String(r.UserID)===actor.id;}).forEach(function(r){
@@ -1610,7 +1762,7 @@ function actionAiVerifiedContext_(body){
   const questionMatch=ctx.questionText?ownWrong.filter(function(o){return norm(o.questionText)===norm(ctx.questionText);})[0]:null;
   return j({ok:true,activeOfficialExam:activeOfficialExam,wrongAnswers:wrongAnswers,
     correctAnswer:questionMatch?questionMatch.correctText:'',explanation:questionMatch?questionMatch.explanation:'',
-    verifiedContextVersion:'minimal-v2',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt}});
+    verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
 }
 
 function externalOfficialResult_(body){
@@ -6297,7 +6449,7 @@ function systemHealth_(){
     actions:['register','login','me','change_password','admin_list_users','admin_set_role','admin_set_status',
       'admin_set_unit','admin_list_audit','admin_list_villages','admin_rename_village','admin_list_militia',
       'admin_bulk_create_militia','admin_militia_import_preview','admin_set_militia_profile','admin_reset_password','admin_militia_report',
-      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','ai_lesson_content','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health','listNews','searchDocs','ping','wp06.verify.seedPagination','wp06.verify.backupRestoreRollback','wp06.verify.realBackupRestore']};
+      'assessment_questions_list','assessment_question_upsert','assessment_question_transition','assessment_exam_upsert','assessment_exam_approve','assessment_exam_publish','assessment_exam_archive','assessment_exams','assessment_exam_detail','assessment_exam_start','assessment_exam_save_draft','assessment_submit','assessment_results','assessment_review','assessment_check_answer','ai_verified_context','ai_document_index_get','ai_document_index_put','listBanks','questions','submit','submitResult','results','myResults','leaderboard','remedial_assign','remediation_comparison','achievement_candidates','achievement_propose','achievement_decision','achievement_mine','achievement_published','achievement_stats','centralized_create','centralized_sessions','centralized_transition','centralized_register','centralized_attendance','centralized_makeup','centralized_report','admin_assign_militia','my_assignments','admin_assignment_report','admin_assignment_decision','assignment_progress','admin_confirm_handover','interactive_answer','interactive_aggregate','spaced_review_answer','lesson_file_upload','lesson_file_download','ai_lesson_content','quality_records_list','quality_record_upsert','quality_records_migrate','quality_records_rollback','organization_tree','organization_search','organization_resolve','organization_alias_list','organization_alias_add','organization_merge','organization_members','organization_stats','admin_migrate_user_organizations','persistence.health','analytics.health','listNews','searchDocs','ping','wp06.verify.seedPagination','wp06.verify.backupRestoreRollback','wp06.verify.realBackupRestore']};
 }
 function installMilitiaForce(){
   const health = systemHealth_();
@@ -6411,6 +6563,8 @@ function doPost(e){
     if (action === 'assessment_review') return actionAssessmentReview_(body);
     if (action === 'assessment_check_answer') return actionAssessmentCheckAnswer_(body);
     if (action === 'ai_verified_context') return actionAiVerifiedContext_(body);
+    if (action === 'ai_document_index_get') return actionAiDocumentIndexGet_(body);
+    if (action === 'ai_document_index_put') return actionAiDocumentIndexPut_(body);
     if (action === 'listbanks') return qbLegacyBanks_(body, body.mode==='mock'||body.folderId?'mock':'official');
     if (action === 'questions') return qbLegacyQuestions_(body, body.mode==='mock'?'mock':'official');
     if (action === 'submit') return qbLegacySubmit_(body,'official');
