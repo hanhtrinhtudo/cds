@@ -502,6 +502,16 @@ try {
     assert.equal(preset.data.answerMode,"grounded",task);assert.ok(preset.data.answer.includes("[S1]"),task);
     assert.ok(!preset.data.answer.includes("D©n"),task);assert.deepEqual(preset.data.warnings,[],task);
   }
+  // Live ae5d0b6: currentMaterial suy sai Xây dựng đội ngũ cán bộ không
+  // được ghi đè exact Dân tộc tôn giáo; câu gõ tay overview/summary/review
+  // (không preset) vẫn grounded citation/nguồn đúng tài liệu.
+  const wrongMaterial={id:"cds_material_xay_dung_doi_ngu",fileId:"xay_dung_doi_ngu",title:"Xây dựng đội ngũ cán bộ",topicId:danTocCtx.topicId,versionLabel:"Hiện hành",source:"Tài liệu học tập"};
+  for(const q of ["Đây là tài liệu gì","Tổng quan tài liệu Dân tộc tôn giáo","Tóm tắt tài liệu Dân tộc tôn giáo","Ôn tập tài liệu Dân tộc tôn giáo"]){
+    const manual=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:q,mode:"DEEP",materialTitle:wrongMaterial.title,fileId:wrongMaterial.fileId,context:{exact:danTocCtx,currentMaterial:wrongMaterial}})},null)).body);
+    assert.equal(manual.data.answerMode,"grounded",q);assert.ok(manual.data.answer.includes("[S1]"),q);
+    assert.equal(manual.data.sources[0].title,"Dân tộc tôn giáo",q);
+    assert.ok(!JSON.stringify(manual.data.sources).includes("Xây dựng đội ngũ"),q);
+  }
   // Live e26e40f: records/backend chập chờn làm AI unavailable dù legacy
   // catalog/PDF đã cache. Overview legacy phải chạy song song và không phụ
   // thuộc quality_records_list; verified transient được retry một lần.

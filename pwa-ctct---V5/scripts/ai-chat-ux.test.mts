@@ -32,12 +32,12 @@ for(const h of [568,667,740,844,900]) ok((h-128)/h>=0.75,`conversation >=75% vie
 ok(app.includes("setAiSyncExpanded(false); }, [syncBannerSignature, activeTab]"),"AI sync never auto-expands on signature/tab change");
 ok(ai.includes('event.key !== "Escape"')&&ai.includes("menuButtonRef.current?.focus()")&&ai.includes("toolsButtonRef.current?.focus()"),"Escape closes menu/tools and returns focus");
 ok(ai.includes("setExactArg(null)")&&ai.includes("Dùng tài liệu này"),"document select clears stale exact context and confirms");
-ok(ai.includes("selectedTopicForRequest?.title || exactArgForRequest?.topicTitle"),"selected document wins request context");
+ok(ai.includes("exactArgForRequest?.topicTitle || exactArgForRequest?.title || selectedTopicForRequest?.title"),"exact entry document wins request context over inferred selected topic");
 ok(ai.includes("chọn tài liệu học tập trước"),"document presets require selected source, no generic fake source");
 console.log(`AI CHAT UX PASS ${n}/${n}`);
 
 ok(app.includes("topicId: String(payload.topicId || record.id)")&&app.includes("source: payload.source"),"published record preserves payload topicId/source");
-ok(ai.includes("topicId: selectedTopicForRequest?.topicId || selectedTopicForRequest?.id"),"AI request sends payload topicId, not lesson record id");
+ok(ai.includes("topicId: exactArgForRequest?.topicId || selectedTopicForRequest?.topicId"),"AI request sends exact payload topicId, not inferred lesson record id");
 const goldenRecord={id:"lesson_wp04_golden_run",type:"lesson",status:"published",payload:{topicId:"topic_wp04_golden_run",title:GOLDEN_LESSON.title,content:GOLDEN_LESSON_CONTENT,source:GOLDEN_LESSON.source,versionLabel:GOLDEN_LESSON.versionLabel}};
 const goldenPrompt="Theo bài học, bước đối chiếu sổ giao ca yêu cầu ghi rõ những thông tin nào?";
 const goldenScope={versionLabel:GOLDEN_LESSON.versionLabel,source:GOLDEN_LESSON.source,title:GOLDEN_LESSON.title};
@@ -213,7 +213,7 @@ ok(uploadSummary.ok&&uploadSummary.answer.includes("[S1]")&&uploadSummary.answer
 ok(uploadReview.ok&&uploadReview.answer.includes("[S1]")&&uploadReview.answer.includes("chưa có toàn văn")&&uploadReview.answer!==uploadSummary.answer,"upload lesson review grounded metadata distinct");
 const filenameOnlyRecord={id:"lesson_filename_only",type:"lesson",status:"published",payload:{title:"Xây dựng mối quan hệ đoàn kết quân nhân",topicId:"topic_doan_ket",versionLabel:"Hiện hành",source:"Tài liệu học tập",content:"",fileId:"file_doan_ket",fileName:"Xây dựng mối quan hệ đoàn kết quân nhân.pdf"}};
 ok(retrieveApprovedSources("Tóm tắt tài liệu Xây dựng mối quan hệ đoàn kết quân nhân",[filenameOnlyRecord],3,{recordId:filenameOnlyRecord.id}).length===0,"filename/metadata alone is never an approved AI source");
-ok(ai.includes("recordId: selectedTopicForRequest?.id"),"UI sends exact selected recordId");
+ok(ai.includes("recordId: exactArgForRequest?.id || exactArgForRequest?.recordId || selectedTopicForRequest?.id"),"UI sends exact entry/selected recordId");
 console.log(`AI UPLOAD-LESSON METADATA FIX PASS ${n}/${n}`);
 
 
@@ -411,3 +411,20 @@ ok(ai.includes("{errorMsg && (")&&!ai.includes('errorMsg && aiStatus !== "unavai
 ok(aiApiSrc.includes("/api/ai/preload")&&aiApiSrc.includes("preloadDeadline")&&aiApiSrc.includes("verifiedCatalogTextPromise")&&aiApiSrc.includes("Retry phải trừ deadline tổng"),"preload/index on select, parallel sections, deadline-aware catalog retry");
 ok(aiServiceSrc.includes("preloadMaterial")&&ai.includes("aiService.preloadMaterial"),"UI preloads selected document");
 console.log(`AI PRELOAD/INDEX PASS ${n}/${n}`);
+
+
+// Live ae5d0b6: vào AI từ bài Dân tộc tôn giáo nhưng chip hiện Xây dựng
+// đội ngũ cán bộ (khớp topicId dùng chung), overview/summary/review sạch
+// nhưng không citation vì exact bị selectedTopic sai ghi đè/câu gõ tay rơi
+// general. Exact id/fileId/title thắng, topicId chỉ khi duy nhất.
+ok(ai.includes("topics.find(topic => activeTopicArg.id && topic.id === activeTopicArg.id)")&&ai.includes("fileIdFromTopic(topic) === activeFileId")&&ai.includes("byTopicId.length === 1"),"entry context matches exact id/fileId/title, shared topicId never picks first wrong lesson");
+ok(ai.includes("const contextTitle = exactArg?.title")&&ai.includes("Tài liệu đang chọn: ${contextTitle}"),"context chip shows exact entry document");
+ok(ai.includes("recordId: exactArgForRequest?.id")&&ai.includes("fileIdFromExactArg(exactArgForRequest)"),"request record/file exact entry document wins");
+for(const q of ["Đây là tài liệu gì","Tổng quan tài liệu Dân tộc tôn giáo","Tóm tắt tài liệu Dân tộc tôn giáo","Ôn tập tài liệu Dân tộc tôn giáo","Tóm tắt nội dung về dân tộc, tôn giáo"])
+  ok(isDocumentBoundAIQuestion(q,danTocCtx),`manual document request grounded: ${q}`);
+ok(!isDocumentBoundAIQuestion("Tóm tắt về Phan Bội Châu",danTocCtx),"manual summary of unrelated person remains general");
+for(const task of ["summary","review"]){
+  const preset=groundedPresetAnswer(task,danTocSource,{...danTocCtx,task,taskOrigin:"preset"});
+  ok(preset.ok&&preset.answer.includes("[S1]")&&preset.citations[0].title==="Dân tộc tôn giáo",`Dan Toc ${task} grounded citation/source`);
+}
+console.log(`AI EXACT CONTEXT CHIP/CITATION PASS ${n}/${n}`);
