@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { getStore } from "@netlify/blobs";
+import { connectLambda, getStore } from "@netlify/blobs";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText, decodeVietnameseLegacyBytes } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
@@ -16,6 +16,7 @@ type NetlifyEvent = {
   rawQuery?: string;
   body?: string | null;
   isBase64Encoded?: boolean;
+  blobs?: string;
 };
 
 type NetlifyContext = unknown;
@@ -415,10 +416,10 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.n
   }
   let pending=verifiedContextInFlight.get(cacheKey);
   if(!pending){
-    pending=fetchVerifiedAIContextOnce(event,ctx,deadline).then(result=>{
+    pending=fetchVerifiedAIContextOnce(event,ctx,deadline).then(async result=>{
       if(result.status==="ok"){
         const at=Date.now();verifiedContextCache.set(cacheKey,{at,data:JSON.parse(JSON.stringify(result.data))});
-        void blobSetJson(`verified/${cacheKey}`,{at,data:result.data});
+        await blobSetJson(`verified/${cacheKey}`,{at,data:result.data});
         if(verifiedContextCache.size>50)verifiedContextCache.delete(verifiedContextCache.keys().next().value as string);
       }
       return result;
@@ -806,12 +807,13 @@ async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:
   });
   // Lượt thua vẫn hoàn tất nền: uncached thắng thì ghi index bền; durable
   // thắng thì không chờ catalog/Drive nữa.
-  void uncached.then(result=>{if(result.text&&result.row)
-    return durableDocumentIndexPut(event,catalogUrl,fileId,title,result,Date.now()+6_000);}).catch(()=>undefined);
-  const request=raced.then(result=>{
+  const request=raced.then(async result=>{
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
-      if(result.row)void blobSetJson(`document/${cacheKey}`,{at:Date.now(),text:result.text,row:result.row});
+      if(result.row)await Promise.all([
+        blobSetJson(`document/${cacheKey}`,{at:Date.now(),text:result.text,row:result.row}),
+        result.fromDurable?Promise.resolve():Promise.race([durableDocumentIndexPut(event,catalogUrl,fileId,title,result,Date.now()+2_000),sleepMs(1_500)])
+      ]);
       if(legacyCatalogCache.size>30)legacyCatalogCache.delete(legacyCatalogCache.keys().next().value as string);
       return result;
     }
@@ -861,6 +863,42 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       call("materials.sections",{fileId},2_500,0,1_500).then(sections=>substantiveLessonText(collect(sections?.items??sections).join("\n"),title).slice(0,45000)).catch(()=> ""),
       call("ai.tom-tat",{fileId},2_500,0,1_500).then(summary=>substantiveLessonText(collect(summary).join("\n"),title).slice(0,45000)).catch(()=> "")
     ]):Promise.resolve("");
+    // Drive exact fileId tải song song ngay từ đầu (chỉ dùng sau khi
+    // catalog row khớp exact fileId ở dưới; row khác file thì bỏ bản
+    // speculative). Trước đây Drive chỉ bắt đầu sau sections 2,5s +
+    // danh sách 4-8s nên cộng dồn vượt deadline chat 18s.
+    const downloadDrivePdf=async(driveFileId:string):Promise<{text:string;sawPdf:boolean}>=>{
+      const pdfCacheKey=`legacy:${driveFileId}`;
+      const hit=lessonPdfTextCache.get(pdfCacheKey)||"";
+      if(hit)return{text:hit,sawPdf:true};
+      let sawPdf=false;
+      const controllers=[new AbortController(),new AbortController()];
+      const download=async(url:string,index:number)=>{
+        const timer=setTimeout(()=>controllers[index].abort(),boundedTimeout(deadline,10_000,700));
+        try{
+          const r=await fetch(url,{signal:controllers[index].signal,redirect:"follow"});
+          const declared=Number(r.headers.get("content-length")||0);
+          if(!r.ok||declared>12_000_000)throw new Error("download_failed");
+          const bytes=new Uint8Array(await r.arrayBuffer());
+          if(bytes.length>12_000_000||Buffer.from(bytes.slice(0,5)).toString("latin1")!=="%PDF-")throw new Error("not_pdf");
+          sawPdf=true;
+          const text=substantiveLessonText(extractPdfText(bytes),title);
+          if(!text)throw new Error("extract_empty");
+          return text;
+        }finally{clearTimeout(timer);}
+      };
+      try{
+        const text=await Promise.any([
+          download(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t`,0),
+          download(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveFileId)}`,1)
+        ]);
+        controllers.forEach(controller=>controller.abort());
+        lessonPdfTextCache.set(pdfCacheKey,text);
+        if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);
+        return{text,sawPdf:true};
+      }catch{return{text:"",sawPdf};}
+    };
+    const speculativeDrivePromise=fileId?downloadDrivePdf(fileId):null;
     const catalogPromise=call("tailieu.danh-sach",{"tu-khoa":title||""},4_000,remainingMs(deadline,7_000)>0?1:0,2_000);
     catalogPromise.catch(()=>null);
     // Exact fileId: sections/summary của chính catalog là nguồn trực tiếp,
@@ -893,37 +931,7 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     // trang, nhưng sections/summary rỗng. Chỉ sau khi catalog xác minh
     // fileId thuộc danh mục học liệu mới tải PDF legacy từ Drive, kiểm
     // magic bytes/dung lượng rồi inflate text; không dùng metadata.
-    const cacheKey=`legacy:${legacyFileId}`;
-    let pdfText=lessonPdfTextCache.get(cacheKey)||"";
-    const drivePromise=(async():Promise<{text:string;sawPdf:boolean}>=>{
-      if(pdfText)return{text:pdfText,sawPdf:true};
-      let sawPdf=false;
-      const controllers=[new AbortController(),new AbortController()];
-      const download=async(url:string,index:number)=>{
-        const timer=setTimeout(()=>controllers[index].abort(),boundedTimeout(deadline,8_000,700));
-        try{
-          const r=await fetch(url,{signal:controllers[index].signal,redirect:"follow"});
-          const declared=Number(r.headers.get("content-length")||0);
-          if(!r.ok||declared>12_000_000)throw new Error("download_failed");
-          const bytes=new Uint8Array(await r.arrayBuffer());
-          if(bytes.length>12_000_000||Buffer.from(bytes.slice(0,5)).toString("latin1")!=="%PDF-")throw new Error("not_pdf");
-          sawPdf=true;
-          const text=substantiveLessonText(extractPdfText(bytes),title);
-          if(!text)throw new Error("extract_empty");
-          return text;
-        }finally{clearTimeout(timer);}
-      };
-      try{
-        pdfText=await Promise.any([
-          download(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(legacyFileId)}&export=download&confirm=t`,0),
-          download(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(legacyFileId)}`,1)
-        ]);
-        controllers.forEach(controller=>controller.abort());
-        lessonPdfTextCache.set(cacheKey,pdfText);
-        if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);
-      }catch{pdfText="";}
-      return{text:pdfText,sawPdf};
-    })();
+    const drivePromise=legacyFileId===fileId&&speculativeDrivePromise?speculativeDrivePromise:downloadDrivePdf(legacyFileId);
     const first=await Promise.race([
       verifiedCatalogTextPromise.then(text=>({kind:"catalog" as const,text})),
       drivePromise.then(result=>({kind:"drive" as const,...result}))
@@ -1324,6 +1332,10 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
 }
 
 export async function handler(event: NetlifyEvent, _context: NetlifyContext) {
+  // Lambda-compat: phải connectLambda(event) thì @netlify/blobs mới có
+  // context; thiếu bước này blobStore() luôn null, cache bền không bao
+  // giờ hit dù code get/set đúng (live f5d285f vẫn timeout như chưa có).
+  if(event.blobs){try{connectLambda(event as any);}catch{/* Blobs là tối ưu */}}
   const pathname = getApiPath(event).split("?")[0];
   if (pathname.startsWith("/api/ai/")) {
     return handleAIRequest(event, pathname);
