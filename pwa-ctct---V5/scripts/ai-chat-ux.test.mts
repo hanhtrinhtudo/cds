@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt, deterministicGroundedQuote, reconstructSourceText } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -368,16 +368,30 @@ console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
 // cho mọi legacy tương tự; UI ẩn mã kỹ thuật, greeting không hàng biểu tượng.
 const danTocSource=[{id:"cds_material_legacy_dan_toc",title:"Dân tộc tôn giáo",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",extracted:true,text:[
   "MỞ ĐẦU",
-  "Dân tộc và tôn giáo là hai vấn đề có quan hệ chặt chẽ trong đời sống xã hội và công tác quản lý ở cơ sở.",
-  "Chính sách dân tộc và tôn giáo của Đảng, Nhà nước hướng tới bình đẳng, đoàn kết, tôn trọng và giúp nhau cùng phát triển.",
-  "Cán bộ cần nắm vững phong tục, tín ngưỡng và quy định pháp luật để tuyên truyền, vận động quần chúng đúng đắn."
+  "D©n téc vµ t«n gi¸o lµ hai vÊn ®Ò cã quan hÖ chÆt chÏ trong ®êi sèng x· héi vµ c«ng t¸c qu¶n lý ë c¬ së.",
+  "ChÝnh s¸ch d©n téc vµ t«n gi¸o cña §¶ng, Nhµ n­íc h­íng tíi b×nh ®¼ng, ®oµn kÕt, t«n träng vµ gióp nhau cïng ph¸t triÓn.",
+  "C¸n bé cÇn n¾m v÷ng phong tôc, tÝn ng­ìng vµ quy ®Þnh ph¸p luËt ®Ó tuyªn truyÒn, vËn ®éng quÇn chóng ®óng ®¾n."
 ].join("\n")}];
 const danTocCtx={recordId:"cds_material_legacy_dan_toc",fileId:"legacy_dan_toc",lessonTitle:"Dân tộc tôn giáo",topicTitle:"Dân tộc tôn giáo",topicId:"cds_material_legacy_dan_toc",versionLabel:"Hiện hành",source:"Tài liệu học tập",wrongAnswers:[]};
 const danTocOverview=groundedPresetAnswer("overview",danTocSource,danTocCtx);
-ok(danTocOverview.ok&&danTocOverview.answer.includes("Tài liệu “Dân tộc tôn giáo”")&&danTocOverview.answer.includes("Dân tộc và tôn giáo là hai vấn đề")&&danTocOverview.answer.includes("[S1]"),"selected legacy overview grounded from indexed text with citation");
+ok(danTocOverview.ok&&danTocOverview.answer.includes("Tài liệu “Dân tộc tôn giáo”")&&danTocOverview.answer.includes("Dân tộc và tôn giáo là hai vấn đề")&&danTocOverview.answer.includes("[S1]")&&!danTocOverview.answer.includes("D©n"),"live 71f1bd3 TCVN3 overview repaired readable with citation, no mojibake");
 ok(!danTocOverview.answer.includes("Chưa đủ căn cứ")&&!danTocOverview.answer.includes("LESSON_CONTENT_"),"overview no insufficient/diagnostic leak");
 const otherLegacyOverview=groundedPresetAnswer("overview",[{...danTocSource[0],id:"cds_material_khac",title:"Pháp luật kỷ luật",text:"Pháp luật và kỷ luật quân đội là căn cứ để mọi quân nhân chấp hành nghiêm điều lệnh, điều lệ và quy định của đơn vị. Việc giáo dục pháp luật giúp nâng cao ý thức tự giác, phòng ngừa vi phạm và giữ vững kỷ luật trong tập thể."}],{...danTocCtx,lessonTitle:"Pháp luật kỷ luật",topicTitle:"Pháp luật kỷ luật"});
 ok(otherLegacyOverview.ok&&otherLegacyOverview.answer.includes("Pháp luật và kỷ luật quân đội")&&otherLegacyOverview.answer.includes("[S1]"),"overview works for other legacy documents, not one title");
 ok(ai.includes("LESSON_CONTENT_.*_INDEXED")&&ai.includes("Chưa đọc được nội dung tài liệu đã chọn"),"UI hides success diagnostic and maps technical codes to friendly warning");
 ok(ai.includes("message.role === \"model\" && prompt && !isSmallTalkQuestion(prompt.text)"),"greeting without prompt has no copy/feedback action row");
 console.log(`AI SELECTED-DOCUMENT OVERVIEW FIX PASS ${n}/${n}`);
+
+// Mã hóa cũ khác nhau phải phục hồi về cùng tiếng Việt đọc được; rác glyph
+// không phục hồi được thì overview/summary không trích citation rác.
+const cleanDanToc="Dân tộc và tôn giáo là hai vấn đề có quan hệ chặt chẽ trong đời sống xã hội. Chính sách dân tộc, tôn giáo của Đảng và Nhà nước hướng tới bình đẳng, đoàn kết, tôn trọng tín ngưỡng của nhân dân.";
+ok(repairVietnameseMojibake("DÃ¢n tá»™c vÃ  tÃ´n giÃ¡o lÃ  hai váº¥n Ä‘á» cÃ³ quan há»‡ cháº·t cháº½ trong Ä‘á»i sá»‘ng xÃ£ há»™i.").startsWith("Dân tộc và tôn giáo"),"UTF-8-as-WinAnsi mojibake repaired");
+ok(repairVietnameseMojibake("Dân tµc và tôn giáo là hai v¤n ð« có quan h® ch£t ch¨ trong ð¶i s¯ng xã hµi. Chính sách dân tµc, tôn giáo cüa Ðäng và Nhà nß¾c hß¾ng t¾i bình ðÆng, ðoàn kªt.").includes("Chính sách dân tộc"),"VISCII mojibake repaired");
+ok(repairVietnameseMojibake("Dân tôòc và tôn giáo là hai vâìn ðêÌ có quan hêò chãòt cheÞ trong ðõÌi sôìng xaÞ hôòi.").startsWith("Dân tộc và tôn giáo"),"Windows-1258 mojibake repaired");
+ok(repairVietnameseMojibake(cleanDanToc)===cleanDanToc&&isReadableSourceText(cleanDanToc),"clean Vietnamese unchanged and readable");
+const garbageSource=[{...danTocSource[0],id:"cds_material_garbage",text:"§¥©«®µ¸¶·¹º»¼½¾¿¡¢£¤¥¦§¨ª¬¯°±²³´µ¶·¸¹º»¼½¾¿. ©«®µ¸¶·¹º»¼½¾¿¡¢£¤¥¦§¨ª¬¯°±²³´µ¶·¸¹º»¼½¾¿. §¥©«®µ¸¶·¹º»¼½¾¿¡¢£¤¥¦§¨ª¬¯°±²³´µ¶·¸¹º»¼½¾¿."}];
+const garbageOverview=groundedPresetAnswer("overview",garbageSource,danTocCtx);
+ok(!garbageOverview.ok&&!garbageOverview.answer.includes("[S1]")&&!isReadableSourceText(garbageSource[0].text),"unreadable glyph garbage overview fails closed, no garbage citation");
+const garbageSummary=groundedPresetAnswer("summary",garbageSource,{...danTocCtx,task:"summary",taskOrigin:"preset"});
+ok(!garbageSummary.ok&&!garbageSummary.answer.includes("[S1]"),"unreadable glyph garbage summary fails closed");
+console.log(`AI VIETNAMESE ENCODING REPAIR PASS ${n}/${n}`);

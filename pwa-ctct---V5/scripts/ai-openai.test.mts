@@ -207,10 +207,11 @@ try {
     if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) {
       const driveId=new URL(target).searchParams.get("id")||"";
       const content=driveId==="legacy_dan_toc_ton_giao"
-        ? "BT /F1 12 Tf (Dan toc va ton giao la hai van de co quan he chat che trong doi song xa hoi va cong tac quan ly o co so.) Tj (Chinh sach dan toc va ton giao cua Dang, Nha nuoc huong toi binh dang, doan ket, ton trong va giup nhau cung phat trien.) Tj (Can bo can nam vung phong tuc, tin nguong va quy dinh phap luat de tuyen truyen, van dong quan chung dung dan.) Tj ET"
+        ? "BT /F1 12 Tf (D©n téc vµ t«n gi¸o lµ hai vÊn ®Ò cã quan hÖ chÆt chÏ trong ®êi sèng x· héi vµ c«ng t¸c qu¶n lý ë c¬ së.) Tj (ChÝnh s¸ch d©n téc vµ t«n gi¸o cña §¶ng, Nhµ n­íc h­íng tíi b×nh ®¼ng, ®oµn kÕt, t«n träng vµ gióp nhau cïng ph¸t triÓn.) Tj (C¸n bé cÇn n¾m v÷ng phong tôc, tÝn ng­ìng vµ quy ®Þnh ph¸p luËt ®Ó tuyªn truyÒn, vËn ®éng quÇn chóng ®óng ®¾n.) Tj ET"
         : "BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Quan he doan ket ran nut khi thieu ton trong, thieu lang nghe va xu ly mau thuan khong kip thoi.) Tj ET";
-      const compressed=deflateSync(Buffer.from(content));
-      const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+      const compressed=deflateSync(Buffer.from(content,"latin1"));
+      const fontObj=driveId==="legacy_dan_toc_ton_giao"?"2 0 obj<</Type/Font/Subtype/Type1/BaseFont/.VnTime/Encoding/WinAnsiEncoding>>endobj\n3 0 obj<</Resources<</Font<</F1 2 0 R>>>>>>endobj\n":"";
+      const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n"+fontObj+"1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
       return new Response(pdf,{status:200,headers:{"content-type":"application/pdf","content-length":String(pdf.length)}});
     }
     if (target.includes("catalog.example")) {
@@ -467,7 +468,7 @@ try {
   const danTocOverview=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:danTocCtx}})},null)).body);
   assert.equal(danTocOverview.data.answerMode,"grounded");
   assert.ok(danTocOverview.data.answer.includes("Dân tộc tôn giáo"));
-  assert.ok(danTocOverview.data.answer.includes("Dan toc va ton giao"));
+  assert.ok(danTocOverview.data.answer.includes("Dân tộc và tôn giáo là hai vấn đề")); assert.ok(!danTocOverview.data.answer.includes("D©n"));
   assert.ok(danTocOverview.data.answer.includes("[S1]"));
   assert.equal(danTocOverview.data.sources[0].title,"Dân tộc tôn giáo");
   assert.deepEqual(danTocOverview.data.warnings,[]);
@@ -498,6 +499,31 @@ try {
   assert.ok(wrappedText.includes("cac quan nhan trong cung don vi"));
   assert.ok(wrappedText.includes("gan bo dong chi va tao suc manh"));
   assert.ok(!wrappedText.includes("\n12\n"));
+
+  // Font legacy/Differences/Type0/ObjStm/filter chain: các đường giải mã
+  // khi PDF không có ToUnicode chuẩn, thay vì trả mojibake cho overview.
+  const tcvnContent="BT /F1 12 Tf (D©n téc vµ t«n gi¸o lµ hai vÊn ®Ò trong ®êi sèng x· héi.) Tj ET";
+  // Stream latin1 đúng bytes TCVN3 của font .VnTime.
+  const tcvnCompressed=deflateSync(Buffer.from(tcvnContent,"latin1"));
+  const tcvnPdfLatin=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/Subtype/Type1/BaseFont/.VnTime>>endobj\n3 0 obj<</Resources<</Font<</F1 2 0 R>>>>>>endobj\n4 0 obj<</Length "+tcvnCompressed.length+"/Filter/FlateDecode>>stream\n"),tcvnCompressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+  assert.ok(extractPdfText(tcvnPdfLatin).includes("Dân tộc và tôn giáo là hai vấn đề"));
+  const diffContent="BT /F1 12 Tf <010203042005060708> Tj ET";
+  const diffPdf=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/Subtype/Type1/BaseFont/Custom/Encoding<</Type/Encoding/Differences[1/Dcroat/acircumflex/n/space/t/ocircumflexdotbelow/c]>>>>endobj\n3 0 obj<</Resources<</Font<</F1 2 0 R>>>>>>endobj\n"),streamObj(4,diffContent),Buffer.from("%%EOF")]);
+  assert.equal(extractPdfText(diffPdf),"Đân tộc");
+  const type0Hex=Buffer.from("Dân tộc tôn giáo","utf16le").swap16().toString("hex");
+  const type0Pdf=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/Subtype/Type0/BaseFont/ABCDEE+Times/Encoding/Identity-H/DescendantFonts[5 0 R]>>endobj\n5 0 obj<</Type/Font/Subtype/CIDFontType2/BaseFont/ABCDEE+Times>>endobj\n3 0 obj<</Resources<</Font<</F1 2 0 R>>>>>>endobj\n"),streamObj(4,`BT /F1 12 Tf <${type0Hex}> Tj ET`),Buffer.from("%%EOF")]);
+  assert.equal(extractPdfText(type0Pdf),"Dân tộc tôn giáo");
+  const objStmBody="2 0 3 72 << /Type /Font /Subtype /Type1 /BaseFont /.VnTime >> << /Resources << /Font << /F1 2 0 R >> >> >>";
+  const objStmFirst=objStmBody.indexOf("<<");
+  const objStmHeader=`2 0 3 ${objStmBody.indexOf("<<",objStmFirst+2)-objStmFirst} `;
+  const objStmText=objStmHeader.padEnd(objStmFirst," ")+objStmBody.slice(objStmFirst);
+  const objStmCompressed=deflateSync(Buffer.from(objStmText,"latin1"));
+  const objStmPdf=Buffer.concat([Buffer.from(`%PDF-1.5\n9 0 obj<</Type/ObjStm/N 2/First ${objStmFirst}/Length ${objStmCompressed.length}/Filter/FlateDecode>>stream\n`),objStmCompressed,Buffer.from("\nendstream endobj\n"),Buffer.from(`4 0 obj<</Length ${tcvnCompressed.length}/Filter/FlateDecode>>stream\n`),tcvnCompressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+  assert.ok(extractPdfText(objStmPdf).includes("Dân tộc và tôn giáo"));
+  const ascii85=(data:Buffer)=>{let out="<~";for(let i=0;i<data.length;i+=4){const chunk=data.subarray(i,i+4);const padded=Buffer.concat([chunk,Buffer.alloc(4-chunk.length)]);let n=padded.readUInt32BE(0);const chars:string[]=[];for(let j=0;j<5;j++){chars.unshift(String.fromCharCode(33+(n%85)));n=Math.floor(n/85);}out+=chars.join("").slice(0,chunk.length+1);}return out+"~>";};
+  const a85Data=Buffer.from(ascii85(deflateSync(Buffer.from(pdfContent))),"latin1");
+  const a85Pdf=Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj<</Length ${a85Data.length}/Filter[/ASCII85Decode/FlateDecode]>>stream\n`),a85Data,Buffer.from("\nendstream endobj\n%%EOF")]);
+  assert.ok(extractPdfText(a85Pdf).includes("Doan ket quan nhan"));
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;
