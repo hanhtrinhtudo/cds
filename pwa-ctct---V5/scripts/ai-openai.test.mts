@@ -186,7 +186,7 @@ try {
   let pdfLessonMode=false;
   let legacyPdfMode=false;
   let modelCalls = 0;
-  let hangLegacy=false;let hangModel=false;
+  let hangLegacy=false;let hangModel=false;let durableIndex:any=null;let durableGets=0;let durablePuts=0;let catalogCalls=0;
   const hangUntilAbort=(init:any)=>new Promise((_resolve,reject)=>{const signal=init?.signal;const keepAlive=setInterval(()=>undefined,1000);const fail=()=>{clearInterval(keepAlive);reject(new DOMException("aborted","AbortError"));};if(signal?.aborted)fail();else signal?.addEventListener?.("abort",fail,{once:true});});
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
@@ -219,7 +219,7 @@ try {
       const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n"+fontObj+"1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
       return new Response(pdf,{status:200,headers:{"content-type":"application/pdf","content-length":String(pdf.length)}});
     }
-    if (target.includes("catalog.example")) {
+    if (target.includes("catalog.example")) { catalogCalls+=1;
       if(hangLegacy)return hangUntilAbort(init);
       const action = new URL(target).searchParams.get("action");
       if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[
@@ -254,6 +254,13 @@ try {
           source: "TEST WP04 Golden fixture", versionLabel: "golden-v1" },
       }] });
     }
+    if(action==="ai_document_index_get"){durableGets+=1;
+      const req=JSON.parse(init.body);
+      return jsonResponse(200,durableIndex&&durableIndex.fileId===req.fileId
+        ?{ok:true,indexed:true,content:durableIndex}:{ok:true,indexed:false});}
+    if(action==="ai_document_index_put"){durablePuts+=1;const req=JSON.parse(init.body);
+      durableIndex={fileId:req.fileId,title:req.title,source:req.source,versionLabel:req.versionLabel,text:req.text};
+      return jsonResponse(200,{ok:true,indexed:true});}
     if(action==="ai_lesson_content")return jsonResponse(200,{ok:true,content:{status:"extract_empty",text:""}});
     if(action==="lesson_file_download"){
       const content="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Xay dung doan ket giup don vi giu vung ky luat va suc manh chien dau.) Tj ET";
@@ -507,7 +514,9 @@ try {
     assert.equal(preset.data.answerMode,"grounded",task);assert.ok(preset.data.answer.includes("[S1]"),task);
     assert.ok(!preset.data.answer.includes("D©n"),task);assert.deepEqual(preset.data.warnings,[],task);
   }
-  assert.equal(verifiedCalls,verifiedBeforePreload,"preload/summary/review reuse 8s verified-context cache");
+  assert.equal(verifiedCalls,verifiedBeforePreload,"preload/summary/review reuse 30s verified-context cache");
+  assert.ok(durablePuts>=1,"legacy extraction persisted to durable document index");
+  assert.ok(durableGets>=1,"durable index checked before catalog/Drive");
   // Live ae5d0b6: currentMaterial suy sai Xây dựng đội ngũ cán bộ không
   // được ghi đè exact Dân tộc tôn giáo; câu gõ tay overview/summary/review
   // (không preset) vẫn grounded citation/nguồn đúng tài liệu.

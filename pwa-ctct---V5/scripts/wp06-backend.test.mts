@@ -198,16 +198,18 @@ ok(functionBody(prod, "actionAiVerifiedContext_").includes("actor.id"),
   "ai_verified_context scopes data to the authenticated actor");
 // Live 9334e37: minimal đã deploy nhưng vẫn timeout vì requireActor_ kéo
 // ensureTables_ và qbAttemptRows_/assessmentExamRows_ quét toàn bộ
-// attempts/exams gồm SnapshotJSON. Fast path minimal-v2 phải tìm theo cột
+// attempts/exams gồm SnapshotJSON. Fast path minimal-v3 phải tìm theo cột
 // khóa, không ensure/ghi header, không quét snapshot trên critical path.
 for (const [label, src] of [["TEST", read(TEST_GS)], ["Production candidate", prod]] as const) {
   const verifiedBody = functionBody(src, "actionAiVerifiedContext_");
   ok(verifiedBody.includes("aiVerifiedActor_(ss,body.token)"), `${label} ai_verified_context uses fast actor lookup`);
   ok(verifiedBody.includes("aiVerifiedActiveOfficialExam_(ss,actor.id)"), `${label} ai_verified_context uses indexed exam lookup`);
-  ok(verifiedBody.includes("verifiedContextVersion:'minimal-v2'"), `${label} ai_verified_context exposes minimal-v2 marker`);
+  ok(verifiedBody.includes("verifiedContextVersion:'minimal-v3'"), `${label} ai_verified_context exposes minimal-v3 marker`);
   ok(!verifiedBody.includes("qbAttemptRows_()"), `${label} ai_verified_context does not scan all attempts/snapshots`);
   ok(!verifiedBody.includes("assessmentExamRows_()"), `${label} ai_verified_context does not scan all exams`);
   ok(src.includes("createTextFinder(wanted).matchEntireCell(true)"), `${label} verified lookup uses TextFinder key columns`);
+  ok(verifiedBody.includes("aiVerifiedCachedActor_(body.token)")&&src.includes("CacheService.getScriptCache()"), `${label} verified actor/exam cached across cold instances`);
+  ok(src.includes("actionAiDocumentIndexGet_")&&src.includes("actionAiDocumentIndexPut_")&&src.includes("aiCatalogVerifiedRow_"), `${label} durable document index catalog-verified server-side`);
 }
 
 // Quality-domain parity (WP-06 FIX-01): library/scenario/register/
