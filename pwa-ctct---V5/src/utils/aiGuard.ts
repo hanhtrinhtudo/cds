@@ -45,14 +45,14 @@ export function sourceFromRecord(r:any):ApprovedSource{
     // them would hand over the handling direction before the learner answers.
     // Lesson upload: dùng mục tiêu/câu hỏi củng cố/rút kinh nghiệm đã duyệt;
     // file đính kèm chỉ nêu metadata, AI không tự nhận đã đọc toàn văn file.
-    text:(String(r.type||"").toLowerCase()==="scenario"
+    text:repairVietnameseMojibake((String(r.type||"").toLowerCase()==="scenario"
       ? [p.context,p.question]
       : [p.program,p.content,
           p.objective?`Mục tiêu học tập của tài liệu là ${String(p.objective).replace(/[.!?]+$/,"")}.`:"",
           p.reviewQuestions?`Câu hỏi củng cố của tài liệu là ${String(p.reviewQuestions).replace(/[.!?]+$/,"")}.`:"",
           p.lessonsLearned?`Rút kinh nghiệm của tài liệu là ${String(p.lessonsLearned).replace(/[.!?]+$/,"")}.`:"",
           p.scope?`Phạm vi tài liệu là ${String(p.scope).replace(/[.!?]+$/,"")}.`:""
-        ]).filter(Boolean).join("\n").slice(0,p.contentExtracted===true?45000:4000)};
+        ]).filter(Boolean).join("\n")).slice(0,p.contentExtracted===true?45000:4000)};
 }
 export function retrieveApprovedSources(question:string,records:any[],limit=4,scope:SourceScope={},options:{allowTestSources?:boolean}={}):ApprovedSource[]{
   const qAll=words(question); if(!qAll.size)return[];
@@ -96,6 +96,113 @@ export function redactSensitivePII(text:string):string{
 export function sanitizeAIContextText(text:string):string{
   return redactSensitivePII(String(text||"").split(/\n+/)
     .filter(line=>!INJECTION_RE.test(foldGuardText(line))).join("\n")).trim();
+}
+// ---------------------------------------------------------------------------
+// Phục hồi mã hóa tiếng Việt cũ trong PDF/học liệu legacy.
+//
+// Live HEAD 71f1bd3: tài liệu "Dân tộc tôn giáo" đã indexed và overview có
+// citation, nhưng câu trích là mojibake không đọc được. PDF Việt Nam cũ
+// thường dùng font TCVN3 (.VnTime/ABC), VISCII hoặc Windows-1258, hoặc text
+// UTF-8 bị đọc như WinAnsi; extractor không có ToUnicode sẽ trả ký tự
+// Latin-1 như "D©n téc t«n gi¸o" / "DÃ¢n tá»™c". Đây là lỗi giải mã xác
+// định, không phải nội dung nguồn: thử các bảng mã ứng viên và chỉ chấp
+// nhận bản phục hồi khi điểm đọc tiếng Việt tốt hơn bản gốc rõ rệt. Text
+// sạch không bị biến đổi; text vẫn rác sau phục hồi bị cổng sạch bên dưới
+// loại khỏi citation thay vì trích nguyên mojibake kèm [S1].
+const TCVN3_HIGH=[192,7842,195,193,7840,7862,7852,200,7866,7868,201,7864,7878,204,7880,296,205,7882,210,7886,213,211,7884,7896,7900,7902,7904,7898,7906,217,7910,360,160,258,194,202,212,416,431,272,259,226,234,244,417,432,273,7856,768,777,771,769,803,224,7843,227,225,7841,7858,7857,7859,7861,7855,7860,7854,7846,7848,7850,7844,7872,7863,7847,7849,7851,7845,7853,232,7874,7867,7869,233,7865,7873,7875,7877,7871,7879,236,7881,7876,7870,7890,297,237,7883,242,7892,7887,245,243,7885,7891,7893,7895,7889,7897,7901,7903,7905,7899,7907,249,7894,7911,361,250,7909,7915,7917,7919,7913,7921,7923,7927,7929,253,7925,7888];
+const VISCII_HIGH=[7840,7854,7856,7862,7844,7846,7848,7852,7868,7864,7870,7872,7874,7876,7878,7888,7890,7892,7894,7896,7906,7898,7900,7902,7882,7886,7884,7880,7910,360,7908,7922,213,7855,7857,7863,7845,7847,7849,7853,7869,7865,7871,7873,7875,7877,7879,7889,7891,7893,7895,7904,416,7897,7901,7903,7883,7920,7912,7914,7916,417,7899,431,192,193,194,195,7842,258,7859,7861,200,201,202,7866,204,205,296,7923,272,7913,210,211,212,7841,7927,7915,7917,217,218,7929,7925,221,7905,432,224,225,226,227,7843,259,7919,7851,232,233,234,7867,236,237,297,7881,273,7921,242,243,244,245,7887,7885,7909,249,250,361,7911,253,7907,7918];
+const WINANSI_REVERSE:Record<string,number>={"€":0x80,"‚":0x82,"ƒ":0x83,"„":0x84,"…":0x85,"†":0x86,"‡":0x87,"ˆ":0x88,"‰":0x89,"Š":0x8a,"‹":0x8b,"Œ":0x8c,"Ž":0x8e,"‘":0x91,"’":0x92,"“":0x93,"”":0x94,"•":0x95,"–":0x96,"—":0x97,"˜":0x98,"™":0x99,"š":0x9a,"›":0x9b,"œ":0x9c,"ž":0x9e,"Ÿ":0x9f};
+const VI_COMMON=new Set("dan toc ton giao chinh sach dang nha nuoc quan nhan don vi dong chi can bo hoc tap noi dung van de trong cua va la cac duoc khong nguoi xa hoi phat trien doan ket ky luat nhiem vu giao duc tuyen truyen quan chung nhan dan phap luat quy dinh to chuc lanh dao chi huy tap the cong tac quan ly co so phong tuc tin nguong binh dang ton trong giup nhau cung doi song van hoa kinh te quoc phong an ninh bao ve to quoc xay dung giu vung nang cao y thuc tu giac chap hanh dieu lenh dieu le".split(" "));
+const mojibakeMarkerCount=(s:string)=>
+  (s.match(/Ã.|Æ.|â€.|Ä.|á[º»].|ð.|þ.|Ð.|Ñ.|�/g)||[]).length
+  +(s.match(/[©«®µ¸¶·¹º»¼½¾¿¡¢£¤¥¦§¨ª¬¯°±²³´ÐÑØÞßðþ]/g)||[]).length;
+const vietnameseReadability=(s:string)=>{
+  const text=String(s||"");let score=0;
+  const tokens=norm(text).split(/[^a-z0-9]+/).filter(Boolean);
+  for(const token of tokens){
+    if(VI_COMMON.has(token))score+=9;
+    else if(token.length>=3&&/[aeiouy]/.test(token))score+=1;
+    if(token.length>=5&&!/[aeiouy]/.test(token))score-=5;
+  }
+  score+=Math.min(90,(text.match(/[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/gi)||[]).length*2);
+  score-=mojibakeMarkerCount(text)*11;
+  score-=(text.match(/[�\ue000-\uf8ff]/g)||[]).length*20;
+  score-=(text.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/:+\-–—]/g)||[]).length*3;
+  return score;
+};
+const bytesFromMojibake=(s:string):number[]|null=>{
+  const bytes:number[]=[];
+  for(const ch of s){
+    if(WINANSI_REVERSE[ch]!==undefined)bytes.push(WINANSI_REVERSE[ch]);
+    else if(ch.codePointAt(0)!<=255)bytes.push(ch.codePointAt(0)!);
+    else return null;
+  }
+  return bytes;
+};
+const decodeLegacyTable=(s:string,table:number[])=>{
+  let out="";
+  for(const ch of s){
+    const byte=WINANSI_REVERSE[ch]??(ch.codePointAt(0)!<=255?ch.codePointAt(0)!:-1);
+    out+=byte>=128&&table[byte-128]?String.fromCodePoint(table[byte-128]):ch;
+  }
+  return out.normalize("NFC");
+};
+const repairCache=new Map<string,string>();
+export function repairVietnameseMojibake(input:string):string{
+  const text=String(input||"");
+  const markers=mojibakeMarkerCount(text);
+  if(markers<3)return text;
+  const cached=repairCache.get(text);if(cached!==undefined)return cached;
+  const candidates:string[]=[];
+  const bytes=bytesFromMojibake(text);
+  if(bytes){
+    try{candidates.push(new TextDecoder("utf-8",{fatal:true}).decode(new Uint8Array(bytes)).normalize("NFC"));}catch{}
+    try{candidates.push(new TextDecoder("windows-1258").decode(new Uint8Array(bytes)).normalize("NFC"));}catch{}
+  }
+  candidates.push(decodeLegacyTable(text,TCVN3_HIGH),decodeLegacyTable(text,VISCII_HIGH));
+  // UTF-8 bị đọc sai hai lớp: phục hồi thêm một vòng trên ứng viên tốt nhất.
+  const first=[...candidates].sort((a,b)=>vietnameseReadability(b)-vietnameseReadability(a))[0];
+  if(first&&mojibakeMarkerCount(first)>=3){
+    const b2=bytesFromMojibake(first);
+    if(b2)try{candidates.push(new TextDecoder("utf-8",{fatal:true}).decode(new Uint8Array(b2)).normalize("NFC"));}catch{}
+  }
+  const originalScore=vietnameseReadability(text);
+  const best=candidates.filter(c=>c&&c!==text)
+    .sort((a,b)=>vietnameseReadability(b)-vietnameseReadability(a))[0];
+  const repaired=best&&vietnameseReadability(best)>originalScore+Math.max(24,markers*4)
+    &&mojibakeMarkerCount(best)<markers?best:text;
+  if(repairCache.size>24)repairCache.delete(repairCache.keys().next().value as string);
+  repairCache.set(text,repaired);
+  return repaired;
+}
+export function decodeVietnameseLegacyBytes(bytes:number[],encoding:"tcvn3"|"viscii"|"windows-1258"):string{
+  if(encoding==="windows-1258"){
+    try{return new TextDecoder("windows-1258").decode(new Uint8Array(bytes)).normalize("NFC");}catch{/* fall through */}
+  }
+  const table=encoding==="viscii"?VISCII_HIGH:TCVN3_HIGH;
+  return bytes.map(byte=>byte>=128&&table[byte-128]?String.fromCodePoint(table[byte-128]):String.fromCharCode(byte)).join("").normalize("NFC");
+}
+export function isReadableSourceText(input:string):boolean{
+  const text=repairVietnameseMojibake(String(input||"")).trim();
+  if(text.length<40)return false;
+  const markers=mojibakeMarkerCount(text);
+  const letters=(text.match(/[A-Za-zÀ-ỹĐđ]/g)||[]).length;
+  if(!letters)return false;
+  // Rác glyph/font custom: nhiều ký hiệu lạ, ít từ đọc được. Text ASCII
+  // không dấu của PDF cũ vẫn đọc được nên không đòi dấu tiếng Việt.
+  if(markers/Math.max(1,letters)>0.035)return false;
+  const strange=(text.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/:+\-–—]/g)||[]).length;
+  if(strange/Math.max(1,letters)>0.06)return false;
+  const tokens=norm(text).split(/[^a-z0-9]+/).filter(w=>w.length>=2);
+  if(tokens.some(w=>w.length>34))return false;
+  // Ký hiệu rác qua bảng TCVN thành chữ có dấu ngẫu nhiên vẫn không phải
+  // văn bản: văn xuôi Việt thật luôn có mật độ từ chức năng/nội dung quen
+  // thuộc; text ASCII không dấu cũng đạt nhờ fold trước khi đếm.
+  if(tokens.length>=14){
+    const common=tokens.filter(w=>VI_COMMON.has(w)).length;
+    if(common<3||common/tokens.length<0.035)return false;
+  }
+  return vietnameseReadability(text)>-Math.max(30,text.length/12);
 }
 const STOP=new Set(["theo","tai","lieu","nguon","duoc","trong","cua","cho","cac","mot","nhung","la","va","co","khong","can","phai","khi","voi","nay","do","da","se","tu","den","ve","tren","duoi","sau","truoc","nguoi","hoc","giao","duc","chinh","tri"]);
 // Explicit lowercase set: the range à-ỹ also contains uppercase Đ/Â/Ê/Ô,
@@ -149,7 +256,7 @@ const normalizeGlyphSpacing=(text:string)=>{
   return out.normalize("NFC");
 };
 export function reconstructSourceText(t:string):string{
-  const rawLines=normalizeGlyphSpacing(String(t||""))
+  const rawLines=normalizeGlyphSpacing(repairVietnameseMojibake(String(t||"")))
     .split(/\r\n|\r|\n/).map(x=>x.replace(/[ \t]+/g," ").trim());
   // Running header/footer: same short line repeated on many pages.
   const freq=new Map<string,number>();
@@ -246,6 +353,7 @@ const mojibakeScore=(s:string)=>{
   score+=(text.match(/�/g)||[]).length*10;
   score+=(text.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ue000-\uf8ff]/g)||[]).length*8;
   score+=(text.match(/Ã.|Æ.|â€.|Ä.|á[º»].|ð.|þ.|Ð.|Ñ.|Â(?=[\s.,;:!?)\]]|$)/g)||[]).length*6;
+  score+=(text.match(/[©«®µ¸¶·¹º»¼½¾¿¡¢£¤¥¦§¨ª¬¯°±²³´]/g)||[]).length*5;
   score+=(text.match(/[\u0300-\u036f]/g)||[]).length*2;
   const strange=(text.match(/[^A-Za-zÀ-ỹĐđ0-9\s.,;:!?()\[\]“”"'%/:+\-–—]/g)||[]).length;
   score+=Math.max(0,strange-1)*3;
@@ -358,7 +466,9 @@ export function extractiveQuote(answer:string,cited:ApprovedSource[],focus=""):{
       .sort((a,b)=>b.rank-a.rank||a.entry.index-b.entry.index);
     if(candidates.length)return{quote:candidates[0].entry.sent,source:candidates[0].src};
   }
-  return best?{quote:best.quote,source:best.source}:null;
+  // Không còn câu sạch thay thế thì thà báo chưa đủ căn cứ/OCR required
+  // còn hơn công bố mojibake kèm citation như live Dân tộc tôn giáo.
+  return best&&mojibakeScore(best.quote)<=4?{quote:best.quote,source:best.source}:null;
 }
 export function answerSupportedBySources(answer:string,cited:ApprovedSource[]):boolean{
   // Kept for compatibility: support means a direct extractive quote exists.
@@ -402,7 +512,8 @@ const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400)
   const need=distinctive(question);
   const complete=entries.filter(x=>isCompleteSentence(x.sent));
   const cleanComplete=complete.filter(x=>isCleanSentence(x.sent));
-  const pool=cleanComplete.length?cleanComplete:complete.length>=2?complete:entries;
+  const cleanEntries=entries.filter(x=>mojibakeScore(x.sent)<=4);
+  const pool=cleanComplete.length?cleanComplete:cleanEntries;
   const ranked=pool.map(entry=>{
     const sent=entry.sent,index=entry.index;
     const have=distinctive(sent);let score=0;need.forEach(w=>{if(have.has(w))score++;});
@@ -414,6 +525,7 @@ const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400)
     picked.push(item);used+=item.sent.length+1;
     if(used>=maxChars)break;
   }
+  if(!pool.length)return "";
   if(!picked.length&&ranked.length)picked.push(ranked[0]);
   return picked.sort((a,b)=>a.index-b.index).map(x=>x.sent).join("\n");
 };
@@ -438,8 +550,8 @@ export function deterministicGroundedQuote(question:string,sources:ApprovedSourc
   const cleanCompleteRanked=completeRanked.filter(x=>isCleanSentence(x.sent));
   // A broken-token/mojibake sentence never wins while a clean complete
   // sentence matches, definition or follow-up alike (live 5636ed3 "ẫn").
-  const ranked=(cleanCompleteRanked.length?cleanCompleteRanked
-    :completeRanked.length?completeRanked:allRanked)
+  const readableRanked=allRanked.filter(x=>mojibakeScore(x.sent)<=4);
+  const ranked=(cleanCompleteRanked.length?cleanCompleteRanked:readableRanked)
     .sort((a,b)=>b.rank-a.rank||b.overlap-a.overlap||b.coverage-a.coverage);
   if(!ranked.length)return null;
   const top=ranked[0],second=ranked[1];
@@ -712,8 +824,12 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
     // Live eb3ccf0: scope/citation đúng nhưng summary/review còn mojibake
     // và mảnh cụt. Có câu sạch hoàn chỉnh thì chỉ dùng nhóm đó, thà ít
     // bullet trọn ý còn hơn trộn câu lỗi font để đủ số lượng.
+    // Overview/summary/review không fallback câu mojibake để đủ bullet:
+    // không câu sạch thì groundedPresetAnswer trả chưa đủ căn cứ, handler
+    // gắn cảnh báo OCR/đối chiếu gốc thay vì citation rác.
+    const readableEntries=rawEntries.filter(x=>mojibakeScore(x.sent)<=1&&isReadableSourceText(x.sent));
     const all=cleanWholeEntries.length>=3?cleanWholeEntries:cleanCompleteEntries.length?cleanCompleteEntries
-      :completeEntries.length?completeEntries:cleanEntries.length?cleanEntries:rawEntries;
+      :cleanEntries.length?cleanEntries:readableEntries;
     const freq=new Map<string,number>();
     all.forEach(entry=>distinctive(entry.sent).forEach(w=>freq.set(w,(freq.get(w)||0)+1)));
     all.forEach(entry=>{
