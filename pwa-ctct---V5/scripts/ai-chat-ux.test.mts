@@ -84,7 +84,7 @@ ok(aiRetrievalQuery("Thủ đô của Pháp là gì?",{...goldenCtx,task:undefin
 ok(relevantSourcesForContext(retrieveApprovedSources("Thủ đô của Pháp là gì?",[goldenRecord],4,aiScopeForContext(goldenCtx),{allowTestSources:true}),{...goldenCtx,task:undefined,taskOrigin:undefined},"Thủ đô của Pháp là gì?").length===0,"selected Golden not relevant to unrelated general question");
 ok(ai.includes('taskOrigin: task ? "preset"')&&!ai.includes('requestMode === "FAST" ? "summary"'),"UI sends task only for preset/context explain-wrong");
 const general=formatGeneralAIAnswer("Thủ đô của Pháp là Paris. [S1]\nNguồn đã duyệt: bịa");
-ok(general.includes("Paris")&&general.includes("Tra cứu chung · Chưa kiểm chứng")&&!general.includes("Lưu ý:")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer labelled once, fake citation stripped, no repeated footer");
+ok(general.includes("Paris")&&!general.includes("Thông tin tham khảo")&&!general.includes("Tra cứu chung")&&!general.includes("Chưa kiểm chứng")&&!general.includes("Lưu ý:")&&!general.includes("[S1]")&&!general.includes("bịa"),"general answer has no label, fake citation stripped, no repeated footer");
 ok(ai.includes('w !== "GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"'),"general warning not duplicated under answer");
 ok(!!aiBoundaryRefusal("Thủ đô của Pháp là gì?",{wrongAnswers:[],activeOfficialExam:true}),"official exam blocks even general lookup");
 console.log(`AI GENERAL LOOKUP PASS ${n}/${n}`);
