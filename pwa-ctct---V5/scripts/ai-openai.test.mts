@@ -186,7 +186,7 @@ try {
   let pdfLessonMode=false;
   let legacyPdfMode=false;
   let modelCalls = 0;
-  let hangLegacy=false;let hangModel=false;let durableIndex:any=null;let durableGets=0;let durablePuts=0;let catalogCalls=0;
+  let hangLegacy=false;let hangModel=false;let durableIndex:any=null;let durableGets=0;let durablePuts=0;let catalogCalls=0;let driveCalls=0;
   const hangUntilAbort=(init:any)=>new Promise((_resolve,reject)=>{const signal=init?.signal;const keepAlive=setInterval(()=>undefined,1000);const fail=()=>{clearInterval(keepAlive);reject(new DOMException("aborted","AbortError"));};if(signal?.aborted)fail();else signal?.addEventListener?.("abort",fail,{once:true});});
   process.env.CONTEXT = "deploy-preview";
   process.env.CDS_PREVIEW_BACKEND_URL =
@@ -208,7 +208,7 @@ try {
       }
       return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : promptText.includes("thong nhat y chi") ? "“Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.” [S1]" : `“${goldenSentence}” [S1]` });
     }
-    if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) {
+    if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) { driveCalls+=1;
       if(hangLegacy)return hangUntilAbort(init);
       const driveId=new URL(target).searchParams.get("id")||"";
       const content=driveId==="legacy_dan_toc_ton_giao"
@@ -508,11 +508,18 @@ try {
   // preload/overview/summary/review cùng phiên chỉ gọi backend một lượt.
   const verifiedBeforePreload=verifiedCalls;
   const preload=await handler({...legacyPdfEvent,path:"/.netlify/functions/api/ai/preload",body:JSON.stringify({recordId:danTocCtx.recordId,fileId:danTocCtx.fileId,title:danTocCtx.lessonTitle,topicId:danTocCtx.topicId,versionLabel:danTocCtx.versionLabel,source:danTocCtx.source})},null);
-  assert.equal(preload.statusCode,200);assert.equal(JSON.parse(preload.body).indexed,true);
+  assert.equal(preload.statusCode,200);const preloadBody=JSON.parse(preload.body);assert.equal(preloadBody.indexed,true);
+  // Diagnostics an toàn: stage/timings/counts/code, không fileId/token/URL.
+  assert.equal(preloadBody.diagnostics.indexed,true);assert.ok(preloadBody.diagnostics.stage.startsWith("preload_"));
+  assert.ok(Number.isFinite(preloadBody.diagnostics.timingsMs.total));
+  assert.ok(!JSON.stringify(preloadBody.diagnostics).includes("legacy_dan_toc_ton_giao"));
+  assert.ok(!JSON.stringify(preloadBody.diagnostics).includes("Bearer"));
   for(const task of ["summary","review"]){
     const preset=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:task==="summary"?"Tóm tắt tài liệu này":"Ôn tập tài liệu này",mode:task==="summary"?"FAST":"DRILL",context:{exact:{...danTocCtx,task,taskOrigin:"preset"}}})},null)).body);
     assert.equal(preset.data.answerMode,"grounded",task);assert.ok(preset.data.answer.includes("[S1]"),task);
     assert.ok(!preset.data.answer.includes("D©n"),task);assert.deepEqual(preset.data.warnings,[],task);
+    assert.equal(preset.data.diagnostics.stage,"preset_grounded",task);
+    assert.ok(!JSON.stringify(preset.data.diagnostics).includes("legacy_dan_toc_ton_giao"),task);
   }
   assert.equal(verifiedCalls,verifiedBeforePreload,"preload/summary/review reuse 30s verified-context cache");
   assert.ok(durablePuts>=1,"legacy extraction persisted to durable document index");
@@ -573,6 +580,22 @@ try {
   const streamObj=(id:number,text:string)=>{const c=deflateSync(Buffer.from(text));return Buffer.concat([Buffer.from(`${id} 0 obj<</Length ${c.length}/Filter/FlateDecode>>stream\n`),c,Buffer.from("\nendstream endobj\n")]);};
   const pdf2=Buffer.concat([Buffer.from("%PDF-1.4\n2 0 obj<</Type/Font/ToUnicode 4 0 R>>endobj\n3 0 obj<</Type/Font/ToUnicode 5 0 R>>endobj\n6 0 obj<</Resources<</Font<</F1 2 0 R/F2 3 0 R>>>>>>endobj\n"),streamObj(4,cmap1),streamObj(5,cmap2),streamObj(7,content2),Buffer.from("%%EOF")]);
   assert.equal(extractPdfText(pdf2),"Đoàn ĐX");
+  // Live 6c59bfe Dân tộc tôn giáo (PDF slide 44 trang): /F1 dùng lại ở
+  // mỗi trang cho font Type0 khác nhau. Map font toàn cục + fallback mã
+  // 1 byte làm text sạch thành mojibake; font phải theo Resources của
+  // trang chứa content stream và mã Type0 luôn 2 byte.
+  const pagePdf=Buffer.concat([Buffer.from(
+    "%PDF-1.4\n"+
+    "2 0 obj<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 4 0 R>>endobj\n"+
+    "3 0 obj<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 5 0 R>>endobj\n"+
+    "10 0 obj<</Type/Page/Resources<</Font<</F1 2 0 R>>>>/Contents 12 0 R>>endobj\n"+
+    "11 0 obj<</Type/Page/Resources<</Font<</F1 3 0 R>>>>/Contents 13 0 R>>endobj\n"),
+    streamObj(4,"1 beginbfchar\n<0001> <0110>\nendbfchar"),
+    streamObj(5,"1 beginbfchar\n<0001> <0058>\nendbfchar"),
+    streamObj(12,"BT /F1 12 Tf <0001> Tj ET"),
+    streamObj(13,"BT /F1 12 Tf <0001> Tj ET"),
+    Buffer.from("%%EOF")]);
+  assert.equal(extractPdfText(pagePdf).replace(/\s+/g,""),"ĐX","page-local /F1 font map");
   // Live 3347fea: mỗi dòng hiển thị PDF từng thành một "câu" cụt. Dòng
   // wrap + số trang + câu tiếp nối sang trang sau phải nối thành câu trọn.
   const wrappedPage1="BT /F1 12 Tf (Quan he doan ket quan nhan la moi quan he gan bo giua cac quan nhan) Tj 0 -14 Td (trong cung don vi, duoc xay dung tren co so ton trong va lang nghe dong chi.) Tj 0 -28 Td (Viec xay dung moi quan he doan ket giup nang cao tinh gan bo dong) Tj ET";
