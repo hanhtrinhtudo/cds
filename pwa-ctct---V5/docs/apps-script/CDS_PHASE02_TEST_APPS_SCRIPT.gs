@@ -1470,13 +1470,19 @@ function actionAssessmentCheckAnswer_(body){
 }
 function actionAiVerifiedContext_(body){
   const actor=requireActor_(body.token);
-  const attempts=typeof qbAttemptRows_==='function'?qbAttemptRows_().filter(function(r){return String(r.UserID)===actor.id;}):[];
+  const ctx0=body.context||{};
+  const minimal=ctx0.minimal===true&&!ctx0.questionText&&!(Array.isArray(ctx0.wrongAnswers)&&ctx0.wrongAnswers.length);
+  const attempts=typeof qbAttemptRows_==='function'?qbAttemptRows_().filter(function(r){return String(r.UserID)===actor.id&&r.Status==='in_progress'&&(r.AssessmentType||'official')==='official';}):[];
+  const examById={};
+  if(attempts.length&&typeof assessmentExamRows_==='function')assessmentExamRows_().forEach(function(e){examById[String(e.ExamID)]=e;});
   const activeOfficialExam=attempts.some(function(r){
-    if(r.Status!=='in_progress'||(r.AssessmentType||'official')!=='official')return false;
-    const exam=assessmentExamRows_().filter(function(e){return String(e.ExamID)===String(r.ExamID);})[0];
+    const exam=examById[String(r.ExamID)];
     const durationSec=(Number(exam&&exam.DurationMinutes)||30)*60;
     return Date.now()-Date.parse(r.StartedAt)<=durationSec*1000+120000;
   });
+  // Câu chung/tài liệu không kèm câu sai chỉ cần xác thực phiên + kỳ kiểm
+  // tra. Không đọc toàn bộ review pack/ngân hàng câu hỏi trên critical path.
+  if(minimal)return j({ok:true,activeOfficialExam:activeOfficialExam,wrongAnswers:[],correctAnswer:'',explanation:'',minimal:true});
   const reviewSheet=getOrCreateSheet_(PERSISTENCE_SHEETS_.reviews);
   const ownWrong=[];
   makeRowMap_(reviewSheet).rows.filter(function(r){return String(r.UserID)===actor.id;}).forEach(function(r){
