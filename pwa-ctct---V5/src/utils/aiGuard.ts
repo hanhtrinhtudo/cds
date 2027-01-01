@@ -699,7 +699,7 @@ const reviewCueCandidates=(quote:string,heading:string,title:string):string[]=>{
 // trung tâm; ôn tập biến các câu khác (nếu có) thành câu hỏi tự kiểm tra,
 // đáp án đối chiếu vẫn là câu nguyên văn kèm citation.
 export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AIExactContext):{ok:boolean;answer:string;citations:ApprovedSource[]}{
-  if(task!=="summary"&&task!=="review")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
+  if(task!=="summary"&&task!=="review"&&task!=="overview")return{ok:false,answer:insufficientAIDataMessage(ctx),citations:[]};
   const candidates:{quote:string;source:ApprovedSource;index:number;score:number;heading:string}[]=[];
   const seen=new Set<string>();
   sources.forEach(source=>{
@@ -727,6 +727,20 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
       if(quote.length>360)score-=5;
       if(quote.length>620)score-=28; // prefer a readable complete sentence
       score+=sentenceQuality(quote)/3;
+      if(task==="overview"){
+        // "Đây là tài liệu gì" phải giới thiệu từ nội dung đã indexed của
+        // đúng tài liệu, không phụ thuộc model chọn câu rồi bị guard loại
+        // (live Dân tộc tôn giáo: PDF indexed nhưng QA báo chưa đủ căn cứ).
+        // Ưu tiên phần mở đầu/vấn đề chung và câu chứa khái niệm tiêu đề;
+        // áp dụng mọi legacy/lesson có text thật, không riêng một tài liệu.
+        const titleNeed=distinctive(ctx.lessonTitle||ctx.topicTitle||source.title);
+        const have=distinctive(quote);let titleOverlap=0;titleNeed.forEach(w=>{if(have.has(w))titleOverlap++;});
+        score+=titleOverlap*16;
+        if(index<=2)score+=26;else if(index<=6)score+=18;else if(index<=12)score+=9;
+        if(/\b(mo dau|phan thu nhat|nhung van de chung|khai niem|gioi thieu)\b/.test(norm(entry.heading)))score+=22;
+        if(/\b(la|gom|bao gom|de cap|trinh bay|noi dung|van de|quan diem|chinh sach)\b/.test(norm(quote)))score+=8;
+        if(/\b(ket luan|tong ket)\b/.test(norm(entry.heading)))score-=10;
+      }
       candidates.push({quote,source,index,score,heading:entry.heading});
     });
   });
@@ -748,10 +762,14 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   };
   const summaryPicks=pickDiverse(ranked,3);
   const citation=(pick:{source:ApprovedSource})=>`[S${sources.indexOf(pick.source)+1}]`;
-  if(task==="summary"){
-    const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ tóm tắt mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
+  if(task==="summary"||task==="overview"){
+    const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
+    const title=ctx.lessonTitle||ctx.topicTitle||summaryPicks[0].source.title;
+    const heading=task==="overview"
+      ? `Tài liệu “${title}”${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""} nói về nội dung chính sau:`
+      : `Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`;
     return{ok:true,citations:[...new Set(summaryPicks.map(x=>x.source))],
-      answer:[`Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`,metadataNote,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].filter(Boolean).join("\n")};
+      answer:[heading,metadataNote,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].filter(Boolean).join("\n")};
   }
   const summaryKeys=new Set(summaryPicks.map(x=>norm(x.quote)));
   const reviewPool=ranked.filter(x=>!summaryKeys.has(norm(x.quote)));
