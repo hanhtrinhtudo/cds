@@ -292,7 +292,7 @@ const postAI = async (
   options: { sameOrigin: boolean }
 ): Promise<PoliticalAIResponse> => {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 45000);
+  const timeout = window.setTimeout(() => controller.abort(), 22000);
   let response: Response;
   try {
     const headers: Record<string, string> = {
@@ -398,6 +398,7 @@ const logDevelopmentError = (operation: string, error: unknown) => {
 };
 
 const withSafeLogging = async (operation: string, task: () => Promise<PoliticalAIResponse>) => {
+  const startedAt=Date.now();
   try {
     return await task();
   } catch (error) {
@@ -405,8 +406,11 @@ const withSafeLogging = async (operation: string, task: () => Promise<PoliticalA
     // Chỉ thử lại đúng một lần với lỗi tạm thời; không retry unauthorized,
     // cấu hình, quota hay rate-limit. Tin người học không bị nhân đôi vì
     // UI chỉ thêm một tin và giữ nguyên request này.
-    const retryable=error instanceof AIError&&["AI_UPSTREAM","AI_TIMEOUT","AI_NETWORK"].includes(error.code);
-    if(retryable){
+    const retryable=error instanceof AIError&&["AI_UPSTREAM","AI_NETWORK"].includes(error.code);
+    // Không tự retry sau timeout/chờ lâu: 45s + retry từng biến một lượt
+    // hỏi thành >60 giây blank. Chỉ retry lỗi nhanh, tổng vẫn <~25 giây;
+    // timeout hiện lỗi rõ + nút Thử lại thủ công, giữ nguyên câu hỏi.
+    if(retryable&&Date.now()-startedAt<6_000){
       await new Promise(resolve=>window.setTimeout(resolve,800));
       try{return await task();}catch(retryError){logDevelopmentError(operation,retryError);throw retryError;}
     }
