@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
-import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText } from "../../src/utils/aiGuard";
+import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText, decodeVietnameseLegacyBytes } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
   httpMethod: string;
@@ -378,15 +378,50 @@ export function extractPdfText(bytes:Uint8Array):string{
   const buf=Buffer.from(bytes);
   const raw=buf.toString("latin1");
   type PdfStream={dict:string;body:string};
+  // Filter chain: PDF cũ/mới có thể ASCII85/ASCIIHex/RunLength trước
+  // FlateDecode. Chỉ inflate trực tiếp (bản cũ) làm stream thành rác và
+  // font/ToUnicode trong object stream không đọc được.
+  const decodeStreamData=(dict:string,data:Buffer):string=>{
+    let bytes:Buffer=data;
+    const filterText=dict.match(/\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/)?.[1]||"";
+    const filters=[...filterText.matchAll(/\/([A-Za-z0-9]+)/g)].map(x=>x[1]);
+    try{
+      for(const filter of filters){
+        if(filter==="FlateDecode"||filter==="Fl"){
+          let done=false;
+          for(const fn of [inflateSync,inflateRawSync]){try{bytes=fn(bytes);done=true;break;}catch{}}
+          if(!done)return data.toString("latin1");
+        }else if(filter==="ASCII85Decode"||filter==="A85"){
+          const text=bytes.toString("latin1").replace(/^<~/,"").replace(/~>[\s\S]*$/,"").replace(/\s+/g,"");
+          const out:number[]=[];let group:number[]=[];
+          for(const ch of text){
+            if(ch==="z"&&!group.length){out.push(0,0,0,0);continue;}
+            const value=ch.charCodeAt(0)-33;if(value<0||value>84)continue;group.push(value);
+            if(group.length===5){let n=0;for(const v of group)n=n*85+v;out.push((n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255);group=[];}
+          }
+          if(group.length>1){while(group.length<5)group.push(84);let n=0;for(const v of group)n=n*85+v;const tail=[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];out.push(...tail.slice(0,group.length-1));}
+          bytes=Buffer.from(out);
+        }else if(filter==="ASCIIHexDecode"||filter==="AHx"){
+          const hex=bytes.toString("latin1").replace(/>[\s\S]*$/,"").replace(/[^0-9A-Fa-f]/g,"");
+          bytes=Buffer.from(hex.length%2?hex+"0":hex,"hex");
+        }else if(filter==="RunLengthDecode"||filter==="RL"){
+          const out:number[]=[];
+          for(let i=0;i<bytes.length;){const len=bytes[i++];if(len===128)break;
+            if(len<128){out.push(...bytes.slice(i,i+len+1));i+=len+1;}
+            else{const value=bytes[i++];for(let j=0;j<257-len;j++)out.push(value);}}
+          bytes=Buffer.from(out);
+        }
+      }
+      return bytes.toString("latin1");
+    }catch{return data.toString("latin1");}
+  };
   const streams:PdfStream[]=[];
   const streamRe=/stream\r?\n([\s\S]*?)\r?\nendstream/g;let m:RegExpExecArray|null;
   while((m=streamRe.exec(raw))){
     const before=raw.slice(Math.max(0,m.index-1200),m.index);
     const dict=before.slice(before.lastIndexOf("<<"));
     const data=Buffer.from(m[1],"latin1");
-    let decoded="";
-    for(const fn of [inflateSync,inflateRawSync]){try{decoded=fn(data).toString("latin1");break;}catch{}}
-    streams.push({dict,body:decoded||m[1]});
+    streams.push({dict,body:decodeStreamData(dict,data)});
   }
   // Object map để nối đúng /Fxx -> font object -> /ToUnicode object. Gộp mọi
   // CMap vào một Map (bản cũ) làm font sau ghi đè font trước khi trùng mã
@@ -398,10 +433,26 @@ export function extractPdfText(bytes:Uint8Array):string{
     if(streamAt>=0){
       const start=body.indexOf("\n",streamAt)+1,end=body.lastIndexOf("endstream");
       const data=Buffer.from(body.slice(start,end).replace(/\r?\n$/,""),"latin1");
-      for(const fn of [inflateSync,inflateRawSync]){try{stream=fn(data).toString("latin1");break;}catch{}}
-      stream??=body.slice(start,end);
+      stream=decodeStreamData(body.slice(0,streamAt),data);
     }
     objects.set(Number(obj[1]),{dict:streamAt>=0?body.slice(0,streamAt):body,stream});
+  }
+  // PDF 1.5+ nén font/encoding/ToUnicode references trong object stream;
+  // không mở ObjStm thì extractor tưởng font không có ToUnicode và trả
+  // mojibake dù file có đủ thông tin giải mã.
+  for(const obj of [...objects.values()]){
+    if(!/\/Type\s*\/ObjStm\b/.test(obj.dict)||!obj.stream)continue;
+    const count=Number(obj.dict.match(/\/N\s+(\d+)/)?.[1]||0);
+    const first=Number(obj.dict.match(/\/First\s+(\d+)/)?.[1]||0);
+    if(!count||!first||first>obj.stream.length)continue;
+    const header=obj.stream.slice(0,first).trim().split(/\s+/).map(Number);
+    for(let i=0;i<count&&i*2+1<header.length;i++){
+      const id=header[i*2],offset=header[i*2+1];
+      const next=i+1<count?header[i*2+3]:obj.stream.length-first;
+      if(!Number.isFinite(id)||!Number.isFinite(offset))continue;
+      const body=obj.stream.slice(first+offset,first+next);
+      if(!objects.has(id))objects.set(id,{dict:body});
+    }
   }
   const unicodeFromHex=(hex:string)=>{
     const clean=hex.replace(/\s+/g,"");let text="";
@@ -436,20 +487,91 @@ export function extractPdfText(bytes:Uint8Array):string{
     if(uniqueCMap.has(code)&&uniqueCMap.get(code)!==text)ambiguous.add(code);else uniqueCMap.set(code,text);
   }
   for(const code of ambiguous)uniqueCMap.delete(code);
-  const fontCMaps=new Map<string,Map<number,string>>();
-  for(const match of raw.matchAll(/\/(F[A-Za-z0-9_-]*)\s+(\d+)\s+\d+\s+R/g)){
-    const font=objects.get(Number(match[2]));
-    const toUnicode=font?.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+  // Font-aware decoding: ToUnicode là chuẩn nhất; thiếu nó thì dùng
+  // Encoding/Differences (glyph name), tên font legacy Việt Nam
+  // (.VnTime/TCVN3, VISCII, VNI/BKHCM) và Type0 Identity-H. Bản cũ chỉ
+  // WinAnsi nên font cũ trả "D©n téc t«n gi¸o" rồi overview trích rác.
+  type PdfFont={cmap?:Map<number,string>;differences?:Map<number,string>;
+    legacy?:"tcvn3"|"viscii"|"windows-1258";type0?:boolean};
+  const glyphNameToUnicode=(name:string):string=>{
+    const clean=name.replace(/^\//,"");
+    const uni=clean.match(/^uni([0-9A-Fa-f]{4}(?:[0-9A-Fa-f]{4})*)$/);
+    if(uni){let out="";for(let i=0;i<uni[1].length;i+=4)out+=String.fromCharCode(parseInt(uni[1].slice(i,i+4),16));return out;}
+    const u=clean.match(/^u([0-9A-Fa-f]{4,6})$/);
+    if(u)return String.fromCodePoint(parseInt(u[1],16));
+    const named:Record<string,string>={space:" ",hyphen:"-",minus:"-",period:".",comma:",",colon:":",semicolon:";",
+      question:"?",exclam:"!",parenleft:"(",parenright:")",bracketleft:"[",bracketright:"]",quoteleft:"“",quoteright:"”",
+      quotedblleft:"“",quotedblright:"”",quotesingle:"'",quotedbl:'"',dcroat:"đ",Dcroat:"Đ",dbar:"đ",Dbar:"Đ",
+      ohorn:"ơ",Ohorn:"Ơ",uhorn:"ư",Uhorn:"Ư",abreve:"ă",Abreve:"Ă",acircumflex:"â",Acircumflex:"Â",
+      ecircumflex:"ê",Ecircumflex:"Ê",ocircumflex:"ô",Ocircumflex:"Ô"};
+    if(named[clean])return named[clean];
+    const base=clean.match(/^([A-Za-z])(.*)$/);if(!base)return "";
+    let rest=base[2],marks="";
+    const markNames:[string,string][]=[["circumflex","̂"],["breve","̆"],["horn","̛"],
+      ["acute","́"],["grave","̀"],["hookabove","̉"],["tilde","̃"],["dotbelow","̣"],
+      ["dieresis","̈"],["ring","̊"],["cedilla","̧"],["ogonek","̨"],["caron","̌"],["macron","̄"]];
+    let progressed=true;
+    while(rest&&progressed){progressed=false;
+      for(const [label,mark] of markNames)if(rest.toLowerCase().startsWith(label)){
+        marks+=mark;rest=rest.slice(label.length);progressed=true;break;
+      }
+    }
+    return rest?"":(base[1]+marks).normalize("NFC");
+  };
+  const parseDifferences=(dict:string)=>{
+    const map=new Map<number,string>();
+    const block=dict.match(/\/Differences\s*\[([\s\S]*?)\]/)?.[1];if(!block)return map;
+    let code=-1;
+    for(const token of block.matchAll(/(\d+)|\/([A-Za-z0-9_.-]+)/g)){
+      if(token[1]!==undefined)code=Number(token[1]);
+      else if(code>=0){const text=glyphNameToUnicode(token[2]);if(text)map.set(code,text);code++;}
+    }
+    return map;
+  };
+  const fontInfoForObject=(fontId:number):PdfFont=>{
+    const font=objects.get(fontId);if(!font)return {};
+    const descendantId=Number(font.dict.match(/\/DescendantFonts\s*\[\s*(\d+)\s+\d+\s+R/)?.[1]||0);
+    const descendant=descendantId?objects.get(descendantId):undefined;
+    const dicts=[font.dict,descendant?.dict||""].join("\n");
+    const toUnicode=font.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
     const cmap=toUnicode?cmapsByObject.get(Number(toUnicode[1])):undefined;
-    if(cmap)fontCMaps.set(match[1],cmap);
+    const baseFont=(dicts.match(/\/BaseFont\s*\/([^\s/<>\[\]()]+)/)?.[1]||"")
+      .replace(/#([0-9A-Fa-f]{2})/g,(_m,h)=>String.fromCharCode(parseInt(h,16)))
+      .replace(/^[A-Z]{6}\+/,"");
+    const encodingRef=Number(dicts.match(/\/Encoding\s+(\d+)\s+\d+\s+R/)?.[1]||0);
+    const encodingDict=encodingRef?objects.get(encodingRef)?.dict||"":"";
+    const differences=parseDifferences(`${dicts}\n${encodingDict}`);
+    const legacy=/(?:^|[._-])vn(?:time|arial|helvet|book|century|pala|garamond|symbol)|tcvn|abcviet|vietabc/i.test(baseFont)?"tcvn3"
+      :/viscii/i.test(baseFont)?"viscii"
+      :/vni|bkhcm|vietkey|vps/i.test(baseFont)?"windows-1258":undefined;
+    return {cmap,differences:differences.size?differences:undefined,legacy,
+      type0:/\/Subtype\s*\/Type0\b/.test(dicts)||/Identity-[HV]/.test(dicts)};
+  };
+  const fontInfos=new Map<string,PdfFont>();
+  const resourceText=`${raw}\n${[...objects.values()].map(o=>o.dict).join("\n")}`;
+  for(const match of resourceText.matchAll(/\/([A-Za-z][A-Za-z0-9_-]*)\s+(\d+)\s+\d+\s+R/g)){
+    const obj=objects.get(Number(match[2]));
+    if(obj&&/\/Type\s*\/Font\b|\/Subtype\s*\/(?:Type0|Type1|TrueType|CIDFontType[02]|MMType1)\b/.test(obj.dict))
+      fontInfos.set(match[1],fontInfoForObject(Number(match[2])));
   }
   const winAnsi:Record<number,string>={0x80:"€",0x82:"‚",0x83:"ƒ",0x84:"„",0x85:"…",0x86:"†",0x87:"‡",0x88:"ˆ",0x89:"‰",0x8a:"Š",0x8b:"‹",0x8c:"Œ",0x8e:"Ž",0x91:"‘",0x92:"’",0x93:"“",0x94:"”",0x95:"•",0x96:"–",0x97:"—",0x98:"˜",0x99:"™",0x9a:"š",0x9b:"›",0x9c:"œ",0x9e:"ž",0x9f:"Ÿ"};
-  const decodeBytes=(data:number[],cmap?:Map<number,string>)=>{
+  const decodeBytes=(data:number[],font?:PdfFont)=>{
+    const cmap=font?.cmap;
+    // Type0 Identity-H thiếu ToUnicode: mã 2 byte thường là Unicode trực
+    // tiếp. Chỉ dùng khi đa số cặp nằm vùng Latin/Việt Nam hợp lý; CID
+    // subset tùy ý sẽ bị cổng đọc được loại, không đoán thành chữ Hán rác.
+    if(font?.type0&&!cmap&&data.length>=4&&data.length%2===0){
+      const pairs:number[]=[];for(let i=0;i<data.length;i+=2)pairs.push((data[i]<<8)|data[i+1]);
+      const plausible=pairs.filter(code=>code===10||code===13||(code>=32&&code<=0x2fff)||(code>=0x1e00&&code<=0x1fff)||code>=0xff00).length;
+      if(plausible/pairs.length>=0.85)return pairs.map(code=>String.fromCharCode(code)).join("");
+    }
+    if(font?.legacy&&!cmap&&!font.differences)return decodeVietnameseLegacyBytes(data,font.legacy);
     let out="";
     for(let i=0;i<data.length;){
       const two=i+1<data.length?(data[i]<<8)|data[i+1]:-1;
       if(cmap?.has(two)){out+=cmap.get(two);i+=2;continue;}
       if(cmap?.has(data[i])){out+=cmap.get(data[i]);i++;continue;}
+      if(font?.differences?.has(data[i])){out+=font.differences.get(data[i]);i++;continue;}
       if(two>=0&&uniqueCMap.has(two)){out+=uniqueCMap.get(two);i+=2;continue;}
       if(uniqueCMap.has(data[i])){out+=uniqueCMap.get(data[i]);i++;continue;}
       const code=data[i++];
@@ -457,10 +579,10 @@ export function extractPdfText(bytes:Uint8Array):string{
     }
     return out;
   };
-  const decodeHex=(hex:string,cmap?:Map<number,string>)=>{
+  const decodeHex=(hex:string,font?:PdfFont)=>{
     const clean=hex.replace(/\s+/g,""),data:number[]=[];
     for(let i=0;i+1<clean.length;i+=2)data.push(parseInt(clean.slice(i,i+2),16));
-    return decodeBytes(data,cmap);
+    return decodeBytes(data,font);
   };
   const literalBytes=(value:string)=>{
     const data:number[]=[];
@@ -485,32 +607,32 @@ export function extractPdfText(bytes:Uint8Array):string{
   const out:string[]=[];
   for(const {body:stream} of streams){
     if(!/(Tj|TJ|Tf|BT)/.test(stream)||/beginbf(?:char|range)/.test(stream))continue;
-    let cmap:Map<number,string>|undefined;let fontSize=12;
+    let font:PdfFont|undefined;let fontSize=12;
     const append=(text:string)=>{if(text)out.push(text);};
     const lineBreak=(paragraph=false)=>{
       const tail=out[out.length-1]||"";
       if(!out.length||tail.endsWith("\n\n"))return;
       out.push(paragraph?"\n\n":tail.endsWith("\n")?"":"\n");
     };
-    const tokenRe=/\/(F[A-Za-z0-9_-]*)\s+([\d.]+)\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+(-?[\d.]+)\s+T[dD]\b|\bBT\b|\bET\b/g;
+    const tokenRe=/\/([A-Za-z][A-Za-z0-9_-]*)\s+([\d.]+)\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+(-?[\d.]+)\s+T[dD]\b|\bBT\b|\bET\b/g;
     for(const token of stream.matchAll(tokenRe)){
       const t=token[0];
-      if(token[1]){cmap=fontCMaps.get(token[1]);fontSize=Number(token[2])||fontSize;continue;}
+      if(token[1]){font=fontInfos.get(token[1]);fontSize=Number(token[2])||fontSize;continue;}
       if(t==="BT"||t==="T*"){lineBreak();continue;}
       if(t==="ET")continue; // block end is not a paragraph/page sentence break
       if(/\bT[dD]$/.test(t)){lineBreak(Math.abs(Number(token[4]||0))>fontSize*1.8);continue;}
-      if(token[3]){append(decodeHex(token[3],cmap));continue;}
+      if(token[3]){append(decodeHex(token[3],font));continue;}
       if(t.trimEnd().endsWith("TJ")){
         const parts:string[]=[];
         for(const part of t.matchAll(/\((?:\\.|[^\\()])*\)|<([0-9A-Fa-f\s]{2,})>|(-?\d+(?:\.\d+)?)/g)){
-          if(part[1])parts.push(decodeHex(part[1],cmap));
+          if(part[1])parts.push(decodeHex(part[1],font));
           else if(part[2]!==undefined){if(Number(part[2])<=-120)parts.push(" ");}
-          else parts.push(decodeBytes(literalBytes(part[0].slice(1,-1)),cmap));
+          else parts.push(decodeBytes(literalBytes(part[0].slice(1,-1)),font));
         }
         append(parts.join(""));continue;
       }
       const literal=t.match(/^\((?:\\.|[^\\()])*\)/);
-      if(literal)append(decodeBytes(literalBytes(literal[0].slice(1,-1)),cmap));
+      if(literal)append(decodeBytes(literalBytes(literal[0].slice(1,-1)),font));
     }
     lineBreak(); // page/stream break: single newline, sentence may continue
   }
@@ -523,12 +645,16 @@ export function extractPdfText(bytes:Uint8Array):string{
   return lastEnd>40000?cut.slice(0,lastEnd+1):cut;
 }
 const substantiveLessonText=(text:string,title="")=>{
-  const clean=String(text||"").replace(/\s+/g," ").trim();
-  if(clean.length<80)return "";
+  // Phục hồi mã hóa cũ trước, rồi cổng đọc được: PDF font custom/scan
+  // vẫn mojibake thì trả rỗng để diagnostic OCR required, không indexed
+  // text rác rồi trích citation không đọc được (live Dân tộc tôn giáo).
+  const repaired=repairVietnameseMojibake(String(text||""));
+  const clean=repaired.replace(/\s+/g," ").trim();
+  if(clean.length<80||!isReadableSourceText(repaired))return "";
   const folded=clean.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
   const titleFolded=String(title||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
   const withoutMeta=folded.replace(titleFolded,"").replace(/tai lieu bai giang dinh kem[^.]*\./g,"").replace(/[a-z0-9 _-]+\.pdf/g,"").trim();
-  return withoutMeta.length>=60?String(text).trim():"";
+  return withoutMeta.length>=60?repaired.trim():"";
 };
 async function legacyCatalogText(ctx:any,fileId:string,title:string):Promise<{text:string;row:any;diagnostic:string}>{
   const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
@@ -683,7 +809,7 @@ function friendlyLessonContentWarning(){
   // chưa trích được nội dung; thành công thì warnings rỗng.
   const d=String(lastLessonContentDiagnostic||"");
   if(!d||d==="not_attempted"||d.endsWith("_indexed")||d==="indexed"||d==="pdf_inflated_indexed")return [];
-  if(/ocr_required|extract_empty/.test(d))return ["Tài liệu dạng ảnh quét chưa đọc được chữ tự động; đồng chí mở tài liệu gốc để đối chiếu hoặc báo cán bộ giảng dạy bổ sung bản có chữ."];
+  if(/ocr_required|extract_empty/.test(d))return ["Tài liệu dạng ảnh quét hoặc font mã hóa cũ chưa đọc được chữ tự động; đồng chí mở tài liệu gốc để đối chiếu hoặc báo cán bộ giảng dạy bổ sung bản có chữ."];
   if(/timeout|network|download_failed|backend/.test(d))return ["Chưa tải được nội dung tài liệu lúc này; đồng chí thử lại sau ít phút."];
   return ["Chưa đọc được nội dung tài liệu đã chọn; đồng chí đối chiếu tài liệu gốc hoặc báo cán bộ giảng dạy."];
 }
@@ -784,6 +910,10 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     if(aiSources.length&&isSelectedDocumentQuestion(question,aiCtx)&&aiCtx.taskOrigin!=="preset"){
       const overview=groundedPresetAnswer("overview",aiSources,aiCtx);
       if(overview.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:overview.answer,sources:overview.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:overview.answer,content:overview.answer});
+      if(!aiSources.some(source=>isReadableSourceText(source.text))){
+        const answer=insufficientAIDataMessage(aiCtx);
+        return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["UNGROUNDED","Tài liệu dạng ảnh quét hoặc font mã hóa cũ chưa đọc được chữ tự động; đồng chí mở tài liệu gốc để đối chiếu hoặc báo cán bộ giảng dạy bổ sung bản có chữ."],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});
+      }
     }
     if(aiSources.length){
       const deterministic=deterministicGroundedQuote(question,aiSources,aiCtx);
