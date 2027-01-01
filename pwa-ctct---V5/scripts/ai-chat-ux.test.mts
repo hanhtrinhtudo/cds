@@ -404,3 +404,5 @@ ok(aiServiceSrc.includes("controller.abort(), 22000")&&!aiServiceSrc.includes("4
 ok(aiApiSrc.includes("CDS_AI_DEADLINE_MS")&&aiApiSrc.includes("selectedLegacyEarly")&&aiApiSrc.includes("needsRecords=!selectedLegacyEarly")&&aiApiSrc.includes("timeoutMs:boundedTimeout(deadline,8_000,700)"),"server shared deadline, exact legacy skips records, model bounded");
 ok(aiProviderSrc.includes("options.timeoutMs")&&!aiProviderSrc.includes("Date.now() + 25000"),"provider deadline bounded by handler budget");
 console.log(`AI DEADLINE/NO-BLANK PASS ${n}/${n}`);
+
+ok(ai.includes("{errorMsg && (")&&!ai.includes('errorMsg && aiStatus !== "unavailable"'),"AI error detail remains visible when status unavailable");

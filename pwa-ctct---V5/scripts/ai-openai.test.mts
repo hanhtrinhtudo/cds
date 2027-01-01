@@ -179,7 +179,7 @@ try {
   const goldenTitle = "TEST WP04 Golden bài học kiểm chứng AI";
   let openAIRequest: any = null;
   let recordsFailure = false;
-  let verifiedTransientFailures=0;
+  let verifiedTransientFailures=0;let verifiedFailure=false;let lastVerifiedContext:any=null;
   let activeOfficialExam = false;
   let generalCalls = 0;
   let recordsCalls = 0;
@@ -231,6 +231,8 @@ try {
     }
     const action = JSON.parse(init.body).action;
     if (action === "ai_verified_context") {
+      lastVerifiedContext=JSON.parse(init.body).context;
+      if(verifiedFailure)return jsonResponse(500,{ok:false,code:"SERVER_ERROR"});
       if(verifiedTransientFailures>0){verifiedTransientFailures-=1;return jsonResponse(500,{ok:false,code:"SERVER_ERROR"});}
       return jsonResponse(200, { ok: true, activeOfficialExam, wrongAnswers: [], correctAnswer: "", explanation: "" });
     }
@@ -407,11 +409,22 @@ try {
 
   // Backend record-list failure is AI_UPSTREAM (blocked), never disguised
   // as insufficient approved source.
+  // Records lỗi không chặn câu chung (kể cả đang chọn tài liệu/câu lịch sử
+  // từng ưu tiên nguồn duyệt): model vẫn trả Paris, không citation giả.
   recordsFailure = true;
+  const generalRecordsDown=JSON.parse((await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer <redacted>"}},null)).body);
+  assert.equal(generalRecordsDown.data.answerMode,"general");assert.ok(generalRecordsDown.data.answer.includes("Paris"));assert.deepEqual(generalRecordsDown.data.sources,[]);
+  assert.equal(lastVerifiedContext.minimal,true);
+  // Verified context lỗi thật: mã riêng, không gộp AI_UPSTREAM/Tạm thời chưa sẵn sàng.
+  verifiedFailure=true;
+  const verifiedDown=await handler({...generalEvent,headers:{...generalEvent.headers,authorization:"Bearer <redacted>"}},null);
+  assert.equal(verifiedDown.statusCode,502);assert.equal(JSON.parse(verifiedDown.body).code,"AI_CONTEXT_UNAVAILABLE");
+  assert.ok(JSON.parse(verifiedDown.body).message.includes("xác minh được phiên"));
+  verifiedFailure=false;
   const backendDown = await handler({ ...goldenEvent, headers: { ...goldenEvent.headers, authorization: "Bearer test-token-other" } }, null);
   const backendDownBody = JSON.parse(backendDown.body);
   assert.equal(backendDown.statusCode, 502);
-  assert.equal(backendDownBody.code, "AI_UPSTREAM");
+  assert.equal(backendDownBody.code, "AI_RECORDS_UNAVAILABLE");
   recordsFailure = false;
   process.env.CDS_PREVIEW_CATALOG_URL="https://catalog.example/exec";
   const legacyBody=JSON.parse((await handler({...goldenEvent,body:JSON.stringify({
