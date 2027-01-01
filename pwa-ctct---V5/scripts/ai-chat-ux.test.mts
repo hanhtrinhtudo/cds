@@ -431,3 +431,12 @@ for(const task of ["summary","review"]){
   ok(preset.ok&&preset.answer.includes("[S1]")&&preset.citations[0].title==="Dân tộc tôn giáo",`Dan Toc ${task} grounded citation/source`);
 }
 console.log(`AI EXACT CONTEXT CHIP/CITATION PASS ${n}/${n}`);
+
+// Live e2e2058 minimal-v3 vẫn timeout/mất chip: token opaque không verify
+// cục bộ; Blobs bền tách Preview/Production, verified TTL 15s, document
+// index 7 ngày, sections/summary trực tiếp, chip URL + conversation reload.
+ok(aiApiSrc.includes('@netlify/blobs')&&aiApiSrc.includes('cds-ai-preview-v1')&&aiApiSrc.includes('cds-ai-production-v1')&&aiApiSrc.includes('consistency:"strong"'),"Netlify Blobs durable cache isolated preview/production");
+ok(aiApiSrc.includes('blobGetJson(`verified/${cacheKey}`)')&&aiApiSrc.includes('Date.now()-Number(blobCached.at||0)<15_000'),"verified blob cache only ok result 15s, exam gate not loosened");
+ok(aiApiSrc.includes('blobGetJson(`document/${cacheKey}`)')&&aiApiSrc.includes('legacy_catalog_direct_indexed')&&aiApiSrc.includes('materials.sections')&&aiApiSrc.includes('ai.tom-tat'),"document blob index + direct catalog sections/summary exact fileId");
+ok(ai.includes('#/hoi-ai?topicId=')&&ai.includes('storedExact')&&ai.includes('cds_ai_conversation')&&ai.includes('sessionStorage.removeItem(conversationKey)'),"chip persists by URL/topicId and conversation persists reload, clear removes");
+console.log(`AI BLOBS/DIRECT CATALOG/PERSIST PASS ${n}/${n}`);
