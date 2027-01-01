@@ -947,6 +947,11 @@ export function isSelectedDocumentQuestion(question:string,ctx:AIExactContext):b
     || /(tai lieu|bai hoc|hoc lieu|chuyen de|bai) (nay|dang chon|da chon|tren|do)\b/.test(q)
     || /(noi dung|y chinh|muc tieu) (cua )?(tai lieu|bai hoc|hoc lieu|chuyen de|bai)( nay| dang chon| da chon| tren| do)?( la gi| gi| nao)?\b/.test(q)
     || /(tom tat|on tap|giai thich).{0,30}(tai lieu|bai hoc|hoc lieu|chuyen de|bai|noi dung) (nay|dang chon|da chon|tren|do)\b/.test(q)
+    // Gõ tay "Tóm tắt/Ôn tập/Tổng quan tài liệu Dân tộc tôn giáo" (không
+    // bấm preset) vẫn là yêu cầu gắn tài liệu: phải grounded + citation,
+    // không rơi sang kiến thức chung sạch nhưng không nguồn (live ae5d0b6).
+    || /^(tom tat|on tap|tong quan|gioi thieu|noi dung chinh)( ve| cua)? .{0,80}\b(tai lieu|bai hoc|hoc lieu|chuyen de)\b/.test(q)
+    || /^(tom tat|on tap|tong quan|gioi thieu) (tai lieu|bai hoc|hoc lieu|chuyen de|bai)\b/.test(q)
     || (hasSelected&&/^(tom tat|on tap|giai thich( khai niem)?|noi dung gi|noi ve noi dung gi|noi ve gi|gom nhung gi|y chinh la gi)( di| nhe| cho toi| giup toi)?$/.test(q));
 }
 function questionAboutSelectedTitle(question:string,ctx:AIExactContext):boolean{
