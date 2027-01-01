@@ -166,7 +166,10 @@ const jsonResponse = (statusCode: number, body: unknown): FunctionResponse => ({
   body: JSON.stringify(body)
 });
 
-type AIErrorDetails = { upstreamStatus?: number; retryable?: boolean; reason?: string };
+type AIErrorDetails = { upstreamStatus?: number; retryable?: boolean; reason?: string; diagnostics?: Record<string, unknown> };
+// Diagnostics an toàn cho preload/chat: chỉ stage/timing/count/code, tuyệt
+// đối không fileId/title/token/URL/nội dung tài liệu.
+type AIDiagnostics={stage:string;timingsMs:Record<string,number>;counts?:Record<string,number>;code?:string;indexed?:boolean};
 
 const aiError = (
   statusCode: number,
@@ -181,7 +184,8 @@ const aiError = (
     message,
     ...(details.reason ? { reason: details.reason } : {}),
     ...(details.upstreamStatus ? { upstreamStatus: details.upstreamStatus } : {}),
-    ...(details.retryable !== undefined ? { retryable: details.retryable } : {})
+    ...(details.retryable !== undefined ? { retryable: details.retryable } : {}),
+    ...(details.diagnostics ? { diagnostics: details.diagnostics } : {})
   });
 
 const headerValue = (event: NetlifyEvent, name: string): string => {
@@ -460,6 +464,7 @@ async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDead
   return request;
 }
 let lastLessonContentDiagnostic="not_attempted";
+let lastAIDiagnostics:AIDiagnostics={stage:"not_attempted",timingsMs:{}};
 const lessonPdfTextCache=new Map<string,string>();
 // PDF thật hầu như luôn nén content stream bằng FlateDecode; regex trên bytes
 // thô (backend Apps Script) không thấy Tj/TJ nên trả extract_empty. Netlify
@@ -469,7 +474,10 @@ const lessonPdfTextCache=new Map<string,string>();
 export function extractPdfText(bytes:Uint8Array):string{
   const buf=Buffer.from(bytes);
   const raw=buf.toString("latin1");
-  type PdfStream={dict:string;body:string};
+  type PdfStream={dict:string;body:string;id?:number};
+  // Stream ảnh/font/metadata chiếm phần lớn PDF slide (44 trang, 5MB):
+  // giải nén chúng chỉ tốn CPU vài giây rồi bị bỏ, đẩy chat qua deadline.
+  const isNonTextStream=(dict:string)=>/\/Subtype\s*\/Image\b|\/Type\s*\/(?:Metadata|EmbeddedFile)\b|\/FontFile[23]?\b|\/Subtype\s*\/Type1C\b/.test(dict);
   // Filter chain: PDF cũ/mới có thể ASCII85/ASCIIHex/RunLength trước
   // FlateDecode. Chỉ inflate trực tiếp (bản cũ) làm stream thành rác và
   // font/ToUnicode trong object stream không đọc được.
@@ -513,7 +521,8 @@ export function extractPdfText(bytes:Uint8Array):string{
     const before=raw.slice(Math.max(0,m.index-1200),m.index);
     const dict=before.slice(before.lastIndexOf("<<"));
     const data=Buffer.from(m[1],"latin1");
-    streams.push({dict,body:decodeStreamData(dict,data)});
+    const objHead=[...before.matchAll(/(?:^|\n)(\d+)\s+\d+\s+obj\b/g)].pop();
+    streams.push({dict,body:isNonTextStream(dict)?"":decodeStreamData(dict,data),id:objHead?Number(objHead[1]):undefined});
   }
   // Object map để nối đúng /Fxx -> font object -> /ToUnicode object. Gộp mọi
   // CMap vào một Map (bản cũ) làm font sau ghi đè font trước khi trùng mã
@@ -525,7 +534,7 @@ export function extractPdfText(bytes:Uint8Array):string{
     if(streamAt>=0){
       const start=body.indexOf("\n",streamAt)+1,end=body.lastIndexOf("endstream");
       const data=Buffer.from(body.slice(start,end).replace(/\r?\n$/,""),"latin1");
-      stream=decodeStreamData(body.slice(0,streamAt),data);
+      stream=isNonTextStream(body.slice(0,streamAt))?"":decodeStreamData(body.slice(0,streamAt),data);
     }
     objects.set(Number(obj[1]),{dict:streamAt>=0?body.slice(0,streamAt):body,stream});
   }
@@ -572,7 +581,13 @@ export function extractPdfText(bytes:Uint8Array):string{
     return cmap;
   };
   const cmapsByObject=new Map<number,Map<number,string>>();
-  for(const [id,obj] of objects)if(obj.stream&&/beginbf(?:char|range)/.test(obj.stream))cmapsByObject.set(id,parseCMap(obj.stream));
+  const cmapCodeBytes=new Map<number,number>();
+  for(const [id,obj] of objects)if(obj.stream&&/beginbf(?:char|range)/.test(obj.stream)){
+    cmapsByObject.set(id,parseCMap(obj.stream));
+    const codeHex=obj.stream.match(/begincodespacerange\s*<([0-9A-Fa-f]+)>/)?.[1]
+      ||obj.stream.match(/beginbf(?:char|range)\s*<([0-9A-Fa-f]+)>/)?.[1]||"";
+    cmapCodeBytes.set(id,codeHex.length>=4?2:1);
+  }
   // Fallback chỉ dùng mã có ánh xạ duy nhất trên toàn PDF; mã mơ hồ không đoán.
   const uniqueCMap=new Map<number,string>(),ambiguous=new Set<number>();
   for(const cmap of cmapsByObject.values())for(const [code,text] of cmap){
@@ -637,7 +652,7 @@ export function extractPdfText(bytes:Uint8Array):string{
       :/viscii/i.test(baseFont)?"viscii"
       :/vni|bkhcm|vietkey|vps/i.test(baseFont)?"windows-1258":undefined;
     return {cmap,differences:differences.size?differences:undefined,legacy,
-      type0:/\/Subtype\s*\/Type0\b/.test(dicts)||/Identity-[HV]/.test(dicts)};
+      type0:/\/Subtype\s*\/Type0\b/.test(dicts)||/Identity-[HV]/.test(dicts)||Boolean(toUnicode&&cmapCodeBytes.get(Number(toUnicode[1]))===2)};
   };
   const fontInfos=new Map<string,PdfFont>();
   const resourceText=`${raw}\n${[...objects.values()].map(o=>o.dict).join("\n")}`;
@@ -645,6 +660,23 @@ export function extractPdfText(bytes:Uint8Array):string{
     const obj=objects.get(Number(match[2]));
     if(obj&&/\/Type\s*\/Font\b|\/Subtype\s*\/(?:Type0|Type1|TrueType|CIDFontType[02]|MMType1)\b/.test(obj.dict))
       fontInfos.set(match[1],fontInfoForObject(Number(match[2])));
+  }
+  // Resource name (/F1, /F2...) chỉ có nghĩa trong từng trang: PDF slide
+  // 44 trang dùng lại /F1 cho font khác nhau, map toàn cục "last wins" làm
+  // ToUnicode của trang sau giải mã trang trước -> mojibake dù text layer
+  // sạch (Dân tộc tôn giáo: pdftotext sạch, extractor cũ trả rác).
+  const contentFontInfos=new Map<number,Map<string,PdfFont>>();
+  for(const page of objects.values()){
+    if(!/\/Type\s*\/Page\b/.test(page.dict))continue;
+    const local=new Map<string,PdfFont>();
+    for(const match of page.dict.matchAll(/\/([A-Za-z][A-Za-z0-9_-]*)\s+(\d+)\s+\d+\s+R/g)){
+      const obj=objects.get(Number(match[2]));
+      if(obj&&/\/Type\s*\/Font\b|\/Subtype\s*\/(?:Type0|Type1|TrueType|CIDFontType[02]|MMType1)\b/.test(obj.dict))
+        local.set(match[1],fontInfoForObject(Number(match[2])));
+    }
+    if(!local.size)continue;
+    const contents=page.dict.match(/\/Contents\s+(\[[^\]]*\]|\d+\s+\d+\s+R)/)?.[1]||"";
+    for(const ref of contents.matchAll(/(\d+)\s+\d+\s+R/g))contentFontInfos.set(Number(ref[1]),local);
   }
   const winAnsi:Record<number,string>={0x80:"€",0x82:"‚",0x83:"ƒ",0x84:"„",0x85:"…",0x86:"†",0x87:"‡",0x88:"ˆ",0x89:"‰",0x8a:"Š",0x8b:"‹",0x8c:"Œ",0x8e:"Ž",0x91:"‘",0x92:"’",0x93:"“",0x94:"”",0x95:"•",0x96:"–",0x97:"—",0x98:"˜",0x99:"™",0x9a:"š",0x9b:"›",0x9c:"œ",0x9e:"ž",0x9f:"Ÿ"};
   const decodeBytes=(data:number[],font?:PdfFont)=>{
@@ -658,14 +690,22 @@ export function extractPdfText(bytes:Uint8Array):string{
       if(plausible/pairs.length>=0.85)return pairs.map(code=>String.fromCharCode(code)).join("");
     }
     if(font?.legacy&&!cmap&&!font.differences)return decodeVietnameseLegacyBytes(data,font.legacy);
+    // Type0/Identity-H: mã glyph luôn 2 byte. Fallback 1 byte (bản cũ)
+    // khớp nhầm nửa mã CID với cmap của font khác, biến "Dân" thành
+    // "Tân", "tôn" thành "íôn" dù ToUnicode đúng. Font 1 byte cũng không
+    // được ghép cặp byte literal thành mã CID.
+    if(font?.type0){
+      let out="";
+      for(let i=0;i+1<data.length;i+=2){
+        const code=(data[i]<<8)|data[i+1];
+        out+=cmap?.get(code)||uniqueCMap.get(code)||" ";
+      }
+      return out;
+    }
     let out="";
     for(let i=0;i<data.length;){
-      const two=i+1<data.length?(data[i]<<8)|data[i+1]:-1;
-      if(cmap?.has(two)){out+=cmap.get(two);i+=2;continue;}
       if(cmap?.has(data[i])){out+=cmap.get(data[i]);i++;continue;}
       if(font?.differences?.has(data[i])){out+=font.differences.get(data[i]);i++;continue;}
-      if(two>=0&&uniqueCMap.has(two)){out+=uniqueCMap.get(two);i+=2;continue;}
-      if(uniqueCMap.has(data[i])){out+=uniqueCMap.get(data[i]);i++;continue;}
       const code=data[i++];
       out+=winAnsi[code]||(code>=32&&code!==127?String.fromCharCode(code):" ");
     }
@@ -697,7 +737,8 @@ export function extractPdfText(bytes:Uint8Array):string{
     .replace(/([.!?])([A-ZÀ-ỸĐ])/g,"$1 $2").replace(/\s+([,.;:!?%)\]])/g,"$1").replace(/([(\[])\s+/g,"$1")
     .replace(/[ \t]+/g," ").replace(/ ?\n ?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
   const out:string[]=[];let outChars=0;
-  for(const {body:stream} of streams){
+  for(const {body:stream,id:streamId} of streams){
+    const streamFonts=(streamId!==undefined&&contentFontInfos.get(streamId))||fontInfos;
     if(outChars>70000)break; // đủ cho index 45k, không quét toàn bộ PDF dài
     if(!/(Tj|TJ|Tf|BT)/.test(stream)||/beginbf(?:char|range)/.test(stream))continue;
     let font:PdfFont|undefined;let fontSize=12;
@@ -710,7 +751,7 @@ export function extractPdfText(bytes:Uint8Array):string{
     const tokenRe=/\/([A-Za-z][A-Za-z0-9_-]*)\s+([\d.]+)\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]]*)\]\s*TJ|<([0-9A-Fa-f\s]{2,})>\s*Tj|\bT\*|-?[\d.]+\s+(-?[\d.]+)\s+T[dD]\b|\bBT\b|\bET\b/g;
     for(const token of stream.matchAll(tokenRe)){
       const t=token[0];
-      if(token[1]){font=fontInfos.get(token[1]);fontSize=Number(token[2])||fontSize;continue;}
+      if(token[1]){font=streamFonts.get(token[1])||fontInfos.get(token[1]);fontSize=Number(token[2])||fontSize;continue;}
       if(t==="BT"||t==="T*"){lineBreak();continue;}
       if(t==="ET")continue; // block end is not a paragraph/page sentence break
       if(/\bT[dD]$/.test(t)){lineBreak(Math.abs(Number(token[4]||0))>fontSize*1.8);continue;}
@@ -750,7 +791,7 @@ const substantiveLessonText=(text:string,title="")=>{
   return withoutMeta.length>=60?repaired.trim():"";
 };
 const legacyCatalogCache=new Map<string,{at:number;text:string;row:any;diagnostic:string}>();
-const legacyCatalogInFlight=new Map<string,{promise:Promise<{text:string;row:any;diagnostic:string}>;deadline:number}>();
+const legacyCatalogInFlight=new Map<string,{promise:Promise<{text:string;row:any;diagnostic:string;diagnostics?:AIDiagnostics}>;deadline:number}>();
 
 // Index bền vững ở backend (AI_LESSON_TEXT_INDEX + CacheService chunk,
 // TTL sheet 7 ngày): cache Map trong Netlify mất khi instance lạnh nên
@@ -779,12 +820,13 @@ async function durableDocumentIndexPut(event:NetlifyEvent,catalogUrl:string,file
       boundedTimeout(deadline,4_000,700),0,deadline,false);
   }catch{/* index bền là tối ưu; lỗi put không chặn câu trả lời đã grounded */}
 }
-async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
+async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string;diagnostics?:AIDiagnostics}>{
   const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
-  if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured"};
+  const startedAt=Date.now();
+  if(!catalogUrl)return{text:"",row:null,diagnostic:"legacy_catalog_not_configured",diagnostics:{stage:"catalog_not_configured",timingsMs:{total:0},code:"legacy_catalog_not_configured",indexed:false}};
   const cacheKey=createHash("sha256").update(`${catalogUrl}\0${fileId}\0${String(title||"").trim().toLowerCase()}`).digest("hex");
   const cached=legacyCatalogCache.get(cacheKey);
-  if(cached?.text&&Date.now()-cached.at<10*60_000)return cached;
+  if(cached?.text&&Date.now()-cached.at<10*60_000)return {...cached,diagnostics:{stage:"memory_cache_hit",timingsMs:{total:Date.now()-startedAt},counts:{textChars:cached.text.length},code:cached.diagnostic,indexed:true}};
   const pending=legacyCatalogInFlight.get(cacheKey);
   // Lượt preload có deadline dài hơn: lượt hỏi sau join đúng promise đó.
   // Promise cũ đã hết ngân sách thì không bắt lượt mới chờ kết quả fail.
@@ -808,6 +850,7 @@ async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:
   // Lượt thua vẫn hoàn tất nền: uncached thắng thì ghi index bền; durable
   // thắng thì không chờ catalog/Drive nữa.
   const request=raced.then(async result=>{
+    result.diagnostics=result.diagnostics||{stage:result.text?(result.fromDurable?"durable_index_hit":"catalog_drive_indexed"):"catalog_drive_failed",timingsMs:{total:Date.now()-startedAt},counts:{textChars:String(result.text||"").length},code:result.diagnostic,indexed:Boolean(result.text)};
     if(result.text){
       legacyCatalogCache.set(cacheKey,{at:Date.now(),...result});
       if(result.row)await Promise.all([
@@ -824,9 +867,11 @@ async function legacyCatalogText(event:NetlifyEvent,ctx:any,fileId:string,title:
   legacyCatalogInFlight.set(cacheKey,{promise:request,deadline});
   return request;
 }
-async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string}>{
+async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:string,deadline=Date.now()+aiDeadlineMs()):Promise<{text:string;row:any;diagnostic:string;diagnostics?:AIDiagnostics}>{
+  const startedAt=Date.now();const timingsMs:Record<string,number>={};const counts:Record<string,number>={};
+  const diag=(stage:string,code:string,text=""):AIDiagnostics=>({stage,timingsMs:{...timingsMs,total:Date.now()-startedAt},counts:{...counts,textChars:text.length},code,indexed:Boolean(text)});
   const call=async(action:string,payload:any,capMs=8_000,retries=1,reserveMs=700)=>{
-    let lastError:unknown=null;
+    const callStartedAt=Date.now();let lastError:unknown=null;
     for(let attempt=0;attempt<=retries;attempt++){
       // Retry phải trừ deadline tổng: bản cũ dùng lại timeout 4s cho lượt
       // hai nên catalog riêng đã ăn >8s, summary/review vượt client 20s.
@@ -835,6 +880,7 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
         const u=new URL(catalogUrl);u.searchParams.set("action",action);u.searchParams.set("payload",JSON.stringify(payload));
         const r=await fetch(u,{signal:AbortSignal.timeout(boundedTimeout(deadline,capMs,reserveMs))});const d:any=await r.json().catch(()=>null);
         if(r.status>=500||d?.ok===false||d?.success===false)throw new Error(action);
+        timingsMs[action==="tailieu.danh-sach"?"catalogList":action==="materials.sections"?"catalogSections":"catalogSummary"]=Date.now()-callStartedAt;
         return d?.data??d;
       }catch(error){lastError=error;if(attempt<retries&&remainingMs(deadline,reserveMs+500)>0)await sleepMs(Math.min(300*(attempt+1),remainingMs(deadline,reserveMs)));}
     }
@@ -872,27 +918,26 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       const hit=lessonPdfTextCache.get(pdfCacheKey)||"";
       if(hit)return{text:hit,sawPdf:true};
       let sawPdf=false;
-      const controllers=[new AbortController(),new AbortController()];
-      const download=async(url:string,index:number)=>{
-        const timer=setTimeout(()=>controllers[index].abort(),boundedTimeout(deadline,10_000,700));
-        try{
-          const r=await fetch(url,{signal:controllers[index].signal,redirect:"follow"});
-          const declared=Number(r.headers.get("content-length")||0);
-          if(!r.ok||declared>12_000_000)throw new Error("download_failed");
-          const bytes=new Uint8Array(await r.arrayBuffer());
-          if(bytes.length>12_000_000||Buffer.from(bytes.slice(0,5)).toString("latin1")!=="%PDF-")throw new Error("not_pdf");
-          sawPdf=true;
-          const text=substantiveLessonText(extractPdfText(bytes),title);
-          if(!text)throw new Error("extract_empty");
-          return text;
-        }finally{clearTimeout(timer);}
+      // Một lượt tải duy nhất, fallback tuần tự: tải song song hai bản
+      // 5MB rồi trích xuất cả hai từng nhân đôi băng thông/CPU.
+      const download=async(url:string)=>{
+        const driveStartedAt=Date.now();
+        const r=await fetch(url,{signal:AbortSignal.timeout(boundedTimeout(deadline,10_000,700)),redirect:"follow"});
+        const declared=Number(r.headers.get("content-length")||0);
+        if(!r.ok||declared>12_000_000)throw new Error("download_failed");
+        const bytes=new Uint8Array(await r.arrayBuffer());
+        timingsMs.driveDownload=(timingsMs.driveDownload||0)+Date.now()-driveStartedAt;counts.driveBytes=bytes.length;
+        if(bytes.length>12_000_000||Buffer.from(bytes.slice(0,5)).toString("latin1")!=="%PDF-")throw new Error("not_pdf");
+        sawPdf=true;
+        const extractStartedAt=Date.now();
+        const text=substantiveLessonText(extractPdfText(bytes),title);
+        timingsMs.pdfExtract=Date.now()-extractStartedAt;
+        if(!text)throw new Error("extract_empty");
+        return text;
       };
       try{
-        const text=await Promise.any([
-          download(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t`,0),
-          download(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveFileId)}`,1)
-        ]);
-        controllers.forEach(controller=>controller.abort());
+        const text=await download(`https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveFileId)}&export=download&confirm=t`)
+          .catch(()=>download(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveFileId)}`));
         lessonPdfTextCache.set(pdfCacheKey,text);
         if(lessonPdfTextCache.size>20)lessonPdfTextCache.delete(lessonPdfTextCache.keys().next().value as string);
         return{text,sawPdf:true};
@@ -910,17 +955,17 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       const fold=(v:string)=>v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
       const titleTokens=fold(title).split(/[^a-z0-9]+/).filter(w=>w.length>=3);
       if(direct&&titleTokens.some(w=>fold(direct).includes(w)))
-        return{text:direct,row:{fileId,"tieu-de":title,title,source:"Tài liệu học tập",versionLabel:"Hiện hành"},diagnostic:"legacy_catalog_direct_indexed"};
+        return{text:direct,row:{fileId,"tieu-de":title,title,source:"Tài liệu học tập",versionLabel:"Hiện hành"},diagnostic:"legacy_catalog_direct_indexed",diagnostics:diag("catalog_direct_indexed","legacy_catalog_direct_indexed",direct)};
     }
     const catalog=await catalogPromise;
     const rows=Array.isArray(catalog?.items)?catalog.items:Array.isArray(catalog)?catalog:[];
     const norm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\.pdf$/,"").trim();
     const row=rows.find((x:any)=>fileId&&String(x.fileId||x.fileID||x.id||x.ID||"")===fileId)
       ||rows.find((x:any)=>title&&norm(x["tieu-de"]||x.title||x.name)===norm(title));
-    if(!row)return{text:"",row:null,diagnostic:"legacy_catalog_no_matching_file"};
+    counts.catalogRows=rows.length;if(!row)return{text:"",row:null,diagnostic:"legacy_catalog_no_matching_file",diagnostics:diag("catalog_no_matching_file","legacy_catalog_no_matching_file")};
     const legacyFileId=String(row.fileId||row.fileID||row.id||row.ID||fileId);
     const cachedPdf=lessonPdfTextCache.get(`legacy:${legacyFileId}`)||"";
-    if(cachedPdf)return{text:cachedPdf.slice(0,45000),row,diagnostic:"legacy_catalog_indexed"};
+    if(cachedPdf)return{text:cachedPdf.slice(0,45000),row,diagnostic:"legacy_catalog_indexed",diagnostics:diag("pdf_memory_cache_hit","legacy_catalog_indexed",cachedPdf)};
     // Nếu row khớp theo tiêu đề nhưng fileId khác exact đã chọn, sections
     // speculative theo fileId cũ không được dùng; gọi lại đúng legacyFileId.
     const verifiedCatalogTextPromise=legacyFileId===fileId?catalogTextPromise:firstClean([
@@ -936,19 +981,19 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
       verifiedCatalogTextPromise.then(text=>({kind:"catalog" as const,text})),
       drivePromise.then(result=>({kind:"drive" as const,...result}))
     ]);
-    if(first.kind==="catalog"&&first.text)return{text:first.text,row,diagnostic:"legacy_catalog_indexed"};
+    if(first.kind==="catalog"&&first.text)return{text:first.text,row,diagnostic:"legacy_catalog_indexed",diagnostics:diag("catalog_indexed","legacy_catalog_indexed",first.text)};
     const drive=first.kind==="drive"?first:await drivePromise;
     if(drive.text){
       // Drive có thể về trước nhưng text không dấu/kém hơn sections; cho
       // catalog một khoảng chờ ngắn để ưu tiên bản sạch, vẫn trong deadline.
       const catalogSoon=await Promise.race([verifiedCatalogTextPromise,sleepMs(Math.min(700,remainingMs(deadline,500))).then(()=> "")]);
-      if(catalogSoon)return{text:catalogSoon,row,diagnostic:"legacy_catalog_indexed"};
-      return{text:drive.text.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed"};
+      if(catalogSoon)return{text:catalogSoon,row,diagnostic:"legacy_catalog_indexed",diagnostics:diag("catalog_indexed","legacy_catalog_indexed",catalogSoon)};
+      return{text:drive.text.slice(0,45000),row,diagnostic:"legacy_drive_pdf_indexed",diagnostics:diag("drive_pdf_indexed","legacy_drive_pdf_indexed",drive.text)};
     }
     const catalogText=await verifiedCatalogTextPromise;
-    if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed"};
-    return{text:"",row,diagnostic:drive.sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed"};
-  }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network"};}
+    if(catalogText)return{text:catalogText,row,diagnostic:"legacy_catalog_indexed",diagnostics:diag("catalog_indexed","legacy_catalog_indexed",catalogText)};
+    const code=drive.sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed";return{text:"",row,diagnostic:code,diagnostics:diag(drive.sawPdf?"pdf_extract_empty":"drive_download_failed",code)};
+  }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network",diagnostics:diag("catalog_timeout_or_network","legacy_catalog_timeout_or_network")};}
 }
 async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,deadline=Date.now()+aiDeadlineMs()){
   lastLessonContentDiagnostic="not_attempted";
@@ -960,6 +1005,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,
   if(String(ctx.recordId||"").startsWith("cds_material_")&&selectedFileId){
     const legacy=await legacyCatalogText(event,ctx,selectedFileId,String(ctx.lessonTitle||ctx.topicTitle||""),deadline);
     lastLessonContentDiagnostic=legacy.diagnostic;
+    if(legacy.diagnostics)lastAIDiagnostics=legacy.diagnostics;
     if(legacy.text&&legacy.row){
       return [...records,{id:String(ctx.recordId),type:"lesson",status:"published",payload:{
         title:String(legacy.row["tieu-de"]||legacy.row.title||ctx.lessonTitle||"Tài liệu học tập"),
@@ -1080,20 +1126,26 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // cache thay vì bắt đầu catalog+Drive từ số 0 rồi timeout >20s.
     const preloadDeadline=Date.now()+25_000;
     const preloadCtx={recordId:String(body.recordId||""),fileId:String(body.fileId||""),lessonTitle:String(body.title||body.lessonTitle||""),topicId:String(body.topicId||body.recordId||""),versionLabel:String(body.versionLabel||""),source:String(body.source||""),wrongAnswers:[]};
-    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false});
+    const preloadStartedAt=Date.now();lastAIDiagnostics={stage:"preload_started",timingsMs:{}};
+    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false,diagnostics:{stage:"preload_no_file",timingsMs:{total:0},indexed:false}});
     // Verified và index chạy song song: bản cũ chờ verified xong mới bắt
     // đầu catalog/Drive nên verified timeout là preload không index được
     // gì, summary sau lại bắt đầu từ số 0. Kết quả index chỉ báo dùng
     // được khi phiên/kỳ kiểm tra xác minh ok; ghi index bền vẫn cần actor
     // hợp lệ ở backend put.
+    const verifiedStartedAt=Date.now();
     const [verifiedResult,records]=await Promise.all([
       fetchVerifiedAIContext(event,{},preloadDeadline),
       enrichLessonFileContent(event,[],preloadCtx,preloadDeadline).catch(()=>[] as any[])
     ]);
-    if(verifiedResult.status==="unauthorized")return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ.");
-    if(verifiedResult.status!=="ok")return jsonResponse(200,{ok:true,indexed:false});
-    if(verifiedResult.data.activeOfficialExam===true)return jsonResponse(200,{ok:true,indexed:false,blocked:true});
-    return jsonResponse(200,{ok:true,indexed:records.some((record:any)=>String(record?.payload?.content||"").trim().length>=80)});
+    const indexed=records.some((record:any)=>String(record?.payload?.content||"").trim().length>=80);
+    const diagnostics:AIDiagnostics={stage:verifiedResult.status!=="ok"?"preload_verified_"+verifiedResult.status:indexed?"preload_indexed":"preload_not_indexed",
+      timingsMs:{verified:Date.now()-verifiedStartedAt,document:lastAIDiagnostics.timingsMs.total||0,...lastAIDiagnostics.timingsMs,total:Date.now()-preloadStartedAt},
+      counts:lastAIDiagnostics.counts,code:lastAIDiagnostics.code||lastLessonContentDiagnostic,indexed};
+    if(verifiedResult.status==="unauthorized")return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ.",{diagnostics});
+    if(verifiedResult.status!=="ok")return jsonResponse(200,{ok:true,indexed:false,diagnostics});
+    if(verifiedResult.data.activeOfficialExam===true)return jsonResponse(200,{ok:true,indexed:false,blocked:true,diagnostics:{...diagnostics,stage:"preload_blocked_official_exam"}});
+    return jsonResponse(200,{ok:true,indexed,diagnostics});
   }
   // Chấp nhận cả {question|message, mode, context} và định dạng cũ {action, payload:{...}}.
   const payload = { ...body, ...asRecord(body.payload) };
@@ -1131,6 +1183,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const verifiedStartedAt=Date.now();
   const verifiedResult=await fetchVerifiedAIContext(event,aiCtx,deadline);
   const verifiedMs=Date.now()-verifiedStartedAt;
+  const chatDiagnostics=(stage:string):AIDiagnostics=>({stage,timingsMs:{verified:verifiedMs,document:lastAIDiagnostics.timingsMs.total||0,...lastAIDiagnostics.timingsMs,total:Date.now()-startedAt},counts:lastAIDiagnostics.counts,code:lastAIDiagnostics.code||lastLessonContentDiagnostic,indexed:Boolean(lastAIDiagnostics.indexed)});
   if(verifiedResult.status==="unauthorized")
     return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
   if(verifiedResult.status!=="ok")
@@ -1138,7 +1191,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
       ?"Máy chủ AI chưa được nối với máy chủ học tập để xác minh phiên. Đồng chí báo quản trị kiểm tra cấu hình kết nối."
       :verifiedResult.reason==="backend_timeout"
         ?"Máy chủ học tập xác minh phiên quá lâu nên AI chưa thể trả lời an toàn. Đồng chí thử lại sau ít phút."
-        :"Máy chủ học tập tạm thời chưa xác minh được phiên và kỳ kiểm tra. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:verifiedResult.reason});
+        :"Máy chủ học tập tạm thời chưa xác minh được phiên và kỳ kiểm tra. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:verifiedResult.reason,diagnostics:chatDiagnostics("verified_"+verifiedResult.status)});
   const verified=verifiedResult.data;
   aiCtx.activeOfficialExam=verified.activeOfficialExam===true;
   aiCtx.verifiedContext=true;
@@ -1164,7 +1217,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const recordsMs=needsRecords?Date.now()-recordsStartedAt:0;
   const legacyRecords=legacyPromise?await legacyPromise:null;
   if(records===null&&documentBound&&!(legacyRecords&&legacyRecords.length)){
-    if(selectedLegacy){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});}
+    if(selectedLegacy){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()],diagnostics:chatDiagnostics("document_not_indexed"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});}
     return aiError(502,"AI_RECORDS_UNAVAILABLE","Máy chủ học tập tạm thời chưa tải được học liệu đã duyệt cho tài liệu này. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:"records_unavailable"});
   }
   const enrichedRecords=records===null
@@ -1173,7 +1226,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
       ? [...records,...legacyRecords.filter((item:any)=>!records.some((record:any)=>String(record.id)===String(item.id)))]
       : await enrichLessonFileContent(event,records,aiCtx,deadline);
   const aiSources=enrichedRecords===null?[]:approvedSourcesFromRecords(enrichedRecords,question,aiCtx);
-  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()]},answer,content:answer});}
+  if(documentBound&&!aiSources.length){const answer=insufficientAIDataMessage(aiCtx);return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["NO_APPROVED_SOURCE",...friendlyLessonContentWarning()],diagnostics:chatDiagnostics("document_not_indexed"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});}
   try {
     // Nguồn liên quan -> thử grounded trước. Không nguồn, hoặc câu tra cứu
     // chung không bám được nguồn (kể cả khi đang chọn tài liệu khác chủ đề)
@@ -1181,7 +1234,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     // liệu không rơi xuống tra cứu chung khi guard từ chối.
     if(aiSources.length&&(aiCtx.task==="summary"||aiCtx.task==="review")&&aiCtx.taskOrigin==="preset"){
       const preset=groundedPresetAnswer(aiCtx.task,aiSources,aiCtx);
-      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED",...friendlyLessonContentWarning()]},answer:preset.answer,content:preset.answer});
+      return jsonResponse(200,{ok:true,verified:preset.ok,data:{answer:preset.answer,sources:preset.citations,mode,answerMode:"grounded",warnings:preset.ok?[]:["UNGROUNDED",...friendlyLessonContentWarning()],diagnostics:chatDiagnostics(preset.ok?"preset_grounded":"preset_ungrounded"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:preset.answer,content:preset.answer});
     }
     if(aiSources.length&&isSelectedDocumentQuestion(question,aiCtx)&&aiCtx.taskOrigin!=="preset"){
       const overview=groundedPresetAnswer("overview",aiSources,aiCtx);
