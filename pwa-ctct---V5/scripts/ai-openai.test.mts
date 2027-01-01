@@ -205,14 +205,20 @@ try {
       return jsonResponse(200, { output_text: promptText.includes("Đoàn kết quân nhân là sự thống nhất") ? "“Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ.” [S1]" : promptText.includes("thong nhat y chi") ? "“Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.” [S1]" : `“${goldenSentence}” [S1]` });
     }
     if (target.includes("drive.usercontent.google.com") || target.includes("drive.google.com/uc")) {
-      const content="BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Quan he doan ket ran nut khi thieu ton trong, thieu lang nghe va xu ly mau thuan khong kip thoi.) Tj ET";
+      const driveId=new URL(target).searchParams.get("id")||"";
+      const content=driveId==="legacy_dan_toc_ton_giao"
+        ? "BT /F1 12 Tf (Dan toc va ton giao la hai van de co quan he chat che trong doi song xa hoi va cong tac quan ly o co so.) Tj (Chinh sach dan toc va ton giao cua Dang, Nha nuoc huong toi binh dang, doan ket, ton trong va giup nhau cung phat trien.) Tj (Can bo can nam vung phong tuc, tin nguong va quy dinh phap luat de tuyen truyen, van dong quan chung dung dan.) Tj ET"
+        : "BT /F1 12 Tf (Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu.) Tj (Quan he doan ket ran nut khi thieu ton trong, thieu lang nghe va xu ly mau thuan khong kip thoi.) Tj ET";
       const compressed=deflateSync(Buffer.from(content));
       const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
       return new Response(pdf,{status:200,headers:{"content-type":"application/pdf","content-length":String(pdf.length)}});
     }
     if (target.includes("catalog.example")) {
       const action = new URL(target).searchParams.get("action");
-      if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[{fileId:"legacy_doan_ket","tieu-de":"Xây dựng mối quan hệ đoàn kết quân nhân","chu-de":"Tài liệu học tập"}]}});
+      if (action === "tailieu.danh-sach") return jsonResponse(200,{ok:true,data:{items:[
+        {fileId:"legacy_doan_ket","tieu-de":"Xây dựng mối quan hệ đoàn kết quân nhân","chu-de":"Tài liệu học tập"},
+        {fileId:"legacy_dan_toc_ton_giao","tieu-de":"Dân tộc tôn giáo","chu-de":"Tài liệu học tập"}
+      ]}});
       if (action === "materials.sections") return jsonResponse(200,{ok:true,data:{items:legacyPdfMode?[]:[{content:"Đoàn kết quân nhân là sự thống nhất ý chí và hành động, thương yêu giúp đỡ nhau cùng hoàn thành nhiệm vụ."}]}});
       if (action === "ai.tom-tat") return jsonResponse(200,{ok:true,data:legacyPdfMode?{}:{summary:"Xây dựng mối quan hệ đoàn kết quân nhân góp phần giữ vững kỷ luật và sức mạnh chiến đấu của đơn vị."}});
     }
@@ -452,6 +458,21 @@ try {
   assert.ok(legacyFollowUp.data.answer.includes("[S1]"));
   assert.equal(legacyFollowUp.data.sources[0].title,"Xây dựng mối quan hệ đoàn kết quân nhân");
   assert.ok(!JSON.stringify(legacyFollowUp.data.sources).includes("Golden"));
+  // Ảnh live mobile 01/01/2027: chọn legacy "Dân tộc tôn giáo", hỏi
+  // "Đây là tài liệu gì" -> PDF đã indexed nhưng QA qua model bị guard loại,
+  // báo chưa đủ căn cứ và lộ LESSON_CONTENT_LEGACY_DRIVE_PDF_INDEXED.
+  // Overview phải trích xác định từ nội dung indexed, warnings rỗng.
+  const modelBeforeOverview=modelCalls;
+  const danTocCtx={recordId:"cds_material_legacy_dan_toc_ton_giao",fileId:"legacy_dan_toc_ton_giao",lessonTitle:"Dân tộc tôn giáo",topicId:"cds_material_legacy_dan_toc_ton_giao",versionLabel:"Hiện hành",source:"Tài liệu học tập"};
+  const danTocOverview=JSON.parse((await handler({...legacyPdfEvent,body:JSON.stringify({question:"Đây là tài liệu gì",mode:"DEEP",context:{exact:danTocCtx}})},null)).body);
+  assert.equal(danTocOverview.data.answerMode,"grounded");
+  assert.ok(danTocOverview.data.answer.includes("Dân tộc tôn giáo"));
+  assert.ok(danTocOverview.data.answer.includes("Dan toc va ton giao"));
+  assert.ok(danTocOverview.data.answer.includes("[S1]"));
+  assert.equal(danTocOverview.data.sources[0].title,"Dân tộc tôn giáo");
+  assert.deepEqual(danTocOverview.data.warnings,[]);
+  assert.ok(!JSON.stringify(danTocOverview).includes("LESSON_CONTENT_"));
+  assert.equal(modelCalls,modelBeforeOverview);
   legacyPdfMode=false;
   delete process.env.CDS_PREVIEW_CATALOG_URL;
   // PDF FlateDecode: backend regex bytes thô không thấy text; Netlify inflate.

@@ -161,7 +161,7 @@ ok(correctedGeneral.includes("Tên thật là Trương Văn Thám")&&correctedGe
 ok(correctedGeneral.includes("Bắc Giang cũ, nay thuộc tỉnh Bắc Ninh")&&AI_GENERAL_SYSTEM_INSTRUCTION.includes("Phân biệt tên thật với biệt danh")&&AI_GENERAL_SYSTEM_INSTRUCTION.includes("phân biệt tên cũ và tên hiện nay"),"historical place name distinguished old/current");
 ok(ai.includes('response.answerMode === "general"')&&ai.includes('setSelectedTopicId("")')&&ai.includes('Tài liệu đang chọn:')&&!ai.includes('Ngữ cảnh: ${'),"general answer clears unrelated selected-document context from header");
 ok(read("src/services/aiService.ts").includes('answerMode?: "grounded" | "general"'),"answerMode plumbed from handler to UI");
-ok(ai.includes('isSmallTalkQuestion(prompt.text)')&&ai.includes('actions={message.role === "model" && !(prompt'),"greeting answer has no copy/feedback/regenerate/edit row");
+ok(ai.includes('isSmallTalkQuestion(prompt.text)')&&ai.includes('actions={message.role === "model" && prompt && !isSmallTalkQuestion(prompt.text)'),"greeting answer has no copy/feedback/regenerate/edit row");
 ok(ai.includes('ai-scroll-down')&&css.includes('.ai-scroll-down { width: 36px !important; height: 36px !important; min-height: 36px !important; }')&&ai.includes('bg-[var(--app-color-surface)]/90'),"scroll-down cue small/translucent, covers less text");
 ok(css.includes('.ai-chat-title { font-size: 16px !important;')&&ai.includes('text-[14.5px] leading-[22px]'),"mobile AI title/body typography reduced");
 console.log(`AI REAL-PHONE 47c751b FIX PASS ${n}/${n}`);
@@ -230,7 +230,7 @@ const noMetaRecord={...uploadDocRecord,payload:{...uploadDocRecord.payload,sourc
 const noMetaSources=relevantSourcesForContext(retrieveApprovedSources(aiRetrievalQuery(deicticQuestion,uploadCtx),[noMetaRecord],3,aiScopeForContext(uploadCtx)),uploadCtx,deicticQuestion);
 ok(noMetaSources.length===1&&groundedAIAnswer("Đoàn kết quân nhân là yêu cầu tôn trọng, lắng nghe và giúp đỡ đồng chí trong học tập, công tác hằng ngày. [S1]",noMetaSources,uploadCtx,deicticQuestion).ok,"published extracted lesson without source/version remains grounded");
 ok(groundedPresetAnswer("summary",noMetaSources,{...uploadCtx,task:"summary",taskOrigin:"preset"}).ok,"summary accepts published extracted lesson without source/version");
-ok(lessonApiSource.includes("LESSON_CONTENT_")&&lessonApiSource.includes("ctx.fileId"),"Netlify matches lesson by fileId/title and exposes extraction diagnostic code");
+ok(lessonApiSource.includes("ctx.fileId")&&lessonApiSource.includes("friendlyLessonContentWarning")&&!lessonApiSource.includes("LESSON_CONTENT_${"),"Netlify matches lesson by fileId/title and never exposes extraction diagnostic code");
 const cleanReview=groundedPresetAnswer("review",[{id:"clean",title:"Đoàn kết",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",text:"Mục đích xây dựng mối quan hệ đoàn kết quân nhân là thống nhất ý chí và hành động trong đơn vị. Yêu cầu đặt ra là tôn trọng, lắng nghe và giúp đỡ đồng chí khi học tập, công tác. Giải pháp trọng tâm là nêu gương, đối thoại dân chủ và xử lý kịp thời vướng mắc ở cơ sở. #@$% xaymoi doanket nhanbao giangkem tenxay yeuphap @@@ ### qwertzxcvbnm."}],{...uploadCtx,task:"review",taskOrigin:"preset"});
 ok(cleanReview.ok&&cleanReview.answer.includes("Mục đích xây dựng mối quan hệ")&&!cleanReview.answer.includes("dau moi")&&!cleanReview.answer.includes("#@$%"),"review labels keep Vietnamese diacritics and garbled PDF text ranks last");
 console.log(`AI LESSON CONTENT DEBUG FIX PASS ${n}/${n}`);
@@ -362,3 +362,22 @@ const headingCueSource=[{id:"doan-ket-heading",title:"Xây dựng mối quan h�
 const headingReview=groundedPresetAnswer("review",headingCueSource,{...selectedDocCtx,task:"review",taskOrigin:"preset"});
 ok(headingReview.ok&&headingReview.answer.includes("Yêu cầu, giải pháp xây dựng mối quan hệ đoàn kết quân nhân"),"review cue prefers real section heading");
 console.log(`AI PDF COMPLETE-SENTENCE FIX PASS ${n}/${n}`);
+
+// Ảnh live mobile: Dân tộc tôn giáo indexed nhưng overview báo thiếu căn
+// cứ + lộ diagnostic thành công. Overview xác định dùng đúng text indexed
+// cho mọi legacy tương tự; UI ẩn mã kỹ thuật, greeting không hàng biểu tượng.
+const danTocSource=[{id:"cds_material_legacy_dan_toc",title:"Dân tộc tôn giáo",status:"published",versionLabel:"Hiện hành",source:"Tài liệu học tập",extracted:true,text:[
+  "MỞ ĐẦU",
+  "Dân tộc và tôn giáo là hai vấn đề có quan hệ chặt chẽ trong đời sống xã hội và công tác quản lý ở cơ sở.",
+  "Chính sách dân tộc và tôn giáo của Đảng, Nhà nước hướng tới bình đẳng, đoàn kết, tôn trọng và giúp nhau cùng phát triển.",
+  "Cán bộ cần nắm vững phong tục, tín ngưỡng và quy định pháp luật để tuyên truyền, vận động quần chúng đúng đắn."
+].join("\n")}];
+const danTocCtx={recordId:"cds_material_legacy_dan_toc",fileId:"legacy_dan_toc",lessonTitle:"Dân tộc tôn giáo",topicTitle:"Dân tộc tôn giáo",topicId:"cds_material_legacy_dan_toc",versionLabel:"Hiện hành",source:"Tài liệu học tập",wrongAnswers:[]};
+const danTocOverview=groundedPresetAnswer("overview",danTocSource,danTocCtx);
+ok(danTocOverview.ok&&danTocOverview.answer.includes("Tài liệu “Dân tộc tôn giáo”")&&danTocOverview.answer.includes("Dân tộc và tôn giáo là hai vấn đề")&&danTocOverview.answer.includes("[S1]"),"selected legacy overview grounded from indexed text with citation");
+ok(!danTocOverview.answer.includes("Chưa đủ căn cứ")&&!danTocOverview.answer.includes("LESSON_CONTENT_"),"overview no insufficient/diagnostic leak");
+const otherLegacyOverview=groundedPresetAnswer("overview",[{...danTocSource[0],id:"cds_material_khac",title:"Pháp luật kỷ luật",text:"Pháp luật và kỷ luật quân đội là căn cứ để mọi quân nhân chấp hành nghiêm điều lệnh, điều lệ và quy định của đơn vị. Việc giáo dục pháp luật giúp nâng cao ý thức tự giác, phòng ngừa vi phạm và giữ vững kỷ luật trong tập thể."}],{...danTocCtx,lessonTitle:"Pháp luật kỷ luật",topicTitle:"Pháp luật kỷ luật"});
+ok(otherLegacyOverview.ok&&otherLegacyOverview.answer.includes("Pháp luật và kỷ luật quân đội")&&otherLegacyOverview.answer.includes("[S1]"),"overview works for other legacy documents, not one title");
+ok(ai.includes("LESSON_CONTENT_.*_INDEXED")&&ai.includes("Chưa đọc được nội dung tài liệu đã chọn"),"UI hides success diagnostic and maps technical codes to friendly warning");
+ok(ai.includes("message.role === \"model\" && prompt && !isSmallTalkQuestion(prompt.text)"),"greeting without prompt has no copy/feedback action row");
+console.log(`AI SELECTED-DOCUMENT OVERVIEW FIX PASS ${n}/${n}`);

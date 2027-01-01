@@ -572,7 +572,7 @@ await check("SEC-03 AI handler local: unauth 401, cross-origin 403, exam/injecti
     const noSource = JSON.parse((await call(
       { question: "Nội dung chuyên đề chưa có học liệu đã duyệt là gì?" })).body);
     assert.deepEqual(noSource.data.warnings,
-      ["NO_APPROVED_SOURCE", "LESSON_CONTENT_NO_MATCHING_PUBLISHED_LESSON_FILE"]);
+      ["NO_APPROVED_SOURCE", "Chưa đọc được nội dung tài liệu đã chọn; đồng chí đối chiếu tài liệu gốc hoặc báo cán bộ giảng dạy."]);
     assert.equal(noSource.verified, false);
   } finally {
     // ================= FIX-03: Học tập không hiện 0/empty giả khi đang tải ====
