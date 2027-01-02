@@ -30,6 +30,8 @@ export const reportLoadDisplay = (input: {
   reportLoading: boolean;
   /** Đã có bản số liệu xác nhận cho cùng kỳ/kỳ kiểm tra đang chọn. */
   hasConfirmedSnapshot: boolean;
+  /** Ít nhất một nguồn của lượt tải hiện tại đã về (hiện từng mục đã đủ nguồn). */
+  hasPartialSnapshot?: boolean;
 }): ReportLoadDisplay => {
   const history = examHistoryDisplay(input.examHistoryState);
   const old = input.hasConfirmedSnapshot;
@@ -43,12 +45,15 @@ export const reportLoadDisplay = (input: {
     };
   }
   if (!history.verified || input.reportLoading || !input.adminSourceConfirmed) {
+    const partial = Boolean(input.hasPartialSnapshot);
     return {
       mode: old ? "updating" : "loading", verified: false,
-      showNumbers: old, staleNumbers: old, canRetry: false,
+      showNumbers: old || partial, staleNumbers: old, canRetry: false,
       notice: old
         ? "Đang cập nhật số liệu báo cáo… Số bên dưới là bản đã xác nhận trước đó, chưa phải số cuối."
-        : "Đang tải và gộp số liệu báo cáo từ máy chủ…",
+        : partial
+          ? "Đang tải báo cáo… Mục nào đủ nguồn đã hiện số; mục còn lại đang tải, chưa phải số cuối và chưa xuất được."
+          : "Đang tải và gộp số liệu báo cáo từ máy chủ…",
     };
   }
   return {
