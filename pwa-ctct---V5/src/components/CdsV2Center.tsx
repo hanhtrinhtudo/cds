@@ -176,6 +176,57 @@ const titleFromFileName = (fileName: string) =>
 // củng cố hiện ngay; phần còn lại thu gọn trong "Thông tin bổ sung".
 const LESSON_ADVANCED_KEYS = ["source", "instructor", "versionLabel", "contentRef", "lessonsLearned",
   "effectiveFrom", "effectiveTo", "unitName", "audience"];
+// Bản nháp form Thêm bài giảng của giáo viên: giữ qua reload trên cùng trình
+// duyệt/tài khoản để không mất công nhập. Chỉ lưu trường biểu mẫu trong
+// whitelist (không token/mật khẩu/File object), hết hạn 7 ngày, xóa khi lưu
+// thành công hoặc giáo viên chủ động đóng biểu mẫu. File đã tải lên giữ
+// metadata để lưu tiếp; file mới chọn chưa tải thì phải chọn lại sau reload
+// (trình duyệt không cho lưu File), biểu mẫu nhắc rõ việc này.
+const LESSON_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const LESSON_DRAFT_KEYS = ["title","planId","source","instructor","versionLabel","objective","content","contentRef",
+  "reviewQuestions","lessonsLearned","effectiveFrom","effectiveTo","unitName","audience",
+  "fileId","fileName","fileMime","fileSize","fileExt","fileSha256","fileUploadedAt","fileUploadedBy","previousFiles",
+  "aiIndexStatus","aiIndexLabel","aiIndexTextChars","aiChunkCount","aiIndexReadableRatio","aiIndexChecksum",
+  "aiExtractorVersion","aiIndexedAt"];
+const lessonDraftKey = (userId: any) => `cds_lesson_form_draft:${String(userId || "")}`;
+const lessonDraftMeaningful = (form: any) =>
+  ["title","planId","source","objective","content","contentRef","reviewQuestions","lessonsLearned","fileId"]
+    .some(key => String(form?.[key] || "").trim());
+function readLessonDraft(userId: any): { form: any; method: "upload"|"direct"; pendingFileName: string } | null {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(lessonDraftKey(userId));
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (draft?.v !== 1 || draft.userId !== String(userId)
+      || !draft.savedAt || Date.now() - Number(draft.savedAt) > LESSON_DRAFT_TTL_MS
+      || !draft.form || typeof draft.form !== "object") {
+      localStorage.removeItem(lessonDraftKey(userId)); return null;
+    }
+    const form: any = {};
+    for (const key of LESSON_DRAFT_KEYS)
+      if (typeof draft.form[key] === "string" && draft.form[key]) form[key] = draft.form[key].slice(0, 60000);
+    if (!lessonDraftMeaningful(form)) return null;
+    return { form, method: draft.method === "direct" ? "direct" : "upload",
+      pendingFileName: String(draft.pendingFileName || "").slice(0, 300) };
+  } catch { return null; }
+}
+function writeLessonDraft(userId: any, form: any, method: string, pendingFileName: string) {
+  if (!userId) return;
+  try {
+    if (!lessonDraftMeaningful(form)) { localStorage.removeItem(lessonDraftKey(userId)); return; }
+    const clean: any = {};
+    for (const key of LESSON_DRAFT_KEYS)
+      if (typeof form?.[key] === "string" && form[key]) clean[key] = form[key].slice(0, 60000);
+    const raw = JSON.stringify({ v: 1, userId: String(userId), savedAt: Date.now(),
+      method: method === "direct" ? "direct" : "upload",
+      pendingFileName: clean.fileId ? "" : String(pendingFileName || "").slice(0, 300), form: clean });
+    if (raw.length <= 240000) localStorage.setItem(lessonDraftKey(userId), raw);
+  } catch {}
+}
+function clearLessonDraft(userId: any) {
+  try { if (userId) localStorage.removeItem(lessonDraftKey(userId)); } catch {}
+}
 
 export default function CdsV2Center({ currentUser, users = [], questions = [], topics = [], examAttempts = [], area, previewAsLearner = false, onNavigate }: { currentUser: any; users?: any[]; questions?: any[]; topics?: any[]; examAttempts?: any[]; area?: Area; previewAsLearner?: boolean; onNavigate?: (tab: string, arg?: any) => void }) {
   const manager = !previewAsLearner && ["admin", "leader", "political_officer", "instructor"].includes(String(currentUser?.role || "").toLowerCase());
@@ -191,9 +242,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [sessionsError, setSessionsError] = useState("");
-  const [formOpen, setFormOpen] = useState(false);
+  const [initialLessonDraft] = useState(() =>
+    manager && types[0] === "lesson" ? readLessonDraft(currentUser?.id) : null);
+  const [formOpen, setFormOpen] = useState(Boolean(initialLessonDraft));
   const [sessionForm, setSessionForm] = useState<any>({ title: "", topicId: "", startsAt: "", endsAt: "", place: "", instructorName: "", scope: "all", villageId: "", militiaCategory: "" });
-  const [form, setForm] = useState<any>({});
+  const [form, setForm] = useState<any>(() => initialLessonDraft?.form || {});
   const [editing, setEditing] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [interactiveAggregates, setInteractiveAggregates] = useState<Record<string, { status: "loading" | "ready" | "error"; data: any | null }>>({});
@@ -208,10 +261,23 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [listSearch, setListSearch] = useState("");
   const [listStatusFilter, setListStatusFilter] = useState("all");
   const [makeupForm, setMakeupForm] = useState<any>({});
-  const [lessonMethod, setLessonMethod] = useState<"upload"|"direct">("upload");
+  const [lessonMethod, setLessonMethod] = useState<"upload"|"direct">(initialLessonDraft?.method || "upload");
   const [selectedLessonFile, setSelectedLessonFile] = useState<File|null>(null);
-  const [fileStatus, setFileStatus] = useState("");
-  const [documentCheck, setDocumentCheck] = useState<DocumentAICheck|null>(null);
+  const [fileStatus, setFileStatus] = useState(() => initialLessonDraft
+    ? initialLessonDraft.form.fileId
+      ? `Đã khôi phục bản nháp bài giảng chưa lưu${initialLessonDraft.form.aiIndexLabel ? ` · AI: ${initialLessonDraft.form.aiIndexLabel}` : ""}. Kiểm tra lại rồi lưu.`
+      : `Đã khôi phục bản nháp bài giảng chưa lưu.${initialLessonDraft.pendingFileName ? ` File “${initialLessonDraft.pendingFileName}” chưa tải lên nên cần chọn lại file.` : ""}`
+    : "");
+  const [documentCheck, setDocumentCheck] = useState<DocumentAICheck|null>(() =>
+    initialLessonDraft?.form.aiIndexStatus ? { fileId: initialLessonDraft.form.fileId, title: initialLessonDraft.form.title,
+      sourceKind: "lesson", status: initialLessonDraft.form.aiIndexStatus,
+      label: initialLessonDraft.form.aiIndexLabel || initialLessonDraft.form.aiIndexStatus, message: "",
+      textChars: Number(initialLessonDraft.form.aiIndexTextChars || 0),
+      chunkCount: knowledgeCount(initialLessonDraft.form.aiChunkCount),
+      readableRatio: Number(initialLessonDraft.form.aiIndexReadableRatio || 0),
+      checksum: initialLessonDraft.form.aiIndexChecksum || "",
+      extractorVersion: initialLessonDraft.form.aiExtractorVersion || "",
+      preview: "", indexedAt: initialLessonDraft.form.aiIndexedAt || "" } : null);
   const [documentText, setDocumentText] = useState("");
   const [lessonAdvancedOpen, setLessonAdvancedOpen] = useState(false);
   const autoLessonTitleRef = useRef("");
@@ -272,7 +338,24 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const notifyChanged = () => window.dispatchEvent(new Event("cds:records-changed"));
   useEffect(() => { loadRef.current(); }, [currentUser?.id]);
   const resetDocumentFormState = () => { setDocumentCheck(null); setDocumentText(""); setSelectedLessonFile(null); setFileStatus(""); setLessonAdvancedOpen(false); autoLessonTitleRef.current = ""; };
-  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); resetDocumentFormState(); }, [effectiveArea]);
+  const mountedAreaRef = useRef(effectiveArea);
+  useEffect(() => {
+    // Lần mount đầu không reset: bản nháp giáo viên vừa khôi phục sau reload
+    // phải giữ nguyên; chỉ reset khi thật sự chuyển khu vực.
+    if (mountedAreaRef.current === effectiveArea) return;
+    mountedAreaRef.current = effectiveArea;
+    setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); resetDocumentFormState();
+  }, [effectiveArea]);
+  // Lưu nháp liên tục khi giáo viên đang thêm bài giảng mới (không lưu bản
+  // đang sửa bản ghi đã có để tránh ghi đè dữ liệu cũ sau reload).
+  useEffect(() => {
+    if (!manager || type !== "lesson" || editing || !formOpen) return;
+    writeLessonDraft(currentUser?.id, form, lessonMethod, selectedLessonFile?.name || "");
+  }, [manager, type, editing, formOpen, form, lessonMethod, selectedLessonFile, currentUser?.id]);
+  const closeFormDiscardingDraft = () => {
+    if (type === "lesson" && !editing) clearLessonDraft(currentUser?.id);
+    setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState();
+  };
   useEffect(() => {
     if (!["interactive", "spaced_review"].includes(type)) return;
     const guard = sessionGuard();
@@ -303,7 +386,26 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const sessionTitle = (id?: string) => { const found = sessions.find(t => t.id === id); return found ? resolveSessionTitle(found, { topics, rows }) : "Buổi học tập trung"; };
 
   const startCreate = () => {
-    setEditing(null); setFormOpen(true); resetDocumentFormState(); setLessonMethod(type === "lesson" ? "upload" : "direct");
+    setEditing(null); setFormOpen(true); resetDocumentFormState();
+    if (type === "lesson") {
+      const draft = readLessonDraft(currentUser?.id);
+      if (draft) {
+        setLessonMethod(draft.method); setForm(draft.form);
+        setFileStatus(draft.form.fileId
+          ? `Đã khôi phục bản nháp bài giảng chưa lưu${draft.form.aiIndexLabel ? ` · AI: ${draft.form.aiIndexLabel}` : ""}. Kiểm tra lại rồi lưu.`
+          : `Đã khôi phục bản nháp bài giảng chưa lưu.${draft.pendingFileName ? ` File “${draft.pendingFileName}” chưa tải lên nên cần chọn lại file.` : ""}`);
+        if (draft.form.aiIndexStatus) setDocumentCheck({ fileId: draft.form.fileId, title: draft.form.title,
+          sourceKind: "lesson", status: draft.form.aiIndexStatus,
+          label: draft.form.aiIndexLabel || draft.form.aiIndexStatus, message: "",
+          textChars: Number(draft.form.aiIndexTextChars || 0),
+          chunkCount: knowledgeCount(draft.form.aiChunkCount),
+          readableRatio: Number(draft.form.aiIndexReadableRatio || 0),
+          checksum: draft.form.aiIndexChecksum || "", extractorVersion: draft.form.aiExtractorVersion || "",
+          preview: "", indexedAt: draft.form.aiIndexedAt || "" });
+        return;
+      }
+    }
+    setLessonMethod(type === "lesson" ? "upload" : "direct");
     const now = new Date();
     setForm(type === "interactive" ? { launchId: educationQualityService.createId(type), phase: "pre", opensAt: toLocalInput(now.toISOString()), closesAt: toLocalInput(new Date(now.getTime() + 10 * 60000).toISOString()) }
       : type === "inspection" ? { kind: "inspection" }
@@ -513,6 +615,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         : { id: form.launchId || educationQualityService.createId(type), learnerId: type === "inspection" && form.kind === "inspection" ? undefined : form.learnerId, status: status || initialStatus, ...payloadFromForm() };
       await educationQualityService.saveRecord(type as any, record);
       setMsg(editing ? "Đã cập nhật và hiển thị ngay bên dưới." : "Đã tạo và hiển thị ngay bên dưới.");
+      if (type === "lesson" && !editing) clearLessonDraft(currentUser?.id);
       setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState(); await load(); notifyChanged();
     } catch (e: any) { setMsg(e.message || "Không lưu được dữ liệu."); }
     finally { setBusy(false); }
@@ -1038,7 +1141,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2>{type === "lesson" && <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{listRows.length} bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này); khác danh mục chuyên đề/bài học người học gộp chuyên đề gốc và bài giảng/học liệu đã phát hành.</p>}</div>
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
-        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) { setEditing(null); setForm({}); setFormOpen(false); } }}>
+        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
           {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {recordBaseTitle(editing)}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
@@ -1088,7 +1191,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           </> : biz.fields.map(f => renderField(f))}
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>
-            <button type="button" onClick={() => { setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState(); }} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
+            <button type="button" onClick={closeFormDiscardingDraft} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
           </div>
         </form>
       )}
