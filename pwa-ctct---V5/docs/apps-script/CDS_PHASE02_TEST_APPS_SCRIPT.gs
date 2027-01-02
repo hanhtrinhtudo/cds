@@ -4504,16 +4504,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     var published=matches.filter(function(r){return r.status==='published';});
     if(!published.length)fail('LESSON_NOT_PUBLISHED','Chỉ giao/tổ chức bài giảng đã phát hành.');
     if(published.length>1)fail('LESSON_AMBIGUOUS','Có nhiều bài giảng đã phát hành cùng chuyên đề; hãy chọn đúng bài giảng (lessonId).');
-    var lesson=published[0],planId=txt(lesson.payload&&lesson.payload.planId);
-    if(!planId)fail('PLAN_REQUIRED','Bài giảng chưa truy vết kế hoạch.');
-    if(txt(input.planId)&&txt(input.planId)!==planId)fail('PLAN_LESSON_MISMATCH','Bài giảng không thuộc kế hoạch đã chọn.');
-    var plan=records.filter(function(r){return r&&r.type==='plan'&&r.id===planId;})[0];
-    if(!plan)fail('PLAN_NOT_FOUND','Không tìm thấy kế hoạch của bài giảng.');
-    if(['approved','active'].indexOf(plan.status)<0)fail('PLAN_NOT_APPROVED','Chỉ giao/tổ chức theo kế hoạch đã phê duyệt hoặc đang thực hiện.');
-    var actorUnit=txt(actor.organizationName||actor.unit);
-    if(actor.role!=='admin'&&actorUnit&&txt(plan.unit)&&actorUnit!==txt(plan.unit))fail('PLAN_OUT_OF_SCOPE','Kế hoạch không thuộc đơn vị của người giao/tổ chức.');
-    if(txt(lesson.unit)&&txt(plan.unit)&&txt(lesson.unit)!==txt(plan.unit))fail('PLAN_LESSON_MISMATCH','Bài giảng và kế hoạch khác đơn vị.');
-    return{planId:planId,planVersion:txt((plan.payload&&plan.payload.versionLabel)||plan.version||''),planStatus:plan.status,lessonId:lesson.id,lessonVersion:txt((lesson.payload&&lesson.payload.versionLabel)||lesson.version||''),lessonTitle:txt(lesson.payload&&lesson.payload.title),topicId:txt(lesson.payload&&lesson.payload.topicId)||lesson.id,planStartsAt:txt(plan.payload&&plan.payload.startsAt),planEndsAt:txt(plan.payload&&plan.payload.endsAt)};
+    var lesson=published[0];var actorUnit=txt(actor.organizationName||actor.unit);if(actor.role!=='admin'&&actorUnit&&txt(lesson.unit)&&actorUnit!==txt(lesson.unit))fail('LESSON_OUT_OF_SCOPE','Bài giảng không thuộc đơn vị của người giao/tổ chức.');return{planId:'',planVersion:'',planStatus:'',lessonId:lesson.id,lessonVersion:txt((lesson.payload&&lesson.payload.versionLabel)||lesson.version||''),lessonTitle:txt(lesson.payload&&lesson.payload.title),topicId:txt(lesson.payload&&lesson.payload.topicId)||lesson.id,planStartsAt:'',planEndsAt:''};
   };
   var explicit=function(ids){
     if(ids==null)return null;
@@ -4529,8 +4520,6 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     var d=tm(input.deadline);
     if(!isFinite(d))fail('DEADLINE_INVALID','Hạn hoàn thành không hợp lệ.');
     if(d<=nowMs&&!(tr&&tr.planStatus==='legacy'))fail('DEADLINE_PAST','Hạn hoàn thành phải ở thời gian sau hiện tại.');
-    var pe=tr&&tr.planEndsAt?tm(tr.planEndsAt):NaN;
-    if(isFinite(pe)&&d>pe)fail('DEADLINE_OUTSIDE_PLAN','Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.');
     return new Date(d).toISOString();
   };
   if(kind==='deadline')return{deadline:deadline(null)};
@@ -4544,8 +4533,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     var starts=tm(input.startsAt),ends=tm(input.endsAt);
     if(!isFinite(starts)||!isFinite(ends)||ends<=starts)fail('SESSION_TIME_INVALID','Thời gian buổi học không hợp lệ (kết thúc phải sau bắt đầu).');
     if(txt(input.instructorId)&&instructorKnown===false)fail('INSTRUCTOR_NOT_FOUND','Người giảng không thuộc danh sách tài khoản quản lý.');
-    var tr2;try{tr2=trace();}catch(e){if(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(input.lessonId)&&!txt(input.planId)&&txt(input.topicId||input.targetId))tr2={planId:'',planVersion:'',planStatus:'legacy',lessonId:'',lessonVersion:'',lessonTitle:'',topicId:txt(input.topicId||input.targetId),planStartsAt:'',planEndsAt:''};else throw e;}var ps=tr2.planStartsAt?tm(tr2.planStartsAt):NaN,pe2=tr2.planEndsAt?tm(tr2.planEndsAt):NaN;
-    if((isFinite(ps)&&starts<ps)||(isFinite(pe2)&&ends>pe2))fail('SESSION_OUTSIDE_PLAN','Thời gian buổi học ngoài thời gian kế hoạch đã phê duyệt.');
+    var tr2;try{tr2=trace();}catch(e){if(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(input.lessonId)&&!txt(input.planId)&&txt(input.topicId||input.targetId))tr2={planId:'',planVersion:'',planStatus:'legacy',lessonId:'',lessonVersion:'',lessonTitle:'',topicId:txt(input.topicId||input.targetId),planStartsAt:'',planEndsAt:''};else throw e;}
     return{trace:tr2,scope:scope,participantUserIds:explicit(scope==='users'?(input.participantUserIds||[]):(input.participantUserIds!=null?input.participantUserIds:null))};
   }
   if(kind==='sessionTransition'){
@@ -4558,7 +4546,7 @@ function wp03AssignSessionAssert_(kind,input,records,eligibleIds,actor,nowValue,
     if(next==='completed'&&isFinite(tm(s.startsAt))&&nowMs<tm(s.startsAt))fail('SESSION_NOT_STARTED','Chưa đến thời gian bắt đầu, chưa thể kết thúc buổi học.');
     if(['approved','published'].indexOf(next)>=0){
       if(!txt(s.instructorName)||!txt(s.place)||!(tm(s.endsAt)>tm(s.startsAt)))fail('SESSION_INCOMPLETE','Buổi học thiếu người giảng/địa điểm/thời gian hợp lệ.');
-      input={lessonId:s.lessonId,topicId:s.topicId,planId:s.planId};try{trace();}catch(e){if(!(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(s.lessonId)&&!txt(s.planId)&&txt(s.topicId)))throw e;}
+      input={lessonId:s.lessonId,topicId:s.topicId};try{trace();}catch(e){if(!(String(e&&e.message||e).indexOf('LESSON_NOT_FOUND')===0&&!txt(s.lessonId)&&!txt(s.planId)&&txt(s.topicId)))throw e;}
       if(Array.isArray(s.participantUserIds)&&!s.participantUserIds.length)fail('RECIPIENTS_EMPTY','Buổi học chưa có người học thuộc phạm vi.');
     }
     return{idempotent:false};
@@ -4708,7 +4696,7 @@ function resolutionStats_(records){
     uniqueLearners:uniq(rows),completedLearners:uniq(completed),
     completionRate:rows.length?Math.round(completed.length/rows.length*1000)/10:null};
 }
-function qualityCounts_(records,centralizedSessions,centralizedParticipants){const byType={},byStatus={};records.forEach(function(r){byType[r.type]=(byType[r.type]||0)+1;const k=r.type+':'+r.status;byStatus[k]=(byStatus[k]||0)+1;});const rem=records.filter(function(r){return r.type==='remediation';});const done=rem.filter(function(r){return r.status==='completed';}).length;const seen={},sessions=(centralizedSessions||[]).filter(function(s){if(!s||!s.id||seen[s.id])return false;seen[s.id]=1;return true;});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const sessionByStatus={};sessions.forEach(function(s){const k=String(s.status||'unknown');sessionByStatus[k]=(sessionByStatus[k]||0)+1;});const participants=(centralizedParticipants||[]).filter(function(p){return ids[p.sessionId];});return{total:records.length,byType:byType,byStatus:byStatus,resolution:resolutionStats_(records),remediation:{total:rem.length,completed:done,completionRate:rem.length?Math.round(done/rem.length*1000)/10:null},centralizedSessions:Object.assign({total:sessions.length,actualSessions:sessions.filter(isActualSession_).length,cancelledSessions:sessions.filter(function(s){return s.status==='cancelled';}).length,byStatus:sessionByStatus},attendanceStats_(participants,sessions),{bySession:sessionStatsBySession_(sessions,participants)})};}
+function qualityCounts_(records,centralizedSessions,centralizedParticipants){records=(records||[]).filter(function(r){return ['plan','resolution_task'].indexOf(r.type)<0;});const byType={},byStatus={};records.forEach(function(r){byType[r.type]=(byType[r.type]||0)+1;const k=r.type+':'+r.status;byStatus[k]=(byStatus[k]||0)+1;});const rem=records.filter(function(r){return r.type==='remediation';});const done=rem.filter(function(r){return r.status==='completed';}).length;const seen={},sessions=(centralizedSessions||[]).filter(function(s){if(!s||!s.id||seen[s.id])return false;seen[s.id]=1;return true;});const ids={};sessions.forEach(function(s){ids[s.id]=1;});const sessionByStatus={};sessions.forEach(function(s){const k=String(s.status||'unknown');sessionByStatus[k]=(sessionByStatus[k]||0)+1;});const participants=(centralizedParticipants||[]).filter(function(p){return ids[p.sessionId];});return{total:records.length,byType:byType,byStatus:byStatus,remediation:{total:rem.length,completed:done,completionRate:rem.length?Math.round(done/rem.length*1000)/10:null},centralizedSessions:Object.assign({total:sessions.length,actualSessions:sessions.filter(isActualSession_).length,cancelledSessions:sessions.filter(function(s){return s.status==='cancelled';}).length,byStatus:sessionByStatus},attendanceStats_(participants,sessions),{bySession:sessionStatsBySession_(sessions,participants)})};}
 var QUALITY_SHEET_CACHE_=null,QUALITY_ROWS_CACHE_=null;
 function ensureQualitySheet_(ss){
   if(QUALITY_SHEET_CACHE_)return QUALITY_SHEET_CACHE_;
@@ -4816,7 +4804,7 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
     if(!String(payload.audience||'').trim())payload.audience=String(oldLibrary.audience||oldLibrary.knowledgeAudience||'').trim()||'Người học trong đơn vị';
     if(!String(payload.knowledgeAudience||'').trim())payload.knowledgeAudience=payload.audience;
   }
-  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','planId','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['learnerId','sourceRef'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis','planId','dueDate']}[type];
+  const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['learnerId','sourceRef'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis','dueDate']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
   if(type==='assessment')['mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
   let learnerId=String(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId||'');
@@ -4868,7 +4856,7 @@ function qualityPlanLessonAssert_(actor,next,existing,allRows){
     if(['approved','active'].indexOf(next.status)>=0&&(!t(next.payload.audience)||!t(next.payload.program)||!t(next.payload.startsAt)||!t(next.payload.endsAt)||!t(next.payload.evidenceRef)))
       throw new Error('PLAN_INCOMPLETE: Kế hoạch phê duyệt/thực hiện phải có đối tượng, nội dung/chương trình, thời gian và minh chứng phê duyệt.');
     if(next.status!=='closed'&&allRows.some(function(x){return x.type==='plan'&&x.unit===next.unit&&x.status!=='closed'&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.basis)===norm(next.payload.basis)&&(!isFinite(starts)||!isFinite(Date.parse(t(x.payload.startsAt)))||(starts<=Date.parse(t(x.payload.endsAt))&&Date.parse(t(x.payload.startsAt))<=ends));}))
-      throw new Error('PLAN_DUPLICATE: Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật kế hoạch hiện hữu.');
+      throw new Error('PLAN_DUPLICATE: Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật nhiệm vụ hiện hữu.');
     if((!existing&&['approved','active'].indexOf(next.status)>=0)||(existing&&existing.status!==next.status&&['approved','active','closed'].indexOf(next.status)>=0)){
       if(!authority)throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới ghi nhận phê duyệt, đưa vào thực hiện hoặc đóng kế hoạch.');}
     if(existing&&existing.status==='closed'&&JSON.stringify(next.payload)!==JSON.stringify(existing.payload))
@@ -4897,12 +4885,12 @@ function qualityPlanLessonAssert_(actor,next,existing,allRows){
     }
     if(!existing&&next.status==='approved'&&!authority)
       throw new Error('FORBIDDEN: Chỉ cấp có thẩm quyền mới ghi nhận bài giảng đã phê duyệt.');
-    if(next.status!=='retired'&&t(next.payload.versionLabel)&&allRows.some(function(x){return x.type==='lesson'&&x.unit===next.unit&&x.status!=='retired'&&t(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel);}))
-      throw new Error('LESSON_DUPLICATE: Đã có bài giảng cùng kế hoạch, tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.');
-    if(next.status==='published'&&allRows.some(function(x){return x.type==='lesson'&&x.status==='published'&&t(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title);}))
+    if(next.status!=='retired'&&t(next.payload.versionLabel)&&allRows.some(function(x){return x.type==='lesson'&&x.unit===next.unit&&x.status!=='retired'&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel);}))
+      throw new Error('LESSON_DUPLICATE: Đã có bài giảng cùng tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.');
+    if(next.status==='published'&&allRows.some(function(x){return x.type==='lesson'&&x.status==='published'&&norm(x.payload.title)===norm(next.payload.title);}))
       throw new Error('LESSON_VERSION_PUBLISHED: Đã có phiên bản bài giảng này đang phát hành; lưu trữ bản cũ trước khi phát hành bản mới.');
     if(existing&&['submitted','approved','published','retired'].indexOf(existing.status)>=0
-      &&coreChanged(['title','planId','topicId','source','instructor','versionLabel','objective','content','contentRef','contentMethod','fileId','fileName','reviewQuestions','opening','requirement','outline','methodInstructor','methodLearner','durationTotal','durationClass','durationDiscussion','place','references','conclusion','discussionMethodLeader','discussionMethodLearner','discussionReadTime','discussionSelfTime','discussionTime','discussionPlace','discussionLead','supplementaryActivity','author','audience','unitName','effectiveFrom','effectiveTo','knowledgeUnit','knowledgeAudience']))
+      &&coreChanged(['title','topicId','source','instructor','versionLabel','objective','content','contentRef','contentMethod','fileId','fileName','reviewQuestions','opening','requirement','outline','methodInstructor','methodLearner','durationTotal','durationClass','durationDiscussion','place','references','conclusion','discussionMethodLeader','discussionMethodLearner','discussionReadTime','discussionSelfTime','discussionTime','discussionPlace','discussionLead','supplementaryActivity','author','audience','unitName','effectiveFrom','effectiveTo','knowledgeUnit','knowledgeAudience']))
       throw new Error('LESSON_LOCKED: Bài giảng đã trình duyệt/phát hành không sửa nội dung tại chỗ; trả lại dự thảo hoặc tạo phiên bản mới.');
   }
   if(existing&&existing.status===next.status){next.payload.history=existing.payload.history;}
@@ -4912,7 +4900,8 @@ function qualityPlanLessonAssert_(actor,next,existing,allRows){
     if(t(next.payload.reviewNote))entry.reviewNote=t(next.payload.reviewNote);
     hist.push(entry);next.payload.history=JSON.stringify(hist);}
 }
-function qualityAssertWrite_(actor,next,existing){
+function qualityAssertWrite_(actor,next,existing,migration){
+  if(!migration&&['plan','resolution_task'].indexOf(next.type)>=0)throw new Error('FEATURE_REMOVED: Kế hoạch và nhiệm vụ nghị quyết đã gỡ khỏi phần mềm; dữ liệu lịch sử chỉ được giữ để đối chiếu.');
   if(existing&&(next.type!==existing.type||next.learnerId!==existing.learnerId||next.unit!==existing.unit||next.migrationBatchId!==existing.migrationBatchId||!!next.imported!==!!existing.imported||next.createdBy!==existing.createdBy))
     throw new Error('IMMUTABLE_FIELD: Không được thay đổi loại hồ sơ, đối tượng, đơn vị hoặc nguồn gốc bản ghi sau khi tạo.');
   if(existing&&!qualityCanRead_(actor,existing))throw new Error('Không đủ quyền truy cập bản ghi này.');
@@ -4935,7 +4924,7 @@ function qualityAssertWrite_(actor,next,existing){
     ['baselineScore','afterScore'].forEach(function(f){if(next.payload[f]!==undefined&&next.payload[f]!==''){var n=Number(next.payload[f]);if(!isFinite(n)||n<0||n>10)throw new Error('INVALID_SCORE: Điểm '+f+' phải từ 0 đến 10.');next.payload[f]=n;}});
     if(rt(next.payload.retestAttemptId)&&rSrc&&rt(next.payload.retestAttemptId)===rSrc)throw new Error('RETEST_SAME_AS_SOURCE: Lượt kiểm tra lại phải là lượt riêng, không trùng lượt nguồn.');
     if(next.payload.afterScore!==undefined&&next.payload.afterScore!==''&&!rt(next.payload.retestAttemptId))throw new Error('RETEST_EVIDENCE_REQUIRED: Điểm kiểm tra lại phải gắn lượt kiểm tra lại đã liên kết.');
-    if(!existing&&(rt(next.payload.retestAttemptId)||(next.payload.afterScore!==undefined&&next.payload.afterScore!=='')))throw new Error('RETEST_BEFORE_PLAN: Kế hoạch mới chưa có lượt kiểm tra lại; không ghi trước điểm sau bồi dưỡng.');
+    if(!existing&&(rt(next.payload.retestAttemptId)||(next.payload.afterScore!==undefined&&next.payload.afterScore!=='')))throw new Error('RETEST_BEFORE_PLAN: Nhiệm vụ bồi dưỡng mới chưa có lượt kiểm tra lại; không ghi trước điểm sau bồi dưỡng.');
     if(existing)['topicId','sourceAttemptId','baselineAttemptId','baselineScore','reviewAssignmentId','retestAttemptId','afterScore'].forEach(function(f){
       var b=existing.payload[f],a2=next.payload[f];
       if(b!==undefined&&b!==''&&String(a2==null?'':a2)!==String(b))throw new Error('REMEDIATION_LINK_IMMUTABLE: Không ghi đè liên kết bồi dưỡng đã ghi nhận ('+f+').');
@@ -4945,20 +4934,14 @@ function qualityAssertWrite_(actor,next,existing){
         (rSrc&&rt(r.payload.sourceAttemptId)===rSrc&&rt(r.payload.topicId)===rt(next.payload.topicId))||
         (rt(next.payload.reviewAssignmentId)&&rt(r.payload.reviewAssignmentId)===rt(next.payload.reviewAssignmentId))||
         (rt(r.payload.topicId)===rt(next.payload.topicId)&&r.status!=='completed'));})[0];
-      if(rDup)throw new Error('REMEDIATION_DUPLICATE: Đã có kế hoạch bồi dưỡng cho người học, chuyên đề và lượt nguồn này; không tạo trùng.');
+      if(rDup)throw new Error('REMEDIATION_DUPLICATE: Đã có nhiệm vụ bồi dưỡng cho người học, chuyên đề và lượt nguồn này; không tạo trùng.');
     }
     if(next.status==='completed'){
       if(!rt(next.payload.completionEvidence))throw new Error('COMPLETION_EVIDENCE_REQUIRED: Hoàn thành bồi dưỡng phải ghi minh chứng hoàn thành.');
-      if(rSrc&&(!rt(next.payload.retestAttemptId)||next.payload.afterScore===undefined||next.payload.afterScore===''))throw new Error('RETEST_EVIDENCE_REQUIRED: Kế hoạch đã gắn lượt nguồn chỉ hoàn thành khi có lượt kiểm tra lại riêng đã liên kết và điểm của lượt đó.');
+      if(rSrc&&(!rt(next.payload.retestAttemptId)||next.payload.afterScore===undefined||next.payload.afterScore===''))throw new Error('RETEST_EVIDENCE_REQUIRED: Nhiệm vụ bồi dưỡng đã gắn lượt nguồn chỉ hoàn thành khi có lượt kiểm tra lại riêng đã liên kết và điểm của lượt đó.');
     }
   }
-  const planId=String(next.payload.planId||'');
-  if(planId&&['lesson','interactive','resolution_task','register'].indexOf(next.type)>=0){
-    const plan=allRows.filter(function(r){return r.id===planId&&r.type==='plan';})[0];
-    const planOk=plan&&plan.unit===next.unit&&((next.type==='resolution_task'&&existing)?['approved','active','closed'].indexOf(plan.status)>=0:['approved','active'].indexOf(plan.status)>=0);
-    if(!planOk)throw new Error('PLAN_NOT_APPROVED: planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.');
-  }
-  if(next.type==='lesson'&&next.status==='published'&&!planId)throw new Error('PLAN_REQUIRED: Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.');
+  if(['lesson','interactive','register'].indexOf(next.type)>=0)delete next.payload.planId;
   qualityPlanLessonAssert_(actor,next,existing,allRows);
   if(['library','scenario'].indexOf(next.type)>=0&&next.status==='published'&&(!existing||['approved','published'].indexOf(existing.status)<0))throw new Error('NOT_APPROVED: Học liệu/tình huống chỉ công bố sau khi phê duyệt.');
   // WP-03 LIB01/LIB02: cùng kiểm tra đủ căn cứ khi phát hành như server TS;
@@ -5952,7 +5935,7 @@ function actionQualityMigrate_(body,ip,ua){
       const id=String(input&&input.id||'');
       if(known[id]){skipped++;return;}
       const next=qualityNormalize_(actor,input,null,{migrationBatchId:batchId,imported:true});
-      qualityAssertWrite_(actor,next,null);
+      qualityAssertWrite_(actor,next,null,true);
       if(known[next.id]){skipped++;return;}
       qualityWriteRow_(next,null);known[next.id]=true;created++;
     }catch(e){errors.push({index:index,error:String(e.message||e)});}});
