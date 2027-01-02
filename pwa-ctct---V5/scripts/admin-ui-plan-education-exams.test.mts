@@ -66,4 +66,16 @@ ok(cds.includes("registerSourceLabel(p.source)") && cds.includes('"Kết quả k
 ok(cds.includes("source: registerSourceLabel(r.payload?.source)"),
   "CSV sổ đăng ký cũng dùng nhãn nguồn tiếng Việt");
 
+// --- Nhãn trung tính sau khi gỡ Kế hoạch (live 19a7373 còn sót) ---
+const unitPanel = read("src/components/admin/dashboard/UnitProgressPanel.tsx");
+const quality = read("src/components/PoliticalEducationQualityCenter.tsx");
+const learnerProfile = read("src/utils/learnerProfile.ts");
+ok(unitPanel.includes("quân số theo danh sách đơn vị") && !unitPanel.includes("quân số kế hoạch"),
+  "Tổng quan: quân số theo danh sách đơn vị, không còn quân số kế hoạch");
+ok(quality.includes("nhiệm vụ bồi dưỡng đã hoàn thành") && quality.includes(">Ghi nhiệm vụ bồi dưỡng</Button>")
+  && !/kế hoạch/i.test(quality),
+  "Chất lượng/Bồi dưỡng: chỉ nhiệm vụ bồi dưỡng, không còn chữ kế hoạch");
+ok(learnerProfile.includes('planned: "Đã giao nhiệm vụ"') && !/kế hoạch/i.test(learnerProfile),
+  "Hồ sơ người học: trạng thái Đã giao nhiệm vụ, không còn Đã lập/lên kế hoạch");
+
 console.log(`admin-ui-plan-education-exams: ${checks} checks PASS`);
