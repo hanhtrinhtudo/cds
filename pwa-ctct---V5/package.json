@@ -86,7 +86,8 @@
     "test:admin-display": "tsx scripts/admin-display.test.mts",
     "test:wp05:perf-compare": "tsx scripts/wp05-perf-compare.mts",
     "test:ai-chat-ux": "tsx scripts/ai-chat-ux.test.mts",
-    "build:server": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/server.cjs"
+    "build:server": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/server.cjs",
+    "test:perf": "tsx scripts/perf-regression.test.mts"
   },
   "dependencies": {
     "@netlify/blobs": "^10.7.13",
