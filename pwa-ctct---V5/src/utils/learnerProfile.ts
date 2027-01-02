@@ -461,7 +461,7 @@ export function buildLearnerProfile(input: LearnerProfileInput): LearnerProfile 
     const p = r.payload || {};
     const outcome = outcomeOf({ ...p, status: r.status || p.status });
     return {
-      id: String(r.id), title: String(p.topicTitle || p.title || p.action || "Kế hoạch ôn tập củng cố"),
+      id: String(r.id), title: String(p.topicTitle || p.title || p.action || "Nhiệm vụ ôn tập củng cố"),
       status: outcome.status,
       statusLabel: remediationStatusLabel(outcome.status),
       deadline: validDate(p.dueDate || p.deadline), sourceTitle: String(p.reason || ""),

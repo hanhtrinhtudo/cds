@@ -135,9 +135,11 @@ const assignmentRank=(a:any)=>{const st=String(a?.participantStatus||a?.status||
  return ["completed","equivalent"].includes(st)?5:st==="exempt"?4:st==="in_progress"||st==="overdue"?3:st==="deferred"?2:1;};
 /** Same learner work under a second assignment/participant id: same
  * topic (or same normalized topic title when ids are missing), same
- * remediation purpose, compatible plan and deadline day. A re-assignment
- * in another plan or for another deadline day is distinct work and
- * stays; remediation củng cố never collapses into the regular task. */
+ * remediation purpose and deadline day. Historical plan identity is
+ * kept only as a dedupe guard so distinct historical assignments are
+ * never merged (plan is no longer displayed or assigned); a
+ * re-assignment for another deadline day is distinct work and stays;
+ * remediation củng cố never collapses into the regular task. */
 const sameAssignmentBusiness=(a:any,b:any):boolean=>{
  if(Boolean(a?.remediation)!==Boolean(b?.remediation))return false;
  const ownerA=String(a?.assignedToUserId||a?.learnerId||a?.participantUserId||"");
@@ -178,7 +180,8 @@ export function dedupeAssignments(rows:any[]):any[]{
  * Caller order is priority (published lessons first in App) unless a
  * later copy is published and the kept one is not; required is
  * OR-merged and alias ids kept so progress recorded under a duplicate
- * id still counts once. Same title in a different category/plan stays. */
+ * id still counts once. Same title in a different category (or with a
+ * different historical plan identity) stays, preserving counts. */
 export function dedupeTopics(rows:any[]):any[]{
  const out:any[]=[];
  // FIX-05 perf: normalize each title once per row. Re-normalizing both
@@ -240,7 +243,7 @@ export function dedupeSessionsById(rows:any[]):any[]{
 export interface TodayTask{
  kind:"assignment"|"remediation"|"exam"|"topic"|"review"|"session"|"spaced"|"done";
  title:string;detail:string;badge:string;topicId?:string;assignmentId?:string;examId?:string;
- lessonVersion?:string;planId?:string;sessionId?:string;reviewRecordId?:string;sourceAttemptId?:string;
+ lessonVersion?:string;sessionId?:string;reviewRecordId?:string;sourceAttemptId?:string;
  dueAt?:string;startsAt?:string;actionable:boolean;overdue:boolean;reminderKey:string;businessKey?:string;
 }
 const dateLabel=(v?:string)=>v?formatViDateTime(v,""):"";
@@ -287,7 +290,7 @@ export function rankTodayTasks(input:{
     a.participantStatus==="in_progress"?"Đang thực hiện":"Chưa bắt đầu"].filter(Boolean).join(" · "),
    badge:overdue?"Quá hạn":a.remediation?"Củng cố":a.required?"Bắt buộc":"Được giao",
    topicId:a.topicId,assignmentId:a.id,lessonVersion:String(a.lessonVersion||a.topicVersion||topic?.version||topic?.versionLabel||"")||undefined,
-   planId:a.planId||topic?.planId,sourceAttemptId:a.sourceAttemptId||a.sourceResultId,
+   sourceAttemptId:a.sourceAttemptId||a.sourceResultId,
    dueAt:Number.isFinite(due)?new Date(due).toISOString():undefined,actionable:true,overdue,
    reminderKey:assignmentBusinessKey(a)},rank,due);
  }
@@ -375,7 +378,7 @@ export function rankTodayTasks(input:{
    detail:[topic.required?"Bài bắt buộc":"Bài tự học",topic.estimatedMinutes?`${topic.estimatedMinutes} phút`:"",
     topic.deadline?`Hạn ${dateLabel(topic.deadline)}`:"",
     statusOf(topic)==="IN_PROGRESS"&&typeof progressOf(topic.id)?.progressPercent==="number"?`Tiến độ ${formatViPercent(progressOf(topic.id).progressPercent,1)}`:""].filter(Boolean).join(" · "),
-   badge,topicId:topic.id,lessonVersion:String(topic.version||topic.versionLabel||"")||undefined,planId:topic.planId,
+   badge,topicId:topic.id,lessonVersion:String(topic.version||topic.versionLabel||"")||undefined,
    dueAt:topic.deadline,actionable:true,overdue,reminderKey:topicBusinessKey(topic)},
    overdue&&topic.required?0:topic.required?6:10,timeOf(topic.deadline));
  }
