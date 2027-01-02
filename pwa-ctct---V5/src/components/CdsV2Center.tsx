@@ -69,9 +69,11 @@ const BUSINESS: Record<RecType, Business> = {
     { key: "effectiveFrom", label: "Hiệu lực từ", kind: "date" }, { key: "effectiveTo", label: "Hiệu lực đến", kind: "date" },
     { key: "unitName", label: "Đơn vị áp dụng" }],
     transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["submitted", "draft", "Trả lại bổ sung"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
+  // Thư viện chỉ là kho chứa: tải lên bằng kéo thả/chọn file, chỉnh sửa
+  // chỉ đổi tên tài liệu. Nguồn/phạm vi/phiên bản/nội dung/đường dẫn và
+  // metadata file/AI được giữ ngầm trong payload, không hiện thành form.
   library: { type: "library", label: "Thư viện", title: "Thư viện", createLabel: "Tải tài liệu lên", fields: [
-    { key: "title", label: "Tên học liệu", placeholder: "Tự lấy từ tên file" }, { key: "source", label: "Nguồn", placeholder: "Tự điền theo đơn vị" }, { key: "scope", label: "Phạm vi sử dụng", placeholder: "Tự điền theo đơn vị" },
-    { key: "versionLabel", label: "Phiên bản", placeholder: "Bản 1" }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
+    { key: "title", label: "Tên tài liệu" }],
     transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
   interactive: { type: "interactive", label: "Lớp tương tác", title: "Câu hỏi trong buổi học", createLabel: "Phát câu hỏi", fields: [
     { key: "sessionId", label: "Buổi học tập trung đã công bố", kind: "session", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan" },
@@ -456,7 +458,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       metadata:{ source:r.payload.source, versionLabel:r.payload.versionLabel, effectiveFrom:r.payload.effectiveFrom,
         effectiveTo:r.payload.effectiveTo, unitName:r.payload.unitName, audience:r.payload.audience } } : null); setDocumentText(""); };
   const payloadFromForm = () => {
-    const payload = { ...form, ...(type === "lesson" ? { contentMethod: lessonMethod } : {}) };
+    // Chỉnh sửa Thư viện chỉ đổi tên; hợp nhất payload cũ trước để nguồn,
+    // phạm vi, phiên bản, nội dung, đường dẫn và metadata file/AI luôn
+    // được giữ ngầm kể cả khi form không còn render các trường đó.
+    const payload = type === "library" && editing
+      ? { ...editing.payload, title: String(form.title || "").trim() }
+      : { ...form, ...(type === "lesson" ? { contentMethod: lessonMethod } : {}) };
     for (const f of biz.fields) if (f.kind === "datetime" && payload[f.key]) payload[f.key] = new Date(payload[f.key]).toISOString();
     if (type === "lesson") {
       // Chỉ lưu số đoạn/metadata khi thật sự có giá trị; trường trống không
@@ -647,6 +654,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       setMsg("Kết luận xử lý phải ghi căn cứ quyết định; hồ sơ không tự thay đổi kết quả gốc."); return;
     }
     if (type === "plan" && form.startsAt && form.endsAt && new Date(form.endsAt) < new Date(form.startsAt)) { setMsg("Thời gian kế hoạch không hợp lệ: kết thúc phải sau hoặc bằng bắt đầu."); return; }
+    if (type === "library" && editing && !String(form.title || "").trim()) { setMsg("Nhập tên tài liệu."); return; }
     if (type === "lesson") {
       if (lessonMethod === "upload" && !form.fileId) { setMsg("Hãy tải file bài giảng lên và chờ thông báo thành công trước khi lưu dự thảo."); return; }
       if (lessonMethod === "direct" && !String(form.content || "").trim() && !String(form.contentRef || "").trim()) { setMsg("Nhập nội dung bài giảng ở Phần hai hoặc đường dẫn học liệu được phép."); return; }
@@ -1223,7 +1231,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
         <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); if (!(type === "library" && !editing)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
-          {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {recordBaseTitle(editing)}</p>}
+          {editing && <p className="font-bold md:col-span-2">{type === "library" ? "Chỉnh sửa tài liệu" : `Chỉnh sửa: ${recordBaseTitle(editing)}`}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
               <legend className="sr-only">Phương thức thêm bài giảng</legend>
@@ -1304,10 +1312,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                       </div>))}
                   </div>)}
               </div>)}
-            {editing?.payload?.fileId && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold md:col-span-2">
-              File: {editing.payload.fileName} · {formatFileSize(editing.payload.fileSize)}
+            {editing && <p role="status" className="text-sm font-semibold md:col-span-2">
+              Trạng thái: {statusVn(editing.status)}{editing.payload?.fileId ? ` · File: ${editing.payload.fileName} · ${formatFileSize(editing.payload.fileSize)}` : ""}
             </p>}
-            {editing && biz.fields.map(f => renderField(f))}
+            {editing && biz.fields.filter(f => f.key === "title").map(f => renderField(f))}
           </> : biz.fields.map(f => renderField(f))}
           <div className="flex flex-wrap gap-2 md:col-span-2">
             {!(type === "library" && !editing) && <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>}
