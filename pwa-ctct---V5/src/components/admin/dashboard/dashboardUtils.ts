@@ -49,7 +49,7 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
   return "neutral";
 };
 
-export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
+export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; remediationNeeded?:number; }
 /**
  * Overview KPI labels/definitions mirror Báo cáo (buildUnifiedReport) so the
  * two screens reconcile at the same period/scope — display only, the stats
@@ -60,11 +60,7 @@ export interface OverviewWork { participation?:{numerator:number;denominator:num
  *   ("Người đã đăng nhập", lượt in the description), not today-only when a
  *   7/30-day range is selected;
  * - lessons: unique completions ("Bài học đã hoàn thành (duy nhất)") with the
- *   raw MARK_COMPLETE event count in the description, as in Báo cáo;
- * - plans: numerator is Báo cáo's "Đã phê duyệt / đang thực hiện" status set,
- *   but the denominator is every registered plan (Overview has no plan
- *   period filter) while Báo cáo's denominator is "Kế hoạch trong kỳ" — the
- *   description states this instead of implying the same fraction.
+ *   raw MARK_COMPLETE event count in the description, as in Báo cáo.
  * Without the event set (legacy summary fallback) labels say exactly what the
  * summary counts (today-only login, completion events), never the Báo cáo
  * definition the value does not follow.
@@ -76,7 +72,6 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
   const rate=denominator&&numerator!==undefined?numerator/denominator*100:undefined;
   const overdue=finiteMetric(work.overdue), averageScore=practice ? (practice.average ?? undefined) : finiteMetric(summary.averageScore);
   const weakLearners=finiteMetric(work.remediationNeeded)??finiteMetric(summary.weakLearners);
-  const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
   const loginEvents=events ? events.filter(event => event.eventType === "LOGIN") : null;
   const loggedInPeople=loginEvents
     ? new Set(loginEvents.map(event => String(event.userId || event.username || "")).filter(Boolean)).size
@@ -94,7 +89,6 @@ export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: 
       ? { id:"completedToday",label:"Bài học đã hoàn thành (duy nhất)",value:uniqueCompletions,tone:"good" as const,description:`${completionEvents.length} sự kiện ghi nhận ${rangeLabel} trong phạm vi đơn vị đã chọn; đếm duy nhất theo người và bài học, cùng định nghĩa với Báo cáo.`}
       : { id:"completedToday",label:"Sự kiện hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good" as const,description:"Số sự kiện ghi nhận hoàn thành; khác chỉ số bài học hoàn thành duy nhất trong Báo cáo khi một bài được ghi nhận nhiều lần."},
     { id:"submissions",label:"Lượt ôn tập có điểm",value:practice ? practice.count : finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Lượt ôn tập duy nhất có điểm ${rangeLabel}, cùng định nghĩa với Báo cáo; số lượt, không phải số người.`},
-    { id:"plans",label:"Kế hoạch đã phê duyệt / đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Tử số theo trạng thái đã phê duyệt/đang thực hiện như Báo cáo; mẫu số là tổng kế hoạch đã đăng ký, không lọc theo kỳ Tổng quan. Báo cáo dùng mẫu số kế hoạch trong kỳ đã chọn nên hai mẫu số có thể khác nhau."},
     loginEvents
       ? { id:"loggedInToday",label:"Người đã đăng nhập",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người ${rangeLabel} trong phạm vi đơn vị đã chọn (${loginEvents.length} lượt đăng nhập), cùng định nghĩa với Báo cáo. Chỉ là thông tin tham khảo.`}
       : { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người hôm nay, không theo lượt${finiteMetric(summary.loginEventsToday)!==undefined?` (${finiteMetric(summary.loginEventsToday)} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
@@ -175,7 +169,7 @@ export const deriveAlerts = (summary: AnalyticsSummary, units: UnitProgressItem[
       title: "Đơn vị chậm tiến độ",
       description: `${canonicalUnitName(unit.unit)} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
       scope: "unit",
-      recommendedAction: "Kiểm tra kế hoạch học tập và phân công đôn đốc."
+      recommendedAction: "Kiểm tra tiến độ học tập và phân công đôn đốc."
     });
   });
   learners.filter(item => item.activityCount === 0).slice(0, 2).forEach(item => {
