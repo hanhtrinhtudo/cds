@@ -293,6 +293,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [scenarioChoice, setScenarioChoice] = useState("");
   const [scenarioRevealed, setScenarioRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Trạng thái lưu tách theo đúng biểu mẫu/bản ghi đang mở. Cờ busy dùng
+  // chung trước đây khiến lưu Chỉnh sửa Thư viện xong, nút Thêm bài giảng
+  // vẫn kẹt “Đang lưu…” (nhất là khi tải lại danh sách chậm) đến reload.
+  const [savingForm, setSavingForm] = useState<string | null>(null);
+  const savingFormRef = useRef<string | null>(null);
+  const [lessonUploading, setLessonUploading] = useState(false);
+  const currentFormKey = `${type}:${editing?.id || "new"}`;
+  const formSaving = savingForm === currentFormKey;
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [listPage, setListPage] = useState(1);
   const [sessionPage, setSessionPage] = useState(1);
@@ -606,7 +614,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (!selectedLessonFile) { setFileStatus("Chưa chọn file bài giảng."); return; }
     const error = validateLessonFile(selectedLessonFile);
     if (error) { setFileStatus(error); return; }
-    setBusy(true); setDocumentCheck(null); setDocumentText("");
+    setLessonUploading(true); setDocumentCheck(null); setDocumentText("");
     setForm((cur:any)=>({ ...cur, aiIndexStatus:"", aiIndexLabel:"", aiIndexTextChars:"", aiChunkCount:"", aiIndexReadableRatio:"", aiIndexChecksum:"", aiExtractorVersion:"", aiIndexedAt:"" }));
     setFileStatus(`Đang tải ${selectedLessonFile.name} (${formatFileSize(selectedLessonFile.size)})…`);
     try {
@@ -631,7 +639,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         effectiveTo: form.effectiveTo, unitName: form.unitName, audience: form.audience });
       applyDocumentCheck(check); setLessonAdvancedOpen(false);
     } catch (e:any) { setFileStatus(e.message || "Tải file thất bại; bài giảng chưa được ghi nhận có file."); }
-    finally { setBusy(false); }
+    finally { setLessonUploading(false); }
   };
   const openLessonFile = async (payload:any, download=false) => {
     try { if (download) await lessonFileService.save(payload.fileId, payload.fileName); else await lessonFileService.open(payload.fileId, payload.fileName); }
@@ -671,19 +679,28 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         setLessonAdvancedOpen(true); setMsg("Hiệu lực đến phải sau hoặc bằng hiệu lực từ."); return;
       }
     }
-    if (busy) return;
-    setBusy(true);
+    if (savingFormRef.current) return;
+    const saveKey = currentFormKey;
+    savingFormRef.current = saveKey; setSavingForm(saveKey);
+    let saved = false;
     try {
       const initialStatus = type === "interactive" ? "question" : type === "register" ? "open" : type === "inspection" ? "prepared" : type === "resolution_task" ? "assigned" : "draft";
       const record = editing
         ? { id: editing.id, version: editing.version, learnerId: editing.learnerId || form.learnerId, status: status || editing.status, ...payloadFromForm() }
         : { id: form.launchId || educationQualityService.createId(type), learnerId: type === "inspection" && form.kind === "inspection" ? undefined : form.learnerId, status: status || initialStatus, ...payloadFromForm() };
       await educationQualityService.saveRecord(type as any, record);
+      saved = true;
       setMsg(editing ? "Đã cập nhật và hiển thị ngay bên dưới." : "Đã tạo và hiển thị ngay bên dưới.");
       if (type === "lesson" && !editing) clearLessonDraft(currentUser?.id);
-      setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState(); await load(); notifyChanged();
+      setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState();
     } catch (e: any) { setMsg(e.message || "Không lưu được dữ liệu."); }
-    finally { setBusy(false); }
+    finally {
+      // Reset ngay khi ghi xong/thất bại, trước khi tải lại danh sách:
+      // load chậm/treo không được giữ nút của biểu mẫu khác ở Đang lưu.
+      if (savingFormRef.current === saveKey) savingFormRef.current = null;
+      setSavingForm(cur => cur === saveKey ? null : cur);
+    }
+    if (saved) { await load(); notifyChanged(); }
   };
   const executeTransition = async (r: any, status: string, payload: any) => {
     try {
@@ -1230,7 +1247,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2></div>
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
-        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); if (!(type === "library" && !editing)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
+        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); if (!(type === "library" && !editing)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !formSaving) closeFormDiscardingDraft(); }}>
           {editing && <p className="font-bold md:col-span-2">{type === "library" ? "Chỉnh sửa tài liệu" : `Chỉnh sửa: ${recordBaseTitle(editing)}`}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
@@ -1253,7 +1270,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                       setFileStatus(f ? `${f.name} · ${formatFileSize(f.size)} · Chưa tải lên` : ""); }} />
                   </label>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={busy || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{form.fileId ? "Thay thế file" : "Tải file lên"}</button>
+                    <button type="button" disabled={lessonUploading || formSaving || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{lessonUploading ? "Đang tải file…" : form.fileId ? "Thay thế file" : "Tải file lên"}</button>
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form)} className={`${btnCls} border bg-white`}>Xem trước / mở kiểm tra</button>}
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form, true)} className={`${btnCls} border bg-white`}>Tải xuống kiểm tra</button>}
                   </div>
@@ -1318,7 +1335,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             {editing && biz.fields.filter(f => f.key === "title").map(f => renderField(f))}
           </> : biz.fields.map(f => renderField(f))}
           <div className="flex flex-wrap gap-2 md:col-span-2">
-            {!(type === "library" && !editing) && <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>}
+            {!(type === "library" && !editing) && <button type="submit" disabled={formSaving || lessonUploading} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{formSaving ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>}
             <button type="button" onClick={closeFormDiscardingDraft} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
           </div>
         </form>
