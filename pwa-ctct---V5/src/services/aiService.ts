@@ -36,6 +36,8 @@ export interface PoliticalAISource {
   versionLabel?: string;
   source?: string;
   scope?: string;
+  documentId?: string;
+  fileId?: string;
 }
 
 export interface PoliticalAIResponse {
@@ -120,6 +122,7 @@ export const getAIModel = () => env("VITE_AI_MODEL") || "gpt-4.1-mini";
 
 const normalizeSources = (value: unknown): PoliticalAISource[] => {
   if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
   return value.map(item => {
     const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
     const sourceType = ["learning", "policy", "exam", "review"].includes(String(row.type))
@@ -134,9 +137,20 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
       title: [baseTitle, versionLabel ? `Phiên bản ${versionLabel}` : "", source ? `Nguồn: ${source}` : "", scope ? `Phạm vi: ${scope}` : ""]
         .filter(Boolean).join(" · "),
       id: row.id ? String(row.id) : undefined,
+      documentId: row.documentId ? String(row.documentId) : undefined,
+      fileId: row.fileId ? String(row.fileId) : undefined,
       url: row.url && /^https:\/\//i.test(String(row.url)) ? String(row.url) : undefined,
       versionLabel, source, scope
     };
+  }).filter(source => {
+    // Một tài liệu chỉ hiện một lần trong Nguồn tham khảo, kể cả khi máy
+    // chủ trả nhiều đoạn của cùng tài liệu (bản cũ/cache).
+    const key = String((source as any).documentId || (source as any).fileId || source.id || "")
+      .replace(/#c\d+$/, "") || source.title.toLowerCase();
+    const dedupeKey = source.id || (source as any).documentId || (source as any).fileId ? key : source.title.toLowerCase();
+    if (seen.has(dedupeKey)) return false;
+    seen.add(dedupeKey);
+    return true;
   });
 };
 
