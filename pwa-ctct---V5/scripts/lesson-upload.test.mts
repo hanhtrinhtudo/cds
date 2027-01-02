@@ -295,6 +295,23 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
     "đổi tên Thư viện giữ ngầm toàn bộ metadata payload cũ");
   assert.ok(ui.includes('type === "library" && editing && !String(form.title || "").trim()'),
     "tên tài liệu trống bị chặn khi chỉnh sửa");
+  // Hồi quy live 9f61fbf: lưu Chỉnh sửa Thư viện không được làm nút
+  // Thêm bài giảng kẹt Đang lưu. State lưu tách theo biểu mẫu/bản ghi,
+  // finally reset trước khi tải lại danh sách; tải file bài giảng có
+  // trạng thái riêng, không dùng cờ busy chung cho nút lưu.
+  for(const needle of ["const [savingForm, setSavingForm]","const savingFormRef",
+    "const currentFormKey = `${type}:${editing?.id || \"new\"}`",
+    "const formSaving = savingForm === currentFormKey",
+    "if (savingFormRef.current) return;","const saveKey = currentFormKey",
+    "setSavingForm(cur => cur === saveKey ? null : cur)",
+    "if (saved) { await load(); notifyChanged(); }",
+    "const [lessonUploading, setLessonUploading]",
+    'disabled={formSaving || lessonUploading}','{formSaving ? "Đang lưu…"'])
+    assert.ok(ui.includes(needle),needle);
+  const saveBlock=ui.slice(ui.indexOf("const save = async"),ui.indexOf("const executeTransition"));
+  assert.ok(saveBlock.indexOf("finally")<saveBlock.indexOf("if (saved) { await load()"),
+    "reset trạng thái lưu trong finally trước khi tải lại danh sách");
+  assert.ok(!saveBlock.includes("setBusy(true)"),"lưu biểu mẫu không dùng cờ busy chung");
   for(const gs of [sources.test,sources.production])
     assert.ok(gs.includes("thông tin mặc định để trống vẫn lưu được")&&gs.includes("payload.versionLabel=String(oldLibrary.versionLabel"),"backend tự điền thông tin Thư viện trống");
   const emptyLibrary=normalizeQualityRecord(
