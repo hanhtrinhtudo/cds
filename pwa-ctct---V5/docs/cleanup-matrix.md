@@ -52,3 +52,10 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 - AI empty state có Tóm tắt/Ôn tập 1 chạm khi đã chọn tài liệu.
 - Preview proxy timeout 25s; AI body cap; Apps Script memoize spreadsheet trong execution.
 - Chưa DONE live: cần upload PR #4, deploy backend TEST, đo Preview/mobile thật.
+
+## Khắc phục live 56511b2: Báo cáo/Người học/AI (02/01/2027)
+- Báo cáo: bỏ cổng chờ examHistory cho mọi nguồn; 6 nguồn chạy song song và hiện từng mục đủ nguồn (mục thiếu nguồn ghi Đang tải, không hiện số một phần; xuất CSV chờ đủ nguồn). Lần mở đầu tái dùng examAttempts đã gồm Admin results, chỉ Làm mới mới truy vấn lại hai backend kỳ. Cache module 2 phút theo tài khoản+khóa báo cáo.
+- Backend một lượt quét: analytics `all=true` (không quét lại sheet mỗi trang cursor), assignment/centralized `all+compact`, quality `includeCounts=false+compact`, audit đọc tối đa 2000 dòng mới nhất + lọc kỳ (bản cũ đọc 1000 dòng đầu).
+- Người học: apiClient fresh 90–120s/stale 10 phút (ghi dữ liệu xóa cache, Làm mới bypass), App join nguồn đang tải, không tải bài đã phát hành mỗi hashchange, bỏ remount theo navigationSequence; persistence progress/quiz/reviews/bookmarks và leaderboard có cache 90s + in-flight dedupe, ghi/nộp bài invalidate.
+- AI Tóm tắt/Ôn tập: tra đúng recordId/fileId đã duyệt với `includeCounts=false`, bỏ type `plan` thừa, timeout 9s trong deadline tổng, cache Blobs bền 5 phút/fallback 30 phút theo backend+hash token+record, preload khi chọn tài liệu làm ấm bản ghi + nội dung. Chỉ dùng sau xác minh phiên/kỳ kiểm tra; citation/RBAC/chặn kỳ kiểm tra giữ nguyên.
+- Đo local: report builder dữ liệu tổng hợp 574 người/5.000 sự kiện/2.000 nhiệm vụ/1.000 hồ sơ/1.000 lượt median 187ms (nút thắt là Apps Script, không phải client); initial JS gzip 179,34 kB; dist 2,1 MB. Cần upload PR #4 + deploy backend TEST rồi đo live thời gian tới mục đầu tiên và tới báo cáo đầy đủ.
