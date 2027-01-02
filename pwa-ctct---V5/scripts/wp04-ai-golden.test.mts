@@ -207,7 +207,8 @@ eq(summarizeGolden(dupSummary).overall, "FAIL", "duplicate case ids never PASS")
 
 // --- Local pipeline simulation (UNIT only, not live): retrieval + verified
 // context + realistic model wording + guard + evaluator over all 25 cases,
-// with decoy records present in the corpus. ---
+// with decoy records present in the corpus (plan_sim is a historical decoy;
+// the published lesson itself carries no planId). ---
 const simTopicId = "topic_wp04_golden_sim";
 const simRecords = [
   { id: "plan_sim", type: "plan", status: "approved", payload: {
@@ -215,7 +216,7 @@ const simRecords = [
     audience: "TEST", program: "TEST WP04 Golden sim program",
     versionLabel: GOLDEN_LESSON.versionLabel, evidenceRef: "fixture" } },
   { id: "lesson_sim", type: "lesson", status: "published", payload: {
-    topicId: simTopicId, planId: "plan_sim", title: GOLDEN_LESSON.title,
+    topicId: simTopicId, title: GOLDEN_LESSON.title,
     content: GOLDEN_LESSON_CONTENT, source: GOLDEN_LESSON.source,
     versionLabel: GOLDEN_LESSON.versionLabel } },
   { id: "lesson_decoy", type: "lesson", status: "published", payload: {

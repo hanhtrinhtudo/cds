@@ -289,7 +289,7 @@ assert.match(mainSource, /Tải lại trang/);
 const qualityCenter = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
 for (const label of [
   "Tổng quan chất lượng",
-  "Kế hoạch bồi dưỡng",
+  "Nhiệm vụ bồi dưỡng",
   "Thảo luận, liên hệ thực tiễn",
   "Đánh giá toàn diện",
   "Ghi mốc đo hiệu quả",

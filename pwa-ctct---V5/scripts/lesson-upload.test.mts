@@ -249,15 +249,17 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
     "!unifiedLibrary && filteredRows.length > 0 && <PaginationControls","biz.transitions.filter(([from]) => from === record.status)"])
     assert.ok(ui.includes(needle),needle);
   for(const needle of ["document-check","document-index","document-text","catalog-audit","document-status"])assert.ok(svc.includes(needle)&&api.includes(needle),needle);
-  // Bài giảng: tải file có sẵn chỉ file + tên + kế hoạch; soạn trực tiếp
+  // Bài giảng: tải file có sẵn chỉ file + tên (không kế hoạch/planId); soạn trực tiếp
   // mới hiện kết cấu GDCT dân quân (Mở đầu/Ý định/Nội dung/Kết luận/
   // Hướng dẫn thảo luận, ôn luyện), thông tin bổ sung thu gọn.
   for(const needle of ["LESSON_STRUCTURE","Mở đầu","Phần một: Ý định bài giảng","Phần hai: Nội dung","Kết luận",
     "Phần ba: Hướng dẫn thảo luận, ôn luyện và hoạt động bổ trợ","methodInstructor","discussionMethodLeader",
-    'lessonMethod === "upload" ? ["title", "planId"]',"titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS"])
+    'lessonMethod === "upload" ? ["title"]',"titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS"])
     assert.ok(ui.includes(needle),needle);
   const lessonForm=ui.slice(ui.indexOf('{type === "lesson" ? lessonMethod'),ui.indexOf('type === "library" ? <>'));
-  assert.ok(lessonForm.indexOf('["title", "planId"]')<lessonForm.indexOf("LESSON_STRUCTURE.map"),"upload tối thiểu trước kết cấu soạn trực tiếp");
+  assert.ok(lessonForm.indexOf('f.key === "title"')<lessonForm.indexOf("LESSON_STRUCTURE.map"),"upload tối thiểu trước kết cấu soạn trực tiếp");
+  assert.ok(!lessonForm.includes("planId") && ui.includes('delete payload.planId'),
+    "form bài giảng không có trường planId; planId lịch sử bị loại khi ghi");
   // Draft form giáo viên qua reload: whitelist theo user, TTL, khôi phục
   // tự mở form, xóa khi lưu/đóng chủ động, không lưu token/File object.
   for(const needle of ["cds_lesson_form_draft:","LESSON_DRAFT_KEYS","LESSON_DRAFT_TTL_MS","readLessonDraft","writeLessonDraft","clearLessonDraft","Đã khôi phục bản nháp bài giảng chưa lưu","cần chọn lại file","closeFormDiscardingDraft","mountedAreaRef"])

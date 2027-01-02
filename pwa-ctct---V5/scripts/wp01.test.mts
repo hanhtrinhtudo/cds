@@ -160,7 +160,8 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
 // Admin Tổng quan reconciliation: KPI 5,88/10 (4 scored practice attempts)
 // must equal the weighted learner averages from the same events; an official
 // 0/10, a mock score, a duplicate and an invalid score never enter either.
-// Login/lesson/plan labels mirror Báo cáo definitions and scope.
+// Login/lesson labels mirror Báo cáo definitions and scope; historical
+// plan totals no longer create an overview KPI.
 {
   const at=new Date().toISOString();
   const ev=(eventId:string,userId:string,eventType:string,score?:number,resourceId="t1")=>({eventId,userId,eventType,resourceId,score,createdAt:at,unit:"Ban CHQS xã Yên Thế"});
@@ -173,7 +174,7 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
     ev("done3","tl","MARK_COMPLETE",undefined,"t1")] as any;
   const users=[lcUser,{id:"tl",fullName:"Learner TL",email:"tl@test",role:"member",organizationName:"Ban CHQS xã Yên Thế"} as any];
   const rows=deriveLearners(events,users);
-  const kpis=deriveKpis({loggedInToday:1,loginEventsToday:1,completedTopics:99} as any,true,{plansActive:1,plansTotal:3},"30d",events);
+  const kpis=deriveKpis({loggedInToday:1,loginEventsToday:1,completedTopics:99} as any,true,{plansActive:1,plansTotal:3} as any,"30d",events);
   const kpiAvg=Number(kpis.find(k=>k.id==="averageScore")?.value);
   assert.equal(Math.round(kpiAvg*100)/100,5.88);
   assert.equal(kpis.find(k=>k.id==="averageScore")?.label,"Điểm ôn tập trung bình");
@@ -190,15 +191,14 @@ console.log("PASS WP01 final technical learner weak from reviews 11/20 + scope l
   const done=kpis.find(k=>k.id==="completedToday");
   assert.deepEqual([done?.label,done?.value],["Bài học đã hoàn thành (duy nhất)",2]); // unique, not 3 events / summary 99
   assert.match(String(done?.description),/3 sự kiện ghi nhận/);
-  const plans=kpis.find(k=>k.id==="plans");
-  assert.deepEqual([plans?.label,plans?.value],["Kế hoạch đã phê duyệt / đang thực hiện","1/3"]);
-  assert.match(String(plans?.description),/tổng kế hoạch đã đăng ký/);
-  assert.match(String(plans?.description),/Kế hoạch trong kỳ|kế hoạch trong kỳ/);
+  assert.equal(kpis.find(k=>k.id==="plans"),undefined);
+  assert.ok(!kpis.some(k=>/kế hoạch|nghị quyết/i.test(`${k.label} ${k.description || ""}`)),
+    "Tổng quan không còn KPI Kế hoạch/Nhiệm vụ nghị quyết dù dữ liệu lịch sử còn plansActive/plansTotal");
   // Legacy summary fallback labels state what the value actually counts.
   const legacy=deriveKpis({loggedInToday:2,loginEventsToday:9,completedTopics:7} as any,true,{},"30d");
   assert.equal(legacy.find(k=>k.id==="loggedInToday")?.label,"Người đã đăng nhập hôm nay");
   assert.equal(legacy.find(k=>k.id==="completedToday")?.label,"Sự kiện hoàn thành bài học");
-  console.log("PASS Admin Tổng quan KPI/learner/Báo cáo reconciliation 5,88 + plan/login/lesson labels");
+  console.log("PASS Admin Tổng quan KPI/learner/Báo cáo reconciliation 5,88 + login/lesson labels, no plan KPI");
 }
 
 // BUG-08: Netlify UI env overriding netlify.toml must not strip preview backend

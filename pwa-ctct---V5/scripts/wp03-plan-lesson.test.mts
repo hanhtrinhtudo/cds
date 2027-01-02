@@ -1,10 +1,10 @@
-// WP-03 batch 1 — PLAN01-04 / LES01-04 behavioral tests.
+// WP-03 batch 1 — Kế hoạch/Nghị quyết đã gỡ + LES01-04 behavioral tests.
 // Exercises the shared backend rules (MemoryQualityStore, same code path as
 // server.ts via educationQualityRepository) and the Apps Script mirror
 // qualityPlanLessonAssert_ extracted from both TEST and Production sources.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MemoryQualityStore } from "../src/utils/educationQualityRecords.ts";
+import { MemoryQualityStore, qualityCounts } from "../src/utils/educationQualityRecords.ts";
 
 const unit = "Ban CHQS xã Yên Thế";
 const admin = { id: "a1", role: "admin", organizationName: unit };
@@ -19,73 +19,70 @@ const planPayload = {
   startsAt: "2026-01-01T08:00:00.000Z", endsAt: "2026-03-31T08:00:00.000Z",
   evidenceRef: "Quyết định phê duyệt số 01",
 };
-const lessonPayload = (planId: string) => ({
-  title: "Bài 1: Nhiệm vụ DQTV", planId, source: "Tài liệu đã duyệt",
+const lessonPayload = (extra: any = {}) => ({
+  title: "Bài 1: Nhiệm vụ DQTV", source: "Tài liệu đã duyệt",
   instructor: "Chính trị viên", versionLabel: "Bản 1", objective: "Nắm nhiệm vụ",
-  contentMethod: "direct", content: "Nội dung bài giảng.", reviewQuestions: "Nhiệm vụ chính là gì?",
+  contentMethod: "direct", content: "Nội dung bài giảng.", reviewQuestions: "Nhiệm vụ chính là gì?", ...extra,
 });
 
 let passed = 0;
 const ok = (name: string, fn: () => void) => { fn(); passed++; console.log(`PASS ${name}`); };
 const code = (fn: () => void) => { try { fn(); } catch (e: any) { return e.code || e.message; } throw new Error("expected throw"); };
 
-// ---------- PLAN01: period + completeness ----------
-ok("PLAN01 approved plan needs audience/program/period/evidence", () => {
+// ---------- PLAN/RESOLUTION REMOVED ----------
+ok("PLAN-REMOVED new plan/resolution writes blocked for every role", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  assert.equal(code(() => s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: { title: "K", basis: "B", approver: "A" } })), "PLAN_INCOMPLETE");
-  assert.equal(code(() => s.upsert(admin, { id: "p1", type: "plan", status: "draft", payload: { ...planPayload, endsAt: "2025-12-01T08:00:00.000Z" } })), "PLAN_PERIOD_INVALID");
-  const p = s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload }).record;
-  assert.equal(p.status, "approved");
-  assert.match(String(p.payload.history), /"action":"approved"/);
+  for (const actor of [admin, officer, instructor, learner])
+    assert.equal(code(() => s.upsert(actor, { id: `p-${actor.id}`, type: "plan", status: "draft", payload: planPayload })), "FEATURE_REMOVED");
+  assert.equal(code(() => s.upsert(admin, { id: "r1", type: "resolution_task", learnerId: "u1", status: "assigned",
+    payload: { learnerId: "u1", title: "Nghị quyết", basis: "QĐ19", dueDate: "2026-02-01" } })), "FEATURE_REMOVED");
 });
-
-// ---------- PLAN02: duplicate live plan ----------
-ok("PLAN02 duplicate live plan rejected, closed plan may be reissued", () => {
+ok("PLAN-REMOVED historical migration readable but excluded from counts", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  assert.equal(code(() => s.upsert(admin, { id: "p2", type: "plan", status: "draft", payload: { ...planPayload, title: "  kế hoạch gdct quý i " } })), "PLAN_DUPLICATE");
-  // Non-overlapping period with same title/basis is a different plan.
-  s.upsert(admin, { id: "p3", type: "plan", status: "draft", payload: { ...planPayload, startsAt: "2026-04-01T08:00:00.000Z", endsAt: "2026-06-30T08:00:00.000Z" } });
+  const migrated = s.migrate(admin, "batch-lich-su-plan-resolution", [
+    { id: "p-history", type: "plan", status: "approved", payload: planPayload },
+    { id: "r-history", type: "resolution_task", learnerId: "u1", status: "assigned",
+      payload: { learnerId: "u1", title: "Nghị quyết lịch sử", basis: "QĐ19", planId: "p-history", dueDate: "2026-02-01" } },
+  ]);
+  assert.deepEqual([migrated.created, migrated.errors.length], [2, 0]);
+  assert.ok(s.list(admin).some(r => r.id === "p-history") && s.list(admin).some(r => r.id === "r-history"));
+  const counts = qualityCounts([...s.records.values()]);
+  assert.deepEqual([counts.total, counts.byType.plan, counts.byType.resolution_task], [0, undefined, undefined]);
+  assert.ok(!("resolution" in counts));
 });
-
-// ---------- PLAN03: authority + immutability ----------
-ok("PLAN03 instructor cannot approve; approved/closed plan immutable", () => {
+ok("PLAN-REMOVED historical records cannot be updated through normal write", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(instructor, { id: "p1", type: "plan", status: "draft", payload: planPayload });
-  s.upsert(instructor, { id: "p1", type: "plan", status: "registered", payload: planPayload }, 1);
-  assert.equal(code(() => s.upsert(instructor, { id: "p1", type: "plan", status: "approved", payload: planPayload }, 2)), "FORBIDDEN");
-  const approved = s.upsert(officer, { id: "p1", type: "plan", status: "approved", payload: planPayload }, 2).record;
-  assert.equal(code(() => s.upsert(officer, { id: "p1", type: "plan", status: "approved", payload: { ...planPayload, program: "Sửa sau duyệt" } }, approved.version)), "PLAN_APPROVED_IMMUTABLE");
-  const active = s.upsert(officer, { id: "p1", type: "plan", status: "active", payload: approved.payload }, approved.version).record;
-  const closed = s.upsert(officer, { id: "p1", type: "plan", status: "closed", payload: active.payload }, active.version).record;
-  assert.equal(code(() => s.upsert(officer, { id: "p1", type: "plan", status: "closed", payload: { ...closed.payload, title: "Đổi tên" } }, closed.version)), "PLAN_CLOSED");
-  assert.throws(() => s.upsert(learner, { id: "px", type: "plan", status: "draft", payload: planPayload }), /quản lý/);
+  s.migrate(admin, "batch-lich-su-2", [
+    { id: "p-history", type: "plan", status: "approved", payload: planPayload },
+    { id: "r-history", type: "resolution_task", learnerId: "u1", status: "assigned",
+      payload: { learnerId: "u1", title: "Nghị quyết lịch sử", basis: "QĐ19", planId: "p-history", dueDate: "2026-02-01" } },
+  ]);
+  assert.equal(code(() => s.upsert(admin, { id: "p-history", type: "plan", status: "active", payload: planPayload }, 1)), "FEATURE_REMOVED");
+  assert.equal(code(() => s.upsert(admin, { id: "r-history", type: "resolution_task", learnerId: "u1", status: "in_progress",
+    payload: { learnerId: "u1", title: "Nghị quyết lịch sử", basis: "QĐ19", planId: "p-history", dueDate: "2026-02-01", actionPlan: "Hành động" } }, 1)), "FEATURE_REMOVED");
 });
-
-// ---------- PLAN04: close guard + expired activation ----------
-ok("PLAN04 cannot close with unfinished lessons; cannot activate expired plan", () => {
+ok("PLAN-REMOVED lesson lifecycle does not need a plan; stale planId dropped", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  const p = s.upsert(admin, { id: "p1", type: "plan", status: "active", payload: planPayload }).record;
-  s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload("p1") });
-  assert.equal(code(() => s.upsert(admin, { id: "p1", type: "plan", status: "closed", payload: p.payload }, p.version)), "PLAN_HAS_UNFINISHED_LESSONS");
-  const s2 = new MemoryQualityStore({ now: "2026-05-01T08:00:00.000Z" });
-  assert.equal(code(() => s2.upsert(admin, { id: "p9", type: "plan", status: "active", payload: planPayload })), "PLAN_PERIOD_ENDED");
+  const draft = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload({ planId: "p-history" }) }).record;
+  assert.equal(draft.payload.planId, undefined);
+  const sub = s.upsert(admin, { id: "l1", type: "lesson", status: "submitted", payload: draft.payload }, draft.version).record;
+  const appr = s.upsert(admin, { id: "l1", type: "lesson", status: "approved", payload: sub.payload }, sub.version).record;
+  assert.equal(s.upsert(admin, { id: "l1", type: "lesson", status: "published", payload: appr.payload }, appr.version).record.status, "published");
 });
 
 // ---------- LES01: completeness + content method ----------
 ok("LES01 submit/publish need instructor/version/objective/content; upload needs file", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  const bare = { title: "Bài trống", planId: "p1", source: "Tài liệu" };
+  const bare = { title: "Bài trống", source: "Tài liệu" };
   s.upsert(instructor, { id: "l1", type: "lesson", status: "draft", payload: bare });
   assert.equal(code(() => s.upsert(instructor, { id: "l1", type: "lesson", status: "submitted", payload: bare }, 1)), "LESSON_INCOMPLETE");
-  const uploadNoFile = { ...lessonPayload("p1"), contentMethod: "upload", content: "" };
+  const uploadNoFile = { ...lessonPayload(), contentMethod: "upload", content: "" };
   assert.equal(code(() => s.upsert(instructor, { id: "l1", type: "lesson", status: "submitted", payload: uploadNoFile }, 1)), "LESSON_INCOMPLETE");
   const upload = { ...uploadNoFile, fileId: "file_1", fileName: "bai1.pdf" };
   const submitted = s.upsert(instructor, { id: "l1", type: "lesson", status: "submitted", payload: upload }, 1).record;
   assert.equal(submitted.status, "submitted");
   // Publish additionally needs review questions.
-  const noQuestions = { ...lessonPayload("p1"), reviewQuestions: "" };
+  const noQuestions = { ...lessonPayload(), reviewQuestions: "" };
   s.upsert(instructor, { id: "l2", type: "lesson", status: "draft", payload: { ...noQuestions, title: "Bài 2" } });
   s.upsert(instructor, { id: "l2", type: "lesson", status: "submitted", payload: { ...noQuestions, title: "Bài 2" } }, 1);
   s.upsert(officer, { id: "l2", type: "lesson", status: "approved", payload: { ...noQuestions, title: "Bài 2" } }, 2);
@@ -96,10 +93,9 @@ ok("LES01 submit/publish need instructor/version/objective/content; upload needs
 const LESSON_KEYS = "opening,requirement,outline,methodInstructor,methodLearner,durationTotal,durationClass,durationDiscussion,place,references,conclusion,discussionMethodLeader,discussionMethodLearner,discussionReadTime,discussionSelfTime,discussionTime,discussionPlace,discussionLead,supplementaryActivity,author,audience,unitName,effectiveFrom,effectiveTo,knowledgeUnit,knowledgeAudience,aiIndexStatus,aiIndexLabel,aiIndexTextChars,aiIndexReadableRatio,aiIndexChecksum,aiExtractorVersion,aiIndexedAt,aiChunkCount".split(",");
 ok("LES01b upload+file submitted/approved/published without objective/reviewQuestions; keys preserved", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
   const structured: Record<string, string> = {};
   for (const k of LESSON_KEYS) structured[k] = `v-${k}`;
-  const upload = { title: "Bài tải file", planId: "p1", source: "Tài liệu đã duyệt",
+  const upload = { title: "Bài tải file", source: "Tài liệu đã duyệt",
     instructor: "Chính trị viên", versionLabel: "Bản 1", contentMethod: "upload",
     fileId: "file_1", fileName: "bai.pdf", objective: "", reviewQuestions: "", ...structured };
   const draft = s.upsert(admin, { id: "lu", type: "lesson", status: "draft", payload: upload }).record;
@@ -113,8 +109,7 @@ ok("LES01b upload+file submitted/approved/published without objective/reviewQues
 });
 ok("LES01c direct submitted needs objective+content, published needs reviewQuestions", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  const direct = { ...lessonPayload("p1"), reviewQuestions: "" };
+  const direct = { ...lessonPayload(), reviewQuestions: "" };
   assert.equal(code(() => s.upsert(admin, { id: "ld", type: "lesson", status: "submitted", payload: { ...direct, objective: "" } })), "LESSON_INCOMPLETE");
   assert.equal(code(() => s.upsert(admin, { id: "ld", type: "lesson", status: "submitted", payload: { ...direct, content: "", contentRef: "" } })), "LESSON_INCOMPLETE");
   const draft = s.upsert(admin, { id: "ld", type: "lesson", status: "draft", payload: direct }).record;
@@ -124,8 +119,7 @@ ok("LES01c direct submitted needs objective+content, published needs reviewQuest
 });
 ok("LES04b structured keys locked after submit; aiIndex metadata may refresh", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  const payload = { ...lessonPayload("p1"), opening: "Mở đầu", discussionLead: "Chính trị viên", aiIndexStatus: "ready" };
+  const payload = { ...lessonPayload(), opening: "Mở đầu", discussionLead: "Chính trị viên", aiIndexStatus: "ready" };
   const draft = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload }).record;
   const sub = s.upsert(admin, { id: "l1", type: "lesson", status: "submitted", payload }, draft.version).record;
   assert.equal(code(() => s.upsert(admin, { id: "l1", type: "lesson", status: "submitted", payload: { ...sub.payload, opening: "Sửa mở đầu" } }, sub.version)), "LESSON_LOCKED");
@@ -137,9 +131,8 @@ ok("LES04b structured keys locked after submit; aiIndex metadata may refresh", (
 // ---------- LES02: review authority, return note, self-approval ----------
 ok("LES02 return needs note; instructor/self cannot approve", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  s.upsert(officer, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload("p1") });
-  const sub = s.upsert(officer, { id: "l1", type: "lesson", status: "submitted", payload: lessonPayload("p1") }, 1).record;
+  s.upsert(officer, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload() });
+  const sub = s.upsert(officer, { id: "l1", type: "lesson", status: "submitted", payload: lessonPayload() }, 1).record;
   assert.equal(code(() => s.upsert(instructor, { id: "l1", type: "lesson", status: "approved", payload: sub.payload }, sub.version)), "FORBIDDEN");
   assert.equal(code(() => s.upsert(officer, { id: "l1", type: "lesson", status: "approved", payload: sub.payload }, sub.version)), "FORBIDDEN"); // self-approval
   assert.equal(code(() => s.upsert(officer2, { id: "l1", type: "lesson", status: "draft", payload: sub.payload }, sub.version)), "REVIEW_NOTE_REQUIRED");
@@ -158,16 +151,15 @@ ok("LES02 return needs note; instructor/self cannot approve", () => {
 // ---------- LES03: duplicate version / single published ----------
 ok("LES03 duplicate version rejected; retire old before publishing new", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload("p1") });
-  assert.equal(code(() => s.upsert(admin, { id: "l2", type: "lesson", status: "draft", payload: lessonPayload("p1") })), "LESSON_DUPLICATE");
-  const v2 = { ...lessonPayload("p1"), versionLabel: "Bản 2", content: "Nội dung bản 2." };
+  s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload() });
+  assert.equal(code(() => s.upsert(admin, { id: "l2", type: "lesson", status: "draft", payload: lessonPayload() })), "LESSON_DUPLICATE");
+  const v2 = { ...lessonPayload(), versionLabel: "Bản 2", content: "Nội dung bản 2." };
   s.upsert(admin, { id: "l2", type: "lesson", status: "draft", payload: v2 });
-  for (const [id, payload] of [["l1", lessonPayload("p1")], ["l2", v2]] as const) {
+  for (const [id, payload] of [["l1", lessonPayload()], ["l2", v2]] as const) {
     s.upsert(admin, { id, type: "lesson", status: "submitted", payload }, 1);
     s.upsert(admin, { id, type: "lesson", status: "approved", payload }, 2);
   }
-  const pub1 = s.upsert(admin, { id: "l1", type: "lesson", status: "published", payload: lessonPayload("p1") }, 3).record;
+  const pub1 = s.upsert(admin, { id: "l1", type: "lesson", status: "published", payload: lessonPayload() }, 3).record;
   assert.equal(code(() => s.upsert(admin, { id: "l2", type: "lesson", status: "published", payload: v2 }, 3)), "LESSON_VERSION_PUBLISHED");
   s.upsert(admin, { id: "l1", type: "lesson", status: "retired", payload: pub1.payload }, pub1.version);
   assert.equal(s.upsert(admin, { id: "l2", type: "lesson", status: "published", payload: v2 }, 3).record.status, "published");
@@ -176,9 +168,8 @@ ok("LES03 duplicate version rejected; retire old before publishing new", () => {
 // ---------- LES04: locked after submit ----------
 ok("LES04 submitted/approved/published/retired content locked, draft editable", () => {
   const s = new MemoryQualityStore({ now: "2026-01-15T08:00:00.000Z" });
-  s.upsert(admin, { id: "p1", type: "plan", status: "approved", payload: planPayload });
-  const draft = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload("p1") }).record;
-  const edited = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: { ...lessonPayload("p1"), content: "Sửa khi dự thảo." } }, draft.version).record;
+  const draft = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: lessonPayload() }).record;
+  const edited = s.upsert(admin, { id: "l1", type: "lesson", status: "draft", payload: { ...lessonPayload(), content: "Sửa khi dự thảo." } }, draft.version).record;
   const sub = s.upsert(admin, { id: "l1", type: "lesson", status: "submitted", payload: edited.payload }, edited.version).record;
   assert.equal(code(() => s.upsert(admin, { id: "l1", type: "lesson", status: "submitted", payload: { ...sub.payload, content: "Sửa sau trình duyệt" } }, sub.version)), "LESSON_LOCKED");
   const appr = s.upsert(admin, { id: "l1", type: "lesson", status: "approved", payload: sub.payload }, sub.version).record;
@@ -205,33 +196,33 @@ for (const [label, path] of [
   ["TEST", "../docs/apps-script/CDS_PHASE02_TEST_APPS_SCRIPT.gs"],
   ["PROD-source", "../docs/apps-script/PTKV3_APPS_SCRIPT_VAN_HANH_THAT.gs"],
 ] as const) {
-  ok(`Apps Script ${label} mirror enforces PLAN01/LES01/LES02`, () => {
+  ok(`Apps Script ${label} mirror enforces PLAN-REMOVED/LES01/LES02`, () => {
     const src = readFileSync(new URL(path, import.meta.url), "utf8");
-    assert.match(src, /lesson:\['title','planId','source'\]/, `${label}: lesson creation must not require reviewNote/history`);
+    assert.match(src, /lesson:\['title','source'\]/, `${label}: lesson creation không còn yêu cầu planId`);
+    assert.ok(src.includes("FEATURE_REMOVED") && src.includes("['plan','resolution_task']"), `${label}: chặn ghi mới plan/resolution_task`);
+    assert.ok(src.includes("delete next.payload.planId"), `${label}: xóa planId lịch sử khỏi lesson/interactive/register`);
     const assertWrite = extractHelper(path);
     const rec = (type: string, status: string, payload: any, extra: any = {}) =>
       ({ id: extra.id || "x1", type, status, unit, learnerId: "", createdBy: extra.createdBy || "o1", payload });
-    assert.throws(() => assertWrite(officer, rec("plan", "approved", { title: "K", basis: "B", approver: "A" }), null, []), /PLAN_INCOMPLETE/);
-    const plan = rec("plan", "approved", planPayload, { id: "p1" });
-    assertWrite(officer, plan, null, []);
-    assert.match(String(plan.payload.history), /approved/);
-    assert.throws(() => assertWrite(instructor, rec("lesson", "submitted", { title: "B", planId: "p1", source: "S" }), null, [plan]), /LESSON_INCOMPLETE/);
-    const submitted = rec("lesson", "submitted", lessonPayload("p1"), { id: "l1", createdBy: "o1" });
-    assert.throws(() => assertWrite(officer, rec("lesson", "approved", lessonPayload("p1"), { id: "l1", createdBy: "o1" }), submitted, [plan]), /FORBIDDEN/);
-    assert.throws(() => assertWrite(officer2, rec("lesson", "draft", lessonPayload("p1"), { id: "l1", createdBy: "o1" }), submitted, [plan]), /REVIEW_NOTE_REQUIRED/);
+    const historicalPlan = rec("plan", "approved", planPayload, { id: "p-history" });
+    assert.throws(() => assertWrite(instructor, rec("lesson", "submitted", { title: "B", source: "S" }), null, [historicalPlan]), /LESSON_INCOMPLETE/);
+    assertWrite(instructor, rec("lesson", "draft", lessonPayload({ planId: "p-history" }), { id: "l-history" }), null, [historicalPlan]);
+    const submitted = rec("lesson", "submitted", lessonPayload(), { id: "l1", createdBy: "o1" });
+    assert.throws(() => assertWrite(officer, rec("lesson", "approved", lessonPayload(), { id: "l1", createdBy: "o1" }), submitted, [historicalPlan]), /FORBIDDEN/);
+    assert.throws(() => assertWrite(officer2, rec("lesson", "draft", lessonPayload(), { id: "l1", createdBy: "o1" }), submitted, [historicalPlan]), /REVIEW_NOTE_REQUIRED/);
     // Whitelist lesson đủ 34 keys cấu trúc/AI index.
     const lessonFields = src.match(/lesson:\[([^\]]*)\]/)?.[1] || "";
     for (const k of LESSON_KEYS) assert.ok(lessonFields.includes(`'${k}'`), `${label}: lesson whitelist missing ${k}`);
     // Upload có file: published không objective/reviewQuestions vẫn qua; direct thì không.
-    const uploadPub = { ...lessonPayload("p1"), title: "Bài tải file", contentMethod: "upload", content: "",
+    const uploadPub = { ...lessonPayload(), title: "Bài tải file", contentMethod: "upload", content: "",
       fileId: "file_1", fileName: "bai.pdf", objective: "", reviewQuestions: "", opening: "Mở đầu" };
     const approvedUpload = rec("lesson", "approved", uploadPub, { id: "lu", createdBy: "o1" });
-    assertWrite(admin, rec("lesson", "published", { ...uploadPub }, { id: "lu", createdBy: "o1" }), approvedUpload, [plan]);
-    assert.throws(() => assertWrite(admin, rec("lesson", "published", { ...uploadPub, opening: "Sửa" }, { id: "lu", createdBy: "o1" }), approvedUpload, [plan]), /LESSON_LOCKED/);
-    assert.throws(() => assertWrite(admin, rec("lesson", "submitted", { ...lessonPayload("p1"), objective: "" }, { id: "ld" }), null, [plan]), /LESSON_INCOMPLETE/);
-    assert.throws(() => assertWrite(admin, rec("lesson", "published", { ...lessonPayload("p1"), reviewQuestions: "" }, { id: "ld" }),
-      rec("lesson", "approved", { ...lessonPayload("p1"), reviewQuestions: "" }, { id: "ld" }), [plan]), /LESSON_INCOMPLETE/);
+    assertWrite(admin, rec("lesson", "published", { ...uploadPub }, { id: "lu", createdBy: "o1" }), approvedUpload, [historicalPlan]);
+    assert.throws(() => assertWrite(admin, rec("lesson", "published", { ...uploadPub, opening: "Sửa" }, { id: "lu", createdBy: "o1" }), approvedUpload, [historicalPlan]), /LESSON_LOCKED/);
+    assert.throws(() => assertWrite(admin, rec("lesson", "submitted", { ...lessonPayload(), objective: "" }, { id: "ld" }), null, [historicalPlan]), /LESSON_INCOMPLETE/);
+    assert.throws(() => assertWrite(admin, rec("lesson", "published", { ...lessonPayload(), reviewQuestions: "" }, { id: "ld" }),
+      rec("lesson", "approved", { ...lessonPayload(), reviewQuestions: "" }, { id: "ld" }), [historicalPlan]), /LESSON_INCOMPLETE/);
   });
 }
 
-console.log(`WP03 PLAN-LESSON PASS ${passed}/${passed}`);
+console.log(`WP03 PLAN-REMOVED + LESSON PASS ${passed}/${passed}`);

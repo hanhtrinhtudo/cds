@@ -215,13 +215,13 @@ ok(examInLearnerScope({ assignedOrganizationIds: ["org-bo"] },
 ok(!examInLearnerScope({ assignedOrganizationIds: ["org-sibling"] },
   { ...learner, organizationPath: "org-qk/org-bo/org-yt" }),
   "sibling organization stays out of scope");
-// Assignment/topic/session/spaced secondary identity.
+// Assignment/topic/session/spaced secondary identity (planId chỉ là khóa lịch sử của assignment cũ).
 eq(dedupeAssignments([
   { id: "AP1", assignmentId: "A1", topicId: "T1", planId: "P1", required: false, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
   { id: "AP2", assignmentId: "A2", topicId: "T1", planId: "P1", required: true, participantStatus: "completed", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
   { id: "AP3", assignmentId: "A3", topicId: "T1", planId: "P2", required: true, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
   { id: "AP4", assignmentId: "A4", topicId: "T1", planId: "P1", remediation: true, participantStatus: "not_started", deadline: iso(now + 86400e3), assignedToUserId: "u1" },
-] as any).length, 3, "same topic+plan+deadline assignment deduped; other plan + remediation kept");
+] as any).length, 3, "same topic+historical-plan+deadline assignment deduped; other historical identity + remediation kept");
 const topicDupes = dedupeTopics([
   { id: "lesson_1", title: "Bài 1: Đảng lãnh đạo", required: false, editorialStatus: "published", category: "political" },
   { id: "T1", title: "bai 1 dang lanh dao", required: true, editorialStatus: "published", category: "political" },
@@ -348,8 +348,8 @@ ok(!guardAIAnswer("Kết luận bịa không có nguồn.", []).ok, "ungrounded 
 const verifier = readFileSync(new URL("../src/components/Wp04BrowserVerifier.tsx", import.meta.url), "utf8");
 ok(verifier.includes("deploy-preview-4--cdspct.netlify.app") && verifier.includes("wp04_verify"), "verifier TEST gate");
 ok(!verifier.includes("cdspct.netlify.app/\""), "verifier no Production path");
-for (const token of ['militiaCategory: "on_site"', "basis:", "approver:", "audience:",
-  "expectedVersion: approvedLesson.record.version", "lessonId, lessonTitle",
+for (const token of ['militiaCategory: "on_site"', 'type: "lesson"', "lessonId, lessonTitle",
+  "expectedVersion: approvedLesson.record.version",
   "expectedVersion: submittedReflection.record.version",
   "expectedVersion: returnedReflection.record.version",
   "expectedVersion: resubmittedReflection.record.version",
@@ -405,6 +405,7 @@ for (const token of [
 // Safety rails: no existing-user password reset, no register lock/unlock,
 // no token/password in evidence, synthetic learners only.
 for (const forbidden of [
+  'type: "plan"', 'type: "resolution_task"', "planId", "Kế hoạch", "Nhiệm vụ nghị quyết",
   "admin_reset_password", "register_lock", "register_unlock",
   'status: "locked"', "localStorage.setItem(\"app_auth_token\"",
 ]) {

@@ -140,7 +140,7 @@ check("thi đua: chọn người học chính thức, dedupe, không phê duyệ
   assert.throws(() => store.upsert(officer, { ...rec, status: "announced", payload: { ...announced.payload, evidence: "Sửa sau biểu dương" } }, 3), /đã biểu dương/);
 });
 
-check("không trùng sổ đăng ký/phúc tra/nhiệm vụ nghị quyết/câu hỏi tương tác", () => {
+check("không trùng sổ đăng ký/phúc tra/câu hỏi tương tác không plan", () => {
   const store = new MemoryQualityStore({
     questions: [{ id: "q1", questionText: "Câu 1", options: ["A", "B"], correctAnswers: [0] }],
     sessions: [{ id: "s1", status: "published", startsAt: "2026-12-25T01:00:00Z", endsAt: "2026-12-25T03:00:00Z" }],
@@ -158,7 +158,8 @@ check("không trùng sổ đăng ký/phúc tra/nhiệm vụ nghị quyết/câu 
   const insDup=store.upsert(officer, { id: "ins2", ...inspection }); assert.equal(insDup.idempotent,true); assert.equal(insDup.record.id,"ins1");
   const prompt = { type: "interactive", status: "question",
     payload: { kind: "prompt", sessionId: "s1", phase: "pre", questionId: "q1", opensAt: "2026-12-25T01:30:00Z", closesAt: "2026-12-25T02:30:00Z" } };
-  store.upsert(officer, { id: "prompt1", ...prompt });
+  const storedPrompt = store.upsert(officer, { id: "prompt1", ...prompt }).record;
+  assert.equal(storedPrompt.payload.planId, undefined, "interactive prompt không cần/lưu planId");
   assert.throws(() => store.upsert(officer, { id: "prompt2", ...prompt }), /không phát trùng/);
   // attendance guard + idempotent answer
   const absent = { ...learner, id: "learner2" };
