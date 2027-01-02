@@ -24,6 +24,7 @@ export default defineConfig(() => {
       __CDS_DEPLOY_ID__: JSON.stringify((process.env.DEPLOY_ID || '').trim()),
       __CDS_BUILD_CONTEXT__: JSON.stringify((process.env.CONTEXT || '').trim()),
     },
+    build: { rollupOptions: { output: { manualChunks: (id: string) => /node_modules\/(react|react-dom|scheduler)\//.test(id) ? "vendor" : undefined } } },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
