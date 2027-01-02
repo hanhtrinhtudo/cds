@@ -37,7 +37,7 @@ assert.equal(expectedLessonFileEnvironment({ VITE_DEPLOY_CONTEXT: "production", 
 assert.equal(expectedLessonFileEnvironment({}), "");
 
 const ui = readFileSync(new URL("../src/components/CdsV2Center.tsx", import.meta.url), "utf8");
-for (const text of ["Thêm bài giảng", "Tải bài giảng có sẵn", "Soạn nội dung trực tiếp", "Thay thế file", "Xem trước / mở kiểm tra", "chưa chia sẻ công khai"]) assert.ok(ui.includes(text), text);
+for (const text of ["Thêm bài giảng", "Tải bài giảng có sẵn", "Soạn nội dung trực tiếp", "Thay thế file", "Xem trước / mở kiểm tra", "Đã tải file lên."]) assert.ok(ui.includes(text), text);
 
 // FILE01-04 server: static contract in both Apps Script sources
 const sources: Record<string, string> = {};
@@ -235,22 +235,29 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   const ui=readFileSync(new URL("../src/components/CdsV2Center.tsx",import.meta.url),"utf8");
   const svc=readFileSync(new URL("../src/services/lessonFileService.ts",import.meta.url),"utf8");
   const api=readFileSync(new URL("../netlify/functions/api.ts",import.meta.url),"utf8");
-  for(const needle of ["Rà soát toàn kho","Xem nội dung AI đọc","Kiểm tra lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {unifiedLibraryItems.filter","libraryBusy||loading"])
+  // Thư viện chỉ là kho chứa: không nhấn AI đọc/lập chỉ mục trên giao
+  // diện (kiểm tra/lập chỉ mục ngầm khi tải lên vẫn giữ ở service/backend).
+  for(const needle of ["Rà soát toàn kho","Xem nội dung AI đọc","Tự kiểm tra AI và lập chỉ mục","Thông tin mặc định (không bắt buộc)","AI: {label}","đoạn`"])
+    assert.ok(!ui.includes(needle),`Thư viện không hiện thừa: ${needle}`);
+  for(const needle of ["aiIndexStatus","Chưa phát hành được","resetDocumentFormState","documentLibraryService.check"])
     assert.ok(ui.includes(needle),needle);
   // Thư viện quản trị một danh sách chung duy nhất: không heading Kho tri
   // thức riêng, không danh sách/phân trang bản ghi riêng trùng danh sách
-  // tài liệu; duyệt/phát hành/chỉnh sửa + trạng thái AI trên cùng dòng.
+  // tài liệu; duyệt/phát hành/chỉnh sửa trên cùng dòng.
   assert.ok(!ui.includes("<h3 className=\"font-extrabold\">Kho tri thức CDS</h3>"),"không heading Kho tri thức trùng Thư viện");
   for(const needle of ["unifiedLibraryItems","Danh sách Thư viện","!unifiedLibrary && pagedRows.map",
     "!unifiedLibrary && filteredRows.length > 0 && <PaginationControls","biz.transitions.filter(([from]) => from === record.status)"])
     assert.ok(ui.includes(needle),needle);
   for(const needle of ["document-check","document-index","document-text","catalog-audit","document-status"])assert.ok(svc.includes(needle)&&api.includes(needle),needle);
-  // Kho tri thức CDS + form giáo viên tối thiểu: danh sách chung legacy/bài
-  // giảng file, metadata nguồn/phiên bản/hiệu lực/đơn vị/đối tượng, số
-  // đoạn/ký tự; tự điền tiêu đề, tự kiểm tra sau tải, nâng cao thu gọn.
-  for(const needle of ["meta.chunkCount","titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS","lessonAdvancedOpen","aiChunkCount: String(meta.chunkCount)","effectiveFrom","unitName","audience","setLessonAdvancedOpen(false)"])
+  // Bài giảng: tải file có sẵn chỉ file + tên + kế hoạch; soạn trực tiếp
+  // mới hiện kết cấu GDCT dân quân (Mở đầu/Ý định/Nội dung/Kết luận/
+  // Hướng dẫn thảo luận, ôn luyện), thông tin bổ sung thu gọn.
+  for(const needle of ["LESSON_STRUCTURE","Mở đầu","Phần một: Ý định bài giảng","Phần hai: Nội dung","Kết luận",
+    "Phần ba: Hướng dẫn thảo luận, ôn luyện và hoạt động bổ trợ","methodInstructor","discussionMethodLeader",
+    'lessonMethod === "upload" ? ["title", "planId"]',"titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS"])
     assert.ok(ui.includes(needle),needle);
-  assert.ok(!ui.includes("Kho tài liệu"),"nhãn cũ Kho tài liệu phải được thay bằng Kho tri thức CDS");
+  const lessonForm=ui.slice(ui.indexOf('{type === "lesson" ? lessonMethod'),ui.indexOf('type === "library" ? <>'));
+  assert.ok(lessonForm.indexOf('["title", "planId"]')<lessonForm.indexOf("LESSON_STRUCTURE.map"),"upload tối thiểu trước kết cấu soạn trực tiếp");
   // Draft form giáo viên qua reload: whitelist theo user, TTL, khôi phục
   // tự mở form, xóa khi lưu/đóng chủ động, không lưu token/File object.
   for(const needle of ["cds_lesson_form_draft:","LESSON_DRAFT_KEYS","LESSON_DRAFT_TTL_MS","readLessonDraft","writeLessonDraft","clearLessonDraft","Đã khôi phục bản nháp bài giảng chưa lưu","cần chọn lại file","closeFormDiscardingDraft","mountedAreaRef"])
@@ -266,19 +273,19 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   w.api.lessonFileAssertRecord_(w.actors.mgr,ready,approvedExisting);assert.equal(ready.payload.aiIndexStatus,"ready");
 
   // Thư viện một chạm: kéo thả/chọn nhiều file, tự điền mặc định, tự
-  // upload→kiểm tra AI→lưu nháp chờ duyệt, tiến độ/thử lại từng file;
-  // form Tên/Nguồn/Phạm vi/Phiên bản chỉ còn trong mục thu gọn.
+  // upload→lưu nháp chờ duyệt, tiến độ/thử lại từng file; không form
+  // thông tin mặc định, chỉ sửa thông tin khi chỉnh sửa bản ghi đã có.
   for(const needle of ["Kéo thả tài liệu vào đây hoặc bấm để chọn file","multiple accept={LESSON_FILE_ACCEPT}",
     "onDrop={e=>{e.preventDefault();setLibraryDragOver(false);addLibraryFiles(e.dataTransfer.files);}}",
     "addLibraryFiles","processLibraryUploads","libraryDefaults","uniqueLibraryTitle",
-    "Đã đưa vào Thư viện, chờ duyệt","Thông tin mặc định (không bắt buộc)","Thử lại",
+    "Đã đưa vào Thư viện, chờ duyệt","Thử lại","{editing && biz.fields.map(f => renderField(f))}",
     "sourceKind:\"library\"","saveRecord(\"library\"","status:\"draft\"","sourceKind"])
     assert.ok(ui.includes(needle),needle);
   const libraryForm=ui.slice(ui.indexOf('type === "library" ? <>'),ui.indexOf('biz.fields.map(f => renderField(f))}',ui.indexOf('type === "library" ? <>')));
-  assert.ok(libraryForm.indexOf("Kéo thả tài liệu")<libraryForm.indexOf("<details"),"dropzone phải trước thông tin thu gọn");
+  assert.ok(!libraryForm.includes("<details"),"upload Thư viện không còn mục thông tin mặc định thu gọn");
   assert.ok(!libraryForm.includes('required'),"upload Thư viện không bắt nhập form");
   const libraryFields=ui.slice(ui.indexOf('library: { type: "library"'),ui.indexOf('interactive: { type: "interactive"'));
-  assert.ok(!libraryFields.includes("required: true"),"Thông tin mặc định Thư viện không required/dấu sao");
+  assert.ok(!libraryFields.includes("required: true"),"trường Thư viện không required/dấu sao");
   for(const needle of ["Tự lấy từ tên file","Tự điền theo đơn vị",'placeholder: "Bản 1"',"placeholder={f.placeholder}"])
     assert.ok(ui.includes(needle),needle);
   for(const gs of [sources.test,sources.production])
