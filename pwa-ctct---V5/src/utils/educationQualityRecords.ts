@@ -385,7 +385,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
   }
   for(const t of ["library","scenario"] as const)if(next.type===t&&next.status==="published"&&existing?.status!=="approved"&&existing?.status!=="published")throw new QualityRecordError("NOT_APPROVED","Học liệu/tình huống chỉ công bố sau khi phê duyệt.",409);
   // Chỉ phát hành nội dung đủ căn cứ để người học mở và đối chiếu được.
-  if(next.type==="library"&&next.status==="published"&&(!text(next.payload.versionLabel)||!text(next.payload.scope)||(!text(next.payload.content)&&!text(next.payload.contentRef))))
+  if(next.type==="library"&&next.status==="published"&&(!text(next.payload.versionLabel)||!text(next.payload.scope)||(!text(next.payload.content)&&!text(next.payload.contentRef)&&!text(next.payload.fileId))))
     throw new QualityRecordError("LIBRARY_INCOMPLETE","Học liệu thư viện chỉ phát hành khi có nguồn, phiên bản, phạm vi sử dụng và nội dung/đường dẫn được phép.",422);
   // Ít nhất hai phương án khác nhau: một phương án duy nhất (hoặc trùng nhau)
   // phát hành xong sẽ bị giao diện người học lọc mất, thành bản vô hình.
