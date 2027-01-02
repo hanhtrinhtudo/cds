@@ -710,6 +710,10 @@ function qbText_(v){return String(v==null?'':v).trim();}
 function qbList_(v){return Array.isArray(v)?v.map(function(x){return qbText_(x);}).filter(Boolean):[];}
 function qbParse_(v,fallback){try{var out=JSON.parse(v||'');return out==null?fallback:out;}catch(e){return fallback;}}
 function qbBankStatus_(v){var raw=qbText_(v).toLowerCase();if(raw===''||raw==='active')return 'published';return ['draft','approved','published','retired'].indexOf(raw)>=0?raw:'draft';}
+// Loc 'Da duyet': approved la giai doan trung gian (duyet xong thuong cong bo ngay,
+// dong legacy dang dung doc la published) nen phai gom approved+published; cac
+// trang thai khac loc dung tung trang thai. Vong doi duyet khong doi.
+function qbMatchesBankStatusFilter_(status,filter){var wanted=qbText_(filter).toLowerCase();if(!wanted)return true;var current=qbBankStatus_(status);if(wanted==='approved')return current==='approved'||current==='published';return current===qbBankStatus_(wanted);}
 function qbQuestionIssues_(q,complete){
   q=q||{};var issues=[];var options=Array.isArray(q.options)?q.options.map(qbText_):[];
   var correct=Array.isArray(q.correctAnswers)?q.correctAnswers:[];
@@ -786,7 +790,7 @@ function actionAssessmentQuestionsList_(body){
   var actor=requireActor_(body.token);var manager=qbIsManager_(actor);
   var rows=qbQuestionRows_().map(qbQuestionView_).filter(function(q){
     if(body.topicId&&q.topicId!==String(body.topicId))return false;
-    if(body.bankStatus&&q.bankStatus!==qbBankStatus_(body.bankStatus))return false;
+    if(!qbMatchesBankStatusFilter_(q.bankStatus,body.bankStatus))return false;
     if(body.assessmentType&&q.assessmentTypes.length&&q.assessmentTypes.indexOf(String(body.assessmentType))<0)return false;
     if(body.type&&q.type!==String(body.type))return false;
     if(body.search){var needle=String(body.search).toLowerCase();var hay=[q.questionText,q.topicTitle,q.lessonTitle,q.source,q.reference].concat(q.tags||[]).join(' ').toLowerCase();if(hay.indexOf(needle)<0)return false;}
