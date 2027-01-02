@@ -134,15 +134,45 @@ const publishedRecordToTopic = (record: any): LearningTopic | null => {
   // chuyên đề học tập với mô tả dự phòng; chỉ bản đủ căn cứ mới tới người học.
   if (record.type === "library" && publishedLibrary([record]).length === 0) return null;
   const legal = /pháp luật|luật|nghị định|thông tư/i.test(`${title} ${payload.topic || ""}`);
+  // Bài soạn trực tiếp theo kết cấu GDCT: người học/AI đọc đủ các phần,
+  // không chỉ riêng Phần hai Nội dung.
+  const structuredContent = [
+    ["Mở đầu", payload.opening],
+    ["Phần một: Ý định bài giảng", [payload.objective && `Mục đích: ${payload.objective}`,
+      payload.requirement && `Yêu cầu: ${payload.requirement}`,
+      payload.outline && `Nội dung, trọng tâm, trọng điểm: ${payload.outline}`,
+      payload.audience && `Đối tượng: ${payload.audience}`,
+      payload.methodInstructor && `Phương pháp cán bộ giảng bài: ${payload.methodInstructor}`,
+      payload.methodLearner && `Phương pháp người học: ${payload.methodLearner}`,
+      payload.durationTotal && `Thời gian toàn bài: ${payload.durationTotal}`,
+      payload.durationClass && `Thời gian lên lớp: ${payload.durationClass}`,
+      payload.durationDiscussion && `Thời gian ôn luyện, thảo luận: ${payload.durationDiscussion}`,
+      payload.place && `Địa điểm: ${payload.place}`,
+      payload.references && `Tài liệu: ${payload.references}`].filter(Boolean).join("\n")],
+    ["Phần hai: Nội dung", payload.content],
+    ["Kết luận", payload.conclusion],
+    ["Phần ba: Hướng dẫn thảo luận, ôn luyện và hoạt động bổ trợ", [
+      payload.reviewQuestions && `Câu hỏi thảo luận, ôn tập: ${payload.reviewQuestions}`,
+      payload.discussionMethodLeader && `Phương pháp tổ trưởng thảo luận: ${payload.discussionMethodLeader}`,
+      payload.discussionMethodLearner && `Phương pháp người học thảo luận: ${payload.discussionMethodLearner}`,
+      payload.discussionReadTime && `Thời gian đọc tài liệu: ${payload.discussionReadTime}`,
+      payload.discussionSelfTime && `Thời gian tự ôn luyện: ${payload.discussionSelfTime}`,
+      payload.discussionTime && `Thời gian thảo luận: ${payload.discussionTime}`,
+      payload.discussionPlace && `Địa điểm thảo luận: ${payload.discussionPlace}`,
+      payload.discussionLead && `Phụ trách thảo luận: ${payload.discussionLead}`,
+      payload.supplementaryActivity && `Hoạt động bổ trợ: ${payload.supplementaryActivity}`,
+      payload.author && `Người soạn bài giảng: ${payload.author}`].filter(Boolean).join("\n")],
+  ].filter(([, value]) => String(value || "").trim())
+    .map(([heading, value]) => `${heading}\n${String(value).trim()}`).join("\n\n");
   return {
     id: record.id, topicId: String(payload.topicId || record.id), title,
     category: legal ? TopicCategory.LEGAL : TopicCategory.POLITICAL,
     description: String(payload.source || payload.scope || "Bài giảng đã phát hành"),
     objective: String(payload.objective || payload.reviewQuestions || payload.content || "").slice(0, 400),
-    content: String(payload.content || payload.reviewQuestions || ""),
+    content: structuredContent || String(payload.reviewQuestions || ""),
     contentType: "document", estimatedMinutes: 30, required: record.type === "lesson",
     difficulty: "Trung bình", tags: ["Bài giảng đã phát hành"],
-    references: payload.contentRef ? [String(payload.contentRef)] : [],
+    references: [payload.references, payload.contentRef].filter(Boolean).map(String),
     createdBy: String(payload.instructor || ""), createdAt: record.createdAt || new Date().toISOString(),
     updatedAt: record.updatedAt || new Date().toISOString(), editorialStatus: "published",
     version: payload.versionLabel ? String(payload.versionLabel) : undefined,
