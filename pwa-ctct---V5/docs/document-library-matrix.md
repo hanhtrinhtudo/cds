@@ -41,3 +41,12 @@ Chưa DONE đến khi upload PR #4, deploy backend TEST và live verify.
 | Tự xử lý | Upload riêng tư → kiểm tra AI → chia đoạn/lập chỉ mục → lưu bản nháp chờ duyệt; lỗi từng file không mất file khác | File đạt + file lỗi/scan |
 | Kho chung | Tài liệu thư viện cùng danh sách Kho tri thức với bài giảng file/tài liệu gốc, có số đoạn/ký tự/trạng thái AI | Rà soát toàn kho + reload |
 | RBAC/duyệt/phát hành | Manager upload; người học chỉ mở file thư viện đã phát hành cùng đơn vị; chưa đạt AI/thay file bị chặn phát hành UI+backend | Người học/Admin TEST |
+
+## Dọn tối giản sau live 26408e0 (2027-01-02)
+
+| Hạng mục | Local | Live cần |
+|---|---|---|
+| Báo cáo theo loại | Chỉ hiện phần đang chọn; KPI trùng bảng bị bỏ (metrics gốc/CSV giữ nguyên); mỗi loại chỉ tải nguồn cần, cache theo loại+kỳ, phân trang song song. Tổng hợp lần đầu vẫn tải đủ 6 nguồn | Đo lại thời gian từng loại + Tổng hợp Preview |
+| Thư viện một danh sách | Tài liệu có file + bản ghi chưa file hợp nhất theo fileId; một tìm/lọc/phân trang; bỏ heading Kho riêng; giữ upload/duyệt/phát hành/trạng thái AI | Admin Preview |
+| Menu AI ⋮ | Chỉ hiện khi có lịch sử trò chuyện (mục duy nhất: xóa lịch sử); chưa có tin nhắn không còn menu trống | Hỏi AI Preview |
+| Lọc câu hỏi Đã duyệt | Gồm approved + published, nhãn "Đã duyệt (gồm đã công bố)"; nháp/ngừng sử dụng không lọt; backend TEST/vận hành mirror | Deploy backend TEST rồi lọc Preview |
