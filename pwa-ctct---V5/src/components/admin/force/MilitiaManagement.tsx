@@ -162,7 +162,6 @@ export default function MilitiaManagement({
   const [assignmentType, setAssignmentType] = useState<"topic" | "exam">("topic");
   const [assignmentTargetId, setAssignmentTargetId] = useState("");
   const [assignmentScope, setAssignmentScope] = useState<"all" | "village" | "category" | "village_category" | "users">("all");
-  const [assignmentPlanId, setAssignmentPlanId] = useState("");
   const [assignmentLessonId, setAssignmentLessonId] = useState("");
   const [assignmentRecords, setAssignmentRecords] = useState<any[]>([]);
   const [assignmentRecordsError, setAssignmentRecordsError] = useState("");
@@ -178,7 +177,7 @@ export default function MilitiaManagement({
   const [assignmentReport, setAssignmentReport] = useState<any>(null);
   const [deferDates, setDeferDates] = useState<Record<string, string>>({});
   const loadAssignmentReport=async(page=1)=>{try{setAssignmentReport(await militiaService.getAssignmentReport(page,50));setAssignmentReportError("");}catch{setAssignmentReport(null);setAssignmentReportError("Chưa tải được danh sách theo dõi giao học tập. Đây là lỗi tải, không phải chưa có nhiệm vụ.");}};
-  const loadAssignmentRecords=async()=>{try{setAssignmentRecords(await educationQualityService.loadRemoteRecords());setAssignmentRecordsError("");}catch{setAssignmentRecords([]);setAssignmentRecordsError("Chưa tải được kế hoạch/bài giảng từ máy chủ. Đây là lỗi tải, không phải chưa có kế hoạch đã phê duyệt.");}};
+  const loadAssignmentRecords=async()=>{try{setAssignmentRecords(await educationQualityService.loadRemoteRecords());setAssignmentRecordsError("");}catch{setAssignmentRecords([]);setAssignmentRecordsError("Chưa tải được bài giảng từ máy chủ. Đây là lỗi tải, không phải chưa có bài giảng đã phát hành.");}};
   useEffect(()=>{if(subtab==="assignment"){void loadAssignmentReport();void loadAssignmentRecords();}},[subtab]);
 
   const [villageDrafts, setVillageDrafts] = useState<Record<string, string>>({});
@@ -578,10 +577,8 @@ export default function MilitiaManagement({
     setNotice("Đã xuất file bàn giao và xóa mật khẩu tạm khỏi màn hình. Lưu file ở nơi bảo mật, bàn giao xong phải xóa.");
   };
 
-  const assignmentPlans = assignmentRecords.filter(r => r.type === "plan" && ["approved", "active"].includes(r.status));
-  const assignmentLessons = assignmentRecords.filter(r => r.type === "lesson" && r.status === "published" && (!assignmentPlanId || r.payload?.planId === assignmentPlanId));
+  const assignmentLessons = assignmentRecords.filter(r => r.type === "lesson" && r.status === "published");
   const assignmentLesson = assignmentLessons.find(r => r.id === assignmentLessonId);
-  const assignmentPlan = assignmentPlans.find(r => r.id === (assignmentPlanId || assignmentLesson?.payload?.planId));
   const eligibleLearners = people.filter(person => forceStatusCode(person.forceStatus) !== "left_force" && person.accountStatus === AccountStatus.ACTIVE && !["admin", "guest"].includes(canonicalRole(person.role) || ""));
   const assignmentRecipients = people.filter(person => {
     if (forceStatusCode(person.forceStatus) === "left_force" || person.accountStatus !== AccountStatus.ACTIVE || ["admin", "guest"].includes(canonicalRole(person.role) || "")) return false;
@@ -595,8 +592,8 @@ export default function MilitiaManagement({
 
   const createAssignment = () => {
     const targetId = assignmentTargetId;
-    if (assignmentType === "topic" && (!assignmentPlanId || !assignmentLesson)) {
-      setActionError("Chọn kế hoạch đã phê duyệt và bài giảng đã phát hành thuộc kế hoạch đó (danh sách lấy từ máy chủ).");
+    if (assignmentType === "topic" && !assignmentLesson) {
+      setActionError("Chọn bài giảng đã phát hành (danh sách lấy từ máy chủ).");
       return;
     }
     if (!targetId) {
@@ -609,11 +606,6 @@ export default function MilitiaManagement({
     }
     if (assignmentType === "topic" && !assignmentDeadline) {
       setActionError("Nhập hạn hoàn thành cho nhiệm vụ bài giảng.");
-      return;
-    }
-    const planEndsAt = assignmentPlan?.payload?.endsAt ? new Date(assignmentPlan.payload.endsAt).getTime() : NaN;
-    if (assignmentDeadline && Number.isFinite(planEndsAt) && new Date(assignmentDeadline).getTime() > planEndsAt) {
-      setActionError("Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.");
       return;
     }
     if (assignmentDeadline && new Date(assignmentDeadline).getTime() <= Date.now()) {
@@ -638,7 +630,6 @@ export default function MilitiaManagement({
         targetType: assignmentType,
         topicId: assignmentType === "topic" ? targetId : undefined,
         examId: assignmentType === "exam" ? targetId : undefined,
-        planId: assignmentType === "topic" ? assignmentPlanId : undefined,
         lessonId: assignmentType === "topic" ? assignmentLessonId : undefined,
         scope: assignmentScope,
         villageId: assignmentScope === "village" || assignmentScope === "village_category" ? assignmentVillageId : undefined,
@@ -1226,26 +1217,20 @@ export default function MilitiaManagement({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <label><span className={labelClass}>Loại nội dung</span>
-              <select value={assignmentType} onChange={event => { setAssignmentType(event.target.value as "topic" | "exam"); setAssignmentTargetId(""); setAssignmentPlanId(""); setAssignmentLessonId(""); }} className={inputClass}>
-                <option value="topic">Bài giảng theo kế hoạch</option>
+              <select value={assignmentType} onChange={event => { setAssignmentType(event.target.value as "topic" | "exam"); setAssignmentTargetId(""); setAssignmentLessonId(""); }} className={inputClass}>
+                <option value="topic">Bài giảng đã phát hành</option>
                 <option value="exam">Bài kiểm tra</option>
               </select>
             </label>
             {assignmentType === "topic" ? (<>
-            <label><span className={labelClass}>Kế hoạch đã phê duyệt (máy chủ) *</span>
-              <select required value={assignmentPlanId} onChange={event => { setAssignmentPlanId(event.target.value); setAssignmentLessonId(""); setAssignmentTargetId(""); }} className={inputClass}>
-                <option value="">Chọn kế hoạch đã phê duyệt/đang thực hiện</option>
-                {assignmentPlans.map(plan => <option key={plan.id} value={plan.id}>{plan.payload?.title}{plan.payload?.endsAt ? ` · đến ${formatDate(plan.payload.endsAt)}` : ""}</option>)}
-              </select>
-            </label>
-            <label><span className={labelClass}>Bài giảng đã phát hành thuộc kế hoạch *</span>
-              <select required disabled={!assignmentPlanId} value={assignmentLessonId} onChange={event => { const lesson = assignmentLessons.find(r => r.id === event.target.value); setAssignmentLessonId(event.target.value); setAssignmentTargetId(lesson?.payload?.topicId || lesson?.id || ""); }} className={inputClass}>
-                <option value="">{assignmentPlanId ? "Chọn bài giảng đã phát hành" : "Chọn kế hoạch trước"}</option>
+            <label><span className={labelClass}>Bài giảng đã phát hành *</span>
+              <select required value={assignmentLessonId} onChange={event => { const lesson = assignmentLessons.find(r => r.id === event.target.value); setAssignmentLessonId(event.target.value); setAssignmentTargetId(lesson?.payload?.topicId || lesson?.id || ""); }} className={inputClass}>
+                <option value="">Chọn bài giảng đã phát hành</option>
                 {assignmentLessons.map(lesson => <option key={lesson.id} value={lesson.id}>{lesson.payload?.title} · {lesson.payload?.versionLabel || "phiên bản hiện hành"}</option>)}
               </select>
             </label>
             {assignmentRecordsError && <div className="md:col-span-2"><Alert variant="warning" description={assignmentRecordsError} /></div>}
-            {!assignmentRecordsError && assignmentPlanId && !assignmentLessons.length && <div className="md:col-span-2"><Alert variant="warning" description="Kế hoạch đã chọn chưa có bài giảng đã phát hành trên máy chủ; không giao bài giảng đang soạn/chưa duyệt." /></div>}
+            {!assignmentRecordsError && !assignmentLessons.length && <div className="md:col-span-2"><Alert variant="warning" description="Chưa có bài giảng đã phát hành trên máy chủ; không giao bài giảng đang soạn/chưa duyệt." /></div>}
             </>) : (
             <label><span className={labelClass}>Bài kiểm tra</span>
               <select value={assignmentTargetId} onChange={event => setAssignmentTargetId(event.target.value)} className={inputClass}>
@@ -1310,7 +1295,6 @@ export default function MilitiaManagement({
               <p><strong>Theo dõi nhiệm vụ đã giao:</strong> tổng {assignmentReport.total ?? "--"} lượt người nhận · đến hạn tính tỷ lệ {assignmentReport.due ?? "--"} · hoàn thành {assignmentReport.completed ?? "--"} · chưa hoàn thành {assignmentReport.incomplete ?? "--"} · quá hạn {assignmentReport.overdue ?? "--"} · miễn {assignmentReport.exempt ?? "--"} · hoãn {assignmentReport.deferred ?? "--"} · tỷ lệ hoàn thành {assignmentReport.participation?.rate == null ? "chưa có dữ liệu" : `${assignmentReport.participation.numerator}/${assignmentReport.participation.denominator} = ${formatViPercent(assignmentReport.participation.rate, 1)}`} · đang hiển thị {(() => { const seen = new Set<string>(); return (assignmentReport.items || []).filter((a: any) => { const k = String(a.id || `${a.assignedToUserId}|${a.topicId || a.lessonId || a.planId || ""}|${a.deadline || ""}`); if (seen.has(k)) return false; seen.add(k); return true; }).length; })()}/{assignmentReport.total ?? "--"} lượt (dòng trùng cùng nhiệm vụ/người nhận chỉ hiển thị một lần; tổng máy chủ giữ nguyên)</p>
               {(() => { const seen = new Set<string>(); return (assignmentReport.items || []).filter((a: any) => { const k = String(a.id || `${a.assignedToUserId}|${a.topicId || a.lessonId || a.planId || ""}|${a.deadline || ""}`); if (seen.has(k)) return false; seen.add(k); return true; }); })().map((a: any) => {
                 const person = people.find(x => x.id === a.assignedToUserId);
-                const plan = assignmentRecords.find(r => r.id === a.planId);
                 const statusLabel = ({ not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành", overdue: "Quá hạn", exempt: "Được miễn", deferred: "Được hoãn", equivalent: "Hoàn thành tương đương" } as any)[a.participantStatus] || "Đang cập nhật";
                 return (
                   <div key={a.id} className="flex flex-wrap items-center gap-2 rounded border p-2">
@@ -1318,7 +1302,7 @@ export default function MilitiaManagement({
                       <strong>{a.learnerName || person?.fullName || "Người học chưa đồng bộ"}</strong>
                       {` · ${person?.village || a.assignedVillageId || "Chưa ghi thôn/bản"} · ${militiaCategoryDisplayLabel(a.assignedMilitiaCategory || person?.militiaCategory)}`}
                       {` · ${resolveTopicTitle(a, { topics, rows: assignmentRecords }, { fallback: "Nội dung học tập" })}`}
-                      {plan ? ` · Kế hoạch: ${plan.payload?.title}` : ""}{a.lessonVersion ? ` · Bài giảng ${a.lessonVersion}` : ""}
+                      {a.lessonVersion ? ` · Bài giảng ${a.lessonVersion}` : ""}
                       {` · ${a.required ? "Bắt buộc" : "Tự học"} · Trạng thái: ${statusLabel} · Tiến độ: ${a.progressPercent == null ? "--" : formatViPercent(a.progressPercent, 1)}`}
                       {a.deadline ? ` · Hạn: ${formatDate(a.effectiveDeadline || a.deadline)}` : " · Chưa ghi hạn"}
                       {a.deferredUntil ? ` · Hoãn đến: ${formatDate(a.deferredUntil)}` : ""}
