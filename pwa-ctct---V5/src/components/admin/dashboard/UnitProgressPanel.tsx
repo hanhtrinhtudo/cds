@@ -19,7 +19,7 @@ export default function UnitProgressPanel({ loading, available, units, currentPr
       <div>
         <AppHeading level="h2" variant="title">Tiến độ đơn vị</AppHeading>
         <AppCaption className="mt-1 block">
-          Mẫu số người của từng đơn vị là quân số kế hoạch/danh sách đơn vị, không phải số hồ sơ lực lượng hiện có.
+          Mẫu số người của từng đơn vị là quân số theo danh sách đơn vị, không phải số hồ sơ lực lượng hiện có.
           {currentProfileCount !== undefined && <> Hồ sơ lực lượng hiện tại đã tải theo cùng định nghĩa Người học/Báo cáo: {currentProfileCount} người.</>}
           {" "}Hai phạm vi khác nhau nên không đối chiếu trực tiếp hai số này.
         </AppCaption>
@@ -37,14 +37,14 @@ export default function UnitProgressPanel({ loading, available, units, currentPr
               <button
                 key={unit.unit}
                 type="button"
-                aria-label={`Xem tiến độ ${canonicalUnitName(unit.unit)} — mẫu số người là quân số kế hoạch của đơn vị`}
+                aria-label={`Xem tiến độ ${canonicalUnitName(unit.unit)} — mẫu số người là quân số theo danh sách của đơn vị`}
                 onClick={() => onSelect(unit)}
                 className="w-full rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-left transition hover:bg-[var(--app-color-surface-soft)] focus:outline-none focus:ring-2 focus:ring-emerald-800/25"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <AppText weight="black" truncate>{canonicalUnitName(unit.unit)}</AppText>
-                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động trên quân số kế hoạch của đơn vị` : "Chưa có dữ liệu người tham gia"}</AppCaption>
+                    <AppCaption>{(finiteMetric(unit.users)||0) > 0 ? `${metricText(unit.activeUsers)}/${metricText(unit.users)} người có hoạt động trên quân số theo danh sách của đơn vị` : "Chưa có dữ liệu người tham gia"}</AppCaption>
                   </div>
                   <Badge variant={toneBadgeVariant(status.tone)}>{status.label}</Badge>
                 </div>
