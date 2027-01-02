@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { inflateSync, inflateRawSync } from "node:zlib";
 import { generateAIText, getAIStatus, type AIMessage } from "./aiProvider";
 import { connectLambda, getStore } from "@netlify/blobs";
+import { chunkDocumentText, retrieveKnowledgeChunks, knowledgeDocument, estimateChunksTokens, type KnowledgeChunk } from "../../src/utils/knowledgeBase";
+import type { ApprovedSource } from "../../src/utils/aiGuard";
 import { retrieveApprovedSources, sensitiveRequest, normalizeAIContext, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, insufficientAIDataMessage, aiBoundaryRefusal, groundedAIAnswer, groundedPresetAnswer, aiPromptForContext, AI_GROUNDED_SYSTEM_INSTRUCTION, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, aiGeneralPrompt, formatGeneralAIAnswer, isAISmallTalk, aiSmallTalkAnswer, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText, decodeVietnameseLegacyBytes } from "../../src/utils/aiGuard";
 
 type NetlifyEvent = {
@@ -464,6 +466,7 @@ async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDead
   return request;
 }
 let lastLessonContentDiagnostic="not_attempted";
+let lastKnowledgeCounts:Record<string,number>={};
 let lastAIDiagnostics:AIDiagnostics={stage:"not_attempted",timingsMs:{}};
 const lessonPdfTextCache=new Map<string,string>();
 // PDF thật hầu như luôn nén content stream bằng FlateDecode; regex trên bytes
@@ -812,11 +815,21 @@ async function durableDocumentIndexGet(event:NetlifyEvent,fileId:string,title:st
 async function durableDocumentIndexPut(event:NetlifyEvent,catalogUrl:string,fileId:string,title:string,
   result:{text:string;row:any;diagnostic:string},deadline:number){
   if(!result.text||!result.row)return;
+  // Metadata Kho tri thức đi kèm index bền: backend lưu chunkCount/metadata
+  // để biết tài liệu đã chia bao nhiêu đoạn mà không cần tải lại toàn văn.
+  const knowledgeDoc=knowledgeDocument({id:`cds_material_${fileId}`,fileId,sourceKind:"legacy",
+    title:String(result.row["tieu-de"]||result.row.title||title),status:"published",
+    versionLabel:String(result.row.versionLabel||result.row.version||"Hiện hành"),
+    source:String(result.row.source||result.row.nguon||result.row["chu-de"]||"Tài liệu học tập"),
+    unit:result.row.unit||result.row.unitId,audience:result.row.audience,
+    effectiveFrom:result.row.effectiveFrom,effectiveTo:result.row.effectiveTo,
+    checksum:result.row.checksum||result.row.sha256,extractor:DOCUMENT_EXTRACTOR_VERSION});
+  const chunkCount=chunkDocumentText(knowledgeDoc,result.text.slice(0,45000)).length;
   try{
     await backendAction(event,{action:"ai_document_index_put",catalogUrl,fileId,
-      title:String(result.row["tieu-de"]||result.row.title||title),text:result.text.slice(0,45000),
-      source:String(result.row.source||result.row.nguon||result.row["chu-de"]||"Tài liệu học tập"),
-      versionLabel:String(result.row.versionLabel||result.row.version||"Hiện hành")},
+      title:knowledgeDoc.title,text:result.text.slice(0,45000),
+      source:knowledgeDoc.source,versionLabel:knowledgeDoc.version,
+      metadata:{...knowledgeDoc,chunkCount},chunkCount},
       boundedTimeout(deadline,4_000,700),0,deadline,false);
   }catch{/* index bền là tối ưu; lỗi put không chặn câu trả lời đã grounded */}
 }
@@ -1041,8 +1054,15 @@ const xmlText=(xml:string)=>xml.replace(/<a:br\s*\/?>/g,"\n").replace(/<\/(?:w:p
 export function extractOfficeText(bytes:Uint8Array,fileExt=""){
   const ext=String(fileExt||"").toLowerCase().replace(/^\./,"");
   if(ext==="docx"||ext==="pptx"){
-    const entries=unzipEntries(bytes);const names=[...entries.keys()].filter(n=>ext==="docx"?/^word\/(document|header\d*|footer\d*)\.xml$/.test(n):/^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+)\.xml$/.test(n)).sort();
-    return{text:names.map(n=>xmlText(entries.get(n)!.toString("utf8"))).filter(Boolean).join("\n\n").slice(0,45000),pageCount:ext==="pptx"?names.filter(n=>n.includes("/slides/")).length:undefined};
+    const entries=unzipEntries(bytes);
+    const slideNo=(n:string)=>Number(n.match(/slide(\d+)\.xml$/)?.[1]||0);
+    const names=[...entries.keys()].filter(n=>ext==="docx"?/^word\/(document|header\d*|footer\d*)\.xml$/.test(n):/^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+)\.xml$/.test(n))
+      .sort((a,b)=>ext==="pptx"?slideNo(a)-slideNo(b)||a.localeCompare(b):a.localeCompare(b));
+    // Marker "Slide N" để Kho tri thức giữ đúng số slide cho citation;
+    // chunkDocumentText tiêu thụ marker, không đưa vào câu trích.
+    const parts=names.map(n=>{const body=xmlText(entries.get(n)!.toString("utf8"));
+      return body&&ext==="pptx"&&n.includes("/slides/")?`Slide ${slideNo(n)}\n${body}`:body;}).filter(Boolean);
+    return{text:parts.join("\n\n").slice(0,45000),pageCount:ext==="pptx"?names.filter(n=>n.includes("/slides/")).length:undefined};
   }
   if(ext==="doc"||ext==="ppt"){
     const buf=Buffer.from(bytes);const runs:string[]=[];
@@ -1060,8 +1080,9 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
   if(!fileId)throw new Error("Thiếu tài liệu cần kiểm tra.");
   if(checksum&&input.force!==true){
     const hit=await blobGetJson(documentIndexKey(fileId,checksum),1_500);
-    if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.checksum===checksum&&hit?.status){
-      const {text,...rest}=hit;return{...rest,fileId,title,sourceKind,...(includeText?{text:String(text||"").slice(0,45000)}:{})};
+    if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.checksum===checksum&&hit?.status
+      &&Array.isArray(hit.chunks)&&typeof hit.chunkCount==="number"){
+      const {text,chunks,...rest}=hit;return{...rest,fileId,title,sourceKind,...(includeText?{text:String(text||"").slice(0,45000)}:{})};
     }
   }
   let text="",pageCount:number|undefined,fileExt=String(input.fileExt||"").toLowerCase().replace(/^\./,"");
@@ -1080,10 +1101,22 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
     }else{const office=extractOfficeText(bytes,fileExt);text=office.text;pageCount=office.pageCount;}
   }
   const classified=classifyDocumentText(text,fileExt);
+  // Kho tri thức: chia đoạn ngay khi kiểm tra/index, lưu chunks+metadata
+  // vào Blobs để lượt hỏi AI chỉ truy xuất 3-5 đoạn liên quan. Tài liệu
+  // chưa đọc được (ocr_required/unreadable) không tạo đoạn rác.
+  const knowledgeDoc=knowledgeDocument({id:String(input.recordId||(sourceKind==="legacy"?`cds_material_${fileId}`:fileId)),
+    fileId,title,sourceKind,status:classified.status,checksum,extractor:DOCUMENT_EXTRACTOR_VERSION,
+    versionLabel:String(input.versionLabel||"Hiện hành"),unit:input.unit||input.unitId||input.unitName||input.knowledgeUnit,
+    audience:input.audience||input.knowledgeAudience,effectiveFrom:input.effectiveFrom,effectiveTo:input.effectiveTo,
+    source:String(input.source||"Tài liệu học tập"),topicId:input.topicId});
+  const chunks:KnowledgeChunk[]=(classified.status==="ready"||classified.status==="partial")
+    ?chunkDocumentText(knowledgeDoc,classified.text.slice(0,45000)):[];
+  const metadata={...knowledgeDoc,chunkCount:chunks.length};
   const result:any={fileId,title,sourceKind,fileExt,status:classified.status,label:classified.label,message:classified.message,
     textChars:classified.textChars,readableRatio:classified.readableRatio,pageCount,checksum,
-    extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:classified.text.slice(0,1200),indexedAt:new Date().toISOString()};
-  const stored={...result,text:classified.text.slice(0,45000)};
+    extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:classified.text.slice(0,1200),indexedAt:new Date().toISOString(),
+    chunkCount:chunks.length,metadata};
+  const stored={...result,text:classified.text.slice(0,45000),chunks};
   await Promise.all([blobSetJson(documentIndexKey(fileId,checksum),stored,2_000),blobSetJson(documentLatestKey(fileId),stored,2_000)]);
   // Chỉ mục backend bền vững (sheet) cho ready/partial; lỗi ghi không đổi kết quả kiểm tra.
   if(classified.text.length>=80){
@@ -1091,7 +1124,8 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
       const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
       await backendAction(event,{action:"ai_document_index_put",catalogUrl,fileId,title,recordId:String(input.recordId||""),
         sourceKind,status:classified.status,checksum,extractorVersion:DOCUMENT_EXTRACTOR_VERSION,fileExt,
-        text:classified.text.slice(0,45000),source:"Tài liệu học tập",versionLabel:String(input.versionLabel||"Hiện hành")},
+        text:classified.text.slice(0,45000),source:"Tài liệu học tập",versionLabel:String(input.versionLabel||"Hiện hành"),
+        metadata,chunkCount:chunks.length,unit:metadata.unit,audience:metadata.audience,effectiveFrom:metadata.effectiveFrom,effectiveTo:metadata.effectiveTo},
         boundedTimeout(deadline,5_000,500),0,deadline,false);
     }catch{}
   }
@@ -1101,13 +1135,23 @@ async function documentStoredStatus(event:NetlifyEvent,input:any,deadline:number
   const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
   const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
   const hit=await blobGetJson(documentLatestKey(fileId),1_500);
-  if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.status){const {text,...rest}=hit;return{...rest,fileId,title,sourceKind};}
+  if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.status){
+    const {text,chunks,...rest}=hit;
+    const chunkCount=typeof hit.chunkCount==="number"?hit.chunkCount:Array.isArray(chunks)?chunks.length:0;
+    return{...rest,fileId,title,sourceKind,chunkCount,
+      metadata:hit.metadata||{id:String(input.recordId||fileId),fileId,title,sourceKind,status:hit.status,
+        checksum:String(hit.checksum||""),extractor:DOCUMENT_EXTRACTOR_VERSION,chunkCount}};}
   try{
     const out=await durableDocumentIndexGet(event,fileId,title,deadline);
     if(out?.text){const c=classifyDocumentText(out.text,String(input.fileExt||"pdf"));
+      const knowledgeDoc=knowledgeDocument({id:String(input.recordId||(sourceKind==="legacy"?`cds_material_${fileId}`:fileId)),
+        fileId,title,sourceKind,status:c.status,checksum:String(out.checksum||input.fileSha256||""),
+        extractor:DOCUMENT_EXTRACTOR_VERSION,versionLabel:String(input.versionLabel||"Hiện hành")});
+      const chunkCount=(c.status==="ready"||c.status==="partial")?chunkDocumentText(knowledgeDoc,c.text).length:0;
       return{fileId,title,sourceKind,fileExt:String(input.fileExt||"pdf"),status:c.status,label:c.label,message:c.message,
-        textChars:c.textChars,readableRatio:c.readableRatio,checksum:String(out.checksum||input.fileSha256||""),
-        extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:c.text.slice(0,1200),indexedAt:String(out.updatedAt||"")};}
+        textChars:c.textChars,readableRatio:c.readableRatio,checksum:knowledgeDoc.checksum,
+        extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:c.text.slice(0,1200),indexedAt:String(out.updatedAt||""),
+        chunkCount,metadata:{...knowledgeDoc,chunkCount}};}
   }catch{}
   return null;
 }
@@ -1241,7 +1285,45 @@ function friendlyLessonContentWarning(){
 function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
   const allowTestSources=isVerifiedTestBackendUrl(aiBackendUrl());
   const found=retrieveApprovedSources(aiRetrievalQuery(question,ctx),records,3,aiScopeForContext(ctx),{allowTestSources});
-  return relevantSourcesForContext(found,ctx,question);
+  const documents=relevantSourcesForContext(found,ctx,question);
+  if(!documents.length){lastKnowledgeCounts={knowledgeChunks:0,retrievedChunks:0,tokenEstimate:0};return documents;}
+  // Kho tri thức: tài liệu đã duyệt được chia đoạn và chỉ 3-5 đoạn liên
+  // quan nhất đi tiếp vào deterministic/preset/prompt, không gửi cả file.
+  // Tóm tắt/Ôn tập/tổng quan lấy đoạn bao phủ đa dạng đầu-giữa-cuối; câu
+  // hỏi cụ thể lấy đoạn khớp câu hỏi. Câu tra cứu chung không qua đây:
+  // đường general giữ nguyên, không truy xuất, không citation.
+  const presetCoverage=(ctx.task==="summary"||ctx.task==="review")&&ctx.taskOrigin==="preset"
+    ||isSelectedDocumentQuestion(question,ctx);
+  const chunksBySource=documents.map(source=>chunkDocumentText(knowledgeDocument({
+    id:source.documentId||source.id,fileId:source.fileId,title:source.title,
+    sourceKind:source.sourceKind||(String(source.id).startsWith("cds_material_")?"legacy":"lesson"),
+    status:source.status,versionLabel:source.versionLabel,source:source.source,topicId:source.topicId,
+    effectiveFrom:source.effectiveFrom,effectiveTo:source.effectiveTo,
+    unit:source.unit,audience:source.audience,checksum:source.checksum,extractor:source.extractor,
+  }),source.text));
+  const allChunks=chunksBySource.flat();
+  const retrieveOptions={limit:5,unit:ctx.unit||undefined,audience:ctx.audience||undefined};
+  let retrieved=retrieveKnowledgeChunks(aiRetrievalQuery(question,ctx),allChunks,
+    {...retrieveOptions,mode:presetCoverage?"coverage":"relevant"} as const);
+  if(!retrieved.length&&!presetCoverage){
+    // Tài liệu đã chọn nhưng câu hỏi không trùng từ khóa đoạn nào (vd hỏi
+    // vòng): lấy đoạn bao phủ để deterministic/preset vẫn có căn cứ thật,
+    // vẫn qua cùng bộ lọc hiệu lực/quyền/trạng thái, không nới quyền.
+    retrieved=retrieveKnowledgeChunks(aiRetrievalQuery(question,ctx),allChunks,
+      {...retrieveOptions,mode:"coverage"} as const);
+  }
+  lastKnowledgeCounts={knowledgeChunks:allChunks.length,retrievedChunks:retrieved.length,
+    tokenEstimate:estimateChunksTokens(retrieved)};
+  if(!retrieved.length)return [];
+  const sourceByDocument=new Map(documents.map((source,i)=>[chunksBySource[i][0]?.documentId||source.id,source]));
+  return retrieved.map((chunk):ApprovedSource=>{
+    const source=sourceByDocument.get(chunk.documentId)||documents[0];
+    return {...source,text:chunk.text,chunkId:chunk.id,documentId:chunk.documentId,
+      sourceKind:chunk.sourceKind,page:chunk.page,slide:chunk.slide,
+      section:chunk.section,heading:chunk.heading,version:chunk.version,
+      effectiveFrom:chunk.effectiveFrom,effectiveTo:chunk.effectiveTo,
+      unit:chunk.unit,audience:chunk.audience,checksum:chunk.checksum,extractor:chunk.extractor};
+  });
 }
 async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<FunctionResponse> {
   if (pathname === "/api/ai/status") {
@@ -1305,7 +1387,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     ? (String(payload.mode) as AIMode)
     : "FAST";
 
-  const startedAt=Date.now();const deadline=startedAt+aiDeadlineMs();
+  const startedAt=Date.now();const deadline=startedAt+aiDeadlineMs();lastKnowledgeCounts={};
   const aiCtx=normalizeAIContext(payload);
   // Bản UI cũ/cache suy task summary/review/concept từ mode cho mọi câu tự
   // do. Chỉ preset rõ ràng (hoặc explain_wrong từ ngữ cảnh câu sai) mới giữ
@@ -1333,7 +1415,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   const verifiedStartedAt=Date.now();
   const verifiedResult=await fetchVerifiedAIContext(event,aiCtx,deadline);
   const verifiedMs=Date.now()-verifiedStartedAt;
-  const chatDiagnostics=(stage:string):AIDiagnostics=>({stage,timingsMs:{verified:verifiedMs,document:lastAIDiagnostics.timingsMs.total||0,...lastAIDiagnostics.timingsMs,total:Date.now()-startedAt},counts:lastAIDiagnostics.counts,code:lastAIDiagnostics.code||lastLessonContentDiagnostic,indexed:Boolean(lastAIDiagnostics.indexed)});
+  const chatDiagnostics=(stage:string):AIDiagnostics=>({stage,timingsMs:{verified:verifiedMs,document:lastAIDiagnostics.timingsMs.total||0,...lastAIDiagnostics.timingsMs,total:Date.now()-startedAt},counts:{...(lastAIDiagnostics.counts||{}),...lastKnowledgeCounts},code:lastAIDiagnostics.code||lastLessonContentDiagnostic,indexed:Boolean(lastAIDiagnostics.indexed)});
   if(verifiedResult.status==="unauthorized")
     return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên học tập với máy chủ. Đồng chí đăng nhập lại rồi thử gửi câu hỏi.");
   if(verifiedResult.status!=="ok")
@@ -1344,6 +1426,8 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
         :"Máy chủ học tập tạm thời chưa xác minh được phiên và kỳ kiểm tra. Đồng chí vui lòng thử lại sau ít phút.",{retryable:true,reason:verifiedResult.reason,diagnostics:chatDiagnostics("verified_"+verifiedResult.status)});
   const verified=verifiedResult.data;
   aiCtx.activeOfficialExam=verified.activeOfficialExam===true;
+  if(verified.unit||verified.unitId||verified.unitName)aiCtx.unit=String(verified.unit||verified.unitId||verified.unitName);
+  if(verified.audience||verified.forceType)aiCtx.audience=String(verified.audience||verified.forceType);
   aiCtx.verifiedContext=true;
   if(Array.isArray(verified.wrongAnswers))aiCtx.wrongAnswers=verified.wrongAnswers;
   if(!verified.correctAnswer){delete aiCtx.correctAnswer;delete aiCtx.explanation;}
@@ -1388,7 +1472,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     }
     if(aiSources.length&&isSelectedDocumentQuestion(question,aiCtx)&&aiCtx.taskOrigin!=="preset"){
       const overview=groundedPresetAnswer("overview",aiSources,aiCtx);
-      if(overview.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:overview.answer,sources:overview.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:overview.answer,content:overview.answer});
+      if(overview.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:overview.answer,sources:overview.citations,mode,answerMode:"grounded",warnings:[],diagnostics:chatDiagnostics("overview_grounded"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:overview.answer,content:overview.answer});
       if(!aiSources.some(source=>isReadableSourceText(source.text))){
         const answer=insufficientAIDataMessage(aiCtx);
         return jsonResponse(200,{ok:true,verified:false,data:{answer,sources:[],mode,answerMode:"grounded",warnings:["UNGROUNDED","Tài liệu dạng ảnh quét hoặc font mã hóa cũ chưa đọc được chữ tự động; đồng chí mở tài liệu gốc để đối chiếu hoặc báo cán bộ giảng dạy bổ sung bản có chữ."],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});
@@ -1397,11 +1481,11 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     if(aiSources.length){
       const deterministic=deterministicGroundedQuote(question,aiSources,aiCtx);
       if(deterministic){
-        return jsonResponse(200,{ok:true,verified:true,data:{answer:deterministic.answer,sources:deterministic.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:deterministic.answer,content:deterministic.answer});
+        return jsonResponse(200,{ok:true,verified:true,data:{answer:deterministic.answer,sources:deterministic.citations,mode,answerMode:"grounded",warnings:[],diagnostics:chatDiagnostics("deterministic_grounded"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:deterministic.answer,content:deterministic.answer});
       }
       if(remainingMs(deadline,0)<2_500){
         const fallback=groundedPresetAnswer(isSelectedDocumentQuestion(question,aiCtx)?"overview":aiCtx.task==="summary"||aiCtx.task==="review"?aiCtx.task:"overview",aiSources,aiCtx);
-        if(fallback.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:fallback.answer,sources:fallback.citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:fallback.answer,content:fallback.answer});
+        if(fallback.ok)return jsonResponse(200,{ok:true,verified:true,data:{answer:fallback.answer,sources:fallback.citations,mode,answerMode:"grounded",warnings:[],diagnostics:chatDiagnostics("preset_fallback_grounded"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer:fallback.answer,content:fallback.answer});
       }
       const modelStartedAt=Date.now();
       const generated = await generateAIText({
@@ -1426,6 +1510,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
             warnings: generated.blocked
               ? ["Nội dung bị bộ lọc an toàn của nhà cung cấp chặn."]
               : guarded.ok ? [] : ["UNGROUNDED",...friendlyLessonContentWarning()],
+            diagnostics: chatDiagnostics(guarded.ok?"model_grounded":"model_ungrounded"),
             timingsMs:{verified:verifiedMs,records:recordsMs,model:modelMs,total:Date.now()-startedAt}
           },
           answer: guarded.answer,
@@ -1471,7 +1556,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
       const answer=fallback?.ok?fallback.answer:deterministic?.answer;
       const citations=fallback?.ok?fallback.citations:deterministic?.citations;
       if(answer&&citations?.length)
-        return jsonResponse(200,{ok:true,verified:true,data:{answer,sources:citations,mode,answerMode:"grounded",warnings:[],timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});
+        return jsonResponse(200,{ok:true,verified:true,data:{answer,sources:citations,mode,answerMode:"grounded",warnings:[],diagnostics:chatDiagnostics("model_error_fallback_grounded"),timingsMs:{verified:verifiedMs,records:recordsMs,model:0,total:Date.now()-startedAt}},answer,content:answer});
     }
     const failure = {
       code: String(error?.code || "AI_UPSTREAM"),
