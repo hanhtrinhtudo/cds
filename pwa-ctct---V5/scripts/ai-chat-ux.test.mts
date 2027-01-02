@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt, deterministicGroundedQuote, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText } from "../src/utils/aiGuard.ts";
+import { retrieveApprovedSources, aiRetrievalQuery, aiScopeForContext, relevantSourcesForContext, aiPromptForContext, canonicalAIQuestion, groundedAIAnswer, groundedPresetAnswer, isDocumentBoundAIQuestion, isSelectedDocumentQuestion, formatGeneralAIAnswer, aiBoundaryRefusal, isAISmallTalk, aiSmallTalkAnswer, isHistoryPoliticsAIQuestion, AI_GENERAL_SYSTEM_INSTRUCTION, correctKnownProperNames, aiGeneralPrompt, deterministicGroundedQuote, dedupeApprovedSources, reconstructSourceText, repairVietnameseMojibake, isReadableSourceText } from "../src/utils/aiGuard.ts";
 import { GOLDEN_LESSON, GOLDEN_LESSON_CONTENT } from "../src/utils/aiGolden25.ts";
 import { parseTutorTextBlocks } from "../src/utils/aiTutorText.ts";
 const read=(p:string)=>readFileSync(new URL(`../${p}`,import.meta.url),"utf8");
@@ -454,3 +454,22 @@ ok(aiApiSrc.includes("await blobSetJson(`verified/${cacheKey}`")&&aiApiSrc.inclu
 ok(aiApiSrc.includes("speculativeDrivePromise")&&aiApiSrc.includes("legacyFileId===fileId&&speculativeDrivePromise"),"Drive exact fileId parallel, used only after catalog row exact match");
 ok(!/topicId=|Apps Script|NaN|Invalid Date/.test(ai),"AITutor no technical code leak (learner-r17-r20)");
 console.log(`AI PRELOAD ROUTE/BLOBS CONNECT PASS ${n}/${n}`);
+
+
+// Live 5e5ee9b: Ôn tập Dân tộc tôn giáo hiện cùng tài liệu 2 lần trong
+// Nguồn tham khảo vì mỗi đoạn là một đối tượng nguồn riêng. Gộp theo tài
+// liệu, số [S#] khớp danh sách nguồn đã gộp.
+const chunkSources=[0,1,2].map(i=>({...danTocSource[0],chunkId:`doc#c${i+1}`,documentId:"cds_material_dantoc",fileId:"dantoc-file",
+  text:danTocSource[0].text}));
+ok(dedupeApprovedSources(chunkSources).length===1,"chunk sources of one document dedupe to one reference");
+ok(dedupeApprovedSources([...chunkSources,{...danTocSource[0],id:"other",documentId:"other-doc",fileId:"other-file",title:"Tài liệu khác"}]).length===2,
+  "different documents are not merged");
+for(const task of ["summary","review"]){
+  const preset=groundedPresetAnswer(task,chunkSources,{...danTocCtx,task,taskOrigin:"preset"});
+  ok(preset.ok&&preset.citations.length===1&&preset.citations[0].title==="Dân tộc tôn giáo"
+    &&!preset.answer.includes("[S2]")&&!preset.answer.includes("[S3]"),
+    `${task} one reference for one document, citation numbering matches`);
+}
+ok(bubble.includes("uniqueSources")&&bubble.includes("Nguồn tham khảo ({uniqueSources.length})"),
+  "chat bubble displays each document once even for saved duplicate sources");
+console.log(`AI SOURCE DEDUPE PASS ${n}/${n}`);

@@ -243,6 +243,13 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   for(const needle of ["bài giảng file","tài liệu gốc","Tài liệu gốc","Bài giảng file","Nguồn: {meta.source","Phiên bản: {meta.versionLabel","Hiệu lực: {effectiveLabel(meta)}","Đơn vị: {meta.unitName","Đối tượng: {meta.audience","meta.chunkCount","meta.textChars","titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS","lessonAdvancedOpen","aiChunkCount: String(meta.chunkCount)","effectiveFrom","unitName","audience","setLessonAdvancedOpen(false)"])
     assert.ok(ui.includes(needle),needle);
   assert.ok(!ui.includes("Kho tài liệu"),"nhãn cũ Kho tài liệu phải được thay bằng Kho tri thức CDS");
+  // Draft form giáo viên qua reload: whitelist theo user, TTL, khôi phục
+  // tự mở form, xóa khi lưu/đóng chủ động, không lưu token/File object.
+  for(const needle of ["cds_lesson_form_draft:","LESSON_DRAFT_KEYS","LESSON_DRAFT_TTL_MS","readLessonDraft","writeLessonDraft","clearLessonDraft","Đã khôi phục bản nháp bài giảng chưa lưu","cần chọn lại file","closeFormDiscardingDraft","mountedAreaRef"])
+    assert.ok(ui.includes(needle),needle);
+  assert.ok(!ui.includes("cds_lesson_form_draft:${localStorage.getItem"),"draft key không chứa token");
+  const draftBlock=ui.slice(ui.indexOf("const LESSON_DRAFT_KEYS"),ui.indexOf("export default function CdsV2Center"));
+  assert.ok(!/app_auth_token|password|selectedLessonFile/.test(draftBlock),"draft whitelist không token/mật khẩu/File object");
   for(const needle of ["chunkCount?: number","DocumentKnowledgeMetadata","normalizeDocumentAICheck","metadata?: DocumentKnowledgeMetadata","effectiveFrom?: string","unitName?: string","audience?: string"])
     assert.ok(svc.includes(needle),needle);
   const approvedExisting=lesson("approved",{contentMethod:"upload",fileId:v1.fileId,fileSha256:v1.fileSha256});
