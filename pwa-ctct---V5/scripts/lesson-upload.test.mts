@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { validateLessonFile, validateLessonFileBytes, LESSON_FILE_MAX_BYTES } from "../src/utils/lessonFile.ts";
 import { expectedLessonFileEnvironment } from "../src/config/previewBackend.ts";
+import { normalizeQualityRecord } from "../src/utils/educationQualityRecords.ts";
 
 // FILE02 client: extension / declared MIME / size
 for (const [name, type] of [["a.doc", "application/msword"], ["a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], ["a.pdf", "application/pdf"], ["a.ppt", "application/vnd.ms-powerpoint"], ["a.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"]])
@@ -269,6 +270,19 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   const libraryForm=ui.slice(ui.indexOf('type === "library" ? <>'),ui.indexOf('biz.fields.map(f => renderField(f))}',ui.indexOf('type === "library" ? <>')));
   assert.ok(libraryForm.indexOf("Kéo thả tài liệu")<libraryForm.indexOf("<details"),"dropzone phải trước thông tin thu gọn");
   assert.ok(!libraryForm.includes('required'),"upload Thư viện không bắt nhập form");
+  const libraryFields=ui.slice(ui.indexOf('library: { type: "library"'),ui.indexOf('interactive: { type: "interactive"'));
+  assert.ok(!libraryFields.includes("required: true"),"Thông tin mặc định Thư viện không required/dấu sao");
+  for(const needle of ["Tự lấy từ tên file","Tự điền theo đơn vị",'placeholder: "Bản 1"',"placeholder={f.placeholder}"])
+    assert.ok(ui.includes(needle),needle);
+  for(const gs of [sources.test,sources.production])
+    assert.ok(gs.includes("thông tin mặc định để trống vẫn lưu được")&&gs.includes("payload.versionLabel=String(oldLibrary.versionLabel"),"backend tự điền thông tin Thư viện trống");
+  const emptyLibrary=normalizeQualityRecord(
+    {id:"mgr1",role:"instructor",unit:"Ban CHQS xã Yên Thế"},
+    {id:"library-empty",type:"library",status:"draft",payload:{title:"",source:"",scope:"",versionLabel:"",fileName:"Dân_tộc-tôn_giáo.pdf"}});
+  assert.equal(emptyLibrary.payload.title,"Dân tộc tôn giáo");
+  assert.equal(emptyLibrary.payload.source,"Tài liệu của Ban CHQS xã Yên Thế");
+  assert.equal(emptyLibrary.payload.scope,"Người học thuộc Ban CHQS xã Yên Thế");
+  assert.equal(emptyLibrary.payload.versionLabel,"Bản 1");
   // Backend: file Thư viện riêng tư theo trạng thái duyệt/phát hành,
   // metadata máy chủ ghi lại, chưa đạt AI thì chặn phát hành.
   const lib=(status:string,payload:any)=>({id:"library1",type:"library",status,unit:"Ban CHQS xã Yên Thế",createdBy:"mgr1",payload});
