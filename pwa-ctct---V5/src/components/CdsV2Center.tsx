@@ -22,7 +22,7 @@ type PendingConfirm = { title: string; description?: string; confirmLabel: strin
 type Area = "admin-plan" | "admin-education" | "admin-exams" | "admin-quality" | "learner-learning" | "learner-review" | "learner-explore";
 type RecType = "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 type FieldKind = "text" | "textarea" | "plan" | "lesson" | "learner" | "partyLearner" | "question" | "session" | "topic" | "datetime" | "date" | "month" | "phase" | "inspectionKind" | "result" | "sourceRef" | "linkedRef";
-interface Field { key: string; label: string; kind?: FieldKind; required?: boolean }
+interface Field { key: string; label: string; kind?: FieldKind; required?: boolean; placeholder?: string }
 interface Business { type: RecType; label: string; title: string; intro: string; createLabel: string; fields: Field[]; transitions: Array<[string, string, string]> }
 
 const AREAS: Record<Area, { heading: string; types: RecType[] }> = {
@@ -49,8 +49,8 @@ const BUSINESS: Record<RecType, Business> = {
     { key: "unitName", label: "Đơn vị áp dụng" }, { key: "audience", label: "Đối tượng áp dụng" }],
     transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["submitted", "draft", "Trả lại bổ sung"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
   library: { type: "library", label: "Thư viện", title: "Thư viện học liệu", intro: "Kéo thả hoặc chọn Word/PDF/PowerPoint; hệ thống tự điền thông tin, kiểm tra AI và lập chỉ mục. Tài liệu mới ở trạng thái chờ duyệt.", createLabel: "Tải tài liệu lên", fields: [
-    { key: "title", label: "Tên học liệu", required: true }, { key: "source", label: "Nguồn", required: true }, { key: "scope", label: "Phạm vi sử dụng", required: true },
-    { key: "versionLabel", label: "Phiên bản", required: true }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
+    { key: "title", label: "Tên học liệu", placeholder: "Tự lấy từ tên file" }, { key: "source", label: "Nguồn", placeholder: "Tự điền theo đơn vị" }, { key: "scope", label: "Phạm vi sử dụng", placeholder: "Tự điền theo đơn vị" },
+    { key: "versionLabel", label: "Phiên bản", placeholder: "Bản 1" }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
     transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
   interactive: { type: "interactive", label: "Lớp tương tác", title: "Câu hỏi trong buổi học", intro: "Cán bộ phát câu hỏi đầu, giữa hoặc cuối buổi; người học nhận câu hỏi tự động và hệ thống chấm, tổng hợp ẩn danh.", createLabel: "Phát câu hỏi", fields: [
     { key: "sessionId", label: "Buổi học tập trung đã công bố", kind: "session", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan" },
@@ -877,7 +877,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     const value = f.kind === "datetime" ? toLocalInput(form[f.key]) : (form[f.key] || "");
     const set = (v: string) => setForm({ ...form, [f.key]: v });
     let control: React.ReactNode;
-    if (f.kind === "textarea") control = <textarea className={inputCls} rows={3} value={value} required={required} onChange={e => set(e.target.value)} />;
+    if (f.kind === "textarea") control = <textarea className={inputCls} rows={3} value={value} required={required} placeholder={f.placeholder} onChange={e => set(e.target.value)} />;
     else if (f.kind === "plan") {
       const labels = uniqueDisplayLabels(plans.map(p => ({ label: p.payload?.title || "Kế hoạch chưa đặt tên", detail: [p.payload?.approver, p.payload?.audience, statusVn(p.status), fmtDate(p.payload?.startsAt)].filter(Boolean).join(" · ") })));
       control = <select aria-label={`${f.label} — ${biz.label}`} className={inputCls} value={value} required={required} onChange={e => set(e.target.value)}><option value="">Chọn kế hoạch đã phê duyệt</option>{plans.map((p, index) => <option key={p.id} value={p.id}>{labels[index]}</option>)}</select>;
@@ -928,7 +928,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     else if (f.kind === "datetime") control = <ViDateTimeInput className={inputCls} value={value} required={required} onChange={set} />;
     else if (f.kind === "date") control = <ViDateInput className={inputCls} value={value} required={required} onChange={set} />;
     else if (f.kind === "month") control = <ViMonthInput className={inputCls} value={value} required={required} onChange={set} />;
-    else control = <input type="text" className={inputCls} value={value} required={required} onChange={e => set(e.target.value)} />;
+    else control = <input type="text" className={inputCls} value={value} required={required} placeholder={f.placeholder} onChange={e => set(e.target.value)} />;
     return <label key={f.key} className="block text-sm font-semibold">{f.label}{required && <span aria-hidden="true" className="text-[var(--app-color-danger-text)]"> *</span>}{control}</label>;
   };
 
