@@ -48,7 +48,7 @@ export function isApprovedSource(r:any,options:{allowTestSources?:boolean}={}):b
     // được làm AI mù trước bài thật; citation sẽ ghi thiếu thay vì bịa.
     return status==="published"&&!!String(p.title||"").trim()
       &&(textLen(p.content)>=30||textLen(p.program)>=30||textLen([p.objective,p.reviewQuestions,p.lessonsLearned].filter(Boolean).join(" "))>=60);
-  return type==="plan"&&["approved","active"].includes(status)&&!!String(p.title||"").trim()&&!!String(p.basis||p.source||"").trim()&&!!String(p.versionLabel||"").trim()&&textLen(p.program||p.content)>=20;
+  return false;
 }
 export function sourceFromRecord(r:any):ApprovedSource{
   const p=r.payload||{};

@@ -20,7 +20,7 @@ export interface PlanLessonTrace {
   topicId: string; planStartsAt?: string; planEndsAt?: string;
 }
 
-/** Lesson must be published and belong to an approved/active plan (same unit). */
+/** Lesson must be published and in the actor unit. Plan fields remain empty for historical column compatibility. */
 export function resolvePlanLessonTrace(records: any[], input: any, actor: any = {}): PlanLessonTrace {
   const lessonId = text(input?.lessonId);
   const topicId = text(input?.topicId || input?.targetId);
@@ -33,31 +33,18 @@ export function resolvePlanLessonTrace(records: any[], input: any, actor: any = 
   if (!published.length) fail("LESSON_NOT_PUBLISHED", "Chỉ giao/tổ chức bài giảng đã phát hành.");
   if (published.length > 1) fail("LESSON_AMBIGUOUS", "Có nhiều bài giảng đã phát hành cùng chuyên đề; hãy chọn đúng bài giảng (lessonId).", 409);
   const lesson = published[0];
-  const planId = text(lesson.payload?.planId);
-  if (!planId) fail("PLAN_REQUIRED", "Bài giảng chưa truy vết kế hoạch.");
-  if (text(input?.planId) && text(input.planId) !== planId)
-    fail("PLAN_LESSON_MISMATCH", "Bài giảng không thuộc kế hoạch đã chọn.", 409);
-  const plan = (records || []).find((r: any) => r?.type === "plan" && r.id === planId);
-  if (!plan) fail("PLAN_NOT_FOUND", "Không tìm thấy kế hoạch của bài giảng.", 404);
-  if (!["approved", "active"].includes(plan.status))
-    fail("PLAN_NOT_APPROVED", "Chỉ giao/tổ chức theo kế hoạch đã phê duyệt hoặc đang thực hiện.");
   const actorUnit = text(actor?.organizationName || actor?.unit);
-  if (actor?.role !== "admin" && actorUnit && text(plan.unit) && actorUnit !== text(plan.unit))
-    fail("PLAN_OUT_OF_SCOPE", "Kế hoạch không thuộc đơn vị của người giao/tổ chức.", 403);
-  if (text(lesson.unit) && text(plan.unit) && text(lesson.unit) !== text(plan.unit))
-    fail("PLAN_LESSON_MISMATCH", "Bài giảng và kế hoạch khác đơn vị.", 409);
+  if (actor?.role !== "admin" && actorUnit && text(lesson.unit) && actorUnit !== text(lesson.unit))
+    fail("LESSON_OUT_OF_SCOPE", "Bài giảng không thuộc đơn vị của người giao/tổ chức.", 403);
   return {
-    planId, planVersion: text(plan.payload?.versionLabel || plan.version || ""),
-    planStatus: plan.status, lessonId: lesson.id,
+    planId: "", planVersion: "", planStatus: "", lessonId: lesson.id,
     lessonVersion: text(lesson.payload?.versionLabel || lesson.version || ""),
     lessonTitle: text(lesson.payload?.title), topicId: text(lesson.payload?.topicId) || lesson.id,
-    planStartsAt: text(plan.payload?.startsAt) || undefined,
-    planEndsAt: text(plan.payload?.endsAt) || undefined,
   };
 }
 
 /** Legacy catalog topic (no lesson record yet): assignable for compatibility,
- *  only when caller did not explicitly claim a plan/lesson. Draft/retired
+ *  only when caller did not explicitly claim a lesson. Draft/retired
  *  lesson records still block via resolvePlanLessonTrace. */
 export function legacyTopicTrace(topic: any): PlanLessonTrace {
   return { planId: "", planVersion: "", planStatus: "legacy", lessonId: "", lessonVersion: "",
@@ -67,16 +54,16 @@ export const isLegacyTrace = (trace?: PlanLessonTrace | null) => trace?.planStat
 
 /** Session trace with legacy-topic compatibility: a catalog topic with no
  *  lesson record may host a session only when the caller did not explicitly
- *  claim a lesson/plan and the caller verified the topic exists
+ *  claim a lesson and the caller verified the topic exists
  *  (legacyTopic.id === topicId). Explicit lessonId/planId, or any existing
- *  lesson record for the topic (draft/retired/unapproved plan), stays
- *  strict published-lesson-of-approved-plan via resolvePlanLessonTrace. */
+ *  lesson record for the topic (draft/retired), stays
+ *  strict published-lesson via resolvePlanLessonTrace. */
 export function resolveSessionTrace(records: any[], input: any, actor: any = {}, legacyTopic?: any): PlanLessonTrace {
   try {
     return resolvePlanLessonTrace(records, input, actor);
   } catch (err: any) {
     const topicId = text(input?.topicId || input?.targetId);
-    if (err?.code === "LESSON_NOT_FOUND" && !text(input?.lessonId) && !text(input?.planId)
+    if (err?.code === "LESSON_NOT_FOUND" && !text(input?.lessonId)
         && topicId && legacyTopic && text(legacyTopic.id) === topicId)
       return legacyTopicTrace(legacyTopic);
     throw err;
@@ -90,9 +77,6 @@ export function assertAssignDeadline(deadline: any, trace?: PlanLessonTrace | nu
   // Legacy backfill may carry an already-due deadline (overdue tracking);
   // plan/lesson assignments must be future-dated.
   if (d <= now.getTime() && !isLegacyTrace(trace)) fail("DEADLINE_PAST", "Hạn hoàn thành phải ở thời gian sau hiện tại.");
-  const planEnd = trace?.planEndsAt ? time(trace.planEndsAt) : NaN;
-  if (Number.isFinite(planEnd) && d > planEnd)
-    fail("DEADLINE_OUTSIDE_PLAN", "Hạn hoàn thành vượt thời gian kế hoạch đã phê duyệt.");
   return new Date(d).toISOString();
 }
 
@@ -140,10 +124,6 @@ export function assertSessionCreate(input: any, records: any[], eligibleIds: str
   if (text(input?.instructorId) && !instructorKnown)
     fail("INSTRUCTOR_NOT_FOUND", "Người giảng không thuộc danh sách tài khoản quản lý.", 404);
   const trace = resolveSessionTrace(records, input, actor, legacyTopic);
-  const planStart = trace.planStartsAt ? time(trace.planStartsAt) : NaN;
-  const planEnd = trace.planEndsAt ? time(trace.planEndsAt) : NaN;
-  if ((Number.isFinite(planStart) && starts < planStart) || (Number.isFinite(planEnd) && ends > planEnd))
-    fail("SESSION_OUTSIDE_PLAN", "Thời gian buổi học ngoài thời gian kế hoạch đã phê duyệt.");
   const explicit = scope === "users"
     ? assertExplicitRecipients(input?.participantUserIds || [], eligibleIds)
     : assertExplicitRecipients(input?.participantUserIds ?? null, eligibleIds);
@@ -165,14 +145,13 @@ export function assertSessionTransition(session: any, next: string, opts: any = 
   if (next === "completed" && Number.isFinite(time(session.startsAt)) && now.getTime() < time(session.startsAt))
     fail("SESSION_NOT_STARTED", "Chưa đến thời gian bắt đầu, chưa thể kết thúc buổi học.");
   if (["approved", "published"].includes(next)) {
-    // Re-validate the link at approval/publish time: plan may have closed,
-    // lesson may have been retired since the draft was created.
+    // Re-validate the lesson link at approval/publish time.
     if (!text(session.instructorName) || !text(session.place) ||
         !(time(session.endsAt) > time(session.startsAt)))
       fail("SESSION_INCOMPLETE", "Buổi học thiếu người giảng/địa điểm/thời gian hợp lệ.");
     if (Array.isArray(opts.records))
       resolveSessionTrace(opts.records,
-        { lessonId: session.lessonId, topicId: session.topicId, planId: session.planId },
+        { lessonId: session.lessonId, topicId: session.topicId },
         opts.actor || {}, opts.legacyTopic);
     if (Array.isArray(session.participantUserIds) && !session.participantUserIds.length)
       fail("RECIPIENTS_EMPTY", "Buổi học chưa có người học thuộc phạm vi.");

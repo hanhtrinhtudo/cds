@@ -149,7 +149,6 @@ export function canReadQualityRecord(a:QualityActor,r:StoredQualityRecord):boole
   if(r.learnerId===a.id||r.createdBy===a.id||r.assignedTo===a.id)return true;
   if(["lesson","library","scenario"].includes(r.type)&&r.status==="published"&&sameUnit(a,r))return true;
   if(r.type==="interactive"&&r.payload?.kind==="prompt"&&sameUnit(a,r))return true;
-  if(r.type==="plan"&&["approved","active"].includes(r.status)&&sameUnit(a,r))return true;
   if(r.type==="recognition")return isQualityManager(a)&&sameUnit(a,r);
   return isQualityManager(a)&&sameUnit(a,r);
 }
@@ -166,7 +165,7 @@ function validatePayload(type:QualityRecordType,input:any,legacyMigration=false,
     if(!text(out.scope)) out.scope=text(old.scope,4000)||(unit?`Người học thuộc ${unit}`:"Người học trong đơn vị");
     if(!text(out.versionLabel)) out.versionLabel=text(old.versionLabel,4000)||"Bản 1";
   }
-  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis","planId","dueDate"]};
+  const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis","dueDate"]};
   for(const f of req[type]) if(!text(out[f]))throw new QualityRecordError("MISSING_FIELD",`Thiếu trường bắt buộc: ${f}.`);
   if(type==="assessment"){if(input.mission!==undefined&&input.mission!==""){const n=Number(input.mission);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE","Điểm nhiệm vụ phải từ 1 đến 5.");out.mission=n;}if(!text(out.result)&&out.mission===undefined)throw new QualityRecordError("MISSING_FIELD","Đánh giá phải có kết luận kèm minh chứng, không suy từ thang điểm.");}
   if(type==="effectiveness"){
@@ -268,6 +267,8 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
 }
 export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecord,existing?:StoredQualityRecord,ctx:QualityContext={}){
   const r=role(actor);
+  if(!ctx.migration&&["plan","resolution_task"].includes(next.type))
+    throw new QualityRecordError("FEATURE_REMOVED","Kế hoạch và nhiệm vụ nghị quyết đã gỡ khỏi phần mềm; dữ liệu lịch sử chỉ được giữ để đối chiếu.",410);
   if(existing&&(next.type!==existing.type||next.learnerId!==existing.learnerId||next.unit!==existing.unit||next.migrationBatchId!==existing.migrationBatchId||!!next.imported!==!!existing.imported||next.createdBy!==existing.createdBy))
     throw new QualityRecordError("IMMUTABLE_FIELD","Không được thay đổi loại hồ sơ, đối tượng, đơn vị hoặc nguồn gốc bản ghi sau khi tạo.",409);
   if(existing&&!(isQualityManager(actor)&&sameUnit(actor,existing))&&existing.createdBy!==actor.id&&existing.learnerId!==actor.id)
@@ -310,13 +311,10 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       throw new QualityRecordError("REFLECTION_DUPLICATE","Bài thu hoạch của chuyên đề này đã được ghi nhận; hãy cập nhật bản hiện hành, không tạo bản trùng.",409);
   }
   const nowMs=Date.parse(ctx.now||new Date().toISOString());
-  const planId=text(next.payload.planId,160);
-  if(planId&&["lesson","interactive","resolution_task","register"].includes(next.type)){
-    const plan=all.find(r=>r.id===planId&&r.type==="plan");
-    const planOk=plan&&plan.unit===next.unit&&(next.type==="resolution_task"&&existing?["approved","active","closed"].includes(plan.status):["approved","active"].includes(plan.status));
-    if(!planOk)throw new QualityRecordError("PLAN_NOT_APPROVED","planId phải tham chiếu kế hoạch đã phê duyệt cùng đơn vị.",422);
-  }
-  if(next.type==="lesson"&&next.status==="published"&&!planId)throw new QualityRecordError("PLAN_REQUIRED","Bài giảng phát hành phải truy vết kế hoạch đã phê duyệt.",422);
+  // Kế hoạch đã gỡ khỏi luồng: planId cũ chỉ là dữ liệu lịch sử, không còn
+  // điều kiện tạo/phát hành/giao bài và không được ghi mới từ client.
+  const planId=text(existing?.payload.planId,160);
+  if(["lesson","interactive","register"].includes(next.type)) delete next.payload.planId;
   // WP-03 batch 1: PLAN01-04 / LES01-04. Backend rules (Express via this
   // module; Apps Script mirrors qualityPlanLessonAssert_).
   if((next.type==="plan"||next.type==="lesson")&&!ctx.migration){
@@ -336,7 +334,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       // PLAN02: no duplicate live plan (same unit/title/basis, overlapping period).
       if(next.status!=="closed"&&all.some(x=>x.type==="plan"&&x.unit===next.unit&&x.status!=="closed"&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.basis)===norm(next.payload.basis)
         &&(!Number.isFinite(starts)||!Number.isFinite(Date.parse(text(x.payload.startsAt)))||(starts<=Date.parse(text(x.payload.endsAt))&&Date.parse(text(x.payload.startsAt))<=ends))))
-        throw new QualityRecordError("PLAN_DUPLICATE","Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật kế hoạch hiện hữu.",409);
+        throw new QualityRecordError("PLAN_DUPLICATE","Đã có kế hoạch đang hiệu lực cùng tên, căn cứ và thời gian; hãy cập nhật nhiệm vụ hiện hữu.",409);
       // PLAN03: approval authority + approved/closed content is immutable.
       if((!existing&&["approved","active"].includes(next.status))||(existing&&existing.status!==next.status&&["approved","active","closed"].includes(next.status))){
         if(!["admin","leader","political_officer"].includes(r))throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận phê duyệt, đưa vào thực hiện hoặc đóng kế hoạch.",403);}
@@ -377,14 +375,14 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       if(!existing&&["submitted","approved"].includes(next.status)&&next.status==="approved"&&!["admin","leader","political_officer"].includes(r))
         throw new QualityRecordError("FORBIDDEN","Chỉ cấp có thẩm quyền mới ghi nhận bài giảng đã phê duyệt.",403);
       // LES03: one live version label per plan+title; one published version.
-      if(next.status!=="retired"&&all.some(x=>x.type==="lesson"&&x.unit===next.unit&&x.status!=="retired"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel)&&text(next.payload.versionLabel)))
-        throw new QualityRecordError("LESSON_DUPLICATE","Đã có bài giảng cùng kế hoạch, tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.",409);
-      if(next.status==="published"&&all.some(x=>x.type==="lesson"&&x.status==="published"&&text(x.payload.planId)===planId&&norm(x.payload.title)===norm(next.payload.title)))
+      if(next.status!=="retired"&&all.some(x=>x.type==="lesson"&&x.unit===next.unit&&x.status!=="retired"&&norm(x.payload.title)===norm(next.payload.title)&&norm(x.payload.versionLabel)===norm(next.payload.versionLabel)&&text(next.payload.versionLabel)))
+        throw new QualityRecordError("LESSON_DUPLICATE","Đã có bài giảng cùng tên và phiên bản; hãy cập nhật bản hiện hữu hoặc tạo phiên bản khác.",409);
+      if(next.status==="published"&&all.some(x=>x.type==="lesson"&&x.status==="published"&&x.unit===next.unit&&norm(x.payload.title)===norm(next.payload.title)))
         throw new QualityRecordError("LESSON_VERSION_PUBLISHED","Đã có phiên bản bài giảng này đang phát hành; lưu trữ bản cũ trước khi phát hành bản mới.",409);
       // LES04: submitted/approved/published/retired content is locked;
       // edit only in draft (return first), new version after publish.
       if(existing&&["submitted","approved","published","retired"].includes(existing.status)
-        &&coreChanged(["title","planId","topicId","source","instructor","versionLabel","objective","content","contentRef","contentMethod","fileId","fileName","reviewQuestions","opening","requirement","outline","methodInstructor","methodLearner","durationTotal","durationClass","durationDiscussion","place","references","conclusion","discussionMethodLeader","discussionMethodLearner","discussionReadTime","discussionSelfTime","discussionTime","discussionPlace","discussionLead","supplementaryActivity","author","audience","unitName","effectiveFrom","effectiveTo","knowledgeUnit","knowledgeAudience"]))
+        &&coreChanged(["title","topicId","source","instructor","versionLabel","objective","content","contentRef","contentMethod","fileId","fileName","reviewQuestions","opening","requirement","outline","methodInstructor","methodLearner","durationTotal","durationClass","durationDiscussion","place","references","conclusion","discussionMethodLeader","discussionMethodLearner","discussionReadTime","discussionSelfTime","discussionTime","discussionPlace","discussionLead","supplementaryActivity","author","audience","unitName","effectiveFrom","effectiveTo","knowledgeUnit","knowledgeAudience"]))
         throw new QualityRecordError("LESSON_LOCKED","Bài giảng đã trình duyệt/phát hành không sửa nội dung tại chỗ; trả lại dự thảo hoặc tạo phiên bản mới.",409);
     }
     stampHistory();
@@ -507,7 +505,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     // must all agree with the dossier.
     if(linkedRef){
       const confirmed=kind==="inspection"?undefined:(ctx.confirmedResults||[]).find(x=>x.id===linkedRef);
-      const allowed=kind==="inspection"?["assessment","recognition","register","plan"]:["assessment","recognition","register"];
+      const allowed=kind==="inspection"?["assessment","recognition","register"]:["assessment","recognition","register"];
       const fromRecord=all.find(r=>r.id===linkedRef&&allowed.includes(r.type));
       const legacyUnchanged=!!existing&&text(existing.payload.linkedRef)===linkedRef;
       if(!confirmed&&!fromRecord&&!legacyUnchanged)
@@ -559,7 +557,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(!Number.isFinite(dueMs))throw new QualityRecordError("RESOLUTION_DUE_INVALID","Hạn hoàn thành nhiệm vụ nghị quyết không hợp lệ.",422);
     const manager=isQualityManager(actor)&&sameUnit(actor,next);
     const own=actor.id===next.learnerId;
-    const coreFields=["title","basis","planId","dueDate"];
+    const coreFields=["title","basis","dueDate"];
     const coreChanged=!!existing&&coreFields.some(f=>text(next.payload[f])!==text(existing.payload[f]));
     let hist:any[]=[];try{hist=JSON.parse(text(existing?.payload.history)||"[]")}catch{}
     const stamp=(action:string,extra:any={})=>{hist.push({action,at:ctx.now||new Date().toISOString(),by:actor.id,from:existing?.status||null,...extra});next.payload.history=JSON.stringify(hist);};
@@ -575,7 +573,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
         throw new QualityRecordError("RESOLUTION_SCOPE","Nhiệm vụ nghị quyết chỉ giao đúng đối tượng áp dụng Quy định 19 (đảng viên/cán bộ thuộc diện).",403);
       next.payload.audienceBasis=JSON.stringify(audience.basis);
       delete next.payload.reviewedBy;delete next.payload.reviewedAt;delete next.payload.reviewNote;
-      stamp("assigned",{planId:text(next.payload.planId),audienceBasis:audience.basis});
+      stamp("assigned",{audienceBasis:audience.basis});
     }else if(existing.status==="completed"){
       // Hoàn thành đã xác nhận là bất biến; gửi lại cùng nội dung là idempotent.
       next.payload.history=existing.payload.history;next.payload.audienceBasis=existing.payload.audienceBasis;
@@ -651,7 +649,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
       const opts=(q?.options||[]).map(x=>text(x));
       if(!closingOnly&&(!text(q!.questionText||q!.text)||opts.length<2||opts.some(x=>!x)||new Set(opts).size!==opts.length||!Array.isArray(q!.correctAnswers)||q!.correctAnswers.length!==1||!Number.isInteger(q!.correctAnswers[0])||q!.correctAnswers[0]<0||q!.correctAnswers[0]>=opts.length))
         throw new QualityRecordError("QUESTION_INVALID","Câu hỏi ngân hàng chưa đủ nội dung, phương án phân biệt và một đáp án đúng hợp lệ.",422);
-      if(existing){for(const f of ["sessionId","planId","phase","questionId","opensAt","closesAt"])if(text(existing.payload[f])!==text(next.payload[f]))throw new QualityRecordError("LAUNCH_IMMUTABLE","Không đổi buổi, giai đoạn, câu hỏi hoặc hạn trả lời của lượt đã phát; hãy đóng và phát lượt mới.",409);}
+      if(existing){for(const f of ["sessionId","phase","questionId","opensAt","closesAt"])if(text(existing.payload[f])!==text(next.payload[f]))throw new QualityRecordError("LAUNCH_IMMUTABLE","Không đổi buổi, giai đoạn, câu hỏi hoặc hạn trả lời của lượt đã phát; hãy đóng và phát lượt mới.",409);}
       next.payload.launchId=next.id;
       if(closingOnly){next.payload.questionText=text(existing!.payload.questionText);next.payload.optionsJson=text(existing!.payload.optionsJson);}
       else{next.payload.questionText=q!.questionText||q!.text||"";next.payload.optionsJson=JSON.stringify(opts);}
@@ -673,7 +671,7 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
     if(next.payload.afterScore!==undefined&&!text(next.payload.retestAttemptId))
       throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Điểm kiểm tra lại phải gắn lượt kiểm tra lại đã liên kết.",422);
     if(!existing&&(text(next.payload.retestAttemptId)||next.payload.afterScore!==undefined))
-      throw new QualityRecordError("RETEST_BEFORE_PLAN","Kế hoạch mới chưa có lượt kiểm tra lại; không ghi trước điểm sau bồi dưỡng.",422);
+      throw new QualityRecordError("RETEST_BEFORE_PLAN","Nhiệm vụ bồi dưỡng mới chưa có lượt kiểm tra lại; không ghi trước điểm sau bồi dưỡng.",422);
     if(existing)for(const f of["topicId","sourceAttemptId","baselineAttemptId","baselineScore","reviewAssignmentId","retestAttemptId","afterScore"]){
       const before=existing.payload[f],after=next.payload[f];
       if(before!==undefined&&before!==""&&String(after??"")!==String(before))
@@ -684,13 +682,13 @@ export function assertCanWriteQuality(actor:QualityActor,next:StoredQualityRecor
         (src&&text(r.payload.sourceAttemptId)===src&&text(r.payload.topicId)===text(next.payload.topicId))||
         (text(next.payload.reviewAssignmentId)&&text(r.payload.reviewAssignmentId)===text(next.payload.reviewAssignmentId))||
         (text(r.payload.topicId)===text(next.payload.topicId)&&r.status!=="completed")));
-      if(dup)throw new QualityRecordError("REMEDIATION_DUPLICATE","Đã có kế hoạch bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật kế hoạch hiện hữu, không tạo trùng.",409);
+      if(dup)throw new QualityRecordError("REMEDIATION_DUPLICATE","Đã có nhiệm vụ bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật nhiệm vụ hiện hữu, không tạo trùng.",409);
     }
   }
   if(next.type==="remediation"&&next.status==="completed"){
     if(!text(next.payload.completionEvidence))throw new QualityRecordError("COMPLETION_EVIDENCE_REQUIRED","Hoàn thành bồi dưỡng phải ghi minh chứng hoàn thành (kết quả ôn/kiểm tra lại).",422);
     if(text(next.payload.sourceAttemptId)&&(!text(next.payload.retestAttemptId)||next.payload.afterScore===undefined))
-      throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Kế hoạch đã gắn lượt nguồn chỉ hoàn thành khi có lượt kiểm tra lại riêng đã liên kết và điểm của lượt đó.",422);
+      throw new QualityRecordError("RETEST_EVIDENCE_REQUIRED","Nhiệm vụ bồi dưỡng đã gắn lượt nguồn chỉ hoàn thành khi có lượt kiểm tra lại riêng đã liên kết và điểm của lượt đó.",422);
   }
   if(!existing&&!ctx.migration&&next.type==="reflection"){
     const dup=all.find(r=>r.type==="reflection"&&r.learnerId===next.learnerId&&text(r.payload.topicId)===text(next.payload.topicId)
@@ -845,7 +843,7 @@ export class MemoryQualityStore{
     if(!q||!Array.isArray(q.correctAnswers)||q.correctAnswers.length!==1)throw new QualityRecordError("QUESTION_NOT_FOUND","Câu hỏi không thuộc ngân hàng backend.",422);
     if(!Number.isInteger(choice)||choice<0||choice>=(q.options||[]).length)throw new QualityRecordError("INVALID_CHOICE","Lựa chọn không hợp lệ.",422);
     const correct=q.correctAnswers[0]===choice;
-    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,launchId:prompt.id,sessionId:prompt.payload.sessionId,planId:prompt.payload.planId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
+    const saved=this.upsertInternal(actor,{id,type:"interactive",status:"answered",payload:{kind:"answer",promptId,launchId:prompt.id,sessionId:prompt.payload.sessionId,phase:prompt.payload.phase,questionId:prompt.payload.questionId,choice,correct:String(correct),gradedByBackend:"true",answeredAt:now}});
     return{...saved,correct,aggregate:interactiveAggregate([...this.records.values()],promptId,aggOpts)};
   }
   generateSpacedReviews(actor:QualityActor,attemptId:string,questions:QualityQuestion[],answers:Record<string,number[]>){
@@ -1084,7 +1082,7 @@ export function dueSpacedReviews(records:StoredQualityRecord[],learnerId:string,
 /** Real backend counts. A rate/average with no denominator is null
  * (chưa có dữ liệu), never a fabricated 0 or 100. */
 export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:any[]=[],centralizedParticipants:any[]=[]){
-  const live=records.filter(r=>!r.deletedAt);const byType:Record<string,number>={},byStatus:Record<string,number>={};
+  const live=records.filter(r=>!r.deletedAt&&!["plan","resolution_task"].includes(r.type));const byType:Record<string,number>={},byStatus:Record<string,number>={};
   for(const r of live){byType[r.type]=(byType[r.type]||0)+1;byStatus[`${r.type}:${r.status}`]=(byStatus[`${r.type}:${r.status}`]||0)+1;}
   const remediation=live.filter(r=>r.type==="remediation");
   const remediationCompleted=remediation.filter(r=>r.status==="completed").length;
@@ -1099,7 +1097,7 @@ export function qualityCounts(records:StoredQualityRecord[],centralizedSessions:
   // Actual stats exclude cancelled/not-yet-held session personnel (see
   // attendanceStats standard); total/byStatus keep them for history.
   const bySession=sessions.map(s=>({sessionId:s.id,status:s.status||"unknown",excludedFromStats:!isActualSession(s),...attendanceStats(participants.filter(p=>String(p?.sessionId||"")===String(s.id)),[s])}));
-  return{total:live.length,byType,byStatus,resolution:resolutionStats(live),
+  return{total:live.length,byType,byStatus,
     remediation:{total:remediation.length,completed:remediationCompleted,completionRate:remediation.length?Math.round(remediationCompleted/remediation.length*1000)/10:null},
     centralizedSessions:{total:sessions.length,actualSessions:sessions.filter(isActualSession).length,cancelledSessions:sessions.filter(s=>s.status==="cancelled").length,byStatus:sessionByStatus,...attendanceStats(participants,sessions),bySession}};
 }
@@ -1185,7 +1183,7 @@ export function realEffectivenessMetrics(input: {
   const remediationDone = plans.filter(p => p.status === "completed").length;
   return {
     periodStart: input.periodStart, periodEnd: input.periodEnd,
-    source: "Nhiệm vụ bắt buộc đến hạn, kiểm tra chính thức do hệ thống chấm và kế hoạch bồi dưỡng trên hệ thống",
+    source: "Nhiệm vụ bắt buộc đến hạn, kiểm tra chính thức do hệ thống chấm và nhiệm vụ bồi dưỡng trên hệ thống",
     completionNumerator: completion.numerator, completionDenominator: completion.denominator, completionRate: completion.rate,
     knowledgeScoreSum, knowledgeCount: official.length,
     knowledgeScore: official.length ? Math.round(knowledgeScoreSum / official.length * 10) / 10 : null,
