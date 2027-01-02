@@ -306,19 +306,32 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     return items;
   }, [lessons, topics]);
   const auditLibrary = async () => {
+    // Snapshot toàn kho tại thời điểm bấm: bài giảng có file + catalog legacy.
+    // Nút bị khóa khi dữ liệu bài giảng còn đang tải để không rà soát thiếu.
+    const snapshot = [...libraryItems];
     setLibraryBusy(true); let done = 0; const failed: string[] = [];
     try {
-      for (let i=0;i<libraryItems.length;i+=5) {
-        const batch = libraryItems.slice(i,i+5);
-        setLibraryProgress(`Đang rà soát ${Math.min(i+batch.length,libraryItems.length)}/${libraryItems.length} tài liệu…`);
+      for (let i=0;i<snapshot.length;i+=5) {
+        const batch = snapshot.slice(i,i+5);
+        setLibraryProgress(`Đang rà soát ${Math.min(i+batch.length,snapshot.length)}/${snapshot.length} tài liệu…`);
         try {
           const result = await documentLibraryService.audit(batch);
           mergeLibraryAudit(result.items); done += result.items.length;
-          if (result.items.length < batch.length) failed.push(...batch.slice(result.items.length).map((x:any)=>x.title));
-        } catch { failed.push(...batch.map((x:any)=>x.title)); }
+          const returned = new Set(result.items.map((x:any)=>x.fileId));
+          for (const item of batch.filter((x:any)=>!returned.has(x.fileId))) {
+            try { const one = await documentLibraryService.check(item); mergeLibraryAudit([one]); done += 1; }
+            catch { failed.push(item.title); }
+          }
+        } catch {
+          // Lô lỗi không làm mất tài liệu nào: thử lại từng file, gồm bài giảng.
+          for (const item of batch) {
+            try { const one = await documentLibraryService.check(item); mergeLibraryAudit([one]); done += 1; }
+            catch { failed.push(item.title); }
+          }
+        }
       }
-      setMsg(failed.length ? `Đã rà soát ${done}/${libraryItems.length} tài liệu; chưa kiểm tra được: ${failed.join(", ")}. Trạng thái đã kiểm tra được lưu lại, bấm Rà soát catalog để thử tiếp.`
-        : `Đã rà soát ${libraryItems.length} tài liệu trong kho.`);
+      setMsg(failed.length ? `Đã rà soát ${done}/${snapshot.length} tài liệu; chưa kiểm tra được: ${failed.join(", ")}. Trạng thái đã kiểm tra được lưu lại, bấm Rà soát toàn kho để thử tiếp.`
+        : `Đã rà soát ${snapshot.length} tài liệu trong kho.`);
     } finally{ setLibraryBusy(false); setLibraryProgress(""); }
   };
   // Reload: khôi phục trạng thái từ chỉ mục bền vững phía máy chủ, không
@@ -968,8 +981,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         <section aria-label="Kho tài liệu" className="rounded-[10px] border bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h3 className="font-extrabold">Kho tài liệu</h3>
-            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length}</p></div>
-            <button type="button" disabled={libraryBusy||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : "Rà soát catalog"}</button>
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
+            <button type="button" disabled={libraryBusy||loading||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : loading ? "Đang tải kho…" : "Rà soát toàn kho"}</button>
           </div>
           <div className="mt-3 grid gap-2">
             {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra";
