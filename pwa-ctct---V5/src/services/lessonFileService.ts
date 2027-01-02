@@ -75,3 +75,29 @@ export const lessonFileService = {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   },
 };
+
+export interface DocumentAICheck {
+  fileId: string; title: string; sourceKind: "lesson" | "legacy";
+  status: "ready" | "partial" | "ocr_required" | "unreadable";
+  label: string; message: string; textChars: number; readableRatio: number;
+  pageCount?: number; checksum: string; extractorVersion: string;
+  preview: string; indexedAt: string; text?: string;
+}
+const documentLibraryRequest = async (path: string, body: any) => {
+  const token = localStorage.getItem("app_auth_token") || "";
+  const response = await fetch(`/.netlify/functions/api/ai/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  const data: any = await response.json().catch(() => ({}));
+  if (!response.ok || data?.ok === false) throw new Error(data?.error || data?.message || "Chưa kiểm tra được tài liệu.");
+  return data.data || data;
+};
+export const documentLibraryService = {
+  check: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-check", input),
+  reindex: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-index", { ...input, force: true }),
+  text: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-text", input),
+  audit: (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
+    documentLibraryRequest("catalog-audit", { items: items.slice(0, 20) }),
+};
