@@ -14,14 +14,14 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 | AI | Mục Công cụ trong menu ⋮; dòng hướng dẫn màn trống | Nút + là lối vào duy nhất; màn trống chỉ còn câu hỏi |
 | Tổ chức giáo dục | Đoạn intro nghiệp vụ không hiển thị; nhãn Danh sách/Bài giảng tổ chức giáo dục dài | Một nhãn ngắn cho mỗi mục |
 | Thư viện | Nhãn AI/số đoạn, nút Xem nội dung AI đọc/Kiểm tra lại/Rà soát toàn kho, mục Thông tin mặc định; form chỉnh sửa hiện Nguồn/Phạm vi/Phiên bản/Nội dung/Đường dẫn | Thư viện chỉ là kho chứa dữ liệu: kéo thả/chọn file, một danh sách, duyệt/phát hành; chỉnh sửa chỉ tên tài liệu + trạng thái + Lưu/Đóng, metadata giữ ngầm trong payload; kiểm tra/lập chỉ mục ngầm khi tải lên |
-| Bài giảng | Form tải file hiện mục tiêu/câu hỏi/thông tin bổ sung như soạn trực tiếp | Tải file có sẵn chỉ file + tên + kế hoạch; soạn trực tiếp mới hiện kết cấu Mở đầu → Ý định → Nội dung → Kết luận → Hướng dẫn thảo luận, ôn luyện |
-| Admin | Khối Theo dõi tiến độ; render admin-quality trả null; tab Bài giảng trùng ở Kế hoạch; lớp Thao tác thêm bọc một nút | Bài giảng chỉ ở Tổ chức giáo dục; nút Chỉnh sửa hiện thẳng khi được sửa |
+| Bài giảng | Form tải file hiện mục tiêu/câu hỏi/thông tin bổ sung như soạn trực tiếp | Tải file có sẵn chỉ file + tên; soạn trực tiếp mới hiện kết cấu Mở đầu → Ý định → Nội dung → Kết luận → Hướng dẫn thảo luận, ôn luyện |
+| Admin | Khối Theo dõi tiến độ; render admin-quality trả null; lớp Thao tác thêm bọc một nút | Bài giảng chỉ ở Tổ chức giáo dục; nút Chỉnh sửa hiện thẳng khi được sửa |
 | Biểu mẫu Tổ chức giáo dục | Cờ `busy` dùng chung cho nút lưu mọi biểu mẫu | State lưu tách theo biểu mẫu/bản ghi, `finally` reset trước khi tải lại danh sách; tải file bài giảng có trạng thái riêng — lưu Chỉnh sửa Thư viện không làm nút Thêm bài giảng kẹt “Đang lưu…” |
 | Thư viện phát hành | Sửa lọc người học bỏ qua fileId | Tài liệu upload một chạm đã phát hành phải hiện trong Học tập |
 
 ## Giữ nguyên
 
-- Nghiệp vụ kế hoạch, bài giảng, thư viện, lớp tương tác, tình huống, sổ đăng ký, phúc tra, nhiệm vụ nghị quyết.
+- Bài giảng, thư viện, lớp tương tác, tình huống, sổ đăng ký, phúc tra.
 - RBAC, duyệt/phát hành, chặn phát hành tài liệu AI chưa đạt, file riêng tư.
 - Kiểm tra chính thức một lượt, kiểm tra lại sau bồi dưỡng, lịch sử kết quả, báo cáo.
 - AI hai chế độ, citation [S#], Nguồn tham khảo không trùng, cảnh báo không nhập nội dung mật.
@@ -33,3 +33,12 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 - Admin desktop/mobile: Tổ chức giáo dục → Bài giảng/Thư viện/Kho tri thức; Chất lượng; Báo cáo. Riêng hồi quy: lưu Chỉnh sửa Thư viện xong mở Thêm bài giảng, nút phải là “Thêm bài giảng” (không kẹt “Đang lưu…”) mà không cần reload.
 - Người học desktop/mobile: Trang chủ, Học tập, Ôn tập, Kiểm tra, Hồ sơ, Hỏi AI, Khám phá.
 - Không tràn ngang, không mất nút duyệt/phát hành/kiểm tra, người học không thấy chức năng Admin.
+
+## Gỡ Kế hoạch và Nhiệm vụ nghị quyết (2027-01-02)
+
+- Bỏ menu/trang/tab/form/filter/KPI/báo cáo Kế hoạch; bỏ Nhiệm vụ nghị quyết khỏi giao diện và luồng người học/quản trị.
+- Bài giảng tải file chỉ file + tên; soạn trực tiếp giữ kết cấu bài giảng, không chọn/bắt Kế hoạch đã phê duyệt.
+- Giao học tập và học tập trung chọn bài giảng đã phát hành trực tiếp, không qua kế hoạch và không bị chặn theo khung thời gian kế hoạch.
+- Tổng quan/Báo cáo/Chất lượng không còn chỉ số, mục, cột hay bộ lọc kế hoạch/nhiệm vụ nghị quyết; bồi dưỡng gọi là Nhiệm vụ bồi dưỡng.
+- Backend chặn ghi mới `plan`/`resolution_task` bằng `FEATURE_REMOVED`; dữ liệu lịch sử không bị xóa, không tính vào tổng/chỉ số hiện hành.
+- Cần deploy backend TEST một lần vào `V6_PRO_SHEET_API_REBUILT_STAGING`, giữ URL; không merge/Production.
