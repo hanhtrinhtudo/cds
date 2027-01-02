@@ -273,21 +273,28 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   w.api.lessonFileAssertRecord_(w.actors.mgr,ready,approvedExisting);assert.equal(ready.payload.aiIndexStatus,"ready");
 
   // Thư viện một chạm: kéo thả/chọn nhiều file, tự điền mặc định, tự
-  // upload→lưu nháp chờ duyệt, tiến độ/thử lại từng file; không form
-  // thông tin mặc định, chỉ sửa thông tin khi chỉnh sửa bản ghi đã có.
+  // upload→lưu nháp chờ duyệt, tiến độ/thử lại từng file. Chỉnh sửa chỉ
+  // còn tên tài liệu + trạng thái + Lưu/Đóng; metadata giữ ngầm trong
+  // payload cũ, không hiện Nguồn/Phạm vi/Phiên bản/Nội dung/Đường dẫn.
   for(const needle of ["Kéo thả tài liệu vào đây hoặc bấm để chọn file","multiple accept={LESSON_FILE_ACCEPT}",
     "onDrop={e=>{e.preventDefault();setLibraryDragOver(false);addLibraryFiles(e.dataTransfer.files);}}",
     "addLibraryFiles","processLibraryUploads","libraryDefaults","uniqueLibraryTitle",
-    "Đã đưa vào Thư viện, chờ duyệt","Thử lại","{editing && biz.fields.map(f => renderField(f))}",
+    "Đã đưa vào Thư viện, chờ duyệt","Thử lại","Chỉnh sửa tài liệu","Trạng thái: {statusVn(editing.status)}",
+    '{editing && biz.fields.filter(f => f.key === "title").map(f => renderField(f))}',
     "sourceKind:\"library\"","saveRecord(\"library\"","status:\"draft\"","sourceKind"])
     assert.ok(ui.includes(needle),needle);
   const libraryForm=ui.slice(ui.indexOf('type === "library" ? <>'),ui.indexOf('biz.fields.map(f => renderField(f))}',ui.indexOf('type === "library" ? <>')));
   assert.ok(!libraryForm.includes("<details"),"upload Thư viện không còn mục thông tin mặc định thu gọn");
   assert.ok(!libraryForm.includes('required'),"upload Thư viện không bắt nhập form");
   const libraryFields=ui.slice(ui.indexOf('library: { type: "library"'),ui.indexOf('interactive: { type: "interactive"'));
-  assert.ok(!libraryFields.includes("required: true"),"trường Thư viện không required/dấu sao");
-  for(const needle of ["Tự lấy từ tên file","Tự điền theo đơn vị",'placeholder: "Bản 1"',"placeholder={f.placeholder}"])
-    assert.ok(ui.includes(needle),needle);
+  assert.ok(libraryFields.includes('{ key: "title", label: "Tên tài liệu" }'),"form Thư viện chỉ có tên tài liệu");
+  for(const needle of ['label: "Nguồn"','label: "Phạm vi sử dụng"','label: "Phiên bản"',
+    'label: "Nội dung học liệu"','label: "Đường dẫn được phép"',"required: true"])
+    assert.ok(!libraryFields.includes(needle),`form sửa Thư viện không hiện metadata: ${needle}`);
+  assert.ok(ui.includes('type === "library" && editing\n      ? { ...editing.payload, title: String(form.title || "").trim() }'),
+    "đổi tên Thư viện giữ ngầm toàn bộ metadata payload cũ");
+  assert.ok(ui.includes('type === "library" && editing && !String(form.title || "").trim()'),
+    "tên tài liệu trống bị chặn khi chỉnh sửa");
   for(const gs of [sources.test,sources.production])
     assert.ok(gs.includes("thông tin mặc định để trống vẫn lưu được")&&gs.includes("payload.versionLabel=String(oldLibrary.versionLabel"),"backend tự điền thông tin Thư viện trống");
   const emptyLibrary=normalizeQualityRecord(
