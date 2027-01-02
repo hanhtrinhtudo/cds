@@ -22,6 +22,21 @@ export function normalizeBankStatus(value: unknown): QuestionBankStatus {
   return "draft";
 }
 
+/** Bank-list status filter. "approved" (Đã duyệt) is a stage, not the final
+ *  resting state: an approved question is normally published right after
+ *  (and legacy in-service rows read as published), so filtering Đã duyệt
+ *  must return both approved-awaiting-publication and already-published
+ *  questions — an exact match made the filter look broken (empty) while
+ *  approved questions existed under Đã công bố. Every other filter value
+ *  stays an exact match; the lifecycle itself is unchanged. */
+export function matchesQuestionBankStatusFilter(status: unknown, filter: unknown): boolean {
+  const wanted = String(filter || "").trim().toLowerCase();
+  if (!wanted) return true;
+  const current = normalizeBankStatus(status);
+  if (wanted === "approved") return current === "approved" || current === "published";
+  return current === normalizeBankStatus(wanted);
+}
+
 export interface QuestionBankInput {
   id?: string;
   topicId?: string;
