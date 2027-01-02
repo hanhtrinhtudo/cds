@@ -43,17 +43,17 @@ const retakeEntry = profile.officialResults.find(e => e.id === RETAKE);
 ok(retakeEntry?.typeLabel === "Kiểm tra lại" && retakeEntry?.isRetest === true, "nhãn kiểm tra lại, không phải chính thức");
 ok(profile.officialResults.find(e => e.id === BASE)?.typeLabel === "Kiểm tra chính thức", "lượt gốc nhãn chính thức");
 ok(profile.remediation[0]?.status === "completed" && profile.remediation[0]?.statusLabel === "Đã hoàn thành",
-  "kế hoạch hoàn thành sau kiểm tra lại đạt, không treo Chờ kiểm tra lại");
+  "Nhiệm vụ bồi dưỡng hoàn thành sau kiểm tra lại đạt, không treo Chờ kiểm tra lại");
 ok(profile.retests.length === 1 && profile.retests[0].score === 10 && profile.retests[0].baselineScore === 0,
   "đối chiếu kiểm tra lại 10 với gốc 0");
 
-// Chất lượng: đối chiếu trước/sau khi kế hoạch chưa có reviewAssignmentId
+// Chất lượng: đối chiếu trước/sau khi Nhiệm vụ bồi dưỡng chưa có reviewAssignmentId
 // (kiểm tra lại cấp phép qua backend Kiểm tra, chỉ baselineAttemptId).
 const ev = remediationEvidenceFor({ learnerId: "u1", topics: [{ id: "t1", title: "Chuyên đề" }], progress: [],
   examAttempts: merged, exams, topicId: "t1", sourceAttemptId: BASE });
 ok(ev.afterScore === 10 && ev.retestAttemptId === RETAKE && ev.delta === 10,
   "Chất lượng thấy sau bồi dưỡng 10/10 liên kết baseline");
-// Kiểm tra lại chưa đạt thì kế hoạch chưa hoàn thành.
+// Kiểm tra lại chưa đạt thì Nhiệm vụ bồi dưỡng chưa hoàn thành.
 const failed = buildLearnerProfile({ userId: "u1", exams,
   examAttempts: merged.map(a => a.id === RETAKE ? { ...a, score: 4 } : a),
   qualityRecords: [{ id: "plan1", type: "remediation", learnerId: "u1", status: "retest",

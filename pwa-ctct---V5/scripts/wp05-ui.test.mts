@@ -671,7 +671,7 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   eq(paginateRows(Array.from({ length: 40 }, (_, i) => i), 4, 10).rows.length, 10,
     "8c82edf 40 discussion rows paginate 10/page");
   eq(paginateRows(Array.from({ length: 18 }, (_, i) => i), 2, 10).rows.length, 8,
-    "8c82edf 18 organization lessons paginate like plan");
+    "organization lessons paginate 10/page");
 
   const adminPanel = read("src/components/AdminPanel.tsx");
   ok(adminPanel.includes("uniqueDisplayLabels(topicOptions.map")
@@ -704,9 +704,10 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     "8c82edf quality tabs incl effectiveness filled + aria-pressed");
 
   const cds = read("src/components/CdsV2Center.tsx");
-  ok(cds.includes('["admin-plan", "admin-education"].includes(effectiveArea) ? 10 : PAGE_SIZE')
-    && cds.includes('["admin-plan", "admin-education"].includes(effectiveArea) && manager'),
-    "8c82edf organization lessons paginate/search like plan");
+  ok(cds.includes('effectiveArea === "admin-education" ? 10 : PAGE_SIZE')
+    && cds.includes('effectiveArea === "admin-education" && manager')
+    && !cds.includes("admin-plan") && !cds.includes("resolution_task"),
+    "organization lessons paginate/search; no plan/resolution area");
   const chip = read("src/components/ui/Chip.tsx");
   ok(chip.includes("aria-pressed={ariaPressed ?? selected}")
     && chip.includes('selectedTone?: "filled" | "soft"')
@@ -724,10 +725,10 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
 {
   const shell = read("src/components/admin/AdminCommandShell.tsx");
   const cds = read("src/components/CdsV2Center.tsx");
-  ok(shell.includes(">Kế hoạch giáo dục</AppHeading>") && cds.includes('title: "Kế hoạch"')
-    && cds.includes('title: "Bài giảng"') && cds.includes("Nghiệp vụ ${AREAS[effectiveArea].heading}")
+  ok(shell.includes(">Tổ chức giáo dục</AppHeading>") && !shell.includes("Kế hoạch giáo dục")
+    && cds.includes('title: "Bài giảng"') && !cds.includes('title: "Kế hoạch"') && cds.includes("Nghiệp vụ ${AREAS[effectiveArea].heading}")
     && cds.includes("Chọn nghiệp vụ ${AREAS[effectiveArea].heading}"),
-    "ed36a1d plan/lesson h1, section, tab nav and list title are distinct");
+    "education h1, section, tab nav and lesson list title; no plan heading");
   const force = read("src/components/admin/force/ForceManagement.tsx");
   const militia = read("src/components/admin/force/MilitiaManagement.tsx");
   ok(force.includes('label: "Thống kê tài khoản"') && force.includes('label: "Danh sách tài khoản"')
@@ -738,11 +739,11 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ok(quality.includes('label: "Tổng quan chất lượng"') && quality.includes(">Báo cáo chất lượng</summary>"),
     "ed36a1d quality overview/report labels distinguished from Admin nav");
   const adminPanel = read("src/components/AdminPanel.tsx");
-  ok(adminPanel.includes("reportPlanLabels") && adminPanel.includes("reportLessonDisplayOptions")
-    && adminPanel.includes('aria-label="Lọc theo kế hoạch"')
+  ok(!adminPanel.includes("reportPlanLabels") && adminPanel.includes("reportLessonDisplayOptions")
+    && !adminPanel.includes('aria-label="Lọc theo kế hoạch"')
     && adminPanel.includes('aria-label="Lọc theo bài giảng hoặc chuyên đề"')
-    && adminPanel.includes("Kế hoạch chưa đặt tên") && adminPanel.includes("Bài giảng chưa đặt tên"),
-    "ed36a1d report plan/lesson filters and duplicate options distinguished");
+    && !adminPanel.includes("Kế hoạch chưa đặt tên") && adminPanel.includes("Bài giảng chưa đặt tên"),
+    "report has lesson filter only, no plan filter/options");
 
   // Stale warning: reloading clears the old failure message but keeps data
   // marked stale (not verified) until the reload succeeds; a fresh failure
@@ -868,10 +869,10 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
     label: "Sổ đăng ký TEST-WP03-B1 kỳ tháng 12/2026 (Ban CHQS xã Yên Thế)",
     detail: "Đã khóa kỳ · Kết quả: Giỏi"
   })))).size, 5, "c469011 five identical register records get five display labels");
-  ok(cds.includes("uniqueDisplayLabels(plans.map") && cds.includes("uniqueDisplayLabels(lessons.map")
-    && cds.includes("dedupeUsersByAccount(users.filter") && cds.includes("uniqueDisplayLabels(questions.map")
-    && cds.includes("sessionTopicLabels") && cds.includes("optionLabels = uniqueDisplayLabels"),
-    "c469011 Cds select options unique across plan/lesson/learner/question/session/source");
+  ok(!cds.includes("uniqueDisplayLabels(plans.map") && cds.includes("uniqueDisplayLabels(lessons.map")
+    && cds.includes("dedupeUsersByAccount(users)") && cds.includes("uniqueDisplayLabels(questions.map")
+    && cds.includes("sessionTopicLabels") && cds.includes("const optionLabels = uniqueDisplayLabels"),
+    "Cds select options unique across lesson/learner/question/session/source; no plan options");
   ok(cds.includes('status: "loading" | "ready" | "error"')
     && cds.includes("previous[id]?.data || null")
     && cds.includes("Đang tải tổng hợp chính thức của câu hỏi này")
@@ -893,8 +894,9 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   const nav = read("src/components/admin/AdminCommandNav.tsx");
   const cds = read("src/components/CdsV2Center.tsx");
   ok(nav.includes("aria-label={`Phân hệ ${item.label}`}") && cds.includes("aria-label={`Mục ${businessLabel(id)} trong ${AREAS[effectiveArea].heading}`}")
-    && cds.includes('plan: { type: "plan", label: "Kế hoạch"'),
-    "fc5dc5b main nav Kế hoạch vs plan subtab accessible names distinct");
+    && cds.includes('lesson: { type: "lesson", label: "Bài giảng"')
+    && !cds.includes('plan: { type: "plan"') && !cds.includes('label: "Kế hoạch"'),
+    "main nav and lesson subtab accessible names; no plan subtab");
   const adminPanel = read("src/components/AdminPanel.tsx");
   ok(adminPanel.includes("aria-label={`Phê duyệt kỳ kiểm tra ${cleanExamTitle(exam.title)}")
     && adminPanel.includes("aria-label={`Công bố kỳ kiểm tra ${cleanExamTitle(exam.title)}")

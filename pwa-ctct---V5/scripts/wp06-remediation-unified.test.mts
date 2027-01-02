@@ -6,7 +6,7 @@ import { buildLearnerProfile } from "../src/utils/learnerProfile.ts";
 import { buildUnifiedReport, buildReportExportRows } from "../src/services/reportService.ts";
 import { buildCsv } from "../src/utils/reportExport.ts";
 
-// Ca TEST-WP03-B1: lượt gốc 0/10, kế hoạch bồi dưỡng đã gắn nhiệm vụ ôn tập
+// Ca TEST-WP03-B1: lượt gốc 0/10, Nhiệm vụ bồi dưỡng đã gắn nhiệm vụ ôn tập
 // liên kết (reviewAssignmentId) còn trạng thái "retest", kiểm tra lại cấp
 // phép 10/10 chỉ mang baselineAttemptId (không remediationAssignmentId).
 // Hồ sơ/Chất lượng/Báo cáo/CSV phải cùng: Đã hoàn thành, 0 -> 10, +10.

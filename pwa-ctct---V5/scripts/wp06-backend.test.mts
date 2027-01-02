@@ -5,8 +5,9 @@
 // listed with reasons); the Production candidate carries no TEST/staging
 // identifiers, fixtures or hardcoded endpoints, and keeps its own
 // Production environment configuration. FIX-01: the five quality record
-// types (library/scenario/register/inspection/resolution_task) are ported
-// with their guards and exercised in an isolated vm harness below.
+// types (library/scenario/register/inspection) are ported with their guards
+// and exercised below; plan/resolution_task remain schema/migration-only
+// historical types whose normal writes are FEATURE_REMOVED.
 // BE-02: Kiểm tra / Thi thử original sources are NOT in this repo (owner
 // must export them); only patches exist. Their idempotency/identity
 // contract markers are pinned here so the patches cannot silently regress.
@@ -212,18 +213,21 @@ for (const [label, src] of [["TEST", read(TEST_GS)], ["Production candidate", pr
   ok(src.includes("actionAiDocumentIndexGet_")&&src.includes("actionAiDocumentIndexPut_")&&src.includes("aiCatalogVerifiedRow_"), `${label} durable document index catalog-verified server-side`);
 }
 
-// Quality-domain parity (WP-06 FIX-01): library/scenario/register/
-// inspection/resolution_task are ported to the Production candidate WITH
-// their guards, not just the allowlist. Contract checks pin the types,
+// Quality-domain parity (WP-06 FIX-01): library/scenario/register/inspection
+// are ported to the Production candidate WITH their guards, not just the
+// allowlist. plan/resolution_task stay in schema/fields/transitions only so
+// historical records can be migrated/read; normal writes are blocked.
+// Contract checks pin the types,
 // fields, statuses, transitions, creation statuses and helper functions;
 // the vm harness below then executes the Production candidate source
 // against an isolated in-memory Sheets fake (no live calls, no real data)
 // and drives create/edit/RBAC/org-scope/version-conflict/locked-period
-// behaviour for all five types through the real doPost route.
+// behaviour for the active types plus historical plan/resolution through
+// the real doPost route.
 // Locked-period semantics are the accepted guard semantics: the lock
 // freezes period-bearing writes for the whole unit-period (register,
 // assessment, recognition, effectiveness, completed remediation, official
-// submit). Library/scenario/resolution_task carry no reporting period and
+// submit). Library/scenario carry no reporting period and
 // inspection dossiers are the deliberate exception (an appeal/retest/
 // phúc tra for a locked period may be processed; it never rewrites the
 // locked register).
@@ -248,7 +252,8 @@ for (const fn of ["registerPeriodOk_", "registerClassify_", "registerScoreOf_",
 const guardBody = functionBody(prod, "qualityAssertWrite_");
 for (const marker of ["'library','scenario','register','inspection'",
   "next.type==='register'", "next.type==='inspection'",
-  "next.type==='resolution_task'", "REGISTER_LOCKED", "PUBLISHED_IMMUTABLE",
+  "next.type==='resolution_task'", "FEATURE_REMOVED", "['plan','resolution_task']",
+  "REGISTER_LOCKED", "PUBLISHED_IMMUTABLE",
   "INSPECTION_SOURCE_MISMATCH", "RESOLUTION_SCOPE", "LIBRARY_INCOMPLETE",
   "SCENARIO_INCOMPLETE", "registerAssertPeriodOpen_(allRows,next.unit,period)"])
   ok(guardBody.includes(marker), `qualityAssertWrite_ guard contains ${marker}`);
@@ -259,7 +264,7 @@ ok(functionBody(prod, "qbSubmitCore_").includes("registerAssertPeriodOpen_"),
 ok(functionBody(prod, "actionQualityRollback_").includes("REGISTER_LOCKED"),
   "migration rollback refuses a locked register period");
 ok(prod.includes("'isPartyMember'") && prod.includes("get('isPartyMember')"),
-  "isPartyMember column is read for the resolution audience check");
+  "isPartyMember column is read for historical resolution migration checks");
 for (const marker of ["fixture", "staging"])
   ok(!prod.toLowerCase().includes(marker), `Production candidate must not contain ${marker}`);
 
@@ -430,11 +435,20 @@ for (const marker of ["fixture", "staging"])
     ok(res.ok === false && String(res.error || "").includes(code),
       `${msg}: expected ${code}, got ${JSON.stringify(res)}`);
 
-  // Approved plan (resolution_task traceability) in Yên Thế.
-  mustOk(upsert("po1", { id: "plan1", type: "plan", status: "approved", payload: {
-    title: "Kế hoạch GDCT 2027", basis: "Nghị quyết", approver: "Chỉ huy trưởng",
+  // Plan/resolution are historical-only: normal write blocked, migration in.
+  const historicalPlan = { id: "plan1", type: "plan", status: "approved", payload: {
+    title: "Kế hoạch GDCT lịch sử", basis: "Nghị quyết", approver: "Chỉ huy trưởng",
     audience: "DQTV", program: "Chương trình", startsAt: "2027-01-01",
-    endsAt: "2027-12-31", evidenceRef: "VB-01" } }), "plan approved");
+    endsAt: "2027-12-31", evidenceRef: "VB-01" } };
+  mustFail(upsert("po1", historicalPlan), "FEATURE_REMOVED", "new plan write blocked");
+  const historicalTask = { id: "task1", type: "resolution_task", status: "assigned", payload: {
+    learnerId: "learner1", title: "Nhiệm vụ nghị quyết lịch sử", basis: "Quy định 19",
+    planId: "plan1", dueDate: "2027-06-30" } };
+  const historicalMig = call("quality_records_migrate", "po1", {
+    confirmed: true, batchId: "batch-lich-su-plan-resolution",
+    records: [historicalPlan, historicalTask] });
+  ok(historicalMig.ok === true && historicalMig.created === 2 && (historicalMig.errors || []).length === 0,
+    `historical plan/resolution migration: ${JSON.stringify(historicalMig)}`);
 
   // --- library: create/edit/approve/publish, RBAC, org scope, version ---
   const libPayload = { title: "Tài liệu A", source: "Nguồn chính thức", scope: "Toàn đơn vị",
@@ -608,52 +622,37 @@ for (const marker of ["fixture", "staging"])
   ok(regHAfter?.status === "locked" && regHAfter?.payload?.result === "Giỏi",
     "locked HC-KT register unchanged by appeal");
 
-  // --- resolution_task: audience, own-progress, review, RBAC, version ---
-  const taskPayload = { learnerId: "learner1", title: "Nhiệm vụ nghị quyết A",
+  // --- resolution_task removed: new writes + historical updates blocked ---
+  const taskPayload = { learnerId: "learner1", title: "Nhiệm vụ nghị quyết mới",
     basis: "Quy định 19", planId: "plan1", dueDate: "2027-06-30" };
   mustFail(upsert("learner1", { id: "task-x", type: "resolution_task", status: "assigned", payload: taskPayload }),
-    "FORBIDDEN", "resolution learner self-assign rejected");
+    "FEATURE_REMOVED", "resolution learner self-assign blocked as removed feature");
   mustFail(upsert("hcktPo", { id: "task-y", type: "resolution_task", status: "assigned", payload: taskPayload }),
-    "FORBIDDEN", "resolution cross-unit assign rejected");
+    "FEATURE_REMOVED", "resolution cross-unit assign blocked as removed feature");
   mustFail(upsert("po1", { id: "task-z", type: "resolution_task", status: "assigned",
     payload: { ...taskPayload, learnerId: "learner2", title: "Nhiệm vụ ngoài diện" } }),
-    "RESOLUTION_SCOPE", "resolution ineligible audience rejected");
-  let task = mustOk(upsert("po1", { id: "task1", type: "resolution_task", status: "assigned", payload: taskPayload }),
-    "resolution create").record;
-  ok(JSON.parse(task.payload.audienceBasis).includes("party_member"),
-    "resolution audience basis recorded");
-  const taskDup = mustOk(upsert("po1", { id: "task1-dup", type: "resolution_task", status: "assigned", payload: taskPayload }),
-    "resolution duplicate create");
-  ok(taskDup.idempotent === true && taskDup.record.id === "task1",
-    "resolution duplicate returns existing task");
-  task = mustOk(upsert("learner1", { id: "task1", type: "resolution_task", status: "in_progress",
-    payload: { ...task.payload, actionPlan: "Kế hoạch hành động", evidence: "Minh chứng thực hiện" } }, 1),
-    "resolution learner progress").record;
-  ok(task.version === 2 && !!task.payload.submittedAt, "resolution progress recorded");
-  mustFail(upsert("learner1", { id: "task1", type: "resolution_task", status: "completed",
-    payload: { ...task.payload, reviewNote: "Tự xác nhận" } }, 2),
-    "FORBIDDEN", "resolution learner self-complete rejected");
+    "FEATURE_REMOVED", "resolution ineligible assign blocked as removed feature");
+  mustFail(upsert("po1", { id: "task-new", type: "resolution_task", status: "assigned", payload: taskPayload }),
+    "FEATURE_REMOVED", "resolution manager create blocked");
   mustFail(upsert("learner1", { id: "task1", type: "resolution_task", status: "in_progress",
-    payload: { ...task.payload, actionPlan: "Kế hoạch sửa" } }, 1),
-    "VERSION_CONFLICT", "resolution stale version rejected");
+    payload: { ...historicalTask.payload, actionPlan: "Kế hoạch hành động", evidence: "Minh chứng" } }, 1),
+    "FEATURE_REMOVED", "historical resolution learner progress blocked");
   mustFail(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
-    payload: { ...task.payload } }, 2),
-    "RESOLUTION_REVIEW_REQUIRED", "resolution completion without review rejected");
-  task = mustOk(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
-    payload: { ...task.payload, reviewNote: "Minh chứng đủ" } }, 2),
-    "resolution completion by reviewer").record;
-  ok(task.status === "completed" && task.version === 3 && task.payload.reviewedBy === "po1",
-    "resolution completed with reviewer");
-  mustFail(upsert("po1", { id: "task1", type: "resolution_task", status: "completed",
-    payload: { ...task.payload, actionPlan: "Đổi sau hoàn thành" } }, 3),
-    "RESOLUTION_COMPLETED_IMMUTABLE", "completed resolution immutable");
+    payload: { ...historicalTask.payload, reviewNote: "Minh chứng đủ" } }, 1),
+    "FEATURE_REMOVED", "historical resolution completion blocked");
+  mustFail(upsert("po1", { id: "plan1", type: "plan", status: "active", payload: historicalPlan.payload }, 1),
+    "FEATURE_REMOVED", "historical plan update blocked");
 
-  // --- read scope + counts across the five types ---
+  // --- read scope + counts: historical readable, excluded from counts ---
   const poList = mustOk(call("quality_records_list", "po1",
-    { types: ["library", "scenario", "register", "inspection", "resolution_task"] }), "manager list");
-  for (const t of ["library", "scenario", "register", "inspection", "resolution_task"])
+    { types: ["library", "scenario", "register", "inspection", "plan", "resolution_task"] }), "manager list");
+  ok(poList.records.some((r: any) => r.id === "plan1") && poList.records.some((r: any) => r.id === "task1"),
+    "manager still reads historical plan/resolution records");
+  for (const t of ["library", "scenario", "register", "inspection"])
     ok((poList.counts?.byType?.[t] || 0) >= 1, `counts include ${t}`);
-  ok((poList.counts?.resolution?.completed || 0) >= 1, "counts include resolution stats");
+  ok(poList.counts?.byType?.plan === undefined && poList.counts?.byType?.resolution_task === undefined,
+    "counts exclude historical plan/resolution_task");
+  ok(!("resolution" in (poList.counts || {})), "counts have no resolution stats");
   const learner2List = mustOk(call("quality_records_list", "learner2", {}), "learner list");
   const learner2Ids = learner2List.records.map((r: any) => r.id);
   ok(learner2Ids.includes("lib1") && learner2Ids.includes("scen1"),
