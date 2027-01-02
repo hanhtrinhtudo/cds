@@ -4,7 +4,6 @@ import AdminPanel, { AdminPanelProps, AdminPanelSection } from "../AdminPanel";
 import { AppCaption, AppHeading, Badge, Button } from "../ui";
 import AdminCommandDashboard from "./AdminCommandDashboard";
 import AdminCommandNav, { AdminCommandSection } from "./AdminCommandNav";
-import { PoliticalEducationCenter } from "./education";
 import { ForceManagement } from "./force";
 import PoliticalEducationQualityCenter from "../PoliticalEducationQualityCenter";
 import CdsV2Center from "../CdsV2Center";
@@ -87,7 +86,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
 
     if (effectiveSection === "education") {
       return (
-        <div className="space-y-4"><AppHeading level="h1" variant="headingL">Tổ chức giáo dục</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-education" /><details className="pixel-surface p-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Theo dõi tiến độ</summary><div className="mt-3"><PoliticalEducationCenter users={adminProps.users} topics={adminProps.topics} exams={adminProps.exams} questions={adminProps.questions} /></div></details></div>
+        <div className="space-y-4"><AppHeading level="h1" variant="headingL">Tổ chức giáo dục</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-education" /></div>
       );
     }
 
@@ -103,7 +102,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
           exams={adminProps.exams}
           examAttemptsLoadError={adminProps.examAttemptsLoadError}
           adminMode
-        /><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} examAttempts={adminProps.examAttempts || []} area="admin-quality" /></div>
+        /></div>
       );
     }
 
