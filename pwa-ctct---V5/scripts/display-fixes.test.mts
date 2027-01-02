@@ -322,10 +322,10 @@ const mobileNavBlock = qualityAppSource.match(/const mobileNavItems = \[([\s\S]*
 assert.ok(desktopNavBlock.indexOf('tab: "learning"') < desktopNavBlock.indexOf('tab: "quiz"'));
 assert.ok(desktopNavBlock.indexOf('tab: "exams"') < desktopNavBlock.indexOf('tab: "aitutor"'));
 assert.ok(desktopNavBlock.indexOf('tab: "aitutor"') < desktopNavBlock.indexOf('tab: "quality"'));
-for (const tab of ["dashboard", "learning", "quiz", "exams", "ranking", "aitutor", "quality"]) {
+for (const tab of ["dashboard", "learning", "exams", "aitutor", "more"]) {
   assert.ok(mobileNavBlock.includes(`tab: "${tab}"`), `Điều hướng mobile thiếu ${tab}`);
 }
-assert.match(qualityAppSource, /grid-cols-7/);
+assert.match(qualityAppSource, /grid-cols-5/); assert.match(qualityAppSource, /mobileMoreItems/);
 assert.match(qualityAppSource, /app-bottom-nav-label/);
 const adminNavSource = readFileSync(join(root, "src/components/admin/AdminCommandNav.tsx"), "utf8");
 assert.ok(adminNavSource.indexOf('id: "overview"') < adminNavSource.indexOf('id: "force"'));
@@ -385,7 +385,7 @@ assert.match(qualityCenter, /visibleAssessments/);
 assert.match(qualityCenter, /canManageRemediation && <form/);
 assert.match(qualityCenter, /canAssessLearners && <form/);
 assert.match(qualityAppSource, /Đồng chí không có quyền truy cập khu vực này/);
-assert.match(qualityAppSource, /Xem trước giao diện người học/);
+assert.match(qualityAppSource, /Đang xem trước người học/);
 assert.match(adminShell, /Xem trước người học/);
 assert.match(adminPanelSource, /Cấp tài khoản thật/);
 assert.match(adminPanelSource, /Chỉ quản trị viên hiện hữu mới gán vai trò/);

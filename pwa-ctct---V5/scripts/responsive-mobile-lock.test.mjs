@@ -116,11 +116,11 @@ assert.ok(390 * 0.036 * 11.2 <= 182, "unit title fits 390px text room");
 // Sáu mục người học trên thanh dưới, mỗi mục có nhánh hiển thị tương ứng.
 const mobileNav = app.slice(app.indexOf("const mobileNavItems"), app.indexOf("];", app.indexOf("const mobileNavItems")));
 const mobileTabs = [...mobileNav.matchAll(/tab: "(\w+)"/g)].map(match => match[1]);
-assert.deepEqual(mobileTabs, ["dashboard", "learning", "quiz", "exams", "ranking", "aitutor", "quality"]);
-for (const tab of mobileTabs) {
+assert.deepEqual(mobileTabs, ["dashboard", "learning", "exams", "aitutor", "more"]);
+for (const tab of ["dashboard","learning","quiz","exams","ranking","aitutor","quality"]) {
   assert.match(app, new RegExp(`activeTab === "${tab}"`), `learner section ${tab} renders`);
 }
-assert.match(app, /app-bottom-nav-grid grid min-h-\[58px\] grid-cols-7/);
+assert.match(app, /app-bottom-nav-grid grid min-h-\[58px\] grid-cols-5/);
 assert.match(css, /\.app-bottom-nav-grid \{ grid-template-columns: repeat\(6, minmax\(0, 1fr\)\); \}/);
 assert.match(css, /\.app-bottom-nav \{ flex: 0 0 auto; \}/);
 assert.match(uat03, /\.app-bottom-nav-label \{ font-size: 10\.5px; \}/);
