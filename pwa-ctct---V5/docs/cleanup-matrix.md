@@ -13,8 +13,8 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 | Ôn tập | Nhãn Hình thức tự luyện; khối Kiến thức trọng tâm | Thẻ lựa chọn tự rõ; nội dung đã ở Học tập |
 | AI | Mục Công cụ trong menu ⋮; dòng hướng dẫn màn trống | Nút + là lối vào duy nhất; màn trống chỉ còn câu hỏi |
 | Tổ chức giáo dục | Đoạn intro nghiệp vụ không hiển thị; nhãn Danh sách/Bài giảng tổ chức giáo dục dài | Một nhãn ngắn cho mỗi mục |
-| Kho tri thức | Nguồn/phiên bản/hiệu lực/đơn vị/đối tượng/số ký tự trên từng dòng; nút Lập chỉ mục lại riêng | Chỉ giữ trạng thái AI, số đoạn, trạng thái duyệt; Kiểm tra lại đồng thời lập chỉ mục lại |
-| Thư viện | Chú thích dài trong dropzone | Chỉ còn “Tự kiểm tra AI và lập chỉ mục.” |
+| Thư viện | Nhãn AI/số đoạn, nút Xem nội dung AI đọc/Kiểm tra lại/Rà soát toàn kho, mục Thông tin mặc định | Thư viện chỉ là kho chứa dữ liệu: kéo thả/chọn file, một danh sách, duyệt/phát hành; kiểm tra/lập chỉ mục ngầm khi tải lên |
+| Bài giảng | Form tải file hiện mục tiêu/câu hỏi/thông tin bổ sung như soạn trực tiếp | Tải file có sẵn chỉ file + tên + kế hoạch; soạn trực tiếp mới hiện kết cấu Mở đầu → Ý định → Nội dung → Kết luận → Hướng dẫn thảo luận, ôn luyện |
 | Admin | Khối Theo dõi tiến độ; render admin-quality trả null; tab Bài giảng trùng ở Kế hoạch; lớp Thao tác thêm bọc một nút | Bài giảng chỉ ở Tổ chức giáo dục; nút Chỉnh sửa hiện thẳng khi được sửa |
 | Thư viện phát hành | Sửa lọc người học bỏ qua fileId | Tài liệu upload một chạm đã phát hành phải hiện trong Học tập |
 
@@ -24,7 +24,7 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 - RBAC, duyệt/phát hành, chặn phát hành tài liệu AI chưa đạt, file riêng tư.
 - Kiểm tra chính thức một lượt, kiểm tra lại sau bồi dưỡng, lịch sử kết quả, báo cáo.
 - AI hai chế độ, citation [S#], Nguồn tham khảo không trùng, cảnh báo không nhập nội dung mật.
-- Upload Thư viện một chạm, Kho tri thức chung, AI chỉ lấy 3–5 đoạn liên quan.
+- Upload Thư viện một chạm, kho chung ngầm, AI chỉ lấy 3–5 đoạn liên quan; giao diện Thư viện không nhấn AI.
 - Thông báo lỗi tải phân biệt với chưa có dữ liệu; không hiển thị 0 giả.
 
 ## Kiểm chứng cần live
