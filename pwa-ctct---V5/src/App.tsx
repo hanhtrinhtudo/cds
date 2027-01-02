@@ -210,7 +210,7 @@ const TAB_HASHES: Record<string, string> = {
   admin: "quan-tri"
 };
 const tabFromHash = () => HASH_ROUTES[window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0]] || "dashboard";
-const NAV_CONTEXT_KEYS = ["topicId","assignmentId","examId","sessionId","reviewRecordId","lessonVersion","planId","sourceAttemptId","kind"] as const;
+const NAV_CONTEXT_KEYS = ["topicId","assignmentId","examId","sessionId","reviewRecordId","lessonVersion","sourceAttemptId","kind"] as const;
 const contextFromHash = () => {
   const query = window.location.hash.split("?")[1] || "";
   const params = new URLSearchParams(query);
