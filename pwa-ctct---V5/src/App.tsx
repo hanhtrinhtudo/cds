@@ -1254,7 +1254,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     logAnalyticsEvent("TAB_OPEN", {
       resourceType: "tab",
       resourceId: tab,
-      resourceTitle: ({ dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra", ranking: "Hồ sơ", quality: "Khám phá", legal: "Pháp luật", news: "Tin tức", news_detail: "Tin tức", aitutor: "Trợ lý AI", admin: "Quản trị" } as Record<string, string>)[tab] || "Chuyên mục",
+      resourceTitle: ({ dashboard: "Trang chủ", learning: "Học tập", quiz: "Ôn tập", exams: "Kiểm tra", ranking: "Hồ sơ", quality: "Khám phá", legal: "Pháp luật", news: "Tin tức", news_detail: "Tin tức", aitutor: "Hỏi AI", admin: "Quản trị" } as Record<string, string>)[tab] || "Chuyên mục",
       metadata: arg?.id || arg?.title ? { targetId: arg.id, targetTitle: arg.title } : {}
     });
     if (tab === "admin") logAnalyticsEvent("ADMIN_OPEN", { resourceType: "admin" });
@@ -1757,10 +1757,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
                 if (activeTab === "quality") {
                   return (
-                    <><h1 className="mb-3 text-2xl font-extrabold">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <><h1 className="mb-3 text-2xl font-extrabold">Khám phá</h1><section aria-label="Lối vào khám phá" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {[
                         { label: "Tin tức và tra cứu văn bản chính sách", icon: Newspaper, go: () => handleNavigate("news") },
-                        { label: "Trợ lý AI", icon: MessageCircleCode, go: () => handleNavigate("aitutor") },
                         { label: "Pháp luật", icon: Scale, go: () => handleNavigate("legal") }
                       ].map(item => (
                         <button key={item.label} type="button" onClick={item.go} className="flex h-full min-h-11 min-w-0 items-start gap-3 overflow-hidden rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-4 text-left hover:bg-[var(--app-color-surface-soft)] focus-visible:ring-2 focus-visible:ring-emerald-800/30">
