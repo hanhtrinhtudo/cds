@@ -29,3 +29,5 @@ Chưa DONE đến khi upload PR #4, deploy backend TEST và live verify.
 | AI tiết kiệm token | Chỉ 3–5 đoạn liên quan (Tóm tắt/Ôn tập: đoạn bao phủ), diagnostics chunk/tokenEstimate; câu chung không truy xuất/citation | Hỏi tài liệu + câu chung Preview |
 | Citation | Đúng tài liệu, kèm mục/slide; trang PDF chỉ khi text có marker trang (extractor PDF hiện nối trang bằng newline) | Đối chiếu nguồn |
 | Chặn scan/font lỗi | Cần OCR/Không đọc được không tạo đoạn, chặn phát hành AI | File scan TEST |
+| Nguồn tham khảo không trùng | Gộp đoạn theo documentId/fileId ở máy chủ + dịch vụ AI + bong bóng chat; [S#] theo tài liệu đã gộp | Ôn tập/Tóm tắt Dân tộc tôn giáo: 1 dòng nguồn |
+| Nháp form giáo viên qua reload | localStorage theo user, whitelist trường, TTL 7 ngày, tự khôi phục/mở form, xóa khi lưu/đóng chủ động; file chưa tải phải chọn lại và được nhắc rõ | Nhập form → reload → còn nội dung; lưu/đóng → không khôi phục |
