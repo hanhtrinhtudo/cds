@@ -442,27 +442,68 @@ async function fetchVerifiedAIContext(event:NetlifyEvent,ctx:any,deadline=Date.n
     sleepMs(Math.max(250,remainingMs(deadline,700))).then(()=>({status:"unavailable",reason:"backend_timeout"} as VerifiedResult)),
   ]);
 }
-// Cache ngắn theo backend + hash token trong instance ấm: quality_records_list
-// là lượt Apps Script nặng nhất và lặp lại mỗi câu hỏi. 30 giây đủ cắt các
-// lượt hỏi liên tiếp.
+// Hồ sơ đã duyệt cho AI: tài liệu đang chọn tra đúng recordId/fileId
+// (backend lọc một bản ghi, không quét + tính counts/học tập trung như
+// quality_records_list cũ), cache bền Blobs theo backend+hash token+
+// record để instance lạnh không bắt đầu từ số 0. Kết quả chỉ được dùng
+// sau khi phiên/kỳ kiểm tra xác minh ok ở handleAIRequest; cache cũ tối
+// đa 30 phút chỉ là fallback khi máy chủ chậm/lỗi, không nới RBAC vì
+// key gắn token và bản ghi đã qua qualityCanRead_ của chính tài khoản.
 const qualityRecordsCache=new Map<string,{at:number;records:any[]}>();
 const qualityRecordsInFlight=new Map<string,Promise<any[]|null>>();
-async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDeadlineMs()):Promise<any[]|null>{
-  const cacheKey=createHash("sha256").update(`${aiBackendUrl()}\0${backendToken(event)}`).digest("hex");
+async function fetchQualityRecords(event:NetlifyEvent,deadline=Date.now()+aiDeadlineMs(),ctx:any={}):Promise<any[]|null>{
+  const recordId=String(ctx.recordId||"").trim();
+  const fileId=String(ctx.fileId||"").trim();
+  const exact=Boolean((recordId&&!recordId.startsWith("cds_material_"))||fileId);
+  const cacheKey=createHash("sha256").update(
+    `${aiBackendUrl()}\0${backendToken(event)}\0${exact?`exact:${recordId}:${fileId}`:"list"}`).digest("hex");
   const cached=qualityRecordsCache.get(cacheKey);
-  if(cached&&Date.now()-cached.at<30_000)return cached.records;
+  const freshMs=exact?5*60_000:120_000;
+  if(cached&&Date.now()-cached.at<freshMs)return cached.records;
   const pending=qualityRecordsInFlight.get(cacheKey);
   if(pending)return pending;
   const request=(async()=>{
+    let blobCached:{at:number;records:any[]}|null=null;
+    if(exact){
+      const hit=await blobGetJson(`quality/${cacheKey}`);
+      if(hit&&Array.isArray(hit.records)&&hit.records.length){
+        blobCached={at:Number(hit.at||0),records:hit.records};
+        if(Date.now()-blobCached.at<freshMs){
+          qualityRecordsCache.set(cacheKey,blobCached);
+          return blobCached.records;
+        }
+      }
+    }
+    const stale=()=>[cached,blobCached].filter(Boolean)
+      .sort((a,b)=>(b!.at-a!.at))[0]||null;
     try{
-      const out=await backendAction(event,{action:"quality_records_list",
-        types:["lesson","library","scenario","plan"]},boundedTimeout(deadline,4_500,2_500),remainingMs(deadline,7_000)>0?1:0,deadline);
-      if(!out||!out.r.ok||out.data?.ok===false||!Array.isArray(out.data?.records))
-        return cached&&Date.now()-cached.at<10*60_000?cached.records:null;
-      qualityRecordsCache.set(cacheKey,{at:Date.now(),records:out.data.records});
-      if(qualityRecordsCache.size>50)qualityRecordsCache.delete(qualityRecordsCache.keys().next().value as string);
-      return out.data.records;
-    }catch{return cached&&Date.now()-cached.at<10*60_000?cached.records:null;}
+      const payload=exact
+        ?{action:"quality_records_list",types:["lesson","library","scenario"],includeCounts:false,
+          ...(recordId&&!recordId.startsWith("cds_material_")?{recordId}:{}),...(fileId?{fileId}:{})}
+        :{action:"quality_records_list",types:["lesson","library","scenario"],includeCounts:false};
+      const out=await backendAction(event,payload,boundedTimeout(deadline,9_000,2_500),
+        remainingMs(deadline,7_000)>0?1:0,deadline,false);
+      if(!out||!out.r.ok||out.data?.ok===false||!Array.isArray(out.data?.records)){
+        const old=stale();
+        return old&&Date.now()-old.at<30*60_000?old.records:null;
+      }
+      let records=out.data.records;
+      if(exact&&!records.length&&(ctx.lessonTitle||ctx.title)){
+        // Chọn theo tiêu đề/chuyên đề mà recordId không khớp bản ghi:
+        // rơi về danh sách nhẹ một lần thay vì báo chưa tải được học liệu.
+        const list=await fetchQualityRecords(event,deadline,{});
+        if(list)records=list;
+      }
+      if(records.length){
+        qualityRecordsCache.set(cacheKey,{at:Date.now(),records});
+        if(qualityRecordsCache.size>50)qualityRecordsCache.delete(qualityRecordsCache.keys().next().value as string);
+        if(exact)await blobSetJson(`quality/${cacheKey}`,{at:Date.now(),records});
+      }
+      return records;
+    }catch{
+      const old=stale();
+      return old&&Date.now()-old.at<30*60_000?old.records:null;
+    }
     finally{qualityRecordsInFlight.delete(cacheKey);}
   })();
   qualityRecordsInFlight.set(cacheKey,request);
@@ -1362,7 +1403,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     const preloadDeadline=Date.now()+25_000;
     const preloadCtx={recordId:String(body.recordId||""),fileId:String(body.fileId||""),lessonTitle:String(body.title||body.lessonTitle||""),topicId:String(body.topicId||body.recordId||""),versionLabel:String(body.versionLabel||""),source:String(body.source||""),wrongAnswers:[]};
     const preloadStartedAt=Date.now();lastAIDiagnostics={stage:"preload_started",timingsMs:{}};
-    if(!preloadCtx.fileId)return jsonResponse(200,{ok:true,indexed:false,diagnostics:{stage:"preload_no_file",timingsMs:{total:0},indexed:false}});
+    if(!preloadCtx.fileId&&!preloadCtx.recordId)return jsonResponse(200,{ok:true,indexed:false,diagnostics:{stage:"preload_no_file",timingsMs:{total:0},indexed:false}});
     // Verified và index chạy song song: bản cũ chờ verified xong mới bắt
     // đầu catalog/Drive nên verified timeout là preload không index được
     // gì, summary sau lại bắt đầu từ số 0. Kết quả index chỉ báo dùng
@@ -1371,7 +1412,13 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     const verifiedStartedAt=Date.now();
     const [verifiedResult,records]=await Promise.all([
       fetchVerifiedAIContext(event,{},preloadDeadline),
-      enrichLessonFileContent(event,[],preloadCtx,preloadDeadline).catch(()=>[] as any[])
+      (async()=>{
+        // Làm ấm đúng bản ghi đã duyệt + nội dung file ngay khi chọn tài
+        // liệu; Tóm tắt/Ôn tập sau đó hit cache thay vì chờ
+        // quality_records_list toàn bảng trong deadline câu hỏi.
+        const approved=await fetchQualityRecords(event,preloadDeadline,preloadCtx).catch(()=>null);
+        return enrichLessonFileContent(event,approved||[],preloadCtx,preloadDeadline).catch(()=>approved||[] as any[]);
+      })()
     ]);
     const indexed=records.some((record:any)=>String(record?.payload?.content||"").trim().length>=80);
     const diagnostics:AIDiagnostics={stage:verifiedResult.status!=="ok"?"preload_verified_"+verifiedResult.status:indexed?"preload_indexed":"preload_not_indexed",
@@ -1407,7 +1454,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
   // quality_records_list (Apps Script nặng) là critical path thừa.
   const needsRecords=!selectedLegacyEarly&&(documentBoundEarly||hasSelectedContext||isHistoryPoliticsAIQuestion(question));
   const recordsStartedAt=Date.now();
-  const recordsPromise=needsRecords?fetchQualityRecords(event,deadline):Promise.resolve(null);
+  const recordsPromise=needsRecords?fetchQualityRecords(event,deadline,aiCtx):Promise.resolve(null);
   // Legacy đã chọn không cần chờ quality_records_list mới bắt đầu xác minh
   // catalog/tải PDF. Chạy song song với xác minh phiên + records; kết quả
   // chỉ được dùng sau khi phiên/kỳ kiểm tra xác minh thành công ở dưới.
