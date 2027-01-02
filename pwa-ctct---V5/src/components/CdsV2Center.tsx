@@ -169,7 +169,16 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [fileStatus, setFileStatus] = useState("");
   const [documentCheck, setDocumentCheck] = useState<DocumentAICheck|null>(null);
   const [documentText, setDocumentText] = useState("");
-  const [libraryAudit, setLibraryAudit] = useState<Record<string,DocumentAICheck>>({});
+  const libraryAuditKey = `cds_document_library_audit:${currentUser?.id || ""}`;
+  const [libraryAudit, setLibraryAudit] = useState<Record<string,DocumentAICheck>>(() => {
+    try { return JSON.parse(localStorage.getItem(libraryAuditKey) || "{}"); } catch { return {}; }
+  });
+  const [libraryProgress, setLibraryProgress] = useState("");
+  const mergeLibraryAudit = (items: DocumentAICheck[]) => {
+    if (!items.length) return;
+    setLibraryAudit(cur => { const next = { ...cur, ...Object.fromEntries(items.map(x => [x.fileId, x])) };
+      try { localStorage.setItem(libraryAuditKey, JSON.stringify(next)); } catch {} return next; });
+  };
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
   const businessLabel = (id: RecType) => id === "lesson"
@@ -216,7 +225,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const loadRef = useRef(load); loadRef.current = load;
   const notifyChanged = () => window.dispatchEvent(new Event("cds:records-changed"));
   useEffect(() => { loadRef.current(); }, [currentUser?.id]);
-  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); }, [effectiveArea]);
+  const resetDocumentFormState = () => { setDocumentCheck(null); setDocumentText(""); setSelectedLessonFile(null); setFileStatus(""); };
+  useEffect(() => { setType(types[0]); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); resetDocumentFormState(); }, [effectiveArea]);
   useEffect(() => {
     if (!["interactive", "spaced_review"].includes(type)) return;
     const guard = sessionGuard();
@@ -247,7 +257,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const sessionTitle = (id?: string) => { const found = sessions.find(t => t.id === id); return found ? resolveSessionTitle(found, { topics, rows }) : "Buổi học tập trung"; };
 
   const startCreate = () => {
-    setEditing(null); setFormOpen(true); setSelectedLessonFile(null); setFileStatus(""); setLessonMethod(type === "lesson" ? "upload" : "direct");
+    setEditing(null); setFormOpen(true); resetDocumentFormState(); setLessonMethod(type === "lesson" ? "upload" : "direct");
     const now = new Date();
     setForm(type === "interactive" ? { launchId: educationQualityService.createId(type), phase: "pre", opensAt: toLocalInput(now.toISOString()), closesAt: toLocalInput(new Date(now.getTime() + 10 * 60000).toISOString()) } : type === "inspection" ? { kind: "inspection" } : {});
   };
@@ -296,22 +306,38 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     return items;
   }, [lessons, topics]);
   const auditLibrary = async () => {
-    setLibraryBusy(true);
+    setLibraryBusy(true); let done = 0; const failed: string[] = [];
     try {
-      for (let i=0;i<libraryItems.length;i+=20) {
-        const result = await documentLibraryService.audit(libraryItems.slice(i,i+20));
-        setLibraryAudit(cur=>({ ...cur, ...Object.fromEntries(result.items.map(x=>[x.fileId,x])) }));
+      for (let i=0;i<libraryItems.length;i+=5) {
+        const batch = libraryItems.slice(i,i+5);
+        setLibraryProgress(`Đang rà soát ${Math.min(i+batch.length,libraryItems.length)}/${libraryItems.length} tài liệu…`);
+        try {
+          const result = await documentLibraryService.audit(batch);
+          mergeLibraryAudit(result.items); done += result.items.length;
+          if (result.items.length < batch.length) failed.push(...batch.slice(result.items.length).map((x:any)=>x.title));
+        } catch { failed.push(...batch.map((x:any)=>x.title)); }
       }
-      setMsg(`Đã rà soát ${libraryItems.length} tài liệu trong kho.`);
-    } catch(e:any){ setMsg(e.message||"Chưa rà soát được kho tài liệu."); }
-    finally{ setLibraryBusy(false); }
+      setMsg(failed.length ? `Đã rà soát ${done}/${libraryItems.length} tài liệu; chưa kiểm tra được: ${failed.join(", ")}. Trạng thái đã kiểm tra được lưu lại, bấm Rà soát catalog để thử tiếp.`
+        : `Đã rà soát ${libraryItems.length} tài liệu trong kho.`);
+    } finally{ setLibraryBusy(false); setLibraryProgress(""); }
   };
+  // Reload: khôi phục trạng thái từ chỉ mục bền vững phía máy chủ, không
+  // chỉ dựa vào bộ nhớ phiên trình duyệt.
+  useEffect(() => {
+    if (!manager || effectiveArea !== "admin-education" || !["lesson","library"].includes(type) || !libraryItems.length) return;
+    let alive = true;
+    (async () => { for (let i=0;i<libraryItems.length;i+=5) {
+      try { const r = await documentLibraryService.status(libraryItems.slice(i,i+5)); if (!alive) return; mergeLibraryAudit(r.items); } catch {}
+    } })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manager, effectiveArea, type, libraryItems.map((x:any)=>x.fileId).join("|")]);
   const libraryItemAction = async (item:any, mode:"check"|"reindex"|"text") => {
     setLibraryBusy(true);
     try {
       const check = mode==="reindex" ? await documentLibraryService.reindex(item)
         : mode==="text" ? await documentLibraryService.text(item) : await documentLibraryService.check(item);
-      setLibraryAudit(cur=>({ ...cur, [item.fileId]: check })); setDocumentCheck(check); setDocumentText(check.text||check.preview||"");
+      mergeLibraryAudit([check]); setDocumentCheck(check); setDocumentText(check.text||check.preview||"");
     } catch(e:any){ setMsg(e.message||"Chưa kiểm tra được tài liệu."); }
     finally{ setLibraryBusy(false); }
   };
@@ -319,7 +345,9 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (!selectedLessonFile) { setFileStatus("Chưa chọn file bài giảng."); return; }
     const error = validateLessonFile(selectedLessonFile);
     if (error) { setFileStatus(error); return; }
-    setBusy(true); setFileStatus(`Đang tải ${selectedLessonFile.name} (${formatFileSize(selectedLessonFile.size)})…`);
+    setBusy(true); setDocumentCheck(null); setDocumentText("");
+    setForm((cur:any)=>({ ...cur, aiIndexStatus:"", aiIndexLabel:"", aiIndexTextChars:"", aiIndexReadableRatio:"", aiIndexChecksum:"", aiExtractorVersion:"", aiIndexedAt:"" }));
+    setFileStatus(`Đang tải ${selectedLessonFile.name} (${formatFileSize(selectedLessonFile.size)})…`);
     try {
       const meta = await lessonFileService.upload(selectedLessonFile);
       setForm((cur:any) => {
@@ -370,7 +398,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         : { id: form.launchId || educationQualityService.createId(type), learnerId: type === "inspection" && form.kind === "inspection" ? undefined : form.learnerId, status: status || initialStatus, ...payloadFromForm() };
       await educationQualityService.saveRecord(type as any, record);
       setMsg(editing ? "Đã cập nhật và hiển thị ngay bên dưới." : "Đã tạo và hiển thị ngay bên dưới.");
-      setEditing(null); setForm({}); setFormOpen(false); await load(); notifyChanged();
+      setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState(); await load(); notifyChanged();
     } catch (e: any) { setMsg(e.message || "Không lưu được dữ liệu."); }
     finally { setBusy(false); }
   };
@@ -906,7 +934,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               {lessonMethod === "upload" ? (
                 <div className="mt-3 space-y-2">
                   <label className="block text-sm font-semibold">File Word, PDF hoặc PowerPoint (tối đa 10 MB)
-                    <input type="file" accept={LESSON_FILE_ACCEPT} className={inputCls} onChange={e => { const f = e.target.files?.[0] || null; setSelectedLessonFile(f); setFileStatus(f ? `${f.name} · ${formatFileSize(f.size)} · Chưa tải lên` : ""); }} />
+                    <input type="file" accept={LESSON_FILE_ACCEPT} className={inputCls} onChange={e => { const f = e.target.files?.[0] || null; setSelectedLessonFile(f); setDocumentCheck(null); setDocumentText(""); setFileStatus(f ? `${f.name} · ${formatFileSize(f.size)} · Chưa tải lên` : ""); }} />
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={busy || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{form.fileId ? "Thay thế file" : "Tải file lên"}</button>
@@ -919,7 +947,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                   {form.fileId && <p className="text-sm font-semibold">File đã lưu: {form.fileName} · {formatFileSize(form.fileSize)} · Phiên bản: {form.versionLabel || "Bản 1"}</p>}
                   {fileStatus && <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm font-semibold">{fileStatus}</p>}
                   {documentCheck && <div className="rounded-lg border p-3 text-sm"><p className="font-extrabold">AI đọc tài liệu: {documentCheck.label}</p>
-                    <p>{documentCheck.textChars.toLocaleString("vi-VN")} ký tự · Tỷ lệ đọc được {Math.round(documentCheck.readableRatio*100)}%{documentCheck.pageCount ? ` · ${documentCheck.pageCount} trang/slide` : ""}</p>
+                    <p>{documentCheck.textChars.toLocaleString("vi-VN")} ký tự · Tỷ lệ nội dung dùng được {Math.round(documentCheck.readableRatio*100)}%{documentCheck.pageCount ? ` · ${documentCheck.pageCount} trang/slide` : ""}</p>
                     <p>{documentCheck.message}</p>
                     {documentText && <details className="mt-2"><summary className="flex min-h-11 cursor-pointer items-center font-bold">Text AI đọc được</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3">{documentText}</pre></details>}
                   </div>}
@@ -931,7 +959,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           {biz.fields.map(renderField)}
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>
-            <button type="button" onClick={() => { setEditing(null); setForm({}); setFormOpen(false); }} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
+            <button type="button" onClick={() => { setEditing(null); setForm({}); setFormOpen(false); resetDocumentFormState(); }} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
           </div>
         </form>
       )}
@@ -941,7 +969,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h3 className="font-extrabold">Kho tài liệu</h3>
             <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length}</p></div>
-            <button type="button" disabled={libraryBusy||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? "Đang rà soát…" : "Rà soát catalog"}</button>
+            <button type="button" disabled={libraryBusy||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : "Rà soát catalog"}</button>
           </div>
           <div className="mt-3 grid gap-2">
             {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra";
