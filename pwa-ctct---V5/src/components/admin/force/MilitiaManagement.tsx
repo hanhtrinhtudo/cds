@@ -764,7 +764,7 @@ export default function MilitiaManagement({
             ))}
           </div>
 
-          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">Quân số hiện tại (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {summary.byStatus.active + summary.byStatus.temporarily_absent} người. Tổng hồ sơ ở trên gồm cả người đã ra khỏi lực lượng nên lớn hơn quân số hiện tại. Quân số hiện tại theo hồ sơ đã tải khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan; hai phạm vi không đối chiếu trực tiếp.</p>
+          <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">Quân số hiện tại (đang phục vụ + tạm vắng, loại đã ra khỏi lực lượng): {summary.byStatus.active + summary.byStatus.temporarily_absent} người. Tổng hồ sơ ở trên gồm cả người đã ra khỏi lực lượng nên lớn hơn quân số hiện tại. Quân số hiện tại theo hồ sơ đã tải khác mẫu số quân số theo danh sách đơn vị ở Tổng quan; hai phạm vi không đối chiếu trực tiếp.</p>
           <p className="text-sm font-semibold text-[var(--app-color-text-secondary)]">{MILITIA_CATEGORIES.map(category => `${category.label}: ${summary.byCategory[category.code]}`).join(" · ")}</p>
 
           <details className="pixel-surface-flat p-3 md:p-4" open={summary.byCategory.standing_militia > 0}>
