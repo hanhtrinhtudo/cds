@@ -138,7 +138,7 @@ eq(currentForceScopeUsers([
 const reportSrc = src("src/services/reportService.ts");
 ok(reportSrc.includes("Cặp người học–bài đã hoàn thành (duy nhất)"), "report completion pair scope label");
 ok(reportSrc.includes("Bản ghi bài giảng tạo/cập nhật trong kỳ"), "report lesson record scope label");
-ok(!reportSrc.includes("Bài giảng thuộc kế hoạch trong kỳ") && reportSrc.includes("không phải số bài giảng thuộc kế hoạch"),
+ok(!reportSrc.includes("Bài giảng thuộc kế hoạch trong kỳ") && !reportSrc.includes("thuộc kế hoạch"),
   "report lesson scope explicitly excludes removed plan grouping");
 ok(!/plan\s*:\s*"Kế hoạch"|planId\??:/.test(reportSrc) && reportSrc.includes('["Bài giảng", "Trạng thái", "Cập nhật"]'),
   "report has no plan kind/filter/column");

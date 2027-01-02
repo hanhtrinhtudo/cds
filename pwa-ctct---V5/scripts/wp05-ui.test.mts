@@ -934,11 +934,11 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   const unitPanel = read("src/components/admin/dashboard/UnitProgressPanel.tsx");
   const forceOverview = read("src/components/admin/force/ForceOverview.tsx");
   ok(dashboard.includes("currentProfileCount={currentForceScopeUsers(users).length}")
-    && unitPanel.includes("Mẫu số người của từng đơn vị là quân số kế hoạch/danh sách đơn vị")
+    && unitPanel.includes("Mẫu số người của từng đơn vị là quân số theo danh sách đơn vị")
     && unitPanel.includes("Hồ sơ lực lượng hiện tại đã tải theo cùng định nghĩa Người học/Báo cáo: {currentProfileCount} người")
-    && unitPanel.includes("người có hoạt động trên quân số kế hoạch của đơn vị")
-    && forceOverview.includes("khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan")
-    && militia.includes("khác mẫu số quân số kế hoạch/danh sách đơn vị ở Tổng quan"),
+    && unitPanel.includes("người có hoạt động trên quân số theo danh sách của đơn vị")
+    && forceOverview.includes("khác mẫu số quân số theo danh sách đơn vị ở Tổng quan")
+    && militia.includes("khác mẫu số quân số theo danh sách đơn vị ở Tổng quan"),
     "fc5dc5b overview planned-strength denominator vs current TEST profiles scope explained both ways");
 }
 
