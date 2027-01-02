@@ -126,7 +126,7 @@ console.log(`AI LATENCY/SMALL-TALK PASS ${n}/${n}`);
 ok(indexHtml.includes("viewport-fit=cover")&&indexHtml.includes("interactive-widget=resizes-content"),"Android keyboard resizes layout viewport, safe-area enabled");
 ok(ai.includes('viewport?.addEventListener("scroll", update)')&&ai.includes("--ai-visual-viewport-top")&&ai.includes("--ai-keyboard-inset")&&ai.includes('classList.toggle("ai-keyboard-open"'),"visualViewport height+offsetTop+keyboard inset tracked on resize and scroll");
 ok(css.includes("position: fixed")&&css.includes("top: var(--ai-visual-viewport-top, 0px)")&&css.includes("max-height: var(--ai-visual-viewport-height, 100dvh)"),"mobile AI frame locked to visual viewport above keyboard");
-ok(app.includes('activeTab === "aitutor" ? 0 : 6')&&app.includes('activeTab === "aitutor" ? 0 : -4'),"no transform ancestor trapping fixed AI frame");
+ok(!app.includes('motion/react')&&app.includes('activeTab === "aitutor" ? "" : "motion-page-enter "'),"no transform ancestor trapping fixed AI frame");
 ok(composer.includes("ai-composer-shell")&&css.includes("html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }"),"disclaimer stays above keyboard, safe-area padding not pushed under it");
 ok(composer.includes("ai-composer-send h-12 w-12 min-w-12")&&composer.includes("touch-manipulation")&&css.includes(".ai-composer-send { min-width: 48px; min-height: 48px; margin-right: 4px; }"),"send button 48px easy tap target");
 ok(composer.includes("onFocus={onFocus}")&&ai.includes("forceScrollRef.current = true"),"focusing composer keeps latest conversation visible");
