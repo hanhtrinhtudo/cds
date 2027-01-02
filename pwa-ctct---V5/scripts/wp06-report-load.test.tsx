@@ -87,10 +87,10 @@ ok(errHtml.includes("Thử lại tải kết quả") && errHtml.includes("không
 // Wiring: gate + no clear-to-partial + both mounts pass full state.
 const panel = readFileSync(new URL("../src/components/AdminPanel.tsx", import.meta.url), "utf8");
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-ok(panel.includes("reportLoadDisplay({") && panel.includes("examHistoryGate.verified"),
-  "Báo cáo dùng cổng xác nhận hai nguồn");
-ok(!panel.includes("loadingSource") && panel.includes("setReportConfirmedKey(loadKey)"),
-  "không xóa bản xác nhận thành rỗng/một phần; chỉ công bố khi gộp xong");
+ok(panel.includes("reportLoadDisplay({") && panel.includes("examGateRef.current") && panel.includes("hasPartialSnapshot"),
+  "Báo cáo: mục kết quả chờ cổng lịch sử, mục đủ nguồn hiện dần, xuất chờ xác nhận đủ");
+ok(panel.includes("setReportConfirmedKey(loadKey)") && panel.includes("reportModuleCache"),
+  "chỉ đánh dấu xác nhận/xuất khi mọi nguồn của loại báo cáo đã về; cache module giữ bản đã xác nhận");
 ok(panel.includes("reportDisplay.showNumbers && report.sections.map")
   && panel.includes("disabled={!reportDisplay.verified"),
   "chỉ số/mục/xuất CSV đều chờ xác nhận");

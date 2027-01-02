@@ -12,7 +12,7 @@ import { aggregatePracticeEvents } from "../src/utils/practiceStats.ts";
 // không còn nguồn cũ /api/exams/:id/results thiếu kỳ ngân hàng.
 const adminPanel = readFileSync(new URL("../src/components/AdminPanel.tsx", import.meta.url), "utf8");
 assert.ok(adminPanel.includes("examService.getAdminExamResults()"), "Báo cáo truy vấn getAdminExamResults");
-assert.ok(adminPanel.includes("mergeExamHistory(fresh, examAttempts)"), "Báo cáo gộp dedupe attemptId với examAttempts chung");
+assert.ok(adminPanel.includes("mergeExamHistory(fresh, examAttemptsRef.current)"), "Làm mới Báo cáo gộp dedupe attemptId với examAttempts chung; lần mở đầu tái dùng examAttempts đã gồm Admin results");
 assert.ok(!/apiClient\.get\(`\/api\/exams\//.test(adminPanel), "Báo cáo không còn gọi nguồn kết quả cũ theo kỳ");
 
 const now = new Date("2026-12-29T10:00:00+07:00");
