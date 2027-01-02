@@ -1,12 +1,11 @@
 import React from "react";
-import { BarChart3, BookOpenCheck, ClipboardCheck, Gauge, LayoutDashboard, Settings, Target, Users } from "lucide-react";
+import { BarChart3, BookOpenCheck, ClipboardCheck, Gauge, LayoutDashboard, Settings, Users } from "lucide-react";
 import { AppCaption } from "../ui";
 
-export type AdminCommandSection = "overview" | "plan" | "education" | "exams" | "force" | "quality" | "reports" | "system";
+export type AdminCommandSection = "overview" | "education" | "exams" | "force" | "quality" | "reports" | "system";
 
 const items: Array<{ id: AdminCommandSection; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
-  { id: "plan", label: "Kế hoạch", icon: Target },
   { id: "education", label: "Tổ chức giáo dục", icon: BookOpenCheck },
   { id: "exams", label: "Kiểm tra", icon: ClipboardCheck },
   { id: "force", label: "Người học", icon: Users },

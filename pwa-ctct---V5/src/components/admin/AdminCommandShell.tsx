@@ -18,12 +18,12 @@ export interface AdminCommandShellProps extends Omit<AdminPanelProps, "activeSec
   topBanner?: React.ReactNode;
 }
 
-const panelSection: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, AdminPanelSection> = {
+const panelSection: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "exams" | "quality">, AdminPanelSection> = {
   reports: "reports",
   system: "organizations"
 };
 
-const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "plan" | "force" | "education" | "exams" | "quality">, string> = {
+const sectionTitle: Record<Exclude<AdminCommandSection, "overview" | "force" | "education" | "exams" | "quality">, string> = {
   reports: "Báo cáo",
   system: "Quản trị"
 };
@@ -56,7 +56,6 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
       );
     }
 
-    if (effectiveSection === "plan") return (<div className="space-y-4"><AppHeading level="h1" variant="headingL">Kế hoạch giáo dục</AppHeading><CdsV2Center currentUser={adminProps.currentUser} users={adminProps.users} questions={adminProps.questions} topics={adminProps.topics} area="admin-plan" /></div>);
     if (effectiveSection === "exams") return (<div className="space-y-4">
           <AppHeading level="h1" variant="headingL">Kiểm tra</AppHeading>
           <AdminPanel key={`exams-${adminProps.questions.length}-${adminProps.exams.length}-${(adminProps.examAttempts || []).length}-${(adminProps.quizAttempts || []).length}`} {...adminProps} activeSection="exams" embedded />
@@ -158,7 +157,7 @@ export default function AdminCommandShell({ onLogout, onPreviewLearner, topBanne
       </header>
       {topBanner}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        Khu vực quản trị: {{ overview: "Tổng quan", plan: "Kế hoạch", education: "Tổ chức giáo dục", exams: "Kiểm tra", force: "Người học", quality: "Chất lượng", reports: "Báo cáo", system: "Quản trị" }[effectiveSection]}
+        Khu vực quản trị: {{ overview: "Tổng quan", education: "Tổ chức giáo dục", exams: "Kiểm tra", force: "Người học", quality: "Chất lượng", reports: "Báo cáo", system: "Quản trị" }[effectiveSection]}
       </p>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
