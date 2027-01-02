@@ -795,6 +795,9 @@ export default function AITutor({
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
 <p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
+              <div className="mt-4 flex max-w-full flex-wrap justify-center gap-2" aria-label="Thao tác nhanh">
+                {(selectedTopic || exactArg?.title) ? presets.slice(2,4).map(preset => <button key={preset.label} type="button" disabled={!aiEnabled || loading} onClick={() => void handleSendMessage(undefined, preset.prompt, preset.mode, preset.task)} className="min-h-11 rounded-full border border-[var(--app-color-border)] bg-white px-4 text-sm font-extrabold text-[var(--app-color-brand-primary)] disabled:opacity-50">{preset.label}</button>) : <button type="button" onClick={openTools} className="min-h-11 rounded-full border border-[var(--app-color-border)] bg-white px-4 text-sm font-extrabold text-[var(--app-color-brand-primary)]">Chọn tài liệu để tóm tắt, ôn tập</button>}
+              </div>
             </div>
           )}
 
