@@ -353,6 +353,7 @@ export default function App() {
   // Latest run per source wins: a slow earlier reload/retry resolving
   // after a newer one must not overwrite its data or load state.
   const sourceRunSeqRef = React.useRef<Record<string, number>>({});
+  const sourceInFlightRef = React.useRef<Map<string, Promise<boolean>>>(new Map());
   const pickLoaders = (loaders: Record<string, SourceLoader>, keys: string[]) =>
     Object.fromEntries(keys.filter(key => loaders[key]).map(key => [key, loaders[key]]));
 
@@ -375,10 +376,20 @@ export default function App() {
     // Apply each source as soon as it returns; a slow Apps Script source
     // must not hold back data that is already ready on mobile.
     await Promise.all(keys.map(async key => {
+      const flightKey = `${binding.generation}:${binding.userId || ""}:${key}`;
+      const existingFlight = sourceInFlightRef.current.get(flightKey);
+      if (existingFlight) {
+        // Same source already loading for this session: join it instead of
+        // firing a second Apps Script round-trip on every tab tap.
+        const ok = await existingFlight.catch(() => false);
+        if (isSessionCurrent(binding)) (ok ? succeeded : failed).push(key);
+        return;
+      }
+      const flight = (async (): Promise<boolean> => {
       let result: PromiseSettledResult<unknown>;
       try { result = { status: "fulfilled", value: await loaders[key].load() }; }
       catch (reason) { result = { status: "rejected", reason }; }
-      if (!isSessionCurrent(binding) || sourceRunSeqRef.current[key] !== runSeq[key]) return;
+      if (!isSessionCurrent(binding) || sourceRunSeqRef.current[key] !== runSeq[key]) return false;
       if (result.status === "fulfilled") {
         try { loaders[key].apply(result.value); }
         catch (error) { result = { status: "rejected", reason: error }; }
@@ -394,6 +405,10 @@ export default function App() {
       sourceStatesRef.current = applied.states;
       setSourceStates(applied.states);
       succeeded.push(...applied.succeeded); failed.push(...applied.failed);
+      return applied.succeeded.includes(key);
+      })().finally(() => { if (sourceInFlightRef.current.get(flightKey) === flight) sourceInFlightRef.current.delete(flightKey); });
+      sourceInFlightRef.current.set(flightKey, flight);
+      await flight.catch(() => false);
     }));
     return { succeeded, failed };
   };
@@ -625,8 +640,11 @@ export default function App() {
     };
   };
 
-  const loadPublishedLessonTopics = (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null)) => {
+  const loadPublishedLessonTopics = (binding: SessionBinding = bindSession(authService.getCurrentUser()?.id ?? null), force = false) => {
     if (publishedTopicsLoadRef.current) return publishedTopicsLoadRef.current;
+    const publishedState = sourceStatesRef.current.publishedLessons;
+    if (!force && publishedState?.updatedAt && !publishedState.error && Date.now() - Date.parse(publishedState.updatedAt) < 90_000)
+      return Promise.resolve({ succeeded: ["publishedLessons"], failed: [] as string[] });
     const load = runSources(pickLoaders(sourceLoaders(authService.getCurrentUser(), binding), ["publishedLessons"]), binding)
       .finally(() => { if (publishedTopicsLoadRef.current === load) publishedTopicsLoadRef.current = null; });
     publishedTopicsLoadRef.current = load;
@@ -1199,7 +1217,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }, [activeTab, navigationSequence]);
 
   React.useEffect(() => {
-    const onRecordsChanged = () => { void loadPublishedLessonTopics(bindSession(currentUser?.id ?? null)); };
+    const onRecordsChanged = () => { void loadPublishedLessonTopics(bindSession(currentUser?.id ?? null), true); };
     window.addEventListener("cds:records-changed", onRecordsChanged);
     return () => window.removeEventListener("cds:records-changed", onRecordsChanged);
   }, [currentUser?.id]);
@@ -1228,7 +1246,6 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       }
       setAccessDeniedTab(null);
       if (tab === "admin") setPreviewAsLearner(false);
-      void loadPublishedLessonTopics(bindSession(currentUser.id));
       setActiveTab(tab);
       setNavArg(contextFromHash());
       setMobileMenuOpen(false);
@@ -1246,7 +1263,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     if (!isSessionCurrent(binding)) return;
     const stale = (key: string) => {
       const state = sourceStatesRef.current[key];
-      return !state || state.status === "error" || Boolean(state.error) || !state.updatedAt || Date.now() - Date.parse(state.updatedAt) > 45_000;
+      if (state?.status === "loading") return false;
+      return !state || state.status === "error" || Boolean(state.error) || !state.updatedAt || Date.now() - Date.parse(state.updatedAt) > 90_000;
     };
     if (["dashboard", "learning", "quiz", "quality", "admin"].includes(tab || "") && stale("publishedLessons")) void loadPublishedLessonTopics(binding);
     if (isLegacyAppsScriptAuthMode()) {
@@ -1660,7 +1678,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
         <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-0" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
           <div
-              key={`${activeTab}-${navigationSequence}`}
+              key={activeTab}
               className={`${activeTab === "aitutor" ? "" : "motion-page-enter "}${activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}`}
             >
               {showAccessDenied ? (
@@ -1774,7 +1792,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                       user={learnerUser}
                       topics={assignedTopics}
                       topicsLoadState={sourceStates.publishedLessons}
-                      onLoadTopics={() => loadPublishedLessonTopics(bindSession(currentUser.id))}
+                      onLoadTopics={() => loadPublishedLessonTopics(bindSession(currentUser.id), true)}
                       activeTopicArg={navArg}
                       onClearTopicArg={clearNavArg}
                       onAnalyticsEvent={logAnalyticsEvent}
