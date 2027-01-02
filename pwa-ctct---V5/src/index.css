@@ -3002,3 +3002,21 @@ html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.tex
   .app-bottom-nav button { min-width: 0; padding-inline: 1px; gap: 1px; }
   .app-bottom-nav .app-bottom-nav-label { font-size: 9.5px; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; }
 }
+
+/* Mobile professional shell: 5 primary destinations, refined emblem, compact preview bar. */
+.app-bottom-nav-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+.app-bottom-nav { position: relative; box-shadow: 0 -6px 20px rgb(15 35 24 / 8%) !important; }
+.app-bottom-nav button { min-height: 60px; border-radius: 12px; }
+.app-bottom-nav .app-bottom-nav-label { font-size: 11.5px !important; line-height: 1.1; letter-spacing: 0; }
+.app-mobile-more-sheet { position:absolute; left:10px; right:10px; bottom:calc(100% + 8px); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:10px; border:1px solid var(--app-color-border); border-radius:16px; background:var(--app-color-surface); box-shadow:0 16px 38px rgb(15 35 24 / 18%); }
+.app-mobile-more-sheet button { display:flex; min-height:64px; flex-direction:column; align-items:center; justify-content:center; gap:5px; border-radius:12px; color:var(--app-color-text-secondary); font-size:13px; font-weight:700; }
+.app-mobile-more-sheet button.is-active { background:var(--app-color-section); color:var(--app-color-brand-primary); }
+.app-preview-learner-bar { background:#fff7e6; color:#7a4a00; border-bottom:1px solid #ecd9ae; }
+.app-desktop-brand-mark { color:#e8cd86 !important; }
+@media (max-width:1023px){
+  .app-top-bar { min-height:56px; padding-block:6px; }
+  .app-top-brand-mark { width:38px !important; height:38px !important; flex-basis:38px !important; }
+  .app-top-unit-title { font-size:13.5px !important; letter-spacing:.01em; }
+  .app-top-unit-subtitle { font-size:11px !important; }
+  .app-top-action { width:40px !important; height:40px !important; min-width:40px !important; border-radius:10px !important; }
+}

@@ -23,7 +23,16 @@ const Wp05CaptureStrip = lazy(() => import("./components/Wp05CaptureStrip"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
-import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, RefreshCw, AlertTriangle } from "lucide-react";
+const CdsLogoMark = ({ className = "" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <path d="M24 4 39 9v13c0 10.5-6.4 17.8-15 22C15.4 39.8 9 32.5 9 22V9L24 4Z" fill="currentColor" opacity=".16"/>
+    <path d="M24 4 39 9v13c0 10.5-6.4 17.8-15 22C15.4 39.8 9 32.5 9 22V9L24 4Z" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"/>
+    <path d="M15 17.5c3-1.3 6-1.2 9 .8 3-2 6-2.1 9-.8v15c-3-1.3-6-1.2-9 .8-3-2-6-2.1-9-.8v-15Z" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round"/>
+    <path d="M24 18.3v15" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
+    <path d="m24 9.2 1.25 2.55 2.8.4-2.03 1.98.48 2.8-2.5-1.32-2.5 1.32.48-2.8-2.03-1.98 2.8-.4L24 9.2Z" fill="currentColor"/>
+  </svg>
+);
+import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, LayoutGrid, RefreshCw, AlertTriangle } from "lucide-react";
 
 import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
 import { authService, isLegacyAppsScriptAuthMode } from "./services/authService";
@@ -262,6 +271,7 @@ export default function App() {
   const [navArg, setNavArg] = useState<any>(() => contextFromHash()); // auxiliary argument passed across modules
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [showMoreNav, setShowMoreNav] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [previewAsLearner, setPreviewAsLearner] = useState(false);
   const [accessDeniedTab, setAccessDeniedTab] = useState<string | null>(null);
@@ -1477,10 +1487,13 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   const mobileNavItems = [
     { tab: "dashboard", label: "Trang chủ", icon: Home },
     { tab: "learning", label: "Học tập", icon: GraduationCap },
-    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
     { tab: "exams", label: "Kiểm tra", icon: ClipboardCheck },
-    { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
     { tab: "aitutor", label: "Hỏi AI", icon: MessageCircleCode },
+    { tab: "more", label: "Thêm", icon: LayoutGrid }
+  ];
+  const mobileMoreItems = [
+    { tab: "quiz", label: "Ôn tập", icon: FileQuestion },
+    { tab: "ranking", label: "Hồ sơ", icon: UserSquare2 },
     { tab: "quality", label: "Khám phá", icon: Target }
   ];
   // Hỏi AI là mục trực tiếp; Pháp luật/Tin tức vẫn trong Khám phá.
@@ -1534,7 +1547,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
         <aside className={`app-desktop-sidebar hidden lg:flex ${activeTab === "aitutor" ? "app-desktop-sidebar--ai-focus" : ""}`} aria-label="Điều hướng chính">
           <div className="app-desktop-brand">
-            <div className="app-desktop-brand-mark" aria-hidden="true"><span>★</span></div>
+            <div className="app-desktop-brand-mark" aria-hidden="true"><CdsLogoMark className="h-9 w-9" /></div>
             <div className="min-w-0">
               <p className="app-desktop-brand-title">BAN CHQS XÃ YÊN THẾ</p>
               <p className="app-desktop-brand-subtitle">Trung tâm Giáo dục Chính trị số</p>
@@ -1561,8 +1574,8 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
         <header className={`app-top-bar bg-[var(--app-color-brand-primary)] text-white px-3 py-1.5 lg:px-8 lg:py-3 items-center justify-between gap-2 shrink-0 z-40 relative ${activeTab === "aitutor" ? "hidden" : "flex"}`}>
           <div className="app-top-brand flex min-w-0 flex-1 items-center gap-2">
             {/* Vietnamese National Star Flag representation */}
-            <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[9px] border border-[#d8b978]/70 bg-white/10 text-lg font-black text-[#e3c47c] lg:hidden" aria-hidden="true">
-              ★
+            <div className="app-top-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-white/20 bg-white/10 text-[#e8cd86] lg:hidden" aria-hidden="true">
+              <CdsLogoMark className="h-8 w-8" />
             </div>
             <div className="app-top-brand-text min-w-0 lg:hidden">
               <p className="app-top-unit-title text-title font-extrabold uppercase leading-tight break-words">
@@ -1667,9 +1680,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           </div>
         </header>
         {previewAsLearner && isAdminRole && activeTab !== "admin" && (
-          <div role="status" className="app-sync-panel app-sync-panel--warning flex shrink-0 flex-wrap items-center justify-center gap-3 px-4 py-2 text-center text-sm font-semibold">
-            <span>Xem trước giao diện người học — quyền quản trị không áp dụng tại đây.</span>
-            <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-11 rounded-[9px] border border-amber-700 px-3 font-extrabold">Về khu vực quản trị</button>
+          <div role="status" className="app-preview-learner-bar flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 text-left text-[13px] font-semibold">
+            <span className="min-w-0 truncate">Đang xem trước người học</span>
+            <button type="button" onClick={() => { setPreviewAsLearner(false); setAccessDeniedTab(null); setActiveTab("admin"); window.history.pushState(null, "", "#/quan-tri"); }} className="min-h-9 shrink-0 rounded-lg border border-current px-2.5 text-[13px] font-extrabold">Về quản trị</button>
           </div>
         )}
 
@@ -1910,29 +1923,37 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
           onConfirm={() => { setShowLogoutConfirm(false); void handleLogout(); }}
         />
 
-        {/* 3. Điều hướng chính trên điện thoại: 7 mục gồm Hỏi AI trực tiếp, Chất lượng luôn hiển thị. */}
+        {/* 3. Điều hướng chính trên điện thoại: 5 mục, mục phụ trong Thêm. */}
         <nav className={`app-bottom-nav lg:hidden sticky bottom-0 bg-[var(--app-color-surface)] border-t border-[var(--app-color-divider)] shrink-0 z-30 pb-[env(safe-area-inset-bottom)] ${activeTab === "aitutor" ? "hidden app-bottom-nav--ai-focus" : ""}`} id="bottom-navigation-dock" aria-label="Điều hướng chính">
-          <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-7 items-stretch px-0.5 py-0.5 text-center">
+          <div className="app-bottom-nav-grid grid min-h-[58px] grid-cols-5 items-stretch px-0.5 py-0.5 text-center">
             {mobileNavItems.map(item => {
               const Icon = item.icon;
               const activeTabGroup = ["news", "news_detail", "legal"].includes(activeTab)
                 ? "quality" : activeTab;
-              const active = activeTabGroup === item.tab;
+              const active = item.tab === "more" ? mobileMoreItems.some(more => more.tab === activeTabGroup) : activeTabGroup === item.tab;
               return (
                 <button
                   key={item.tab}
                   type="button"
                   aria-label={item.label}
-                  onClick={() => handleNavigate(item.tab)}
-                  aria-current={active ? "page" : undefined}
+                  onClick={() => item.tab === "more" ? setShowMoreNav(value => !value) : (setShowMoreNav(false), handleNavigate(item.tab))}
+                  aria-current={active && item.tab !== "more" ? "page" : undefined} aria-expanded={item.tab === "more" ? showMoreNav : undefined}
                   className={`motion-nav-item flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 cursor-pointer ${active ? "text-[var(--app-color-brand-primary)] font-extrabold" : "text-[var(--app-color-text-muted)] hover:text-[var(--app-color-text-secondary)]"}`}
                 >
-                  <Icon size={18} className={active ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} aria-hidden="true" />
+                  <Icon size={21} strokeWidth={active ? 2.4 : 2} className={active ? "text-[var(--app-color-brand-primary)]" : "text-[var(--app-color-text-muted)]"} aria-hidden="true" />
                   <AppCaption as="span" color={active ? "brand" : "muted"} className="app-bottom-nav-label whitespace-nowrap font-bold tracking-tight">{item.label}</AppCaption>
                 </button>
               );
             })}
           </div>
+          {showMoreNav && (
+            <div className="app-mobile-more-sheet" role="menu" aria-label="Mục khác">
+              {mobileMoreItems.map(item => { const Icon=item.icon; const active=(["news","news_detail","legal"].includes(activeTab)?"quality":activeTab)===item.tab; return (
+                <button key={item.tab} type="button" role="menuitem" aria-current={active?"page":undefined} onClick={() => { setShowMoreNav(false); handleNavigate(item.tab); }} className={active?"is-active":""}>
+                  <Icon size={22} strokeWidth={active?2.4:2} aria-hidden="true" /><span>{item.label}</span>
+                </button>); })}
+            </div>
+          )}
         </nav>
         </div>
       </div>
