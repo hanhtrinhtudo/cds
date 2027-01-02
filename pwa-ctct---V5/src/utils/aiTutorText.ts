@@ -47,6 +47,19 @@ export const parseTutorTextBlocks = (value: string): TutorTextBlock[] => {
     const line = rawLine.trim();
     if (!line) continue;
 
+    // Dòng tiếp nối của một mục danh sách (vd. "   Đáp án đối chiếu: ..."
+    // trong Ôn tập) phải nằm trong cùng <li>. Nếu tách thành đoạn văn,
+    // mục đánh số kế tiếp tạo <ol> mới và trình duyệt đánh lại từ 1.
+    const last = blocks[blocks.length - 1];
+    const isListContinuation =
+      last &&
+      (last.kind === "numberedList" || last.kind === "bulletList") &&
+      (/^\s{2,}\S/.test(rawLine) || /^Đáp án đối chiếu\s*:/i.test(line));
+    if (isListContinuation && !NUMBERED_MARKER.test(line) && !isBulletLine(line)) {
+      last.items[last.items.length - 1] += `\n${line}`;
+      continue;
+    }
+
     const heading = line.match(/^#{1,6}\s+(.*)$/);
     if (heading) {
       blocks.push({ kind: "heading", text: stripTutorBulletPrefix(heading[1]) });

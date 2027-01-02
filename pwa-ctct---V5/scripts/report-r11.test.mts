@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport,
+  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport, REPORT_KIND_LABELS, reportSectionDisplayMetrics, reportSourcesForKind,
   formatReportValue, normalizeAuditRows, resolveReportPeriod, safeReportDateLabel
 } from "../src/services/reportService.ts";
 
@@ -46,7 +46,8 @@ const base = {
     { id: "a3", assignedToUserId: "u2", topicId: "t1", required: true, participantStatus: "exempt", deadline: "2026-12-20T00:00:00+07:00" }
   ],
   qualityRecords: [
-    { id: "p1", type: "plan", status: "active", createdAt: "2026-12-01T08:00:00+07:00", payload: { title: "Kế hoạch tháng 12", startsAt: "2026-12-01T08:00:00+07:00", endsAt: "2026-12-31T08:00:00+07:00" } },
+    { id: "p1", type: "plan", status: "active", createdAt: "2026-12-01T08:00:00+07:00", payload: { title: "Kế hoạch lịch sử tháng 12", startsAt: "2026-12-01T08:00:00+07:00", endsAt: "2026-12-31T08:00:00+07:00" } },
+    { id: "res1", type: "resolution_task", status: "completed", learnerId: "u1", createdAt: "2026-12-04T08:00:00+07:00", payload: { learnerId: "u1", title: "Nhiệm vụ nghị quyết lịch sử", basis: "Quy định 19", planId: "p1", dueDate: "2026-12-20T08:00:00+07:00" } },
     { id: "l1", type: "lesson", status: "published", createdAt: "2026-12-02T08:00:00+07:00", updatedAt: "2026-12-03T08:00:00+07:00", payload: { title: "Bài giảng 1", planId: "p1", topicId: "t1" } },
     { id: "r1", type: "remediation", status: "in_progress", learnerId: "u2", createdAt: "2026-12-10T08:00:00+07:00", payload: { learnerId: "u2", topicId: "t1", topicTitle: "Chuyên đề 1", dueDate: "2026-12-20T08:00:00+07:00" } },
     { id: "reg1", type: "register", status: "locked", learnerId: "u1", createdAt: "2026-12-15T08:00:00+07:00", payload: { period: "2026-12", learnerId: "u1", result: "Giỏi" } },
@@ -76,13 +77,35 @@ const base = {
 };
 const report = buildUnifiedReport({ ...base, filters: { period: "month", kind: "all" } });
 const section = (id: string) => report.sections.find(s => s.id === id)!;
-assert.equal(report.sections.length, 10);
+assert.equal(report.sections.length, 9);
+assert.deepEqual(report.sections.map(s => s.id),
+  ["task", "practice", "official", "classification", "remediation", "centralized", "lesson_quality", "effectiveness", "register_inspection"]);
+assert.ok(!("plan" in REPORT_KIND_LABELS) && !("resolution_task" in REPORT_KIND_LABELS),
+  "report kinds không còn plan/resolution_task");
+assert.ok(report.sections.every(s => !s.headers.some(h => /kế hoạch|nghị quyết/i.test(h))),
+  "report không còn cột Kế hoạch/Nhiệm vụ nghị quyết");
+assert.ok(!JSON.stringify(report.sections).includes("Kế hoạch lịch sử tháng 12")
+  && !JSON.stringify(report.sections).includes("Nhiệm vụ nghị quyết lịch sử"),
+  "bản ghi lịch sử plan/resolution không hiện trong báo cáo");
+// Cùng dữ liệu nhưng bỏ hẳn plan/resolution lịch sử (và planId cũ trên bài
+// giảng) phải cho đúng cùng số liệu: lịch sử không vỡ/không đội số báo cáo.
+const withoutHistoricalPlan = buildUnifiedReport({
+  ...base,
+  qualityRecords: base.qualityRecords
+    .filter((r: any) => !["plan", "resolution_task"].includes(r.type))
+    .map((r: any) => r.type === "lesson" ? { ...r, payload: { ...r.payload, planId: undefined } } : r),
+  filters: { period: "month", kind: "all" }
+});
+assert.deepEqual(
+  { activity: report.activity, sections: report.sections, scopeLabel: report.scopeLabel },
+  { activity: withoutHistoricalPlan.activity, sections: withoutHistoricalPlan.sections, scopeLabel: withoutHistoricalPlan.scopeLabel },
+  "plan/resolution lịch sử không làm thay đổi số liệu báo cáo");
 assert.equal(report.activity[0].value, 1); // đăng nhập đếm theo người, khử trùng sự kiện
 assert.match(report.activity[0].detail || "", /1 lượt/);
 assert.equal(section("task").metrics[1].value, 50); // 1/2 nhiệm vụ bắt buộc đến hạn, miễn không vào mẫu số
 assert.equal(section("task").metrics[1].detail, "1/2 nhiệm vụ");
 assert.equal(section("practice").metrics[0].value, 1); // không tính cán bộ phòng cấp trên
-assert.equal(section("practice").metrics[3].value, 1); // thi thử tách riêng
+assert.equal(section("practice").metrics.find((m:any)=>m.label==="Lượt thi thử")?.value, 1); // thi thử tách riêng
 assert.equal(section("official").metrics[0].value, 2); // khử trùng + không cộng thi thử/phòng
 assert.equal(section("official").metrics[2].value, 6.3);
 assert.equal(section("classification").metrics[0].value, 1); // Giỏi
@@ -97,14 +120,18 @@ assert.equal(report.audit.rows[0].action, "Đổi trạng thái tài khoản");
 assert.ok(!JSON.stringify(report).includes("secret-value") && !JSON.stringify(report).includes("secret-token"));
 assert.ok(!JSON.stringify(report).includes("NaN") && !JSON.stringify(report).includes("Invalid Date"));
 
-// Lọc thôn/đối tượng/kế hoạch/bài giảng/kỳ kiểm tra trên cùng một màn hình
+// Lọc thôn/đối tượng/bài giảng/kỳ kiểm tra trên cùng một màn hình (không lọc kế hoạch)
 const filtered = buildUnifiedReport({ ...base, filters: { period: "month", kind: "official", villageId: "YT01", category: "mobile", examId: "e1" } });
 assert.equal(filtered.sections.length, 1);
 assert.equal(filtered.sections[0].metrics[0].value, 1);
 assert.match(filtered.scopeLabel, /Thôn Đề Nắm/);
 assert.match(filtered.scopeLabel, /Dân quân cơ động/);
-const byPlanLesson = buildUnifiedReport({ ...base, filters: { period: "month", kind: "lesson_quality", planId: "p1", lessonId: "l1" } });
-assert.equal(byPlanLesson.sections[0].metrics[0].value, 1);
+const byLesson = buildUnifiedReport({ ...base, filters: { period: "month", kind: "lesson_quality", lessonId: "l1" } });
+assert.equal(byLesson.sections[0].metrics[0].value, 1);
+assert.deepEqual(byLesson.sections[0].headers, ["Bài giảng", "Trạng thái", "Cập nhật"]);
+// planId cũ còn sót trong request lọc (client cũ) không tạo lại bộ lọc/kết quả theo kế hoạch.
+const stalePlanFilter = buildUnifiedReport({ ...base, filters: { period: "month", kind: "lesson_quality", lessonId: "l1", planId: "p1" } as any });
+assert.deepEqual(stalePlanFilter.sections, byLesson.sections);
 
 // Rỗng thật = 0 + empty; lỗi tải = error + null, không giả 0
 const empty = buildUnifiedReport({ users, filters: { period: "today", kind: "all" }, now });
@@ -131,6 +158,22 @@ assert.match(flat, /Thời gian xuất/);
 assert.match(flat, /Hoàn thành nhiệm vụ bắt buộc đến hạn\|50%/);
 assert.match(flat, /Nhật ký hoạt động quản trị/);
 assert.ok(!flat.includes("secret"));
+
+// Báo cáo theo loại: chỉ tải nguồn của loại đang chọn, chỉ xuất phần đó;
+// KPI trùng bảng bị bỏ khỏi hiển thị nhưng số liệu gốc/xuất giữ nguyên.
+assert.deepEqual(reportSourcesForKind("official"), ["quality", "official"]);
+assert.ok(!Object.keys(REPORT_KIND_LABELS).some(kind => /plan|resolution/.test(kind)),
+  "không còn loại báo cáo plan/resolution để chọn nguồn");
+assert.equal(reportSourcesForKind("all").length, 6);
+const officialOnly = buildUnifiedReport({ ...base, filters: { period: "month", kind: "official" } });
+const officialCsv = buildReportExportRows(officialOnly, { period: "month", kind: "official" }, now).flat().join("|");
+assert.ok(!officialCsv.includes("Hoạt động học tập trong kỳ"), "loại riêng không xuất KPI hoạt động chung");
+assert.ok(!officialCsv.includes("Nhật ký hoạt động quản trị"), "loại riêng không xuất nhật ký");
+assert.match(officialCsv, /Lượt kiểm tra chính thức\|2/, "số liệu loại đang chọn giữ nguyên trong file xuất");
+assert.deepEqual(reportSectionDisplayMetrics(section("classification")), [], "KPI phân loại trùng bảng bị bỏ");
+assert.deepEqual(reportSectionDisplayMetrics(section("official")).map(m => m.label),
+  ["Điểm chính thức trung bình", "Tỷ lệ đạt"], "chỉ giữ KPI không có trong bảng");
+assert.equal(section("official").metrics.length, 4, "metrics gốc không bị cắt");
 
 // Audit normalize độc lập: không lộ thông tin đăng nhập
 const audit = normalizeAuditRows(base.auditLogs, users);

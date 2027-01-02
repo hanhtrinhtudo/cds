@@ -5,17 +5,8 @@ import { LearningTopic, LearningSection, LearningAssignment, LearningProgress, L
 export const learningRepository = {
   // --- TOPICS ---
   async getTopics(): Promise<LearningTopic[]> {
-    const { data, error } = await supabase
-      .from("learning_topics")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in learningRepository.getTopics:", error);
-      throw new Error(`Failed to fetch topics: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbTopic);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("learning_topics").select("*").order("created_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch topics: ${error.message}`); return data||[]; });
+    return rows.map(mapDbTopic);
   },
 
   async getTopicById(id: string): Promise<LearningTopic | null> {
@@ -35,18 +26,11 @@ export const learningRepository = {
 
   async addTopic(topic: LearningTopic): Promise<LearningTopic> {
     const dbTopic = mapTopicToDb(topic);
-    const { data, error } = await supabase
-      .from("learning_topics")
-      .insert([dbTopic])
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error in learningRepository.addTopic:", error);
-      throw new Error(`Failed to insert topic: ${error.message}`);
-    }
-
-    return mapDbTopic(data);
+    const { error } = await supabase.from("learning_topics").upsert([dbTopic], { onConflict: "id", ignoreDuplicates: true });
+    if (error) throw new Error(`Failed to insert topic: ${error.message}`);
+    const existing = await this.getTopicById(topic.id);
+    if (!existing) throw new Error("Failed to insert topic: unconfirmed");
+    return existing;
   },
 
   async updateTopic(id: string, updates: Partial<LearningTopic>): Promise<LearningTopic> {
@@ -68,25 +52,15 @@ export const learningRepository = {
 
   // --- SECTIONS ---
   async getSectionsByTopicId(topicId: string): Promise<LearningSection[]> {
-    const { data, error } = await supabase
-      .from("learning_sections")
-      .select("*")
-      .eq("topic_id", topicId)
-      .order("section_order", { ascending: true });
-
-    if (error) {
-      console.error("Error in learningRepository.getSectionsByTopicId:", error);
-      throw new Error(`Failed to fetch sections: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbSection);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("learning_sections").select("*").eq("topic_id",topicId).order("section_order",{ascending:true}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch sections: ${error.message}`); return data||[]; });
+    return rows.map(mapDbSection);
   },
 
   async addSections(sections: LearningSection[]): Promise<LearningSection[]> {
     const dbSections = sections.map(mapSectionToDb);
     const { data, error } = await supabase
       .from("learning_sections")
-      .insert(dbSections)
+      .upsert(dbSections, { onConflict: "id", ignoreDuplicates: true })
       .select();
 
     if (error) {
@@ -99,7 +73,7 @@ export const learningRepository = {
 
   // --- ASSIGNMENTS ---
   async getAssignments(): Promise<LearningAssignment[]> {
-    const rows=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch assignments: ${error.message}`);return data||[];});
+    const rows=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").order("created_at",{ascending:false}).order("id",{ascending:true}).range(from,to);if(error)throw new Error(`Failed to fetch assignments: ${error.message}`);return data||[];});
     return rows.map(mapDbAssignment);
   },
 
@@ -109,19 +83,21 @@ export const learningRepository = {
     villageId?: string,
     militiaCategory?: string
   ): Promise<LearningAssignment[]> {
+    const q = (v:string) => `"${String(v).replace(/["\\]/g, "")}"`;
     const conditions = [
-      `assigned_to_user_id.eq.${userId}`,
-      ...(unitId ? [`assigned_to_unit_id.eq.${unitId}`] : []),
-      ...(villageId ? [`assigned_village_id.eq.${villageId}`] : []),
-      ...(militiaCategory ? [`assigned_militia_category.eq.${militiaCategory}`] : [])
+      `assigned_to_user_id.eq.${q(userId)}`,
+      ...(unitId ? [`assigned_to_unit_id.eq.${q(unitId)}`] : []),
+      ...(villageId ? [`assigned_village_id.eq.${q(villageId)}`] : []),
+      ...(militiaCategory ? [`assigned_militia_category.eq.${q(militiaCategory)}`] : [])
     ];
-    const data=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").or(conditions.join(",")).order("created_at",{ascending:false}).range(from,to);if(error)throw new Error(`Failed to fetch user assignments: ${error.message}`);return data||[];});
+    const data=await fetchAllPages(async(from,to)=>{const {data,error}=await supabase.from("learning_assignments").select("*").or(conditions.join(",")).order("created_at",{ascending:false}).order("id",{ascending:true}).range(from,to);if(error)throw new Error(`Failed to fetch user assignments: ${error.message}`);return data||[];});
     // Lọc lại phía máy chủ: bản ghi theo thôn+đối tượng chỉ khớp khi cả hai
     // cùng đúng; bản ghi đã resolve theo từng người dùng luôn khớp theo userId.
     return (data || [])
       .map(mapDbAssignment)
       .filter(assignment => {
         if (assignment.assignedToUserId) return assignment.assignedToUserId === userId;
+        if (assignment.assignmentScope === "all") return true;
         if (assignment.assignmentScope === "village_category") {
           return (
             !!villageId &&
@@ -141,7 +117,7 @@ export const learningRepository = {
   },
 
   async updateAssignment(id: string, updates: Partial<LearningAssignment>, expectedVersion?: number): Promise<LearningAssignment> {
-    let q=supabase.from("learning_assignments").update({...mapPartialAssignmentToDb(updates),version:(expectedVersion||1)+1}).eq("id", id);
+    let q=supabase.from("learning_assignments").update({...mapPartialAssignmentToDb(updates),...(expectedVersion!==undefined?{version:expectedVersion+1}:{})}).eq("id", id);
     if(expectedVersion!==undefined)q=q.eq("version",expectedVersion);
     const { data, error } = await q.select().maybeSingle();
     if (error) throw new Error(`Failed to update assignment: ${error.message}`);
@@ -150,48 +126,24 @@ export const learningRepository = {
   },
   async addAssignment(assignment: LearningAssignment): Promise<LearningAssignment> {
     const dbAssignment = mapAssignmentToDb(assignment);
-    const { data, error } = await supabase
-      .from("learning_assignments")
-      .insert([dbAssignment])
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error in learningRepository.addAssignment:", error);
-      throw new Error(`Failed to insert assignment: ${error.message}`);
-    }
-
-    return mapDbAssignment(data);
+    const { error } = await supabase.from("learning_assignments").upsert([dbAssignment], { onConflict: "id", ignoreDuplicates: true });
+    if (error) throw new Error(`Failed to insert assignment: ${error.message}`);
+    const { data, error: readError } = await supabase.from("learning_assignments").select("*").eq("id", assignment.id).maybeSingle();
+    if (readError || !data) throw new Error("Failed to insert assignment: unconfirmed");
+    const existing = mapDbAssignment(data);
+    if (existing.topicId !== assignment.topicId || (existing.assignedToUserId||"") !== (assignment.assignedToUserId||"")) throw Object.assign(new Error("Assignment id conflict"), { status: 409, code: "ASSIGNMENT_ID_CONFLICT" });
+    return existing;
   },
 
   // --- PROGRESS ---
   async getAllProgress(): Promise<LearningProgress[]> {
-    const { data, error } = await supabase
-      .from("learning_progress")
-      .select("*")
-      .order("updated_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in learningRepository.getAllProgress:", error);
-      throw new Error(`Failed to fetch all progress: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbProgress);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("learning_progress").select("*").order("updated_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch all progress: ${error.message}`); return data||[]; });
+    return rows.map(mapDbProgress);
   },
 
   async getProgressForUser(userId: string): Promise<LearningProgress[]> {
-    const { data, error } = await supabase
-      .from("learning_progress")
-      .select("*")
-      .eq("user_id", userId)
-      .order("last_accessed_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in learningRepository.getProgressForUser:", error);
-      throw new Error(`Failed to fetch user progress: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbProgress);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("learning_progress").select("*").eq("user_id",userId).order("last_accessed_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch user progress: ${error.message}`); return data||[]; });
+    return rows.map(mapDbProgress);
   },
 
   async updateProgress(
@@ -209,17 +161,17 @@ export const learningRepository = {
       id: progressId,
       user_id: userId,
       topic_id: topicId,
-      progress_percent: percent,
+      progress_percent: Math.min(100, Math.max(0, Number(percent)||0)),
       status: status,
       need_review: needReview,
       last_accessed_at: now,
       updated_at: now
     };
 
-    if (completedAt) {
-      progressValues.completed_at = completedAt;
-    } else if (status === LearningStatus.COMPLETED) {
-      progressValues.completed_at = now;
+    if (status === LearningStatus.COMPLETED) {
+      progressValues.completed_at = completedAt || now;
+    } else {
+      progressValues.completed_at = null;
     }
 
     const { data, error } = await supabase
@@ -264,7 +216,10 @@ function mapDbTopic(row: any): LearningTopic {
     assignedMilitiaCategories: Array.isArray(row.assigned_militia_categories)
       ? row.assigned_militia_categories
       : [],
-    assignmentScope: row.assignment_scope || undefined
+    assignmentScope: row.assignment_scope || undefined,
+    reflectionRequired: row.reflection_required !== false,
+    reflectionReviewRequired: row.reflection_review_required !== false,
+    quizRequired: row.quiz_required !== false
   };
 }
 
@@ -296,7 +251,10 @@ function mapTopicToDb(topic: LearningTopic): any {
     ...(topic.assignedMilitiaCategories?.length
       ? { assigned_militia_categories: topic.assignedMilitiaCategories }
       : {}),
-    ...(topic.assignmentScope ? { assignment_scope: topic.assignmentScope } : {})
+    ...(topic.assignmentScope ? { assignment_scope: topic.assignmentScope } : {}),
+    reflection_required: topic.reflectionRequired !== false,
+    reflection_review_required: topic.reflectionReviewRequired !== false,
+    quiz_required: topic.quizRequired !== false
   };
 }
 
@@ -326,6 +284,9 @@ function mapPartialTopicToDb(updates: Partial<LearningTopic>): any {
     db.assigned_militia_categories = updates.assignedMilitiaCategories;
   }
   if (updates.assignmentScope !== undefined) db.assignment_scope = updates.assignmentScope || null;
+  if (updates.reflectionRequired !== undefined) db.reflection_required = updates.reflectionRequired !== false;
+  if (updates.reflectionReviewRequired !== undefined) db.reflection_review_required = updates.reflectionReviewRequired !== false;
+  if (updates.quizRequired !== undefined) db.quiz_required = updates.quizRequired !== false;
   return db;
 }
 
@@ -364,7 +325,7 @@ function mapDbAssignment(row: any): LearningAssignment {
     required: row.required,
     deadline: row.deadline || undefined,
     status: row.status as any,
-    participantStatus: row.participant_status && row.participant_status!=="not_started" ? row.participant_status : (row.status==="completed"||Number(row.progress_percent)>=100?"completed":Number(row.progress_percent)>0||row.status==="in_progress"?"in_progress":"not_started"), version:Number(row.version||1),
+    participantStatus: row.participant_status && row.participant_status!=="not_started" ? row.participant_status : (row.status==="completed"?"completed":Number(row.progress_percent)>0||row.status==="in_progress"?"in_progress":"not_started"), version:Number(row.version||1),
     progressPercent: Number(row.progress_percent||0), completedAt: row.completed_at||undefined,
     completionSource: row.completion_source||undefined, decisionReason: row.decision_reason||undefined,
     decisionBy: row.decision_by||undefined, decisionAt: row.decision_at||undefined,

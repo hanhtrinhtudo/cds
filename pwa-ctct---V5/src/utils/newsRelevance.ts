@@ -154,6 +154,106 @@ export const isRelevantNews = (item: NewsRelevanceItem): boolean => {
 export const filterRelevantNews = <T extends NewsRelevanceItem>(items: T[]): T[] =>
   items.filter(item => item?.title && isRelevantNews(item));
 
+/**
+ * Tin chính trị thật cho chuyên mục "Tin chính trị ĐCSVN". Khác
+ * isRelevantNews (phạm vi giáo dục chính trị rộng, nguồn chính thống +
+ * từ khóa yếu là đủ), ở đây nguồn Nhân Dân/Chính phủ tự thân KHÔNG đủ:
+ * nội dung phải nói về Đảng/hệ thống chính trị. So khớp giữ dấu tiếng
+ * Việt để "đang" (động từ) không bị đọc thành "Đảng" sau khi bỏ dấu —
+ * lỗi khiến lọc theo chuỗi bỏ dấu " dang " khớp gần như mọi bài.
+ */
+const POLITICAL_TITLE_MARKERS = [
+  "đảng cộng sản", "xây dựng đảng", "công tác đảng", "công tác chính trị",
+  "giáo dục chính trị", "hệ thống chính trị", "chính trị", "cấp ủy",
+  "đảng ủy", "chi bộ", "đảng bộ", "đảng viên", "tổng bí thư",
+  "bộ chính trị", "ban bí thư", "ban chấp hành trung ương",
+  "trung ương đảng", "đại hội đảng", "nghị quyết của đảng",
+  "nghị quyết trung ương", "nghị quyết bộ chính trị", "ủy ban kiểm tra",
+  "kỷ luật đảng", "kiểm tra đảng", "công tác tư tưởng", "tuyên giáo",
+  "dân vận", "bảo vệ nền tảng tư tưởng", "mặt trận tổ quốc", "bầu cử",
+  "quốc hội", "ủy ban thường vụ quốc hội", "nhà nước pháp quyền"
+];
+/** Dấu hiệu Đảng rất mạnh: xuất hiện trong tóm tắt cũng đủ xác định. */
+const POLITICAL_STRONG_MARKERS = [
+  "đảng cộng sản", "xây dựng đảng", "công tác đảng", "tổng bí thư",
+  "bộ chính trị", "ban bí thư", "ban chấp hành trung ương",
+  "trung ương đảng", "đại hội đảng", "đảng ủy", "chi bộ", "đảng bộ"
+];
+/** Chủ đề chung trong tiêu đề: không phải tin chính trị dù tóm tắt nhắc Đảng. */
+const POLITICAL_GENERAL_TITLE_MARKERS = [
+  "bóng đá", "thể thao", "giá vàng", "chứng khoán", "bất động sản",
+  "du lịch", "thời tiết", "tai nạn", "showbiz", "giải trí", "ẩm thực",
+  "thời trang", "khuyến mãi", "mua sắm", "giá xăng", "dịch bệnh"
+];
+
+const diacriticText = (value?: unknown): string =>
+  ` ${String(value || "").toLocaleLowerCase("vi").replace(/\s+/g, " ").trim()} `;
+
+export const isPoliticalNews = (item: NewsRelevanceItem): boolean => {
+  const title = diacriticText(item.title);
+  if (!title.trim()) return false;
+  if (POLITICAL_GENERAL_TITLE_MARKERS.some(marker => title.includes(marker))) return false;
+  if (POLITICAL_TITLE_MARKERS.some(marker => title.includes(marker))) return true;
+  const summary = diacriticText(`${item.summary || ""} ${item.content || ""}`);
+  if (POLITICAL_STRONG_MARKERS.some(marker => summary.includes(marker))) return true;
+  const summaryMarkers = POLITICAL_TITLE_MARKERS.filter(marker => summary.includes(marker));
+  return summaryMarkers.length >= 2;
+};
+
+/** Chỉ giữ tin chính trị thật; giữ nguyên thứ tự đầu vào. */
+export const filterPoliticalNews = <T extends NewsRelevanceItem>(items: T[]): T[] =>
+  items.filter(item => item?.title && isPoliticalNews(item));
+
+/**
+ * Ngày theo múi giờ Asia/Saigon dạng yyyy-mm-dd. "Tin trong ngày" phải
+ * theo ngày Việt Nam bất kể múi giờ thiết bị/trình duyệt của người đọc;
+ * chuỗi chỉ có ngày (yyyy-mm-dd, dd/mm/yyyy) giữ nguyên ngày đã ghi,
+ * không dịch qua múi giờ. Không đọc được ngày -> "".
+ */
+export const saigonDateKey = (value?: unknown): string => {
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return "";
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Saigon", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(value);
+    const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  }
+  const raw = String(value || "").trim();
+  const isoDateOnly = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoDateOnly) {
+    return `${isoDateOnly[1]}-${isoDateOnly[2].padStart(2, "0")}-${isoDateOnly[3].padStart(2, "0")}`;
+  }
+  const viDateOnly = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (viDateOnly) {
+    return `${viDateOnly[3]}-${viDateOnly[2].padStart(2, "0")}-${viDateOnly[1].padStart(2, "0")}`;
+  }
+  // dd/mm/yyyy hh:mm là giờ tường Việt Nam đã ghi sẵn: lấy thẳng ngày,
+  // không diễn giải theo múi giờ thiết bị rồi dịch sang Asia/Saigon.
+  const viDateTime = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})[T\s]+\d{1,2}:\d{2}/);
+  if (viDateTime) {
+    return `${viDateTime[3]}-${viDateTime[2].padStart(2, "0")}-${viDateTime[1].padStart(2, "0")}`;
+  }
+  const timestamp = parseDisplayDateTime(raw);
+  return timestamp === null ? "" : saigonDateKey(new Date(timestamp));
+};
+
+export interface TodayNewsItem extends NewsRelevanceItem {
+  publishedAt?: string;
+  createdAt?: string;
+  date?: string;
+}
+
+/** Tin đăng trong ngày hiện tại theo Asia/Saigon (không phải ngày UTC/thiết bị). */
+export const isNewsPublishedToday = (item: TodayNewsItem, now: Date = new Date()): boolean => {
+  const publishedKey = saigonDateKey(item.publishedAt || item.createdAt || item.date);
+  return Boolean(publishedKey) && publishedKey === saigonDateKey(now);
+};
+
+/** Chỉ giữ tin của hôm nay (Asia/Saigon); tin hôm qua/tương lai bị loại. */
+export const filterTodayNews = <T extends TodayNewsItem>(items: T[], now: Date = new Date()): T[] =>
+  items.filter(item => item?.title && isNewsPublishedToday(item, now));
+
 export interface DatedNewsItem extends NewsRelevanceItem {
   publishedAt?: string;
   createdAt?: string;

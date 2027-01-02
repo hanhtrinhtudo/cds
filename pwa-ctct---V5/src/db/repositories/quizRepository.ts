@@ -1,43 +1,24 @@
 import { supabase } from "../supabaseClient";
 import { Question, QuizAttempt, QuestionType } from "../../types";
+import { fetchAllPages } from "../../utils/learningParticipation";
 
 export const quizRepository = {
   // --- QUESTIONS ---
   async getQuestions(): Promise<Question[]> {
-    const { data, error } = await supabase
-      .from("questions")
-      .select("*");
-
-    if (error) {
-      console.error("Error in quizRepository.getQuestions:", error);
-      throw new Error(`Failed to fetch questions: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbQuestion);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("questions").select("*").order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch questions: ${error.message}`); return data||[]; }, 17);
+    return rows.map(mapDbQuestion);
   },
 
   async getQuestionsByTopic(topicId: string): Promise<Question[]> {
-    const { data, error } = await supabase
-      .from("questions")
-      .select("*")
-      .eq("topic_id", topicId);
-
-    if (error) {
-      console.error("Error in quizRepository.getQuestionsByTopic:", error);
-      throw new Error(`Failed to fetch questions for topic: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbQuestion);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("questions").select("*").eq("topic_id",topicId).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch questions for topic: ${error.message}`); return data||[]; }, 17);
+    return rows.map(mapDbQuestion);
   },
 
   async addQuestion(question: Question): Promise<Question> {
-    const { data, error } = await supabase
-      .from("questions")
-      .insert(mapQuestionToDb(question))
-      .select()
-      .single();
-
+    const { error } = await supabase.from("questions").upsert([mapQuestionToDb(question)], { onConflict: "id", ignoreDuplicates: true });
     if (error) throw new Error(`Failed to insert question: ${error.message}`);
+    const { data, error: readError } = await supabase.from("questions").select("*").eq("id", question.id).maybeSingle();
+    if (readError || !data) throw new Error("Failed to insert question: unconfirmed");
     return mapDbQuestion(data);
   },
 
@@ -55,17 +36,8 @@ export const quizRepository = {
 
   // --- QUIZ ATTEMPTS ---
   async getQuizAttempts(): Promise<QuizAttempt[]> {
-    const { data, error } = await supabase
-      .from("quiz_attempts")
-      .select("*")
-      .order("started_at", { ascending: false });
-
-    if (error) {
-      console.error("Error in quizRepository.getQuizAttempts:", error);
-      throw new Error(`Failed to fetch quiz attempts: ${error.message}`);
-    }
-
-    return (data || []).map(mapDbQuizAttempt);
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("quiz_attempts").select("*").order("started_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch quiz attempts: ${error.message}`); return data||[]; });
+    return rows.map(mapDbQuizAttempt);
   },
 
   async getQuizAttemptById(id: string): Promise<QuizAttempt | null> {
@@ -84,32 +56,42 @@ export const quizRepository = {
   },
 
   async getQuizAttemptsForUser(userId: string): Promise<QuizAttempt[]> {
-    const { data, error } = await supabase
-      .from("quiz_attempts")
-      .select("*")
-      .eq("user_id", userId)
-      .order("started_at", { ascending: false });
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("quiz_attempts").select("*").eq("user_id",userId).order("started_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch user quiz attempts: ${error.message}`); return data||[]; }, 17);
+    return rows.map(mapDbQuizAttempt);
+  },
 
-    if (error) throw new Error(`Failed to fetch user quiz attempts: ${error.message}`);
-    return (data || []).map(mapDbQuizAttempt);
+  async getQuizAttemptsForUserTopic(userId: string, topicId: string): Promise<QuizAttempt[]> {
+    const rows = await fetchAllPages(async (from,to)=>{ const {data,error}=await supabase.from("quiz_attempts").select("*").eq("user_id",userId).eq("topic_id",topicId).order("started_at",{ascending:false}).order("id",{ascending:true}).range(from,to); if(error) throw new Error(`Failed to fetch user topic quiz attempts: ${error.message}`); return data||[]; }, 17);
+    return rows.map(mapDbQuizAttempt);
   },
 
   async addQuizAttempt(attempt: QuizAttempt): Promise<QuizAttempt> {
     const dbAttempt = mapQuizAttemptToDb(attempt);
-    
-    // Use upsert/insert
-    const { data, error } = await supabase
-      .from("quiz_attempts")
-      .upsert([dbAttempt], { onConflict: "id" })
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error in quizRepository.addQuizAttempt:", error);
-      throw new Error(`Failed to save quiz attempt: ${error.message}`);
+    const existing = await this.getQuizAttemptById(attempt.id);
+    if (existing && existing.userId !== attempt.userId) throw Object.assign(new Error("Attempt id conflict"), { status: 409, code: "ATTEMPT_ID_CONFLICT" });
+    if (existing?.status === "submitted") return existing;
+    if (!existing) {
+      const { error } = await supabase.from("quiz_attempts").insert([dbAttempt]);
+      if (error) {
+        const raced = await this.getQuizAttemptById(attempt.id);
+        if (!raced) throw new Error(`Failed to save quiz attempt: ${error.message}`);
+        if (raced.userId !== attempt.userId) throw Object.assign(new Error("Attempt id conflict"), { status: 409, code: "ATTEMPT_ID_CONFLICT" });
+        if (raced.status === "submitted") return raced;
+      } else {
+        const saved = await this.getQuizAttemptById(attempt.id);
+        if (!saved) throw new Error("Failed to save quiz attempt: unconfirmed");
+        return saved;
+      }
     }
-
-    return mapDbQuizAttempt(data);
+    // Start creates an in_progress row; submit must update that same row.
+    // ignoreDuplicates here previously left score/status at 0/in_progress.
+    const { data, error } = await supabase.from("quiz_attempts").update(dbAttempt).eq("id", attempt.id).eq("user_id", attempt.userId).neq("status", "submitted").select("*").maybeSingle();
+    if (error) throw new Error(`Failed to save quiz attempt: ${error.message}`);
+    if (data) return mapDbQuizAttempt(data);
+    const saved = await this.getQuizAttemptById(attempt.id);
+    if (!saved) throw new Error("Failed to save quiz attempt: unconfirmed");
+    if (saved.userId !== attempt.userId) throw Object.assign(new Error("Attempt id conflict"), { status: 409, code: "ATTEMPT_ID_CONFLICT" });
+    return saved;
   }
 };
 
@@ -166,7 +148,7 @@ function mapDbQuizAttempt(row: any): QuizAttempt {
     topicId: row.topic_id || undefined,
     startedAt: row.started_at,
     submittedAt: row.submitted_at || undefined,
-    score: Number(row.score),
+    score: row.score===null||row.score===undefined?NaN:Number(row.score),
     correctCount: row.correct_count,
     wrongCount: row.wrong_count,
     totalQuestions: row.total_questions,

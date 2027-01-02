@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
 
 :root {
   --brand-primary: #a41919;
@@ -7,23 +9,23 @@
   --brand-gold-hover: #ffe680;
   --brand-warm: #fff8e7;
   --text-main: #111827;
-  --text-muted: #6b7280;
+  --text-muted: #5f6b7d;
   --border-default: #e5e7eb;
   --bg-app: #f7f5f2;
 
   --app-color-brand-primary: #a41919;
   --app-color-brand-primary-dark: #8b1616;
   --app-color-brand-gold: #ffd966;
-  --app-color-bg: #f7f5f2;
-  --app-color-section: #fffdf8;
+  --app-color-bg: #f3f5f7;
+  --app-color-section: #ffffff;
   --app-color-surface: #ffffff;
-  --app-color-surface-soft: #faf7f2;
+  --app-color-surface-soft: #f7f8fa;
   --app-color-text-primary: #111827;
   --app-color-text-secondary: #3f3f46;
-  --app-color-text-muted: #71717a;
-  --app-color-border: #e7ded2;
-  --app-color-border-strong: #d6c6b7;
-  --app-color-divider: #efe7dc;
+  --app-color-text-muted: #5f6b7d;
+  --app-color-border: #dde2e8;
+  --app-color-border-strong: #c9d1da;
+  --app-color-divider: #e8ecf0;
   --app-color-success: #15803d;
   --app-color-success-soft: #ecfdf3;
   --app-color-warning: #b45309;
@@ -32,10 +34,23 @@
   --app-color-danger-soft: #fef2f2;
   --app-color-info: #1d4ed8;
   --app-color-info-soft: #eff6ff;
-  --app-radius-card: 20px;
-  --app-radius-compact: 16px;
-  --app-radius-sheet: 24px;
-  --app-radius-overlay: 28px;
+  /* Màu chữ trạng thái tách khỏi màu nền nút: nền mềm đổi theo chế độ tối
+     nên chữ phải sáng lên ở dark, trong khi nền nút + chữ trắng giữ nguyên.
+     Tương phản chữ/nền mềm (sáng): success 4,76 / warning 4,73 / danger 5,91 / info 6,16. */
+  --app-color-success-text: #15803d;
+  --app-color-warning-text: #b45309;
+  --app-color-danger-text: #b91c1c;
+  --app-color-info-text: #1d4ed8;
+  --app-color-success-border: #bbf7d0;
+  --app-color-warning-border: #fed7aa;
+  --app-color-danger-border: #fecaca;
+  --app-color-info-border: #bfdbfe;
+  --app-color-brand-primary-text: #8f1d22;
+  --app-color-brass-text: #7c6234;
+  --app-radius-card: 10px;
+  --app-radius-compact: 8px;
+  --app-radius-sheet: 12px;
+  --app-radius-overlay: 12px;
   --app-radius-pill: 999px;
   --app-space-1: 4px;
   --app-space-2: 8px;
@@ -47,8 +62,8 @@
   --app-border-selected: 1px solid rgba(164, 25, 25, 0.34);
   --app-focus-ring: 0 0 0 3px rgba(164, 25, 25, 0.16);
   --app-shadow-none: none;
-  --app-shadow-low: 0 1px 3px rgba(44, 31, 20, 0.06);
-  --app-shadow-medium: 0 6px 18px rgba(44, 31, 20, 0.08);
+  --app-shadow-low: none;
+  --app-shadow-medium: 0 4px 14px rgba(15,23,42,.08);
   --app-shadow-high: 0 18px 44px rgba(44, 31, 20, 0.14);
   --app-shadow-card: var(--app-shadow-low);
   --motion-duration-extra-fast: 120ms;
@@ -68,25 +83,25 @@
   --app-touch-target-min: 44px;
   --app-ai-workspace-min-height: 520px;
   --app-content-max-width: 428px;
-  --font-display-xl-size: 32px;
+  --font-display-xl-size: 28px;
   --font-display-xl-line: 38px;
-  --font-display-size: 28px;
+  --font-display-size: 24px;
   --font-display-line: 34px;
-  --font-heading-xl-size: 26px;
+  --font-heading-xl-size: 22px;
   --font-heading-xl-line: 32px;
-  --font-heading-l-size: 22px;
+  --font-heading-l-size: 20px;
   --font-heading-l-line: 28px;
-  --font-heading-size: 20px;
+  --font-heading-size: 18px;
   --font-heading-line: 28px;
-  --font-title-size: 18px;
+  --font-title-size: 16px;
   --font-title-line: 26px;
-  --font-subtitle-size: 16px;
+  --font-subtitle-size: 15px;
   --font-subtitle-line: 24px;
-  --font-body-l-size: 16px;
+  --font-body-l-size: 15px;
   --font-body-l-line: 26px;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 25px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 23px;
   --font-caption-size: 12px;
   --font-caption-line: 17px;
@@ -94,12 +109,11 @@
   --font-overline-line: 16px;
   --font-label-size: 13px;
   --font-label-line: 19px;
-  --font-button-size: 15px;
+  --font-button-size: 14px;
   --font-button-line: 20px;
 }
 
-/* Existing emerald utilities are brand utilities and resolve to CDS red/gold.
-   Green remains available for success, correct, completed, and positive states. */
+/* WP-05 FINAL: emerald là xanh thật; đỏ chỉ cho lỗi/cảnh báo/nhấn nhận diện. */
 @theme {
   --color-red-50: #fef2f2;
   --color-red-100: #fee2e2;
@@ -108,14 +122,14 @@
   --color-red-400: #f87171;
   --color-red-500: #dc2626;
   --color-red-600: #b91c1c;
-  --color-red-700: #a41919;
-  --color-red-800: #a41919;
-  --color-red-900: #8b1616;
-  --color-red-950: #5f0f0f;
+  --color-red-700: #b91c1c;
+  --color-red-800: #991b1b;
+  --color-red-900: #7f1d1d;
+  --color-red-950: #450a0a;
   --color-rose-50: #fef2f2;
   --color-rose-100: #fee2e2;
-  --color-rose-700: #a41919;
-  --color-rose-800: #8b1616;
+  --color-rose-700: #be123c;
+  --color-rose-800: #9f1239;
   --color-yellow-50: #fffdf0;
   --color-yellow-100: #fff7cc;
   --color-yellow-200: #ffe680;
@@ -146,37 +160,39 @@
   --color-blue-700: #1d4ed8;
   --color-blue-800: #1e40af;
   --color-blue-900: #1e3a8a;
-  --color-slate-50: #faf7f2;
-  --color-slate-100: #f3eee7;
-  --color-slate-200: #e7ded2;
-  --color-slate-300: #d6c6b7;
-  --color-slate-400: #8b8076;
+  --color-slate-50: #f6f8f5;
+  --color-slate-100: #eef3ec;
+  --color-slate-200: #d9e0d7;
+  --color-slate-300: #b9c4b6;
+  --color-slate-400: #7e8f7b;
   --color-slate-500: #71717a;
   --color-slate-600: #3f3f46;
   --color-slate-700: #27272a;
   --color-slate-800: #111827;
   --color-slate-900: #0f172a;
   --color-slate-950: #0b1120;
-  --color-emerald-50: #fff8e7;
-  --color-emerald-100: #fff1c7;
-  --color-emerald-200: #ffe680;
-  --color-emerald-300: #ffd966;
-  --color-emerald-400: #ffd966;
-  --color-emerald-500: #a41919;
-  --color-emerald-600: #a41919;
-  --color-emerald-700: #a41919;
-  --color-emerald-800: #a41919;
-  --color-emerald-900: #8b1616;
-  --color-emerald-950: #8b1616;
+  --color-emerald-50: #eef3ec;
+  --color-emerald-100: #dce8da;
+  --color-emerald-200: #b9cdb4;
+  --color-emerald-300: #8fb18d;
+  --color-emerald-400: #63915f;
+  --color-emerald-500: #3f6d43;
+  --color-emerald-600: #2f5233;
+  --color-emerald-700: #234026;
+  --color-emerald-800: #1d3521;
+  --color-emerald-900: #16281a;
+  --color-emerald-950: #0f1d13;
 }
 
 html,
 body,
 #root {
-  width: 100vw;
+  /* Không che tràn ngang ở cấp trang (RWD-02): phần tử tràn phải được sửa
+     tại chỗ hoặc cuộn trong .app-table-scroll. */
+  width: 100%;
+  max-width: 100%;
   min-height: 100dvh;
   margin: 0;
-  overflow-x: hidden;
   overscroll-behavior-x: none;
 }
 
@@ -206,7 +222,7 @@ a[href],
 }
 
 :focus-visible {
-  outline: 2px solid var(--app-color-brand-primary);
+  outline: 3px solid var(--app-color-brand-primary);
   outline-offset: 2px;
 }
 
@@ -274,7 +290,7 @@ iframe {
 }
 
 .app-interactive-item:active {
-  transform: scale(0.995);
+  /* No shrink scale: touch target must stay >=44px while pressed. */
 }
 
 .app-overlay {
@@ -682,7 +698,7 @@ iframe {
 }
 
 .motion-interactive:active:not(:disabled) {
-  transform: translate3d(0, 0, 0) scale(0.985);
+  transform: translate3d(0, 0, 0);
   opacity: 0.94;
 }
 
@@ -700,7 +716,7 @@ iframe {
 }
 
 .motion-card:active {
-  transform: translate3d(0, 0, 0) scale(0.995);
+  transform: translate3d(0, 0, 0);
 }
 
 .motion-list-item,
@@ -716,7 +732,8 @@ iframe {
 
 .motion-list-item:active,
 .motion-chip:active:not(:disabled) {
-  transform: scale(0.985);
+  /* No shrink scale: touch target must stay >=44px while pressed. */
+  opacity: 0.94;
 }
 
 .motion-dialog-backdrop {
@@ -848,9 +865,8 @@ iframe {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    animation: none !important;
+    transition: none !important;
   }
 
   .motion-interactive:hover,
@@ -881,12 +897,27 @@ html.dark-mode {
   --app-color-warning-soft: #33210a;
   --app-color-danger-soft: #331114;
   --app-color-info-soft: #10233f;
+  /* Chữ trạng thái trên nền mềm tối: success 8,76 / warning 9,23 / danger 6,17 / info 6,19. */
+  --app-color-success-text: #4ade80;
+  --app-color-warning-text: #fbbf24;
+  --app-color-danger-text: #f87171;
+  --app-color-info-text: #60a5fa;
+  --app-color-success-border: #14532d;
+  --app-color-warning-border: #713f12;
+  --app-color-danger-border: #7f1d1d;
+  --app-color-info-border: #1e3a5f;
+  --app-color-brand-primary-text: #a8c3ae;
+  --app-color-brass-text: #d8b978;
   color-scheme: dark;
 }
 
 html.dark-mode body {
   background: var(--app-color-bg);
   color: var(--app-color-text-primary);
+}
+
+html.dark-mode :focus-visible {
+  outline-color: #fcd34d;
 }
 
 /* Các utility màu sáng hard-code thường gặp */
@@ -972,8 +1003,8 @@ html.dark-mode textarea::placeholder { color: var(--app-color-text-muted); }
     --app-content-max-width: 1440px;
     --app-page-padding: 24px;
     --app-section-gap: 20px;
-    --font-body-size: 16px;
-    --font-body-s-size: 15px;
+    --font-body-size: 15px;
+    --font-body-s-size: 14px;
     --font-caption-size: 13px;
   }
   .app-main-viewport { scrollbar-gutter: stable; }
@@ -1003,7 +1034,7 @@ html.dark-mode textarea::placeholder { color: var(--app-color-text-muted); }
   --brand-gold-hover: #d8b978;
   --brand-warm: #f6f1e7;
   --text-main: #172033;
-  --text-muted: #667085;
+  --text-muted: #5f6b7d;
   --border-default: #d9dee7;
   --bg-app: #edf0f4;
   --app-color-brand-primary: #8f1d22;
@@ -1017,7 +1048,7 @@ html.dark-mode textarea::placeholder { color: var(--app-color-text-muted); }
   --app-color-surface-soft: #f3f5f8;
   --app-color-text-primary: #172033;
   --app-color-text-secondary: #3d4659;
-  --app-color-text-muted: #667085;
+  --app-color-text-muted: #5f6b7d;
   --app-color-border: #d9dee7;
   --app-color-border-strong: #b9c1cf;
   --app-color-divider: #e4e8ef;
@@ -1037,7 +1068,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 button, input, select, textarea { font: inherit; }
-:focus-visible { outline-color: var(--app-color-brand-navy); }
+:focus-visible { outline: 3px solid var(--app-color-brand-primary); outline-offset: 2px; }
+html.dark-mode :focus-visible { outline-color: #fcd34d; }
 .app-card, .pixel-surface, .pixel-surface-flat, .app-surface, .app-surface-section {
   border-color: var(--app-color-border);
   border-radius: var(--app-radius-card);
@@ -1559,19 +1591,19 @@ html.dark-mode .auth-intro { background: #4a1014 !important; }
   --app-color-surface-soft: #f8fafc;
   --app-color-text-primary: #17233b;
   --app-color-text-secondary: #3f4c63;
-  --app-color-text-muted: #667085;
+  --app-color-text-muted: #5f6b7d;
   --app-color-border: #d9e0ea;
   --app-color-divider: #e6ebf1;
   --app-color-brand-navy: #17365d;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 25px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 23px;
   --font-caption-size: 13px;
   --font-caption-line: 19px;
   --font-label-size: 14px;
   --font-label-line: 20px;
-  --font-button-size: 15px;
+  --font-button-size: 14px;
   --font-button-line: 21px;
 }
 html { font-size: 16px; }
@@ -1663,9 +1695,9 @@ html.dark-mode .app-desktop-nav-item.is-active { background: var(--app-color-bra
   --app-color-divider: #e7ebf0;
   --app-radius-card: 11px;
   --app-radius-compact: 9px;
-  --font-body-size: 16px;
+  --font-body-size: 15px;
   --font-body-line: 24px;
-  --font-body-s-size: 15px;
+  --font-body-s-size: 14px;
   --font-body-s-line: 22px;
   --font-caption-size: 13px;
   --font-caption-line: 19px;
@@ -2071,12 +2103,12 @@ html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
 .auth-form-heading h2 { font-size: 27px; line-height: 1.22; }
 .auth-form-heading > p:last-child { margin-top: 7px; font-size: 14px; line-height: 1.5; }
 .auth-tabs { margin: 20px auto 18px; }
-.auth-tabs button { min-height: 40px; font-size: 14.5px; }
+.auth-tabs button { min-height: 44px; font-size: 14.5px; }
 .auth-form { gap: 14px; }
 .auth-form label { font-size: 14px; }
 .auth-form input, .auth-form select { min-height: 46px !important; padding-block: 10px !important; font-size: 15px; }
-.auth-form-options { min-height: 36px; }
-.auth-remember, .auth-text-button { min-height: 36px; font-size: 13.5px; }
+.auth-form-options { min-height: 44px; }
+.auth-remember, .auth-text-button { min-height: 44px; font-size: 13.5px; }
 .auth-primary-button { min-height: 48px !important; margin-top: 2px; font-size: 15px; }
 @media (min-width: 1024px) and (max-height: 720px) {
   .auth-shell { padding-block: 16px; }
@@ -2105,4 +2137,886 @@ html.dark-mode .auth-form-heading h2 { color: var(--app-color-text-primary); }
   .auth-unit { font-size: 10.5px; }
   .auth-identity h1 { font-size: 21px; }
   .auth-form-panel { padding: 21px 18px 23px; }
+}
+
+/* Professional minimal UI: content first, no explanatory subtitle under headings. */
+.rounded-2xl,.rounded-3xl{border-radius:10px!important}
+.rounded-xl{border-radius:8px!important}
+.shadow-sm,.shadow,.shadow-md,.shadow-lg{box-shadow:none!important}
+section>.flex:first-child p{margin-top:0}
+button{min-height:44px}
+input,select,textarea{border-radius:8px!important}
+table{font-size:14px}
+@media(max-width:767px){.app-page{padding:10px}h1{font-size:20px!important;line-height:26px!important}}
+
+/* UAT-03 mobile 360/390: header không cắt nút đăng xuất, tiêu đề đơn vị
+   không bị rút gọn, 6 mục người học không tràn ngang, thanh dưới không
+   che nút. Brand co giãn (min-width:0), cụm nút cố định 44px không co. */
+#app-root-shell { width: 100%; max-width: 100%; }
+.app-top-brand { min-width: 0; }
+.app-top-brand-text { min-width: 0; }
+.app-top-actions { flex: 0 0 auto; }
+.app-top-action { flex: 0 0 auto; }
+.app-top-logout { min-width: 44px; }
+.app-bottom-nav { flex: 0 0 auto; }
+.app-bottom-nav-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.app-bottom-nav button { min-width: 0; padding-inline: 2px; }
+.app-bottom-nav-label { max-width: 100%; }
+.app-main-viewport { min-width: 0; max-width: 100%; }
+.app-main-viewport > div { min-width: 0; max-width: 100%; }
+
+@media (max-width: 767px) {
+  /* Thắng rule h1 20px toàn cục ở mobile, riêng tiêu đề đơn vị trên header. */
+  .app-top-unit-title {
+    font-size: clamp(12.5px, 3.6vw, 16px) !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0.01em;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  .app-top-unit-subtitle { white-space: normal; overflow-wrap: break-word; }
+}
+
+@media (max-width: 430px) {
+  /* Ngân sách 360px, trường hợp chật nhất (quản trị + chuông + đăng xuất):
+     đệm 20 + nút 3x44 + khe nút 12 + khe header 6 + dấu sao 32 + khe 6
+     = 208, còn 152px cho chữ: tiêu đề ~13px và dòng phụ ~10.5px vừa đủ. */
+  .app-top-bar { padding-inline: 10px !important; gap: 6px; }
+  .app-top-brand { gap: 6px; }
+  .app-top-brand-mark { width: 32px; height: 32px; flex: 0 0 32px; font-size: 14px; }
+  .app-top-actions { gap: 6px; }
+  .app-top-action { width: 44px; height: 44px; padding-inline: 0; }
+  .app-top-unit-title {
+    font-size: clamp(12.5px, 3.6vw, 15px) !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0.01em;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  .app-top-unit-subtitle {
+    font-size: clamp(10px, 2.9vw, 11.5px);
+    letter-spacing: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  .app-main-viewport { padding-inline: 10px !important; }
+  .app-main-viewport :where(.grid, .flex) > * { min-width: 0; }
+  .app-main-viewport :where(img, video, iframe, canvas) { max-width: 100%; }
+  .app-main-viewport :where(pre, code) { max-width: 100%; overflow-x: auto; }
+  .app-main-viewport table { max-width: 100%; }
+  .app-main-viewport :where(button, a, input, select, textarea) { max-width: 100%; min-width: 0; }
+  .app-main-viewport :where(p, h1, h2, h3, h4, li, td, th, label) { overflow-wrap: break-word; }
+  .app-bottom-nav-label { font-size: 10.5px; }
+}
+
+/* ===== WP-05 nền tảng hiển thị ===== */
+/* Bảng rộng cuộn ngang trong khung riêng, không đẩy tràn trang. */
+.app-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.app-table-scroll > table {
+  min-width: max-content;
+}
+/* Số liệu: căn phải, chữ số đều bề rộng để cột thẳng hàng. */
+.app-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.app-tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+/* Từ dài (mã, đường dẫn, email) tự xuống dòng, không tràn khung. */
+.app-wrap-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* Nội dung bài giảng / câu hỏi: cỡ đọc thoải mái trên điện thoại. */
+.app-lesson-text,
+.app-question-text {
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+/* WP-05 FINAL live Admin c469011: nav quản trị mobile không cuộn ngang
+   nữa. Tám phân hệ xếp lưới 4 cột x 2 hàng trong đúng viewport; các nút
+   ngoài khung cuộn cũ bị đo là offenders tới ~513px ở 320/375/390px dù
+   scrollWidth của trang bằng innerWidth. Không dùng overflow mask. */
+.app-admin-nav-grid { min-width: 0; max-width: 100%; }
+.app-admin-nav-item { max-width: 100%; }
+#admin-command-topbar, #admin-command-topbar > div { min-width: 0; max-width: 100%; }
+#admin-command-topbar .admin-top-brand { min-width: 0; }
+#admin-command-topbar .admin-top-actions { max-width: 100%; }
+
+/* WP-06 a11y: mọi control tương tác trong shell Admin/Người học/Auth
+   có vùng chạm tối thiểu 44x44px (kể cả icon-button, link, tab, select).
+   Checkbox/radio giữ hình vẽ nhỏ trong vùng chạm 44px của nhãn bao quanh;
+   bản thân input được đệm vùng chạm bằng min-size và căn giữa. */
+#admin-command-shell :where(button, a[href], [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+#app-root-shell :where(button, a[href], [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+.auth-shell :where(button, a[href], [role="button"], [role="tab"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])) {
+  min-height: 44px;
+  min-width: 44px;
+}
+#admin-command-shell a[href],
+#app-root-shell a[href],
+.auth-shell a[href] {
+  display: inline-flex;
+  align-items: center;
+}
+#admin-command-shell :where(input[type="checkbox"], input[type="radio"]),
+#app-root-shell :where(input[type="checkbox"], input[type="radio"]),
+.auth-shell :where(input[type="checkbox"], input[type="radio"]) {
+  flex: 0 0 44px;
+  margin: 0;
+  cursor: pointer;
+}
+#admin-command-shell :where(input[type="checkbox"], input[type="radio"]),
+#app-root-shell :where(input[type="checkbox"], input[type="radio"]),
+.auth-shell :where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+}
+#admin-command-shell :where(input[type="checkbox"], input[type="radio"])::before,
+#app-root-shell :where(input[type="checkbox"], input[type="radio"])::before,
+.auth-shell :where(input[type="checkbox"], input[type="radio"])::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 2px solid var(--app-color-border-strong);
+  border-radius: 5px;
+  background: var(--app-color-surface);
+}
+#admin-command-shell input[type="radio"]::before,
+#app-root-shell input[type="radio"]::before,
+.auth-shell input[type="radio"]::before { border-radius: 999px; }
+#admin-command-shell :where(input[type="checkbox"], input[type="radio"]):checked::before,
+#app-root-shell :where(input[type="checkbox"], input[type="radio"]):checked::before,
+.auth-shell :where(input[type="checkbox"], input[type="radio"]):checked::before {
+  border-color: var(--app-color-brand-primary);
+  background: var(--app-color-brand-primary);
+}
+#admin-command-shell input[type="checkbox"]:checked::after,
+#app-root-shell input[type="checkbox"]:checked::after,
+.auth-shell input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 17px;
+  top: 14px;
+  width: 7px;
+  height: 12px;
+  border: solid #fff;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+#admin-command-shell input[type="radio"]:checked::after,
+#app-root-shell input[type="radio"]:checked::after,
+.auth-shell input[type="radio"]:checked::after {
+  content: "";
+  position: absolute;
+  inset: 17px;
+  border-radius: 999px;
+  background: #fff;
+}
+#admin-command-shell :where(input[type="checkbox"], input[type="radio"]):focus-visible,
+#app-root-shell :where(input[type="checkbox"], input[type="radio"]):focus-visible,
+.auth-shell :where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: -3px;
+}
+
+/* WP-06 live FAIL 7a12cf2: evidence log lines contain long unbroken
+   probe/commit strings. pre-wrap alone does not break them, so at a
+   670px viewport the log pushed document scrollWidth to 910px. Wrap
+   anywhere in verifier/log/pre/code surfaces and keep flex/grid
+   children shrinkable around tablet widths; no overflow-x masking. */
+#wp06-verifier,
+#wp06-learner-probe {
+  width: 100%;
+  min-width: 0;
+  max-width: 48rem;
+}
+#wp06-verifier :where(pre, code),
+#wp06-learner-probe :where(pre, code),
+.app-main-viewport :where(pre, code),
+#admin-command-shell :where(pre, code) {
+  max-width: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+#wp06-viewport-frames {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 1023px) {
+  #app-root-shell,
+  #admin-command-shell,
+  .app-shell,
+  .app-main-viewport {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #app-root-shell :where(.flex, .grid) > *,
+  #admin-command-shell :where(.flex, .grid) > *,
+  .app-main-viewport :where(.flex, .grid) > * {
+    min-width: 0;
+  }
+  #app-root-shell :where(p, h1, h2, h3, h4, li, td, th, label, a, button),
+  #admin-command-shell :where(p, h1, h2, h3, h4, li, td, th, label, a, button) {
+    overflow-wrap: break-word;
+  }
+  #app-root-shell :where(img, video, iframe, canvas, table),
+  #admin-command-shell :where(img, video, iframe, canvas, table) {
+    max-width: 100%;
+  }
+}
+
+/* WP-06 live FAIL 64b9010: the <=1023px overflow rule above sets
+   min-width:0 on every flex/grid child. Its ID specificity also hit the
+   Admin header icon buttons (Xem trước giao diện người học / Đăng xuất),
+   overriding the earlier 44px floor, so flex shrink compressed them to
+   43x52 at 360/390/430px despite min-w-11 and border-box. Reassert the
+   touch floor AFTER the shrink rule: layout children may shrink, but no
+   interactive control in Admin/learner/Auth shells may go below 44x44. */
+#admin-command-shell :where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+#app-root-shell :where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])),
+.auth-shell :where(button, a[href], summary, [role="button"], [role="tab"], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])) {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+}
+/* Header action clusters keep their 44px buttons uncompressed; the brand
+   text beside them is the shrinkable part. */
+#admin-command-topbar .admin-top-actions,
+#admin-command-topbar .admin-top-actions > button,
+.app-top-actions,
+.app-top-actions > button {
+  flex-shrink: 0;
+}
+
+
+/* WP-05 FINAL: chính quy, tinh gọn, xanh quân đội trầm làm màu chính.
+   Đỏ chỉ dùng cho nhận diện/cảnh báo/lỗi; nền trung tính sáng; hạn chế
+   gradient, bóng và bo góc lớn. Token hiện hữu được chuẩn hóa tại đây để
+   Admin và Người học dùng chung một ngôn ngữ thiết kế. */
+:root {
+  --brand-primary: #2f5233;
+  --brand-dark: #234026;
+  --brand-warm: #eef3ec;
+  --app-color-brand-primary: #2f5233;
+  --app-color-brand-primary-dark: #234026;
+  --app-color-brand-primary-text: #234026;
+  --app-color-brand-accent: #8f1d22;
+  --app-color-bg: #f4f6f3;
+  --app-color-surface-soft: #f6f8f5;
+  --app-color-border: #d9e0d7;
+  --app-color-border-strong: #7e8f7b;
+  --app-color-divider: #e3e8e1;
+  --app-radius-card: 10px;
+  --app-radius-compact: 8px;
+  --app-radius-sheet: 12px;
+  --app-radius-overlay: 12px;
+  --app-shadow-medium: 0 2px 8px rgba(35,64,38,.08);
+  --app-shadow-high: 0 12px 32px rgba(35,64,38,.16);
+  --app-focus-ring: 0 0 0 3px rgba(47,82,51,.22);
+  --app-border-selected: 1px solid rgba(47,82,51,.38);
+}
+html.dark-mode {
+  --brand-primary: #527a55;
+  --brand-dark: #243b2a;
+  --brand-warm: #243b2a;
+  --app-color-brand-primary: #527a55;
+  --app-color-brand-primary-dark: #3d6242;
+  --app-color-brand-primary-text: #a8c3ae;
+  --app-color-border-strong: #8fa38c;
+}
+.app-desktop-sidebar,
+#admin-command-topbar,
+.app-top-bar {
+  background: #234026 !important;
+  box-shadow: none !important;
+}
+.app-desktop-nav-item.is-active {
+  background: #f4f6f3;
+  border-color: rgba(216,185,120,.55);
+  color: #234026;
+  box-shadow: none;
+}
+.auth-primary-button {
+  background: var(--app-color-brand-primary) !important;
+  box-shadow: none !important;
+}
+.auth-primary-button:hover:not(:disabled) {
+  background: var(--app-color-brand-primary-dark) !important;
+}
+.app-card, .pixel-surface, .pixel-surface-flat, .app-surface, .app-surface-section {
+  box-shadow: none;
+}
+.motion-card:hover { box-shadow: none; }
+:where(button, a[href], input, select, textarea, summary, [role="button"], [role="tab"]):focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: 2px;
+}
+:where(input, select, textarea) { font-size: 16px; }
+@media (min-width: 640px) {
+  :where(input, select, textarea) { font-size: 14px; }
+}
+.app-bottom-nav-label { font-size: 11px; }
+@media (max-width: 430px) {
+  .app-bottom-nav-label { font-size: 11px; letter-spacing: -0.03em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* WP-05 FINAL live learner audit fixes (HEAD 83b51ef): dark header must
+   never inherit dark body text; sync notices sit in flow above content; cards/badges wrap inside their frame. */
+.app-top-bar,
+#admin-command-topbar {
+  color: #fff !important;
+}
+.app-top-bar :where(.app-breadcrumb, .app-breadcrumb button, .app-breadcrumb strong, .app-breadcrumb span,
+  .app-top-unit-title, .app-top-unit-subtitle, .app-top-user, .app-top-user p, .app-top-user-unit,
+  .app-top-logout, .app-top-action),
+#admin-command-topbar :where(.admin-top-brand, .admin-top-brand *, .admin-top-user,
+  .admin-top-actions button, .admin-top-actions button *) {
+  color: #fff !important;
+}
+#admin-command-topbar .admin-top-user :where(p, span, strong):not(.app-badge-inverse):not(.app-badge-inverse *) {
+  color: #fff !important;
+}
+/* Inverse badge (role pill) sits on a white pill: text stays dark brand in
+   both themes, never the topbar blanket white (white-on-white defect). */
+#admin-command-topbar .app-badge-inverse,
+#admin-command-topbar .app-badge-inverse *,
+.app-badge-inverse,
+.app-badge-inverse * {
+  color: var(--app-color-brand-primary-dark) !important;
+}
+.app-top-bar .app-top-unit-subtitle,
+.app-top-bar .app-top-user-unit,
+#admin-command-topbar .admin-top-user-unit {
+  color: #dce8dc !important;
+}
+.app-top-bar .app-breadcrumb button:hover {
+  color: #f3dfae !important;
+}
+.app-sync-banners {
+  /* In-flow panel above the scrollable content: expanding it reserves
+     layout space instead of covering cards or actions underneath. */
+  position: static;
+  flex: 0 0 auto;
+  width: calc(100% - 20px);
+  max-width: 1220px;
+  margin: 10px auto 0;
+  display: grid;
+  gap: 8px;
+  max-height: min(38dvh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.app-sync-banners-collapsed {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  justify-items: start;
+}
+.app-sync-banners > div, .app-sync-banners > button {
+  border: 1px solid var(--app-color-border);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(35,64,38,.10);
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .app-sync-banners {
+    width: calc(100% - 64px);
+    margin-top: 16px;
+  }
+}
+#learning-topics-list-grid > *,
+#news-grid-list > * {
+  min-width: 0;
+}
+
+/* ===== WP-05 FINAL UI-01/UI-03: dark nav + action hierarchy =====
+   One on-dark action variant shared by learner top bar, Admin top bar and
+   the desktop sidebar. Measured on --app-color-nav-dark (#234026):
+   white text 11.46:1, muted #dce8dc 9.07:1, accent #f3dfae 8.72:1,
+   hover bg (white 14%) white text 7.47:1, active bg (white 22%) 5.89:1,
+   focus outline #f3dfae 8.72:1 (>=3:1), border (white 38%) 3.07:1.
+   Disabled keeps >=4.5:1 text instead of opacity-50 (which measured
+   4.17:1 for white on this nav). */
+:root {
+  --app-color-nav-dark: #234026;
+  --app-color-on-dark: #ffffff;
+  --app-color-on-dark-muted: #dce8dc;
+  --app-color-on-dark-accent: #f3dfae;
+  --app-color-on-dark-border: rgba(255, 255, 255, .38);
+  --app-color-on-dark-hover: rgba(255, 255, 255, .14);
+  --app-color-on-dark-active: rgba(255, 255, 255, .22);
+}
+.app-desktop-sidebar,
+#admin-command-topbar,
+.app-top-bar {
+  background: var(--app-color-nav-dark) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action {
+  border: 1px solid var(--app-color-on-dark-border) !important;
+  background: rgba(255, 255, 255, .08) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action:hover:not(:disabled) {
+  background: var(--app-color-on-dark-hover) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action:active:not(:disabled),
+.app-on-dark-action[aria-expanded="true"]:not(:disabled) {
+  background: var(--app-color-on-dark-active) !important;
+  color: var(--app-color-on-dark) !important;
+}
+.app-on-dark-action.is-active {
+  background: var(--app-color-on-dark-accent) !important;
+  border-color: var(--app-color-on-dark-accent) !important;
+  color: var(--app-color-nav-dark) !important;
+}
+.app-on-dark-action.is-active:hover:not(:disabled) {
+  background: var(--app-color-on-dark-accent) !important;
+  color: var(--app-color-nav-dark) !important;
+}
+.app-on-dark-action:disabled {
+  background: rgba(255, 255, 255, .06) !important;
+  border-color: var(--app-color-on-dark-border) !important;
+  color: #d3dfd3 !important;
+  cursor: not-allowed;
+}
+/* Focus must be visible on both surfaces: solid brand outline on light
+   (>=3:1 on white), gold outline on the dark nav (the previous
+   the previous alpha-green outline measured 1.15:1 on #234026). */
+:where(button, a[href], input, select, textarea, summary, [role="button"], [role="tab"]):focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: 2px;
+}
+.app-top-bar :where(button, a[href]):focus-visible,
+#admin-command-topbar :where(button, a[href]):focus-visible,
+.app-desktop-sidebar :where(button, a[href], summary):focus-visible {
+  outline: 3px solid var(--app-color-on-dark-accent);
+  outline-offset: 2px;
+}
+/* Shared-component disabled state: explicit colours, never opacity, so
+   text stays >=4.5:1 and the control still reads as unavailable. */
+.motion-interactive:disabled,
+.motion-chip:disabled {
+  background: #e9ede9;
+  border-color: var(--app-color-border-strong);
+  color: #3f4c63;
+  cursor: not-allowed;
+}
+.motion-interactive.app-on-dark-action:disabled {
+  background: rgba(255, 255, 255, .06) !important;
+  border-color: var(--app-color-on-dark-border);
+  color: #d3dfd3;
+}
+/* Breadcrumb on the dark learner top bar. */
+.app-breadcrumb { color: var(--app-color-on-dark-muted); }
+.app-breadcrumb strong { color: var(--app-color-on-dark); }
+.app-breadcrumb-separator { color: var(--app-color-on-dark-muted); }
+.app-breadcrumb-link {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  color: var(--app-color-on-dark-muted);
+  font-weight: 600;
+}
+.app-breadcrumb-link:hover { color: var(--app-color-on-dark-accent); text-decoration: underline; }
+.app-breadcrumb-link:active { color: var(--app-color-on-dark); }
+/* Desktop sidebar nav: light active pill on dark green (the earlier red
+   gradient !important silently beat the final light-active rule). */
+.app-desktop-nav-item { color: #e6eee6 !important; }
+.app-desktop-nav-item:hover { background: rgba(255, 255, 255, .10) !important; color: #fff !important; }
+.app-desktop-nav-item:active { background: rgba(255, 255, 255, .18) !important; }
+.app-desktop-nav-item.is-active {
+  background: #f4f6f3 !important;
+  border-color: rgba(216, 185, 120, .55) !important;
+  color: var(--app-color-nav-dark) !important;
+  box-shadow: none !important;
+}
+.app-desktop-nav-item.is-active svg { color: var(--app-color-nav-dark) !important; }
+.app-desktop-nav-item:disabled { color: #c9d6c9 !important; cursor: not-allowed; }
+.app-desktop-brand-subtitle { color: var(--app-color-on-dark-muted) !important; }
+.app-desktop-more { border-top-color: rgba(255, 255, 255, .22) !important; }
+.app-desktop-more summary { min-height: 44px; color: var(--app-color-on-dark-muted) !important; }
+.app-desktop-more summary:hover { background: rgba(255, 255, 255, .10) !important; color: #fff !important; }
+/* Admin section nav (light surface): explicit hover/active/focus. */
+.app-admin-nav-item:hover { color: var(--app-color-text-primary); }
+.app-admin-nav-item:active { background: var(--app-color-section); }
+.app-admin-nav-item.is-active:hover { color: #fff; }
+.app-admin-nav-item.is-active:active { background: var(--app-color-brand-primary-dark); }
+/* Learner bottom nav: active label/icon share the brand colour. */
+.app-bottom-nav button:hover { background: var(--app-color-surface-soft); }
+.app-bottom-nav button:active { background: var(--app-color-section); }
+
+/* WP-05 FINAL responsive/state audit (320/375/390/768/1024/1280/1440/1920):
+   320px is the tightest case. Bottom-nav labels wrap instead of clipping
+   (whitespace-nowrap + overflow:hidden cut "Trang chủ"/"Khám phá" in a
+   ~53px cell at 320px); header keeps 44px actions and wraps unit text;
+   table scroll regions contain overscroll and show keyboard focus.
+   No horizontal-overflow masking anywhere. */
+.app-bottom-nav .app-bottom-nav-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  text-align: center;
+  overflow-wrap: break-word;
+  line-height: 1.12;
+}
+.app-table-scroll {
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.app-table-scroll:focus-visible {
+  outline: 3px solid var(--app-color-brand-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 340px) {
+  /* 320px budget, worst case 3 header actions: padding 16 + header gap 4
+     + mark 28 + brand gap 4 + actions 3x44 + action gaps 8 = 192,
+     leaving 128px for unit title/subtitle (wraps, never clipped). */
+  .app-top-bar { padding-inline: 8px !important; gap: 4px; }
+  .app-top-brand { gap: 4px; }
+  .app-top-brand-mark { width: 28px; height: 28px; flex: 0 0 28px; font-size: 13px; }
+  .app-top-actions { gap: 4px; }
+  .app-top-unit-title { font-size: clamp(11.5px, 3.8vw, 12.5px) !important; }
+  .app-top-unit-subtitle { font-size: 10px; }
+  .app-bottom-nav-label { font-size: 10px; letter-spacing: -0.04em; }
+  #admin-command-topbar { padding-inline: 8px; }
+  #admin-command-topbar .admin-top-brand { gap: 6px; }
+  #admin-command-topbar .admin-top-actions { gap: 4px; }
+  .app-main-viewport { padding-inline: 8px !important; }
+  .auth-shell { padding-inline: 8px; }
+  .auth-form-panel { padding-inline: 16px; }
+}
+
+/* WP-05 FINAL live learner audit 831e77b: root contrast/state/layout fixes. */
+.app-on-dark-action,
+.app-on-dark-action > span,
+.app-on-dark-action > svg,
+.app-top-bar .app-on-dark-action,
+.app-top-bar .app-on-dark-action > span,
+.app-top-bar .app-on-dark-action > svg,
+.app-top-bar nav[aria-label="Đường dẫn"] span,
+.app-top-bar nav[aria-label="Đường dẫn"] svg {
+  color: #ffffff !important;
+  stroke: currentColor;
+}
+.app-on-dark-action:hover:not(:disabled),
+.app-on-dark-action:hover:not(:disabled) > span,
+.app-on-dark-action:hover:not(:disabled) > svg { color: #ffffff !important; }
+.app-on-dark-action:disabled,
+.app-on-dark-action:disabled > span,
+.app-on-dark-action:disabled > svg { color: #d9f2e4 !important; opacity: 1; }
+.app-on-dark-action.is-active, .app-on-dark-action.is-active > span, .app-on-dark-action.is-active > svg { color: var(--app-color-nav-dark) !important; }
+.app-on-dark-action .app-notification-count { color: var(--app-color-nav-dark) !important; }
+
+/* Selected business tab (cấp chính): filled brand + white text, đọc rõ
+   trạng thái chọn; tab không phải primary action của biểu mẫu. */
+.app-tab-selected {
+  background: var(--app-color-brand-primary) !important;
+  color: #ffffff !important;
+  border: 2px solid var(--app-color-brand-primary-dark) !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35) !important;
+}
+.app-tab-selected > span,
+.app-tab-selected > svg { color: #ffffff !important; }
+html[data-theme="dark"] .app-tab-selected {
+  background: #2f7d55 !important;
+  color: #ffffff !important;
+  border-color: #9be7bd !important;
+}
+/* Selected tab cấp con lồng trong cấp chính: nền mềm + viền đậm để
+   phân cấp, không tạo hai tab tối chồng nhau. */
+.app-tab-selected-soft {
+  background: var(--brand-warm) !important;
+  color: var(--app-color-brand-primary-text) !important;
+  border: 2px solid var(--app-color-brand-primary) !important;
+  box-shadow: inset 0 -3px 0 var(--app-color-brand-primary) !important;
+}
+html[data-theme="dark"] .app-tab-selected-soft {
+  background: rgba(82, 122, 85, 0.34) !important;
+  color: #e8f3e9 !important;
+  border-color: #9cc4a0 !important;
+  box-shadow: inset 0 -3px 0 #9cc4a0 !important;
+}
+.app-selected-option {
+  background: var(--app-color-brand-primary) !important;
+  border: 2px solid var(--app-color-brand-primary-dark) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35), 0 0 0 2px rgb(11 74 47 / 0.16);
+}
+.app-selected-option > span,
+.app-selected-option > svg { color: #ffffff !important; }
+.app-unselected-option {
+  background: var(--app-color-surface) !important;
+  border: 2px solid var(--app-color-border) !important;
+  color: var(--app-color-text-secondary) !important;
+}
+html[data-theme="dark"] .app-selected-option {
+  background: #2f7d55 !important;
+  border-color: #9be7bd !important;
+  color: #ffffff !important;
+}
+html[data-theme="dark"] .app-unselected-option {
+  background: var(--app-color-surface-soft) !important;
+  border-color: var(--app-color-border) !important;
+  color: var(--app-color-text-secondary) !important;
+}
+
+.app-sync-banners {
+  position: static !important;
+  max-height: none !important;
+  overflow: visible !important;
+  flex: 0 0 auto;
+}
+.app-sync-panel {
+  border: 1px solid var(--app-color-border);
+  border-radius: 10px;
+  background: var(--app-color-surface);
+  color: var(--app-color-text-primary);
+}
+.app-sync-panel--warning { background: var(--app-color-warning-soft); color: var(--app-color-warning-text); border-color: var(--app-color-warning-border); }
+.app-sync-panel--danger { background: var(--app-color-danger-soft); color: var(--app-color-danger-text); border-color: var(--app-color-danger-border); }
+.app-sync-panel--info { background: var(--app-color-info-soft); color: var(--app-color-info-text); border-color: var(--app-color-info-border); }
+.app-sync-panel--success { background: var(--app-color-success-soft); color: var(--app-color-success-text); border-color: var(--app-color-success-border); }
+.app-sync-panel :is(p, span, strong, svg) { color: inherit; }
+.app-sync-action {
+  background: var(--app-color-surface) !important;
+  color: var(--app-color-text-primary) !important;
+  border: 1px solid var(--app-color-border) !important;
+}
+.app-sync-action:hover { background: var(--app-color-surface-soft) !important; }
+
+/* Hard-coded pastel utility pairs are illegible when the dark theme remaps
+   surfaces but not text. Keep semantic status colours in both themes. */
+html[data-theme="dark"] :is(.text-red-600,.text-red-700,.text-red-800,.text-red-900,.text-rose-700,.text-rose-800) { color: #fca5a5 !important; }
+html[data-theme="dark"] :is(.text-amber-700,.text-amber-800,.text-amber-900,.text-yellow-700,.text-yellow-800,.text-orange-700,.text-orange-800) { color: #fcd34d !important; }
+html[data-theme="dark"] :is(.text-emerald-700,.text-emerald-800,.text-emerald-900,.text-green-700,.text-green-800,.text-teal-700,.text-teal-800) { color: #86efac !important; }
+html[data-theme="dark"] :is(.text-sky-700,.text-sky-800,.text-blue-700,.text-blue-800,.text-indigo-700,.text-indigo-800) { color: #93c5fd !important; }
+html[data-theme="dark"] :is(.bg-red-50,.bg-rose-50) { background-color: #451a1a !important; }
+html[data-theme="dark"] :is(.bg-amber-50,.bg-yellow-50,.bg-orange-50) { background-color: #45300a !important; }
+html[data-theme="dark"] :is(.bg-emerald-50,.bg-green-50,.bg-teal-50) { background-color: #123524 !important; }
+html[data-theme="dark"] :is(.bg-sky-50,.bg-blue-50,.bg-indigo-50) { background-color: #172f4d !important; }
+html[data-theme="dark"] :is(.bg-white,.bg-slate-50,.bg-slate-100) { background-color: var(--app-color-surface) !important; }
+html[data-theme="dark"] :is(.text-slate-500,.text-slate-600,.text-slate-700,.text-slate-800,.text-slate-900,.text-gray-500,.text-gray-600,.text-gray-700,.text-gray-800,.text-gray-900) { color: var(--app-color-text-secondary) !important; }
+
+.app-desktop-brand-title, .app-brand-title {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
+}
+.app-lesson-detail { scroll-padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
+.app-lesson-detail :is(textarea, input, select, button) { scroll-margin-bottom: calc(176px + env(safe-area-inset-bottom)); }
+.app-lesson-sticky-action {
+  position: static !important;
+  margin-top: 1rem;
+}
+.app-empty-state {
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+  align-self: center;
+  justify-self: center;
+}
+.app-empty-state--grid { grid-column: 1 / -1; }
+.app-news-thumbnail {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--app-color-brand-primary), var(--app-color-brand-primary-dark));
+  color: #ffffff;
+}
+.app-news-thumbnail img { position: relative; z-index: 1; }
+.app-news-thumbnail-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+.app-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+
+
+/* WP-05 FINAL live breadcrumb audit eb2bc2b: the ancestor is a <button>,
+   so the legacy `.app-top-bar button` dark-text !important rule (higher
+   specificity than the earlier :where() light-text rule) left "Trang chủ"
+   dark teal on the dark-green bar in light mode. This on-dark variant is
+   the single authoritative breadcrumb treatment in both themes: ancestor
+   #dce8dc on #234026 = 9.07:1, current/separator/icon white/muted >=9:1,
+   hover accent on hover surface = 6.39:1, active muted on active surface
+   = 4.90:1, focus outline accent = 8.72:1 (>=3:1 for the indicator). */
+.app-top-bar .app-breadcrumb--on-dark,
+.app-top-bar .app-breadcrumb--on-dark :is(span, strong, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  stroke: currentColor;
+}
+.app-top-bar .app-breadcrumb--on-dark strong[aria-current="page"],
+.app-top-bar .app-breadcrumb--on-dark strong[aria-current="page"] :is(span, svg) {
+  color: var(--app-color-on-dark) !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link,
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link :is(span, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  stroke: currentColor;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:hover:not(:disabled),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:hover:not(:disabled) :is(span, svg) {
+  color: var(--app-color-on-dark-accent) !important;
+  background: var(--app-color-on-dark-hover) !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:active:not(:disabled),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:active:not(:disabled) :is(span, svg),
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link[aria-current="page"],
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link[aria-current="page"] :is(span, svg) {
+  color: var(--app-color-on-dark-muted) !important;
+  background: var(--app-color-on-dark-active) !important;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:focus-visible {
+  color: var(--app-color-on-dark) !important;
+  outline: 3px solid var(--app-color-on-dark-accent) !important;
+  outline-offset: 2px;
+}
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:disabled,
+.app-top-bar .app-breadcrumb--on-dark :is(a, button).app-breadcrumb-link:disabled :is(span, svg) {
+  color: #d3dfd3 !important;
+  background: rgba(255, 255, 255, .06) !important;
+  cursor: not-allowed;
+}
+
+/* AI CHAT UX: focus mode only on AI screen */
+.app-bottom-nav-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+@media (min-width: 1024px) {
+  .app-desktop-sidebar--ai-focus { width: 76px !important; flex-basis: 76px !important; padding-inline: 10px !important; }
+  .app-desktop-sidebar--ai-focus .app-desktop-brand-title,
+  .app-desktop-sidebar--ai-focus .app-desktop-brand-subtitle,
+  .app-desktop-sidebar--ai-focus .app-desktop-nav-item span { display: none !important; }
+  .app-desktop-sidebar--ai-focus .app-desktop-nav-item { justify-content: center; padding-inline: 0 !important; }
+}
+.ai-workspace { height: var(--ai-visual-viewport-height, 100dvh); }
+@media (max-width: 1023px) {
+  .app-bottom-nav--ai-focus { display: none !important; }
+  /* Bàn phím thật: khóa khung AI vào visual viewport (kể cả offsetTop khi
+     iOS/Android cuộn trang để lộ ô nhập), nên header ở trên cùng vùng nhìn
+     thấy còn composer + disclaimer luôn nằm ngay trên bàn phím. */
+  .ai-workspace {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--ai-visual-viewport-top, 0px);
+    height: var(--ai-visual-viewport-height, 100dvh);
+    max-height: var(--ai-visual-viewport-height, 100dvh);
+    z-index: 40;
+  }
+  html.ai-keyboard-open, html.ai-keyboard-open body { overscroll-behavior: none; }
+  /* Khi bàn phím mở, safe-area đáy nằm dưới bàn phím; giữ đệm nhỏ cố định
+     để disclaimer không bị đẩy xuống vùng bị che. */
+  html.ai-keyboard-open .ai-composer-shell { padding-bottom: 6px; }
+  /* Chừa khoảng ở góc dưới-phải cho nút nổi của trình duyệt/hệ thống và
+     safe-area; nút gửi vẫn 48px nhưng không sát mép màn hình. */
+  .ai-composer-form { padding-right: max(8px, env(safe-area-inset-right)); }
+  .ai-composer-send { min-width: 48px; min-height: 48px; margin-right: 4px; }
+  .ai-composer-disclaimer { padding-right: max(20px, env(safe-area-inset-right)); overflow-wrap: anywhere; }
+}
+@media (min-width: 1024px) { .ai-workspace { position: static; height: 100%; } }
+
+/* AI focus sync lives inside the 56px AI header when collapsed, so it does
+   not consume conversation height. Expanded details overlay below header. */
+.app-sync-banners-ai{position:relative;z-index:60;flex-shrink:0}
+.app-sync-banners-ai-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(calc(100vw - 24px),360px);max-height:min(30dvh,240px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--app-color-border);border-radius:12px;background:var(--app-color-surface);color:var(--app-color-text-primary);padding:8px 10px;font-size:13px;line-height:1.4;box-shadow:0 16px 40px rgb(0 0 0 / 18%)}
+.app-sync-banners-ai-panel p+p{margin-top:6px}
+@media (max-width:1023px){.app-sync-banners-ai-panel{width:min(86vw,340px);max-height:min(26dvh,220px)}}
+
+/* Vietnamese diacritics in the AI title need vertical breathing room;
+   fixed height + tight leading + truncate clipped the top of glyphs.
+   Header stays at least 56px and grows only for the device safe area. */
+.ai-chat-header { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+.ai-chat-title { font-size: 16px !important; line-height: 1.35 !important; }
+@media (min-width: 640px) { .ai-chat-title { font-size: 18px !important; } }
+
+/* AI mobile polish: textarea scrollbar must not look like a stray vertical
+   bar beside Send; disclaimer stays one compact line. */
+.ai-composer-textarea { scrollbar-width: none; -ms-overflow-style: none; }
+.ai-composer-textarea::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.ai-composer-disclaimer { overflow: visible; text-overflow: clip; }
+.ai-scroll-down { width: 36px !important; height: 36px !important; min-height: 36px !important; }
+@media (max-width: 1023px) {
+  .ai-composer-disclaimer { padding-right: max(8px, env(safe-area-inset-right)); }
+  .ai-conversation-scroll { font-size: 14.5px; }
+}
+
+/* Ảnh Home mobile 22:38: brand không xuống dòng, nav 7 mục không chật. */
+@media (max-width: 1023px) {
+  .app-top-bar { gap: 4px; padding-inline: 8px; }
+  .app-top-brand { gap: 6px; }
+  .app-top-brand-mark { width: 36px; height: 36px; }
+  .app-top-unit-title { font-size: 13px !important; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-top-unit-subtitle { font-size: 10.5px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-top-actions { gap: 4px; }
+  .app-bottom-nav-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+  .app-bottom-nav button { min-width: 0; padding-inline: 1px; gap: 1px; }
+  .app-bottom-nav .app-bottom-nav-label { font-size: 9.5px; line-height: 1.05; letter-spacing: -0.02em; white-space: nowrap; }
+}
+
+/* Mobile professional shell: 5 primary destinations, refined emblem, compact preview bar. */
+.app-bottom-nav-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+.app-bottom-nav { position: relative; box-shadow: 0 -6px 20px rgb(15 35 24 / 8%) !important; }
+.app-bottom-nav button { min-height: 60px; border-radius: 12px; }
+.app-bottom-nav .app-bottom-nav-label { font-size: 11.5px !important; line-height: 1.1; letter-spacing: 0; }
+.app-mobile-more-sheet { position:absolute; left:10px; right:10px; bottom:calc(100% + 8px); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:10px; border:1px solid var(--app-color-border); border-radius:16px; background:var(--app-color-surface); box-shadow:0 16px 38px rgb(15 35 24 / 18%); }
+.app-mobile-more-sheet button { display:flex; min-height:64px; flex-direction:column; align-items:center; justify-content:center; gap:5px; border-radius:12px; color:var(--app-color-text-secondary); font-size:13px; font-weight:700; }
+.app-mobile-more-sheet button.is-active { background:var(--app-color-section); color:var(--app-color-brand-primary); }
+.app-preview-learner-bar { background:#fff7e6; color:#7a4a00; border-bottom:1px solid #ecd9ae; }
+.app-desktop-brand-mark { color:#e8cd86 !important; }
+@media (max-width:1023px){
+  .app-top-bar { min-height:56px; padding-block:6px; }
+  .app-top-brand-mark { width:38px !important; height:38px !important; flex-basis:38px !important; }
+  .app-top-unit-title { font-size:13.5px !important; letter-spacing:.01em; }
+  .app-top-unit-subtitle { font-size:11px !important; }
+  .app-top-action { width:40px !important; height:40px !important; min-width:40px !important; border-radius:10px !important; }
 }

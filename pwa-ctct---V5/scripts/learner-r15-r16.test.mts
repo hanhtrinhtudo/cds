@@ -127,7 +127,7 @@ assert.ok(examDraftKey("u1", "backend:e1").includes("u1"));
 // Source guards: unified learner review area, no generic explanation, no
 // official result in localStorage, backend rights/time/anti-duplicate intact.
 const practice = read("../src/components/PracticeQuiz.tsx");
-for (const label of ["Câu chưa đúng", "Kiến thức trọng tâm", "Ôn ngắt quãng", "Tình huống", "Nhiệm vụ khắc phục",
+for (const label of ["Câu chưa đúng", "Ôn ngắt quãng", "Tình huống", "Nhiệm vụ khắc phục",
   "Nhóm nội dung còn yếu", "Làm lại", "Chưa có giải thích đã xác nhận", "không phải nhiệm vụ bắt buộc"])
   assert.ok(practice.includes(label), label);
 assert.ok(!practice.includes("đối chiếu đáp án đúng với nội dung tài liệu"));

@@ -11,6 +11,12 @@ compose() {
   env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH     docker --host=unix:///var/run/docker.sock compose --ansi never --env-file /dev/null -p "$project" -f "$work/compose.yaml" "$@"
 }
 cleanup() {
+  local status=$?
+  if [[ $status -ne 0 ]]; then
+    echo "education-quality integration failed (exit $status); server log tail:" >&2
+    tail -40 "$work/server.log" >&2 2>/dev/null || true
+    if [[ -s "$work/compose.yaml" ]]; then compose ps >&2 2>/dev/null || true; fi
+  fi
   if [[ -n "$dev_pid" ]]; then kill "$dev_pid" 2>/dev/null || true; wait "$dev_pid" 2>/dev/null || true; fi
   if [[ -s "$work/compose.yaml" ]]; then compose down -v >/dev/null 2>&1 || true; fi
 }
@@ -88,25 +94,43 @@ rest_address=$(compose port rest 80)
 [[ "$rest_address" == 127.0.0.1:* ]]
 export SUPABASE_URL="http://$rest_address"
 export SUPABASE_SERVICE_ROLE_KEY="$(node -e 'process.stdout.write(require("jsonwebtoken").sign({role:"service_role"},process.env.CDS_TEST_REST_SIGNING_KEY))')"
+# PostgREST loads its schema cache asynchronously after the SQL bootstrap.
+# Wait until the gateway can actually serve the REST root before starting the
+# app; otherwise the first API calls intermittently fail on a cold runner.
+rest_ready=
+for _ in $(seq 1 60); do
+  if curl -fsS --max-time 2 -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" "$SUPABASE_URL/rest/v1/" >/dev/null 2>&1; then rest_ready=1; break; fi
+  sleep 1
+done
+[[ -n "$rest_ready" ]] || { echo "PostgREST gateway did not become ready" >&2; compose logs --tail=40 rest gateway >&2 || true; exit 1; }
 export JWT_SECRET="$(openssl rand -hex 32)"
 export PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 export NODE_ENV=development
 start_app() {
   # Starting the current source via the tsx loader leaves one PID to stop.
-  node --import tsx server.ts > "$work/server.log" 2>&1 &
-  dev_pid=$!
-  for _ in $(seq 1 40); do
-    if ! kill -0 "$dev_pid" 2>/dev/null; then break; fi
-    if curl -fsS --max-time 1 "http://127.0.0.1:$PORT/api/units" >/dev/null 2>&1; then return; fi
-    sleep 1
+  # The probed free port can be claimed before the app binds it, so retry a
+  # fresh port instead of failing the whole integration run.
+  local attempt
+  for attempt in 1 2 3; do
+    export PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+    node --import tsx server.ts > "$work/server.log" 2>&1 &
+    dev_pid=$!
+    for _ in $(seq 1 60); do
+      if ! kill -0 "$dev_pid" 2>/dev/null; then break; fi
+      if curl -fsS --max-time 2 "http://127.0.0.1:$PORT/api/units" >/dev/null 2>&1; then return; fi
+      sleep 1
+    done
+    kill "$dev_pid" 2>/dev/null || true; wait "$dev_pid" 2>/dev/null || true; dev_pid=
+    echo "app start attempt $attempt failed; retrying" >&2
   done
-  tail -20 "$work/server.log" >&2
+  tail -40 "$work/server.log" >&2
   return 1
 }
 start_app
 export CDS_PHASE_LEARNER_PASSWORD="Aa8_$(openssl rand -hex 8)"
 node scripts/education-quality-integration.mjs
 node scripts/phase0203-api-integration.mjs
+node scripts/wp01-api-integration.mjs
 kill "$dev_pid"
 wait "$dev_pid" || true
 dev_pid=

@@ -1,5 +1,4 @@
 import React from "react";
-import { AppCaption } from "./AppCaption";
 import { AppText } from "./AppText";
 
 export type EmptyStateVariant = "default" | "search" | "results" | "ranking" | "exam" | "learning" | "news" | "error";
@@ -13,13 +12,16 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-export function EmptyState({ icon, title, description, action, className = "" }: EmptyStateProps) {
+export function EmptyState({ variant: _variant = "default", icon, title, description, action, className = "" }: EmptyStateProps) {
   return (
-    <div className={["motion-empty-state rounded-[12px] border border-dashed border-[var(--app-color-border-strong)] bg-[var(--app-color-section)] px-4 py-5 text-center", className].filter(Boolean).join(" ")}>
-      {icon && <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--app-color-border)] bg-white text-[var(--app-color-brand-navy)]">{icon}</div>}
-      <AppText variant="bodyS" weight="bold" className="text-[var(--app-color-text-secondary)]">{title}</AppText>
-      {description && <AppCaption className="mx-auto mt-1 max-w-[680px] text-[var(--app-color-text-muted)]">{description}</AppCaption>}
-      {action && <div className="mt-3">{action}</div>}
+    <div
+      role="status"
+      className={["app-empty-state motion-empty-state max-w-full rounded-[12px] border border-dashed border-[var(--app-color-border-strong)] bg-[var(--app-color-section)] px-4 py-4 text-center", className].filter(Boolean).join(" ")}
+    >
+      {icon && <div aria-hidden="true" className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]">{icon}</div>}
+      <AppText variant="bodyS" weight="bold" className="break-words text-[var(--app-color-text-secondary)]">{title}</AppText>
+      {description && <AppText variant="bodyS" className="mx-auto mt-1 max-w-[680px] break-words text-[var(--app-color-text-muted)]">{description}</AppText>}
+      {action && <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-2 [&>*]:max-w-full">{action}</div>}
     </div>
   );
 }

@@ -15,8 +15,15 @@ export const normalizeOfficialSubmitResponse = (payload: unknown, request: Offic
     };
     throw new Error(known[rawError] || rawError || "Máy chủ kiểm tra không xác nhận đã ghi kết quả");
   }
-  const pct = request.total ? Math.round((request.correct / request.total) * 100) : 0;
-  return { ...source, ok: true, attemptId: attemptId || `official_${Date.now()}`,
+  // Chỉ kết quả máy chủ xác nhận: thiếu mã lượt hoặc số câu máy chủ chấm
+  // thì không tự tạo attemptId/điểm từ đáp án chưa công bố ở thiết bị.
+  const serverCorrect = Number(source.correct);
+  const serverTotal = Number(source.total ?? request.total);
+  if (!attemptId || !Number.isFinite(serverCorrect) || !(serverTotal > 0)) {
+    throw new Error("Máy chủ kiểm tra chưa xác nhận mã lượt và kết quả chấm; bài làm vẫn được giữ để thử lại.");
+  }
+  const pct = Math.round((serverCorrect / serverTotal) * 100);
+  return { ...source, ok: true, attemptId,
     ts: String(source.ts || source.timestamp || source.submittedAt || new Date().toISOString()),
     pct: Number(source.pct ?? source.percent ?? source.percentAvg ?? pct) };
 };

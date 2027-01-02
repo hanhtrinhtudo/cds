@@ -10,6 +10,7 @@ export type AIFailureCode =
   | "AI_KEY_INVALID"
   | "AI_QUOTA"
   | "AI_MODEL_UNAVAILABLE"
+  | "AI_RATE_LIMITED"
   | "AI_TIMEOUT"
   | "AI_UPSTREAM";
 
@@ -252,8 +253,10 @@ const classifyOpenAIFailure = (status: number, data: any, model: string): Provid
     return { code: "AI_KEY_INVALID", upstreamStatus: status, retryable: false, fallbackModel: false };
   }
   if (status === 429) {
-    // Rate limit tạm thời: thử model dự phòng trong ngân sách thời gian.
-    return { code: "AI_QUOTA", upstreamStatus: status, retryable: true, fallbackModel: true };
+    // Rate limit tạm thời (không phải hết quota/billing): thử model dự
+    // phòng, và báo AI_RATE_LIMITED để client/harness chờ rồi thử lại thay
+    // vì kết luận hết hạn mức.
+    return { code: "AI_RATE_LIMITED", upstreamStatus: status, retryable: true, fallbackModel: true };
   }
   if (status === 400) {
     if (modelMentioned && /unsupported|not supported|invalid.*model/.test(combined)) {
@@ -305,11 +308,12 @@ async function callOpenAI(
   systemInstruction: string,
   messages: AIMessage[],
   timeoutMs: number,
-  simplified: boolean
+  simplified: boolean,
+  maxOutputTokens = 800
 ): Promise<{ text?: string; blocked?: boolean; failure?: ProviderFailure }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
-  let response: Response;
+  let response: Response; let data: any;
   try {
     // Responses API là định dạng hiện hành của OpenAI. Khóa chỉ ở header
     // phía server; không gửi khóa/model bí mật nào xuống trình duyệt.
@@ -326,16 +330,13 @@ async function callOpenAI(
           role: message.role,
           content: message.content
         })),
-        max_output_tokens: 2048,
+        max_output_tokens: maxOutputTokens,
         store: false
       }),
       signal: controller.signal
     });
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const data: any = await response.json().catch(() => null);
+    data = await response.json().catch(() => null);
+  } finally { clearTimeout(timeout); }
   if (!response.ok) return { failure: classifyOpenAIFailure(response.status, data, model) };
   const extracted = extractOpenAIText(data);
   return { text: extracted.text, blocked: extracted.blocked && !extracted.text };
@@ -347,7 +348,12 @@ const classifyGeminiFailure = (status: number, data: any, model: string): Provid
   const modelMentioned = combined.includes(model.toLowerCase()) || /\bmodel\b/.test(combined);
 
   if (status === 429 || fields.status === "RESOURCE_EXHAUSTED" || /quota|rate limit|resource exhausted/.test(combined)) {
-    return { code: "AI_QUOTA", upstreamStatus: status, retryable: true, fallbackModel: false };
+    // RESOURCE_EXHAUSTED của Gemini thường là giới hạn theo phút; chỉ coi
+    // là hết quota khi thông điệp nói rõ quota/billing/credit.
+    const quota = /insufficient_quota|billing|credit|exceeded your current quota/.test(combined);
+    return quota
+      ? { code: "AI_QUOTA", upstreamStatus: status, retryable: true, fallbackModel: false }
+      : { code: "AI_RATE_LIMITED", upstreamStatus: status, retryable: true, fallbackModel: true };
   }
   if (
     status === 401 ||
@@ -388,7 +394,8 @@ async function callGemini(
   systemInstruction: string,
   messages: AIMessage[],
   timeoutMs: number,
-  simplified: boolean
+  simplified: boolean,
+  maxOutputTokens = 800
 ): Promise<{ text?: string; blocked?: boolean; failure?: ProviderFailure }> {
   const contents = normalizeMessages(messages, simplified).map(message => ({
     role: message.role === "assistant" ? "model" : "user",
@@ -396,7 +403,7 @@ async function callGemini(
   }));
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
-  let response: Response;
+  let response: Response; let data: any;
   try {
     response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -406,16 +413,13 @@ async function callGemini(
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents,
-          generationConfig: { temperature: 0.6, maxOutputTokens: 2048 }
+          generationConfig: { temperature: 0.1, maxOutputTokens }
         }),
         signal: controller.signal
       }
     );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const data: any = await response.json().catch(() => null);
+    data = await response.json().catch(() => null);
+  } finally { clearTimeout(timeout); }
   if (!response.ok) return { failure: classifyGeminiFailure(response.status, data, model) };
 
   const candidate = Array.isArray(data?.candidates) ? data.candidates[0] : undefined;
@@ -438,6 +442,8 @@ export async function generateAIText(options: {
   systemInstruction: string;
   messages: AIMessage[];
   env?: NodeJS.ProcessEnv;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
 }): Promise<AIGenerationResult> {
   const config = resolveAIConfig(options.env);
   if (config.configurationIssue === "rename_gemini_key_to_openai") {
@@ -447,7 +453,7 @@ export async function generateAIText(options: {
     throw aiFailureError("AI_NOT_CONFIGURED", config.provider);
   }
 
-  const deadline = Date.now() + 25000;
+  const deadline = Date.now() + Math.min(12_000,Math.max(1_500,options.timeoutMs||10_000));
   const queue = [...config.models];
   const transientRetries = new Map<string, number>();
   let simplifiedRetryUsed = false;
@@ -471,16 +477,18 @@ export async function generateAIText(options: {
               model,
               options.systemInstruction,
               options.messages,
-              Math.min(12000, remainingMs - 500),
-              simplifiedRetryUsed
+              Math.min(8_000, remainingMs - 300),
+              simplifiedRetryUsed,
+              options.maxOutputTokens
             )
           : await callGemini(
               config,
               model,
               options.systemInstruction,
               options.messages,
-              Math.min(12000, remainingMs - 500),
-              simplifiedRetryUsed
+              Math.min(8_000, remainingMs - 300),
+              simplifiedRetryUsed,
+              options.maxOutputTokens
             );
 
       if (result.text) {

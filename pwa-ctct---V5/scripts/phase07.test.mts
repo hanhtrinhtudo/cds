@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import {completionEvidence,fetchAllPages,paginate,canAccessAssignment} from "../src/utils/learningParticipation.ts";
-const refl=(extra:any={})=>[{type:"reflection",learnerId:"u1",createdAt:"2026-12-24T02:00:00Z",payload:{topicId:"t1",situationResponse:"x",commitment:"y",...extra}}];
+const refl=(extra:any={})=>[{type:"reflection",learnerId:"u1",status:"reviewed",createdAt:"2026-12-24T02:00:00Z",payload:{topicId:"t1",situationResponse:"x",commitment:"y",...extra}}];
 const quiz=(score:number,extra:any={})=>[{userId:"u1",topicId:"t1",status:"submitted",score,correctCount:score,totalQuestions:10,gradedByBackend:true,submittedAt:"2026-12-24T03:00:00Z",...extra}];
 const session={id:"session1",sessionId:"session1",requireLinkedEvidence:true,createdAt:"2026-12-24T00:00:00Z"};
 // Other-task / unlinked evidence cannot complete a new centralized session.
 assert.equal(completionEvidence(refl(),quiz(10),"u1","t1",session).complete,false);
 assert.equal(completionEvidence(refl({assignmentId:"other"}),quiz(10,{assignmentId:"other"}),"u1","t1",session).complete,false);
 // Missing reflection, then linked reflection but failing quiz, then sufficient linked evidence.
-assert.deepEqual(completionEvidence([],quiz(10,{sessionId:"session1"}),"u1","t1",session),{hasReflection:false,hasPassedReview:true,complete:false,passScore:6,linkedEvidenceRequired:true,sessionId:"session1"});
+assert.deepEqual(completionEvidence([],quiz(10,{sessionId:"session1"}),"u1","t1",session),{hasReflection:false,reflectionStatus:"none",reflectionApproved:false,reflectionRequired:true,reflectionReviewRequired:true,hasPassedReview:true,complete:false,passScore:6,linkedEvidenceRequired:true,sessionId:"session1"});assert.equal(completionEvidence([{...refl({sessionId:"session1"})[0],status:"submitted"}],quiz(6,{sessionId:"session1"}),"u1","t1",session).complete,false);
 assert.equal(completionEvidence(refl({sessionId:"session1"}),quiz(5,{sessionId:"session1"}),"u1","t1",session).complete,false);
 assert.equal(completionEvidence(refl({sessionId:"session1"}),quiz(6,{assignmentId:"session1"}),"u1","t1",session).complete,true);
 // Phase02 rule unchanged when strict session linking is not requested.

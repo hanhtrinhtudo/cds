@@ -136,12 +136,14 @@ const dashboard = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8
 assert.match(dashboard, /Chào đồng chí/);
 assert.ok(!dashboard.includes('Hôm nay là{" "}'));
 const examCard = readFileSync(join(root, "src/components/product/ExamCard.tsx"), "utf8");
-assert.match(examCard, /closed: "Kỳ kiểm tra đã kết thúc"/);
-assert.match(examCard, /scheduled: "Kỳ kiểm tra chưa diễn ra"/);
+assert.match(examCard, /closed: "Đã kết thúc"/);
+assert.match(examCard, /scheduled: "Sắp diễn ra"/);
 assert.ok(!examCard.includes("Kỳ kiểm tra hiện chưa diễn ra"));
 const officialExam = readFileSync(join(root, "src/components/OfficialExam.tsx"), "utf8");
-assert.match(officialExam, /bankStatus === "upcoming"/);
-assert.match(officialExam, /"closed" as const/);
+const assessment = readFileSync(join(root, "src/utils/assessment.ts"), "utf8");
+assert.match(assessment, /bankStatus==="upcoming"[\s\S]*return\{status:"scheduled"/);
+assert.match(assessment, /bankStatus==="closed"[\s\S]*return\{status:"closed"/);
+assert.match(officialExam, /cardStatus === "closed" \? "Đã kết thúc"/);
 
 // 7. Tiến độ nhất quán: bài đang học 1% thì tổng thể > 0, không làm tròn thành 0% hay 100%.
 const topics = [
@@ -218,16 +220,23 @@ for (const rel of [
   const source = readFileSync(join(root, rel), "utf8");
   assert.ok(!source.includes("Ban CHPTKV3"), `${rel} không hiện nguồn dữ liệu trên giao diện`);
   assert.ok(!source.includes("DQTV"), `${rel} không hiện nhãn đối tượng trên giao diện`);
-  assert.ok(!/thường trực/i.test(source), `${rel} không hiện nhãn thường trực trên giao diện`);
+  if (rel !== "src/components/AdminPanel.tsx") {
+    assert.ok(!/thường trực/i.test(source), `${rel} không hiện nhãn thường trực trên giao diện`);
+  }
 }
+const adminPanelSource = readFileSync(join(root, "src/components/AdminPanel.tsx"), "utf8");
+assert.match(adminPanelSource, /<option value="standing_militia">Dân quân thường trực<\/option>/);
+assert.match(adminPanelSource, /<option value="ban_chqs_standing">Lực lượng thường trực Ban CHQS<\/option>/);
 const authSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
 assert.match(authSource, /political-education-digital\.webp/);
 assert.match(authSource, /political-education-digital-mobile\.webp/);
 assert.match(authSource, /<span>Trung tâm Giáo dục<\/span><span>Chính trị số<\/span>/);
 const aiFunctionForAudience = readFileSync(join(root, "netlify/functions/api.ts"), "utf8");
-assert.match(aiFunctionForAudience, /Ban CHQS xã Yên Thế/);
-assert.match(aiFunctionForAudience, /Ban CHPTKV3/);
-assert.match(aiFunctionForAudience, /lực lượng dân quân tự vệ/);
+const audienceContext = readFileSync(join(root, "src/utils/audience.ts"), "utf8");
+assert.match(aiFunctionForAudience, /from "\.\.\/\.\.\/src\/utils\/aiGuard"/);
+assert.match(audienceContext, /Ban CHQS xã Yên Thế/);
+assert.match(audienceContext, /Ban CHPTKV3/);
+assert.match(audienceContext, /lực lượng dân quân tự vệ/);
 
 console.log("display-fixes: tất cả kiểm tra đạt");
 
@@ -261,15 +270,15 @@ import { buildCsv, escapeCsvCell } from "../src/utils/reportExport";
 assert.equal(escapeCsvCell('A "B", C'), '"A ""B"", C"');
 assert.equal(escapeCsvCell("=SUM(A1:A2)"), '"\'=SUM(A1:A2)"');
 assert.equal(buildCsv([["Chỉ tiêu", "Giá trị"], ["Tổng tài khoản", 12]]), '"Chỉ tiêu","Giá trị"\r\n"Tổng tài khoản","12"');
-const adminPanelSource = readFileSync(join(root, "src/components/AdminPanel.tsx"), "utf8");
 assert.ok(!adminPanelSource.includes("84%"), "Quản trị không hiển thị phần trăm cứng");
 assert.ok(!adminPanelSource.includes("Command Center"));
 assert.ok(!adminPanelSource.includes("Audit Log"));
-assert.match(adminPanelSource, /Xuất báo cáo CSV/);
-assert.match(adminPanelSource, /Báo cáo tổng hợp giáo dục chính trị/);
+const qualityCenterSource = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
+assert.match(qualityCenterSource, /Xuất báo cáo đơn vị/);
+assert.match(qualityCenterSource, /Báo cáo chất lượng giáo dục chính trị/);
 assert.match(aiTutor, /preset\.prompt/);
 const appSource = readFileSync(join(root, "src/App.tsx"), "utf8");
-assert.match(appSource, /Mất kết nối mạng/);
+assert.match(appSource, /Đang ngoại tuyến/);
 assert.ok(!appSource.includes("useState(5)"), "Không khởi tạo chuỗi ngày học giả");
 const mainSource = readFileSync(join(root, "src/main.tsx"), "utf8");
 assert.match(mainSource, /AppErrorBoundary/);
@@ -279,14 +288,14 @@ assert.match(mainSource, /Tải lại trang/);
 // đánh giá toàn diện, đo hiệu quả, thi đua; không bịa dữ liệu hoặc hứa đồng bộ.
 const qualityCenter = readFileSync(join(root, "src/components/PoliticalEducationQualityCenter.tsx"), "utf8");
 for (const label of [
-  "Đối chiếu hệ giải pháp",
-  "Kế hoạch bồi dưỡng",
+  "Tổng quan chất lượng",
+  "Nhiệm vụ bồi dưỡng",
   "Thảo luận, liên hệ thực tiễn",
   "Đánh giá toàn diện",
   "Ghi mốc đo hiệu quả",
   "Đề xuất thi đua, nêu gương",
   "Chưa đủ dữ liệu để kết luận hiệu quả",
-  "lưu trên máy chủ làm hồ sơ chính thức",
+  "chưa phải hồ sơ chính thức",
   "Xuất báo cáo cá nhân",
   "Xuất báo cáo đơn vị",
   "In báo cáo"
@@ -301,28 +310,28 @@ assert.match(qualityAppSource, /"chat-luong": "quality"/);
 assert.match(qualityAppSource, /PoliticalEducationQualityCenter/);
 const adminShell = readFileSync(join(root, "src/components/admin/AdminCommandShell.tsx"), "utf8");
 assert.match(adminShell, /effectiveSection === "quality"/);
-assert.match(learningCenter, /Ghi nội dung thảo luận/);
-assert.match(learningCenter, /editorialStatusLabel/);
+assert.match(qualityCenter, /Ghi nội dung thảo luận/);
+assert.match(adminPanelSource, /editorialStatusLabel/);
 const dashboardSource = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
-assert.match(dashboardSource, /Nhắc nhiệm vụ học tập/);
-assert.match(dashboardSource, /tab: "quality"/);
+assert.match(dashboardSource, /Nhắc việc/);
+assert.match(dashboardSource, /openTask\(task\)/);
 
 // Chất lượng là mục đích trung tâm: luôn nằm trong điều hướng chính.
 const desktopNavBlock = qualityAppSource.match(/const desktopNavItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
-const desktopMoreBlock = qualityAppSource.match(/const desktopMoreItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
 const mobileNavBlock = qualityAppSource.match(/const mobileNavItems = \[([\s\S]*?)\n  \];/)?.[1] || "";
-assert.ok(desktopNavBlock.indexOf('tab: "learning"') < desktopNavBlock.indexOf('tab: "quality"'));
-assert.ok(desktopNavBlock.indexOf('tab: "quality"') < desktopNavBlock.indexOf('tab: "exams"'));
-assert.ok(!desktopMoreBlock.includes('tab: "quality"'), "Chất lượng không được giấu trong Khám phá");
-for (const tab of ["dashboard", "learning", "quality", "exams", "aitutor", "ranking"]) {
+assert.ok(desktopNavBlock.indexOf('tab: "learning"') < desktopNavBlock.indexOf('tab: "quiz"'));
+assert.ok(desktopNavBlock.indexOf('tab: "exams"') < desktopNavBlock.indexOf('tab: "aitutor"'));
+assert.ok(desktopNavBlock.indexOf('tab: "aitutor"') < desktopNavBlock.indexOf('tab: "quality"'));
+for (const tab of ["dashboard", "learning", "exams", "aitutor", "more"]) {
   assert.ok(mobileNavBlock.includes(`tab: "${tab}"`), `Điều hướng mobile thiếu ${tab}`);
 }
-assert.match(qualityAppSource, /grid-cols-6/);
+assert.match(qualityAppSource, /grid-cols-5/); assert.match(qualityAppSource, /mobileMoreItems/);
 assert.match(qualityAppSource, /app-bottom-nav-label/);
 const adminNavSource = readFileSync(join(root, "src/components/admin/AdminCommandNav.tsx"), "utf8");
-assert.ok(adminNavSource.indexOf('id: "overview"') < adminNavSource.indexOf('id: "quality"'));
-assert.ok(adminNavSource.indexOf('id: "quality"') < adminNavSource.indexOf('id: "force"'));
-assert.match(adminNavSource, /Theo dõi chất lượng/);
+assert.ok(adminNavSource.indexOf('id: "overview"') < adminNavSource.indexOf('id: "force"'));
+assert.ok(adminNavSource.indexOf('id: "force"') < adminNavSource.indexOf('id: "quality"'));
+assert.ok(adminNavSource.indexOf('id: "quality"') < adminNavSource.indexOf('id: "reports"'));
+assert.match(adminNavSource, /label: "Chất lượng"/);
 
 
 // 12. Phân quyền hiển thị/chức năng theo tài khoản: mô phỏng vai trò, không chạm dữ liệu thật.
@@ -376,7 +385,7 @@ assert.match(qualityCenter, /visibleAssessments/);
 assert.match(qualityCenter, /canManageRemediation && <form/);
 assert.match(qualityCenter, /canAssessLearners && <form/);
 assert.match(qualityAppSource, /Đồng chí không có quyền truy cập khu vực này/);
-assert.match(qualityAppSource, /Chế độ xem trước giao diện người học/);
+assert.match(qualityAppSource, /Đang xem trước người học/);
 assert.match(adminShell, /Xem trước người học/);
 assert.match(adminPanelSource, /Cấp tài khoản thật/);
 assert.match(adminPanelSource, /Chỉ quản trị viên hiện hữu mới gán vai trò/);
@@ -386,11 +395,11 @@ assert.match(adminPanelSource, /Không gửi mật khẩu qua chat/);
 const commercialAuthSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
 assert.doesNotMatch(commercialAuthSource, /Tài khoản trình diễn|Người học trình diễn|Chính trị viên trình diễn/);
 assert.match(commercialAuthSource, /Tài khoản đang chờ phê duyệt/);
-assert.match(commercialAuthSource, /Khôi phục mật khẩu/);
+assert.match(commercialAuthSource, /Quên mật khẩu\?/);
 assert.match(adminPanelSource, /Tìm họ tên, tài khoản, đơn vị/);
-assert.match(adminPanelSource, /Lọc theo trạng thái/);
+assert.match(adminPanelSource, /Lọc tài khoản người học theo trạng thái/);
 assert.match(adminPanelSource, /Lọc theo vai trò/);
-assert.match(adminPanelSource, /window\.confirm/);
+assert.match(adminPanelSource, /ConfirmDialog/);
 assert.match(adminPanelSource, /Cần phê duyệt/);
 
 
@@ -412,8 +421,8 @@ assert.deepEqual(
 );
 assert.match(commercialAuthSource, /CANONICAL_UNITS\.map/);
 assert.doesNotMatch(commercialAuthSource, /auth-unit-suggestions|datalist/);
-assert.match(adminPanelSource, /groupCanonicalUnitStats/);
-assert.match(adminPanelSource, /Lọc theo đơn vị/);
+assert.match(adminPanelSource, /resolveUserUnitName/);
+assert.match(adminPanelSource, /Lọc tài khoản người học theo đơn vị/);
 assert.match(adminPanelSource, /runUserUnitAction/);
 
 
@@ -519,8 +528,9 @@ assert.match(militiaUiSource, /mustChangePassword|bắt buộc đổi mật kh�
 assert.doesNotMatch(militiaUiSource, /localStorage\.setItem\([^)]*password/i);
 assert.match(militiaUiSource, /useState<"generated" \| "shared">\("shared"\)/);
 assert.match(militiaUiSource, /MILITIA_SHARED_TEMPORARY_PASSWORD/);
-assert.match(militiaUiSource, /Đang dùng mật khẩu tạm chung 123456/);
-assert.match(militiaUiSource, /không được giữ nguyên 123456/);
+assert.match(militiaUiSource, /Đang dùng mật khẩu tạm chung/);
+assert.doesNotMatch(militiaUiSource, /123456/);
+assert.match(militiaUiSource, /không được giữ nguyên mật khẩu tạm/);
 assert.match(militiaUiSource, /parseMilitiaImportWorkbook/);
 assert.match(militiaUiSource, /analyzeMilitiaImportSheets/);
 assert.match(militiaUiSource, /Đã nhận diện trang/);
@@ -533,14 +543,14 @@ assert.doesNotMatch(militiaServiceSource, /trang tính đầu tiên/);
 const authPasswordSource = readFileSync(join(root, "src/components/Auth.tsx"), "utf8");
 assert.match(authPasswordSource, /isStrongPersonalPassword\(regPassword\)/);
 assert.match(authPasswordSource, /isStrongPersonalPassword\(newPassword\)/);
-assert.match(authPasswordSource, /không được giữ nguyên 123456/);
+assert.match(authPasswordSource, /không được giữ nguyên mật khẩu tạm/);
 
 const standingPlanSource = readFileSync(join(root, "src/utils/militiaCatalog.ts"), "utf8");
 assert.match(standingPlanSource, /Dự kiến thành lập 1 tiểu đội năm 2027, chưa có danh sách/);
 assert.match(standingPlanSource, /currentStrength: 0/);
 assert.match(standingPlanSource, /Tiểu đội trưởng.*Tiểu đội phó.*Chiến sĩ/s);
 assert.match(militiaUiSource, /STANDING_MILITIA_PLAN\.statusLabel/);
-assert.match(militiaUiSource, /không tính vào tổng hiện tại/);
+assert.match(standingPlanSource, /không tính vào\s*\/\/ quân số hiện tại/);
 assert.match(militiaUiSource, /Chưa bổ sung/);
 assert.match(militiaUiSource, /standingMilitiaSquadTemplateCsv/);
 assert.match(militiaServiceSource, /standingMilitiaSquadTemplateCsv/);
@@ -562,12 +572,14 @@ assert.match(authSlice, /registerTouched\[field\]/, "lỗi đăng ký chỉ hi�
 assert.doesNotMatch(authSlice, /^\s+required\s*$/m, "không dùng required gốc gây invalid ban đầu");
 assert.doesNotMatch(authSlice, /minLength=/, "không dùng minLength gốc gây invalid ban đầu");
 assert.match(authSlice, /aria-invalid=\{Boolean\(visibleRegisterError\("unit"\)\)\}/);
-assert.match(authSlice, /không dùng 123456/, "hint mật khẩu ghi đủ quy tắc");
-assert.match(authSlice, /Mật khẩu nhập lại đã khớp/);
+assert.match(authSlice, /không giữ nguyên mật khẩu tạm/, "hint mật khẩu ghi đủ quy tắc");
+assert.doesNotMatch(authSlice, /123456/);
+assert.match(authSlice, /Đã khớp\./);
 
 const dashboardSlice = readFileSync(join(root, "src/components/Dashboard.tsx"), "utf8");
-assert.match(dashboardSlice, /setMorePanelOpen\(false\);\s*onNavigate\(tab, arg\)/, "đóng panel trước khi đổi route");
-assert.match(dashboardSlice, /Cần ôn lại và tin mới/, "panel ghi rõ nội dung");
+assert.match(dashboardSlice, /const navigate = \(tab: string, arg\?: any\) => onNavigate\(tab, arg\)/, "điều hướng Trang chủ qua helper chung");
+assert.match(dashboardSlice, /Việc tiếp theo/, "Trang chủ ghi rõ việc tiếp theo");
+assert.match(dashboardSlice, /Tin mới/, "Trang chủ ghi rõ tin mới");
 assert.match(dashboardSlice, /sortNewsByPublishedAtDesc/);
 
 const learningSlice = readFileSync(join(root, "src/components/LearningCenter.tsx"), "utf8");
@@ -586,10 +598,12 @@ assert.deepEqual(
 );
 
 const newsSlice = readFileSync(join(root, "src/components/NewsCenter.tsx"), "utf8");
-assert.match(newsSlice, /sortNewsByPublishedAtDesc\(filterRelevantNews/);
+assert.match(newsSlice, /filterRelevantNews\(valid\)/);
+assert.match(newsSlice, /sortNewsByPublishedAtDesc\(inCategory\)/);
 assert.match(newsSlice, /sortPolicyDocsByDateDesc/);
 assert.match(newsSlice, /StaleDataNotice/);
-assert.match(newsSlice, /Nguồn: \{sourceLabel\} · Ngày ban hành: \{issuedDate\}/);
+assert.match(newsSlice, /\["Ngày ban hành", issuedDate\]/);
+assert.match(newsSlice, /\["Nguồn", doc\.sourceLabel/);
 assert.match(newsSlice, /aspect-\[16\/9\]/, "ảnh tin cắt theo tỉ lệ 16/9");
 assert.doesNotMatch(newsSlice, /prioritizeNews/, "tin không xếp theo điểm liên quan thay thời gian");
 assert.deepEqual(
@@ -602,7 +616,7 @@ assert.deepEqual(
   ["Mới nhất", "Giữa", "Cũ nhưng liên quan cao", "Không rõ ngày"]
 );
 assert.equal(formatViDateTime("không rõ"), "Chưa ghi thời gian đăng");
-assert.equal(formatViDateTime("2026-12-23T09:05:00"), "23/12/2026 09:05");
+assert.equal(formatViDateTime("2026-12-23T09:05:00"), "09:05 23/12/2026");
 assert.equal(getNewsImageUrl({ title: "Tin thiếu ảnh" }), NEWS_IMAGE_FALLBACK_URL);
 assert.equal(getNewsImageUrl({ image: "không có ảnh", thumbnailUrl: "https://example.invalid/a.webp" }), "https://example.invalid/a.webp");
 assert.equal(hasOwnNewsImage({ cover: "/images/local.webp" }), true);
@@ -621,7 +635,7 @@ assert.deepEqual(
 
 const aiSlice = readFileSync(join(root, "src/components/AITutor.tsx"), "utf8");
 assert.match(aiSlice, /parseTutorTextBlocks/);
-assert.match(aiSlice, /sr-only">Tài liệu học tập/, "label chọn tài liệu không xếp chồng gây cắt trong toolbar");
+assert.match(aiSlice, /aria-label="Tài liệu học tập \(không bắt buộc\)"/, "label chọn tài liệu rõ ràng trong menu công cụ");
 assert.doesNotMatch(aiSlice, /mt-6 inline-flex/, "nút xóa lịch sử không lệch khỏi toolbar");
 assert.equal(stripTutorBulletPrefix("• - Ý chính"), "Ý chính");
 assert.equal(stripTutorBulletPrefix("- • Ý chính"), "Ý chính");

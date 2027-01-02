@@ -18,7 +18,7 @@ export interface AppHeadingProps {
 const colorClass = {
   default: "text-[var(--app-color-text-primary)]",
   inverse: "text-white",
-  brand: "text-[var(--app-color-brand-primary)]",
+  brand: "text-[var(--app-color-brand-primary-text)]",
   muted: "text-[var(--app-color-text-secondary)]"
 } as const;
 

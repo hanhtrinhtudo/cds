@@ -16,9 +16,9 @@ type EducationRange = "today" | "7d" | "30d";
 
 const tabLabels: Record<EducationDashboardId, string> = {
   learning: "Tiến độ học",
-  exam: "Kiểm tra",
+  exam: "Luyện tập",
   review: "Ôn tập",
-  ai: "AI Tutor",
+  ai: "Trợ lý học tập",
   news: "Tin tức"
 };
 
@@ -36,7 +36,7 @@ export default function PoliticalEducationCenter({
 }: PoliticalEducationCenterProps) {
   const [active, setActive] = useState<EducationDashboardId>("learning");
   const [range, setRange] = useState<EducationRange>("7d");
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [analyticsAvailable, setAnalyticsAvailable] = useState(false);
   const [analyticsEvents, setAnalyticsEvents] = useState<any[]>([]);
   const [analyticsSummary, setAnalyticsSummary] = useState<any>(null);
@@ -59,7 +59,7 @@ export default function PoliticalEducationCenter({
       try {
         // Cùng nguồn sự kiện máy chủ với Tổng quan/Báo cáo; không health
         // preflight và không đọc summary trùng lặp (specs chỉ dùng events).
-        const events = await analyticsService.adminListEvents(token, { range, limit: 500 });
+        const events = await analyticsService.adminListEventsAll(token, { range });
 
         if (!cancelled) {
           setAnalyticsAvailable(true);
@@ -116,15 +116,14 @@ export default function PoliticalEducationCenter({
     <section className="space-y-4" id="political-education-center">
       <div className="space-y-2">
         <div
-          className="no-scrollbar flex gap-2 overflow-x-auto pb-1"
-          aria-label="Điều hướng Giáo dục chính trị"
+          className="flex flex-wrap items-stretch gap-2 pb-1"
+          role="group" aria-label="Nội dung theo dõi"
         >
           {specs.map(spec => (
             <Chip
               key={spec.id}
               selected={active === spec.id}
               onClick={() => setActive(spec.id)}
-              aria-current={active === spec.id ? "page" : undefined}
             >
               {tabLabels[spec.id]}
             </Chip>
@@ -132,15 +131,16 @@ export default function PoliticalEducationCenter({
         </div>
 
         <div
-          className="no-scrollbar flex gap-2 overflow-x-auto pb-1"
+          className="flex flex-wrap items-stretch gap-2 pb-1"
           aria-label="Khoảng thời gian phân tích"
         >
           {rangeLabels.map(item => (
             <button
               key={item.id}
               type="button"
+              aria-pressed={range === item.id}
               onClick={() => setRange(item.id)}
-              className={`min-h-11 shrink-0 rounded-xl px-3 text-sm font-extrabold ${
+              className={`inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-[9px] px-3.5 text-center text-sm font-extrabold leading-snug ${
                 range === item.id
                   ? "bg-[var(--app-color-brand-primary)] text-white"
                   : "border border-[var(--app-color-border)] bg-[var(--app-color-surface)] text-[var(--app-color-text-secondary)]"

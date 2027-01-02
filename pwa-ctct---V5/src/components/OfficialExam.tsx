@@ -10,7 +10,7 @@ import {
 } from "../services/examService";
 import { permissionService } from "../services/permissionService";
 import { reviewService, ReviewPack } from "../services/reviewService";
-import { Alert, Button, EmptyState } from "./ui";
+import { Alert, Button, ConfirmDialog, EmptyState } from "./ui";
 import { ExamCard } from "./product";
 import { AppContainer, AppPage, AppStack } from "./layout";
 import {
@@ -27,29 +27,38 @@ import {
   isDqtvTarget,
   isRegularForceTarget
 } from "../utils/audience";
-import { classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, isOfficialPass, roundScore } from "../utils/assessment";
+import { formatViDateTime, formatViScore } from "../utils/display";
+import { attemptScore, classifyOfficialScore, dedupeAttempts, examAssessmentType, examAvailability, isOfficialPass, resolveAttemptKind, roundScore } from "../utils/assessment";
 import { learningService } from "../services/learningService";
 import {
   canReviewExamAnswers, examDraftKey, examInLearnerAudience, LEARNER_EXAM_KIND_LABELS,
   learnerExamKind, parseExamDraft, remediationAssignmentsForLearner, remainingExamSeconds
 } from "../utils/learnerReview";
 import { LearningAssignment } from "../types";
+import { dedupeExamsByBusinessKey, examAliasIds, examBusinessKey, examMatchesId, examStartBlockReason, isBackendExamRow, mergeExamLists } from "../utils/examBankLoad";
+import { examWindowLabel, examWindowRangeLabel, examWindowTime, normalizeExamWindowValue, resolveExamQuestionCount } from "../utils/examMeta";
+import { eligibleExamTargets, examEligibleForLearner } from "../utils/examEligibility";
+import type { LoadState } from "../utils/loadState";
+import { canStartOfficialExam, examHistoryDisplay } from "../utils/examHistoryLoad";
 
 interface OfficialExamProps {
   user: User;
   userUnitName?: string;
   exams: Exam[];
   attempts: ExamAttempt[];
+  /** Full per-source state (R05B): undefined=chưa tải, loading, success/empty=đã xác minh, error/stale=chưa xác minh. */
+  examHistoryLoadState?: LoadState<ExamAttempt[]>;
+  onRetryExamHistory?: () => void;
   allQuestions: Question[];
   onSaveExamAttempt: (attempt: ExamAttempt) => void;
   onSaveReview?: (review: ReviewPack) => void;
-  activeExamArg: Exam | null;
+  activeExamArg: any;
   onClearExamArg: () => void;
   onNavigate: (tab: string, arg?: any) => void;
 }
 
 const sortedExamTargets = (exam: ExamWithBank) =>
-  [...(exam.targets || [])].sort((a, b) => {
+  [...(Array.isArray(exam?.targets) ? exam.targets : [])].filter(Boolean).sort((a, b) => {
     const rank = (item: { key: string; label?: string }) =>
       isDqtvTarget(`${item.key} ${item.label || ""}`) ? 0 : isRegularForceTarget(`${item.key} ${item.label || ""}`) ? 2 : 1;
     return rank(a) - rank(b);
@@ -57,39 +66,33 @@ const sortedExamTargets = (exam: ExamWithBank) =>
 
 type UiExam = ExamWithBank & { backendExam?: boolean };
 const defaultExamTarget = (exam: ExamWithBank) => sortedExamTargets(exam)[0]?.key || "";
-/** Đối tượng của người học theo nhóm lực lượng đã ghi trên tài khoản;
- *  chưa ghi nhóm thì không tự gán, người học phải chọn đúng diện. */
-const userTargetKind = (user: User): "dqtv" | "regular" | "" => {
-  const category = String(user.militiaCategory || "").toLowerCase();
-  if (category === "ban_chqs_standing") return "regular";
-  if (["first_year", "mobile", "on_site", "specialist", "standing_militia"].includes(category)) return "dqtv";
-  return "";
-};
-const targetKind = (target: { key: string; label?: string }): "dqtv" | "regular" | "" =>
-  isDqtvTarget(`${target.key} ${target.label || ""}`) ? "dqtv" : isRegularForceTarget(`${target.key} ${target.label || ""}`) ? "regular" : "";
-const eligibleTargets = (exam: ExamWithBank, user: User) => {
-  const targets = sortedExamTargets(exam);
-  const kind = userTargetKind(user);
-  if (!kind) return targets;
-  const matched = targets.filter(target => targetKind(target) === kind || targetKind(target) === "");
-  return matched;
-};
+/** R02: diện đối tượng dùng chung một quy tắc với Trang chủ/backend
+ *  (examEligibility): target key rỗng là file chung không hạn chế,
+ *  target có key theo diện + allowedUnits mới hạn chế; tài khoản chưa
+ *  ghi nhóm lực lượng không thuộc diện kỳ hạn chế. */
+const eligibleTargets = (exam: ExamWithBank, user: User, unitName?: string) =>
+  eligibleExamTargets(exam, { ...user, unitName });
 const examAudienceFit = (exam: ExamWithBank) =>
   classifyAudienceFit(exam.title, exam.description, exam.targets?.map(item => `${item.key} ${item.label || ""}`));
 
 export default function OfficialExam({
   user,
   userUnitName,
-  exams,
-  attempts,
+  exams: examsProp,
+  attempts: attemptsProp,
+  examHistoryLoadState,
+  onRetryExamHistory,
   onSaveExamAttempt,
   onSaveReview,
   activeExamArg,
   onClearExamArg,
   onNavigate
 }: OfficialExamProps) {
+  const exams = Array.isArray(examsProp) ? examsProp.filter(Boolean) : [];
+  const attempts = Array.isArray(attemptsProp) ? attemptsProp.filter(Boolean) : [];
+  const historyDisplay = examHistoryDisplay(examHistoryLoadState);
   const [examMode, setExamMode] = useState<"list" | "runner" | "result">("list");
-  const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg as UiExam | null);
+  const [selectedExam, setSelectedExam] = useState<UiExam | null>(activeExamArg?.title ? activeExamArg as UiExam : null);
   const [activeAttempt, setActiveAttempt] = useState<ExamAttempt | null>(null);
   const [examQuestions, setExamQuestions] = useState<Question[]>([]);
   const [runnerAnswers, setRunnerAnswers] = useState<Record<string, number[]>>({});
@@ -111,8 +114,21 @@ export default function OfficialExam({
   const [reloadKey, setReloadKey] = useState(0);
   const [pendingStartExam, setPendingStartExam] = useState<UiExam | null>(null);
   const submittingRef = useRef(false);
+  const autoStartArgRef = useRef<any>(null);
   const [lastResult, setLastResult] = useState<{ correct: number; wrong: number; skip: number; total: number } | null>(null);
   const [confirmExitModal, setConfirmExitModal] = useState(false);
+  // Escape đóng hộp xác nhận (trừ lúc đang nộp bài) để quay lại rà soát.
+  useEffect(() => {
+    if (!confirmSubmitModal && !confirmExitModal && !pendingStartExam) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (confirmSubmitModal && !submittingRef.current) setConfirmSubmitModal(false);
+      else if (confirmExitModal) setConfirmExitModal(false);
+      else if (pendingStartExam && !startingExamKey) setPendingStartExam(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmSubmitModal, confirmExitModal, pendingStartExam, startingExamKey]);
   const [remediationTasks, setRemediationTasks] = useState<LearningAssignment[]>([]);
   const [completedRemediation, setCompletedRemediation] = useState<LearningAssignment[]>([]);
   const [draftNotice, setDraftNotice] = useState("");
@@ -120,19 +136,25 @@ export default function OfficialExam({
   const [reviewDetail, setReviewDetail] = useState<any>(null);
   const [reviewError, setReviewError] = useState("");
 
+  const examsPropKey = exams.map(exam => `${exam.id}:${(exam as ExamWithBank).bankStatus || exam.status}:${exam.lifecycleStatus || ""}:${exam.startDate}:${exam.endDate}`).join("|");
   useEffect(() => {
     let active = true;
-    setExamsLoading(true);
+    // Tải lại (kể cả sau lỗi) là đang tải: danh sách đã có vẫn giữ trên
+    // màn hình, nhưng nhóm chưa có kỳ không hiện trạng thái trống/số 0
+    // như kết quả đã xác nhận trong lúc chờ máy chủ.
+    setExamsLoading(true); setSourceErrors({ mock: false, official: false });
     // Kỳ từ máy chủ ứng dụng (không có bankId Apps Script) giữ nguyên;
     // kỳ ngân hàng Apps Script chỉ lấy từ lần tải tươi này — nguồn lỗi
     // thì báo lỗi + tải lại, không lặng lẽ dùng danh sách cũ/thay thế.
+    // exams prop also carries Apps Script bank rows (getExams merges
+    // banks); those start via bank startAttempt, not backendExam path.
     const backendExams: UiExam[] = (exams as ExamWithBank[])
-      .filter(exam => !exam.bankId && examInLearnerAudience(exam, user))
+      .filter(exam => isBackendExamRow(exam) && examInLearnerAudience(exam, user))
       .map(exam => ({
         ...exam, bankId: exam.id, backendExam: true,
         bankMode: examAssessmentType(exam) === "mock" ? "mock" : "exam",
         bankStatus: examAvailability(exam).status === "active" ? "open" : examAvailability(exam).status,
-        statusLabel: "", startAtLocal: "", endAtLocal: "",
+        statusLabel: "", startDate: normalizeExamWindowValue(exam.startDate), endDate: normalizeExamWindowValue(exam.endDate), startAtLocal: examWindowLabel(exam.startDate), endAtLocal: examWindowLabel(exam.endDate),
         durationSec: Math.max(0, Number(exam.durationMinutes || 0) * 60),
         targets: [], apiSource: examAssessmentType(exam) === "mock" ? "mock" : "official"
       } as UiExam));
@@ -147,31 +169,39 @@ export default function OfficialExam({
           id: bank.bankId, bankId: bank.bankId, title: cleanExamTitle(bank.title),
           description: bank.mode === "mock" ? "Bài thi thử" : "Bài kiểm tra",
           topicIds: [], durationMinutes: Math.max(1, Math.ceil(bank.durationSec / 60)),
-          questionCount: bank.totalOverride || bank.questionCount,
-          startDate: bank.startAt || new Date(0).toISOString(),
-          endDate: bank.endAt || new Date(8640000000000000).toISOString(),
-          passingScore: 5, allowReview: bank.allowReview !== false,
+          questionCount: resolveExamQuestionCount(bank).count ?? 0,
+          totalOverride: bank.totalOverride ?? null,
+          configuredQuestionCount: bank.configuredQuestionCount ?? bank.totalOverride ?? null,
+          actualQuestionCount: bank.actualQuestionCount ?? bank.questionCount ?? null,
+          eligibleQuestionCount: bank.eligibleQuestionCount,
+          questionCountValid: bank.questionCountValid,
+          startDate: normalizeExamWindowValue(bank.startAt),
+          endDate: normalizeExamWindowValue(bank.endAt),
+          passingScore: 5, allowReview: bank.allowReview === true,
           status: bank.status === "open" ? "active" : bank.status === "closed" ? "expired" : "inactive",
           lifecycleStatus: bank.status === "open" ? "published" : bank.status === "closed" ? "archived" : "scheduled",
           assessmentType: bank.apiSource === "mock" ? "mock" : "official",
           createdBy: "legacy_apps_script", bankMode: bank.mode, bankStatus: bank.status,
-          statusLabel: bank.statusLabel, startAtLocal: bank.startAtLocal, endAtLocal: bank.endAtLocal,
+          statusLabel: bank.statusLabel, startAtLocal: examWindowLabel(bank.startAt, bank.startAtLocal), endAtLocal: examWindowLabel(bank.endAt, bank.endAtLocal),
           durationSec: bank.durationSec,
           targets: bank.targets.map(item => typeof item === "string" ? { key: item, label: item } : item),
+          allowedUnits: Array.isArray(bank.allowedUnits) ? bank.allowedUnits : [],
           folderId: bank.folderId, apiSource: bank.apiSource
         } as UiExam));
-        const seen = new Set<string>();
-        const merged = [...backendExams, ...resolved].filter(exam => {
-          const key = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId || exam.id}`;
-          if (seen.has(key)) return false; seen.add(key); return true;
-        });
-        setAvailableExams(merged);
+        // One card per business kỳ across sources (backend + bank, mock
+        // + official); source is delivery, not identity.
+        const merged = dedupeExamsByBusinessKey([...resolved, ...backendExams]);
+        const anySourceFailed = mockResult.status === "rejected" || officialResult.status === "rejected";
+        // BUG-B3-02 preserve loaded: a failed reload merges over the
+        // list already on screen instead of blanking it to zero; only a
+        // fully successful load replaces it (removals then reflect).
+        setAvailableExams(previous => anySourceFailed ? mergeExamLists(previous, merged) : merged);
         setSourceErrors({ mock: mockResult.status === "rejected", official: officialResult.status === "rejected" });
-        setExamsLoadError(mockResult.status === "rejected" && officialResult.status === "rejected" && merged.length === 0);
+        setExamsLoadError(mockResult.status === "rejected" && officialResult.status === "rejected" && merged.length === 0 && availableExams.length === 0);
       })
       .finally(() => active && setExamsLoading(false));
     return () => { active = false; };
-  }, [exams, reloadKey]);
+  }, [examsPropKey, reloadKey]);
 
   useEffect(() => {
     let active = true;
@@ -180,7 +210,7 @@ export default function OfficialExam({
         if (!active) return;
         setRemediationTasks(remediationAssignmentsForLearner(items, user.id));
         setCompletedRemediation(items.filter(item => item.remediation && item.participantStatus === "completed" &&
-          (!item.assignedToUserId || item.assignedToUserId === user.id)));
+          item.assignedToUserId === user.id));
       })
       .catch(() => { /* danh sách kỳ vẫn tải độc lập; nhiệm vụ lỗi không giả trống ở khu vực Ôn tập */ });
     const updateOnline = () => setIsOnline(navigator.onLine);
@@ -190,19 +220,36 @@ export default function OfficialExam({
   }, [user.id]);
 
   useEffect(() => {
-    if (!activeExamArg) return;
-    const exam = activeExamArg as UiExam;
-    const alreadyAttempted = examAssessmentType(exam) === "official"
-      ? attempts.find(attempt => attempt.userId === user.id && attempt.examId === (exam.bankId || exam.id) && attempt.status !== "in_progress")
-      : undefined;
+    if (!activeExamArg || examsLoading || autoStartArgRef.current === activeExamArg) return;
+    // R05B: deep-link không tự mở kỳ chính thức trước khi lịch sử được máy chủ xác minh.
+    if (!historyDisplay.verified && examAssessmentType(activeExamArg) !== "mock") return;
+    autoStartArgRef.current = activeExamArg;
+    // Deep-link context is only an id: the startable exam must be the row
+    // from the freshly loaded, audience-filtered list, never the stale
+    // object carried in navigation state.
+    const wantedId = String(activeExamArg.examId || activeExamArg.bankId || activeExamArg.id || "");
+    const exam = availableExams.find(item => examMatchesId(item, wantedId)) as UiExam | undefined;
+    const alreadyAttempted = attempts.find(attempt => attempt.userId === user.id
+      && attempt.examId === wantedId && attempt.status !== "in_progress"
+      && resolveAttemptKind(attempt, exams) === "official");
+    if (!exam) {
+      if (alreadyAttempted && activeExamArg.title) {
+        setSelectedExam(activeExamArg as UiExam);
+        setActiveAttempt(alreadyAttempted);
+        setExamMode("result");
+      } else if (wantedId) {
+        setStartError("Kỳ kiểm tra này không còn trong danh sách vừa tải từ máy chủ hoặc không thuộc diện của đồng chí. Đồng chí tải lại danh sách trước khi bắt đầu.");
+      }
+      return;
+    }
     setSelectedExam(exam);
-    if (alreadyAttempted) {
+    if (alreadyAttempted && examAssessmentType(exam) === "official") {
       setActiveAttempt(alreadyAttempted);
       setExamMode("result");
     } else {
       void handleStartExam(exam);
     }
-  }, [activeExamArg]);
+  }, [activeExamArg, availableExams, examsLoading, historyDisplay.verified]);
 
   useEffect(() => {
     if (examMode !== "runner" || timeLeft <= 0) {
@@ -233,27 +280,44 @@ export default function OfficialExam({
     return () => window.clearTimeout(timer);
   }, [runnerAnswers, currentQIdx, examMode, selectedExam, activeAttempt, isOnline, user.id]);
 
-  const handleStartExam = async (exam: UiExam, confirmed = false, remediationAssignmentId?: string) => {
+  const handleStartExam = async (exam: UiExam, confirmed = false, remediationAssignmentId?: string, retakeAuthorized = false) => {
     const mode = examAssessmentType(exam);
     if (mode === "mock" && !confirmed) { setPendingStartExam(exam); return; }
     setPendingStartExam(null);
+    if (mode === "official" && !historyDisplay.verified) {
+      setStartError(historyDisplay.canRetry
+        ? "Chưa xác minh được lịch sử kiểm tra từ máy chủ; đồng chí thử lại tải lịch sử trước khi bắt đầu."
+        : "Đang xác minh lịch sử kiểm tra…");
+      return;
+    }
     if (!permissionService.canTakeExams(user)) {
       setStartError("Chế độ xem trước hoặc tài khoản quản lý không làm bài kiểm tra. Chỉ tài khoản người học mới được bắt đầu và nộp bài.");
       return;
     }
     const availability = examAvailability(exam);
     if (availability.status !== "active") { setStartError(availability.reason); return; }
+    // EXAM-02: stale/preserved rows (backend included) and deep-link
+    // objects outside the fresh list are display-only, never startable.
+    const blockReason = examStartBlockReason({
+      exam, mode, sourceErrors, examsLoading,
+      inFreshList: availableExams.some(item => examMatchesId(item, examBusinessKey(exam)))
+    });
+    if (blockReason) { setStartError(blockReason); return; }
+    if (!examInLearnerAudience(exam, user)) {
+      setStartError("Kỳ kiểm tra này không thuộc diện đối tượng của đồng chí.");
+      return;
+    }
     // Kiểm tra chính thức một lượt: đã có kết quả thì xem kết quả/lịch sử,
     // kiểm tra lại đi qua hồ sơ phúc tra, không tự mở lượt mới. Thi thử
     // được làm lại để ôn luyện.
-    if (mode === "official" && !remediationAssignmentId) {
-      const done = dedupeAttempts(attempts).find(attempt => attempt.userId === user.id && attempt.examId === (exam.bankId || exam.id) && attempt.status !== "in_progress" && !attempt.remediationAssignmentId);
+    if (mode === "official" && !remediationAssignmentId && !retakeAuthorized) {
+      const done = dedupeAttempts(attempts).find(attempt => attempt.userId === user.id && examAliasIds(exam).includes(attempt.examId) && attempt.status !== "in_progress" && !attempt.remediationAssignmentId);
       if (done) { setSelectedExam(exam); setActiveAttempt(done); setExamQuestions([]); setReviewDetail(null); setExamMode("result"); scrollAppToTop(); return; }
     }
     const startKey = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId}`;
     if (startingExamKey) return;
-    const targets = eligibleTargets(exam, user);
-    if ((exam.targets || []).length && !targets.length) {
+    const targets = eligibleTargets(exam, user, userUnitName);
+    if (!examEligibleForLearner(exam, { ...user, unitName: userUnitName })) {
       setStartError("Kỳ kiểm tra này không thuộc diện đối tượng của đồng chí.");
       return;
     }
@@ -261,6 +325,13 @@ export default function OfficialExam({
     if (targets.length > 1 && !target) { setStartError("Đồng chí chọn đúng diện đối tượng trước khi bắt đầu."); return; }
     if (target && targets.length && !targets.some(item => item.key === target)) {
       setStartError("Diện đối tượng đã chọn không thuộc phạm vi của đồng chí.");
+      return;
+    }
+    // R01: số câu chưa xác định/0/lệch cấu hình thì không mở được, kể cả
+    // deep-link; số câu phân giải theo đúng diện đã chọn.
+    const countResolution = resolveExamQuestionCount(exam, target);
+    if (!countResolution.valid || countResolution.count === null) {
+      setStartError(countResolution.blockReason || "Chưa xác định được số câu của kỳ.");
       return;
     }
     setStartingExamKey(startKey);
@@ -271,19 +342,24 @@ export default function OfficialExam({
         // Kỳ của máy chủ ứng dụng: máy chủ mở lượt, giữ câu hỏi/đáp án và
         // chấm điểm; giao diện không tự chấm, không lưu kết quả chính thức
         // ở thiết bị.
-        const attempt = await examService.startExam(exam.id, remediationAssignmentId);
+        const attempt = await examService.startExam(exam.id, remediationAssignmentId, countResolution.count);
         const detail = await examService.getExamById(exam.id);
         const questions = (detail.questions || []).map(question => ({ ...question, correctAnswers: question.correctAnswers || [] }));
         if (!questions.length) throw new Error("Ngân hàng đề chưa có câu hỏi cho kỳ này.");
+        if (questions.length !== countResolution.count)
+          throw new Error(`Số câu máy chủ cấp (${questions.length} câu) không khớp số câu của kỳ (${countResolution.count} câu); chưa mở bài.`);
         const examKey = `backend:${exam.id}`;
         const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
-        const restoredAnswers = draft && draft.attemptId === attempt.id && Object.keys(draft.answers).length
+        const serverSavedAt = Date.parse(String((attempt as any).updatedAt || (attempt as any).draftSavedAt || ""));
+        const draftSavedAt = Date.parse(String(draft?.savedAt || ""));
+        const restoredAnswers = draft && draft.attemptId === attempt.id && Object.keys(draft.answers).length &&
+          !(Number.isFinite(serverSavedAt) && Number.isFinite(draftSavedAt) && serverSavedAt > draftSavedAt)
           ? draft.answers : (attempt.answers || {});
         setDraftNotice(Object.keys(restoredAnswers).length
           ? "Đã khôi phục bài đang làm dở (đáp án đã chọn) của đúng lượt này; thời gian tính từ lúc máy chủ mở lượt."
           : "");
         setExamQuestions(questions);
-        setRunnerAnswers(restoredAnswers);
+        setRunnerAnswers(restoredAnswers as Record<string, number[]>);
         setCurrentQIdx(Math.min(draft?.attemptId === attempt.id ? draft.currentQIdx : 0, questions.length - 1));
         const seconds = Math.max(60, Number(exam.durationMinutes || 0) * 60 || 1800);
         setDurationSec(seconds);
@@ -293,31 +369,37 @@ export default function OfficialExam({
         return;
       }
       const response = exam.apiSource === "mock"
-        ? await examService.getMockExamQuestions(exam.bankId, target)
-        : await examService.getExamQuestions(exam.bankId, target);
+        ? await examService.getMockExamQuestions(exam.bankId, target, countResolution.count)
+        : await examService.getExamQuestions(exam.bankId, target, countResolution.count);
       const questions = response.questions.map(question => toUiQuestion(question, response.bankId, mode));
       const examKey = `${exam.apiSource}:${exam.bankId}`;
       const draft = parseExamDraft(localStorage.getItem(examDraftKey(user.id, examKey)), user.id, examKey);
       const questionIds = new Set(questions.map(question => question.id));
-      const restoredAnswers = draft
-        ? Object.fromEntries(Object.entries(draft.answers).filter(([questionId]) => questionIds.has(questionId)))
-        : {};
+      const serverAnswers = (response as any).answers && typeof (response as any).answers === "object" ? (response as any).answers : {};
+      const restoredAnswers = Object.keys(serverAnswers).length
+        ? Object.fromEntries(Object.entries(serverAnswers).filter(([questionId]) => questionIds.has(questionId)))
+        : draft
+          ? Object.fromEntries(Object.entries(draft.answers).filter(([questionId]) => questionIds.has(questionId)))
+          : {};
       setDraftNotice(Object.keys(restoredAnswers).length
         ? "Đã khôi phục đáp án đã chọn của bài đang làm dở trên thiết bị này; bài chưa nộp và chưa có kết quả."
         : "");
       setExamQuestions(questions);
-      setRunnerAnswers(restoredAnswers);
+      setRunnerAnswers(restoredAnswers as Record<string, number[]>);
       setCurrentQIdx(Math.min(draft?.currentQIdx || 0, Math.max(0, questions.length - 1)));
-      setDurationSec(Number(response.durationSec || exam.durationSec || 1800));
-      setTimeLeft(Number(response.durationSec || exam.durationSec || 1800));
+      const bankSeconds = Number(response.durationSec || exam.durationSec || 1800);
+      setDurationSec(bankSeconds);
+      setTimeLeft(response.startedAt ? remainingExamSeconds(response.startedAt, bankSeconds) : bankSeconds);
       setSelectedExam(exam);
       setExamMode("runner");
       scrollAppToTop();
+      if (!response.attemptId) throw new Error("Máy chủ chưa xác nhận mã lượt làm bài; chưa mở bài để tránh nộp không có lượt.");
       setActiveAttempt({
-        id: draft?.attemptId || `ea_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        // Chỉ mã lượt máy chủ xác nhận; không tự tạo mã ở thiết bị.
+        id: response.attemptId,
         examId: exam.bankId,
         userId: user.id,
-        startedAt: new Date().toISOString(),
+        startedAt: response.startedAt || new Date().toISOString(),
         score: 0, correctCount: 0, wrongCount: 0, passed: false,
         status: "in_progress", answers: {}, assessmentType: mode,
         totalQuestions: questions.length, questionIds: questions.map(q => q.id)
@@ -350,12 +432,17 @@ export default function OfficialExam({
       chosenText: chosen >= 0 ? question.options[chosen] || "" : "",
       correctIndex,
       correctText: correctIndex >= 0 ? question.options[correctIndex] || "" : "",
-      ok: chosen === correctIndex,
+      ok: chosen >= 0 && correctIndex >= 0 && chosen === correctIndex,
       topic: question.tags?.[0]
     };
   });
 
-  const preserveReview = (payload: SubmitExamPayload, attemptId: string, score: number) => {
+  const preserveReview = (payload: SubmitExamPayload, attemptId: string, score: number,
+    serverReview?: Array<{ qid: string | number; chosen: number; correctIndex: number; ok: boolean }>) => {
+    // Đáp án chưa được máy chủ công bố không lưu vào Hồ sơ/cache/xem lại:
+    // chỉ giữ review khi máy chủ trả review theo chính sách kỳ.
+    if (!serverReview?.length) { setLastReviewPack(null); return; }
+    const reviewByQid = new Map(serverReview.map(item => [String(item.qid), item]));
     // Kết quả chính thức không lưu ở localStorage; reviewService chỉ giữ
     // trong bộ nhớ phiên cho tới khi máy chủ xác nhận lịch sử. Thi thử
     // được giữ bản xem lại trên thiết bị.
@@ -372,11 +459,19 @@ export default function OfficialExam({
       correct: payload.correct,
       wrong: payload.wrong,
       skip: payload.skip,
-      answers: payload.answers.map(answer => ({
-        ...answer,
-        qid: answer.qid,
-        explain: examQuestions.find(question => question.id === String(answer.qid))?.explanation || ""
-      }))
+      answers: payload.answers.map(answer => {
+        const published = reviewByQid.get(String(answer.qid));
+        return {
+          ...answer,
+          qid: answer.qid,
+          correctIndex: published ? published.correctIndex : -1,
+          correctText: published && published.correctIndex >= 0
+            ? answer.opts[published.correctIndex] || "" : "",
+          ok: published ? published.ok : false,
+          explain: published
+            ? examQuestions.find(question => question.id === String(answer.qid))?.explanation || "" : ""
+        };
+      })
     };
     reviewService.saveReviewPack(reviewPack);
     onSaveReview?.(reviewPack);
@@ -396,7 +491,7 @@ export default function OfficialExam({
       let finishedAttempt: ExamAttempt;
       if (selectedExam.backendExam) {
         // Máy chủ chấm và ghi lịch sử; điểm/xếp loại lấy từ máy chủ.
-        const result = await examService.submitExam(activeAttempt.id, runnerAnswers);
+        const result = await examService.submitExam(activeAttempt.id, runnerAnswers, { examId: selectedExam.bankId || selectedExam.id, remediationAssignmentId: activeAttempt.remediationAssignmentId });
         const score = roundScore(Number(result.score ?? result.attempt.score));
         finishedAttempt = {
           ...result.attempt, examId: selectedExam.id, score,
@@ -405,11 +500,15 @@ export default function OfficialExam({
           totalQuestions: result.attempt.totalQuestions || detail.length,
           answers: runnerAnswers
         };
-        setLastResult({ correct: finishedAttempt.correctCount, wrong: finishedAttempt.wrongCount, skip, total: detail.length });
+        setLastResult({ correct: finishedAttempt.correctCount, wrong: finishedAttempt.wrongCount,
+          skip: Math.max(0, (finishedAttempt.totalQuestions || detail.length) - finishedAttempt.correctCount - finishedAttempt.wrongCount),
+          total: finishedAttempt.totalQuestions || detail.length });
       } else {
         if (selectedExam.bankId.startsWith("fallback_")) throw new Error("Nguồn đề dự phòng không được dùng cho kiểm tra chính thức.");
-        const correct = detail.filter(answer => answer.ok).length;
-        const wrong = detail.length - correct - skip;
+        // Không tự chấm từ đáp án chưa công bố; correct/wrong để 0 làm
+        // trường tương thích, máy chủ chấm và trả số câu xác nhận.
+        const correct = 0;
+        const wrong = 0;
         const payload: SubmitExamPayload = {
           action: "submit", attemptId: activeAttempt.id, bankId: selectedExam.bankId,
           userId: user.id, username: user.email, userName: user.fullName,
@@ -419,23 +518,33 @@ export default function OfficialExam({
           userAgent: navigator.userAgent, answers: detail,
           extra: {
             mode, apiSource: selectedExam.apiSource, title: selectedExam.title,
-            target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || eligibleTargets(selectedExam, user)[0]?.key || ""
+            target: selectedTargets[`${selectedExam.apiSource}:${selectedExam.bankId}`] || selectedTargets[selectedExam.bankId] || eligibleTargets(selectedExam, user, userUnitName)[0]?.key || ""
           }
         };
         const response = await examService.submitExamResult(payload);
-        // Điểm máy chủ xác nhận là căn cứ; chỉ khi máy chủ không trả điểm
-        // mới hiển thị điểm tính từ đáp án đã nộp kèm kỳ này.
-        const score = roundScore(Number(response.score ?? (detail.length ? correct / detail.length * 10 : 0)));
-        preserveReview(payload, response.attemptId || activeAttempt.id, score);
+        // Điểm/số câu máy chủ chấm là căn cứ (đáp án đúng không xuống thiết
+        // bị ở nguồn ngân hàng máy chủ); chỉ khi máy chủ không trả số câu
+        // mới hiển thị số tính từ đáp án đã nộp kèm kỳ này.
+        const serverCorrect = Number(response.correct);
+        const serverWrong = Number(response.wrong);
+        const serverSkip = Number(response.skip);
+        const serverTotal = Number(response.total ?? detail.length);
+        if (!response.attemptId || ![serverCorrect, serverWrong, serverSkip].every(Number.isFinite)
+          || serverCorrect + serverWrong + serverSkip !== serverTotal || serverTotal !== detail.length) {
+          throw new Error("Máy chủ chưa xác nhận đủ đúng/sai/bỏ trống khớp tổng số câu; bài làm vẫn được giữ để thử lại.");
+        }
+        const score = roundScore(Number(response.score ?? (serverTotal ? serverCorrect / serverTotal * 10 : 0)));
+        preserveReview({ ...payload, correct: serverCorrect, wrong: serverWrong, skip: serverSkip },
+          response.attemptId, score, (response as any).review);
         finishedAttempt = {
-          ...activeAttempt, id: response.attemptId || activeAttempt.id,
+          ...activeAttempt, id: response.attemptId,
           submittedAt: response.ts || new Date().toISOString(), score,
-          correctCount: correct, wrongCount: wrong,
+          correctCount: serverCorrect, wrongCount: serverWrong, skipCount: serverSkip,
           classification: response.classification || classifyOfficialScore(score),
           passed: isOfficialPass(score), status: "submitted", answers: runnerAnswers,
           assessmentType: mode, gradedByBackend: true, totalQuestions: detail.length
         };
-        setLastResult({ correct, wrong, skip, total: detail.length });
+        setLastResult({ correct: serverCorrect, wrong: serverWrong, skip: serverSkip, total: detail.length });
       }
       try {
         const examKey = `${selectedExam.backendExam ? "backend" : selectedExam.apiSource}:${selectedExam.bankId || selectedExam.id}`;
@@ -461,14 +570,20 @@ export default function OfficialExam({
     .map((question, index) => runnerAnswers[question.id]?.length ? null : index + 1)
     .filter((value): value is number => value !== null);
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  // Chỉ lượt đã nộp/đã chấm do máy chủ ghi nhận, đúng loại kỳ; ôn tập,
+  // lượt chờ xác nhận hay điểm không hợp lệ không thành kết quả hiển thị.
+  const gradedAttempt = (attempt: ExamAttempt) =>
+    ["submitted", "graded", "reviewed"].includes(String(attempt.status))
+    && attempt.gradedByBackend !== false && attemptScore(attempt) !== null
+    && ["official", "mock"].includes(resolveAttemptKind(attempt, exams) || "");
   const userAttemptsFor = (examId: string) => dedupeAttempts([
     ...(activeAttempt?.examId === examId && activeAttempt.status !== "in_progress" ? [activeAttempt] : []),
-    ...attempts.filter(attempt => attempt.userId === user.id && attempt.examId === examId && attempt.status !== "in_progress")
+    ...attempts.filter(attempt => attempt.userId === user.id && attempt.examId === examId && gradedAttempt(attempt))
   ]).sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
   const getUserAttempt = (examId: string) => userAttemptsFor(examId)[0];
   const myHistory = dedupeAttempts([
     ...(activeAttempt && activeAttempt.status !== "in_progress" ? [activeAttempt] : []),
-    ...attempts.filter(attempt => attempt.userId === user.id && attempt.status !== "in_progress")
+    ...attempts.filter(attempt => attempt.userId === user.id && gradedAttempt(attempt))
   ]).sort((a, b) => String(b.submittedAt || b.startedAt).localeCompare(String(a.submittedAt || a.startedAt)));
   const handleBackToList = () => { setSelectedExam(null); setExamMode("list"); onClearExamArg(); scrollAppToTop(); };
   const resultAttempt = examMode === "result" && selectedExam ? getUserAttempt(selectedExam.bankId || selectedExam.id) : undefined;
@@ -484,7 +599,7 @@ export default function OfficialExam({
 
   if (examMode === "runner" && selectedExam) {
     const currentQuestion = examQuestions[currentQIdx];
-    if (!currentQuestion) return <div className="bg-white rounded-2xl p-6 text-center text-xs">Đang chuẩn bị bài kiểm tra...</div>;
+    if (!currentQuestion) return <div className="bg-white rounded-[10px] p-6 text-center text-xs">Đang chuẩn bị bài kiểm tra...</div>;
     return (
       <AppPage variant="plain" id="exam-fullscreen-runner">
         <AppContainer bleed>
@@ -493,34 +608,34 @@ export default function OfficialExam({
         {draftNotice && <Alert variant="info" description={draftNotice} />}
         {submitError && <Alert variant="danger" title="Chưa nộp được bài" description={`${submitError}. Bài làm vẫn đang được giữ trên màn hình để thử lại.`} />}
         <div className="pixel-surface-flat flex min-h-11 items-center justify-between p-3">
-          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-red-50 text-red-700 text-caption font-extrabold rounded uppercase">{examAssessmentType(selectedExam) === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-xs font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
-          <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={() => setConfirmExitModal(true)} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Thoát bài</button><div className="flex items-center gap-1 bg-red-700 text-white px-3 py-1.5 rounded-xl font-mono font-extrabold text-xs"><Timer size={13} />{formatTime(timeLeft)}</div></div>
+          <div className="min-w-0"><span className="inline-flex px-2 py-0.5 bg-[var(--brand-warm)] text-[var(--app-color-brand-primary-dark)] text-caption font-extrabold rounded uppercase">{examAssessmentType(selectedExam) === "mock" ? "Thi thử" : "Kiểm tra chính thức"}</span><h3 className="text-sm font-bold text-[var(--app-color-text-primary)] line-clamp-1 mt-0.5">{cleanExamTitle(selectedExam.title)}</h3></div>
+          <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={() => setConfirmExitModal(true)} className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Thoát bài</button><div className="flex items-center gap-1 bg-[var(--app-color-brand-primary-dark)] text-white px-3 py-1.5 rounded-[9px] font-mono font-extrabold text-xs"><Timer size={13} />{formatTime(timeLeft)}</div></div>
         </div>
         <div className="flex items-center justify-between text-caption text-[var(--app-color-text-muted)] font-extrabold px-1" role="status"><span>Đã trả lời {answeredQuestionCount}/{examQuestions.length} · Còn {unansweredQuestionNumbers.length} câu trống</span><span>TIẾN ĐỘ {formatPercentVi(progressPercent(answeredQuestionCount, examQuestions.length))}</span></div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${progressPercent(answeredQuestionCount, examQuestions.length)}%` }} /></div>
+        <div className="h-2 overflow-hidden rounded-full bg-[var(--app-color-surface-soft)]" role="progressbar" aria-label={`Đã trả lời ${answeredQuestionCount} trên ${examQuestions.length} câu`} aria-valuemin={0} aria-valuemax={examQuestions.length} aria-valuenow={answeredQuestionCount}><div className="h-full rounded-full bg-[var(--app-color-brand-primary)] transition-all" style={{ width: `${progressPercent(answeredQuestionCount, examQuestions.length)}%` }} /></div>
         <div className="pixel-surface space-y-3 p-3">
-          <div><span className="inline-block px-1.5 py-0.5 bg-slate-100 text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="text-sm font-extrabold text-[var(--app-color-text-primary)] leading-snug mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
+          <div><span className="inline-block px-1.5 py-0.5 bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] text-caption font-extrabold rounded uppercase">Câu {currentQIdx + 1} / {examQuestions.length}</span><h4 className="app-question-text font-extrabold text-[var(--app-color-text-primary)] mt-2">{stripLeadingQuestionNumber(currentQuestion.questionText)}</h4></div>
           <div className="space-y-2">
-            {currentQuestion.options.map((option, index) => {
+            {(Array.isArray(currentQuestion.options) ? currentQuestion.options : []).map((option, index) => {
               const selected = runnerAnswers[currentQuestion.id]?.includes(index) || false;
-              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-2xl text-left text-xs transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-red-50 text-red-950 font-bold ring-1 ring-red-400" : "bg-slate-50 text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-red-700 text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
+              return <button key={index} type="button" aria-pressed={selected} onClick={() => handleOptionSelect(currentQuestion.id, index, currentQuestion.type)} className={`w-full p-3 rounded-[10px] text-left text-base leading-relaxed transition min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${selected ? "bg-[var(--brand-warm)] text-[var(--app-color-brand-primary-dark)] font-bold ring-1 ring-[var(--app-color-brand-primary)]" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)]"}`}><span className={`inline-flex w-5 h-5 mr-2.5 rounded-full items-center justify-center text-caption font-extrabold ${selected ? "bg-[var(--app-color-brand-primary)] text-white" : "bg-white text-[var(--app-color-text-muted)]"}`}>{String.fromCharCode(65 + index)}</span>{formatOptionText(option, index)}</button>;
             })}
           </div>
           <div className="pt-1 flex justify-between gap-2.5">
-            <button onClick={() => setCurrentQIdx(previous => Math.max(0, previous - 1))} disabled={currentQIdx === 0} className="px-4 py-3 bg-slate-100 disabled:opacity-40 text-xs font-bold rounded-xl">Câu trước</button>
-            {currentQIdx < examQuestions.length - 1 ? <button onClick={() => setCurrentQIdx(previous => previous + 1)} className="px-4 py-3 bg-red-800 text-white text-xs font-bold rounded-xl">Câu tiếp theo</button> : <button onClick={() => setConfirmSubmitModal(true)} className="px-5 py-3 bg-red-700 text-white font-extrabold text-xs rounded-xl">Nộp bài</button>}
+            <button type="button" onClick={() => setCurrentQIdx(previous => Math.max(0, previous - 1))} disabled={currentQIdx === 0} className="px-4 py-3 bg-[var(--app-color-surface-soft)] disabled:opacity-40 text-xs font-bold rounded-[9px]">Câu trước</button>
+            {currentQIdx < examQuestions.length - 1 ? <button type="button" onClick={() => setCurrentQIdx(previous => previous + 1)} className="px-4 py-3 bg-[var(--app-color-brand-primary)] text-white text-xs font-bold rounded-[9px]">Câu tiếp theo</button> : <button type="button" onClick={() => setConfirmSubmitModal(true)} className="px-5 py-3 bg-[var(--app-color-brand-primary)] text-white font-extrabold text-xs rounded-[9px]">Nộp bài</button>}
           </div>
         </div>
         <div className="pixel-surface space-y-2.5 p-3">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-[var(--app-color-text-muted)]" aria-label="Chú thích trạng thái câu hỏi">
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-red-700" />Câu đang làm</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-bold text-[var(--app-color-text-muted)]" aria-label="Chú thích trạng thái câu hỏi">
+            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[var(--app-color-brand-primary)]" />Câu đang làm</span>
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-green-200" />Đã trả lời</span>
             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-slate-200" />Chưa trả lời</span>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-10">{examQuestions.map((question, index) => <button key={question.id} type="button" aria-label={`Câu ${index + 1}${runnerAnswers[question.id]?.length ? ", đã trả lời" : ", chưa trả lời"}`} aria-current={currentQIdx === index ? "true" : undefined} onClick={() => setCurrentQIdx(index)} className={`h-11 text-xs font-extrabold rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${currentQIdx === index ? "bg-red-700 text-white" : runnerAnswers[question.id]?.length ? "bg-green-50 text-green-800" : "bg-slate-50 text-[var(--app-color-text-muted)]"}`}>{index + 1}</button>)}</div>
+          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-10">{examQuestions.map((question, index) => <button key={question.id} type="button" aria-label={`Câu ${index + 1}${runnerAnswers[question.id]?.length ? ", đã trả lời" : ", chưa trả lời"}`} aria-current={currentQIdx === index ? "true" : undefined} onClick={() => setCurrentQIdx(index)} className={`h-11 text-xs font-extrabold rounded-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] ${currentQIdx === index ? "bg-[var(--app-color-brand-primary)] text-white" : runnerAnswers[question.id]?.length ? "bg-green-50 text-green-800" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}>{index + 1}</button>)}</div>
         </div>
-        {confirmExitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" /><h4 className="text-sm font-extrabold">Thoát bài đang làm?</h4><p className="text-xs text-[var(--app-color-text-muted)]">Bài làm chưa được nộp và chưa ghi nhận kết quả. Đáp án đã chọn được giữ làm nháp để mở lại đúng lượt này trong thời gian kỳ còn mở.</p><div className="flex gap-2"><button onClick={() => setConfirmExitModal(false)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Tiếp tục làm</button><button onClick={() => { setConfirmExitModal(false); handleBackToList(); }} className="flex-1 py-3 bg-red-700 text-white rounded-xl text-xs font-extrabold">Thoát, không nộp</button></div></div></div>}
-        {confirmSubmitModal && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><AlertTriangle size={32} className="text-red-600 mx-auto" /><h4 className="text-sm font-extrabold">Xác nhận nộp bài?</h4><p className="text-xs text-[var(--app-color-text-muted)]">Đã trả lời {answeredQuestionCount}/{examQuestions.length} câu.{unansweredQuestionNumbers.length ? ` Câu chưa trả lời: ${unansweredQuestionNumbers.join(", ")}.` : " Tất cả câu đã có đáp án."}</p><div className="flex gap-2"><button disabled={submitting} onClick={() => setConfirmSubmitModal(false)} className="flex-1 py-3 bg-slate-100 disabled:opacity-50 rounded-xl text-xs font-bold">Rà soát lại</button><button disabled={submitting} onClick={() => void handleSubmitExam(true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{submitting ? "Đang nộp..." : "Nộp bài ngay"}</button></div></div></div>}
+        <ConfirmDialog open={confirmExitModal} title="Thoát bài đang làm?" description="Bài làm chưa được nộp và chưa ghi nhận kết quả. Đáp án đã chọn được giữ làm nháp để mở lại đúng lượt này trong thời gian kỳ còn mở." confirmLabel="Thoát, không nộp" cancelLabel="Tiếp tục làm" danger onCancel={() => setConfirmExitModal(false)} onConfirm={() => { setConfirmExitModal(false); handleBackToList(); }} />
+        <ConfirmDialog open={confirmSubmitModal} title="Xác nhận nộp bài?" description={`Đã trả lời ${answeredQuestionCount}/${examQuestions.length} câu.${unansweredQuestionNumbers.length ? ` Còn ${unansweredQuestionNumbers.length} câu chưa trả lời: ${unansweredQuestionNumbers.join(", ")}.` : " Tất cả câu đã có đáp án."} Thời gian còn lại ${formatTime(timeLeft)}.`} confirmLabel={submitting ? "Đang nộp…" : "Nộp bài ngay"} cancelLabel="Rà soát lại" loading={submitting} onCancel={() => setConfirmSubmitModal(false)} onConfirm={() => void handleSubmitExam(true)} />
           </AppStack>
         </AppContainer>
       </AppPage>
@@ -529,44 +644,55 @@ export default function OfficialExam({
 
   if (examMode === "result" && selectedExam) {
     const attempt = getUserAttempt(selectedExam.bankId || selectedExam.id);
-    const classification = attempt ? (attempt.classification || classifyOfficialScore(attempt.score)) : null;
+    const classification = attempt ? (classifyOfficialScore(attempt.score)) : null;
     const passed = attempt ? isOfficialPass(attempt.score) : false;
     const examHistory = userAttemptsFor(selectedExam.bankId || selectedExam.id);
     return (
       <AppPage variant="plain" id="exam-result-box">
         <AppContainer bleed>
           <AppStack gap="md">
-        <div className="bg-white rounded-2xl p-3 flex justify-between"><button onClick={handleBackToList} className="flex items-center gap-1 text-xs font-extrabold text-red-800"><ArrowLeft size={16} />DANH SÁCH THI</button><span className="text-caption text-[var(--app-color-text-muted)] font-extrabold">KẾT QUẢ</span></div>
+        <div><button type="button" onClick={handleBackToList} className="flex min-h-11 items-center gap-1 px-1 text-sm font-extrabold text-[var(--app-color-brand-primary)]"><ArrowLeft size={16} aria-hidden="true" />Danh sách kiểm tra</button></div>
         {submitError && <Alert variant="warning" description={`Kết quả được giữ trên thiết bị để xem lại nhưng chưa được ghi nhận: ${submitError}`} />}
         <div className="pixel-surface space-y-3 p-3 text-center">
           <Award size={42} className={passed ? "text-green-600 mx-auto" : "text-red-600 mx-auto"} />
           <div><h2 className="text-base font-extrabold">Kết quả {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: examAssessmentType(selectedExam), remediationAssignmentId: attempt?.remediationAssignmentId, baselineAttemptId: attempt?.baselineAttemptId })]}</h2><p className="text-caption text-[var(--app-color-text-muted)] mt-1">{cleanExamTitle(selectedExam.title)}</p></div>
-          <div className="p-2.5 rounded-2xl bg-slate-50 text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
-            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? new Date(attempt.submittedAt).toLocaleString("vi-VN") : "Chưa ghi nhận"}</p>
-            {attempt && <p><span className="font-extrabold">Mã lượt:</span> {attempt.id} · {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
+          <div className="p-2.5 rounded-[10px] bg-[var(--app-color-surface-soft)] text-left text-caption text-[var(--app-color-text-secondary)] space-y-1">
+            <p><span className="font-extrabold">Thời điểm nộp:</span> {attempt?.submittedAt ? formatViDateTime(attempt.submittedAt, "Chưa ghi nhận") : "Chưa ghi nhận"}</p>
+            {attempt && <p><span className="font-extrabold">Loại lượt:</span> {LEARNER_EXAM_KIND_LABELS[learnerExamKind({ assessmentType: attempt.assessmentType || examAssessmentType(selectedExam), remediationAssignmentId: attempt.remediationAssignmentId, baselineAttemptId: attempt.baselineAttemptId })]}{examAssessmentType(selectedExam) === "mock" ? " (không vào sổ chính thức)" : ""}</p>}
             {lastResult && <p>Đúng {lastResult.correct} · Sai {lastResult.wrong} · Bỏ trống {lastResult.skip} / {lastResult.total} câu</p>}
           </div>
-          <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "CHƯA CÓ KẾT QUẢ"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? `${roundScore(attempt.score)}/10` : "Chưa có"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Thang xếp loại</p><p className="text-caption font-bold">Giỏi 8–10 · Khá 6,6–&lt;8 · Đạt 5–&lt;6,6 · Không đạt &lt;5</p></div></div>
-          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : item.startedAt} · {roundScore(item.score)}/10 · {item.classification || classifyOfficialScore(item.score)} · {item.id}</p>)}</div>}
+          <div className="grid grid-cols-2 gap-3 bg-[var(--app-color-surface-soft)] p-4 rounded-[10px]"><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Xếp loại</p><p className={attempt ? (passed ? "font-extrabold text-green-700" : "font-extrabold text-red-700") : "font-extrabold"}>{classification || "Chưa có kết quả"}</p></div><div><p className="text-caption uppercase text-[var(--app-color-text-muted)]">Điểm</p><p className="font-extrabold">{attempt ? formatViScore(attempt.score) : "Chưa có"}</p></div></div>
+          {examHistory.length > 1 && <div className="text-left space-y-1"><p className="text-xs font-extrabold">Lịch sử lượt làm kỳ này ({examHistory.length})</p>{examHistory.map(item => <p key={item.id} className="text-caption text-[var(--app-color-text-secondary)]">{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : formatViDateTime(item.startedAt, "Chưa ghi thời điểm")} · {formatViScore(item.score)} · {classifyOfficialScore(item.score)}</p>)}</div>}
           {examAssessmentType(selectedExam) === "official" && attempt && <p className="text-caption text-[var(--app-color-text-muted)]">Kiểm tra chính thức chỉ làm một lượt. Kiểm tra lại/phúc khảo thực hiện qua hồ sơ của cán bộ quản lý, không tự mở lượt mới và không tự thay đổi kết quả gốc.</p>}
+          {attempt && !passed && (
+            <section className="rounded-[10px] bg-amber-50 p-3 text-left text-sm" aria-label="Hướng dẫn củng cố sau kiểm tra">
+              <p className="font-extrabold">Nội dung cần củng cố</p>
+              <p className="mt-1">{(reviewDetail?.weakTopics || []).length
+                ? `Nhóm còn yếu: ${(reviewDetail.weakTopics || []).map((item: any) => item.topicTitle || "Nhóm nội dung cần củng cố").join("; ")}.`
+                : "Đồng chí ôn lại tài liệu và câu chưa đúng trong khu vực Ôn tập."}</p>
+              <p className="mt-1">{remediationTasks.length
+                ? `Đã có ${remediationTasks.length} nhiệm vụ khắc phục đang mở; hoàn thành nhiệm vụ trước khi kiểm tra lại theo quy trình quản lý.`
+                : "Chưa có nhiệm vụ khắc phục được giao. Kiểm tra lại chỉ thực hiện khi cán bộ quản lý giao theo quy trình, không tự mở lượt mới."}</p>
+              <button type="button" onClick={() => onNavigate("quiz", remediationTasks[0] ? { assignmentId: remediationTasks[0].id, topicId: remediationTasks[0].topicId, kind: "remediation" } : undefined)} className="mt-2 min-h-11 rounded-[9px] bg-white px-4 font-extrabold">Mở ôn tập củng cố</button>
+            </section>
+          )}
           {!canReviewExamAnswers(selectedExam) ? (
-            <p className="rounded-2xl bg-slate-50 p-3 text-left text-sm font-semibold">
+            <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-left text-sm font-semibold">
               Kỳ này không cho xem lại đáp án đúng/giải thích. Đồng chí chỉ xem điểm, xếp loại và lịch sử lượt làm đã ghi nhận; nội dung cần củng cố xem ở khu vực Ôn tập khi cán bộ giao nhiệm vụ khắc phục.
             </p>
           ) : examQuestions.length ? (
-          <div className="text-left space-y-2">
+          <details className="text-left"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Xem lại từng câu ({examQuestions.length})</summary><div className="mt-2 space-y-2">
             {examQuestions.map((question, index) => {
-              const chosen = attempt?.answers[question.id]?.[0] ?? -1;
-              const correct = question.correctAnswers[0] ?? -1;
-              const ok = chosen === correct;
-              return <div key={question.id} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
+              const chosen = attempt?.answers?.[question.id]?.[0] ?? -1;
+              const correct = question.correctAnswers?.[0] ?? -1;
+              const ok = chosen >= 0 && correct >= 0 && chosen === correct;
+              return <div key={question.id} className="p-3 bg-[var(--app-color-surface-soft)] border rounded-[10px] text-body-s space-y-1"><p className="font-bold">Câu {index + 1}. {stripLeadingQuestionNumber(question.questionText)}</p><p className={ok ? "text-green-700" : "text-red-700"}>{ok ? <CheckCircle size={12} className="inline mr-1" /> : <AlertTriangle size={12} className="inline mr-1" />}Đã chọn: {chosen >= 0 ? formatOptionText(question.options[chosen], chosen) : "Bỏ trống"}</p><p className="text-[var(--app-color-text-secondary)]">Đáp án đúng: {correct >= 0 ? formatOptionText(question.options[correct], correct) : "Máy chủ giữ đáp án; xem giải thích ở mục Hồ sơ nếu kỳ cho phép xem lại"}</p>{question.explanation ? <p className="text-[var(--app-color-text-secondary)]">Giải thích: {question.explanation}</p> : <p className="text-[var(--app-color-text-muted)]">Chưa có giải thích đã xác nhận cho câu này.</p>}<p className="text-[var(--app-color-text-muted)]">Chủ đề: {question.topicTitle || question.tags?.[0] || "—"}{question.lessonTitle ? ` · Bài giảng: ${question.lessonTitle}` : ""}{question.source ? ` · Nguồn: ${question.source}` : ""}{question.versionLabel ? ` · Phiên bản: ${question.versionLabel}` : ""}</p></div>;
             })}
-          </div>
+          </div></details>
           ) : reviewDetail ? (
-            <div className="text-left space-y-2">
-              <p className="text-sm font-extrabold">Câu chưa đúng cần củng cố ({reviewDetail.wrongAnswers?.length || 0})</p>
+            <details className="text-left"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Câu chưa đúng cần củng cố ({reviewDetail.wrongAnswers?.length || 0})</summary><div className="mt-2 space-y-2">
               {(reviewDetail.wrongAnswers || []).map((item: any, index: number) => (
-                <div key={item.questionId || index} className="p-3 bg-slate-50 border rounded-2xl text-body-s space-y-1">
+                <div key={item.questionId || index} className="p-3 bg-[var(--app-color-surface-soft)] border rounded-[10px] text-body-s space-y-1">
                   <p className="font-bold">{item.questionText || `Câu ${index + 1}`}</p>
                   <p className="text-red-700">Đã chọn: {item.selectedAnswers?.length ? item.selectedAnswers.map((i: number) => formatOptionText(item.options?.[i] || "", i)).join("; ") : "Bỏ trống"}</p>
                   <p>Đáp án đúng: {(item.correctAnswers || []).map((i: number) => formatOptionText(item.options?.[i] || "", i)).join("; ")}</p>
@@ -575,21 +701,23 @@ export default function OfficialExam({
                 </div>
               ))}
               {(reviewDetail.weakTopics || []).length > 0 && (
-                <p className="text-sm font-semibold">Nhóm còn yếu: {reviewDetail.weakTopics.map((item: any) => `${item.topicTitle || item.topicId} (${item.wrong}/${item.total} câu chưa đúng)`).join("; ")}</p>
+                <p className="text-sm font-semibold">Nhóm còn yếu: {reviewDetail.weakTopics.map((item: any) => `${item.topicTitle || "Nhóm nội dung cần củng cố"} (${item.wrong}/${item.total} câu chưa đúng)`).join("; ")}</p>
               )}
-            </div>
+            </div></details>
           ) : (
-            <p className="rounded-2xl bg-slate-50 p-3 text-left text-sm font-semibold">
+            <p className="rounded-[10px] bg-[var(--app-color-surface-soft)] p-3 text-left text-sm font-semibold">
               {reviewError || "Phần xem lại từng câu của lượt này chưa tải được từ máy chủ; điểm, xếp loại và lịch sử ở trên là kết quả đã ghi nhận."}
             </p>
           )}
           <div className="grid grid-cols-1 gap-2">
-            {canReviewExamAnswers(selectedExam) && <button onClick={() => onNavigate("ranking", lastReviewPack)} className="w-full py-3 bg-red-700 text-white font-bold text-xs rounded-xl">Xem lại và giải thích</button>}
-            <button onClick={handleBackToList} className="w-full py-3 bg-slate-800 text-white font-bold text-xs rounded-xl">Trở lại danh sách</button>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button type="button" onClick={() => onNavigate("learning")} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Ôn lại tài liệu</button>
-              <button type="button" onClick={() => onNavigate("quiz")} className="min-h-11 rounded-xl border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold text-[var(--app-color-text-secondary)]">Luyện trắc nghiệm</button>
-            </div>
+            {canReviewExamAnswers(selectedExam) && <button type="button" onClick={() => onNavigate("ranking", lastReviewPack)} className="min-h-11 w-full border border-[var(--app-color-border)] bg-white px-3 text-sm font-extrabold text-[var(--app-color-brand-primary)] rounded-[9px]">Xem lại trong Hồ sơ</button>}
+            {examAssessmentType(selectedExam) === "official" && !selectedExam.backendExam && attempt && historyDisplay.verified && (
+              <button type="button" disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(selectedExam, false, undefined, true)} className="w-full min-h-11 py-3 bg-[var(--app-color-brand-primary)] text-white font-bold text-sm rounded-[9px] disabled:opacity-50">
+                {startingExamKey ? "Đang kiểm tra phép…" : "Kiểm tra lại (chỉ khi đã được quản lý cấp phép)"}
+              </button>
+            )}
+            {startError && <Alert variant="danger" title="Chưa mở được lượt kiểm tra lại" description={startError} />}
+            <button type="button" onClick={handleBackToList} className="min-h-11 w-full border border-[var(--app-color-border)] bg-white px-3 text-sm font-extrabold rounded-[9px]">Trở lại danh sách</button>
           </div>
         </div>
           </AppStack>
@@ -607,8 +735,7 @@ export default function OfficialExam({
       <AppContainer bleed>
         <AppStack gap="xl">
       <header>
-        <h2 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h2>
-        <p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Chọn kỳ đang mở để bắt đầu.</p>
+        <h1 className="text-2xl font-extrabold text-[var(--app-color-text-primary)]">Kiểm tra</h1>
       </header>
       {(sourceErrors.mock || sourceErrors.official) && !examsLoadError && (
         <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role="alert">
@@ -616,7 +743,15 @@ export default function OfficialExam({
           <Button type="button" variant="secondary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại</Button>
         </div>
       )}
-      <p className="text-caption font-semibold text-[var(--app-color-text-muted)]">Ôn tập ở khu vực Ôn tập · Thi thử để ôn luyện, không vào sổ kết quả chính thức · Kiểm tra chính thức một lượt · Kiểm tra lại sau nhiệm vụ khắc phục đã hoàn thành. Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</p>
+      {!historyDisplay.verified && historyDisplay.notice && (
+        <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role={historyDisplay.canRetry ? "alert" : "status"}>
+          <p className="text-xs font-bold text-amber-900">{historyDisplay.notice}</p>
+          {historyDisplay.canRetry && onRetryExamHistory && (
+            <Button type="button" variant="secondary" size="sm" onClick={onRetryExamHistory}>Thử lại tải lịch sử</Button>
+          )}
+        </div>
+      )}
+      <details className="text-sm text-[var(--app-color-text-muted)]"><summary className="flex min-h-11 cursor-pointer items-center font-bold text-[var(--app-color-text-secondary)]">Quy định chung</summary><ul className="list-disc space-y-1 pl-5"><li>Thi thử không vào sổ kết quả chính thức.</li><li>Kiểm tra chính thức làm một lượt; kiểm tra lại sau nhiệm vụ khắc phục đã hoàn thành.</li><li>Xếp loại: Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.</li></ul></details>
       {remediationTasks.length > 0 && (
         <div className="pixel-surface-flat flex flex-wrap items-center justify-between gap-2 p-3" role="status">
           <p className="text-xs font-bold">Đồng chí có {remediationTasks.length} nhiệm vụ khắc phục đang mở. Hoàn thành ôn tập khắc phục trước khi kiểm tra lại.</p>
@@ -624,7 +759,7 @@ export default function OfficialExam({
         </div>
       )}
       {startError && <Alert variant="danger" title="Chưa mở được bài" description={startError} />}
-      {examsLoading && (
+      {examsLoading && availableExams.length === 0 && (
         <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status">
           Đang tải danh sách Thi thử và Kiểm tra chính thức...
         </div>
@@ -637,8 +772,8 @@ export default function OfficialExam({
           action={<div className="flex flex-wrap justify-center gap-2"><Button type="button" variant="primary" size="sm" onClick={() => setReloadKey(key => key + 1)}>Tải lại danh sách</Button><Button type="button" variant="secondary" size="sm" onClick={() => onNavigate("quiz")}>Ôn trắc nghiệm</Button></div>}
         />
       )}
-      {pendingStartExam && <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"><div className="app-overlay max-w-sm w-full p-5 space-y-4 text-center"><ClipboardList size={32} className="text-red-700 mx-auto" /><h4 className="text-sm font-extrabold">Bắt đầu thi thử?</h4><p className="text-xs text-[var(--app-color-text-muted)]">{cleanExamTitle(pendingStartExam.title)} · {pendingStartExam.questionCount} câu · {Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.</p><div className="flex gap-2"><button onClick={() => setPendingStartExam(null)} className="flex-1 py-3 bg-slate-100 rounded-xl text-xs font-bold">Chưa bắt đầu</button><button disabled={Boolean(startingExamKey)} onClick={() => void handleStartExam(pendingStartExam, true)} className="flex-1 py-3 bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold">{startingExamKey ? "Đang mở..." : "Bắt đầu"}</button></div></div></div>}
-      {!examsLoading && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
+      {pendingStartExam && <ConfirmDialog open title="Bắt đầu thi thử?" description={`${cleanExamTitle(pendingStartExam.title)} · ${resolveExamQuestionCount(pendingStartExam, selectedTargets[`${pendingStartExam.backendExam ? "backend" : pendingStartExam.apiSource}:${pendingStartExam.bankId}`] || selectedTargets[pendingStartExam.bankId] || eligibleTargets(pendingStartExam, user)[0]?.key || "").label} · ${Math.ceil(pendingStartExam.durationSec / 60)} phút. Thời gian bắt đầu tính khi đồng chí xác nhận.`} confirmLabel={startingExamKey ? "Đang mở…" : "Bắt đầu"} cancelLabel="Chưa bắt đầu" loading={Boolean(startingExamKey)} onCancel={() => setPendingStartExam(null)} onConfirm={() => void handleStartExam(pendingStartExam, true)} />}
+      {!(examsLoading && availableExams.length === 0) && !(examsLoadError && availableExams.length === 0) && grouped.map(group => {
         const statusOf = (exam: UiExam) => examAvailability(exam).status;
         const statusOrder = { active: 0, scheduled: 1, unavailable: 2, closed: 3 } as const;
         const groupExams = availableExams
@@ -648,7 +783,7 @@ export default function OfficialExam({
             if (byStatus !== 0) return byStatus;
             const byAudience = audiencePriority(examAudienceFit(a)) - audiencePriority(examAudienceFit(b));
             if (byAudience !== 0) return byAudience;
-            return new Date(b.startDate).getTime() - new Date(a.startDate).getTime();
+            return (examWindowTime(b.startDate) ?? 0) - (examWindowTime(a.startDate) ?? 0);
           });
         const currentExams = groupExams.filter(exam => statusOf(exam) !== "closed");
         const historyExams = groupExams.filter(exam => statusOf(exam) === "closed");
@@ -656,9 +791,13 @@ export default function OfficialExam({
           const attempt = getUserAttempt(exam.bankId || exam.id);
           const cardStatus = statusOf(exam);
           const examKey = `${exam.backendExam ? "backend" : exam.apiSource}:${exam.bankId}`;
-          const targets = eligibleTargets(exam, user);
+          const targets = eligibleTargets(exam, user, userUnitName);
           const selectedTarget = selectedTargets[examKey] || selectedTargets[exam.bankId] || targets[0]?.key || "";
-          const scopeBlocked = (exam.targets || []).length > 0 && targets.length === 0;
+          const scopeBlocked = !examEligibleForLearner(exam, { ...user, unitName: userUnitName });
+          const startBlockReason = examStartBlockReason({
+            exam, mode: group.mode === "mock" ? "mock" : "official", sourceErrors, examsLoading
+          });
+          const countResolution = resolveExamQuestionCount(exam, selectedTarget);
           const footer = (
             <div className="flex w-full flex-wrap items-center justify-end gap-2">
               {targets.length > 1 && cardStatus === "active" && (
@@ -671,21 +810,31 @@ export default function OfficialExam({
               {scopeBlocked && <span className="mr-auto text-caption font-bold text-red-700">Không thuộc diện đối tượng của đồng chí</span>}
               {attempt && (
                 <Button type="button" variant="secondary" size="sm" onClick={event => { event.stopPropagation(); setSelectedExam(exam); setActiveAttempt(attempt); setLastResult(null); setExamQuestions([]); setReviewDetail(null); setReviewError(""); setExamMode("result"); scrollAppToTop(); }}>
-                  Xem kết quả ({roundScore(attempt.score)}/10 · {attempt.classification || classifyOfficialScore(attempt.score)})
+                  Xem kết quả ({formatViScore(attempt.score)} · {classifyOfficialScore(attempt.score)})
                 </Button>
               )}
-              {cardStatus === "active" && !scopeBlocked && group.mode !== "mock" && attempt && exam.backendExam &&
-                completedRemediation.filter(task => exam.topicIds.includes(task.topicId)).map(task => (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && historyDisplay.verified && exam.backendExam &&
+                completedRemediation.filter(task => (exam.topicIds || []).includes(task.topicId)).map(task => (
                   <Button key={task.id} type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
                     onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, task.id); }}>
                     Kiểm tra lại sau khắc phục
                   </Button>
                 ))}
-              {cardStatus === "active" && !scopeBlocked && (group.mode === "mock" || !attempt) && (
+              {cardStatus === "active" && !scopeBlocked && !startBlockReason && countResolution.valid && group.mode !== "mock" && attempt && historyDisplay.verified && !exam.backendExam && completedRemediation.length > 0 && (
+                <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey}
+                  onClick={event => { event.stopPropagation(); void handleStartExam(exam, true, completedRemediation[0].id, true); }}>
+                  Kiểm tra lại (chỉ khi đã được quản lý cấp phép)
+                </Button>
+              )}
+              {cardStatus === "active" && !startBlockReason && countResolution.valid && (group.mode === "mock"
+                ? !scopeBlocked
+                : canStartOfficialExam({ history: historyDisplay, hasOfficialAttempt: Boolean(attempt), eligible: !scopeBlocked })) && (
                 <Button type="button" variant="primary" size="sm" loading={startingExamKey === examKey} onClick={event => { event.stopPropagation(); void handleStartExam(exam); }}>
                   {group.mode === "mock" ? (attempt ? "Thi thử lại" : "Bắt đầu thi thử") : "Bắt đầu kiểm tra chính thức"}
                 </Button>
               )}
+              {cardStatus === "active" && startBlockReason && <span className="mr-auto text-caption font-bold text-amber-900">Chưa xác nhận lại danh sách từ máy chủ — tải lại trước khi bắt đầu.</span>}
+              {cardStatus === "active" && !countResolution.valid && <span className="mr-auto text-caption font-bold text-red-700">{countResolution.blockReason}</span>}
               {cardStatus !== "active" && !attempt && <span className="text-caption font-bold text-[var(--app-color-text-muted)]">{examAvailability(exam).reason}</span>}
             </div>
           );
@@ -693,13 +842,14 @@ export default function OfficialExam({
             <ExamCard
               key={examKey}
               title={cleanExamTitle(exam.title)}
-              description={`${exam.description} ${group.mode === "mock" ? "Thi thử được làm lại, không vào sổ chính thức." : "Kiểm tra chính thức làm một lượt; kiểm tra lại qua nhiệm vụ khắc phục đã hoàn thành."} ${canReviewExamAnswers(exam) ? "Được xem lại đáp án sau khi nộp." : "Không xem lại đáp án đúng sau khi nộp."} Xếp loại Giỏi 8–10 · Khá 6,6–dưới 8 · Đạt 5–dưới 6,6 · Không đạt dưới 5.`}
+              description={exam.description}
               mode={group.mode === "mock" ? "mock" : "exam"}
               status={cardStatus}
               statusLabel={cardStatus === "active" ? "Đang diễn ra" : cardStatus === "scheduled" ? "Sắp diễn ra" : cardStatus === "closed" ? "Đã kết thúc" : "Chưa mở"}
               durationMinutes={Math.ceil(exam.durationSec / 60)}
-              questionCount={exam.questionCount}
-              timeWindowLabel={`${exam.startAtLocal || new Date(exam.startDate).toLocaleString("vi-VN")} — ${exam.endAtLocal || new Date(exam.endDate).toLocaleString("vi-VN")}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
+              questionCount={countResolution.count ?? undefined}
+              questionCountLabel={countResolution.label}
+              timeWindowLabel={`${examWindowRangeLabel(exam)}${targets.length ? ` · Diện: ${targets.map(t => t.label || t.key).join(", ")}` : ""}`}
               loading={startingExamKey === examKey}
               footer={footer}
             />
@@ -708,11 +858,14 @@ export default function OfficialExam({
         return (
           <section key={group.mode} className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
-              <h3 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h3>
-              <p className="text-[13px] font-medium text-[var(--app-color-text-muted)]">{currentExams.length} kỳ đang/sắp mở · {historyExams.length} kỳ đã kết thúc</p>
+              <h2 className="text-[17px] font-bold text-[var(--app-color-text-primary)]">{group.title}</h2>
             </div>
             {currentExams.length ? (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{currentExams.map(renderExamCard)}</div>
+            ) : examsLoading ? (
+              <div className="pixel-surface-flat p-5 text-center text-xs font-bold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">
+                Danh sách {group.title.toLocaleLowerCase("vi")} sẽ hiển thị khi cập nhật xong.
+              </div>
             ) : (
               <EmptyState
                 variant={group.mode === "mock" ? "exam" : "default"}
@@ -752,13 +905,13 @@ export default function OfficialExam({
       })}
       {!examsLoading && myHistory.length > 0 && (
         <section className="space-y-2" aria-label="Lịch sử kết quả của tôi">
-          <h3 className="text-[17px] font-bold">Lịch sử kết quả của tôi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-[17px] font-bold">Kết quả gần nhất</h3><button type="button" onClick={() => onNavigate("ranking")} className="min-h-11 px-2 text-sm font-bold text-[var(--app-color-brand-primary)]">Xem toàn bộ trong Hồ sơ</button></div>
           <div className="pixel-surface-flat divide-y">
-            {myHistory.map(item => (
+            {myHistory.slice(0, 3).map(item => (
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || item.examId}</span>
-                <span>{item.submittedAt ? new Date(item.submittedAt).toLocaleString("vi-VN") : "Chưa ghi thời điểm nộp"}</span>
-                <span className="font-extrabold">{roundScore(item.score)}/10 · {item.classification || classifyOfficialScore(item.score)}</span>
+                <span className="font-bold">{LEARNER_EXAM_KIND_LABELS[learnerExamKind(item)]} · {availableExams.find(exam => (exam.bankId || exam.id) === item.examId)?.title || "Kỳ kiểm tra"}</span>
+                <span>{item.submittedAt ? formatViDateTime(item.submittedAt, "Chưa ghi thời điểm nộp") : "Chưa ghi thời điểm nộp"}</span>
+                <span className="font-extrabold">{formatViScore(item.score)} · {classifyOfficialScore(item.score)}</span>
               </div>
             ))}
           </div>

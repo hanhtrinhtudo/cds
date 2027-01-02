@@ -1,12 +1,10 @@
 import { User } from "../types";
+import { previewEnvValue } from "../config/previewBackend";
 
 export type PoliticalAIMode = "FAST" | "DEEP" | "DRILL" | "EXPLAIN" | "POLICY" | "STUDY_PLAN";
 export type AISourceType = "learning" | "policy" | "exam" | "review";
 
 export interface PoliticalAIUser {
-  id: string;
-  name: string;
-  unit: string;
   role: string;
 }
 
@@ -38,6 +36,8 @@ export interface PoliticalAISource {
   versionLabel?: string;
   source?: string;
   scope?: string;
+  documentId?: string;
+  fileId?: string;
 }
 
 export interface PoliticalAIResponse {
@@ -47,6 +47,7 @@ export interface PoliticalAIResponse {
   model: string;
   provider: string;
   warnings: string[];
+  answerMode?: "grounded" | "general";
 }
 
 export type AIErrorCode =
@@ -62,7 +63,9 @@ export type AIErrorCode =
   | "AI_TIMEOUT"
   | "AI_NETWORK"
   | "AI_EMPTY_ANSWER"
-  | "AI_PROVIDER_ERROR";
+  | "AI_PROVIDER_ERROR"
+  | "AI_CONTEXT_UNAVAILABLE"
+  | "AI_RECORDS_UNAVAILABLE";
 
 export class AIError extends Error {
   code: AIErrorCode;
@@ -81,7 +84,7 @@ export class AIError extends Error {
   }
 }
 
-const env = (key: string) => String((import.meta as any).env?.[key] || "").trim();
+const env = (key: string) => previewEnvValue(key);
 const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
 
 /**
@@ -94,6 +97,7 @@ const isDevelopment = () => Boolean((import.meta as any).env?.DEV);
  */
 export const AI_FUNCTION_ENDPOINT = "/.netlify/functions/api/ai/chat";
 export const AI_FUNCTION_STATUS_ENDPOINT = "/.netlify/functions/api/ai/status";
+export const AI_FUNCTION_PRELOAD_ENDPOINT = "/.netlify/functions/api/ai/preload";
 /** Đường dự phòng khi chạy server Express local hoặc khi quản trị đã cấu hình redirect /api/*. */
 const AI_API_ENDPOINT = "/api/ai/chat";
 
@@ -118,6 +122,7 @@ export const getAIModel = () => env("VITE_AI_MODEL") || "gpt-4.1-mini";
 
 const normalizeSources = (value: unknown): PoliticalAISource[] => {
   if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
   return value.map(item => {
     const row = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
     const sourceType = ["learning", "policy", "exam", "review"].includes(String(row.type))
@@ -132,9 +137,20 @@ const normalizeSources = (value: unknown): PoliticalAISource[] => {
       title: [baseTitle, versionLabel ? `Phiên bản ${versionLabel}` : "", source ? `Nguồn: ${source}` : "", scope ? `Phạm vi: ${scope}` : ""]
         .filter(Boolean).join(" · "),
       id: row.id ? String(row.id) : undefined,
-      url: row.url ? String(row.url) : undefined,
+      documentId: row.documentId ? String(row.documentId) : undefined,
+      fileId: row.fileId ? String(row.fileId) : undefined,
+      url: row.url && /^https:\/\//i.test(String(row.url)) ? String(row.url) : undefined,
       versionLabel, source, scope
     };
+  }).filter(source => {
+    // Một tài liệu chỉ hiện một lần trong Nguồn tham khảo, kể cả khi máy
+    // chủ trả nhiều đoạn của cùng tài liệu (bản cũ/cache).
+    const key = String((source as any).documentId || (source as any).fileId || source.id || "")
+      .replace(/#c\d+$/, "") || source.title.toLowerCase();
+    const dedupeKey = source.id || (source as any).documentId || (source as any).fileId ? key : source.title.toLowerCase();
+    if (seen.has(dedupeKey)) return false;
+    seen.add(dedupeKey);
+    return true;
   });
 };
 
@@ -173,7 +189,10 @@ const extractAnswer = (result: unknown): { answer: string; data: Record<string, 
   return { answer, data: Object.keys(data).length ? data : root };
 };
 
-const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number): AIError => {
+const errorFromStatus = (status: number, serverCode?: string, upstreamStatus?: number, serverMessage?: string): AIError => {
+  if (serverCode === "AI_CONTEXT_UNAVAILABLE" || serverCode === "AI_RECORDS_UNAVAILABLE") {
+    return new AIError(serverCode, serverMessage || "Máy chủ học tập tạm thời chưa xác minh được phiên. Đồng chí vui lòng thử lại sau ít phút.", status, upstreamStatus);
+  }
   if (serverCode === "AI_KEY_MISPLACED") {
     return new AIError(
       "AI_KEY_MISPLACED",
@@ -293,7 +312,7 @@ const postAI = async (
   options: { sameOrigin: boolean }
 ): Promise<PoliticalAIResponse> => {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 45000);
+  const timeout = window.setTimeout(() => controller.abort(), 22000);
   let response: Response;
   try {
     const headers: Record<string, string> = {
@@ -343,7 +362,7 @@ const postAI = async (
   const upstreamStatus = Number(root.upstreamStatus || asRecord(root.error).upstreamStatus || 0) || undefined;
 
   if (!response.ok || root.ok === false || root.success === false) {
-    throw errorFromStatus(response.status || 502, serverCode || undefined, upstreamStatus);
+    throw errorFromStatus(response.status || 502, serverCode || undefined, upstreamStatus, String(root.message || asRecord(root.error).message || ""));
   }
 
   const { answer, data } = extractAnswer(result);
@@ -357,7 +376,8 @@ const postAI = async (
     mode: (data.mode || request.mode) as PoliticalAIMode,
     model: String(data.model || getAIModel() || ""),
     provider: String(data.provider || getAIProvider()),
-    warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : []
+    warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : [],
+    answerMode: data.answerMode === "general" || data.answerMode === "grounded" ? data.answerMode : undefined
   };
 };
 
@@ -377,9 +397,8 @@ const callAI = async (
     { url: AI_FUNCTION_ENDPOINT, sameOrigin: true },
     { url: AI_API_ENDPOINT, sameOrigin: true }
   ];
-  if (isAIGatewayConfigured()) {
-    attempts.push({ url: getAIGatewayUrl(), sameOrigin: false });
-  }
+  // WP-04 AI-03: no external gateway fallback. Unguarded gateway answers
+  // cannot prove approved-source, exam-state or privacy enforcement.
 
   let lastError: unknown = null;
   for (let index = 0; index < attempts.length; index += 1) {
@@ -399,20 +418,28 @@ const logDevelopmentError = (operation: string, error: unknown) => {
 };
 
 const withSafeLogging = async (operation: string, task: () => Promise<PoliticalAIResponse>) => {
+  const startedAt=Date.now();
   try {
     return await task();
   } catch (error) {
+    // Backend/catalog/Drive chập chờn thường qua ở lượt hai khi cache ấm.
+    // Chỉ thử lại đúng một lần với lỗi tạm thời; không retry unauthorized,
+    // cấu hình, quota hay rate-limit. Tin người học không bị nhân đôi vì
+    // UI chỉ thêm một tin và giữ nguyên request này.
+    const retryable=error instanceof AIError&&["AI_UPSTREAM","AI_NETWORK"].includes(error.code);
+    // Không tự retry sau timeout/chờ lâu: 45s + retry từng biến một lượt
+    // hỏi thành >60 giây blank. Chỉ retry lỗi nhanh, tổng vẫn <~25 giây;
+    // timeout hiện lỗi rõ + nút Thử lại thủ công, giữ nguyên câu hỏi.
+    if(retryable&&Date.now()-startedAt<6_000){
+      await new Promise(resolve=>window.setTimeout(resolve,800));
+      try{return await task();}catch(retryError){logDevelopmentError(operation,retryError);throw retryError;}
+    }
     logDevelopmentError(operation, error);
     throw error;
   }
 };
 
-export const toPoliticalAIUser = (user: User, unitName?: string): PoliticalAIUser => ({
-  id: user.id,
-  name: user.fullName,
-  unit: unitName || user.unitId,
-  role: user.role
-});
+export const toPoliticalAIUser = (user: User): PoliticalAIUser => ({ role: user.role });
 
 export type AIConfigurationProbe = "configured" | "not_configured" | "unknown";
 
@@ -452,6 +479,21 @@ export const aiService = {
     } finally {
       window.clearTimeout(timeout);
     }
+  },
+
+  /** Preload/index tài liệu ngay khi chọn; lỗi preload không chặn chat. */
+  preloadMaterial(material: { recordId?: string; fileId?: string; title?: string; topicId?: string; versionLabel?: string; source?: string }): void {
+    if (!material.fileId) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 26000);
+    const token = window.localStorage?.getItem("app_auth_token");
+    void fetch(AI_FUNCTION_PRELOAD_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(material),
+      cache: "no-store",
+      signal: controller.signal
+    }).catch(() => undefined).finally(() => window.clearTimeout(timeout));
   },
 
   async chatWithPoliticalAI(payload: PoliticalAIRequest): Promise<PoliticalAIResponse> {

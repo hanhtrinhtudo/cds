@@ -15,6 +15,9 @@ export interface PolicyDoc {
   pdf: string;
   documentKind: "official" | "related";
   sourceLabel: string;
+  effectiveDate: string;
+  signer: string;
+  statusLabel: string;
 }
 
 const MISSING_VALUES = new Set([
@@ -128,8 +131,10 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
     "Văn bản chính sách";
   // Chỉ ghi nguồn khi dữ liệu thật sự có nguồn; thiếu nguồn để trống để giao
   // diện nói rõ "chưa ghi nguồn" thay vì gán mặc định một ban biên tập.
-  const explicitSource = cleanField(row.source || row.nguon || row.publisher || "");
-  const sourceLabel = explicitSource ? friendlySourceName(explicitSource) : "";
+  const explicitSource = cleanField(row.sourceLabel || row.source || row.nguon || row.publisher || "");
+  const sourceLabel = normalizeSearchText(explicitSource) === "congbao"
+    ? "Công báo Chính phủ"
+    : explicitSource ? friendlySourceName(explicitSource) : "";
   const summary = cleanNewsText(cleanField(row.summary || row.tomtat || row.tomTat || row.description || ""), sourceLabel);
   const rawType = cleanField(row.loai || row.type || row.loaiVanBan || "");
   const loai = (rawType ? policyTypeLabel(rawType) : "") || inferPolicyType(so, title);
@@ -140,13 +145,33 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
   const link = String(row.link || row.url || "").trim();
   const pdf = String(row.pdf || row.pdfUrl || row.file || "").trim();
   const rawKind = normalizeSearchText(row.documentKind || row.kind || row.category || row.loaiTin || "");
-  const hasOfficialMetadata = Boolean(so || pdf || (loai && coquan) || (!row.source && !row.nguon && !row.publisher && inferPolicyType(so, title)));
-  const looksLikeNews = /tin|bai bao|bao chi|thoi su|chinh sach moi/.test(rawKind) || Boolean(row.source || row.nguon || row.publisher);
-  const documentKind: PolicyDoc["documentKind"] = hasOfficialMetadata && !(/tin|bai bao/.test(rawKind) && !so && !pdf)
-    ? "official"
-    : looksLikeNews
+  const explicitKind = normalizeSearchText(row.documentKind || row.kind || "");
+  // Bằng chứng văn bản chính thức phải mạnh: số hiệu hoặc tệp văn bản.
+  // Loại/cơ quan suy từ tiêu đề bài báo ("Nghị định của Chính phủ…")
+  // không biến bài viết thành văn bản, kể cả khi backend quên gắn
+  // documentKind="related" cho hàng RSS.
+  const hasStrongOfficialEvidence = Boolean(so || pdf);
+  const newsSource = /^(chinhphu|baochinhphu|nhandan|vnexpress|qdnd|quandoinhandan|dangcongsan)/.test(
+    normalizeSearchText(explicitSource).replace(/\s+/g, "")
+  ) || /bao nhan dan|bao dien tu chinh phu|cong thong tin dien tu chinh phu|bao quan doi nhan dan|dang cong san|vnexpress/.test(
+    normalizeSearchText(sourceLabel)
+  );
+  const looksLikeNews = /tin|bai bao|bao chi|thoi su|chinh sach moi/.test(rawKind) || newsSource;
+  const explicitOfficial = explicitKind === "official" || explicitKind === "van ban chinh thuc";
+  const storedDocument = /tra cuu van ban|kho van ban|van ban chinh sach/.test(rawKind) ||
+    Boolean(!explicitSource && inferPolicyType(so, title) && (rawType || row.coquan || row.authority || row.coQuan));
+  const documentKind: PolicyDoc["documentKind"] =
+    rawKind === "related" || explicitKind === "related"
       ? "related"
-      : "official";
+      : hasStrongOfficialEvidence
+        ? "official"
+        : looksLikeNews
+          ? "related"
+          : explicitOfficial && loai
+            ? "official"
+            : storedDocument
+              ? "official"
+              : "related";
   return {
     so,
     loai: loai === "Văn bản khác" ? inferPolicyType(so, title) : loai,
@@ -159,7 +184,10 @@ export const normalizePolicyDoc = (row: Record<string, any>): PolicyDoc => {
     pdf,
     documentKind,
     // Văn bản chính thức cũng giữ nguồn dữ liệu để đối chiếu độ mới/cậy.
-    sourceLabel
+    sourceLabel,
+    effectiveDate: formatViDate(row.effectiveDate || row.ngayHieuLuc || row.ngayCoHieuLuc || ""),
+    signer: cleanField(row.signer || row.nguoiKy || ""),
+    statusLabel: cleanField(row.statusLabel || row.tinhTrangHieuLuc || "")
   };
 };
 
@@ -182,8 +210,17 @@ export const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
 
   const mergeInto = (target: PolicyDoc, extra: PolicyDoc) => {
     (Object.keys(target) as Array<keyof PolicyDoc>).forEach(key => {
+      if (key === "documentKind") return;
       if (!target[key] && extra[key]) (target as unknown as Record<string, unknown>)[key] = extra[key];
     });
+    // Gộp bản trùng không được nâng bài liên quan thành văn bản chính
+    // thức: chỉ số hiệu/tệp văn bản thật mới giữ được nhãn official,
+    // một bản trùng là "related" thì hạ nhãn xuống related.
+    target.documentKind = target.so || target.pdf
+      ? "official"
+      : target.documentKind === "related" || extra.documentKind === "related"
+        ? "related"
+        : target.documentKind;
   };
 
   for (const doc of docs) {
@@ -204,10 +241,12 @@ export const dedupePolicyDocs = (docs: PolicyDoc[]): PolicyDoc[] => {
       mergeInto(duplicate, doc);
       continue;
     }
-    kept.push(doc);
-    if (linkKey) byLink.set(linkKey, doc);
-    if (titleKey) byTitle.set(titleKey, doc);
-    if (soKey) bySo.set(soKey, [...(bySo.get(soKey) || []), doc]);
+    // Bản sao: gộp bổ sung không sửa trực tiếp đối tượng trong state.
+    const keptDoc = { ...doc };
+    kept.push(keptDoc);
+    if (linkKey) byLink.set(linkKey, keptDoc);
+    if (titleKey) byTitle.set(titleKey, keptDoc);
+    if (soKey) bySo.set(soKey, [...(bySo.get(soKey) || []), keptDoc]);
   }
   return kept;
 };

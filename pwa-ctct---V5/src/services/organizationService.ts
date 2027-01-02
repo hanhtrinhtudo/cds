@@ -1,3 +1,4 @@
+import { previewEnvValue } from "../config/previewBackend";
 import { apiClient } from "./apiClient";
 import { isLegacyAppsScriptAuthMode } from "./authService";
 import {
@@ -21,7 +22,7 @@ type LegacyOrganizationAction =
   | "organization_stats"
   | "admin_migrate_user_organizations";
 
-const env = (key: string): string => String((import.meta as any).env?.[key] || "").trim();
+const env = previewEnvValue;
 const authApiUrl = () => env("VITE_LEGACY_AUTH_API_URL") || env("VITE_LEGACY_CDS_API_URL");
 const now = "2026-07-07T00:00:00.000Z";
 
@@ -74,19 +75,19 @@ const DEFAULT_ORGANIZATION_PATHS: Record<string, string> = {
   ORG_QK1: "ORG_QK1",
   ORG_BCHQS_BN: "ORG_QK1/ORG_BCHQS_BN",
   ORG_PTKV3: "ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3",
-  ORG_YENTHE: "ORG_QK1/ORG_BCHQS_BN/ORG_PTKV3/ORG_YENTHE"
+  ORG_YENTHE: "ORG_QK1/ORG_BCHQS_BN/ORG_YENTHE"
 };
 
 export const DEFAULT_ORGANIZATIONS: Organization[] = [
   org("ORG_QK1", "", 1, "QK1", "Quân khu 1", "QK1", "MILITARY_REGION", "MILITARY_REGION", 10),
-  org("ORG_BCHQS_BN", "ORG_QK1", 2, "BCHQS_BN", "Bộ CHQS tỉnh Bắc Ninh", "BCHQS Bắc Ninh", "PROVINCIAL_COMMAND", "PROVINCE", 20),
+  org("ORG_BCHQS_BN", "ORG_QK1", 2, "BCHQS_BN", "Bộ CHQS thành phố Bắc Ninh", "BCHQS Bắc Ninh", "PROVINCIAL_COMMAND", "PROVINCE", 20),
   org("ORG_PTKV3", "ORG_BCHQS_BN", 3, "PTKV3", "Ban Chỉ huy PTKV3", "PTKV3", "AREA_COMMAND", "AREA", 30),
-  org("ORG_YENTHE", "ORG_PTKV3", 4, "YENTHE", "Ban CHQS xã Yên Thế", "Yên Thế", "COMMUNE_COMMAND", "COMMUNE", 40),
+  org("ORG_YENTHE", "ORG_BCHQS_BN", 3, "YENTHE", "Ban CHQS xã Yên Thế", "Yên Thế", "COMMUNE_COMMAND", "COMMUNE", 40),
   org("ORG_CHINHTRI", "ORG_PTKV3", 4, "CHINHTRI", "Phòng Chính trị", "Chính trị", "DEPARTMENT", "DEPARTMENT", 50),
   org("ORG_THAMMUU", "ORG_PTKV3", 4, "THAMMUU", "Phòng Tham mưu", "Tham mưu", "DEPARTMENT", "DEPARTMENT", 60),
   org("ORG_HCKT", "ORG_PTKV3", 4, "HCKT", "Phòng HC-KT", "HC-KT", "DEPARTMENT", "DEPARTMENT", 70),
-  org("ORG_DQCD", "ORG_YENTHE", 5, "DQCD", "Dân quân cơ động", "DQCĐ", "TEAM", "TEAM", 90),
-  org("ORG_DQTV", "ORG_YENTHE", 5, "DQTV", "Dân quân tự vệ", "DQTV", "TEAM", "TEAM", 100),
+  org("ORG_DQCD", "ORG_YENTHE", 4, "DQCD", "Dân quân cơ động", "DQCĐ", "TEAM", "TEAM", 90),
+  org("ORG_DQTV", "ORG_YENTHE", 4, "DQTV", "Dân quân tự vệ", "DQTV", "TEAM", "TEAM", 100),
   org("ORG_TUDO", "ORG_PTKV3", 4, "UNKNOWN", UNKNOWN_UNIT_NAME, "Chưa xác định", "CUSTOM", "SELF", 999)
 ];
 
@@ -115,6 +116,8 @@ const aliasPairs: Array<[string, string, number]> = [
   ["Chính trị", "ORG_CHINHTRI", 0.95],
   ["chính trị", "ORG_CHINHTRI", 0.95],
   ["CT", "ORG_CHINHTRI", 0.85],
+  ["Bộ CHQS thành phố Bắc Ninh", "ORG_BCHQS_BN", 1],
+  ["Bộ CHQS tỉnh Bắc Ninh", "ORG_BCHQS_BN", 0.95],
   ["Ban CHQS xã Yên Thế", "ORG_YENTHE", 1],
   ["Ban CHQS xã", "ORG_YENTHE", 0.9],
   ["BCHQS xã Yên Thế", "ORG_YENTHE", 1],
@@ -142,7 +145,7 @@ export const buildOrganizationTree = (organizations: Organization[] = DEFAULT_OR
   organizations
     .filter(item => item.status === "active")
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .forEach(item => nodes.set(item.organizationId, { ...item, children: [] }));
+    .forEach(item => { if (!nodes.has(item.organizationId)) nodes.set(item.organizationId, { ...item, children: [] }); });
 
   const roots: OrganizationTreeNode[] = [];
   nodes.forEach(node => {
@@ -224,19 +227,60 @@ const listFromPayload = <T>(payload: any, keys: string[]): T[] => {
   return Array.isArray(payload) ? payload as T[] : [];
 };
 
+
+const pick = (raw: any, ...keys: string[]) => {
+  for (const key of keys) if (raw?.[key] !== undefined && raw?.[key] !== null) return raw[key];
+  return undefined;
+};
+export const normalizeOrganization = (raw: any): Organization => ({
+  organizationId: String(pick(raw, "organizationId", "OrganizationID", "id") || ""),
+  parentOrganizationId: String(pick(raw, "parentOrganizationId", "ParentOrganizationID") || ""),
+  level: Number(pick(raw, "level", "Level") || 0),
+  path: String(pick(raw, "path", "Path") || ""),
+  code: String(pick(raw, "code", "Code") || ""),
+  canonicalName: String(pick(raw, "canonicalName", "CanonicalName", "name") || ""),
+  displayName: String(pick(raw, "displayName", "DisplayName", "canonicalName", "CanonicalName", "name") || ""),
+  shortName: String(pick(raw, "shortName", "ShortName") || ""),
+  organizationType: (pick(raw, "organizationType", "OrganizationType") || "CUSTOM") as Organization["organizationType"],
+  scopeLevel: (pick(raw, "scopeLevel", "ScopeLevel") || "SELF") as Organization["scopeLevel"],
+  status: String(pick(raw, "status", "Status") || "active").toLowerCase() as Organization["status"],
+  sortOrder: Number(pick(raw, "sortOrder", "SortOrder") || 0),
+  createdAt: String(pick(raw, "createdAt", "CreatedAt") || ""),
+  updatedAt: String(pick(raw, "updatedAt", "UpdatedAt") || "")
+});
+export const normalizeOrganizationTreeNode = (raw: any): OrganizationTreeNode => ({
+  ...normalizeOrganization(raw),
+  memberCount: pick(raw, "memberCount", "MemberCount") === undefined ? undefined : Number(pick(raw, "memberCount", "MemberCount")),
+  activeCount: pick(raw, "activeCount", "ActiveCount") === undefined ? undefined : Number(pick(raw, "activeCount", "ActiveCount")),
+  pendingCount: pick(raw, "pendingCount", "PendingCount") === undefined ? undefined : Number(pick(raw, "pendingCount", "PendingCount")),
+  children: Array.isArray(raw?.children) ? raw.children.map(normalizeOrganizationTreeNode) : []
+});
+export const normalizeOrganizationAliasRecord = (raw: any): OrganizationAlias => ({
+  alias: String(pick(raw, "alias", "Alias") || ""),
+  normalizedAlias: String(pick(raw, "normalizedAlias", "NormalizedAlias") || normalizeOrganizationAlias(pick(raw, "alias", "Alias"))),
+  organizationId: String(pick(raw, "organizationId", "OrganizationID") || ""),
+  confidence: Number(pick(raw, "confidence", "Confidence") ?? 1),
+  status: String(pick(raw, "status", "Status") || "active").toLowerCase() as OrganizationAlias["status"],
+  createdAt: String(pick(raw, "createdAt", "CreatedAt") || ""),
+  updatedAt: String(pick(raw, "updatedAt", "UpdatedAt") || "")
+});
+export const normalizeOrganizationStats = (raw: any): OrganizationStats => ({
+  organizationId: String(pick(raw, "organizationId", "OrganizationID") || ""),
+  memberCount: Number(pick(raw, "memberCount", "MemberCount") || 0),
+  activeCount: Number(pick(raw, "activeCount", "ActiveCount") || 0),
+  pendingCount: Number(pick(raw, "pendingCount", "PendingCount") || 0),
+  childCount: pick(raw, "childCount", "ChildCount") === undefined ? undefined : Number(pick(raw, "childCount", "ChildCount"))
+});
+
 export const organizationService = {
   async getOrganizationTree(): Promise<OrganizationTreeNode[]> {
     if (isLegacyAppsScriptAuthMode()) {
-      try {
-        const payload = await legacyRequest<any>("organization_tree");
-        const tree = listFromPayload<OrganizationTreeNode>(payload, ["tree", "items", "organizations", "data.tree"]);
-        if (tree.length && "children" in tree[0]) return tree;
-        const orgs = listFromPayload<Organization>(payload, ["organizations", "items", "data.organizations"]);
-        if (orgs.length) return buildOrganizationTree(orgs);
-      } catch (error) {
-        if ((import.meta as any).env?.DEV) console.warn("[organizationService] Using local organization tree fallback:", error);
-      }
-      return buildOrganizationTree();
+      const payload = await legacyRequest<any>("organization_tree");
+      const tree = listFromPayload<any>(payload, ["tree", "data.tree"]);
+      if (tree.length) return tree.map(normalizeOrganizationTreeNode);
+      const orgs = listFromPayload<any>(payload, ["organizations", "items", "data.organizations"]);
+      if (orgs.length) return buildOrganizationTree(orgs.map(normalizeOrganization));
+      throw new Error("Máy chủ chưa trả cây tổ chức.");
     }
     return apiClient.get<OrganizationTreeNode[]>("/api/organizations/tree");
   },
@@ -245,7 +289,7 @@ export const organizationService = {
     if (isLegacyAppsScriptAuthMode()) {
       try {
         const payload = await legacyRequest<any>("organization_search", { query });
-        return listFromPayload<Organization>(payload, ["items", "organizations", "data.items"]);
+        return listFromPayload<any>(payload, ["items", "organizations", "data.items"]).map(normalizeOrganization);
       } catch {
         const normalized = normalizeOrganizationAlias(query);
         return DEFAULT_ORGANIZATIONS.filter(item =>
@@ -278,30 +322,16 @@ export const organizationService = {
 
   async getOrganizationStats(): Promise<OrganizationStats[]> {
     if (isLegacyAppsScriptAuthMode()) {
-      try {
-        const payload = await legacyRequest<any>("organization_stats");
-        return listFromPayload<OrganizationStats>(payload, ["items", "stats", "data.items"]);
-      } catch {
-        return DEFAULT_ORGANIZATIONS.map(item => ({
-          organizationId: item.organizationId,
-          memberCount: 0,
-          activeCount: 0,
-          pendingCount: 0,
-          childCount: DEFAULT_ORGANIZATIONS.filter(child => child.parentOrganizationId === item.organizationId).length
-        }));
-      }
+      const payload = await legacyRequest<any>("organization_stats");
+      return listFromPayload<any>(payload, ["items", "stats", "data.items"]).map(normalizeOrganizationStats);
     }
     return apiClient.get<OrganizationStats[]>("/api/organizations/stats");
   },
 
   async listAliases(): Promise<OrganizationAlias[]> {
     if (isLegacyAppsScriptAuthMode()) {
-      try {
-        const payload = await legacyRequest<any>("organization_alias_list");
-        return listFromPayload<OrganizationAlias>(payload, ["items", "aliases", "data.items"]);
-      } catch {
-        return DEFAULT_ORGANIZATION_ALIASES;
-      }
+      const payload = await legacyRequest<any>("organization_alias_list");
+      return listFromPayload<any>(payload, ["items", "aliases", "data.items"]).map(normalizeOrganizationAliasRecord);
     }
     return apiClient.get<OrganizationAlias[]>("/api/organizations/aliases");
   },
@@ -309,7 +339,7 @@ export const organizationService = {
   async addAlias(alias: string, organizationId: string): Promise<OrganizationAlias> {
     if (isLegacyAppsScriptAuthMode()) {
       const payload = await legacyRequest<any>("organization_alias_add", { alias, organizationId });
-      return (payload?.alias || payload?.item || payload) as OrganizationAlias;
+      return normalizeOrganizationAliasRecord(payload?.alias || payload?.item || payload);
     }
     return apiClient.post<OrganizationAlias>("/api/organizations/aliases", { alias, organizationId });
   },
@@ -322,7 +352,17 @@ export const organizationService = {
   async migrateUserOrganizations(): Promise<OrganizationMigrationResult> {
     if (isLegacyAppsScriptAuthMode()) {
       try {
-        return await legacyRequest<OrganizationMigrationResult>("admin_migrate_user_organizations");
+        const payload = await legacyRequest<any>("admin_migrate_user_organizations");
+        return {
+          ok: payload?.ok !== false,
+          createdLinks: Number(payload?.createdLinks || 0),
+          updatedLinks: Number(payload?.updatedLinks || 0),
+          skippedExisting: Number(payload?.skippedExisting || 0),
+          unresolvedUnits: Array.isArray(payload?.unresolvedUnits) ? payload.unresolvedUnits.map(String) : [],
+          duplicateAliases: Array.isArray(payload?.duplicateAliases) ? payload.duplicateAliases.map(String) : [],
+          backendPatchRequired: Boolean(payload?.backendPatchRequired),
+          message: String(payload?.message || "Đồng bộ tổ chức hoàn tất.")
+        };
       } catch (error) {
         return {
           ok: false,

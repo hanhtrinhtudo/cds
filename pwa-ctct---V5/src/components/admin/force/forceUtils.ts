@@ -1,6 +1,7 @@
 import { AccountStatus, User, UserRole } from "../../../types";
 import { canonicalRole, roleLabelOf } from "../../../utils/roleCatalog";
 import { AnalyticsEventRecord, PEQIResult } from "../../../services/analyticsService";
+import { formatViDateTime } from "../../../utils/display";
 
 export const roleLabel = (role: UserRole | string) => roleLabelOf(role);
 
@@ -18,7 +19,7 @@ export const eventLabel = (type: string) => ({
 
 export const eventTime = (event: AnalyticsEventRecord) => {
   const value = event.createdAt || event.clientTime;
-  return value ? new Date(value).toLocaleString("vi-VN") : "--";
+  return value ? formatViDateTime(value, "--") : "--";
 };
 
 export const isLearner = (user: User) => canonicalRole(user.role) === UserRole.MEMBER;

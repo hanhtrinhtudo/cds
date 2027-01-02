@@ -1,0 +1,11 @@
+# WP-06: index luôn lấy bản mới sau deploy để không giữ chunk hash cũ;
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+# Asset có hash nội dung: cache dài, đổi phiên bản là đổi tên file.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/images/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400

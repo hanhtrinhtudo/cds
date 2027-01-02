@@ -39,6 +39,8 @@ export interface LearnerSignal {
   unit?: string;
   completedTopics?: number;
   averageScore?: number;
+  /** Scored practice attempts behind averageScore (same event set as KPI). */
+  scoreCount?: number;
   latestActivity?: string;
   activityCount: number;
 }
@@ -56,6 +58,8 @@ export interface DrillDownSelection {
   mode: DrillDownMode;
   title: string;
   kpiId?: string;
+  /** KPI/alert definition text shown in the drill-down so scope is visible. */
+  kpiDescription?: string;
   unit?: UnitProgressItem;
   learner?: LearnerSignal | User;
   event?: AnalyticsEventRecord;

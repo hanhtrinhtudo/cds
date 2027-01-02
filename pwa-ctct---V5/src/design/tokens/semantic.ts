@@ -1,7 +1,7 @@
 import { colors } from "./colors";
 
 export const semantic = {
-  active: { foreground: colors.brand.primary, background: colors.brand.goldSoft, border: colors.brand.gold },
+  active: { foreground: colors.brand.primaryDark, background: "#EEF3EC", border: "#B9C4B6" },
   pending: { foreground: colors.semantic.warning, background: colors.semantic.warningSoft, border: "#FED7AA" },
   completed: { foreground: colors.semantic.success, background: colors.semantic.successSoft, border: "#BBF7D0" },
   locked: { foreground: colors.neutral.textMuted, background: colors.neutral.surfaceSoft, border: colors.neutral.border },

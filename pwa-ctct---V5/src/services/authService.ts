@@ -1,5 +1,7 @@
 import { AccountStatus, User, UserRole } from "../types";
-import { apiClient } from "./apiClient";
+import { previewEnvValue } from "../config/previewBackend";
+import { apiClient, ApiError } from "./apiClient";
+import { isTransientLoadError } from "../utils/loadState";
 import { canonicalUnitName, isCanonicalUnitName } from "../utils/unitCatalog";
 import { foldVietnamese, FORCE_STATUSES, MILITIA_CATEGORIES, normalizeForceStatus, normalizeMilitiaCategory, resolveVillage } from "../utils/militiaCatalog";
 import { normalizeUserRole, roleFromPayload } from "../utils/roleCatalog";
@@ -27,7 +29,7 @@ type RegisterInput = {
   unit?: string;
 };
 
-const viteEnv = ((import.meta as any).env || {}) as Record<string, string | undefined>;
+const viteEnv = new Proxy(((import.meta as any).env || {}) as Record<string, string | undefined>, { get: (_t, k) => previewEnvValue(String(k)) });
 const LEGACY_AUTH_MODE = viteEnv.VITE_AUTH_MODE === "legacy_apps_script";
 const LEGACY_AUTH_API_URL = (viteEnv.VITE_LEGACY_AUTH_API_URL || "").trim();
 
@@ -111,7 +113,7 @@ const normalizeLegacyUser = (payload: any): User => {
   const hasMilitiaProfile = Boolean(villageRaw || category);
   const unit = canonicalUnitName(raw?.organizationName || raw?.unitId || raw?.unit || raw?.["Đơn vị"] || raw?.donVi || (hasMilitiaProfile ? "Ban CHQS xã Yên Thế" : ""));
   return {
-    id: String(raw?.id || raw?.ID || raw?.userId || login || `legacy_${Date.now()}`),
+    id: String(raw?.id || raw?.ID || raw?.userId || login || ""),
     fullName: String(raw?.fullName || raw?.name || raw?.["Họ và tên"] || raw?.hoTen || raw?.displayName || login || "Người dùng"),
     email: String(raw?.email || (String(login).includes("@") ? login : "")),
     phone: String(raw?.phone || raw?.["Số điện thoại"] || raw?.soDienThoai || raw?.sdt || ""),
@@ -138,7 +140,7 @@ const normalizeLegacyUser = (payload: any): User => {
     mustChangePassword: legacyTruthy(raw?.mustChangePassword ?? raw?.must_change_password ?? raw?.["Đổi mật khẩu lần đầu"]),
     createdAt: String(raw?.createdAt || raw?.["Ngày tạo"] || raw?.ngayTao || now),
     updatedAt: String(raw?.updatedAt || raw?.["Cập nhật"] || raw?.capNhat || now),
-    lastLoginAt: String(raw?.lastLoginAt || now),
+    lastLoginAt: String(raw?.lastLoginAt || ""),
   };
 };
 
@@ -150,25 +152,40 @@ const legacyRequest = async (action: LegacyAuthAction, payload: Record<string, a
   const url = new URL(LEGACY_AUTH_API_URL);
   url.searchParams.set("action", action);
 
-  const response = await fetch(url.toString(), {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // PERF-02: a network drop is transient (bounded retry upstream), not
+    // an auth verdict; carry status/code so callers can tell them apart.
+    throw new ApiError("Lỗi kết nối mạng. Vui lòng kiểm tra đường truyền và thử lại.", 0,
+      { code: "NETWORK_ERROR", retryable: true, action });
+  }
   const text = await response.text();
   let json: any = {};
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error("Không thể kết nối hệ thống đăng nhập.");
+    throw new ApiError("Không thể kết nối hệ thống đăng nhập.", response.status || 502,
+      { code: "INVALID_RESPONSE", retryable: response.ok || response.status >= 500, action });
   }
-  if (json?.ok === false || json?.success === false || json?.error) {
+  if (!response.ok || json?.ok === false || json?.success === false || json?.error) {
     const detail = String(json.error || json.message || "Yêu cầu chưa được xử lý. Vui lòng thử lại.");
     const code = String(json.code || json.errorCode || "");
     if (code === "UNSUPPORTED_ACTION" || detail === "unknown_action" || foldVietnamese(detail).includes("hanh dong khong duoc ho tro")) {
-      throw new Error(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`);
+      throw new ApiError(`[APPS_SCRIPT_OUTDATED] Máy chủ đăng nhập chưa có action ${action} (bản cũ/v4). Chưa ghi dữ liệu nào; chủ sở hữu Apps Script cần dán bản auth v5, triển khai Web App phiên bản mới giữ nguyên URL rồi đăng nhập lại.`,
+        501, { code: "APPS_SCRIPT_OUTDATED", retryable: false, action });
     }
-    throw new Error(code ? `[${code}] ${detail}` : detail);
+    const payloadStatus = Number(json.status ?? json.statusCode);
+    const status = Number.isInteger(payloadStatus) && payloadStatus >= 400 && payloadStatus <= 599
+      ? payloadStatus
+      : response.ok ? 400 : response.status;
+    throw new ApiError(code ? `[${code}] ${detail}` : detail, status,
+      { code: code || `HTTP_${status}`, retryable: json.retryable, action });
   }
   return json;
 };
@@ -248,29 +265,46 @@ export const authService = {
   },
 
   async me(): Promise<User | null> {
+    // API-08: bind the session this check belongs to. A late result (or
+    // failure) after a switch must neither overwrite current_user nor log
+    // out the successor session.
+    const binding = apiClient.bindSession();
     try {
       if (!apiClient.getAuthToken()) return null;
       if (LEGACY_AUTH_MODE) {
-        const payload = await legacyRequest("me", { token: apiClient.getAuthToken() });
+        const payload = await legacyRequest("me", { token: binding.token });
+        if (!apiClient.isSessionCurrent(binding)) return null;
         const user = normalizeLegacyUser(payload);
         localStorage.setItem("current_user", JSON.stringify(user));
         return user;
       }
       const user = await apiClient.get<User>("/api/auth/me");
+      if (!apiClient.isSessionCurrent(binding)) return null;
       localStorage.setItem("current_user", JSON.stringify(user));
       return user;
-    } catch {
+    } catch (error) {
+      if (!apiClient.isSessionCurrent(binding)) return null;
+      // PERF-02: a transient failure (network/timeout/429/5xx) says
+      // nothing about the session's validity. Keep the token and the
+      // cached user (previous data) and surface a load error so the
+      // caller can bounded-retry, instead of logging the user out.
+      // Only an auth verdict (401/403/expired/inactive) ends the session.
+      if (isTransientLoadError(error)) throw error;
       await this.logout();
       return null;
     }
   },
 
   async logout(): Promise<void> {
+    const binding = apiClient.bindSession();
     try {
       if (!LEGACY_AUTH_MODE && apiClient.getAuthToken()) {
         await apiClient.post("/api/auth/logout");
       }
     } finally {
+      // A successor login during the logout round-trip owns the stored
+      // session now; clearing here would log B out.
+      if (!apiClient.isSessionCurrent(binding)) return;
       apiClient.clearAuthToken();
       localStorage.removeItem("current_user");
       localStorage.removeItem("ctct_token");

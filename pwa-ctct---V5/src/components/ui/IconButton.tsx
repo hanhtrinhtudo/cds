@@ -1,6 +1,6 @@
 import React from "react";
 
-export type IconButtonVariant = "default" | "ghost" | "primary" | "danger";
+export type IconButtonVariant = "default" | "ghost" | "primary" | "danger" | "onDark";
 export type IconButtonSize = "sm" | "md" | "lg";
 
 export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {
@@ -12,16 +12,17 @@ export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLBut
 }
 
 const variantClass: Record<IconButtonVariant, string> = {
-  default: "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] focus:ring-slate-400/30",
-  ghost: "bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] focus:ring-slate-400/30",
-  primary: "bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] focus:ring-red-800/25",
-  danger: "bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger)] hover:bg-red-100 focus:ring-red-700/25"
+  default: "border border-transparent bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-section)] active:bg-[var(--app-color-section)]",
+  ghost: "border border-transparent bg-transparent text-[var(--app-color-text-secondary)] hover:bg-[var(--app-color-surface-soft)] active:bg-[var(--app-color-section)]",
+  primary: "border border-[var(--app-color-brand-primary-dark)] bg-[var(--app-color-brand-primary)] text-white hover:bg-[var(--app-color-brand-primary-dark)] active:bg-[var(--app-color-brand-primary-dark)]",
+  danger: "border border-[var(--app-color-danger-border)] bg-[var(--app-color-danger-soft)] text-[var(--app-color-danger-text)] hover:brightness-95 active:brightness-95",
+  onDark: "app-on-dark-action"
 };
 
 const sizeClass: Record<IconButtonSize, string> = {
-  sm: "h-11 w-11 rounded-xl",
-  md: "h-11 w-11 rounded-2xl",
-  lg: "h-12 w-12 rounded-2xl"
+  sm: "h-12 w-11 min-h-[52px] min-w-11 rounded-xl",
+  md: "h-12 w-11 min-h-[52px] min-w-11 rounded-2xl",
+  lg: "h-12 w-12 min-h-[52px] min-w-11 rounded-2xl"
 };
 
 export function IconButton({
@@ -30,15 +31,20 @@ export function IconButton({
   loading = false,
   disabled,
   icon,
+  type = "button",
   className = "",
+  style,
   ...props
 }: IconButtonProps) {
   return (
     <button
       {...props}
+      type={type}
+      style={{ minHeight: 52, ...style }}
+      aria-busy={loading || undefined}
       disabled={disabled || loading}
       className={[
-        "motion-interactive inline-flex items-center justify-center focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "motion-interactive inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed",
         variantClass[variant],
         sizeClass[size],
         className

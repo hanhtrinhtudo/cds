@@ -2,32 +2,14 @@ import { AnalyticsEventRecord, AnalyticsSummary } from "../../../services/analyt
 import { User } from "../../../types";
 import { CommandAlert, CommandKpi, LearnerSignal, UnitProgressItem, WidgetTone } from "./dashboardTypes";
 import { canonicalUnitName, resolveUserUnitName } from "../../../utils/unitCatalog";
+import { aggregatePracticeEvents } from "../../../utils/practiceStats";
+import { ACTIVITY_TYPE_LABELS, activityResourceLabel, activityTypeLabel } from "../../../utils/statusLabels";
+import { formatViDateTime, formatViNumber, formatViPercent } from "../../../utils/display";
 
-export const eventTypeLabel: Record<string, string> = {
-  LOGIN: "Đăng nhập",
-  LOGOUT: "Đăng xuất",
-  APP_OPEN: "Mở ứng dụng",
-  TAB_OPEN: "Mở chuyên mục",
-  OPEN_TOPIC: "Mở chuyên đề",
-  OPEN_DOCUMENT: "Mở tài liệu",
-  READ_PROGRESS: "Cập nhật tiến độ",
-  MARK_COMPLETE: "Hoàn thành bài học",
-  BOOKMARK_ADD: "Lưu bài học",
-  BOOKMARK_REMOVE: "Bỏ lưu bài học",
-  QUIZ_START: "Bắt đầu ôn tập",
-  QUIZ_SUBMIT: "Nộp bài",
-  REVIEW_OPEN: "Xem lại đáp án",
-  REVIEW_COMPLETE: "Hoàn thành xem lại",
-  NEWS_VIEW: "Xem tin",
-  AI_OPEN: "Mở trợ lý học tập",
-  AI_PROMPT: "Hỏi trợ lý học tập",
-  AI_RESPONSE: "Trợ lý học tập phản hồi",
-  PROFILE_OPEN: "Mở hồ sơ",
-  RESULTS_OPEN: "Mở kết quả",
-  ADMIN_OPEN: "Mở quản trị",
-  ADMIN_VIEW_USER: "Xem học viên",
-  ADMIN_VIEW_REPORT: "Xem báo cáo"
-};
+/** Nhãn loại hoạt động lấy từ ánh xạ tập trung; khóa giữ dạng mã gốc để tương thích nơi gọi cũ. */
+export const eventTypeLabel: Record<string, string> = Object.fromEntries(
+  Object.entries(ACTIVITY_TYPE_LABELS).map(([code, label]) => [code.toUpperCase(), label])
+);
 
 export const finiteMetric = (value: unknown): number | undefined => {
   if (value === null || value === undefined || value === "") return undefined;
@@ -36,20 +18,19 @@ export const finiteMetric = (value: unknown): number | undefined => {
 };
 export const metricText = (value: unknown, suffix = ""): string => {
   const number = finiteMetric(value);
-  if (number !== undefined) return `${Number.isInteger(number) ? number : number.toFixed(1)}${suffix}`;
-  if (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim())) return `${value}${suffix}`;
+  if (number !== undefined) return suffix === "%" ? formatViPercent(number, 1) : `${formatViNumber(number, 1)}${suffix}`;
+  if (typeof value === "string" && value.trim() && !/^(nan|infinity|-infinity)$/i.test(value.trim())) return `${value.replace(/(\d)\.(\d)/g, "$1,$2")}${suffix}`;
   return "--";
 };
-export const eventLabel = (eventType?: string): string => eventTypeLabel[String(eventType || "")] || "Hoạt động học tập";
+export const eventLabel = (eventType?: string): string => activityTypeLabel(eventType);
 // Historical resourceTitle values are display-mapped only; stored history is unchanged.
-export const resourceTitleLabel = (value?: string): string => ({ ranking: "Xếp hạng", exams: "Kiểm tra" } as Record<string,string>)[String(value || "").trim().toLowerCase()] || String(value || "");
+// Mã chuyên mục/metadata thô (vd "news") ánh xạ tiếng Việt, mã lạ -> "Chưa xác định".
+export const resourceTitleLabel = (value?: string): string => activityResourceLabel(value);
 export const buildOverviewRequestFilters = (filters:{range:"today"|"7d"|"30d";unit:string;eventType?:string;search?:string}) => ({range:filters.range,unit:filters.unit==="all"?undefined:filters.unit,eventType:filters.eventType,query:filters.search,limit:100});
 
 export const formatTime = (value?: string): string => {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return formatViDateTime(value, "");
 };
 
 export const unitStatus = (unit: UnitProgressItem): { label: string; tone: WidgetTone } => {
@@ -68,50 +49,89 @@ export const toneBadgeVariant = (tone: WidgetTone): "neutral" | "success" | "war
   return "neutral";
 };
 
-export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; plansActive?:number; plansTotal?:number; remediationNeeded?:number; }
-export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}): CommandKpi[] => {
+export interface OverviewWork { participation?:{numerator:number;denominator:number;rate:number|null}; overdue?:number; incomplete?:number; remediationNeeded?:number; }
+/**
+ * Overview KPI labels/definitions mirror Báo cáo (buildUnifiedReport) so the
+ * two screens reconcile at the same period/scope — display only, the stats
+ * definitions themselves are unchanged:
+ * - practice: valid unique scored QUIZ_SUBMIT only (aggregatePracticeEvents),
+ *   labelled "Điểm ôn tập trung bình" / "Lượt ôn tập có điểm" as in Báo cáo;
+ * - login: distinct people who logged in within the selected range
+ *   ("Người đã đăng nhập", lượt in the description), not today-only when a
+ *   7/30-day range is selected;
+ * - lessons: unique completions ("Bài học đã hoàn thành (duy nhất)") with the
+ *   raw MARK_COMPLETE event count in the description, as in Báo cáo.
+ * Without the event set (legacy summary fallback) labels say exactly what the
+ * summary counts (today-only login, completion events), never the Báo cáo
+ * definition the value does not follow.
+ */
+export const deriveKpis = (summary: AnalyticsSummary, available: boolean, work: OverviewWork = {}, range: "today"|"7d"|"30d" = "today", events?: AnalyticsEventRecord[]): CommandKpi[] => {
+  const practice = events ? aggregatePracticeEvents(events) : null;
+  const rangeLabel = range === "today" ? "hôm nay" : range === "7d" ? "7 ngày qua" : "30 ngày qua";
   const numerator=finiteMetric(work.participation?.numerator), denominator=finiteMetric(work.participation?.denominator);
   const rate=denominator&&numerator!==undefined?numerator/denominator*100:undefined;
-  const overdue=finiteMetric(work.overdue), averageScore=finiteMetric(summary.averageScore);
+  const overdue=finiteMetric(work.overdue), averageScore=practice ? (practice.average ?? undefined) : finiteMetric(summary.averageScore);
   const weakLearners=finiteMetric(work.remediationNeeded)??finiteMetric(summary.weakLearners);
-  const plansTotal=finiteMetric(work.plansTotal), plansActive=finiteMetric(work.plansActive);
-  const loginEvents=finiteMetric(summary.loginEventsToday);
+  const loginEvents=events ? events.filter(event => event.eventType === "LOGIN") : null;
+  const loggedInPeople=loginEvents
+    ? new Set(loginEvents.map(event => String(event.userId || event.username || "")).filter(Boolean)).size
+    : finiteMetric(summary.loggedInToday);
+  const completionEvents=events ? events.filter(event => event.eventType === "MARK_COMPLETE") : null;
+  const uniqueCompletions=completionEvents
+    ? new Set(completionEvents.map(event => `${event.userId || event.username || ""}:${event.resourceId || ""}`)).size
+    : undefined;
   return [
-    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${rate.toFixed(1)}%)`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
+    { id:"participation",label:"Hoàn thành nhiệm vụ đến hạn",value:rate===undefined?null:`${numerator}/${denominator} (${formatViPercent(rate, 1)})`,tone:rate===undefined?"neutral":rate>=80?"good":rate>=50?"warning":"danger",description:"Nhiệm vụ bắt buộc đến hạn đã hoàn thành hợp lệ trên tổng nhiệm vụ đến hạn."},
     { id:"overdue",label:"Nhiệm vụ quá hạn",value:overdue,tone:overdue===undefined?"neutral":overdue>0?"danger":"good",description:"Cần đôn đốc hoặc xem xét miễn, hoãn, học tương đương."},
-    { id:"averageScore",label:"Điểm luyện tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:"Tính từ kết quả luyện tập đã ghi nhận trong phạm vi đã chọn; không phải kết quả kiểm tra chính thức."},
+    { id:"averageScore",label:"Điểm ôn tập trung bình",value:averageScore,tone:averageScore===undefined?"neutral":averageScore>=6.6?"good":"warning",description:`${practice ? `Từ ${practice.count} lượt ôn tập có điểm` : "Lượt ôn tập có điểm"} ${rangeLabel} trong phạm vi đơn vị đã chọn, cùng định nghĩa với Báo cáo; không phải kết quả kiểm tra chính thức, tách riêng thi thử.`},
     { id:"weakLearners",label:"Học viên cần ôn tập, bồi dưỡng",value:weakLearners,tone:weakLearners===undefined?"neutral":weakLearners>0?"warning":"good",description:"Dựa trên kết quả dưới ngưỡng hoặc nhiệm vụ chưa hoàn thành."},
-    { id:"completedToday",label:"Hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good",description:"Lượt hoàn thành đã được hệ thống ghi nhận."},
-    { id:"submissions",label:"Lượt nộp ôn tập / kiểm tra",value:finiteMetric(summary.quizSubmissions),tone:"neutral",description:"Số lượt nộp bài, không phải số người."},
-    { id:"plans",label:"Kế hoạch đang thực hiện",value:plansTotal===undefined?null:`${plansActive||0}/${plansTotal}`,tone:"neutral",description:"Kế hoạch đã phê duyệt hoặc đang thực hiện trên tổng kế hoạch đã đăng ký."},
-    { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:finiteMetric(summary.loggedInToday),tone:"neutral",description:`Đếm theo người, không theo lượt${loginEvents!==undefined?` (${loginEvents} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
+    completionEvents
+      ? { id:"completedToday",label:"Bài học đã hoàn thành (duy nhất)",value:uniqueCompletions,tone:"good" as const,description:`${completionEvents.length} sự kiện ghi nhận ${rangeLabel} trong phạm vi đơn vị đã chọn; đếm duy nhất theo người và bài học, cùng định nghĩa với Báo cáo.`}
+      : { id:"completedToday",label:"Sự kiện hoàn thành bài học",value:finiteMetric(summary.completedTopics),tone:"good" as const,description:"Số sự kiện ghi nhận hoàn thành; khác chỉ số bài học hoàn thành duy nhất trong Báo cáo khi một bài được ghi nhận nhiều lần."},
+    { id:"submissions",label:"Lượt ôn tập có điểm",value:practice ? practice.count : finiteMetric(summary.quizSubmissions),tone:"neutral",description:`Lượt ôn tập duy nhất có điểm ${rangeLabel}, cùng định nghĩa với Báo cáo; số lượt, không phải số người.`},
+    loginEvents
+      ? { id:"loggedInToday",label:"Người đã đăng nhập",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người ${rangeLabel} trong phạm vi đơn vị đã chọn (${loginEvents.length} lượt đăng nhập), cùng định nghĩa với Báo cáo. Chỉ là thông tin tham khảo.`}
+      : { id:"loggedInToday",label:"Người đã đăng nhập hôm nay",value:loggedInPeople,tone:"neutral" as const,description:`Đếm theo người hôm nay, không theo lượt${finiteMetric(summary.loginEventsToday)!==undefined?` (${finiteMetric(summary.loginEventsToday)} lượt đăng nhập)`:""}. Chỉ là thông tin tham khảo.`}
   ];
 };
+/**
+ * Learner rows on Tổng quan use the SAME display source as the practice KPI
+ * and Báo cáo: the range/unit-filtered analytics events, aggregated by
+ * aggregatePracticeEvents (valid unique scored QUIZ_SUBMIT only). Merging
+ * quizAttempts/progress rows from other scopes (review-pack derivations,
+ * all-time progress, attempts outside the selected range or with no valid
+ * timestamp/score range) made a learner show 0/10 while the KPI showed
+ * 5,88/10 from the event set — the two numbers could not reconcile.
+ * Completed lessons likewise count unique MARK_COMPLETE resources within
+ * the selected range, matching "Bài học đã hoàn thành (duy nhất)".
+ */
 export const deriveLearners = (events: AnalyticsEventRecord[], users: User[]): LearnerSignal[] => {
   const map = new Map<string, LearnerSignal>();
   const directory=new Map(users.flatMap(u=>[[u.id,u],[(u as any).username,u],[u.email,u]] as any));
-  events.forEach(event => { const known:any=directory.get(event.userId)||directory.get(event.username||""); if(known){event={...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)};}
-    const id = event.userId || event.username || event.fullName;
-    if (!id) return;
-    const existing = map.get(id);
+  const resolve = (rawId: unknown) => {
+    const known:any=directory.get(String(rawId || ""));
+    return { known, key: known?.id || String(rawId || "") };
+  };
+  events.forEach(event => { const { known, key } = resolve(event.userId || event.username);
+    if (!key) return;
+    const existing = map.get(key);
     const next: LearnerSignal = existing || {
-      userId: event.userId || id,
-      username: event.username,
-      fullName: event.fullName || event.username || "Học viên",
-      unit: canonicalUnitName(event.unit),
+      userId: key,
+      username: known?.username || known?.email || event.username,
+      fullName: known?.fullName || event.fullName || event.username || "Học viên",
+      unit: canonicalUnitName(known ? resolveUserUnitName(known) : event.unit),
       activityCount: 0
     };
     next.activityCount += 1;
     if (event.createdAt && (!next.latestActivity || Date.parse(event.createdAt) > Date.parse(next.latestActivity))) next.latestActivity = event.createdAt;
-    const score = finiteMetric(event.score);
-    if (score !== undefined) {
-      const count = ((next as any).scoreCount || 0) + 1;
-      (next as any).scoreCount = count;
-      next.averageScore = (((next.averageScore || 0) * (count - 1)) + score) / count;
-    }
-    if (event.eventType === "MARK_COMPLETE") next.completedTopics = (next.completedTopics || 0) + 1;
-    map.set(id, next);
+    if (event.eventType === "MARK_COMPLETE") { const done = ((next as any).completedTopicIds ||= new Set<string>()); done.add(event.resourceId || ""); next.completedTopics = done.size; }
+    map.set(key, next);
   });
+  const practice = aggregatePracticeEvents(events);
+  practice.byUser.forEach((g, id) => { const { known, key } = resolve(id);
+    let item=map.get(key) || map.get(id);
+    if(!item){item={userId:key,username:known?.username||known?.email,fullName:known?.fullName||"Học viên",unit:canonicalUnitName(known ? resolveUserUnitName(known) : undefined),activityCount:0};map.set(key,item);}
+    item.scoreCount=g.count; item.averageScore=g.average ?? undefined; });
   users.forEach(user => {
     if (map.has(user.id)) return;
     map.set(user.id, {
@@ -147,9 +167,9 @@ export const deriveAlerts = (summary: AnalyticsSummary, units: UnitProgressItem[
       id: `slow-${unit.unit}`,
       severity: "warning",
       title: "Đơn vị chậm tiến độ",
-      description: `${unit.unit} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
+      description: `${canonicalUnitName(unit.unit)} hoàn thành ${metricText(unit.completionNumerator)}/${metricText(unit.completionDenominator)} nhiệm vụ bắt buộc đến hạn (${metricText(unit.completionRate, "%")}).`,
       scope: "unit",
-      recommendedAction: "Kiểm tra kế hoạch học tập và phân công đôn đốc."
+      recommendedAction: "Kiểm tra tiến độ học tập và phân công đôn đốc."
     });
   });
   learners.filter(item => item.activityCount === 0).slice(0, 2).forEach(item => {

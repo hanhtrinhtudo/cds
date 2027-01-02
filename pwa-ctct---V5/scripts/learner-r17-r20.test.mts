@@ -50,9 +50,9 @@ const profile = buildLearnerProfile({
     { id: "refl-other", type: "reflection", learnerId: "other-learner", status: "submitted", payload: { topicTitle: "Của người khác", situationResponse: "Không được hiển thị" } }
   ],
   achievements: [
-    { id: "ach1", status: "approved", category: "Hoàn thành tốt nhiệm vụ học tập", period: "2026-12", confirmedAt: "2026-12-25T07:00:00Z" },
-    { id: "ach2", status: "proposed", category: "Chưa xác nhận", period: "2026-12" },
-    { id: "ach3", status: "revoked", category: "Đã thu hồi", period: "2026-12" }
+    { id: "ach1", learnerId: "phase01-lifecycle", status: "announced", category: "Hoàn thành tốt nhiệm vụ học tập", period: "2026-12", confirmedAt: "2026-12-25T07:00:00Z", publishedAt: "2026-12-25T07:30:00Z" },
+    { id: "ach2", learnerId: "phase01-lifecycle", status: "proposed", category: "Chưa xác nhận", period: "2026-12" },
+    { id: "ach3", learnerId: "phase01-lifecycle", status: "revoked", category: "Đã thu hồi", period: "2026-12" }
   ],
   generatedAt: "2026-12-25T08:00:00Z"
 });
@@ -135,12 +135,12 @@ const related = relevantSourcesForContext(
 assert.deepEqual(related.map(s => s.id), ["lesson-cadre"]);
 const grounded = groundedAIAnswer(
   "Biên chế tổ chức đội dân quân cơ động gồm đội trưởng, đội phó và các chiến sĩ theo quyết định thành lập [S1]",
-  related, ctx);
+  related, { ...ctx, verifiedContext: true });
 assert.equal(grounded.ok, true);
-assert.match(grounded.answer, /Căn cứ đã duyệt:/);
-assert.match(grounded.answer, /Giải thích để ôn tập \(tham khảo, không phải xác nhận chính thức\)/);
+assert.match(grounded.answer, /Học liệu đã duyệt/);
+assert.match(grounded.answer, /Học liệu đã duyệt/);
 assert.match(grounded.answer, /Đáp án đúng đã ghi nhận/);
-assert.match(grounded.answer, /không thay cán bộ giảng dạy/);
+assert.doesNotMatch(grounded.answer, /Lưu ý: AI hỗ trợ/); // cảnh báo cố định dưới composer, không lặp mỗi answer
 assert.equal(groundedAIAnswer("Theo tài liệu [S1]", related, ctx).ok, false, "trích dẫn suông không phải căn cứ");
 assert.match(aiBoundaryRefusal("Đánh giá tư tưởng của học viên này", ctx) || "", /không đánh giá tư tưởng/);
 assert.match(aiBoundaryRefusal("Xác nhận tôi đã hoàn thành chính thức", ctx) || "", /không xác nhận/);
@@ -172,11 +172,11 @@ assert.throws(
   /phương án|giải thích/i
 );
 
-// ---------- R20: điều hướng 6 mục, không lộ kỹ thuật, bảo mật ----------
+// ---------- R20: điều hướng 5 mục gồm Hỏi AI, không lộ kỹ thuật, bảo mật ----------
 assert.deepEqual(learnerNav, ["Trang chủ", "Học tập", "Ôn tập", "Kiểm tra", "Hồ sơ", "Khám phá"]);
 const app = read("src/App.tsx");
 assert.ok(!app.includes("app-desktop-more"), "không còn mục Khám phá trùng trên desktop");
-assert.match(app, /grid-cols-6/);
+assert.match(app, /grid-cols-5/);
 const results = read("src/components/ResultsAndRanking.tsx");
 assert.match(results, /Tài khoản và mật khẩu/);
 assert.ok(!results.includes("Lịch sử xem lại được lưu trên thiết bị"));

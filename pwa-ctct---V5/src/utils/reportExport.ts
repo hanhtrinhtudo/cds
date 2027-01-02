@@ -6,8 +6,9 @@ export type ReportCell = string | number | null | undefined;
 
 export const escapeCsvCell = (value: ReportCell): string => {
   const text = value === null || value === undefined ? "" : String(value);
-  // Ngăn Excel diễn giải ô bắt đầu bằng ký tự công thức.
-  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  // Ngăn Excel diễn giải ô bắt đầu bằng ký tự công thức, kể cả khi có
+  // khoảng trắng đứng trước (" =SUM(...)"). Số âm thật giữ nguyên dạng số.
+  const safeText = typeof value !== "number" && /^[ \t\r\n]*[=+\-@|]/.test(text) ? `'${text}` : text;
   return `"${safeText.replace(/"/g, '""')}"`;
 };
 

@@ -83,6 +83,7 @@ export enum LearningStatus {
 
 export interface LearningTopic {
   id: string;
+  topicId?: string;
   title: string;
   category: TopicCategory;
   description: string;
@@ -110,7 +111,12 @@ export interface LearningTopic {
   situation?: string;
   discussionQuestions?: string[];
   version?: string;
+  source?: string;
+  versionLabel?: string;
   lessonFile?: { fileId: string; fileName?: string; fileMime?: string; fileSize?: number; fileExt?: string };
+  reflectionRequired?: boolean;
+  reflectionReviewRequired?: boolean;
+  quizRequired?: boolean;
   reviewedBy?: string;
   reviewedAt?: string;
   reviewDueAt?: string;
@@ -156,6 +162,8 @@ export interface Question {
   versionLabel?: string;
   assessmentTypes?: Array<"review" | "mock" | "official">;
   bankStatus?: "draft" | "approved" | "published" | "retired";
+  createdBy?: string;
+  history?: Array<{ action: string; at: string; by: string; from?: string; reviewNote?: string }>;
 }
 
 export interface QuizAttempt {
@@ -179,6 +187,8 @@ export interface QuizAttempt {
   /** Bộ câu đã phục vụ cho lượt này; máy chủ chấm đúng bộ này. */
   questionIds?: string[];
   skipCount?: number;
+  lessonVersion?: string;
+  materialQuestions?: Array<{id:string;options:string[];correctIndex:number}>;
 }
 
 export interface Exam {
@@ -187,7 +197,15 @@ export interface Exam {
   description: string;
   topicIds: string[];
   durationMinutes: number;
+  /** Số câu sẽ cấp; 0 = chưa xác định/không hợp lệ (không mặc định 50). */
   questionCount: number;
+  /** Số câu cấu hình riêng của kỳ (totalOverride ngân hàng), nếu có. */
+  totalOverride?: number | null;
+  configuredQuestionCount?: number | null;
+  actualQuestionCount?: number | null;
+  eligibleQuestionCount?: number | null;
+  questionCountValid?: boolean;
+  targets?: Array<{ key: string; label: string; questionCount?: number | null }>;
   startDate: string;
   endDate: string;
   passingScore: number; // e.g., 5.0 or 7.0 or 8.0 (scale of 10)
@@ -203,6 +221,12 @@ export interface Exam {
   approvedAt?: string;
   publishedAt?: string;
   createdBy: string;
+  /** FIX-01: stable per-attempt idempotency key for exam creation.
+   *  Retained across retries of the same form attempt so a double
+   *  submit / lost response cannot create a duplicate exam. */
+  operationId?: string;
+  /** Server-side SHA-256 fingerprint of the create payload (Express). */
+  operationFingerprint?: string;
 }
 
 export interface ExamAttempt {
@@ -220,7 +244,11 @@ export interface ExamAttempt {
   totalQuestions?: number;
   gradedByBackend?: boolean;
   classification?: string; questionIds?: string[]; remediationAssignmentId?: string; baselineAttemptId?: string; skipCount?: number;
+  username?: string; userName?: string; unit?: string; forceStatus?: string;
+  kind?: string; retakeEligible?: boolean;
   answers: { [questionId: string]: number[] };
+  /** Frozen served set; backend grades this snapshot, never a re-drawn bank. */
+  questionSnapshot?: Question[];
 }
 
 export interface News {
@@ -285,6 +313,7 @@ export interface LearningAssignment {
   progressPercent?: number; completedAt?: string; completionSource?: string;
   decisionReason?: string; decisionBy?: string; decisionAt?: string; deferredUntil?: string;
   history?: Array<Record<string,unknown>>; topicTitle?: string; learnerName?: string; note?: string; version?: number; sourceAttemptId?: string; remediation?: boolean; remediationBasis?: string; guidance?: string; retestExamId?: string; effectiveDeadline?: string; businessStatus?: string;
+  planId?: string; planVersion?: string; lessonId?: string; lessonVersion?: string; operationId?: string;
   createdAt: string; updatedAt?: string;
 }
 

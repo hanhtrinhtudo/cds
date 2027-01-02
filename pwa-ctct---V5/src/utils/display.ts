@@ -17,6 +17,17 @@ const TECHNICAL_PATTERN =
 export const isTechnicalText = (value?: unknown): boolean =>
   TECHNICAL_PATTERN.test(String(value || ""));
 
+/** Free-text notes/tasks must never expose internal record identifiers. */
+export const cleanUserFacingText = (value?: unknown): string => String(value || "")
+  .replace(/\b(?:attempt|exam|topic|assignment|record|review|user|learner|operation)[_-][a-z0-9][a-z0-9_-]{5,}\b/gi, "")
+  .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, "")
+  .replace(/\b(?:attemptId|examId|topicId|assignmentId|recordId|reviewId|userId|learnerId|operationId)\s*[:=]\s*[^\s,;|)]+/gi, "")
+  .replace(/\s*\(\s*\)/g, "")
+  .replace(/\s+([,.;:])/g, "$1")
+  .replace(/\s{2,}/g, " ")
+  .replace(/^[-–—:|\s]+|[-–—:|\s]+$/g, "")
+  .trim();
+
 /** Giải thích đáp án: bỏ nội dung kỹ thuật nội bộ, không bịa căn cứ. */
 export const cleanExplanation = (value?: unknown): string => {
   const text = String(value || "").trim();
@@ -31,14 +42,22 @@ export const cleanReference = (value?: unknown): string => {
   return text;
 };
 
+/** Kỳ lưu dạng yyyy-mm trong tên/mô tả phải đọc là tháng mm/yyyy. */
+export const formatViMonthInText = (value?: unknown): string =>
+  String(value ?? "").replace(/\b(\d{4})-(0[1-9]|1[0-2])\b/g, "tháng $2/$1");
+
 /** Tên kỳ thi/bài kiểm tra: bỏ đuôi file và mã kỹ thuật. */
 export const cleanExamTitle = (value?: unknown, fallback = "Kỳ kiểm tra"): string => {
-  let text = String(value || "")
+  let text = formatViMonthInText(value)
     .replace(/\.(xlsx?|docx?|pptx?|pdf|json)$/i, "")
     .replace(/\s*\(\d+\s*câu\)\s*$/i, "")
     .replace(/[_-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  // Tên kỳ synthetic TEST hiển thị tiếng Việt trên Trang chủ, không lộ
+  // mã/tiếng Anh kỹ thuật cho người học; dữ liệu gốc không đổi.
+  if (/^TEST\b.*\bsynthetic\b/i.test(text)) return "Kiểm tra tổng hợp";
+  text = text.replace(/^TEST\s+WP\d+\s+/i, "").replace(/\bsynthetic\b/gi, "").replace(/\s+/g, " ").trim();
   // Bỏ tiền tố lặp do dữ liệu nguồn, vd "Đề thi thử: Đề thi thử: Chính trị".
   const repeatedPrefix = /^(đề thi thử|thi thử|kiểm tra chính thức|kiểm tra)\s*:\s*\1\s*:\s*/i;
   while (repeatedPrefix.test(text)) text = text.replace(repeatedPrefix, "$1: ").trim();
@@ -87,20 +106,20 @@ const SOURCE_LABELS: Record<string, string> = {
   "tienphong": "Tiền Phong",
   "giaoduc": "Giáo dục và Thời đại",
   "phapluat": "Pháp Luật",
-  "legacy_apps_script": "Ban Biên tập",
-  "cds": "Ban Biên tập"
+  "legacy_apps_script": "Chưa ghi nguồn",
+  "cds": "Chưa ghi nguồn"
 };
 
 /** Tên nguồn tin chính thức thay cho slug. */
 export const friendlySourceName = (value?: unknown): string => {
   const raw = String(value || "").trim();
-  if (!raw) return "Ban Biên tập";
+  if (!raw) return "Chưa ghi nguồn";
   const key = raw.toLocaleLowerCase("vi").replace(/\s+/g, "-");
   if (SOURCE_LABELS[key]) return SOURCE_LABELS[key];
   const bare = key.replace(/\.(vn|com|net|org)$/, "");
   if (SOURCE_LABELS[bare]) return SOURCE_LABELS[bare];
   // Slug còn lại (chữ thường nối gạch/chấm, không dấu cách): không hiển thị thô.
-  if (/^[a-z0-9]+([.-][a-z0-9]+)+$/.test(key)) return "Ban Biên tập";
+  if (/^[a-z0-9]+([.-][a-z0-9]+)+$/.test(key)) return "Chưa ghi nguồn";
   return raw;
 };
 
@@ -203,16 +222,170 @@ export const displayPersonName = (value?: unknown, username?: unknown): string =
     return maskedAccountLabel(account);
   }
   if (looksLikeAccount(raw)) return maskedAccountLabel(raw);
-  // Bỏ số/đuôi kỹ thuật dính cuối tên thật, vd "Nguyễn Văn An 123".
-  const cleaned = raw.replace(/\s+\d+$/g, "").trim();
-  return titleCaseVietnameseName(cleaned || raw);
+  // Tên synthetic TEST hiển thị tiếng Việt; không đưa mã/tiếng Anh kỹ
+  // thuật lên Trang chủ. Tên thật có gạch nối/số vẫn giữ nguyên.
+  if (/phase\s*0?1\s+test\s+learner/i.test(raw)) return "Người học kiểm thử";
+  if (/\bTEST\b/i.test(raw)) return "Người học kiểm thử";
+  if (/[-_]|\d/.test(raw)) return raw;
+  return titleCaseVietnameseName(raw);
 };
 
 /**
- * Ngày hiển thị dd/mm/yyyy từ ISO (yyyy-mm-dd, có thể kèm giờ), dd/mm/yyyy hoặc dd-mm-yyyy.
- * Không suy đoán: giá trị rỗng/không phải ngày hợp lệ trả "" để nơi hiển thị ẩn trường.
+ * Chuẩn hiển thị ngày/giờ (WP-05 FINAL FIX-02): ngày dd/MM/yyyy, giờ HH:mm,
+ * ngày giờ "HH:mm dd/MM/yyyy", luôn theo Asia/Ho_Chi_Minh bất kể múi giờ
+ * thiết bị. Chuỗi datetime không có offset (ISO naive, dd/mm/yyyy HH:mm)
+ * được hiểu là giờ tường Việt Nam đã ghi sẵn; chuỗi chỉ có ngày giữ nguyên
+ * ngày đã ghi, không dịch qua múi giờ. Chỉ định dạng hiển thị — không đổi
+ * timestamp/điểm/thống kê gốc.
+ */
+const SAIGON_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Ho_Chi_Minh = UTC+7, không DST.
+
+/** Ngày hôm nay theo Asia/Ho_Chi_Minh ở dạng lưu trữ yyyy-mm-dd.
+ * Không dùng toISOString().slice(0,10): buổi sáng Việt Nam vẫn là ngày
+ * hôm trước theo UTC, làm hạn bồi dưỡng mặc định lùi một ngày. */
+export const viTodayIso = (now: Date = new Date()): string => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(now);
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
+const saigonParts = (timestamp: number) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Saigon", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+  }).formatToParts(new Date(timestamp));
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value || "";
+  return {
+    day: part("day"), month: part("month"), year: part("year"),
+    hour: part("hour") === "24" ? "00" : part("hour"),
+    minute: part("minute"), second: part("second")
+  };
+};
+
+/**
+ * Mốc thời gian từ dữ liệu hiển thị: ISO (có offset/Z hoặc naive),
+ * dd/mm/yyyy (có thể kèm giờ), dd-mm-yyyy hoặc yyyy/mm/dd.
+ * Datetime naive là giờ tường Việt Nam: mốc = UTC của giờ đã ghi trừ 7 giờ,
+ * để thiết bị ở múi giờ khác vẫn hiển thị đúng giờ đã ghi.
+ * Giá trị không đọc được trả null để nơi hiển thị ghi rõ "chưa ghi thời
+ * gian" và xếp xuống cuối, không suy đoán ngày.
+ */
+export const parseDisplayDateTime = (value?: unknown): number | null => {
+  // R03: mốc sentinel (epoch 0, ngày tối đa JS năm năm tối đa JS, năm > 2100)
+  // không phải ngày thật — trả null để nơi hiển thị ghi "Không giới hạn"/
+  // fallback, không bao giờ hiện năm năm tối đa JS.
+  const sane = (t: number) => Number.isFinite(t) && t !== 0
+    && new Date(t).getUTCFullYear() <= 2100 ? t : null;
+  if (value instanceof Date) return sane(value.getTime());
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return sane(value);
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+
+  const wallTime = (
+    year: number, month: number, day: number,
+    hour: number, minute: number, second: number, millisecond = 0
+  ): number | null => {
+    if (year > 2100 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+    const utc = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
+    const check = new Date(utc);
+    const valid =
+      check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 &&
+      check.getUTCDate() === day && check.getUTCHours() === hour &&
+      check.getUTCMinutes() === minute && check.getUTCSeconds() === second;
+    return valid ? utc - SAIGON_OFFSET_MS : null;
+  };
+
+  const vi = raw.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+  if (vi) {
+    const [, day, month, year, hour = "0", minute = "0", second = "0", fraction = "0"] = vi;
+    return wallTime(
+      Number(year), Number(month), Number(day),
+      Number(hour), Number(minute), Number(second),
+      Number(fraction.padEnd(3, "0"))
+    );
+  }
+
+  const ymd = raw.match(
+    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/
+  );
+  if (ymd) {
+    const [, year, month, day, hour = "0", minute = "0", second = "0", fraction = "0"] = ymd;
+    return wallTime(
+      Number(year), Number(month), Number(day),
+      Number(hour), Number(minute), Number(second),
+      Number(fraction.padEnd(3, "0"))
+    );
+  }
+
+  // Còn lại: ISO có offset/Z hoặc định dạng Date.parse đọc được (mốc tuyệt đối).
+  return sane(Date.parse(raw));
+};
+
+// Vietnamese text inputs keep ISO storage values (yyyy-mm-dd / yyyy-mm /
+// yyyy-mm-ddThh:mm) while the person always reads and types dd/mm/yyyy,
+// mm/yyyy and dd/mm/yyyy hh:mm. Native date/month controls render in the
+// browser locale (mm/dd/yyyy on English browsers), so they are not used for
+// these fields. Parsers return "" for incomplete or impossible dates.
+export function formatViDateInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+export function parseViDateInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return "";
+  const day = Number(m[1]); const month = Number(m[2]); const year = Number(m[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+export function formatViMonthInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[2]}/${m[1]}` : "";
+}
+export function formatViMonthLabel(value: unknown): string {
+  const text = formatViMonthInputValue(value);
+  return text ? `tháng ${text}` : String(value ?? "").trim() || "—";
+}
+export function parseViMonthInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2})\/(\d{4})$/);
+  if (!m) return "";
+  const month = Number(m[1]); const year = Number(m[2]);
+  if (month < 1 || month > 12) return "";
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+export function formatViDateTimeInputValue(value: unknown): string {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : formatViDateInputValue(value);
+}
+export function parseViDateTimeInputValue(text: unknown): string {
+  const m = String(text ?? "").trim().match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{1,2}):(\d{2})$/);
+  if (!m) return "";
+  const date = parseViDateInputValue(m[1]);
+  const hour = Number(m[2]); const minute = Number(m[3]);
+  if (!date || hour > 23 || minute > 59) return "";
+  return `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/**
+ * Ngày hiển thị dd/MM/yyyy. Chuỗi ngày/datetime giữ nguyên ngày đã ghi
+ * (ngày thuần không lệch múi giờ; ngày ban hành văn bản ghi dạng timestamp
+ * vẫn là ngày đã ghi, không dịch). Mốc tuyệt đối (Date/timestamp) quy đổi
+ * sang ngày Asia/Ho_Chi_Minh. Cần ngày giờ của một mốc thì dùng
+ * formatViDateTime (HH:mm dd/MM/yyyy Asia/Ho_Chi_Minh).
+ * Không suy đoán: giá trị rỗng/không phải ngày hợp lệ trả "" để nơi hiển
+ * thị ẩn trường.
  */
 export const formatViDate = (value?: unknown): string => {
+  if (value instanceof Date || typeof value === "number") {
+    const timestamp = parseDisplayDateTime(value);
+    if (timestamp === null) return "";
+    const parts = saigonParts(timestamp);
+    return `${parts.day}/${parts.month}/${parts.year}`;
+  }
   const raw = String(value || "").trim();
   if (!raw) return "";
   const pad = (part: string | number) => String(part).padStart(2, "0");
@@ -229,53 +402,32 @@ export const formatViDate = (value?: unknown): string => {
   return "";
 };
 
-/**
- * Mốc thời gian từ dữ liệu tin/văn bản: ISO, dd/mm/yyyy (có thể kèm giờ),
- * dd-mm-yyyy hoặc yyyy/mm/dd. Giá trị không đọc được trả null để nơi hiển thị
- * ghi rõ "chưa ghi thời gian" và xếp xuống cuối, không suy đoán ngày.
- */
-export const parseDisplayDateTime = (value?: unknown): number | null => {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
-  const raw = String(value || "").trim();
-  if (!raw) return null;
-
-  const vi = raw.match(
-    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
-  );
-  if (vi) {
-    const [, day, month, year, hour = "0", minute = "0", second = "0"] = vi;
-    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
-    const valid =
-      date.getFullYear() === Number(year) &&
-      date.getMonth() === Number(month) - 1 &&
-      date.getDate() === Number(day) &&
-      date.getHours() === Number(hour) &&
-      date.getMinutes() === Number(minute);
-    return valid ? date.getTime() : null;
-  }
-
-  const ymd = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (ymd && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) {
-    const [, year, month, day, hour = "0", minute = "0", second = "0"] = ymd;
-    const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
-    const valid =
-      date.getFullYear() === Number(year) &&
-      date.getMonth() === Number(month) - 1 &&
-      date.getDate() === Number(day);
-    return valid ? date.getTime() : null;
-  }
-
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : null;
-};
-
-/** Ngày giờ hiển thị dd/mm/yyyy hh:mm; thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
-export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
+/** Ngày giờ "HH:mm dd/MM/yyyy" theo Asia/Ho_Chi_Minh bất kể múi giờ thiết bị. */
+export const formatViDateTimeSaigon = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string => {
   const timestamp = parseDisplayDateTime(value);
   if (timestamp === null) return fallback;
-  const date = new Date(timestamp);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}/${parts.year}`;
+};
+
+/** Ngày giờ hiển thị "HH:mm dd/MM/yyyy" (Asia/Ho_Chi_Minh); thiếu/không hợp lệ thì ghi rõ thay vì "Invalid Date". */
+export const formatViDateTime = (value?: unknown, fallback = "Chưa ghi thời gian đăng"): string =>
+  formatViDateTimeSaigon(value, fallback);
+
+/** Giờ hiển thị "HH:mm" theo Asia/Ho_Chi_Minh. */
+export const formatViTime = (value?: unknown, fallback = "Chưa ghi thời gian"): string => {
+  const timestamp = parseDisplayDateTime(value);
+  if (timestamp === null) return fallback;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute}`;
+};
+
+/** Ngày giờ kèm giây "HH:mm:ss dd/MM/yyyy" cho nhật ký kỹ thuật cần độ chính xác giây. */
+export const formatViDateTimePrecise = (value?: unknown, fallback = "Chưa ghi thời gian"): string => {
+  const timestamp = parseDisplayDateTime(value);
+  if (timestamp === null) return fallback;
+  const parts = saigonParts(timestamp);
+  return `${parts.hour}:${parts.minute}:${parts.second} ${parts.day}/${parts.month}/${parts.year}`;
 };
 
 const FILE_EXTENSION = "(?:pdf|docx?|pptx?|xlsx?|zip|rar|txt|mp3|mp4)";
@@ -447,6 +599,57 @@ export const formatPercentVi = (value: number): string => {
   }
   const rounded = Math.round(value);
   return `${rounded >= 100 ? 99 : rounded}%`;
+};
+
+/** Số hợp lệ từ dữ liệu hiển thị: nhận cả "8,5", "8.5", "85,5%"; rỗng/lạ trả null. */
+const toFiniteDisplayNumber = (value?: unknown): number | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const raw = String(value).trim().replace(/%$/, "").trim();
+  if (!raw) return null;
+  const numeric = Number(raw.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+const viNumberFormat = (maximumFractionDigits: number) =>
+  new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 0, maximumFractionDigits });
+
+/**
+ * Điểm thang 10 kiểu Việt Nam: 8.5 -> "8,5/10", 0 -> "0/10".
+ * Thiếu/không hợp lệ -> "—" (không hiện NaN, null hay undefined).
+ */
+export const formatViScore = (value?: unknown, maxScore = 10): string => {
+  const score = toFiniteDisplayNumber(value);
+  if (score === null) return "—";
+  const max = toFiniteDisplayNumber(maxScore);
+  const formatted = viNumberFormat(2).format(score);
+  return max === null || max <= 0 ? formatted : `${formatted}/${viNumberFormat(2).format(max)}`;
+};
+
+/**
+ * Phần trăm chính xác kiểu Việt Nam: 85.5 -> "85,5%", 85 -> "85%".
+ * Khác formatPercentVi (nhãn tiến độ có làm tròn bảo vệ); thiếu -> "—".
+ */
+export const formatViPercent = (value?: unknown, maximumFractionDigits = 1): string => {
+  const percent = toFiniteDisplayNumber(value);
+  if (percent === null) return "—";
+  const digits = Number.isFinite(maximumFractionDigits)
+    ? Math.min(4, Math.max(0, Math.trunc(maximumFractionDigits)))
+    : 1;
+  return `${viNumberFormat(digits).format(percent)}%`;
+};
+
+/**
+ * Số kiểu Việt Nam, phân nhóm hàng nghìn bằng dấu chấm:
+ * 560 -> "560", 1234567 -> "1.234.567", 8.5 -> "8,5". Thiếu -> "—".
+ */
+export const formatViNumber = (value?: unknown, maximumFractionDigits = 2): string => {
+  const numeric = toFiniteDisplayNumber(value);
+  if (numeric === null) return "—";
+  const digits = Number.isFinite(maximumFractionDigits)
+    ? Math.min(6, Math.max(0, Math.trunc(maximumFractionDigits)))
+    : 2;
+  return viNumberFormat(digits).format(numeric);
 };
 
 export interface LearningObjectiveContext {

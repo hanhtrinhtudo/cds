@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { AccountStatus, Unit, User } from "../types";
 import { authService } from "../services/authService";
-import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, Trophy, User as UserIcon } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle, ClipboardCheck, Eye, EyeOff, Home, Key, LockKeyhole, MessageCircleCode, Scale, User as UserIcon } from "lucide-react";
 import { Alert, AppCaption, AppHeading, AppText, Button, Input } from "./ui";
 import { displayUnitName } from "../utils/display";
 import { CANONICAL_UNITS, isCanonicalUnitName } from "../utils/unitCatalog";
@@ -166,7 +166,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
       return;
     }
     if (!isStrongPersonalPassword(newPassword)) {
-      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên 123456.");
+      setError("Mật khẩu mới phải ít nhất 8 ký tự, gồm cả chữ và số, và không được giữ nguyên mật khẩu tạm.");
       return;
     }
     if (newPassword === password) {
@@ -204,7 +204,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
           Tài khoản chỉ đăng nhập được sau khi quản trị phê duyệt.
         </AppText>
         <Button type="button" onClick={() => onLogin(null)} variant="secondary" id="btn-back-to-login">
-          Quay lại Đăng nhập
+          Quay lại đăng nhập
         </Button>
       </div>
     );
@@ -246,22 +246,15 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
 
         <div className="auth-form-panel">
           <div className="auth-form-heading">
-            <h2>{currentUser?.mustChangePassword ? "Đổi mật khẩu lần đầu" : activeTab === "login" ? "Đăng nhập hệ thống" : "Đăng ký tài khoản"}</h2>
-            <p>
-              {currentUser?.mustChangePassword
-                ? "Thiết lập mật khẩu cá nhân trước khi vào hệ thống."
-                : activeTab === "login"
-                  ? "Nhập tài khoản được cấp để tiếp tục học tập."
-                  : "Tài khoản cần được quản trị phê duyệt."}
-            </p>
+            {currentUser?.mustChangePassword && <h2>Đổi mật khẩu lần đầu</h2>}
+            {currentUser?.mustChangePassword && <p>Thiết lập mật khẩu cá nhân trước khi vào hệ thống.</p>}
           </div>
 
           {!currentUser?.mustChangePassword && (
-            <div className="auth-tabs" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+            <div className="auth-tabs" role="group" aria-label="Đăng nhập hoặc đăng ký">
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "login"}
+                aria-pressed={activeTab === "login"}
                 className={activeTab === "login" ? "is-active" : ""}
                 onClick={() => switchTab("login")}
                 id="btn-switch-login"
@@ -270,8 +263,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === "register"}
+                aria-pressed={activeTab === "register"}
                 className={activeTab === "register" ? "is-active" : ""}
                 onClick={() => switchTab("register")}
                 id="btn-switch-register"
@@ -294,12 +286,12 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               {(currentUser.villageId || currentUser.village || currentUser.militiaCategory) && (
                 <Alert
                   variant="info"
-                  description={`${resolveVillage(currentUser.villageId || currentUser.village).village?.name || currentUser.village || currentUser.villageId || "Ban CHQS xã Yên Thế"} · ${militiaCategoryDisplayLabel(currentUser.militiaCategory)} · ${forceStatusDisplayLabel(currentUser.forceStatus)}`}
+                  description={`${resolveVillage(currentUser.villageId || currentUser.village).village?.name || currentUser.village || "Ban CHQS xã Yên Thế"} · ${militiaCategoryDisplayLabel(currentUser.militiaCategory)} · ${forceStatusDisplayLabel(currentUser.forceStatus)}`}
                 />
               )}
               <PasswordInput
                 label="Mật khẩu được cấp"
-                placeholder="Nhập mật khẩu được cấp"
+                placeholder=""
                 value={password}
                 onChange={setPassword}
                 autoComplete="current-password"
@@ -314,10 +306,10 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               />
               <PasswordInput
                 label="Xác nhận mật khẩu mới"
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder=""
                 value={confirmNewPassword}
                 onChange={setConfirmNewPassword}
-                helperText={confirmNewPassword && confirmNewPassword === newPassword ? "Mật khẩu nhập lại đã khớp." : "Nhập lại đúng mật khẩu mới ở trên."}
+                helperText={confirmNewPassword && confirmNewPassword === newPassword ? "Đã khớp." : undefined}
                 autoComplete="new-password"
               />
               <PrimaryButton label={submitting === "changePassword" ? "Đang đổi mật khẩu..." : "Đổi mật khẩu và tiếp tục"} loading={submitting === "changePassword"} disabled={Boolean(submitting)} />
@@ -327,7 +319,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               <TextInput
                 label="Tài khoản"
                 name="username"
-                placeholder="Nhập tài khoản được cấp"
+                placeholder="Tên đăng nhập"
                 value={username}
                 onChange={setUsername}
                 icon={<UserIcon size={17} />}
@@ -335,16 +327,12 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
               />
               <PasswordInput
                 label="Mật khẩu"
-                placeholder="Nhập mật khẩu"
+                placeholder=""
                 value={password}
                 onChange={setPassword}
                 autoComplete="current-password"
               />
               <div className="auth-form-options">
-                <label className="auth-remember">
-                  <input type="checkbox" />
-                  <span>Ghi nhớ đăng nhập</span>
-                </label>
                 <button
                   type="button"
                   onClick={() => { setError(""); setShowForgotPassword(previous => !previous); }}
@@ -358,7 +346,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 <section className="auth-support-note" aria-label="Hướng dẫn khôi phục mật khẩu">
                   <LockKeyhole size={15} aria-hidden="true" />
                   <span>
-                    <strong>Khôi phục mật khẩu:</strong> liên hệ quản trị đơn vị, cung cấp họ tên và tên đăng nhập để được cấp mật khẩu khởi tạo. Đăng nhập bằng mật khẩu khởi tạo rồi đổi ngay mật khẩu cá nhân. Không gửi mật khẩu qua tin nhắn.
+                    Liên hệ quản trị đơn vị để được cấp mật khẩu khởi tạo, đăng nhập rồi đổi mật khẩu cá nhân. Không gửi mật khẩu qua tin nhắn.
                   </span>
                 </section>
               )}
@@ -405,7 +393,7 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                     aria-required="true"
                     aria-invalid={Boolean(visibleRegisterError("unit"))}
                     aria-describedby="register-unit-hint"
-                    className={`min-h-12 w-full appearance-none rounded-[10px] border bg-white py-3 pl-10 pr-10 text-body font-semibold shadow-[inset_0_1px_2px_rgba(16,35,63,.04)] transition focus:outline-none focus:ring-[3px] ${visibleRegisterError("unit") ? "border-red-400 focus:border-red-700 focus:ring-red-800/15" : "border-[var(--app-color-border-strong)] hover:border-[var(--app-color-border-strong)] focus:border-[var(--app-color-brand-navy)] focus:ring-[rgba(16,35,63,.14)]"}`}
+                    className={`min-h-12 w-full appearance-none rounded-[10px] border bg-white py-3 pl-10 pr-10 text-body font-semibold transition focus:outline-none focus:ring-[3px] ${visibleRegisterError("unit") ? "border-red-400 focus:border-red-700 focus:ring-red-800/15" : "border-[var(--app-color-border-strong)] hover:border-[var(--app-color-border-strong)] focus:border-[var(--app-color-brand-primary)] focus:ring-[rgba(47,82,51,.18)]"}`}
                   >
                     <option value="" disabled>Chọn đơn vị</option>
                     {CANONICAL_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
@@ -413,13 +401,9 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                   <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-[var(--app-color-text-muted)]" aria-hidden="true">▾</span>
                 </div>
                 <p id="register-unit-hint" className={`auth-field-hint ${visibleRegisterError("unit") ? "is-error" : ""}`} role={visibleRegisterError("unit") ? "alert" : undefined}>
-                  {visibleRegisterError("unit") || "Chọn đơn vị trong danh sách để quản trị phê duyệt đúng phạm vi."}
+                  {visibleRegisterError("unit") || ""}
                 </p>
               </div>
-              <p className="auth-approval-note">
-                <Trophy size={16} aria-hidden="true" />
-                <span>Tài khoản sẽ <strong>chờ phê duyệt</strong>.</span>
-              </p>
               <PasswordInput
                 id="register-password"
                 label="Mật khẩu"
@@ -428,22 +412,22 @@ export default function Auth({ currentUser, onLogin, units }: AuthProps) {
                 onChange={setRegPassword}
                 onBlur={() => markRegisterTouched("password")}
                 error={visibleRegisterError("password")}
-                helperText={passwordIsStrong ? "Mật khẩu đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, không dùng 123456."}
+                helperText={passwordIsStrong ? "Mật khẩu đạt quy tắc tối thiểu." : "Tối thiểu 8 ký tự, gồm cả chữ và số, không giữ nguyên mật khẩu tạm."}
                 autoComplete="new-password"
               />
               <PasswordInput
                 id="register-confirm-password"
                 label="Nhập lại mật khẩu"
                 name="password2"
-                placeholder="Nhập lại mật khẩu"
+                placeholder=""
                 value={regConfirmPassword}
                 onChange={setRegConfirmPassword}
                 onBlur={() => markRegisterTouched("confirmPassword")}
                 error={visibleRegisterError("confirmPassword")}
-                helperText={confirmMatches ? "Mật khẩu nhập lại đã khớp." : "Nhập lại đúng mật khẩu ở trên."}
+                helperText={confirmMatches ? "Đã khớp." : undefined}
                 autoComplete="new-password"
               />
-              <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký chờ phê duyệt"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
+              <PrimaryButton label={submitting === "register" ? "Đang gửi đăng ký..." : "Gửi đăng ký"} id="btn-register-submit" loading={submitting === "register"} disabled={Boolean(submitting)} />
             </form>
           )}
         </div>

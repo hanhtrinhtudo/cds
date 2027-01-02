@@ -64,7 +64,10 @@ CREATE TABLE IF NOT EXISTS learning_topics (
     video_url TEXT,
     pdf_url TEXT,
     assigned_unit_ids JSONB DEFAULT '[]'::jsonb,
-    assigned_user_ids JSONB DEFAULT '[]'::jsonb
+    assigned_user_ids JSONB DEFAULT '[]'::jsonb,
+    reflection_required BOOLEAN NOT NULL DEFAULT true,
+    reflection_review_required BOOLEAN NOT NULL DEFAULT true,
+    quiz_required BOOLEAN NOT NULL DEFAULT true
 );
 
 -- 6. Learning Sections Table
@@ -158,10 +161,15 @@ CREATE TABLE IF NOT EXISTS exams (
     allow_review BOOLEAN DEFAULT true,
     status TEXT NOT NULL DEFAULT 'active', -- active, inactive, expired
     lifecycle_status TEXT NOT NULL DEFAULT 'draft', -- draft, scheduled, published, archived
+    operation_id TEXT, -- FIX-01 exam-create idempotency, scoped by created_by
+    operation_fingerprint TEXT, -- SHA-256 of canonical create payload
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+-- FIX-01: one exam per (actor, create operation); retries converge.
+CREATE UNIQUE INDEX IF NOT EXISTS exams_created_by_operation_uidx
+    ON exams (created_by, operation_id) WHERE operation_id IS NOT NULL;
 
 -- 12. Exam Attempts Table
 CREATE TABLE IF NOT EXISTS exam_attempts (
@@ -1485,6 +1493,11 @@ CREATE INDEX IF NOT EXISTS education_quality_records_scope_idx
   ON education_quality_records (unit, record_type, learner_id, updated_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS education_quality_records_migration_idx
   ON education_quality_records (migration_batch_id) WHERE migration_batch_id IS NOT NULL;
+-- WP-03 REG-02: one register row per learner/unit/period (dedupe backstop
+-- for concurrent creation across instances; API returns the existing row).
+CREATE UNIQUE INDEX IF NOT EXISTS education_quality_register_period_uidx
+  ON education_quality_records (unit, learner_id, (payload->>'period'))
+  WHERE record_type = 'register' AND deleted_at IS NULL;
 ALTER TABLE education_quality_records ENABLE ROW LEVEL SECURITY;
 -- No permissive policy is created intentionally: browser clients must use
 -- the authenticated Express API, which enforces role and unit scope.
@@ -1516,6 +1529,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS learning_assignments_participant_active_uidx O
 
 -- Phase 03 assessment integrity (test/compatible migration; do not auto-apply Production)
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+-- WP-03 QB-01..04: question-bank record + lifecycle (status draft/approved/
+-- published/retired; legacy 'active' rows read as published).
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS lesson_id TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS lesson_title TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS topic_title TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS version_label TEXT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS assessment_types JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS bank_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS created_by TEXT;
+-- WP-03 EXAM-03: frozen question snapshot per attempt (backend grading).
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS question_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS assessment_type TEXT NOT NULL DEFAULT 'review';
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS graded_by_backend BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE quiz_attempts ADD COLUMN IF NOT EXISTS classification TEXT;

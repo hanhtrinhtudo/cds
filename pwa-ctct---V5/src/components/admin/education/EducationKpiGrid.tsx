@@ -30,7 +30,7 @@ export default function EducationKpiGrid({ loading = false, items }: EducationKp
         <article key={item.id} className="min-h-[106px] rounded-[var(--app-radius-card)] bg-[var(--app-color-surface)] p-3 ring-1 ring-[var(--app-color-border)]">
           <div className="mb-2 flex items-start justify-between gap-2">
             <AppCaption className="font-bold leading-snug">{item.label}</AppCaption>
-            <Badge variant={toneVariant[item.tone || "neutral"]}>{item.tone === "good" ? "Tốt" : "Theo dõi"}</Badge>
+            {(item.tone === "warning" || item.tone === "danger") && <Badge variant={toneVariant[item.tone]}>{item.tone === "danger" ? "Cần xử lý" : "Theo dõi"}</Badge>}
           </div>
           <AppText as="div" variant="headingM" weight="black" className="leading-none">
             {item.value === null || item.value === undefined || item.value === "" ? "--" : item.value}
