@@ -3,6 +3,17 @@ import { knowledgeCitationLabel } from "./knowledgeBase";
 // thức (chunkId/page/section): citation phải chỉ đúng trang/mục của đoạn.
 export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; fileId?:string; fileExt?:string; extracted?:boolean; chunkId?:string; documentId?:string; sourceKind?:string; page?:number; slide?:number; section?:string; heading?:string; version?:string; effectiveFrom?:string; effectiveTo?:string; unit?:string; audience?:string|string[]; checksum?:string; extractor?:string; }
 export const approvedSourceCitationLabel=(s:ApprovedSource)=>knowledgeCitationLabel(s);
+// Nhiều đoạn (chunk) của cùng một tài liệu là MỘT nguồn tham khảo: gộp theo
+// documentId/fileId, thiếu thì theo id gốc (bỏ hậu tố đoạn) + tiêu đề/phiên
+// bản/nguồn. Không gộp hai tài liệu khác nhau chỉ vì trùng tiêu đề hiển thị
+// khi chúng có fileId/documentId khác nhau.
+export const approvedSourceDocumentKey=(s:ApprovedSource)=>String(s.documentId||s.fileId||"").trim()
+  ||`${String(s.id||"").replace(/#c\d+$/,"")}|${norm(s.title)}|${norm(s.versionLabel||s.version||"")}|${norm(s.source||"")}`;
+export function dedupeApprovedSources(sources:ApprovedSource[]):ApprovedSource[]{
+  const seen=new Set<string>(); const out:ApprovedSource[]=[];
+  for(const source of sources){const key=approvedSourceDocumentKey(source); if(seen.has(key))continue; seen.add(key); out.push(source);}
+  return out;
+}
 export interface SourceScope { recordId?:string; topicId?:string; versionLabel?:string; source?:string; title?:string; }
 export const AI_NO_SOURCE = "Chưa đủ căn cứ từ học liệu đã duyệt để trả lời chính thức. Đồng chí vui lòng đối chiếu tài liệu/hướng dẫn có thẩm quyền hoặc báo cán bộ giảng dạy bổ sung nguồn đã duyệt.";
 // Fold for guard matching: NFKC, strip zero-width/control characters and
@@ -899,14 +910,22 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
     return (picks.length?picks:pool.slice(0,limit)).sort((a,b)=>a.index-b.index);
   };
   const summaryPicks=pickDiverse(ranked,3);
-  const citation=(pick:{source:ApprovedSource})=>{const locator=knowledgeCitationLabel(pick.source);return `[S${sources.indexOf(pick.source)+1}]${locator?` (${locator})`:""}`;};
+  // Số [S#] theo tài liệu đã gộp trùng của chính các đoạn được chọn, khớp
+  // danh sách Nguồn tham khảo (một dòng/tài liệu) thay vì theo từng đoạn.
+  const citationFor=(picks:{source:ApprovedSource}[])=>{
+    const docs=dedupeApprovedSources(picks.map(x=>x.source));
+    const order=new Map(docs.map((doc,i)=>[approvedSourceDocumentKey(doc),i+1]));
+    return (pick:{source:ApprovedSource})=>{const locator=knowledgeCitationLabel(pick.source);
+      return `[S${order.get(approvedSourceDocumentKey(pick.source))||1}]${locator?` (${locator})`:""}`;};
+  };
   if(task==="summary"||task==="overview"){
     const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
     const title=ctx.lessonTitle||ctx.topicTitle||summaryPicks[0].source.title;
     const heading=task==="overview"
       ? `Tài liệu “${title}”${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""} nói về nội dung chính sau:`
       : `Tóm tắt từ học liệu đã duyệt${summaryPicks[0].source.versionLabel?` · ${summaryPicks[0].source.versionLabel}`:""}:`;
-    return{ok:true,citations:[...new Set(summaryPicks.map(x=>x.source))],
+    const citation=citationFor(summaryPicks);
+    return{ok:true,citations:dedupeApprovedSources(summaryPicks.map(x=>x.source)),
       answer:[heading,metadataNote,...summaryPicks.map(x=>`- “${x.quote}” ${citation(x)}`)].filter(Boolean).join("\n")};
   }
   const summaryKeys=new Set(summaryPicks.map(x=>norm(x.quote)));
@@ -915,6 +934,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
   const lines=[`Ôn tập từ học liệu đã duyệt${reviewPicks[0].source.versionLabel?` · ${reviewPicks[0].source.versionLabel}`:""}:`];
   if(reviewPicks.some(x=>x.source.metadataOnly))lines.push("Lưu ý: bản ghi chưa có toàn văn; câu ôn tập chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt.");
   const usedCues=new Set<string>();
+  const citation=citationFor(reviewPicks);
   reviewPicks.forEach((pick,i)=>{
     // Nhãn là cụm khái niệm trọn ý từ heading/câu sạch, không cắt 6 từ
     // đầu câu (live 0b77cb7: “Sự “qua lại” ở đây nói”, “Là hệ thống các
@@ -926,7 +946,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
     lines.push(`${i+1}. Tự kiểm tra: đồng chí hãy nhắc lại nội dung về “${cue}”.`,
       `   Đáp án đối chiếu: “${pick.quote}” ${citation(pick)}`);
   });
-  return{ok:true,answer:lines.join("\n"),citations:[...new Set(reviewPicks.map(x=>x.source))]};
+  return{ok:true,answer:lines.join("\n"),citations:dedupeApprovedSources(reviewPicks.map(x=>x.source))};
 }
 export function aiPromptForContext(question:string,sources:ApprovedSource[],ctx:AIExactContext):string{
   // Every task is quote selection from the approved source; the published
