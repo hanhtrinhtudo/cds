@@ -76,6 +76,7 @@ export async function handler(event: NetlifyEvent) {
       headers: { "content-type": "text/plain;charset=utf-8" },
       body,
       redirect: "follow",
+      signal: AbortSignal.timeout(25_000),
     });
     const text = await upstream.text();
     return {
