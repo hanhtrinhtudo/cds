@@ -126,7 +126,7 @@ export default function Dashboard({
   const remindedKeys = new Set(reminders.map(t => t.businessKey || t.reminderKey));
   const openTask = (task: NonNullable<typeof priorityTask>) => {
     if (!task.actionable) return;
-    const context={topicId:task.topicId,assignmentId:task.assignmentId,examId:task.examId,sessionId:task.sessionId,reviewRecordId:task.reviewRecordId,lessonVersion:task.lessonVersion,planId:task.planId,sourceAttemptId:task.sourceAttemptId,kind:task.kind};
+    const context={topicId:task.topicId,assignmentId:task.assignmentId,examId:task.examId,sessionId:task.sessionId,reviewRecordId:task.reviewRecordId,lessonVersion:task.lessonVersion,sourceAttemptId:task.sourceAttemptId,kind:task.kind};
     if (task.kind === "exam") navigate("exams", context);
     else if (task.kind === "remediation" || task.kind === "spaced") navigate("quiz", context);
     else if (task.kind === "session") navigate("learning", context);

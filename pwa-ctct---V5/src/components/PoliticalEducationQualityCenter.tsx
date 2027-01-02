@@ -440,7 +440,7 @@ export default function PoliticalEducationQualityCenter({
       ["Nội dung cần ôn, bồi dưỡng", weakTopicIds.size],
       ["Bài đã ghi phê duyệt hoặc phát hành", `${approvedTopics}/${topics.length}`],
       [],
-      ["Kế hoạch bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái", "Điểm trước", "Điểm kiểm tra lại", "Chênh lệch"],
+      ["Nhiệm vụ bồi dưỡng", "Học viên", "Bài học", "Hạn", "Trạng thái", "Điểm trước", "Điểm kiểm tra lại", "Chênh lệch"],
       ...visibleRemediationPlans.map(item => { const cmp = planComparison(item);
         const delta = cmp.delta ?? (cmp.beforeScore !== undefined && cmp.afterScore !== undefined ? Math.round((cmp.afterScore - cmp.beforeScore) * 10) / 10 : undefined);
         return ["", remediationLearnerName(item), remediationTopicTitle(item), dateLabel(item.dueDate), remediationStatusVn(item.status),
@@ -472,7 +472,7 @@ export default function PoliticalEducationQualityCenter({
     }
     if (records.remediationPlans.some(plan => plan.learnerId === learner.id && plan.topicId === topic.id &&
         (plan.status !== "completed" || (evidence.sourceAttemptId && plan.sourceAttemptId === evidence.sourceAttemptId)))) {
-      setMessage("Đã có kế hoạch bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật kế hoạch hiện hữu, không tạo trùng."); return;
+      setMessage("Đã có nhiệm vụ bồi dưỡng cho người học, chuyên đề và lượt nguồn này; hãy cập nhật nhiệm vụ hiện hữu, không tạo trùng."); return;
     }
     const now = new Date().toISOString();
     const plan: RemediationPlan & { unit?: string } = { unit: learner.unitId,
@@ -497,7 +497,7 @@ export default function PoliticalEducationQualityCenter({
       updatedAt: now
     };
     void (async () => {
-      const saved = await persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu kế hoạch bồi dưỡng lên máy chủ.");
+      const saved = await persist("remediation", plan, { ...records, remediationPlans: [plan, ...records.remediationPlans] }, "Đã lưu nhiệm vụ bồi dưỡng lên máy chủ.");
       // Link plan -> review assignment in the same flow (deduped server-side
       // by learner+topic+source); failure leaves the manual button available.
       if (saved && plan.sourceAttemptId) await assignLinkedReview({ ...plan, ...(saved as any) }, [plan, ...records.remediationPlans]);
@@ -520,7 +520,7 @@ export default function PoliticalEducationQualityCenter({
     void persist("remediation", next, { ...records, remediationPlans: records.remediationPlans.map(item => item.id === id ? next : item) }, "Đã cập nhật trạng thái bồi dưỡng trên máy chủ.");
   };
   const assignLinkedReview = async (plan: RemediationPlan, basePlans?: RemediationPlan[]) => {
-    if (!plan.sourceAttemptId) { setMessage("Kế hoạch chưa gắn lượt làm bài nguồn để giao ôn tập liên kết."); return; }
+    if (!plan.sourceAttemptId) { setMessage("Nhiệm vụ bồi dưỡng chưa gắn lượt làm bài nguồn để giao ôn tập liên kết."); return; }
     if (plan.reviewAssignmentId) return;
     try {
       const result: any = await militiaService.assignRemedial(plan.sourceAttemptId, plan.topicId, plan.dueDate);
@@ -530,7 +530,7 @@ export default function PoliticalEducationQualityCenter({
       const base = basePlans || records.remediationPlans;
       await persist("remediation", next, { ...records, remediationPlans: base.map(item => item.id === plan.id ? next : item) },
         result?.deduplicated ? "Nhiệm vụ ôn tập liên kết đã tồn tại; đã gắn vào kế hoạch, không tạo trùng." : "Đã giao nhiệm vụ ôn tập liên kết cho người học.");
-    } catch (error: any) { setMessage(error?.message || "Chưa giao được nhiệm vụ ôn tập liên kết. Kế hoạch và lượt nguồn đã lưu, có thể giao lại."); }
+    } catch (error: any) { setMessage(error?.message || "Chưa giao được nhiệm vụ ôn tập liên kết. Nhiệm vụ bồi dưỡng và lượt nguồn đã lưu, có thể giao lại."); }
   };
 
   const submitReflection = (event: React.FormEvent) => {
@@ -597,7 +597,7 @@ export default function PoliticalEducationQualityCenter({
       setMessage("Ghi đúng nhóm đo và kỳ đo (từ ngày đến ngày)."); return;
     }
     if (!liveMetrics.completionDenominator && !liveMetrics.knowledgeCount && !liveMetrics.remediationDenominator) {
-      setMessage("Chưa có chỉ số thật trong kỳ (nhiệm vụ đến hạn, kiểm tra chính thức hoặc kế hoạch bồi dưỡng) để ghi mốc hiệu quả."); return;
+      setMessage("Chưa có chỉ số thật trong kỳ (nhiệm vụ đến hạn, kiểm tra chính thức hoặc nhiệm vụ bồi dưỡng) để ghi mốc hiệu quả."); return;
     }
     const item: EffectivenessSnapshot = {
       id: educationQualityService.createId("effectiveness"),
@@ -753,7 +753,7 @@ export default function PoliticalEducationQualityCenter({
       {tab === "remediation" && (
         <div className={canManageRemediation ? "grid gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]" : "grid gap-4"}>
           {canManageRemediation && <form onSubmit={submitRemediation} className={`${cardClass} space-y-3`}>
-            <h3 className="text-lg font-extrabold">Kế hoạch bồi dưỡng</h3>
+            <h3 className="text-lg font-extrabold">Nhiệm vụ bồi dưỡng</h3>
             <div><label className={labelClass} htmlFor="remediation-learner">Học viên cần bồi dưỡng</label>
               <select id="remediation-learner" className={inputClass} value={remediation.learnerId} onChange={event => setRemediation({ ...remediation, learnerId: event.target.value, sourceAttemptId: "" })}>
                 {learners.map((learner, index) => <option key={learner.id} value={learner.id}>{learnerOptionLabels[index]}</option>)}
@@ -847,13 +847,13 @@ export default function PoliticalEducationQualityCenter({
                   <div className="mt-3 flex flex-wrap gap-2">
                     {canManageRemediation && plan.status === "planned" && <Button type="button" size="sm" variant="secondary" onClick={() => updateRemediationStatus(plan.id, "in_progress")}>Bắt đầu bồi dưỡng</Button>}
                     {canManageRemediation && plan.status !== "completed" && plan.sourceAttemptId && !plan.reviewAssignmentId && <Button type="button" size="sm" variant="secondary" onClick={() => void assignLinkedReview(plan)}>Giao ôn tập liên kết</Button>}
-                    {canManageRemediation && (plan.status === "planned" || plan.status === "in_progress") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Chuyển sang kiểm tra lại?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang giai đoạn kiểm tra lại. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Chuyển kiểm tra lại", onConfirm: () => updateRemediationStatus(plan.id, "retest") })}>Chuyển kiểm tra lại</Button>}
+                    {canManageRemediation && (plan.status === "planned" || plan.status === "in_progress") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Chuyển sang kiểm tra lại?", description: "Nhiệm vụ bồi dưỡng sẽ chuyển sang giai đoạn kiểm tra lại. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Chuyển kiểm tra lại", onConfirm: () => updateRemediationStatus(plan.id, "retest") })}>Chuyển kiểm tra lại</Button>}
                     {plan.status === "retest" && <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("exams")}>Kiểm tra lại</Button>}
                     <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate?.("quiz")}>Ôn tập</Button>
-                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Kế hoạch bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
+                    {canManageRemediation && (plan.status === "in_progress" || plan.status === "retest") && <Button type="button" size="sm" variant="secondary" onClick={() => setPendingConfirm({ title: "Xác nhận hoàn thành bồi dưỡng?", description: "Nhiệm vụ bồi dưỡng sẽ chuyển sang hoàn thành theo minh chứng đã ghi. Hủy bỏ sẽ giữ nguyên trạng thái hiện tại.", confirmLabel: "Xác nhận hoàn thành", onConfirm: () => updateRemediationStatus(plan.id, "completed") })}>Xác nhận hoàn thành</Button>}
                   </div>
                 </article>
-              )) : <EmptyState title="Chưa có kế hoạch bồi dưỡng" />}
+              )) : <EmptyState title="Chưa có nhiệm vụ bồi dưỡng" />}
             </div>
           </section>
         </div>
@@ -976,7 +976,7 @@ export default function PoliticalEducationQualityCenter({
               <p><strong>Chỉ số thật trong kỳ (hệ thống tự tính, không nhập tay):</strong></p>
               <p>Hoàn thành nhiệm vụ đến hạn: {canManageQuality && unitCompletion.state !== "ok" ? unitCompletionValue : liveMetrics.completionDenominator ? `${liveMetrics.completionNumerator}/${liveMetrics.completionDenominator} (${formatPercentVi(liveMetrics.completionRate || 0)})` : "Chưa có nhiệm vụ bắt buộc đến hạn"}</p>
               <p>Điểm kiểm tra chính thức: {liveMetrics.knowledgeCount ? `tổng ${formatViNumber(liveMetrics.knowledgeScoreSum, 1)} điểm / ${liveMetrics.knowledgeCount} lượt = ${formatViNumber(liveMetrics.knowledgeScore, 1)} điểm` : "Chưa có lượt kiểm tra chính thức trong kỳ"} (kỳ đo {dateLabel(effectiveness.periodStart)} – {dateLabel(effectiveness.periodEnd)}, phạm vi Ban CHQS xã Yên Thế gồm lịch sử người đã ra khỏi lực lượng; kỳ khóa sổ ngoài phạm vi không cộng)</p>
-              <p>Hoàn thành bồi dưỡng: {liveMetrics.remediationDenominator ? `${liveMetrics.remediationNumerator}/${liveMetrics.remediationDenominator} kế hoạch (${formatPercentVi(liveMetrics.remediationRate || 0)})` : "Chưa có kế hoạch bồi dưỡng"}</p>
+              <p>Hoàn thành bồi dưỡng: {liveMetrics.remediationDenominator ? `${liveMetrics.remediationNumerator}/${liveMetrics.remediationDenominator} nhiệm vụ (${formatPercentVi(liveMetrics.remediationRate || 0)})` : "Chưa có nhiệm vụ bồi dưỡng"}</p>
               <p className="text-[var(--app-color-text-muted)]">Nguồn: {liveMetrics.source}. Không dùng thang điểm tự đặt và không kết luận hiệu quả khi chưa đủ mốc đầu vào/đầu ra cùng kỳ đo, cùng nguồn.</p>
             </div>
             <div><label className={labelClass} htmlFor="effectiveness-note">Phương pháp, phạm vi đo</label>

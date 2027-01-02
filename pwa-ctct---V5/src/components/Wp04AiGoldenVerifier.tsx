@@ -70,7 +70,6 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
       const runId = `${Date.now().toString(36)}${randomHex(3)}`;
       const topicId = `topic_wp04_golden_${runId}`;
       const lessonId = `lesson_wp04_golden_${runId}`;
-      const planId = `plan_wp04_golden_${runId}`;
 
       // Fresh synthetic learner; random passwords stay in browser memory.
       const username = `wp04g${runId}`.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 28);
@@ -95,18 +94,8 @@ export default function Wp04AiGoldenVerifier({ currentUser }: { currentUser: any
       const learner = { id: String(row.id), token: session.token as string };
       setup("SEED-LOGIN", String(session.user?.id) === learner.id, "learner session in browser memory only");
 
-      // Synthetic TEST plan + published lesson (the only approved AI source
-      // for grounded cases; scope-locked by unique topicId/version/source).
-      await call("quality_record_upsert", { record: {
-        id: planId, type: "plan", status: "approved",
-        payload: { title: `TEST WP04 Golden Kế hoạch ${runId}`,
-          basis: GOLDEN_LESSON.source, approver: "TEST WP04 Golden",
-          audience: "TEST WP04 Golden synthetic", program: `TEST WP04 Golden ${runId}`,
-          versionLabel: GOLDEN_LESSON.versionLabel, evidenceRef: "TEST WP04 Golden fixture",
-          startsAt: new Date(Date.now() - 86400e3).toISOString(),
-          endsAt: new Date(Date.now() + 30 * 86400e3).toISOString() },
-      } });
-      const lessonPayload = { topicId, planId, title: GOLDEN_LESSON.title,
+      // Synthetic TEST published lesson (approved AI source for grounded cases).
+      const lessonPayload = { topicId, title: GOLDEN_LESSON.title,
         objective: "Mục tiêu kiểm chứng AI golden-25", instructor: "TEST WP04 Golden",
         content: GOLDEN_LESSON_CONTENT, source: GOLDEN_LESSON.source,
         versionLabel: GOLDEN_LESSON.versionLabel, reflectionRequired: "false", quizRequired: "true",

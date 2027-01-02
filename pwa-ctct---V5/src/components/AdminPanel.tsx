@@ -1,5 +1,5 @@
 import { organizationScopeLevelLabel, organizationTypeLabel, statusLabel } from "../utils/statusLabels";
-import { cleanExamTitle, formatViDate, formatViDateTime, formatViMonthInText, formatViMonthLabel, formatViNumber, formatViPercent } from "../utils/display";
+import { cleanExamTitle, formatViDate, formatViDateTime, formatViMonthInText, formatViNumber, formatViPercent } from "../utils/display";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { User, UserRole, LearningTopic, LearningProgress, Question, Exam, ExamAttempt, QuizAttempt, AccountStatus, TopicCategory, LearningStatus, Unit } from "../types";
 import { Award, CheckCircle, XCircle, AlertTriangle, Users, BookOpen, FileText, BarChart3, Plus, Trash2, ArrowLeft, ShieldAlert, Calendar, UserPlus, Clock, ToggleLeft, ToggleRight, Archive, Check, Send, Search, Link2 } from "lucide-react";
@@ -443,7 +443,7 @@ export default function AdminPanel({
         sources: {
           analytics: sourceStatus(analytics, "hoạt động học tập", analytics?.status === "fulfilled" ? analytics.value.truncated : undefined),
           assignments: sourceStatus(assignments, "nhiệm vụ học tập", assignments?.status === "fulfilled" ? assignments.value.truncated : undefined),
-          quality: sourceStatus(quality, "hồ sơ kế hoạch/chất lượng"),
+          quality: sourceStatus(quality, "hồ sơ chất lượng"),
           centralized: sourceStatus(centralized, "học tập trung", centralized?.status === "fulfilled" ? centralizedItems.length >= 50 : undefined),
           official: sourceStatus(official, "kết quả kiểm tra", official?.status === "fulfilled" ? official.value.truncated : undefined),
           audit: sourceStatus(audit, "nhật ký quản trị")
@@ -473,12 +473,6 @@ export default function AdminPanel({
     assessmentAttempts: reportData.assessmentAttempts, auditLogs: reportData.auditLogs,
     sources: reportData.sources, filters: reportFilters
   }), [users, topics, exams, reportData, reportFilters]);
-  const reportPlanRows = reportData.qualityRecords.filter((r: any) => r.type === "plan");
-  const reportPlanLabels = uniqueDisplayLabels(reportPlanRows.map((plan: any) => ({
-    label: plan.payload?.title || "Kế hoạch chưa đặt tên",
-    detail: [plan.unit, plan.payload?.period ? formatViMonthLabel(plan.payload.period) : "", statusLabel(plan.status)].filter(Boolean).join(" · "),
-  })));
-  const reportPlanOptions = reportPlanRows.map((plan: any, index: number) => ({ value: plan.id, label: reportPlanLabels[index] }));
   const reportLessonOptions = [
     ...reportData.qualityRecords.filter((r: any) => r.type === "lesson").map((r: any) => ({ value: r.id, label: r.payload?.title || "Bài giảng chưa đặt tên", detail: [r.unit, statusLabel(r.status)].filter(Boolean).join(" · ") })),
     ...topics.map(topic => ({ value: topic.id, label: topic.title, detail: [topic.category, editorialStatusLabel(topic.editorialStatus)].filter(Boolean).join(" · ") }))
@@ -1327,7 +1321,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
       {adminTab === "topics" && canEditContent && !isStaticLegacyMode && (
         <div className="space-y-3 motion-fade-in" id="admin-topics-subpanel">
           <div className="flex justify-between items-center px-1">
-            <div><h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2><p className="text-caption font-semibold text-[var(--app-color-text-muted)]">{topics.length} chuyên đề/bài học trong danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành); khác số bản ghi bài giảng quản trị mọi trạng thái ở Kế hoạch/Tổ chức giáo dục.</p></div>
+            <div><h2 className="text-base font-extrabold">Bài giảng và chuyên đề</h2><p className="text-caption font-semibold text-[var(--app-color-text-muted)]">{topics.length} chuyên đề/bài học trong danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành); khác số bản ghi bài giảng quản trị mọi trạng thái trong quản trị bài giảng.</p></div>
             <button type="button"
               onClick={() => setShowAddTopicForm(!showAddTopicForm)}
               aria-expanded={showAddTopicForm}
@@ -1922,14 +1916,6 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
                   <option value="">Tất cả đối tượng</option>
                   {REPORT_CATEGORY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
-              <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Lọc theo kế hoạch
-                <select value={reportFilters.planId || ""} aria-label="Lọc theo kế hoạch"
-                  onChange={event => setReportFilters(f => ({ ...f, planId: event.target.value || undefined }))}
-                  className="mt-1 min-h-11 w-full rounded-[9px] border border-[var(--app-color-border)] bg-white px-2 text-caption font-bold text-[var(--app-color-text-primary)]">
-                  <option value="">Tất cả kế hoạch</option>
-                  {reportPlanOptions.map(plan => <option key={plan.value} value={plan.value}>{plan.label}</option>)}
                 </select>
               </label>
               <label className="text-caption font-extrabold text-[var(--app-color-text-muted)]">Lọc theo bài giảng / chuyên đề

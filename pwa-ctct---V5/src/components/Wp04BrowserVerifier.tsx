@@ -148,10 +148,9 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       const runId = `${Date.now().toString(36)}${randomHex(3)}`;
       const topicId = `topic_wp04_${runId}`;
       const lessonId = `lesson_wp04_${runId}`;
-      const planId = `plan_wp04_${runId}`;
       const libraryId = `library_wp04_${runId}`;
       const promptId = `interactive_wp04_${runId}`;
-      Object.assign(fixture, { runId, topicId, lessonId, planId, libraryId, promptId });
+      Object.assign(fixture, { runId, topicId, lessonId, libraryId, promptId });
 
       // Fresh synthetic learners only; random passwords stay in browser memory.
       const makeLearner = async (label: string) => {
@@ -203,16 +202,7 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       };
 
       // Published lesson + 2 published review questions (synthetic TEST content).
-      const planCreated = await call("quality_record_upsert", { record: {
-        id: planId, type: "plan", status: "approved",
-        payload: { title: `TEST WP04 Kế hoạch ${runId}`,
-          basis: `TEST WP04 fixture ${runId}`, approver: "TEST WP04",
-          audience: "TEST WP04 synthetic", program: `TEST WP04 ${runId}`,
-          evidenceRef: "TEST WP04 fixture",
-          startsAt: new Date(Date.now() - 86400e3).toISOString(),
-          endsAt: new Date(Date.now() + 30 * 86400e3).toISOString() },
-      } });
-      const lessonPayload = { topicId, planId, title: `TEST WP04 Bài học ${runId}`,
+      const lessonPayload = { topicId, title: `TEST WP04 Bài học ${runId}`,
         objective: "Mục tiêu kiểm chứng WP-04", instructor: "TEST WP04",
         content: "Nội dung tổng hợp chỉ dùng kiểm chứng TEST.", source: "TEST WP04 fixture",
         versionLabel: "v1", reflectionRequired: "true", quizRequired: "true",
@@ -262,7 +252,7 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       const sessionStartsAt = new Date(Date.now() - 30 * 60e3).toISOString();
       const sessionEndsAt = new Date(Date.now() + 2 * 3600e3).toISOString();
       const sessionPayload = {
-        title: `TEST WP04 Học tập trung ${runId}`, topicId, lessonId, planId,
+        title: `TEST WP04 Học tập trung ${runId}`, topicId, lessonId,
         startsAt: sessionStartsAt, endsAt: sessionEndsAt,
         place: "TEST WP04 (synthetic)", instructorName: "TEST WP04",
         instructorId: String(currentUser.id), scope: "users",
@@ -302,7 +292,7 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
 
       // ---- UAT-02 step 2: interactive prompt inside the published session.
       const promptPayload = {
-        kind: "prompt", sessionId, planId, phase: "pre",
+        kind: "prompt", sessionId, phase: "pre",
         questionId: questions[0].id,
         opensAt: sessionStartsAt, closesAt: sessionEndsAt,
       };
@@ -980,18 +970,9 @@ export default function Wp04BrowserVerifier({ currentUser }: { currentUser: any 
       const libraryRetired = await call("quality_record_upsert", { record: {
         id: libraryId, type: "library", status: "retired", payload: libraryPayload,
       }, expectedVersion: libraryPublished.record.version });
-      const planActive = await call("quality_record_upsert", { record: {
-        id: planId, type: "plan", status: "active",
-        payload: planCreated.record.payload,
-      }, expectedVersion: planCreated.record.version });
-      const planClosed = await call("quality_record_upsert", { record: {
-        id: planId, type: "plan", status: "closed",
-        payload: planCreated.record.payload,
-      }, expectedVersion: planActive.record.version });
       check("CLEANUP-CONTENT-RETIRED", lessonRetired.record?.status === "retired"
-        && libraryRetired.record?.status === "retired"
-        && planClosed.record?.status === "closed",
-      "synthetic lesson/library retired, plan closed");
+        && libraryRetired.record?.status === "retired",
+      "synthetic lesson/library retired");
       for (const synthetic of [learner, outsider]) {
         const suspended = await call("admin_set_status",
           { id: synthetic.id, status: "suspended" });
