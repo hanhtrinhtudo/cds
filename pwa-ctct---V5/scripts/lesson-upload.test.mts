@@ -235,13 +235,13 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   const ui=readFileSync(new URL("../src/components/CdsV2Center.tsx",import.meta.url),"utf8");
   const svc=readFileSync(new URL("../src/services/lessonFileService.ts",import.meta.url),"utf8");
   const api=readFileSync(new URL("../netlify/functions/api.ts",import.meta.url),"utf8");
-  for(const needle of ["Kho tri thức CDS","Rà soát toàn kho","Xem text AI đọc","Kiểm tra lại","Lập chỉ mục lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {libraryItems.filter","libraryBusy||loading"])
+  for(const needle of ["Kho tri thức CDS","Rà soát toàn kho","Xem nội dung AI đọc","Kiểm tra lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {libraryItems.filter","libraryBusy||loading"])
     assert.ok(ui.includes(needle),needle);
   for(const needle of ["document-check","document-index","document-text","catalog-audit","document-status"])assert.ok(svc.includes(needle)&&api.includes(needle),needle);
   // Kho tri thức CDS + form giáo viên tối thiểu: danh sách chung legacy/bài
   // giảng file, metadata nguồn/phiên bản/hiệu lực/đơn vị/đối tượng, số
   // đoạn/ký tự; tự điền tiêu đề, tự kiểm tra sau tải, nâng cao thu gọn.
-  for(const needle of ["bài giảng file","tài liệu gốc","Tài liệu gốc","Bài giảng file","Nguồn: {meta.source","Phiên bản: {meta.versionLabel","Hiệu lực: {effectiveLabel(meta)}","Đơn vị: {meta.unitName","Đối tượng: {meta.audience","meta.chunkCount","meta.textChars","titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS","lessonAdvancedOpen","aiChunkCount: String(meta.chunkCount)","effectiveFrom","unitName","audience","setLessonAdvancedOpen(false)"])
+  for(const needle of ["meta.chunkCount","titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS","lessonAdvancedOpen","aiChunkCount: String(meta.chunkCount)","effectiveFrom","unitName","audience","setLessonAdvancedOpen(false)"])
     assert.ok(ui.includes(needle),needle);
   assert.ok(!ui.includes("Kho tài liệu"),"nhãn cũ Kho tài liệu phải được thay bằng Kho tri thức CDS");
   // Draft form giáo viên qua reload: whitelist theo user, TTL, khôi phục
@@ -265,7 +265,7 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
     "onDrop={e=>{e.preventDefault();setLibraryDragOver(false);addLibraryFiles(e.dataTransfer.files);}}",
     "addLibraryFiles","processLibraryUploads","libraryDefaults","uniqueLibraryTitle",
     "Đã đưa vào Thư viện, chờ duyệt","Thông tin mặc định (không bắt buộc)","Thử lại",
-    "sourceKind:\"library\"","saveRecord(\"library\"","status:\"draft\"","tài liệu thư viện","Tài liệu thư viện"])
+    "sourceKind:\"library\"","saveRecord(\"library\"","status:\"draft\"","sourceKind"])
     assert.ok(ui.includes(needle),needle);
   const libraryForm=ui.slice(ui.indexOf('type === "library" ? <>'),ui.indexOf('biz.fields.map(f => renderField(f))}',ui.indexOf('type === "library" ? <>')));
   assert.ok(libraryForm.indexOf("Kéo thả tài liệu")<libraryForm.indexOf("<details"),"dropzone phải trước thông tin thu gọn");

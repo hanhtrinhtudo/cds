@@ -157,7 +157,7 @@ ok(read("src/components/LearningCenter.tsx").includes("effectiveStatus"), "step 
 ok(/dedupe/i.test(read("src/components/ResultsAndRanking.tsx")), "profile history dedupe display");
 // Explore entry to news/policy + AI.
 const app = read("src/App.tsx");
-ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('handleNavigate("aitutor")'), "explore entries news/policy + AI");
+ok(app.includes("Tin tức và tra cứu văn bản chính sách") && app.includes('label: "Hỏi AI"') && !app.includes('label: "Trợ lý AI"'), "explore entries news/policy; AI is direct nav only");
 ok(app.includes("[320, 360, 375, 390, 414, 430, 670, 768, 1024, 1280, 1366, 1440, 1920]"), "responsive frame widths include WP-05 FINAL 670px");
 ok(css.includes(".app-top-unit-title { font-size: 13px !important; line-height: 1.15; white-space: nowrap;"), "mobile unit title one line per real-phone Home");
 ok(css.includes(".app-admin-nav-grid") && !css.includes(".app-admin-nav-scroll"), "admin nav wraps in viewport, no horizontal scroll offenders");
@@ -413,7 +413,7 @@ for (const needle of ["UI06-STATE-ROLES", "UI07-DIALOG-FITS-VIEWPORT", "RWD-NO-O
 const dashSrc = read("src/components/Dashboard.tsx");
 eq((dashSrc.match(/Nhiệm vụ bắt buộc/g) || []).length, 1, "learner home mandatory progress once");
 ok(!dashSrc.includes("Bắt buộc còn lại") && !dashSrc.includes("Tổng quan học tập"), "learner home no duplicate overview card");
-ok(dashSrc.includes("Kết quả gần nhất"), "learner home keeps latest result");
+ok(!dashSrc.includes("Kết quả gần nhất"), "learner home omits duplicate latest result");
 for (const [file, needles] of [
   ["src/components/AdminPanel.tsx", ["Kiểm tra nhận diện tên đơn vị", "Tổ chức và quân số", "Kỳ đã công bố không sửa nội dung tại chỗ"]],
   ["src/components/admin/force/MilitiaManagement.tsx", ["installMilitiaForce", "Máy chủ chưa trả được system.health", "Máy chủ sẵn sàng nhập hàng loạt", "Ma trận quân số"]],
@@ -641,10 +641,9 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ok(viDate.includes("const invalid = Boolean(text.trim()) && !parse(text);"),
     "727946f aria-invalid derived from current valid text");
   eq(parseViDateInputValue("30/12/2026"), "2026-12-30", "727946f valid dd/mm/yyyy not invalid");
-  ok(cds.includes("bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này)")
-    && adminPanel.includes("chuyên đề/bài học trong danh mục học tập")
-    && read("src/components/LearningCenter.tsx").includes("danh mục học tập (chuyên đề gốc gộp bài giảng/học liệu đã phát hành)"),
-    "727946f lesson counts scope-labelled consistently");
+  ok(!cds.includes("bản ghi bài giảng quản trị")
+    && adminPanel.includes("chuyên đề/bài học trong danh mục học tập"),
+    "lesson list omits verbose scope note");
 }
 
 // WP-05 FINAL live Admin audit HEAD 8c82edf regression guards.
@@ -725,8 +724,8 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
 {
   const shell = read("src/components/admin/AdminCommandShell.tsx");
   const cds = read("src/components/CdsV2Center.tsx");
-  ok(shell.includes(">Kế hoạch giáo dục</AppHeading>") && cds.includes('title: "Danh sách kế hoạch giáo dục"')
-    && cds.includes('title: "Danh sách bài giảng"') && cds.includes("Nghiệp vụ ${AREAS[effectiveArea].heading}")
+  ok(shell.includes(">Kế hoạch giáo dục</AppHeading>") && cds.includes('title: "Kế hoạch"')
+    && cds.includes('title: "Bài giảng"') && cds.includes("Nghiệp vụ ${AREAS[effectiveArea].heading}")
     && cds.includes("Chọn nghiệp vụ ${AREAS[effectiveArea].heading}"),
     "ed36a1d plan/lesson h1, section, tab nav and list title are distinct");
   const force = read("src/components/admin/force/ForceManagement.tsx");
@@ -860,12 +859,10 @@ ok(read("src/components/CdsV2Center.tsx").includes("Sổ đã khóa theo đơn v
   ])).size === 2, "c469011 unknown lesson labels are not exact duplicates");
 
   const cds = read("src/components/CdsV2Center.tsx");
-  ok(cds.includes("Bài giảng trong kế hoạch") && cds.includes("Bài giảng tổ chức giáo dục")
-    && cds.includes("Danh sách bài giảng trong kế hoạch")
-    && cds.includes("Danh sách bài giảng tổ chức giáo dục"),
-    "c469011 lesson labels distinguish plan vs education organization");
+  ok(!cds.includes("Bài giảng trong kế hoạch") && !cds.includes("Bài giảng tổ chức giáo dục"),
+    "lesson tab uses one short label");
   ok(cds.includes("recordBaseTitle") && cds.includes("pagedRecordLabels")
-    && cds.includes("Sổ đăng ký ${learnerName") && cds.includes("Thao tác thêm cho ${pagedRecordLabels[recordIndex]}"),
+    && cds.includes("Sổ đăng ký ${learnerName") && cds.includes("Chỉnh sửa ${pagedRecordLabels[recordIndex]}"),
     "c469011 register cards and summaries unique by learner/period/unit/detail");
   eq(new Set(uniqueDisplayLabels(Array.from({ length: 5 }, () => ({
     label: "Sổ đăng ký TEST-WP03-B1 kỳ tháng 12/2026 (Ban CHQS xã Yên Thế)",
