@@ -7,6 +7,8 @@ export interface ChatSource {
   title: string;
   id?: string;
   url?: string;
+  documentId?: string;
+  fileId?: string;
 }
 
 export interface ChatBubbleProps {
@@ -39,6 +41,14 @@ export function ChatBubble({
   actions
 }: ChatBubbleProps) {
   const isAI = role === "model" || role === "system";
+  // Hiển thị mỗi tài liệu một lần, kể cả hội thoại cũ đã lưu nguồn trùng.
+  const uniqueSources = sources.filter((source, index) => {
+    const key = String(source.documentId || source.fileId || source.id || "").replace(/#c\d+$/, "")
+      || source.title.toLowerCase();
+    return sources.findIndex(other =>
+      (String(other.documentId || other.fileId || other.id || "").replace(/#c\d+$/, "")
+        || other.title.toLowerCase()) === key) === index;
+  });
 
   return (
     <div className={`motion-message mb-2 flex min-w-0 ${isAI ? "mr-auto w-full max-w-full sm:max-w-[96%]" : "ml-auto max-w-[88%] flex-row-reverse sm:max-w-[72%]"}`}>
@@ -77,13 +87,13 @@ export function ChatBubble({
           </div>
         )}
 
-        {isAI && sources.length > 0 && (
+        {isAI && uniqueSources.length > 0 && (
           <details className="mt-2 border-t border-[var(--app-color-divider)] pt-1.5">
             <summary className="cursor-pointer list-none text-caption font-extrabold text-[var(--app-color-text-secondary)]">
-              Nguồn tham khảo ({sources.length})
+              Nguồn tham khảo ({uniqueSources.length})
             </summary>
             <div className="motion-collapse mt-1 space-y-1">
-              {sources.map((source, index) =>
+              {uniqueSources.map((source, index) =>
                 source.url ? (
                   <a
                     key={`${source.type}-${source.id || index}`}
