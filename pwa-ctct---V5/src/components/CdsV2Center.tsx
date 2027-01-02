@@ -1184,7 +1184,38 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   // như Kế hoạch (bài giảng 18 bản ghi không còn dồn một trang dài).
   const pageSize = ["admin-plan", "admin-education"].includes(effectiveArea) ? 10 : PAGE_SIZE;
   const planListTools = ["admin-plan", "admin-education"].includes(effectiveArea) && manager;
-  const listStatusOptions = Array.from(new Set(listRows.map(r => String(r.status || "")))).filter(Boolean);
+  // Thư viện quản trị: MỘT danh sách chung duy nhất — tài liệu có file
+  // (bài giảng/thư viện/tài liệu gốc, kèm trạng thái AI) hợp nhất với bản
+  // ghi Thư viện chưa có file; bản ghi Thư viện gắn vào đúng tài liệu để
+  // giữ duyệt/phát hành/chỉnh sửa trên cùng một dòng, không còn danh sách
+  // Kho tri thức riêng + danh sách bản ghi riêng trùng nhau.
+  const unifiedLibrary = manager && effectiveArea === "admin-education" && type === "library";
+  const unifiedLibraryItems = !unifiedLibrary ? [] : [
+    ...libraryItems.map((item: any) => ({ ...item,
+      record: rows.find((r: any) => r.type === "library" && r.payload?.fileId === item.fileId) || null })),
+    ...visible.filter((r: any) => !r.payload?.fileId)
+      .map((r: any) => ({ key: `record:${r.id}`, title: r.payload?.title || "Tài liệu chưa đặt tên",
+        fileId: "", sourceKind: "library", recordStatus: r.status, record: r }))
+  ];
+  const filteredUnifiedLibrary = unifiedLibraryItems.filter((item: any) => {
+    if (listStatusFilter !== "all" && String(item.recordStatus || "") !== listStatusFilter) return false;
+    const query = normKey(listSearch);
+    if (!query) return true;
+    const haystack = normKey([item.title, item.fileName, statusVn(item.recordStatus),
+      libraryAudit[item.fileId]?.label || item.label].filter(Boolean).join(" "));
+    return query.split(" ").every(word => haystack.includes(word));
+  });
+  const unifiedPageCount = Math.max(1, Math.ceil(filteredUnifiedLibrary.length / pageSize));
+  const unifiedSafePage = Math.min(listPage, unifiedPageCount);
+  const pagedUnifiedLibrary = filteredUnifiedLibrary.slice((unifiedSafePage - 1) * pageSize, unifiedSafePage * pageSize);
+  const pagedUnifiedLabels = uniqueDisplayLabels(pagedUnifiedLibrary.map((item: any) => ({
+    label: item.title || "Tài liệu chưa đặt tên",
+    detail: [item.sourceKind === "lesson" ? "Bài giảng" : item.sourceKind === "legacy" ? "Tài liệu gốc" : "Thư viện",
+      item.recordStatus ? statusVn(item.recordStatus) : ""].filter(Boolean).join(" · ")
+  })));
+  const listStatusOptions = Array.from(new Set(
+    (unifiedLibrary ? unifiedLibraryItems.map((item: any) => String(item.recordStatus || ""))
+      : listRows.map(r => String(r.status || ""))))).filter(Boolean);
   const filteredRows = !planListTools ? listRows : listRows.filter(r => {
     if (listStatusFilter !== "all" && String(r.status || "") !== listStatusFilter) return false;
     const query = normKey(listSearch);
@@ -1314,25 +1345,50 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </form>
       )}
 
-      {manager && effectiveArea === "admin-education" && type === "library" && (
-        <section aria-label="Kho tri thức CDS" className="rounded-[10px] border bg-white p-4">
+      {unifiedLibrary && (
+        <section aria-label="Danh sách Thư viện" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><h3 className="font-extrabold">Kho tri thức CDS</h3>
-            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{unifiedLibraryItems.length} tài liệu · Đạt {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {unifiedLibraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p>
             <button type="button" disabled={libraryBusy||loading||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : loading ? "Đang tải kho…" : "Rà soát toàn kho"}</button>
           </div>
-          <div className="mt-3 grid gap-2">
-            {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra"; const meta=knowledgeMeta(item, check);
-              return <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
-                <div className="min-w-0 flex-1 basis-64"><p className="font-bold">{item.title}</p>
-                  <p className="text-sm font-semibold">AI: {label}{meta.chunkCount != null ? ` · ${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : ""}{item.recordStatus ? ` · ${statusVn(item.recordStatus)}` : ""}</p></div>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>
-                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>
-                </div></div>; })}
-            {libraryItems.length > 50 && <p className="text-sm font-semibold">Hiển thị 50/{libraryItems.length} tài liệu; Rà soát toàn kho vẫn kiểm tra toàn bộ danh sách chung.</p>}
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label="Tìm và lọc thư viện">
+            <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
+              <input type="search" value={listSearch} placeholder="Tên tài liệu, trạng thái…"
+                onChange={e => { setListSearch(e.target.value); setListPage(1); }} className={inputCls} />
+            </label>
+            <label className="block min-w-0 text-sm font-semibold">Trạng thái
+              <select value={listStatusFilter} onChange={e => { setListStatusFilter(e.target.value); setListPage(1); }} className={inputCls}>
+                <option value="all">Tất cả trạng thái</option>
+                {listStatusOptions.map((status, index) => <option key={status} value={status}>{listStatusLabels[index]}</option>)}
+              </select>
+            </label>
+            {(listSearch || listStatusFilter !== "all") && <button type="button" className={`${btnCls} border bg-white`}
+              onClick={() => { setListSearch(""); setListStatusFilter("all"); setListPage(1); }}>Xóa lọc</button>}
+            <p className="text-sm font-semibold sm:col-span-3" role="status">
+              {loading && !unifiedLibraryItems.length ? "Đang tải danh sách…"
+                : filteredUnifiedLibrary.length ? `Hiển thị ${(unifiedSafePage - 1) * pageSize + 1}–${Math.min(unifiedSafePage * pageSize, filteredUnifiedLibrary.length)}/${filteredUnifiedLibrary.length} tài liệu${filteredUnifiedLibrary.length !== unifiedLibraryItems.length ? ` (tổng ${unifiedLibraryItems.length})` : ""} · Trang ${unifiedSafePage}/${unifiedPageCount}`
+                : unifiedLibraryItems.length ? `Không có tài liệu phù hợp tìm kiếm/bộ lọc (tổng ${unifiedLibraryItems.length} tài liệu).` : "Chưa có tài liệu nào trong Thư viện."}
+            </p>
           </div>
-          {documentCheck && documentText && <details className="mt-3" open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Nội dung AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
+          <div className="space-y-2">
+            {pagedUnifiedLibrary.map((item:any, itemIndex:number)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra"; const meta=knowledgeMeta(item, check); const record=item.record;
+              return <article key={item.key} aria-label={`Thư viện: ${pagedUnifiedLabels[itemIndex]}`} className="rounded-[10px] border bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{pagedUnifiedLabels[itemIndex]}</strong>
+                    <p className="text-sm">{item.sourceKind === "lesson" ? "Bài giảng" : item.sourceKind === "legacy" ? "Tài liệu gốc" : "Thư viện"}{item.recordStatus ? ` · Trạng thái: ${statusVn(item.recordStatus)}` : ""}</p>
+                    <p className="text-sm font-semibold">{item.fileId ? `AI: ${label}${meta.chunkCount != null ? ` · ${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : ""}` : "Chưa có file đính kèm"}</p></div>
+                  <div className="flex flex-wrap items-start gap-2">
+                    {record?.status === "published" && <button type="button" onClick={() => { setOpened(record); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} aria-label={`Mở nội dung học: ${pagedUnifiedLabels[itemIndex]}`} className={btnSecondaryCls}>Mở nội dung học</button>}
+                    {item.fileId && <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>}
+                    {item.fileId && <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
+                    {record && record.status !== "published" && <button type="button" onClick={() => startEdit(record)} aria-label={`Chỉnh sửa ${pagedUnifiedLabels[itemIndex]}`} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
+                    {record && biz.transitions.filter(([from]) => from === record.status).map(([, to, transitionLabel]) => <button type="button" key={to} onClick={() => transition(record, to)} aria-label={`${transitionLabel}: ${pagedUnifiedLabels[itemIndex]}`} className={["retired", "closed", "locked"].includes(to) ? btnDangerCls : btnSecondaryCls}>{transitionLabel}</button>)}
+                  </div>
+                </div>
+              </article>; })}
+          </div>
+          {filteredUnifiedLibrary.length > 0 && <PaginationControls page={unifiedSafePage} totalPages={unifiedPageCount} total={filteredUnifiedLibrary.length} from={(unifiedSafePage - 1) * pageSize + 1} to={Math.min(unifiedSafePage * pageSize, filteredUnifiedLibrary.length)} label="tài liệu" onPageChange={setListPage} />}
+          {documentCheck && documentText && <details open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Nội dung AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
         </section>
       )}
       {centralizedSection}
@@ -1404,7 +1460,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       )}
       {type === "resolution_task" && (() => { const st = resolutionStats(rows); return (
         <p className="rounded-[10px] border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${formatViPercent(st.completionRate, 1)})`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
-      {planListTools && !["interactive", "spaced_review"].includes(type) && (
+      {planListTools && !unifiedLibrary && !["interactive", "spaced_review"].includes(type) && (
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label={`Tìm và lọc ${biz.title.toLocaleLowerCase("vi")}`}>
           <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
             <input type="search" value={listSearch} placeholder="Tên, căn cứ, đối tượng, người học…"
@@ -1426,7 +1482,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </div>
       )}
       <div className="space-y-2">
-        {pagedRows.map((r, recordIndex) => (
+        {!unifiedLibrary && pagedRows.map((r, recordIndex) => (
           <article key={r.id} aria-label={`${biz.label}: ${pagedRecordLabels[recordIndex]}`} className="rounded-[10px] border bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{pagedRecordLabels[recordIndex]}</strong>
@@ -1455,10 +1511,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             )}
           </article>
         ))}
-        {!loading && !loadError && !filteredRows.length && !planListTools && !(type === "interactive" || type === "spaced_review") && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{manager ? (listRows.length ? "Không có bản ghi phù hợp tìm kiếm/bộ lọc hiện tại." : "Chưa có dữ liệu cho mục này.") : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
+        {!loading && !loadError && !filteredRows.length && !planListTools && !unifiedLibrary && !(type === "interactive" || type === "spaced_review") && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{manager ? (listRows.length ? "Không có bản ghi phù hợp tìm kiếm/bộ lọc hiện tại." : "Chưa có dữ liệu cho mục này.") : type === "library" ? "Chưa có học liệu thư viện đã phát hành đủ nguồn, phiên bản và phạm vi." : type === "scenario" ? "Chưa có tình huống đã phát hành đủ chủ đề, phương án, giải thích và căn cứ." : "Chưa có nội dung đã phát hành cho mục này."}</p>}
         {!loading && !loadError && (type === "interactive" || type === "spaced_review") && !currentAnswerRows.length && !historicalAnswerRows.length && <p className="rounded-[10px] border bg-white p-6 text-center font-semibold">{type === "spaced_review" ? "Chưa có câu hỏi đến hạn ôn." : "Chưa có câu hỏi trong buổi học đang mở."}</p>}
       </div>
-      {filteredRows.length > 0 && <PaginationControls page={safePage} totalPages={pageCount} total={filteredRows.length} from={(safePage - 1) * pageSize + 1} to={Math.min(safePage * pageSize, filteredRows.length)} label="bản ghi" onPageChange={setListPage} />}
+      {!unifiedLibrary && filteredRows.length > 0 && <PaginationControls page={safePage} totalPages={pageCount} total={filteredRows.length} from={(safePage - 1) * pageSize + 1} to={Math.min(safePage * pageSize, filteredRows.length)} label="bản ghi" onPageChange={setListPage} />}
       {type === "register" && lockedLabels.length > 0 && <p className="text-sm font-semibold">Sổ đã khóa theo đơn vị/kỳ: {lockedLabels.join("; ")}. Đơn vị/kỳ đã khóa chỉ đọc/xuất, không ghi thêm hoặc điều chỉnh; đơn vị khác cùng kỳ vẫn ghi được.</p>}
       {type === "register" && visible.length > 0 && <button type="button" className={`${btnCls} border bg-white`} onClick={() => { const blob = new Blob([registerCsv(visible.map(r => ({ ...r.payload, source: registerSourceLabel(r.payload?.source), learnerName: learnerName(r.payload?.learnerId || r.learnerId), status: statusVn(r.status) })))], { type: "text/csv" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "so-dang-ky-ket-qua.csv"; a.click(); }}>Xuất sổ đăng ký CSV</button>}
       {pendingConfirm && (

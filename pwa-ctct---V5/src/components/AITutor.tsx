@@ -682,6 +682,7 @@ export default function AITutor({
   const clearHistory = () => setConfirmClearHistory(true);
   const executeClearHistory = () => {
     setConfirmClearHistory(false);
+    setMenuOpen(false);
     setMessages([]);
     try { sessionStorage.removeItem(conversationKey); } catch { /* ignore */ }
     setErrorMsg("");
@@ -750,12 +751,14 @@ export default function AITutor({
               )}
             </div>
             {syncSlot}
-            <div className="relative shrink-0">
+            {/* Menu phụ chỉ có một chức năng thật là xóa lịch sử: chưa có
+                tin nhắn nào thì không hiện nút ⋮ để tránh menu trống. */}
+            {messages.length > 0 && <div className="relative shrink-0">
               <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-10 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] sm:w-11"><MoreVertical size={21} aria-hidden="true" /></button>
               {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
-                {messages.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>}
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>
               </div>}
-            </div>
+            </div>}
           </header>
         }
         bottomSlot={

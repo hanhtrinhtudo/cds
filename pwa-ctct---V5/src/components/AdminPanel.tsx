@@ -14,7 +14,7 @@ import { militiaService } from "../services/militiaService";
 import {
   REPORT_CATEGORY_OPTIONS, REPORT_KIND_LABELS, REPORT_PERIOD_LABELS, REPORT_VILLAGE_OPTIONS,
   ReportFilters, ReportKind, ReportPeriodPreset, ReportSourceStatus,
-  analyticsRangeForPeriod, attemptInReportScope, buildReportExportRows, buildUnifiedReport, formatReportValue, resolveReportPeriod
+  analyticsRangeForPeriod, attemptInReportScope, buildReportExportRows, buildUnifiedReport, formatReportValue, reportSectionDisplayMetrics, reportSourcesForKind, resolveReportPeriod
 } from "../services/reportService";
 import { downloadCsvReport } from "../utils/reportExport";
 import { editorialStatusLabel } from "../services/educationQualityService";
@@ -180,7 +180,12 @@ export default function AdminPanel({
   // Bản số liệu đã xác nhận (nguồn Admin + examAttempts gộp xong) cho
   // đúng kỳ/kỳ kiểm tra; đang tải lại chỉ hiện bản này gắn nhãn cập nhật.
   const [reportConfirmedKey, setReportConfirmedKey] = useState<string | null>(null);
-  const reportLoadKey = `${reportFilters.period}|${reportFilters.customFrom || ""}|${reportFilters.customTo || ""}|${reportFilters.examId || ""}`;
+  // Loại báo cáo nằm trong khóa tải: mỗi loại chỉ tải nguồn của loại đó.
+  const reportLoadKey = `${reportFilters.kind}|${reportFilters.period}|${reportFilters.customFrom || ""}|${reportFilters.customTo || ""}|${reportFilters.examId || ""}`;
+  // Bản đã xác nhận theo khóa tải: quay lại tab/loại đã tải thì dùng lại,
+  // không tải lại toàn bộ; bấm Làm mới xóa cache và tải mới.
+  const reportCacheRef = useRef<Map<string, any>>(new Map());
+  const reportCacheReloadRef = useRef(0);
   const examHistoryGate = examHistoryDisplay(examAttemptsLoadState);
   const examListSettled = !examLoadState
     || ["success", "empty", "error"].includes(examLoadState.status)
@@ -299,6 +304,17 @@ export default function AdminPanel({
       setReportLoading(examHistoryGate.mode !== "error" && !(examHistoryGate.mode === "stale" && examHistoryGate.canRetry));
       return;
     }
+    if (reportCacheReloadRef.current !== reportReloadKey) {
+      reportCacheReloadRef.current = reportReloadKey;
+      reportCacheRef.current.clear();
+    }
+    const cachedReport = reportCacheRef.current.get(reportLoadKey);
+    if (cachedReport) {
+      setReportData(cachedReport);
+      setReportConfirmedKey(reportLoadKey);
+      setReportLoading(false);
+      return;
+    }
     let cancelled = false;
     const loadKey = reportLoadKey;
     const loadReport = async () => {
@@ -325,14 +341,24 @@ export default function AdminPanel({
         return { items: events, truncated: false };
       };
       const loadAssignments = async () => {
-        const items: any[] = [];
-        let page = 1, truncated = false;
-        for (;;) {
-          const result: any = await militiaService.getAssignmentReport(page, 100);
-          items.push(...(Array.isArray(result?.items) ? result.items : []));
-          if (!result?.pagination?.hasNext) break;
+        const first: any = await militiaService.getAssignmentReport(1, 100);
+        const items: any[] = [...(Array.isArray(first?.items) ? first.items : [])];
+        const totalPages = Number(first?.pagination?.totalPages) || 0;
+        if (totalPages > 1) {
+          // Biết tổng số trang thì tải các trang còn lại song song (giữ
+          // nguyên thứ tự/trần 20 trang và cờ chưa đầy đủ như trước).
+          const lastPage = Math.min(totalPages, 20);
+          const rest = await Promise.all(Array.from({ length: lastPage - 1 }, (_, i) =>
+            militiaService.getAssignmentReport(i + 2, 100)));
+          rest.forEach((result: any) => items.push(...(Array.isArray(result?.items) ? result.items : [])));
+          return { items, truncated: totalPages > 20 };
+        }
+        let page = 1, truncated = false, result = first;
+        while (result?.pagination?.hasNext) {
           if (page >= 20) { truncated = true; break; }
           page++;
+          result = await militiaService.getAssignmentReport(page, 100);
+          items.push(...(Array.isArray(result?.items) ? result.items : []));
         }
         return { items, truncated };
       };
@@ -374,29 +400,57 @@ export default function AdminPanel({
           : merged;
         return { items, truncated };
       };
-      const [analytics, assignments, quality, centralized, official, audit] = await Promise.allSettled([
-        loadAnalytics(), loadAssignments(), educationQualityService.loadRemoteRecords(),
-        militiaService.centralizedSessions(), loadOfficial(), auditService.getAuditLogs()
-      ]);
+      // Chỉ tải nguồn của loại đang chọn; nguồn không thuộc loại này
+      // không gọi máy chủ và đánh dấu chưa sẵn sàng (không giả số 0),
+      // phần hiển thị/xuất của loại đang chọn không dùng các nguồn đó.
+      const neededSources = new Set(reportSourcesForKind(reportFilters.kind));
+      const loaders = {
+        analytics: loadAnalytics, assignments: loadAssignments,
+        quality: () => educationQualityService.loadRemoteRecords(),
+        centralized: () => militiaService.centralizedSessions(),
+        official: loadOfficial, audit: () => auditService.getAuditLogs()
+      } as const;
+      const settled = await Promise.allSettled(
+        (Object.keys(loaders) as Array<keyof typeof loaders>)
+          .filter(key => neededSources.has(key))
+          .map(async key => [key, await loaders[key]()] as const));
       if (cancelled) return;
-      const centralizedItems = centralized.status === "fulfilled"
-        ? ((centralized.value as any)?.items || (centralized.value as any)?.sessions || []) : [];
-      setReportData({
-        analyticsEvents: analytics.status === "fulfilled" ? analytics.value.items : [],
-        assignmentItems: assignments.status === "fulfilled" ? assignments.value.items : [],
-        qualityRecords: quality.status === "fulfilled" ? quality.value : [],
-        centralizedSessions: centralizedItems,
-        assessmentAttempts: official.status === "fulfilled" ? official.value.items : [],
-        auditLogs: audit.status === "fulfilled" ? audit.value : [],
-        sources: {
-          analytics: analytics.status === "fulfilled" ? { state: "ok", truncated: analytics.value.truncated } : sourceError("hoạt động học tập"),
-          assignments: assignments.status === "fulfilled" ? { state: "ok", truncated: assignments.value.truncated } : sourceError("nhiệm vụ học tập"),
-          quality: quality.status === "fulfilled" ? { state: "ok" } : sourceError("hồ sơ kế hoạch/chất lượng"),
-          centralized: centralized.status === "fulfilled" ? { state: "ok", truncated: centralizedItems.length >= 50 } : sourceError("học tập trung"),
-          official: official.status === "fulfilled" ? { state: "ok", truncated: official.value.truncated } : sourceError("kết quả kiểm tra"),
-          audit: audit.status === "fulfilled" ? { state: "ok" } : sourceError("nhật ký quản trị")
-        }
+      const bySource = new Map<string, PromiseSettledResult<any>>();
+      settled.forEach(result => {
+        if (result.status === "fulfilled") bySource.set(result.value[0], { status: "fulfilled", value: result.value[1] });
       });
+      // Nguồn đã gọi mà lỗi: Promise.allSettled ở trên nuốt khóa; khôi phục
+      // trạng thái lỗi theo đúng nguồn còn thiếu trong bySource.
+      (Object.keys(loaders) as Array<keyof typeof loaders>)
+        .filter(key => neededSources.has(key) && !bySource.has(key))
+        .forEach(key => bySource.set(key, { status: "rejected", reason: new Error(key) }));
+      const analytics = bySource.get("analytics"), assignments = bySource.get("assignments"),
+        quality = bySource.get("quality"), centralized = bySource.get("centralized"),
+        official = bySource.get("official"), audit = bySource.get("audit");
+      const sourceStatus = (result: PromiseSettledResult<any> | undefined, what: string, truncated?: boolean): ReportSourceStatus =>
+        !result ? { state: "unavailable" }
+          : result.status === "fulfilled" ? { state: "ok", ...(truncated === undefined ? {} : { truncated }) }
+          : sourceError(what);
+      const centralizedItems = centralized?.status === "fulfilled"
+        ? ((centralized.value as any)?.items || (centralized.value as any)?.sessions || []) : [];
+      const nextReportData = {
+        analyticsEvents: analytics?.status === "fulfilled" ? analytics.value.items : [],
+        assignmentItems: assignments?.status === "fulfilled" ? assignments.value.items : [],
+        qualityRecords: quality?.status === "fulfilled" ? quality.value : [],
+        centralizedSessions: centralizedItems,
+        assessmentAttempts: official?.status === "fulfilled" ? official.value.items : [],
+        auditLogs: audit?.status === "fulfilled" ? audit.value : [],
+        sources: {
+          analytics: sourceStatus(analytics, "hoạt động học tập", analytics?.status === "fulfilled" ? analytics.value.truncated : undefined),
+          assignments: sourceStatus(assignments, "nhiệm vụ học tập", assignments?.status === "fulfilled" ? assignments.value.truncated : undefined),
+          quality: sourceStatus(quality, "hồ sơ kế hoạch/chất lượng"),
+          centralized: sourceStatus(centralized, "học tập trung", centralized?.status === "fulfilled" ? centralizedItems.length >= 50 : undefined),
+          official: sourceStatus(official, "kết quả kiểm tra", official?.status === "fulfilled" ? official.value.truncated : undefined),
+          audit: sourceStatus(audit, "nhật ký quản trị")
+        }
+      };
+      reportCacheRef.current.set(loadKey, nextReportData);
+      setReportData(nextReportData);
       // Chỉ công bố khi gộp xong mọi nguồn của lượt tải này; lượt bị
       // thay thế (đổi kỳ/làm mới) không ghi đè bản đang xác nhận.
       setReportConfirmedKey(loadKey);
@@ -1934,7 +1988,7 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
               </div>
             )}
 
-            {reportDisplay.showNumbers && (<>
+            {reportDisplay.showNumbers && reportFilters.kind === "all" && (<>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {report.activity.map(metric => (
                 <div key={metric.label} className="border-t border-[var(--app-color-divider)] pt-2">
@@ -1961,7 +2015,9 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
             </>)}
           </div>
 
-          {reportDisplay.showNumbers && report.sections.map(section => (
+          {reportDisplay.showNumbers && report.sections.map(section => {
+            const displayMetrics = reportSectionDisplayMetrics(section);
+            return (
             <div key={section.id} className="pixel-surface space-y-3 p-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-extrabold text-[var(--app-color-text-muted)]">{section.title}</h3>
@@ -1971,8 +2027,9 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                 <p className={`rounded-[9px] p-3 text-caption font-semibold leading-relaxed ${section.state === "error" || section.state === "unavailable" ? "bg-amber-50 text-amber-900" : "bg-[var(--app-color-surface-soft)] text-[var(--app-color-text-muted)]"}`}
                   role={section.state === "error" ? "alert" : undefined}>{section.note}</p>
               )}
+              {displayMetrics.length > 0 && (
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                {section.metrics.map(metric => (
+                {displayMetrics.map(metric => (
                   <div key={metric.label} className="border-t border-[var(--app-color-divider)] pt-2">
                     <p className="text-base font-extrabold text-[var(--app-color-brand-primary)]">{metric.value === null && (section.state === "error" || section.state === "unavailable") ? "Chưa tải được" : formatReportValue(metric.value, metric.suffix || "")}</p>
                     <p className="whitespace-normal break-words text-caption font-bold text-[var(--app-color-text-muted)] [overflow-wrap:anywhere]">{metric.label}</p>
@@ -1980,13 +2037,15 @@ useEffect(()=>{if((!showAddExamForm&&adminTab!=="exams")||examReadOnly)return;le
                   </div>
                 ))}
               </div>
+              )}
               {section.rows.length > 0 && (
                 <ReportRowsTable headers={section.headers} rows={section.rows} />
               )}
             </div>
-          ))}
+            );
+          })}
 
-          {reportDisplay.showNumbers && (
+          {reportDisplay.showNumbers && reportFilters.kind === "all" && (
           <details className="pixel-surface p-4">
             <summary aria-label="Nhật ký và nguồn số liệu của báo cáo" className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Nhật ký và nguồn số liệu</summary>
             <div className="mt-3 space-y-3">
