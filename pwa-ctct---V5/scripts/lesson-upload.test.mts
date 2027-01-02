@@ -234,9 +234,17 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   const ui=readFileSync(new URL("../src/components/CdsV2Center.tsx",import.meta.url),"utf8");
   const svc=readFileSync(new URL("../src/services/lessonFileService.ts",import.meta.url),"utf8");
   const api=readFileSync(new URL("../netlify/functions/api.ts",import.meta.url),"utf8");
-  for(const needle of ["Kho tài liệu","Rà soát toàn kho","Xem text AI đọc","Kiểm tra lại","Lập chỉ mục lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {libraryItems.filter","libraryBusy||loading"])
+  for(const needle of ["Kho tri thức CDS","Rà soát toàn kho","Xem text AI đọc","Kiểm tra lại","Lập chỉ mục lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {libraryItems.filter","libraryBusy||loading"])
     assert.ok(ui.includes(needle),needle);
   for(const needle of ["document-check","document-index","document-text","catalog-audit","document-status"])assert.ok(svc.includes(needle)&&api.includes(needle),needle);
+  // Kho tri thức CDS + form giáo viên tối thiểu: danh sách chung legacy/bài
+  // giảng file, metadata nguồn/phiên bản/hiệu lực/đơn vị/đối tượng, số
+  // đoạn/ký tự; tự điền tiêu đề, tự kiểm tra sau tải, nâng cao thu gọn.
+  for(const needle of ["bài giảng file","tài liệu gốc","Tài liệu gốc","Bài giảng file","Nguồn: {meta.source","Phiên bản: {meta.versionLabel","Hiệu lực: {effectiveLabel(meta)}","Đơn vị: {meta.unitName","Đối tượng: {meta.audience","meta.chunkCount","meta.textChars","titleFromFileName","Thông tin bổ sung","LESSON_ADVANCED_KEYS","lessonAdvancedOpen","aiChunkCount: String(meta.chunkCount)","effectiveFrom","unitName","audience","setLessonAdvancedOpen(false)"])
+    assert.ok(ui.includes(needle),needle);
+  assert.ok(!ui.includes("Kho tài liệu"),"nhãn cũ Kho tài liệu phải được thay bằng Kho tri thức CDS");
+  for(const needle of ["chunkCount?: number","DocumentKnowledgeMetadata","normalizeDocumentAICheck","metadata?: DocumentKnowledgeMetadata","effectiveFrom?: string","unitName?: string","audience?: string"])
+    assert.ok(svc.includes(needle),needle);
   const approvedExisting=lesson("approved",{contentMethod:"upload",fileId:v1.fileId,fileSha256:v1.fileSha256});
   assert.throws(()=>w.api.lessonFileAssertRecord_(w.actors.mgr,lesson("published",{contentMethod:"upload",fileId:v1.fileId}),approvedExisting),/AI_DOCUMENT_NOT_READY/);
   const ready=lesson("published",{contentMethod:"upload",fileId:v1.fileId,aiIndexStatus:"ready",aiIndexChecksum:v1.fileSha256,aiExtractorVersion:"doc-extractor-v2"});

@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { generateAIText, getAIStatus, resolveAIConfig } from "../netlify/functions/aiProvider";
 import { handler, extractPdfText, classifyDocumentText, extractOfficeText, DOCUMENT_EXTRACTOR_VERSION } from "../netlify/functions/api";
+import { chunkDocumentText, retrieveKnowledgeChunks, knowledgeDocument, knowledgeCitationLabel, estimateKnowledgeTokens, estimateChunksTokens } from "../src/utils/knowledgeBase";
+import { aiPromptWithSources, guardAIAnswer } from "../src/utils/aiGuard";
 import { deflateSync, deflateRawSync } from "node:zlib";
 
 const originalFetch = globalThis.fetch;
@@ -259,7 +261,7 @@ try {
       return jsonResponse(200,durableIndex&&durableIndex.fileId===req.fileId
         ?{ok:true,indexed:true,content:durableIndex}:{ok:true,indexed:false});}
     if(action==="ai_document_index_put"){durablePuts+=1;const req=JSON.parse(init.body);
-      durableIndex={fileId:req.fileId,title:req.title,source:req.source,versionLabel:req.versionLabel,text:req.text};
+      durableIndex={fileId:req.fileId,title:req.title,source:req.source,versionLabel:req.versionLabel,text:req.text,metadata:req.metadata,chunkCount:req.chunkCount};
       return jsonResponse(200,{ok:true,indexed:true});}
     if(action==="ai_lesson_content")return jsonResponse(200,{ok:true,content:{status:"extract_empty",text:""}});
     if(action==="lesson_file_download"){
@@ -313,6 +315,7 @@ try {
   assert.ok(!generalBody.data.answer.includes("[S1]"));
   assert.deepEqual(generalBody.data.sources, []);
   assert.ok(generalBody.data.warnings.includes("GENERAL_KNOWLEDGE_NOT_OFFICIAL_SOURCE"));
+  assert.equal(generalBody.data.diagnostics,undefined,"general question does not retrieve knowledge chunks");
   // Records cache 30s theo token: lượt thứ hai không gọi lại Apps Script.
   assert.equal(recordsCalls, 1);
   assert.equal(openAIRequest.max_output_tokens, 600);
@@ -342,6 +345,10 @@ try {
   assert.ok(reviewBody.data.answer.includes("Tự kiểm tra:"));
   assert.notEqual(summaryBody.data.answer, reviewBody.data.answer);
   assert.equal(summaryBody.data.sources[0].versionLabel, "golden-v1");
+  assert.ok(summaryBody.data.sources[0].chunkId,"grounded source is a knowledge chunk");
+  assert.ok(summaryBody.data.diagnostics.counts.retrievedChunks>=1&&summaryBody.data.diagnostics.counts.retrievedChunks<=5,"diagnostics retrieved chunk count");
+  assert.ok(summaryBody.data.diagnostics.counts.tokenEstimate>0,"diagnostics token estimate");
+  assert.ok(!JSON.stringify(summaryBody.data.diagnostics).includes(goldenSentence),"diagnostics never leak document content");
   assert.equal(reviewBody.data.sources[0].versionLabel, "golden-v1");
 
   // Preset còn lại + câu giới thiệu tài liệu đã chọn + tiếp nối general.
@@ -523,6 +530,8 @@ try {
   }
   assert.equal(verifiedCalls,verifiedBeforePreload,"preload/summary/review reuse 30s verified-context cache");
   assert.ok(durablePuts>=1,"legacy extraction persisted to durable document index");
+  assert.ok(durableIndex.chunkCount>=1&&durableIndex.metadata.chunkCount===durableIndex.chunkCount,"backend put carries knowledge metadata/chunkCount");
+  assert.equal(durableIndex.metadata.sourceKind,"legacy");
   assert.ok(durableGets>=1,"durable index checked before catalog/Drive");
   // Live ae5d0b6: currentMaterial suy sai Xây dựng đội ngũ cán bộ không
   // được ghi đè exact Dân tộc tôn giáo; câu gõ tay overview/summary/review
@@ -650,7 +659,92 @@ try {
   };
   assert.ok(extractOfficeText(zip("word/document.xml","<w:document><w:p><w:r><w:t>Dân quân tự vệ</w:t></w:r></w:p></w:document>"),"docx").text.includes("Dân quân tự vệ"));
   const pptx=extractOfficeText(zip("ppt/slides/slide1.xml","<p:sld><a:p><a:r><a:t>Đoàn kết quân nhân</a:t></a:r></a:p></p:sld>"),"pptx");
-  assert.ok(pptx.text.includes("Đoàn kết quân nhân"));assert.equal(pptx.pageCount,1);
+  assert.ok(pptx.text.includes("Đoàn kết quân nhân"));assert.equal(pptx.pageCount,1);assert.ok(pptx.text.startsWith("Slide 1\n"),"pptx slide marker for knowledge citation");
+
+
+  // documentCheckOne: chia đoạn Kho tri thức, backend put kèm
+  // metadata/chunkCount, response không lộ chunks/toàn văn.
+  process.env.CDS_APPS_SCRIPT_API_URL="https://backend.example/exec";delete process.env.CONTEXT;
+  let kbPut:any=null;
+  globalThis.fetch=(async(url:any,init:any)=>{
+    const req=JSON.parse(init.body);
+    if(req.action==="ai_verified_context")return jsonResponse(200,{ok:true,activeOfficialExam:false,actorRole:"admin"});
+    if(req.action==="lesson_file_download"){
+      const sentence="Doan ket quan nhan la su thong nhat y chi va hanh dong, thuong yeu giup do nhau cung hoan thanh nhiem vu trong don vi. ";
+      const content=`BT /F1 12 Tf (${sentence.repeat(12)}) Tj ET`;
+      const compressed=deflateSync(Buffer.from(content));
+      const pdf=Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Length "+compressed.length+"/Filter/FlateDecode>>stream\n"),compressed,Buffer.from("\nendstream endobj\n%%EOF")]);
+      return jsonResponse(200,{ok:true,file:{fileId:"kb_lesson_file",fileExt:"pdf",dataBase64:pdf.toString("base64")}});
+    }
+    if(req.action==="ai_document_index_put"){kbPut=req;return jsonResponse(200,{ok:true,indexed:true});}
+    return jsonResponse(404,{ok:false});
+  }) as typeof fetch;
+  const kbCheck=await handler({httpMethod:"POST",path:"/.netlify/functions/api/ai/document-check",
+    headers:{host:"preview.example",origin:"https://preview.example",authorization:"Bearer kb-admin-session"},
+    body:JSON.stringify({fileId:"kb_lesson_file",recordId:"lesson_kb_check",title:"Đoàn kết quân nhân",
+      sourceKind:"lesson",fileExt:"pdf",versionLabel:"2026",unit:"Yên Thế",audience:"DQTV"})} as any,null);
+  assert.equal(kbCheck.statusCode,200);
+  const kbCheckBody=JSON.parse(kbCheck.body);
+  assert.ok(kbCheckBody.data.chunkCount>=1,"document check returns chunkCount");
+  assert.equal(kbCheckBody.data.metadata.chunkCount,kbCheckBody.data.chunkCount);
+  assert.equal(kbCheckBody.data.metadata.unit,"Yên Thế");
+  assert.equal(kbCheckBody.data.metadata.sourceKind,"lesson");
+  assert.equal(kbCheckBody.data.chunks,undefined,"chunks stay in Blobs, not in response");
+  assert.equal(kbCheckBody.data.text,undefined,"full text not in check response");
+  assert.ok(kbPut&&kbPut.chunkCount===kbCheckBody.data.chunkCount&&kbPut.metadata.audience==="DQTV","backend put carries metadata/chunkCount");
+
+  // --- Kho tri thức: chia đoạn legacy+lesson, truy xuất 3-5 đoạn ---
+  const kbSentence=(topic:string,n:number)=>`${topic} nội dung ${n} giúp dân quân nắm vững nhiệm vụ, giữ kỷ luật, đoàn kết trong đơn vị và hoàn thành tốt công tác được giao tại địa phương.`;
+  const kbSection=(heading:string,topic:string,count:number)=>`${heading}\n`+Array.from({length:count},(_,i)=>kbSentence(topic,i+1)).join(" ");
+  const kbDoc=knowledgeDocument({id:"cds_material_kb1",fileId:"kb1",title:"Đoàn kết quân nhân",sourceKind:"legacy",
+    versionLabel:"2026",status:"published",checksum:"abc123",extractor:DOCUMENT_EXTRACTOR_VERSION,unit:"Yên Thế",audience:"DQTV"});
+  assert.equal(kbDoc.version,"2026");assert.equal(kbDoc.sourceKind,"legacy");
+  const kbText=[kbSection("Chương I. Khái niệm đoàn kết","Đoàn kết quân nhân",28),
+    kbSection("Chương II. Kỷ luật đơn vị","Kỷ luật đơn vị",28),
+    kbSection("Chương III. Nhiệm vụ địa phương","Nhiệm vụ địa phương",28)].join("\f");
+  const kbChunks=chunkDocumentText(kbDoc,kbText);
+  assert.ok(kbChunks.length>=6,`chunks split long document: ${kbChunks.length}`);
+  assert.ok(kbChunks.every(c=>c.charCount<=1200),"chunk size bounded ~700-1000");
+  assert.ok(kbChunks.filter(c=>c.charCount>=600).length>=kbChunks.length-2,"most chunks near 700-1000 chars");
+  assert.equal(kbChunks[0].heading,"Chương I. Khái niệm đoàn kết");
+  assert.equal(kbChunks[0].page,1);
+  assert.ok(kbChunks.some(c=>c.page===3&&String(c.heading).startsWith("Chương III")),"page/heading preserved");
+  assert.ok(kbChunks.every(c=>c.id.startsWith("cds_material_kb1#c")&&c.fileId==="kb1"&&c.checksum==="abc123"&&c.tokenEstimate>0),"chunk metadata denormalized");
+  assert.ok(estimateKnowledgeTokens(kbChunks[0].text)>100);
+  assert.equal(estimateChunksTokens(kbChunks),kbChunks.reduce((sum,c)=>sum+c.tokenEstimate,0));
+
+  const kbLesson=knowledgeDocument({id:"lesson_kb2",fileId:"kb2",title:"Kỷ luật và điều lệnh",sourceKind:"lesson",status:"published"});
+  const kbLessonChunks=chunkDocumentText(kbLesson,"Slide 2\n"+kbSection("I. Điều lệnh đội ngũ","Điều lệnh đội ngũ",20));
+  assert.equal(kbLessonChunks[0].slide,2);assert.equal(kbLessonChunks[0].sourceKind,"lesson");
+  assert.equal(knowledgeCitationLabel(kbLessonChunks[0]),"slide 2 · mục I. Điều lệnh đội ngũ");
+  assert.ok(knowledgeCitationLabel(kbChunks.find(c=>c.page===3)!).startsWith("trang 3 · mục Chương III"));
+
+  const kbRelevant=retrieveKnowledgeChunks("kỷ luật đơn vị được giữ vững thế nào",[...kbChunks,...kbLessonChunks],{limit:5,unit:"Yên Thế",audience:"DQTV"});
+  assert.ok(kbRelevant.length>=3&&kbRelevant.length<=5,"retrieve top 3-5");
+  assert.ok(kbRelevant[0].text.includes("Kỷ luật"),"most relevant chunk first");
+  assert.ok(new Set(kbRelevant.map(c=>c.documentId)).size>=2,"document diversity");
+  assert.equal(retrieveKnowledgeChunks("kỷ luật đơn vị",kbChunks,{unit:"Đơn vị khác"}).length,0,"unit permission filter");
+  assert.equal(retrieveKnowledgeChunks("kỷ luật đơn vị",kbChunks,{audience:"LLTT"}).length,0,"audience filter");
+  const kbExpired=chunkDocumentText({...kbDoc,effectiveTo:"2020-12-31"},kbText);
+  assert.equal(retrieveKnowledgeChunks("đoàn kết quân nhân",kbExpired,{at:"2026-06-01"}).length,0,"expired document filtered");
+  const kbFuture=chunkDocumentText({...kbDoc,effectiveFrom:"2030-01-01"},kbText);
+  assert.equal(retrieveKnowledgeChunks("đoàn kết quân nhân",kbFuture,{at:"2026-06-01"}).length,0,"not-yet-effective filtered");
+  const kbDraft=chunkDocumentText({...kbDoc,status:"draft"},kbText);
+  assert.equal(retrieveKnowledgeChunks("đoàn kết quân nhân",kbDraft).length,0,"draft status filtered");
+  const kbCoverage=retrieveKnowledgeChunks("Tóm tắt tài liệu",kbChunks,{limit:5,mode:"coverage"});
+  assert.ok(kbCoverage.length>=3&&kbCoverage.length<=5,"coverage preset chunks");
+  assert.ok(Math.min(...kbCoverage.map(c=>c.index))<=1&&Math.max(...kbCoverage.map(c=>c.index))>=kbChunks.length-2,"coverage spans document head to tail");
+
+  // Prompt/citation chỉ chứa đoạn truy xuất kèm trang/mục, không cả file.
+  const kbSource={id:kbDoc.id,title:kbDoc.title,status:"published",versionLabel:"2026",
+    text:kbRelevant[0].text,chunkId:kbRelevant[0].id,documentId:kbDoc.id,
+    page:kbRelevant[0].page,section:kbRelevant[0].section};
+  const kbPrompt=aiPromptWithSources("kỷ luật đơn vị",[kbSource]);
+  assert.ok(kbPrompt.includes(knowledgeCitationLabel(kbRelevant[0])),"prompt citation has page/section");
+  assert.ok(kbPrompt.length<kbText.length/2,"prompt sends chunks, not whole file");
+  const kbQuote=kbRelevant[0].text.split(". ").find(part=>part.includes("nội dung"))!.replace(/^.*\n/,"")+".";
+  const kbGuarded=guardAIAnswer(`“${kbQuote}” [S1]`,[kbSource],"kỷ luật đơn vị");
+  assert.ok(kbGuarded.ok&&kbGuarded.answer.includes(knowledgeCitationLabel(kbRelevant[0])),"answer citation has page/section");
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;
