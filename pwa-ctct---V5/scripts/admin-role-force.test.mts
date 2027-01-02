@@ -7,6 +7,7 @@ import { permissionService } from "../src/services/permissionService";
 import { assessMilitiaServerHealth, normalizeMilitiaUser, MILITIA_REQUIRED_ACTIONS } from "../src/services/militiaService";
 import { validateMilitiaImport } from "../src/utils/militiaCatalog";
 import { normalizeMockLeaderboard, normalizeMockResults } from "../src/services/examService";
+import { adminNav } from "../src/utils/cdsV2";
 
 const read = (file: string) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 
@@ -48,12 +49,16 @@ assert.equal(permissionService.roleOf(user("khong-ro")), "guest");
 assert.equal(permissionService.canAccessRoute(user("member"), "admin"), false);
 assert.equal(permissionService.canAccessRoute(user("leader"), "admin"), true);
 assert.equal(permissionService.canAccessRoute(user("instructor"), "reports"), true);
+assert.deepEqual(adminNav,
+  ["Tổng quan", "Tổ chức giáo dục", "Kiểm tra", "Người học", "Chất lượng", "Báo cáo", "Quản trị"]);
+assert.equal(adminNav.length, 7);
+assert.ok(!adminNav.some(label => /kế hoạch|nghị quyết/i.test(label)));
 assert.deepEqual(permissionService.adminSectionsFor(user("admin")),
-  ["overview", "quality", "force", "education", "reports", "system"]);
+  ["overview", "education", "exams", "force", "quality", "reports", "system"]);
 assert.deepEqual(permissionService.adminSectionsFor(user("leader")),
-  ["overview", "quality", "force", "reports"]);
+  ["overview", "exams", "force", "quality", "reports"]);
 assert.deepEqual(permissionService.adminSectionsFor(user("political_officer")),
-  ["overview", "quality", "force", "education", "reports"]);
+  ["overview", "education", "exams", "force", "quality", "reports"]);
 assert.deepEqual(permissionService.adminSectionsFor(user("member")), []);
 assert.equal(permissionService.canManageMilitiaForce(user("leader")), true);
 assert.equal(permissionService.canManageMilitiaForce(user("instructor")), false);

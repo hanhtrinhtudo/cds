@@ -1,5 +1,6 @@
-// Hồi quy UI Admin (chỉ hiển thị): Kế hoạch tìm/lọc/phân trang + chữ không
-// cắt; Tổ chức giáo dục empty-state không mâu thuẫn thẻ số liệu, nút thẳng
+// Hồi quy UI Admin (chỉ hiển thị): Tổ chức giáo dục tìm/lọc/phân trang + chữ
+// không cắt, không còn Kế hoạch/Nhiệm vụ nghị quyết; empty-state không mâu
+// thuẫn thẻ số liệu, nút thẳng
 // hàng; Kiểm tra không hiện (0)/0 lượt giả khi đang tải, không lộ mã nguồn
 // backend:official_*, không cuộn lồng. Chạy: npx tsx scripts/admin-ui-plan-education-exams.test.mts
 import assert from "node:assert/strict";
@@ -11,19 +12,24 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 let checks = 0;
 const ok = (cond: unknown, label: string) => { assert.ok(cond, label); checks += 1; };
 
-// --- Kế hoạch (CdsV2Center, area admin-plan) ---
+// --- Tổ chức giáo dục (CdsV2Center, area admin-education) ---
 const cds = read("src/components/CdsV2Center.tsx");
-ok(cds.includes('const pageSize = effectiveArea === "admin-plan" ? 10 : PAGE_SIZE'),
-  "Kế hoạch phân trang client-side 10 thẻ/trang (47 thẻ = 5 trang), danh sách khác giữ 50");
-ok(cds.includes('aria-label="Tìm và lọc danh sách"') && cds.includes("listStatusFilter") && cds.includes("normKey(listSearch)"),
-  "Kế hoạch có tìm kiếm (không dấu) + lọc trạng thái client-side");
+ok(!cds.includes("admin-plan") && !cds.includes("resolution_task")
+  && !cds.includes('label: "Kế hoạch"') && !cds.includes("Nhiệm vụ nghị quyết"),
+  "UI không còn area/type/nhãn Kế hoạch hay Nhiệm vụ nghị quyết");
+ok(cds.includes('"admin-education": { heading: "Tổ chức giáo dục", types: ["lesson", "library", "interactive", "scenario"] }'),
+  "Tổ chức giáo dục chỉ gồm bài giảng/thư viện/tương tác/tình huống");
+ok(cds.includes('const pageSize = effectiveArea === "admin-education" ? 10 : PAGE_SIZE'),
+  "Tổ chức giáo dục phân trang client-side 10 thẻ/trang, danh sách khác giữ PAGE_SIZE");
+ok(cds.includes('aria-label={`Tìm và lọc ${biz.title.toLocaleLowerCase("vi")}`}') && cds.includes("listStatusFilter") && cds.includes("normKey(listSearch)"),
+  "Danh sách Tổ chức giáo dục có tìm kiếm (không dấu) + lọc trạng thái client-side");
 ok(cds.includes("filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize)"),
   "Phân trang áp trên danh sách đã lọc");
 ok(cds.includes("Không có bản ghi phù hợp tìm kiếm/bộ lọc"),
   "Trống do lọc phân biệt với chưa có dữ liệu");
 ok(cds.includes('className="min-w-0 flex-1 basis-64"') && cds.includes("[overflow-wrap:anywhere]"),
   "Chữ thẻ co giãn/xuống dòng, không bị cắt bởi nút thao tác");
-ok(!/truncate|line-clamp/.test(cds), "Thẻ Kế hoạch không truncate/line-clamp chữ");
+ok(!/truncate|line-clamp/.test(cds), "Thẻ Tổ chức giáo dục không truncate/line-clamp chữ");
 
 // --- Tổ chức giáo dục ---
 ok(cds.includes("manager && visibleSessions.length > 0 && (() => {"),
@@ -33,8 +39,8 @@ ok(cds.includes("{!loading && !sessionsError && !visibleSessions.length &&"),
 ok(cds.includes('const btnCls = "inline-flex min-h-11 items-center justify-center'),
   "Nút trong trung tâm thẳng hàng/căn giữa đồng nhất");
 const layout = read("src/components/admin/education/EducationDashboardLayout.tsx");
-ok(layout.includes("loading={spec.loading}") && layout.includes("Đang tải dữ liệu phân tích"),
-  "Đang tải phân tích: thẻ số liệu skeleton, không hiện empty-state mâu thuẫn");
+ok(layout.includes("loading={spec.loading}") && layout.includes("{spec.loading ? null : (<>"),
+  "Đang tải phân tích: thẻ số liệu skeleton, panel/empty-state chưa hiện mâu thuẫn");
 const center = read("src/components/admin/education/PoliticalEducationCenter.tsx");
 ok(center.includes("useState(true)") && center.includes("min-h-[52px]"),
   "Phân tích bắt đầu ở trạng thái tải; nút khoảng thời gian cao bằng Chip (52px), không lệch");
@@ -51,7 +57,7 @@ ok(admin.includes("!results.length && !examAttemptsLoadError && !resultsUnverifi
 ok(!admin.includes("max-h-96 space-y-2 overflow-y-auto") && !admin.includes("max-h-36 overflow-y-auto"),
   "Danh sách kết quả/chuyên đề không cuộn lồng trong trang");
 const bank = read("src/components/admin/QuestionBankPanel.tsx");
-ok(bank.includes('loadedOnce?total:"đang tải…"') && bank.includes("useState(true);const [loadedOnce"),
+ok(bank.includes('loadedOnce?`Trang ${page}/${pages} · ${total} câu`:"Đang tải…"') && bank.includes("const [loading,setLoading]=useState(true);const [loadedOnce"),
   "Ngân hàng câu hỏi không hiện (0) giả khi đang tải");
 ok(!bank.includes("overflow-y-auto"), "Ngân hàng câu hỏi không cuộn lồng");
 ok(cds.includes("registerSourceLabel(p.source)") && cds.includes('"Kết quả kiểm tra chính thức đã ghi nhận"')

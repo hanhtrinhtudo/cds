@@ -138,7 +138,10 @@ eq(currentForceScopeUsers([
 const reportSrc = src("src/services/reportService.ts");
 ok(reportSrc.includes("Cặp người học–bài đã hoàn thành (duy nhất)"), "report completion pair scope label");
 ok(reportSrc.includes("Bản ghi bài giảng tạo/cập nhật trong kỳ"), "report lesson record scope label");
-ok(reportSrc.includes("Bài giảng thuộc kế hoạch trong kỳ"), "report plan lesson scope label");
+ok(!reportSrc.includes("Bài giảng thuộc kế hoạch trong kỳ") && reportSrc.includes("không phải số bài giảng thuộc kế hoạch"),
+  "report lesson scope explicitly excludes removed plan grouping");
+ok(!/plan\s*:\s*"Kế hoạch"|planId\??:/.test(reportSrc) && reportSrc.includes('["Bài giảng", "Trạng thái", "Cập nhật"]'),
+  "report has no plan kind/filter/column");
 ok(reportSrc.includes("lượt gốc +") && reportSrc.includes("lượt kiểm tra lại ="), "report official arithmetic original+retake");
 ok(admin.includes("Tài khoản đã duyệt trong phạm vi quản lý"), "admin user list labelled accounts");
 ok(admin.includes("eligibleState") && admin.includes("Đã chọn ${newExamSelectedTopicIds.length} chuyên đề"),
