@@ -2,8 +2,8 @@
 // Chạy: npm run test:ai
 import assert from "node:assert/strict";
 import { generateAIText, getAIStatus, resolveAIConfig } from "../netlify/functions/aiProvider";
-import { handler, extractPdfText } from "../netlify/functions/api";
-import { deflateSync } from "node:zlib";
+import { handler, extractPdfText, classifyDocumentText, extractOfficeText, DOCUMENT_EXTRACTOR_VERSION } from "../netlify/functions/api";
+import { deflateSync, deflateRawSync } from "node:zlib";
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -630,6 +630,23 @@ try {
   const a85Data=Buffer.from(ascii85(deflateSync(Buffer.from(pdfContent))),"latin1");
   const a85Pdf=Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj<</Length ${a85Data.length}/Filter[/ASCII85Decode/FlateDecode]>>stream\n`),a85Data,Buffer.from("\nendstream endobj\n%%EOF")]);
   assert.ok(extractPdfText(a85Pdf).includes("Doan ket quan nhan"));
+
+  assert.equal(DOCUMENT_EXTRACTOR_VERSION,"doc-extractor-v2");
+  assert.equal(classifyDocumentText("Giáo dục chính trị giúp dân quân hiểu nhiệm vụ, rèn luyện bản lĩnh và đoàn kết trong đơn vị. ".repeat(12),"docx").status,"ready");
+  assert.equal(classifyDocumentText("Nội dung ngắn nhưng đọc được về dân quân tự vệ và nhiệm vụ bảo vệ Tổ quốc trong tình hình mới.","pdf").status,"partial");
+  assert.equal(classifyDocumentText("","pdf").status,"ocr_required");
+  assert.equal(classifyDocumentText("","docx").status,"unreadable");
+  const zip=(name:string,content:string)=>{
+    const nameBuf=Buffer.from(name),data=Buffer.from(content),comp=deflateRawSync(data);
+    const local=Buffer.alloc(30);local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(8,8);local.writeUInt32LE(comp.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(nameBuf.length,26);
+    const central=Buffer.alloc(46);central.writeUInt32LE(0x02014b50,0);central.writeUInt16LE(8,10);central.writeUInt32LE(comp.length,20);central.writeUInt32LE(data.length,24);central.writeUInt16LE(nameBuf.length,28);
+    const eocd=Buffer.alloc(22);eocd.writeUInt32LE(0x06054b50,0);eocd.writeUInt16LE(1,8);eocd.writeUInt16LE(1,10);
+    eocd.writeUInt32LE(46+nameBuf.length,12);eocd.writeUInt32LE(30+nameBuf.length+comp.length,16);
+    return Buffer.concat([local,nameBuf,comp,central,nameBuf,eocd]);
+  };
+  assert.ok(extractOfficeText(zip("word/document.xml","<w:document><w:p><w:r><w:t>Dân quân tự vệ</w:t></w:r></w:p></w:document>"),"docx").text.includes("Dân quân tự vệ"));
+  const pptx=extractOfficeText(zip("ppt/slides/slide1.xml","<p:sld><a:p><a:r><a:t>Đoàn kết quân nhân</a:t></a:r></a:p></p:sld>"),"pptx");
+  assert.ok(pptx.text.includes("Đoàn kết quân nhân"));assert.equal(pptx.pageCount,1);
   console.log("ai-openai: tất cả kiểm tra giả lập đạt");
 } finally {
   globalThis.fetch = originalFetch;
