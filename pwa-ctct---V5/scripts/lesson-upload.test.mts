@@ -256,5 +256,30 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   assert.throws(()=>w.api.lessonFileAssertRecord_(w.actors.mgr,lesson("published",{contentMethod:"upload",fileId:v1.fileId}),approvedExisting),/AI_DOCUMENT_NOT_READY/);
   const ready=lesson("published",{contentMethod:"upload",fileId:v1.fileId,aiIndexStatus:"ready",aiIndexChecksum:v1.fileSha256,aiExtractorVersion:"doc-extractor-v2"});
   w.api.lessonFileAssertRecord_(w.actors.mgr,ready,approvedExisting);assert.equal(ready.payload.aiIndexStatus,"ready");
+
+  // Thư viện một chạm: kéo thả/chọn nhiều file, tự điền mặc định, tự
+  // upload→kiểm tra AI→lưu nháp chờ duyệt, tiến độ/thử lại từng file;
+  // form Tên/Nguồn/Phạm vi/Phiên bản chỉ còn trong mục thu gọn.
+  for(const needle of ["Kéo thả tài liệu vào đây hoặc bấm để chọn file","multiple accept={LESSON_FILE_ACCEPT}",
+    "onDrop={e=>{e.preventDefault();setLibraryDragOver(false);addLibraryFiles(e.dataTransfer.files);}}",
+    "addLibraryFiles","processLibraryUploads","libraryDefaults","uniqueLibraryTitle",
+    "Đã đưa vào Thư viện, chờ duyệt","Thông tin mặc định (không bắt buộc)","Thử lại",
+    "sourceKind:\"library\"","saveRecord(\"library\"","status:\"draft\"","tài liệu thư viện","Tài liệu thư viện"])
+    assert.ok(ui.includes(needle),needle);
+  const libraryForm=ui.slice(ui.indexOf('type === "library" ? <>'),ui.indexOf('biz.fields.map(f => renderField(f))}',ui.indexOf('type === "library" ? <>')));
+  assert.ok(libraryForm.indexOf("Kéo thả tài liệu")<libraryForm.indexOf("<details"),"dropzone phải trước thông tin thu gọn");
+  assert.ok(!libraryForm.includes('required'),"upload Thư viện không bắt nhập form");
+  // Backend: file Thư viện riêng tư theo trạng thái duyệt/phát hành,
+  // metadata máy chủ ghi lại, chưa đạt AI thì chặn phát hành.
+  const lib=(status:string,payload:any)=>({id:"library1",type:"library",status,unit:"Ban CHQS xã Yên Thế",createdBy:"mgr1",payload});
+  w.records=[lib("draft",{fileId:v1.fileId})];
+  assert.ok(w.api.actionLessonFileDownload_({token:"mgr",fileId:v1.fileId}).file.dataBase64);
+  assert.throws(()=>w.api.actionLessonFileDownload_({token:"learner",fileId:v1.fileId}),/FORBIDDEN/);
+  w.records=[lib("published",{fileId:v1.fileId})];
+  assert.ok(w.api.actionLessonFileDownload_({token:"learner",fileId:v1.fileId}).file.dataBase64);
+  assert.throws(()=>w.api.actionLessonFileDownload_({token:"learnerOtherUnit",fileId:v1.fileId}),/FORBIDDEN/);
+  const libNext=lib("draft",{fileId:v1.fileId,fileName:"spoofed.pdf",fileSize:"1"});
+  w.api.lessonFileAssertRecord_(w.actors.mgr,libNext,null);
+  assert.equal(libNext.payload.fileName,"v1.pdf");assert.equal(libNext.payload.fileSha256,v1.fileSha256);
 }
 console.log("LESSON UPLOAD WP03 FILE01-04 PASS");
