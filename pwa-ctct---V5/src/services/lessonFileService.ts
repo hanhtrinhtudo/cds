@@ -76,13 +76,64 @@ export const lessonFileService = {
   },
 };
 
+export interface DocumentKnowledgeMetadata {
+  source?: string; versionLabel?: string;
+  effectiveFrom?: string; effectiveTo?: string; effectiveLabel?: string;
+  unit?: string; unitName?: string; audience?: string; scope?: string;
+}
 export interface DocumentAICheck {
   fileId: string; title: string; sourceKind: "lesson" | "legacy";
   status: "ready" | "partial" | "ocr_required" | "unreadable";
   label: string; message: string; textChars: number; readableRatio: number;
-  pageCount?: number; checksum: string; extractorVersion: string;
+  pageCount?: number; chunkCount?: number; checksum: string; extractorVersion: string;
   preview: string; indexedAt: string; text?: string;
+  metadata?: DocumentKnowledgeMetadata;
+  source?: string; versionLabel?: string;
+  effectiveFrom?: string; effectiveTo?: string; effectiveLabel?: string;
+  unit?: string; unitName?: string; audience?: string; scope?: string;
 }
+const metaText = (value: any) => {
+  const text = Array.isArray(value) ? value.filter(Boolean).join(", ") : String(value ?? "").trim();
+  return text || undefined;
+};
+const metaCount = (...values: any[]) => {
+  for (const value of values) {
+    const count = Number(value);
+    if (value != null && value !== "" && Number.isFinite(count) && count >= 0) return Math.trunc(count);
+  }
+  return undefined;
+};
+// Máy chủ có thể trả số đoạn/metadata ở cấp ngoài hoặc trong metadata với
+// vài tên trường tương đương; chuẩn hóa một lần tại service để UI và payload
+// bài giảng dùng cùng chunkCount + hiệu lực/đơn vị/đối tượng.
+export const normalizeDocumentAICheck = (raw: any): DocumentAICheck => {
+  const check = (raw || {}) as DocumentAICheck & Record<string, any>;
+  const nested = (check.metadata || {}) as Record<string, any>;
+  const metadata: DocumentKnowledgeMetadata = {
+    source: metaText(check.source || nested.source || nested.nguon),
+    versionLabel: metaText(check.versionLabel || check.version || nested.versionLabel || nested.version || nested.phienBan),
+    effectiveFrom: metaText(check.effectiveFrom || check.validFrom || nested.effectiveFrom || nested.validFrom || nested.hieuLucTu),
+    effectiveTo: metaText(check.effectiveTo || check.validTo || nested.effectiveTo || nested.validTo || nested.hieuLucDen),
+    effectiveLabel: metaText(check.effectiveLabel || nested.effectiveLabel || nested.hieuLuc),
+    unit: metaText(check.unit || nested.unit),
+    unitName: metaText(check.unitName || nested.unitName || nested.donVi),
+    audience: metaText(check.audience || nested.audience || nested.doiTuong),
+    scope: metaText(check.scope || nested.scope || nested.phamVi),
+  };
+  for (const key of Object.keys(metadata) as Array<keyof DocumentKnowledgeMetadata>)
+    if (metadata[key] == null) delete metadata[key];
+  return {
+    ...check,
+    chunkCount: metaCount(check.chunkCount, check.aiChunkCount, check.chunks, check.chunk_count,
+      check.segmentCount, nested.chunkCount, nested.aiChunkCount),
+    metadata: Object.keys(metadata).length ? metadata : undefined,
+    ...metadata,
+  };
+};
+const normalizeDocumentList = (result: any) => ({
+  ...result,
+  items: Array.isArray(result?.items) ? result.items.map(normalizeDocumentAICheck) : [],
+});
 const documentLibraryRequest = async (path: string, body: any) => {
   const token = localStorage.getItem("app_auth_token") || "";
   const response = await fetch(`/.netlify/functions/api/ai/${path}`, {
@@ -95,11 +146,14 @@ const documentLibraryRequest = async (path: string, body: any) => {
   return data.data || data;
 };
 export const documentLibraryService = {
-  check: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-check", input),
-  reindex: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-index", { ...input, force: true }),
-  text: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-text", input),
-  status: (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
-    documentLibraryRequest("document-status", { items: items.slice(0, 5) }),
-  audit: (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
-    documentLibraryRequest("catalog-audit", { items: items.slice(0, 5) }),
+  check: async (input: any): Promise<DocumentAICheck> =>
+    normalizeDocumentAICheck(await documentLibraryRequest("document-check", input)),
+  reindex: async (input: any): Promise<DocumentAICheck> =>
+    normalizeDocumentAICheck(await documentLibraryRequest("document-index", { ...input, force: true })),
+  text: async (input: any): Promise<DocumentAICheck> =>
+    normalizeDocumentAICheck(await documentLibraryRequest("document-text", input)),
+  status: async (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
+    normalizeDocumentList(await documentLibraryRequest("document-status", { items: items.slice(0, 5) })),
+  audit: async (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
+    normalizeDocumentList(await documentLibraryRequest("catalog-audit", { items: items.slice(0, 5) })),
 };
