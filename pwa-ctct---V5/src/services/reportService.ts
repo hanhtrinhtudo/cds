@@ -132,6 +132,44 @@ export interface UnifiedReport {
   audit: { state: ReportSection["state"]; note?: string; rows: ReportAuditRow[] };
   sourceNotes: string[];
 }
+export type ReportSourceKey = "analytics" | "assignments" | "quality" | "centralized" | "official" | "audit";
+/** Nguồn máy chủ thật sự cần cho loại báo cáo đang chọn: chọn một loại thì
+ *  không tải nguồn của loại khác (Tổng hợp mới tải đủ). "quality" luôn cần
+ *  cho tùy chọn lọc kế hoạch/bài giảng và nhãn phạm vi; ôn tập cần thêm kết
+ *  quả thi thử, củng cố cần nhiệm vụ liên kết + kết quả kiểm tra lại. */
+export function reportSourcesForKind(kind: ReportKind): ReportSourceKey[] {
+  switch (kind) {
+    case "all": return ["analytics", "assignments", "quality", "centralized", "official", "audit"];
+    case "task": return ["assignments", "quality"];
+    case "practice": return ["analytics", "quality", "official"];
+    case "official": case "classification": return ["quality", "official"];
+    case "remediation": return ["assignments", "quality", "official"];
+    case "centralized": return ["quality", "centralized"];
+    default: return ["quality"]; // plan, lesson_quality, effectiveness, register_inspection
+  }
+}
+/** KPI hiển thị trên màn hình: bỏ chỉ số chỉ là đếm dòng/cộng cột của bảng
+ *  ngay dưới (trùng bảng, làm Tổng hợp dài); giữ tỷ lệ/trung bình/chỉ số
+ *  không có trong bảng. Số liệu đầy đủ vẫn ở metrics và file xuất. Bảng
+ *  rỗng (chưa có dữ liệu/lỗi tải) thì giữ nguyên KPI để không mất trạng thái. */
+const TABLE_DUPLICATE_METRICS: Partial<Record<ReportSection["id"], string[]>> = {
+  plan: ["Kế hoạch trong kỳ", "Đã phê duyệt / đang thực hiện", "Đã đóng", "Bài giảng thuộc kế hoạch trong kỳ"],
+  task: ["Nhiệm vụ trong kỳ", "Quá hạn"],
+  practice: ["Lượt nộp ôn tập", "Người tham gia ôn tập"],
+  official: ["Lượt kiểm tra chính thức", "Số người kiểm tra"],
+  classification: ["Giỏi", "Khá", "Đạt", "Không đạt"],
+  remediation: ["Kế hoạch củng cố", "Đã kiểm tra lại", "Đã hoàn thành"],
+  centralized: ["Buổi học tập trung", "Lượt người tham dự", "Có mặt", "Vắng / có phép"],
+  lesson_quality: ["Bản ghi bài giảng tạo/cập nhật trong kỳ", "Đã phát hành (trong số bản ghi trên)", "Đang thẩm định / chờ phê duyệt"],
+  effectiveness: ["Bản ghi đo hiệu quả", "Đo ban đầu", "Đo sau"],
+  register_inspection: ["Bản ghi sổ đăng ký", "Hồ sơ kiểm tra lại / phúc khảo / phúc tra", "Hồ sơ đã chuẩn bị",
+    "Kiểm tra lại", "Phúc khảo", "Phúc tra", "Hồ sơ đã trình", "Hồ sơ đã đóng", "Đã có kết luận xử lý"],
+};
+export function reportSectionDisplayMetrics(section: ReportSection): ReportMetric[] {
+  if (!section.rows.length) return section.metrics;
+  const duplicate = new Set(TABLE_DUPLICATE_METRICS[section.id] || []);
+  return section.metrics.filter(metric => !duplicate.has(metric.label));
+}
 export interface ReportInput {
   users?: any[]; topics?: any[]; exams?: any[];
   analyticsEvents?: any[]; assignmentItems?: any[]; qualityRecords?: any[];
@@ -918,14 +956,18 @@ export const REPORT_CATEGORY_OPTIONS = MILITIA_CATEGORIES.map(c => ({ value: c.c
 
 /** Hàng xuất CSV khớp đúng số liệu đang hiển thị, kèm tiêu đề/kỳ/phạm vi/thời gian xuất. */
 export function buildReportExportRows(report: UnifiedReport, filters: ReportFilters, exportedAt = new Date()): string[][] {
+  // Báo cáo theo loại chỉ xuất phần đang chọn; hoạt động chung + nhật ký
+  // chỉ thuộc Tổng hợp (khớp đúng phần đang hiển thị trên màn hình).
   const rows: string[][] = [
     [`Báo cáo ${REPORT_KIND_LABELS[filters.kind].toLocaleLowerCase("vi")} giáo dục chính trị`, filters.unitName === "__all__" ? "Tất cả đơn vị được cấp quyền" : canonicalUnitName(filters.unitName || REPORT_UNIT_NAME)],
     ["Kỳ báo cáo", report.period.label],
     ["Phạm vi", report.scopeLabel],
     ["Thời gian xuất", formatViDateTime(exportedAt)],
-    [],
-    ["Hoạt động học tập trong kỳ", report.activityState === "error" || report.activityState === "unavailable" ? "Chưa tải được dữ liệu máy chủ" : ""],
-    ...report.activity.map(m => [m.label, formatReportValue(m.value, m.suffix || ""), m.detail || ""])
+    ...(filters.kind === "all" ? [
+      [],
+      ["Hoạt động học tập trong kỳ", report.activityState === "error" || report.activityState === "unavailable" ? "Chưa tải được dữ liệu máy chủ" : ""],
+      ...report.activity.map(m => [m.label, formatReportValue(m.value, m.suffix || ""), m.detail || ""])
+    ] : [])
   ];
   report.sections.forEach(s => {
     rows.push([], [s.title, s.state === "error" ? "Lỗi tải dữ liệu" : s.state === "unavailable" ? "Nguồn chưa sẵn sàng" : s.state === "empty" ? "Chưa có dữ liệu" : ""]);
@@ -933,10 +975,12 @@ export function buildReportExportRows(report: UnifiedReport, filters: ReportFilt
     s.metrics.forEach(m => rows.push([m.label, formatReportValue(m.value, m.suffix || ""), m.detail || ""]));
     if (s.rows.length) rows.push(s.headers, ...s.rows);
   });
-  rows.push([], ["Nhật ký hoạt động quản trị", report.audit.note || ""]);
-  if (report.audit.rows.length) {
-    rows.push(["Người thực hiện", "Đối tượng", "Hành động", "Thời gian", "Phạm vi"]);
-    report.audit.rows.forEach(r => rows.push([r.actor, r.subject, r.action, r.time, r.scope]));
+  if (filters.kind === "all") {
+    rows.push([], ["Nhật ký hoạt động quản trị", report.audit.note || ""]);
+    if (report.audit.rows.length) {
+      rows.push(["Người thực hiện", "Đối tượng", "Hành động", "Thời gian", "Phạm vi"]);
+      report.audit.rows.forEach(r => rows.push([r.actor, r.subject, r.action, r.time, r.scope]));
+    }
   }
   rows.push([], ["Nguồn và lưu ý"], ...report.sourceNotes.map(n => [n]));
   return rows;
