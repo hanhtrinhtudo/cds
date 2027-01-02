@@ -513,7 +513,7 @@ export const bankToExam = (bank: ExamBank): ExamWithBank => ({
   id: bank.bankId,
   bankId: bank.bankId,
   title: cleanExamTitle(bank.title),
-  description: bank.mode === "mock" ? "Bài thi thử để tự đánh giá kết quả ôn luyện." : "Bài kiểm tra nhận thức theo kế hoạch của đơn vị.",
+  description: bank.mode === "mock" ? "Bài thi thử để tự đánh giá kết quả ôn luyện." : "Bài kiểm tra nhận thức của đơn vị.",
   topicIds: [],
   durationMinutes: Number(bank.durationSec) > 0 ? Math.ceil(Number(bank.durationSec) / 60) : 0,
   // 0 = chưa xác định/không hợp lệ; nhãn + khóa mở do resolveExamQuestionCount.

@@ -666,7 +666,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   const pre = phaseRate("pre"), post = phaseRate("post");
   const lessonSection = section("lesson_quality", REPORT_KIND_LABELS.lesson_quality, "quality",
     lessonRecords.length > 0 || interactiveAnswers.length > 0, [
-      { label: "Bản ghi bài giảng tạo/cập nhật trong kỳ", value: lessonRecords.length, detail: "Gồm mọi trạng thái/phiên bản tạo hoặc cập nhật trong kỳ/phạm vi đã chọn; không phải số chuyên đề đang phát hành và không phải số bài giảng thuộc kế hoạch" },
+      { label: "Bản ghi bài giảng tạo/cập nhật trong kỳ", value: lessonRecords.length, detail: "Gồm mọi trạng thái/phiên bản tạo hoặc cập nhật trong kỳ/phạm vi đã chọn; không phải số chuyên đề đang phát hành" },
       { label: "Đã phát hành (trong số bản ghi trên)", value: lessonRecords.filter(r => r.status === "published").length, detail: "Chỉ tính bản ghi bài giảng tạo/cập nhật trong kỳ có trạng thái đã phát hành" },
       { label: "Đang thẩm định / chờ phê duyệt", value: lessonRecords.filter(r => ["submitted", "approved"].includes(r.status)).length },
       { label: "Trả lời tương tác", value: interactiveAnswers.length },
