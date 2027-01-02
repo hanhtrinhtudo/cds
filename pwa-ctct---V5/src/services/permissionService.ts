@@ -28,9 +28,9 @@ export const permissionService = {
   adminSectionsFor(user: User | null): string[] {
     if (!this.isManagement(user)) return [];
     switch (this.roleOf(user)) {
-      case "admin": return ["overview","plan","education","exams","force","quality","reports","system"];
-      case "leader": return ["overview","plan","exams","force","quality","reports"];
-      default: return ["overview","plan","education","exams","force","quality","reports"];
+      case "admin": return ["overview","education","exams","force","quality","reports","system"];
+      case "leader": return ["overview","exams","force","quality","reports"];
+      default: return ["overview","education","exams","force","quality","reports"];
     }
   },
 

@@ -125,7 +125,6 @@ export interface MilitiaAssignmentInput {
   deadline?: string;
   required?: boolean;
   note?: string;
-  planId?: string;
   lessonId?: string;
   participantUserIds?: string[];
   recipientUserIds?: string[];
