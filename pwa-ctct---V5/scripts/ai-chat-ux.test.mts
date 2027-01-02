@@ -448,7 +448,7 @@ console.log(`AI BLOBS/DIRECT CATALOG/PERSIST PASS ${n}/${n}`);
 // xuống proxy Apps Script không index; Lambda-compat thiếu connectLambda
 // nên Blobs không context/không hit; blob/durable write fire-and-forget bị
 // freeze sau response; Drive chỉ chạy sau sections+danh sách catalog.
-ok(previewApiSrc.includes("(chat|status|preload|document-check|document-index|document-text|catalog-audit)"),"preview wrapper routes preload to AI handler, not Apps Script proxy");
+ok(previewApiSrc.includes("(chat|status|preload|document-check|document-index|document-text|catalog-audit|document-status)"),"preview wrapper routes preload to AI handler, not Apps Script proxy");
 ok(aiApiSrc.includes("connectLambda(event"),"Lambda-compat Blobs context connected before getStore");
 ok(aiApiSrc.includes("await blobSetJson(`verified/${cacheKey}`")&&aiApiSrc.includes("await Promise.all([\n        blobSetJson(`document/${cacheKey}`"),"verified/document blob writes awaited before response");
 ok(aiApiSrc.includes("speculativeDrivePromise")&&aiApiSrc.includes("legacyFileId===fileId&&speculativeDrivePromise"),"Drive exact fileId parallel, used only after catalog row exact match");

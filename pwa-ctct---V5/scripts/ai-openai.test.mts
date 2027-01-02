@@ -636,6 +636,10 @@ try {
   assert.equal(classifyDocumentText("Nội dung ngắn nhưng đọc được về dân quân tự vệ và nhiệm vụ bảo vệ Tổ quốc trong tình hình mới.","pdf").status,"partial");
   assert.equal(classifyDocumentText("","pdf").status,"ocr_required");
   assert.equal(classifyDocumentText("","docx").status,"unreadable");
+  const shortClean=classifyDocumentText("Dân tộc tôn giáo","docx");
+  assert.equal(shortClean.status,"unreadable");assert.equal(shortClean.readableRatio,0,"short clean text must not show 100% usable");
+  const mojibake=classifyDocumentText("Ã©Ã¨Ã Ã¡Ã¢Ã£ ".repeat(30),"docx");
+  assert.ok(mojibake.readableRatio<=0.54,"unreadable ratio capped consistently");
   const zip=(name:string,content:string)=>{
     const nameBuf=Buffer.from(name),data=Buffer.from(content),comp=deflateRawSync(data);
     const local=Buffer.alloc(30);local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(8,8);local.writeUInt32LE(comp.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(nameBuf.length,26);
