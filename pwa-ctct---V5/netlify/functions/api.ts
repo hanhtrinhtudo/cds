@@ -806,7 +806,7 @@ async function durableDocumentIndexGet(event:NetlifyEvent,fileId:string,title:st
     if(!out?.r.ok||out.data?.ok===false||!out.data?.indexed||!text)return null;
     return{text,row:{"tieu-de":String(content.title||title),title:String(content.title||title),
       source:String(content.source||"Tài liệu học tập"),versionLabel:String(content.versionLabel||"Hiện hành")},
-      diagnostic:"legacy_durable_index_hit"};
+      diagnostic:"legacy_durable_index_hit",checksum:String(content.checksum||content.sha256||""),updatedAt:String(content.updatedAt||"")};
   }catch{return null;}
 }
 async function durableDocumentIndexPut(event:NetlifyEvent,catalogUrl:string,fileId:string,title:string,
@@ -1006,13 +1006,18 @@ export function classifyDocumentText(rawText:string,fileExt=""){
   const readableRatio=tokens.length?Math.round((readableTokens/tokens.length)*1000)/1000:0;
   const ext=String(fileExt||"").toLowerCase().replace(/^\./,"");
   let status:DocumentAIStatus;
-  if(text.length>=500&&readableRatio>=0.85&&isReadableSourceText(text))status="ready";
-  else if(text.length>=80&&readableRatio>=0.55)status="partial";
+  const clean=isReadableSourceText(text);
+  if(text.length>=500&&readableRatio>=0.85&&clean)status="ready";
+  else if(text.length>=80&&readableRatio>=0.55&&clean)status="partial";
   else if(ext==="pdf")status="ocr_required";
   else status="unreadable";
+  // Tỷ lệ hiển thị là tỷ lệ nội dung dùng được cho AI, không phải tỷ lệ
+  // token có chữ: đoạn quá ngắn/mojibake không được hiện 100% rồi lại
+  // kết luận Không đọc được/Cần OCR.
+  const usableRatio=status==="ready"||status==="partial"?readableRatio:(text.length<80?0:Math.min(readableRatio,0.54));
   const labels={ready:"Đạt",partial:"Đọc một phần",ocr_required:"Cần OCR",unreadable:"Không đọc được"};
   const messages={ready:"AI đọc được nội dung tài liệu.",partial:"AI đọc được một phần; cán bộ cần rà soát trước khi phát hành.",ocr_required:"Tài liệu chưa có lớp chữ đọc được; cần OCR hoặc bản có chữ.",unreadable:"Chưa đọc được nội dung; hãy thay file chuẩn Word/PDF/PowerPoint có chữ."};
-  return{status,label:labels[status],message:messages[status],text,textChars:text.length,readableRatio};
+  return{status,label:labels[status],message:messages[status],text,textChars:text.length,readableRatio:usableRatio};
 }
 function unzipEntries(bytes:Uint8Array){
   const buf=Buffer.from(bytes);const out=new Map<string,Buffer>();
@@ -1047,6 +1052,7 @@ export function extractOfficeText(bytes:Uint8Array,fileExt=""){
   return{text:"",pageCount:undefined};
 }
 const documentIndexKey=(fileId:string,checksum:string)=>"document-index/"+createHash("sha256").update(`${fileId}\0${checksum}\0${DOCUMENT_EXTRACTOR_VERSION}`).digest("hex");
+const documentLatestKey=(fileId:string)=>"document-latest/"+createHash("sha256").update(`${fileId}\0${DOCUMENT_EXTRACTOR_VERSION}`).digest("hex");
 async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,includeText=false){
   const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
   const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
@@ -1078,7 +1084,7 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
     textChars:classified.textChars,readableRatio:classified.readableRatio,pageCount,checksum,
     extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:classified.text.slice(0,1200),indexedAt:new Date().toISOString()};
   const stored={...result,text:classified.text.slice(0,45000)};
-  await blobSetJson(documentIndexKey(fileId,checksum),stored,2_000);
+  await Promise.all([blobSetJson(documentIndexKey(fileId,checksum),stored,2_000),blobSetJson(documentLatestKey(fileId),stored,2_000)]);
   // Chỉ mục backend bền vững (sheet) cho ready/partial; lỗi ghi không đổi kết quả kiểm tra.
   if(classified.text.length>=80){
     try{
@@ -1091,6 +1097,20 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
   }
   return includeText?{...result,text:classified.text.slice(0,45000)}:result;
 }
+async function documentStoredStatus(event:NetlifyEvent,input:any,deadline:number){
+  const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
+  const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
+  const hit=await blobGetJson(documentLatestKey(fileId),1_500);
+  if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.status){const {text,...rest}=hit;return{...rest,fileId,title,sourceKind};}
+  try{
+    const out=await durableDocumentIndexGet(event,fileId,title,deadline);
+    if(out?.text){const c=classifyDocumentText(out.text,String(input.fileExt||"pdf"));
+      return{fileId,title,sourceKind,fileExt:String(input.fileExt||"pdf"),status:c.status,label:c.label,message:c.message,
+        textChars:c.textChars,readableRatio:c.readableRatio,checksum:String(out.checksum||input.fileSha256||""),
+        extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:c.text.slice(0,1200),indexedAt:String(out.updatedAt||"")};}
+  }catch{}
+  return null;
+}
 async function handleDocumentLibraryRequest(event:NetlifyEvent,pathname:string,body:any){
   const deadline=Date.now()+25_000;
   const verified=await fetchVerifiedAIContext(event,{},deadline);
@@ -1100,14 +1120,23 @@ async function handleDocumentLibraryRequest(event:NetlifyEvent,pathname:string,b
   if(!["admin","leader","political_officer","instructor"].includes(role))
     return aiError(403,"DOCUMENT_LIBRARY_FORBIDDEN","Chỉ giáo viên/cán bộ quản lý mới kiểm tra kho tài liệu.");
   try{
-    if(pathname==="/api/ai/catalog-audit"){
-      const items=(Array.isArray(body.items)?body.items:[]).slice(0,20);const results:any[]=[];
-      for(const item of items){
-        try{results.push(await documentCheckOne(event,{...item,sourceKind:item.sourceKind||"legacy"},Date.now()+25_000));}
-        catch(e:any){results.push({fileId:String(item.fileId||""),title:String(item.title||"Tài liệu"),sourceKind:item.sourceKind||"legacy",status:"unreadable",label:"Không đọc được",message:String(e?.message||"Chưa kiểm tra được tài liệu."),textChars:0,readableRatio:0,checksum:"",extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:"",indexedAt:new Date().toISOString()});}
-      }
-      const counts={ready:0,partial:0,ocr_required:0,unreadable:0};results.forEach(r=>counts[r.status as DocumentAIStatus]++);
-      return jsonResponse(200,{ok:true,data:{items:results,counts,extractorVersion:DOCUMENT_EXTRACTOR_VERSION}});
+    if(pathname==="/api/ai/catalog-audit"||pathname==="/api/ai/document-status"){
+      // Lô nhỏ + song song có giới hạn + deadline từng tài liệu: một file
+      // chậm/hỏng trả trạng thái riêng, không làm mất cả lô/banner lỗi.
+      const items=(Array.isArray(body.items)?body.items:[]).slice(0,5);const results:any[]=new Array(items.length);
+      let cursor=0;
+      const worker=async()=>{while(cursor<items.length){const i=cursor++;const item=items[i];
+        try{
+          const work=pathname==="/api/ai/document-status"
+            ?documentStoredStatus(event,{...item,sourceKind:item.sourceKind||"legacy"},Date.now()+8_000)
+            :documentCheckOne(event,{...item,sourceKind:item.sourceKind||"legacy"},Date.now()+12_000);
+          results[i]=await Promise.race([work,new Promise((_,rej)=>setTimeout(()=>rej(new Error("Tài liệu kiểm tra quá lâu; hãy kiểm tra lại riêng tài liệu này.")),pathname==="/api/ai/document-status"?8_000:12_000))]);
+        }catch(e:any){results[i]={fileId:String(item.fileId||""),title:String(item.title||"Tài liệu"),sourceKind:item.sourceKind||"legacy",status:item.fileExt==="pdf"||item.sourceKind==="legacy"?"ocr_required":"unreadable",label:item.fileExt==="pdf"||item.sourceKind==="legacy"?"Cần OCR":"Không đọc được",message:String(e?.message||"Chưa kiểm tra được tài liệu."),textChars:0,readableRatio:0,checksum:"",extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:"",indexedAt:new Date().toISOString()};}
+      }};
+      await Promise.all([worker(),worker(),worker()]);
+      const found=results.filter(Boolean);
+      const counts={ready:0,partial:0,ocr_required:0,unreadable:0};found.forEach(r=>counts[r.status as DocumentAIStatus]++);
+      return jsonResponse(200,{ok:true,data:{items:found,counts,extractorVersion:DOCUMENT_EXTRACTOR_VERSION}});
     }
     const includeText=pathname==="/api/ai/document-text";
     const data=await documentCheckOne(event,{...body,force:pathname==="/api/ai/document-index"?true:body.force},deadline,includeText);
@@ -1220,7 +1249,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",verifiedCacheMs:15_000,durableDocumentIndex:true,durableBlobCache:true,verifiedContextVersion:"minimal-v3+blobs",deadlineMs:aiDeadlineMs()});
   }
 
-  if (!["/api/ai/chat","/api/ai/chat/message","/api/ai/preload","/api/ai/document-check","/api/ai/document-index","/api/ai/document-text","/api/ai/catalog-audit"].includes(pathname)) {
+  if (!["/api/ai/chat","/api/ai/chat/message","/api/ai/preload","/api/ai/document-check","/api/ai/document-index","/api/ai/document-text","/api/ai/catalog-audit","/api/ai/document-status"].includes(pathname)) {
     return aiError(404, "AI_ENDPOINT_NOT_FOUND", "Không tìm thấy điểm kết nối AI.");
   }
   if (event.httpMethod === "OPTIONS") {
@@ -1240,7 +1269,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
 
   const body = parseRequestBody(event);
   if (!body) return aiError(400, "AI_BAD_REQUEST", "Dữ liệu gửi tới AI không đúng định dạng JSON.");
-  if(pathname.startsWith("/api/ai/document-")||pathname==="/api/ai/catalog-audit")return handleDocumentLibraryRequest(event,pathname,body);
+  if(pathname.startsWith("/api/ai/document-")||pathname==="/api/ai/catalog-audit"||pathname==="/api/ai/document-status")return handleDocumentLibraryRequest(event,pathname,body);
   if(pathname==="/api/ai/preload"){
     // Chọn tài liệu là preload/index ngay trong lúc người học đọc tiêu đề/
     // gõ câu hỏi; lượt overview/summary/review sau join in-flight hoặc hit
