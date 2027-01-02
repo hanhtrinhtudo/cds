@@ -98,6 +98,8 @@ export const documentLibraryService = {
   check: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-check", input),
   reindex: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-index", { ...input, force: true }),
   text: (input: any): Promise<DocumentAICheck> => documentLibraryRequest("document-text", input),
+  status: (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
+    documentLibraryRequest("document-status", { items: items.slice(0, 5) }),
   audit: (items: any[]): Promise<{ items: DocumentAICheck[]; counts: Record<string, number> }> =>
-    documentLibraryRequest("catalog-audit", { items: items.slice(0, 20) }),
+    documentLibraryRequest("catalog-audit", { items: items.slice(0, 5) }),
 };
