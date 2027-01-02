@@ -18,3 +18,14 @@ Chưa DONE đến khi upload PR #4, deploy backend TEST và live verify.
 | Reset form Thêm bài giảng | Xóa trạng thái/text/file cũ khi tạo/đóng/lưu/chọn file mới | Admin TEST |
 | Tỷ lệ nhất quán | Tỷ lệ nội dung dùng được; ngắn/mojibake không hiện 100% khi Không đọc được/Cần OCR | File ngắn/hỏng |
 | Header trạng thái | Đạt/Đọc một phần/Cần OCR/Không đọc được/Chưa kiểm tra cộng đủ tổng kho | Reload Preview |
+
+## Kho tri thức CDS chung (2027-01-02)
+
+| Hạng mục | Local | Live cần |
+|---|---|---|
+| Một kho chung legacy + bài giảng Word/PDF/PPTX | Danh sách chung, nguồn/phiên bản/hiệu lực/đơn vị/đối tượng/trạng thái AI/số đoạn/ký tự | Admin Preview |
+| Giáo viên tải file đơn giản | File trước, tự điền tiêu đề/nguồn/phiên bản/giảng dạy/đơn vị, tự kiểm tra+lập chỉ mục, thông tin bổ sung thu gọn, trạng thái 1 dòng | Upload DOCX/PDF/PPTX TEST |
+| Chia đoạn chương/mục/trang/slide | chunk 700–1000 ký tự, heading/page/slide, checksum+extractor, Blobs+sheet 20 cột append-only | Rà soát toàn kho, reload |
+| AI tiết kiệm token | Chỉ 3–5 đoạn liên quan (Tóm tắt/Ôn tập: đoạn bao phủ), diagnostics chunk/tokenEstimate; câu chung không truy xuất/citation | Hỏi tài liệu + câu chung Preview |
+| Citation | Đúng tài liệu, kèm mục/slide; trang PDF chỉ khi text có marker trang (extractor PDF hiện nối trang bằng newline) | Đối chiếu nguồn |
+| Chặn scan/font lỗi | Cần OCR/Không đọc được không tạo đoạn, chặn phát hành AI | File scan TEST |
