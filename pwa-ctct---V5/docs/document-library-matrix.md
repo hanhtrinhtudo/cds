@@ -50,3 +50,11 @@ Chưa DONE đến khi upload PR #4, deploy backend TEST và live verify.
 | Thư viện một danh sách | Tài liệu có file + bản ghi chưa file hợp nhất theo fileId; một tìm/lọc/phân trang; bỏ heading Kho riêng; giữ upload/duyệt/phát hành/trạng thái AI | Admin Preview |
 | Menu AI ⋮ | Chỉ hiện khi có lịch sử trò chuyện (mục duy nhất: xóa lịch sử); chưa có tin nhắn không còn menu trống | Hỏi AI Preview |
 | Lọc câu hỏi Đã duyệt | Gồm approved + published, nhãn "Đã duyệt (gồm đã công bố)"; nháp/ngừng sử dụng không lọt; backend TEST/vận hành mirror | Deploy backend TEST rồi lọc Preview |
+
+## Chỉnh sửa tài liệu Thư viện tối giản (2027-01-02)
+
+| Hạng mục | Local | Live cần |
+|---|---|---|
+| Form chỉnh sửa | Chỉ tên tài liệu + trạng thái/file + Lưu thay đổi/Đóng biểu mẫu; không hiện Nguồn/Phạm vi/Phiên bản/Nội dung/Đường dẫn | Admin bấm Chỉnh sửa tài liệu Preview |
+| Metadata giữ ngầm | Payload cũ được hợp nhất khi lưu, chỉ title thay đổi; nguồn/phạm vi/phiên bản/nội dung/đường dẫn/file/AI index không mất | Đổi tên → lưu → reload, duyệt/phát hành vẫn đúng |
+| Tên trống | Bị chặn với thông báo “Nhập tên tài liệu.” | Xóa tên rồi lưu Preview |
