@@ -82,7 +82,7 @@ export interface DocumentKnowledgeMetadata {
   unit?: string; unitName?: string; audience?: string; scope?: string;
 }
 export interface DocumentAICheck {
-  fileId: string; title: string; sourceKind: "lesson" | "legacy";
+  fileId: string; title: string; sourceKind: "lesson" | "library" | "legacy";
   status: "ready" | "partial" | "ocr_required" | "unreadable";
   label: string; message: string; textChars: number; readableRatio: number;
   pageCount?: number; chunkCount?: number; checksum: string; extractorVersion: string;
