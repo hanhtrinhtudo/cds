@@ -2590,6 +2590,19 @@ function qualityNormalize_(actor,input,existing,backendOrigin){
   if(input.learnerId&&(raw.learnerId||raw.nomineeId)&&String(input.learnerId)!==String(raw.learnerId||raw.nomineeId))throw new Error('SUBJECT_CONTRADICTION: Đối tượng bản ghi và payload mâu thuẫn nhau.');
   if(type==='reflection'){const owner=(existing&&existing.learnerId)||actor.id;const declared=[input.learnerId,raw.userId].filter(Boolean);if(declared.some(function(id){return String(id)!==String(owner);}))throw new Error('FORBIDDEN: Không được ghi bài thu hoạch dưới danh nghĩa người học khác.');}
   QUALITY_FIELDS_[type].forEach(function(f){if(raw[f]!==undefined)payload[f]=typeof raw[f]==='number'?raw[f]:String(raw[f]||'').trim().slice(0,f==='previousFiles'?100000:4000);});
+  if(type==='library'){
+    // Upload Thư viện một chạm: thông tin mặc định để trống vẫn lưu được;
+    // máy chủ tự điền từ tên file/đơn vị, sửa bản cũ thì giữ giá trị cũ.
+    var oldLibrary=(existing&&existing.payload)||{};
+    var libraryUnit=String(payload.unitName||payload.knowledgeUnit||oldLibrary.unitName||oldLibrary.knowledgeUnit||(existing&&existing.unit)||canonicalUnitName_(actor.organizationName||actor.unit)||actor.organizationName||actor.unit||'').trim();
+    if(!String(payload.title||'').trim())payload.title=String(oldLibrary.title||payload.fileName||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim()||'Tài liệu học tập';
+    if(!String(payload.source||'').trim())payload.source=String(oldLibrary.source||'').trim()||(libraryUnit?'Tài liệu của '+libraryUnit:'Tài liệu học tập');
+    if(!String(payload.scope||'').trim())payload.scope=String(oldLibrary.scope||'').trim()||(libraryUnit?'Người học thuộc '+libraryUnit:'Người học trong đơn vị');
+    if(!String(payload.versionLabel||'').trim())payload.versionLabel=String(oldLibrary.versionLabel||'').trim()||'Bản 1';
+    if(libraryUnit){if(!String(payload.unitName||'').trim())payload.unitName=libraryUnit;if(!String(payload.knowledgeUnit||'').trim())payload.knowledgeUnit=libraryUnit;}
+    if(!String(payload.audience||'').trim())payload.audience=String(oldLibrary.audience||oldLibrary.knowledgeAudience||'').trim()||'Người học trong đơn vị';
+    if(!String(payload.knowledgeAudience||'').trim())payload.knowledgeAudience=payload.audience;
+  }
   const required={reflection:['topicId','situationResponse','commitment'],remediation:['learnerId','topicId','reason','action','dueDate'],assessment:['learnerId','period','evidence'],effectiveness:['cohort','phase','measuredAt'],recognition:['nomineeId','nomineeName','category','evidence'],plan:['title','basis','approver'],lesson:['title','planId','source'],library:['title','source','scope'],interactive:['sessionId','phase'],spaced_review:['learnerId','topicId','dueAt'],scenario:['title','context','question','guidance','basis','source'],register:['learnerId','sourceRef'],inspection:['kind','period','basis'],resolution_task:['learnerId','title','basis','planId','dueDate']}[type];
   required.forEach(function(f){if(!String(payload[f]||'').trim())throw new Error('Thiếu trường bắt buộc: '+f);});
   if(type==='assessment')['mission'].forEach(function(f){const n=Number(raw[f]);if(!isFinite(n)||n<1||n>5)throw new Error('Điểm '+f+' phải từ 1 đến 5.');payload[f]=n;});
