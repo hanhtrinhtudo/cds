@@ -42,10 +42,32 @@ const BUSINESS: Record<RecType, Business> = {
     transitions: [["draft", "registered", "Đăng ký kế hoạch"], ["registered", "approved", "Ghi nhận phê duyệt"], ["approved", "active", "Đưa vào thực hiện"], ["active", "closed", "Đóng kế hoạch"]] },
   lesson: { type: "lesson", label: "Bài giảng", title: "Bài giảng", createLabel: "Thêm bài giảng", fields: [
     { key: "title", label: "Tên bài giảng", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
-    { key: "source", label: "Nguồn tài liệu", required: true }, { key: "instructor", label: "Cán bộ giảng dạy", required: true }, { key: "versionLabel", label: "Phiên bản", required: true },
-    { key: "objective", label: "Mục tiêu bài học", kind: "textarea", required: true }, { key: "content", label: "Nội dung bài giảng (khi soạn trực tiếp)", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn học liệu được phép" }, { key: "reviewQuestions", label: "Câu hỏi củng cố", kind: "textarea", required: true }, { key: "lessonsLearned", label: "Rút kinh nghiệm", kind: "textarea" },
+    { key: "opening", label: "Mở đầu", kind: "textarea" },
+    { key: "objective", label: "Mục đích", kind: "textarea" }, { key: "requirement", label: "Yêu cầu", kind: "textarea" },
+    { key: "outline", label: "Nội dung, trọng tâm, trọng điểm", kind: "textarea", placeholder: "Các phần chính; ghi rõ trọng tâm, trọng điểm" },
+    { key: "audience", label: "Đối tượng" },
+    { key: "methodInstructor", label: "Phương pháp cán bộ giảng bài", kind: "textarea" },
+    { key: "methodLearner", label: "Phương pháp người học", kind: "textarea" },
+    { key: "durationTotal", label: "Thời gian toàn bài", placeholder: "Ví dụ: 02.00" },
+    { key: "durationClass", label: "Thời gian lên lớp", placeholder: "Ví dụ: 01.30" },
+    { key: "durationDiscussion", label: "Thời gian ôn luyện, thảo luận", placeholder: "Ví dụ: 00.30" },
+    { key: "place", label: "Địa điểm" }, { key: "references", label: "Tài liệu", kind: "textarea" },
+    { key: "content", label: "Nội dung bài giảng", kind: "textarea" },
+    { key: "conclusion", label: "Kết luận", kind: "textarea" },
+    { key: "reviewQuestions", label: "Câu hỏi thảo luận, ôn tập", kind: "textarea" },
+    { key: "discussionMethodLeader", label: "Phương pháp tổ trưởng thảo luận", kind: "textarea" },
+    { key: "discussionMethodLearner", label: "Phương pháp người học thảo luận", kind: "textarea" },
+    { key: "discussionReadTime", label: "Thời gian đọc tài liệu", placeholder: "Ví dụ: 00.05" },
+    { key: "discussionSelfTime", label: "Thời gian tự ôn luyện", placeholder: "Ví dụ: 00.05" },
+    { key: "discussionTime", label: "Thời gian thảo luận", placeholder: "Ví dụ: 00.20" },
+    { key: "discussionPlace", label: "Địa điểm thảo luận" },
+    { key: "discussionLead", label: "Phụ trách thảo luận" },
+    { key: "supplementaryActivity", label: "Hoạt động bổ trợ", kind: "textarea" },
+    { key: "author", label: "Người soạn bài giảng" },
+    { key: "source", label: "Nguồn tài liệu" }, { key: "instructor", label: "Cán bộ giảng dạy" }, { key: "versionLabel", label: "Phiên bản" },
+    { key: "contentRef", label: "Đường dẫn học liệu được phép" }, { key: "lessonsLearned", label: "Rút kinh nghiệm", kind: "textarea" },
     { key: "effectiveFrom", label: "Hiệu lực từ", kind: "date" }, { key: "effectiveTo", label: "Hiệu lực đến", kind: "date" },
-    { key: "unitName", label: "Đơn vị áp dụng" }, { key: "audience", label: "Đối tượng áp dụng" }],
+    { key: "unitName", label: "Đơn vị áp dụng" }],
     transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["submitted", "draft", "Trả lại bổ sung"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
   library: { type: "library", label: "Thư viện", title: "Thư viện", createLabel: "Tải tài liệu lên", fields: [
     { key: "title", label: "Tên học liệu", placeholder: "Tự lấy từ tên file" }, { key: "source", label: "Nguồn", placeholder: "Tự điền theo đơn vị" }, { key: "scope", label: "Phạm vi sử dụng", placeholder: "Tự điền theo đơn vị" },
@@ -171,10 +193,21 @@ const effectiveLabel = (meta: ReturnType<typeof knowledgeMeta>) => {
 };
 const titleFromFileName = (fileName: string) =>
   String(fileName || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
-// Form Thêm bài giảng tối thiểu: file + tiêu đề/kế hoạch/mục tiêu/câu hỏi
-// củng cố hiện ngay; phần còn lại thu gọn trong "Thông tin bổ sung".
+// Kết cấu bài giảng GDCT dân quân: Mở đầu → Ý định bài giảng → Nội dung →
+// Kết luận → Hướng dẫn thảo luận, ôn luyện và hoạt động bổ trợ. Tải file có
+// sẵn chỉ cần file + tên + kế hoạch; soạn trực tiếp mới hiện các phần này.
+const LESSON_STRUCTURE: Array<{ title: string; keys: string[] }> = [
+  { title: "Mở đầu", keys: ["opening"] },
+  { title: "Phần một: Ý định bài giảng", keys: ["objective", "requirement", "outline", "audience",
+    "methodInstructor", "methodLearner", "durationTotal", "durationClass", "durationDiscussion", "place", "references"] },
+  { title: "Phần hai: Nội dung", keys: ["content"] },
+  { title: "Kết luận", keys: ["conclusion"] },
+  { title: "Phần ba: Hướng dẫn thảo luận, ôn luyện và hoạt động bổ trợ", keys: ["reviewQuestions",
+    "discussionMethodLeader", "discussionMethodLearner", "discussionReadTime", "discussionSelfTime",
+    "discussionTime", "discussionPlace", "discussionLead", "supplementaryActivity", "author"] },
+];
 const LESSON_ADVANCED_KEYS = ["source", "instructor", "versionLabel", "contentRef", "lessonsLearned",
-  "effectiveFrom", "effectiveTo", "unitName", "audience"];
+  "effectiveFrom", "effectiveTo", "unitName"];
 // Bản nháp form Thêm bài giảng của giáo viên: giữ qua reload trên cùng trình
 // duyệt/tài khoản để không mất công nhập. Chỉ lưu trường biểu mẫu trong
 // whitelist (không token/mật khẩu/File object), hết hạn 7 ngày, xóa khi lưu
@@ -184,12 +217,16 @@ const LESSON_ADVANCED_KEYS = ["source", "instructor", "versionLabel", "contentRe
 const LESSON_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LESSON_DRAFT_KEYS = ["title","planId","source","instructor","versionLabel","objective","content","contentRef",
   "reviewQuestions","lessonsLearned","effectiveFrom","effectiveTo","unitName","audience",
+  "opening","requirement","outline","methodInstructor","methodLearner","durationTotal","durationClass",
+  "durationDiscussion","place","references","conclusion","discussionMethodLeader","discussionMethodLearner",
+  "discussionReadTime","discussionSelfTime","discussionTime","discussionPlace","discussionLead",
+  "supplementaryActivity","author",
   "fileId","fileName","fileMime","fileSize","fileExt","fileSha256","fileUploadedAt","fileUploadedBy","previousFiles",
   "aiIndexStatus","aiIndexLabel","aiIndexTextChars","aiChunkCount","aiIndexReadableRatio","aiIndexChecksum",
   "aiExtractorVersion","aiIndexedAt"];
 const lessonDraftKey = (userId: any) => `cds_lesson_form_draft:${String(userId || "")}`;
 const lessonDraftMeaningful = (form: any) =>
-  ["title","planId","source","objective","content","contentRef","reviewQuestions","lessonsLearned","fileId"]
+  ["title","planId","source","objective","content","contentRef","reviewQuestions","lessonsLearned","fileId","opening","conclusion"]
     .some(key => String(form?.[key] || "").trim());
 function readLessonDraft(userId: any): { form: any; method: "upload"|"direct"; pendingFileName: string } | null {
   if (!userId) return null;
@@ -264,7 +301,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [selectedLessonFile, setSelectedLessonFile] = useState<File|null>(null);
   const [fileStatus, setFileStatus] = useState(() => initialLessonDraft
     ? initialLessonDraft.form.fileId
-      ? `Đã khôi phục bản nháp bài giảng chưa lưu${initialLessonDraft.form.aiIndexLabel ? ` · AI: ${initialLessonDraft.form.aiIndexLabel}` : ""}. Kiểm tra lại rồi lưu.`
+      ? "Đã khôi phục bản nháp bài giảng chưa lưu."
       : `Đã khôi phục bản nháp bài giảng chưa lưu.${initialLessonDraft.pendingFileName ? ` File “${initialLessonDraft.pendingFileName}” chưa tải lên nên cần chọn lại file.` : ""}`
     : "");
   const [documentCheck, setDocumentCheck] = useState<DocumentAICheck|null>(() =>
@@ -284,7 +321,6 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [libraryAudit, setLibraryAudit] = useState<Record<string,DocumentAICheck>>(() => {
     try { return JSON.parse(localStorage.getItem(libraryAuditKey) || "{}"); } catch { return {}; }
   });
-  const [libraryProgress, setLibraryProgress] = useState("");
   const mergeLibraryAudit = (items: DocumentAICheck[]) => {
     if (!items.length) return;
     setLibraryAudit(cur => { const next = { ...cur, ...Object.fromEntries(items.map(x => [x.fileId, x])) };
@@ -389,7 +425,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       if (draft) {
         setLessonMethod(draft.method); setForm(draft.form);
         setFileStatus(draft.form.fileId
-          ? `Đã khôi phục bản nháp bài giảng chưa lưu${draft.form.aiIndexLabel ? ` · AI: ${draft.form.aiIndexLabel}` : ""}. Kiểm tra lại rồi lưu.`
+          ? "Đã khôi phục bản nháp bài giảng chưa lưu."
           : `Đã khôi phục bản nháp bài giảng chưa lưu.${draft.pendingFileName ? ` File “${draft.pendingFileName}” chưa tải lên nên cần chọn lại file.` : ""}`);
         if (draft.form.aiIndexStatus) setDocumentCheck({ fileId: draft.form.fileId, title: draft.form.title,
           sourceKind: "lesson", status: draft.form.aiIndexStatus,
@@ -410,7 +446,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       : type === "library" ? libraryDefaults() : {});
   };
   const startEdit = (r: any) => { setEditing(r); setForm({ ...r.payload }); setFormOpen(true); setSelectedLessonFile(null); setLessonAdvancedOpen(false); autoLessonTitleRef.current = "";
-    setFileStatus(r.payload?.fileId ? `Đã lưu: ${r.payload.fileName} (${formatFileSize(r.payload.fileSize)})${r.payload?.aiIndexLabel ? ` · AI: ${r.payload.aiIndexLabel}` : ""}${knowledgeCount(r.payload?.aiChunkCount) != null ? ` · ${knowledgeCount(r.payload?.aiChunkCount)!.toLocaleString("vi-VN")} đoạn` : ""}` : "");
+    setFileStatus(r.payload?.fileId ? `Đã lưu: ${r.payload.fileName} (${formatFileSize(r.payload.fileSize)})` : "");
     setLessonMethod(r.payload?.contentMethod === "direct" ? "direct" : "upload");
     setDocumentCheck(r.payload?.aiIndexStatus ? { fileId:r.payload.fileId, title:r.payload.title, sourceKind:"lesson", status:r.payload.aiIndexStatus,
       label:r.payload.aiIndexLabel||r.payload.aiIndexStatus, message:"", textChars:Number(r.payload.aiIndexTextChars||0),
@@ -454,21 +490,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       ...(meta.audience && !cur.audience ? { audience: meta.audience } : {}),
       ...(meta.source && !cur.source ? { source: meta.source } : {}),
       ...(meta.versionLabel && !cur.versionLabel ? { versionLabel: meta.versionLabel } : {}) }));
-    setFileStatus(`AI: ${check.label}${meta.chunkCount != null ? ` · ${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : ""} · ${check.textChars.toLocaleString("vi-VN")} ký tự${check.status !== "ready" && check.message ? ` · ${check.message}` : ""}`);
-  };
-  const checkCurrentDocument = async (mode: "check"|"reindex"|"text", payload:any = form) => {
-    if (!payload.fileId) { setFileStatus("Chưa có file để kiểm tra AI."); return; }
-    setBusy(true); setFileStatus(mode === "reindex" ? "Đang lập chỉ mục lại…" : "File lưu riêng tư, chưa chia sẻ công khai. Đang kiểm tra AI đọc tài liệu…");
-    try {
-      const input = { fileId: payload.fileId, fileName: payload.fileName, fileExt: payload.fileExt, fileSha256: payload.fileSha256,
-        title: payload.title || payload.fileName, recordId: editing?.id || "", sourceKind: "lesson",
-        source: payload.source, versionLabel: payload.versionLabel, effectiveFrom: payload.effectiveFrom,
-        effectiveTo: payload.effectiveTo, unitName: payload.unitName, audience: payload.audience };
-      const check = mode === "reindex" ? await documentLibraryService.reindex(input)
-        : mode === "text" ? await documentLibraryService.text(input) : await documentLibraryService.check(input);
-      applyDocumentCheck(check);
-    } catch (e:any) { setFileStatus(e.message || "Chưa kiểm tra được AI đọc tài liệu."); }
-    finally { setBusy(false); }
+    setFileStatus(check.status === "ready" || check.status === "partial" ? "Đã tải file lên." : "File đã tải lên nhưng chưa sẵn sàng phát hành; hãy thay file đọc được.");
   };
   const libraryItems = useMemo(() => {
     const seen = new Set<string>(); const items:any[] = [];
@@ -489,56 +511,6 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         aiChunkCount:knowledgeCount(t.aiChunkCount, t.chunkCount), aiIndexTextChars:knowledgeCount(t.aiIndexTextChars, t.textChars) }); });
     return items;
   }, [rows, topics]);
-  const auditLibrary = async () => {
-    // Snapshot toàn kho tại thời điểm bấm: bài giảng có file + catalog legacy.
-    // Nút bị khóa khi dữ liệu bài giảng còn đang tải để không rà soát thiếu.
-    const snapshot = [...libraryItems];
-    setLibraryBusy(true); let done = 0; const failed: string[] = [];
-    try {
-      for (let i=0;i<snapshot.length;i+=5) {
-        const batch = snapshot.slice(i,i+5);
-        setLibraryProgress(`Đang rà soát ${Math.min(i+batch.length,snapshot.length)}/${snapshot.length} tài liệu…`);
-        try {
-          const result = await documentLibraryService.audit(batch);
-          mergeLibraryAudit(result.items); done += result.items.length;
-          const returned = new Set(result.items.map((x:any)=>x.fileId));
-          for (const item of batch.filter((x:any)=>!returned.has(x.fileId))) {
-            try { const one = await documentLibraryService.check(item); mergeLibraryAudit([one]); done += 1; }
-            catch { failed.push(item.title); }
-          }
-        } catch {
-          // Lô lỗi không làm mất tài liệu nào: thử lại từng file, gồm bài giảng.
-          for (const item of batch) {
-            try { const one = await documentLibraryService.check(item); mergeLibraryAudit([one]); done += 1; }
-            catch { failed.push(item.title); }
-          }
-        }
-      }
-      setMsg(failed.length ? `Đã rà soát ${done}/${snapshot.length} tài liệu; chưa kiểm tra được: ${failed.join(", ")}. Trạng thái đã kiểm tra được lưu lại, bấm Rà soát toàn kho để thử tiếp.`
-        : `Đã rà soát ${snapshot.length} tài liệu trong kho.`);
-    } finally{ setLibraryBusy(false); setLibraryProgress(""); }
-  };
-  // Reload: khôi phục trạng thái từ chỉ mục bền vững phía máy chủ, không
-  // chỉ dựa vào bộ nhớ phiên trình duyệt.
-  useEffect(() => {
-    if (!manager || effectiveArea !== "admin-education" || !["lesson","library"].includes(type) || !libraryItems.length) return;
-    let alive = true;
-    (async () => { for (let i=0;i<libraryItems.length;i+=5) {
-      try { const r = await documentLibraryService.status(libraryItems.slice(i,i+5)); if (!alive) return; mergeLibraryAudit(r.items); } catch {}
-    } })();
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manager, effectiveArea, type, libraryItems.map((x:any)=>x.fileId).join("|")]);
-  const libraryItemAction = async (item:any, mode:"check"|"reindex"|"text") => {
-    setLibraryBusy(true);
-    try {
-      const check = mode==="reindex" ? await documentLibraryService.reindex(item)
-        : mode==="text" ? await documentLibraryService.text(item) : await documentLibraryService.check(item);
-      mergeLibraryAudit([check]); setDocumentCheck(check); setDocumentText(check.text||check.preview||"");
-    } catch(e:any){ setMsg(e.message||"Chưa kiểm tra được tài liệu."); }
-    finally{ setLibraryBusy(false); }
-  };
-
   const libraryDefaults = () => {
     const unitName = knowledgeText(currentUser?.organizationName, currentUser?.unitName, currentUser?.unit, currentUser?.unitId);
     return { source: unitName ? `Tài liệu của ${unitName}` : "Tài liệu học tập",
@@ -569,7 +541,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           }
           let check = item.check;
           if (!check) {
-            patch(item.id, { stage:"checking", meta, message:"Đã tải lên. Đang kiểm tra AI, chia đoạn và lập chỉ mục…" });
+            patch(item.id, { stage:"checking", meta, message:"Đã tải lên. Đang lưu vào Thư viện…" });
             const defaults = { ...libraryDefaults(), ...Object.fromEntries(
               ["source","scope","versionLabel","unitName","audience"].filter(k=>String(form[k]||"").trim()).map(k=>[k,form[k]])) };
             check = await documentLibraryService.check({ fileId:meta.fileId, fileName:meta.fileName,
@@ -599,7 +571,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           }
           mergeLibraryAudit([check]);
           patch(item.id, { stage:"done", meta, check,
-            message:`Đã đưa vào Thư viện, chờ duyệt · AI: ${check.label}${check.chunkCount != null ? ` · ${check.chunkCount.toLocaleString("vi-VN")} đoạn` : ""} · ${check.textChars.toLocaleString("vi-VN")} ký tự` });
+            message:"Đã đưa vào Thư viện, chờ duyệt" });
           done += 1;
         } catch (e:any) {
           failed.push(item.file.name);
@@ -645,7 +617,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           unitName: cur.unitName || knowledgeText(currentUser?.organizationName, currentUser?.unitName, currentUser?.unit, currentUser?.unitId),
           fileId: meta.fileId, fileName: meta.fileName, fileMime: meta.fileMime, fileSize: String(meta.fileSize), fileExt: meta.fileExt, fileSha256: meta.fileSha256 || "", fileUploadedAt: meta.uploadedAt, fileUploadedBy: meta.uploadedBy, previousFiles: previous, versionLabel };
       });
-      setFileStatus(`Đã tải ${meta.fileName} (lưu riêng tư, chưa chia sẻ công khai); đang kiểm tra/lập chỉ mục AI…`);
+      setFileStatus(`Đã tải ${meta.fileName} lên.`);
       const check = await documentLibraryService.check({ fileId: meta.fileId, fileName: meta.fileName, fileExt: meta.fileExt,
         fileSha256: meta.fileSha256, title: form.title || titleFromFileName(meta.fileName), recordId: editing?.id || "", sourceKind: "lesson",
         source: form.source || meta.fileName, versionLabel: form.versionLabel, effectiveFrom: form.effectiveFrom,
@@ -677,12 +649,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (type === "plan" && form.startsAt && form.endsAt && new Date(form.endsAt) < new Date(form.startsAt)) { setMsg("Thời gian kế hoạch không hợp lệ: kết thúc phải sau hoặc bằng bắt đầu."); return; }
     if (type === "lesson") {
       if (lessonMethod === "upload" && !form.fileId) { setMsg("Hãy tải file bài giảng lên và chờ thông báo thành công trước khi lưu dự thảo."); return; }
-      if (lessonMethod === "direct" && !String(form.content || "").trim() && !String(form.contentRef || "").trim()) { setMsg("Soạn nội dung trực tiếp hoặc nhập đường dẫn học liệu được phép."); return; }
-      // Trường nâng cao thu gọn không dùng required ẩn của trình duyệt:
-      // kiểm tra tại đây, mở mục bổ sung và nêu rõ trường còn thiếu.
-      const missing = BUSINESS.lesson.fields.filter(f => f.required && !String(form[f.key] || "").trim());
+      if (lessonMethod === "direct" && !String(form.content || "").trim() && !String(form.contentRef || "").trim()) { setMsg("Nhập nội dung bài giảng ở Phần hai hoặc đường dẫn học liệu được phép."); return; }
+      // Tải file có sẵn: chỉ tên + kế hoạch (thông tin còn lại tự điền,
+      // nội dung nằm trong file). Soạn trực tiếp: thêm mục đích, nội dung,
+      // câu hỏi thảo luận/ôn tập theo kết cấu bài giảng.
+      const requiredKeys = lessonMethod === "upload" ? ["title", "planId"]
+        : ["title", "planId", "objective", "content", "reviewQuestions"];
+      const missing = BUSINESS.lesson.fields.filter(f => requiredKeys.includes(f.key) && !String(form[f.key] || "").trim());
       if (missing.length) {
-        if (missing.some(f => LESSON_ADVANCED_KEYS.includes(f.key))) setLessonAdvancedOpen(true);
         setMsg(`Còn thiếu: ${missing.map(f => f.label).join(", ")}.`); return;
       }
       if (form.effectiveFrom && form.effectiveTo && form.effectiveTo < form.effectiveFrom) {
@@ -715,7 +689,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (((r.type === "lesson" && payload.contentMethod === "upload") || (r.type === "library" && payload.fileId))
       && status === "published"
       && !(["ready","partial"].includes(String(payload.aiIndexStatus||"")) && payload.aiIndexChecksum === payload.fileSha256 && payload.aiExtractorVersion)) {
-      setMsg("Chưa phát hành được: tài liệu chưa đạt kiểm tra AI đọc được hoặc đã thay file sau kiểm tra. Hãy mở bài giảng, kiểm tra/lập chỉ mục lại rồi lưu trước khi phát hành."); return;
+      setMsg("Chưa phát hành được: file chưa sẵn sàng hoặc đã thay file sau khi tải lên. Hãy tải lại file rồi lưu trước khi phát hành."); return;
     }
     const recordName = r.type === "register"
       ? `Sổ đăng ký ${learnerName(payload.learnerId || r.learnerId)} kỳ ${payload.period ? formatViMonthLabel(payload.period) : "chưa ghi"}${registerUnitLabel(r) ? ` (${registerUnitLabel(r)})` : ""}`
@@ -1252,7 +1226,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {recordBaseTitle(editing)}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
-              <legend className="px-1 text-sm font-extrabold">Phương thức thêm bài giảng</legend>
+              <legend className="sr-only">Phương thức thêm bài giảng</legend>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setLessonMethod("upload")} aria-pressed={lessonMethod === "upload"} className={`${btnCls} ${lessonMethod === "upload" ? "app-tab-selected font-extrabold" : "border bg-white"}`}>Tải bài giảng có sẵn</button>
                 <button type="button" onClick={() => setLessonMethod("direct")} aria-pressed={lessonMethod === "direct"} className={`${btnCls} ${lessonMethod === "direct" ? "app-tab-selected font-extrabold" : "border bg-white"}`}>Soạn nội dung trực tiếp</button>
@@ -1274,24 +1248,31 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                     <button type="button" disabled={busy || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{form.fileId ? "Thay thế file" : "Tải file lên"}</button>
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form)} className={`${btnCls} border bg-white`}>Xem trước / mở kiểm tra</button>}
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form, true)} className={`${btnCls} border bg-white`}>Tải xuống kiểm tra</button>}
-                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
-                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>}
                   </div>
                   {fileStatus && <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm font-semibold">{fileStatus}</p>}
-                  {documentCheck && documentText && <details><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nội dung AI đọc được</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
-                  
+
                 </div>
               ) : null}
             </fieldset>
           )}
-          {type === "lesson" ? <>
-            {biz.fields.filter(f => !LESSON_ADVANCED_KEYS.includes(f.key) && (lessonMethod === "direct" || f.key !== "content")).map(f => renderField(f))}
+          {type === "lesson" ? lessonMethod === "upload" ? <>
+            {biz.fields.filter(f => ["title", "planId"].includes(f.key)).map(f => renderField(f))}
+          </> : <>
+            {biz.fields.filter(f => ["title", "planId"].includes(f.key)).map(f => renderField(f))}
+            {LESSON_STRUCTURE.map(section => (
+              <fieldset key={section.title} className="rounded-lg border p-3 md:col-span-2">
+                <legend className="px-1 text-sm font-extrabold">{section.title}</legend>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {section.keys.map(key => biz.fields.find(f => f.key === key)).filter(Boolean)
+                    .map(f => renderField(f!, ["objective", "content", "reviewQuestions"].includes(f!.key)))}
+                </div>
+              </fieldset>))}
             <details className="rounded-lg border p-3 md:col-span-2" open={lessonAdvancedOpen}
               onToggle={e => setLessonAdvancedOpen(e.currentTarget.open)}>
               <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Thông tin bổ sung</summary>
               <div className="mt-2 grid gap-3 md:grid-cols-2">
-                {biz.fields.filter(f => LESSON_ADVANCED_KEYS.includes(f.key) || (lessonMethod !== "direct" && f.key === "content"))
-                  .map(f => renderField(f, lessonAdvancedOpen ? undefined : false))}
+                {biz.fields.filter(f => LESSON_ADVANCED_KEYS.includes(f.key))
+                  .map(f => renderField(f, false))}
               </div>
             </details>
           </> : type === "library" ? <>
@@ -1304,8 +1285,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                   className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-dashed p-6 text-center ${libraryDragOver ? "border-[var(--app-color-brand-primary)] bg-[var(--app-color-surface-soft)]" : "border-[var(--app-color-border-strong)] bg-white"}`}>
                   <span className="text-base font-extrabold">Kéo thả tài liệu vào đây hoặc bấm để chọn file</span>
                   <span className="text-sm font-semibold text-[var(--app-color-text-muted)]">Word, PDF hoặc PowerPoint · chọn nhiều file cùng lúc · tối đa 10 MB/file</span>
-                  <span className="text-sm">Tự kiểm tra AI và lập chỉ mục.</span>
-                  <input type="file" multiple accept={LESSON_FILE_ACCEPT} className="sr-only"
+                                    <input type="file" multiple accept={LESSON_FILE_ACCEPT} className="sr-only"
                     aria-label="Chọn tài liệu Word PDF PowerPoint để tải lên Thư viện"
                     onChange={e=>{addLibraryFiles(e.target.files || []);e.currentTarget.value="";}} />
                 </label>
@@ -1326,17 +1306,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               </div>)}
             {editing?.payload?.fileId && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold md:col-span-2">
               File: {editing.payload.fileName} · {formatFileSize(editing.payload.fileSize)}
-              {editing.payload.aiIndexLabel ? ` · AI: ${editing.payload.aiIndexLabel}` : ""}
-              {knowledgeCount(editing.payload.aiChunkCount) != null ? ` · ${knowledgeCount(editing.payload.aiChunkCount)!.toLocaleString("vi-VN")} đoạn` : ""}
             </p>}
-            <details className="rounded-lg border p-3 md:col-span-2" open={Boolean(editing)}>
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">
-                {editing ? "Thông tin tài liệu" : "Thông tin mặc định (không bắt buộc)"}
-              </summary>
-              <div className="mt-2 grid gap-3 md:grid-cols-2">
-                {biz.fields.map(f => renderField(f))}
-              </div>
-            </details>
+            {editing && biz.fields.map(f => renderField(f))}
           </> : biz.fields.map(f => renderField(f))}
           <div className="flex flex-wrap gap-2 md:col-span-2">
             {!(type === "library" && !editing) && <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>}
@@ -1347,10 +1318,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
 
       {unifiedLibrary && (
         <section aria-label="Danh sách Thư viện" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{unifiedLibraryItems.length} tài liệu · Đạt {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {unifiedLibraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {unifiedLibraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p>
-            <button type="button" disabled={libraryBusy||loading||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : loading ? "Đang tải kho…" : "Rà soát toàn kho"}</button>
-          </div>
+          <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{unifiedLibraryItems.length} tài liệu</p>
+
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label="Tìm và lọc thư viện">
             <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
               <input type="search" value={listSearch} placeholder="Tên tài liệu, trạng thái…"
@@ -1371,16 +1340,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             </p>
           </div>
           <div className="space-y-2">
-            {pagedUnifiedLibrary.map((item:any, itemIndex:number)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra"; const meta=knowledgeMeta(item, check); const record=item.record;
+            {pagedUnifiedLibrary.map((item:any, itemIndex:number)=>{ const record=item.record;
               return <article key={item.key} aria-label={`Thư viện: ${pagedUnifiedLabels[itemIndex]}`} className="rounded-[10px] border bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1 basis-64"><strong className="break-words [overflow-wrap:anywhere]">{pagedUnifiedLabels[itemIndex]}</strong>
                     <p className="text-sm">{item.sourceKind === "lesson" ? "Bài giảng" : item.sourceKind === "legacy" ? "Tài liệu gốc" : "Thư viện"}{item.recordStatus ? ` · Trạng thái: ${statusVn(item.recordStatus)}` : ""}</p>
-                    <p className="text-sm font-semibold">{item.fileId ? `AI: ${label}${meta.chunkCount != null ? ` · ${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : ""}` : "Chưa có file đính kèm"}</p></div>
+                    {!item.fileId && <p className="text-sm font-semibold">Chưa có file đính kèm</p>}</div>
                   <div className="flex flex-wrap items-start gap-2">
                     {record?.status === "published" && <button type="button" onClick={() => { setOpened(record); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} aria-label={`Mở nội dung học: ${pagedUnifiedLabels[itemIndex]}`} className={btnSecondaryCls}>Mở nội dung học</button>}
-                    {item.fileId && <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>}
-                    {item.fileId && <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
                     {record && record.status !== "published" && <button type="button" onClick={() => startEdit(record)} aria-label={`Chỉnh sửa ${pagedUnifiedLabels[itemIndex]}`} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                     {record && biz.transitions.filter(([from]) => from === record.status).map(([, to, transitionLabel]) => <button type="button" key={to} onClick={() => transition(record, to)} aria-label={`${transitionLabel}: ${pagedUnifiedLabels[itemIndex]}`} className={["retired", "closed", "locked"].includes(to) ? btnDangerCls : btnSecondaryCls}>{transitionLabel}</button>)}
                   </div>
@@ -1388,7 +1355,6 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               </article>; })}
           </div>
           {filteredUnifiedLibrary.length > 0 && <PaginationControls page={unifiedSafePage} totalPages={unifiedPageCount} total={filteredUnifiedLibrary.length} from={(unifiedSafePage - 1) * pageSize + 1} to={Math.min(unifiedSafePage * pageSize, filteredUnifiedLibrary.length)} label="tài liệu" onPageChange={setListPage} />}
-          {documentCheck && documentText && <details open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Nội dung AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
         </section>
       )}
       {centralizedSection}
@@ -1443,8 +1409,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             ? <a className="mt-2 inline-block font-bold underline" href={opened.payload.contentRef} target="_blank" rel="noreferrer">Mở học liệu được phép</a>
             : <p className="mt-2 text-sm">{opened.payload.contentRef}</p>)}
           {opened.payload?.fileId && <div className="mt-3 flex flex-wrap gap-2"><span className="w-full text-sm font-semibold">Tài liệu bài giảng: {opened.payload.fileName} · {formatFileSize(opened.payload.fileSize)}</span><button type="button" onClick={() => void openLessonFile(opened.payload)} className={formOpen ? btnSecondaryCls : btnPrimaryCls}>Mở tài liệu</button><button type="button" onClick={() => void openLessonFile(opened.payload, true)} className={`${btnCls} border bg-white`}>Tải tài liệu</button></div>}
-          {opened.payload?.objective && <div className="mt-3 border-t border-[var(--app-color-divider)] pt-3"><strong>Mục tiêu bài học</strong><p className="whitespace-pre-wrap">{opened.payload.objective}</p></div>}
-          {opened.payload?.reviewQuestions && <div className="mt-3 border-t border-[var(--app-color-divider)] pt-3"><strong>Câu hỏi củng cố</strong><p className="whitespace-pre-wrap">{opened.payload.reviewQuestions}</p></div>}
+          {type === "lesson" && LESSON_STRUCTURE.map(section => {
+            const lines = section.keys.filter(key => key !== "content" && String(opened.payload?.[key] || "").trim());
+            if (!lines.length) return null;
+            return <div key={section.title} className="mt-3 border-t border-[var(--app-color-divider)] pt-3">
+              <strong>{section.title}</strong>
+              {lines.map(key => <p key={key} className="mt-1 whitespace-pre-wrap"><strong>{biz.fields.find(f => f.key === key)?.label}:</strong> {opened.payload[key]}</p>)}
+            </div>;
+          })}
           {!manager && type !== "scenario" && <form className="mt-3 space-y-2" onSubmit={async e => { e.preventDefault();
             if (previewAsLearner) { setMsg("Chế độ xem trước người học chỉ để xem; không nộp bài thu hoạch bằng tài khoản quản trị."); return; }
             try { await educationQualityService.saveRecord("reflection" as any, { id: `reflection_${currentUser.id}_${String((form as any).topicId || (form as any).lessonId || "topic")}`, status: "submitted",
