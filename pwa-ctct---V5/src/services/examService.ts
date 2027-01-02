@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { cachedRead, invalidateReadCache, tokenFingerprint } from "../utils/readCache";
 import { isVerifiedTestPreview, previewEnvValue, VERIFIED_TEST_BACKEND_URL, VERIFIED_TEST_MOCK_EXAM_URL, VERIFIED_TEST_OFFICIAL_EXAM_URL } from "../config/previewBackend";
 import { Exam, ExamAttempt, Question, QuestionType } from "../types";
 import { isLegacyAppsScriptAuthMode } from "./authService";
@@ -729,7 +730,7 @@ export const examService = {
     // Cùng một lượt nộp (bấm hai lần/hết giờ trùng xác nhận) chỉ gửi một lần.
     const dedupeKey = payload.attemptId ? `${payload.bankId}:${payload.attemptId}` : "";
     if (dedupeKey && inFlightSubmits.has(dedupeKey)) return inFlightSubmits.get(dedupeKey)!;
-    const run = this.submitExamResultOnce(payload);
+    const run = this.submitExamResultOnce(payload).then(result => { invalidateReadCache("exam:"); return result; });
     if (dedupeKey) { inFlightSubmits.set(dedupeKey, run); run.finally(() => inFlightSubmits.delete(dedupeKey)).catch(() => undefined); }
     return run;
   },
@@ -849,6 +850,8 @@ export const examService = {
   },
 
   async getLeaderboard(params: LeaderboardParams): Promise<LeaderboardResponse> {
+    let token: string | null = null; try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+    return cachedRead(`exam:${tokenFingerprint(token)}:leaderboard:${JSON.stringify(params)}`, 90_000, async () => {
     if (params.apiSource === "mock") {
       const text = await getText("leaderboard", { bank: params.bank, scope: params.scope, limit: params.limit }, "mock");
       let payload: unknown = {};
@@ -861,9 +864,12 @@ export const examService = {
       limit: params.limit ?? (params.scope === "user" ? 10 : 3),
       bestOf: params.bestOf
     });
+    });
   },
 
   async getLeaderboardExams(): Promise<any> {
+    let token: string | null = null; try { token = localStorage.getItem("app_auth_token"); } catch { token = null; }
+    return cachedRead(`exam:${tokenFingerprint(token)}:leaderboardExams`, 90_000, async () => {
     const [officialResult, mockResult] = await Promise.allSettled([
       getJson<any>("leaderboard", { meta: "exams" }),
       this.getMockExams()
@@ -877,6 +883,7 @@ export const examService = {
     const officialRows = Array.isArray(official?.exams) ? official.exams.map((row: any) => ({ ...row, apiSource: "official" })) : [];
     const mockRows = mock.map(bank => ({ id: bank.bankId, bank: bank.bankId, title: bank.title, apiSource: "mock" }));
     const seenExams = new Set<string>(); return { ...official, exams: [...mockRows, ...officialRows].filter((row:any)=>{const k=`${row.apiSource}:${row.id||row.bank||row.title}`;if(seenExams.has(k))return false;seenExams.add(k);return true;}) };
+    });
   },
 
   async pingExamApi(): Promise<any> {
@@ -1017,7 +1024,9 @@ export const examService = {
   async submitExam(attemptId: string, answers: { [questionId: string]: number[] }, link?: { examId?: string; remediationAssignmentId?: string }): Promise<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }> {
     // Apps Script TEST grades by examId and links a retest via
     // remediationAssignmentId; Express ignores the extra fields.
-    return apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }>("/api/exam-attempts/submit", { attemptId, answers, examId: link?.examId, remediationAssignmentId: link?.remediationAssignmentId });
+    const result = await apiClient.post<{ attempt: ExamAttempt; passed: boolean; score: number; classification?: string }>("/api/exam-attempts/submit", { attemptId, answers, examId: link?.examId, remediationAssignmentId: link?.remediationAssignmentId });
+    invalidateReadCache("exam:");
+    return result;
   },
 
   /** Vòng đời kỳ kiểm tra qua endpoint phê duyệt/công bố của máy chủ;

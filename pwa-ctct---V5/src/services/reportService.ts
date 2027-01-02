@@ -116,12 +116,12 @@ export interface ReportFilters {
   unitName?: string;
 }
 export interface ReportPeriod { from: Date; toExclusive: Date; label: string; valid: boolean; error?: string }
-export type ReportSourceState = "ok" | "error" | "unavailable";
+export type ReportSourceState = "ok" | "error" | "unavailable" | "loading";
 export interface ReportSourceStatus { state: ReportSourceState; message?: string; truncated?: boolean }
 export interface ReportMetric { label: string; value: number | null; suffix?: string; detail?: string }
 export interface ReportSection {
   id: Exclude<ReportKind, "all">; title: string;
-  state: "ok" | "empty" | "error" | "unavailable";
+  state: "ok" | "empty" | "error" | "unavailable" | "loading";
   note?: string; metrics: ReportMetric[]; headers: string[]; rows: string[][];
 }
 export interface ReportAuditRow { actor: string; subject: string; action: string; time: string; scope: string }
@@ -412,7 +412,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   ): ReportSection => {
     const st = sourceState(source);
     if (st !== "ok") {
-      return { id, title, state: st, note: input.sources?.[source]?.message || (st === "error" ? "Chưa tải được dữ liệu từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0." : "Nguồn dữ liệu chưa sẵn sàng."), metrics: metrics.map(m => ({ ...m, value: null })), headers, rows: [] };
+      return { id, title, state: st, note: st === "loading" ? "Đang tải mục này từ máy chủ…" : input.sources?.[source]?.message || (st === "error" ? "Chưa tải được dữ liệu từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0." : "Nguồn dữ liệu chưa sẵn sàng."), metrics: metrics.map(m => ({ ...m, value: null })), headers, rows: [] };
     }
     return { id, title, state: hasData ? "ok" : "empty", note: note || (hasData ? undefined : "Chưa có dữ liệu trong kỳ và phạm vi đã chọn."), metrics, headers, rows };
   };
@@ -817,8 +817,24 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
       ? `Hiển thị và xuất toàn bộ ${registers.length} bản ghi sổ; chỉ số tổng hợp khớp số dòng xuất.`
       : undefined);
 
+  // Mục dùng nhiều nguồn chỉ hiện số khi mọi nguồn của mục đã về; nguồn
+  // còn đang tải/lỗi thì mục ở trạng thái tương ứng, không hiện số một phần.
+  const SECTION_SOURCES: Record<ReportSection["id"], ReportSourceKey[]> = {
+    task: ["assignments", "quality"], practice: ["analytics", "quality", "official"],
+    official: ["quality", "official"], classification: ["quality", "official"],
+    remediation: ["assignments", "quality", "official"], centralized: ["quality", "centralized"],
+    lesson_quality: ["quality"], effectiveness: ["quality"], register_inspection: ["quality"]
+  };
+  const gateSection = (sec: ReportSection): ReportSection => {
+    const states = SECTION_SOURCES[sec.id].map(key => sourceState(key));
+    if (states.includes("loading"))
+      return { ...sec, state: "loading", note: "Đang tải mục này từ máy chủ…", metrics: sec.metrics.map(m => ({ ...m, value: null })), rows: [] };
+    if (states.includes("error") && sec.state !== "error")
+      return { ...sec, state: "error", note: "Chưa tải được đủ nguồn của mục này từ máy chủ. Đây là lỗi tải, không phải số liệu bằng 0.", metrics: sec.metrics.map(m => ({ ...m, value: null })), rows: [] };
+    return sec;
+  };
   const allSections = [taskSection, practiceSection, officialSection, classificationSection,
-    remediationSection, centralizedSection, lessonSection, effectivenessSection, registerSection];
+    remediationSection, centralizedSection, lessonSection, effectivenessSection, registerSection].map(gateSection);
   const sections = filters.kind === "all" ? allSections : allSections.filter(s => s.id === filters.kind);
 
   const villageLabel = filters.villageId ? DEFAULT_VILLAGES.find(v => v.id === filters.villageId)?.name || filters.villageId : "Tất cả thôn/bản";
@@ -867,7 +883,7 @@ export function buildUnifiedReport(input: ReportInput): UnifiedReport {
   return {
     period, scopeLabel, generatedAt: now.toISOString(),
     activity, activityState, sections,
-    audit: { state: auditState, rows: auditRows, note: auditState === "empty" ? "Chưa có nhật ký quản trị trong kỳ và phạm vi đã chọn." : auditState !== "ok" ? "Chưa tải được nhật ký quản trị từ máy chủ." : auditInScope.length > auditRows.length ? `Chỉ hiển thị/xuất ${auditRows.length}/${auditInScope.length} nhật ký mới nhất trong phạm vi.` : undefined },
+    audit: { state: auditState, rows: auditState === "loading" ? [] : auditRows, note: auditState === "loading" ? "Đang tải nhật ký quản trị…" : auditState === "empty" ? "Chưa có nhật ký quản trị trong kỳ và phạm vi đã chọn." : auditState !== "ok" ? "Chưa tải được nhật ký quản trị từ máy chủ." : auditInScope.length > auditRows.length ? `Chỉ hiển thị/xuất ${auditRows.length}/${auditInScope.length} nhật ký mới nhất trong phạm vi.` : undefined },
     sourceNotes: Array.from(new Set(sourceNotes))
   };
 }

@@ -45,7 +45,7 @@ export const educationQualityService = {
     this.saveCache(records);
     return records;
   },
-  async loadRemoteRecords(): Promise<StoredQualityRecord[]> { const session=sessionKey(); const r=await apiClient.get<{records:StoredQualityRecord[]}>("/api/education-quality/records"); if(session!==sessionKey()) throw new Error("SESSION_CHANGED"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS");
+  async loadRemoteRecords(options:{compact?:boolean;force?:boolean}={}): Promise<StoredQualityRecord[]> { const session=sessionKey(); const qs=options.compact?"?includeCounts=0&compact=1":""; const r=await apiClient.get<{records:StoredQualityRecord[]}>(`/api/education-quality/records${qs}`,undefined,options.force?{cache:"reload"}:{}); if(session!==sessionKey()) throw new Error("SESSION_CHANGED"); if(!Array.isArray(r.records)) throw new Error("INVALID_QUALITY_RECORDS");
     // One canonical launch per duplicate cluster + effective state +
     // myAnswered, resolved here so no screen can render the same question
     // twice or with contradictory open/closed/answered states.

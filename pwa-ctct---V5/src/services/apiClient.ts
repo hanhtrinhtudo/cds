@@ -23,6 +23,8 @@ export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
   /** Extra attempts for idempotent GET/HEAD only (clamped to 0..2). */
   retries?: number;
+  /** "reload" bypasses fresh/stale read cache (explicit Làm mới), still joins in-flight and refreshes cache. */
+  cache?: "default" | "reload";
 }
 
 const TOKEN_KEY = "app_auth_token";
@@ -151,10 +153,10 @@ const cloneCached = <T,>(value: T): T => {
 };
 const cachePolicy = (endpoint: string): { freshMs: number; staleMs: number } | null => {
   if (/^https?:\/\//i.test(endpoint)) return null;
-  if (endpoint.startsWith("/api/education-quality/records")) return { freshMs: 20_000, staleMs: 120_000 };
-  if (endpoint.startsWith("/api/users") || endpoint.startsWith("/api/militia/users")) return { freshMs: 20_000, staleMs: 120_000 };
-  if (/^\/api\/(learning|exams|quiz|rankings|militia|centralized-sessions|achievements)/.test(endpoint)) return { freshMs: 15_000, staleMs: 90_000 };
-  if (endpoint.startsWith("/api/audit-logs")) return { freshMs: 15_000, staleMs: 60_000 };
+  if (endpoint.startsWith("/api/education-quality/records")) return { freshMs: 120_000, staleMs: 600_000 };
+  if (endpoint.startsWith("/api/users") || endpoint.startsWith("/api/militia/users")) return { freshMs: 120_000, staleMs: 600_000 };
+  if (/^\/api\/(learning|exams|quiz|rankings|militia|centralized-sessions|achievements)/.test(endpoint)) return { freshMs: 90_000, staleMs: 600_000 };
+  if (endpoint.startsWith("/api/audit-logs")) return { freshMs: 60_000, staleMs: 300_000 };
   return null;
 };
 
@@ -470,7 +472,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
 
 
   if (method === "GET" && pathname === "/api/learning/my-assignments") { const r:any=await legacyRequest("my_assignments"); return (Array.isArray(r)?r:r?.items||r?.assignments||[]) as T; }
-  if (method === "GET" && pathname === "/api/militia/assignments/report") { const q=parsedEndpoint.searchParams; return await legacyRequest("admin_assignment_report",{page:Number(q.get("page")||1),pageSize:Number(q.get("pageSize")||50)}) as T; }
+  if (method === "GET" && pathname === "/api/militia/assignments/report") { const q=parsedEndpoint.searchParams; return await legacyRequest("admin_assignment_report",{page:Number(q.get("page")||1),pageSize:Number(q.get("pageSize")||50),all:q.get("all")==="1",compact:q.get("compact")==="1"}) as T; }
   const decisionMatch = pathname.match(/^\/api\/militia\/assignments\/([^/]+)\/decision$/);
   if (method === "POST" && decisionMatch) return await legacyRequest("admin_assignment_decision", { id: decodeId(decisionMatch[1]), ...body }) as T;
   if (method === "POST" && pathname.startsWith("/api/learning/progress/")) {
@@ -502,7 +504,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if(method==="GET"&&pathname==="/api/achievements/published")return await legacyRequest("achievement_published",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
   if(method==="GET"&&pathname==="/api/achievements/stats")return await legacyRequest("achievement_stats",Object.fromEntries(parsedEndpoint.searchParams)) as T;
   if(method==="GET"&&pathname==="/api/centralized-sessions/report")return await legacyRequest("centralized_report",Object.fromEntries(parsedEndpoint.searchParams)) as T;
-  if(method==="GET"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_sessions",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50)}) as T;
+  if(method==="GET"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_sessions",{page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||50),all:parsedEndpoint.searchParams.get("all")==="1",compact:parsedEndpoint.searchParams.get("compact")==="1"}) as T;
   if(method==="POST"&&pathname==="/api/centralized-sessions")return await legacyRequest("centralized_create",body) as T;
   const sessionAction=pathname.match(/^\/api\/centralized-sessions\/([^/]+)\/(transition|register|attendance|makeup)$/);if(method==="POST"&&sessionAction)return await legacyRequest("centralized_"+sessionAction[2],{id:decodeId(sessionAction[1]),...body}) as T;
   if(method==="POST"&&pathname==="/api/militia/remedial-assignments")return await legacyRequest("remedial_assign",body) as T;
@@ -510,7 +512,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
   if (method === "POST" && pathname === "/api/exam-attempts/submit") { const r:any=await legacyRequest("assessment_submit",body); return {attempt:r.attempt,passed:r.passed,score:r.score,classification:r.classification,assessmentType:r.assessmentType,idempotent:r.idempotent===true} as T; }
   if (method === "GET" && pathname === "/api/exam-attempts/history") { const r:any=await legacyRequest("assessment_results",{assessmentType:parsedEndpoint.searchParams.get("assessmentType")||"official",page:Number(parsedEndpoint.searchParams.get("page")||1),pageSize:Number(parsedEndpoint.searchParams.get("pageSize")||100)}); return r as T; }
   if (method === "GET" && pathname === "/api/education-quality/records") {
-    return await legacyRequest("quality_records_list") as T;
+    const q=parsedEndpoint.searchParams; return await legacyRequest("quality_records_list",{...(q.get("includeCounts")==="0"?{includeCounts:false}:{}),...(q.get("compact")==="1"?{compact:true}:{}),...(q.get("types")?{types:q.get("types")!.split(",").filter(Boolean)}:{})}) as T;
   }
   if (method === "POST" && pathname === "/api/lesson-files/upload") return await legacyRequest("lesson_file_upload", body) as T;
   if (method === "POST" && pathname === "/api/lesson-files/download") return await legacyRequest("lesson_file_download", body) as T;
@@ -531,7 +533,7 @@ const legacyApiRequest = async <T>(endpoint: string, options: RequestInit = {}, 
     return legacyPayloadList(payload).map(normalizeLegacyUser) as T;
   }
   if (method === "GET" && pathname === "/api/audit-logs") {
-    const payload = await legacyRequest("admin_list_audit");
+    const q=parsedEndpoint.searchParams; const payload = await legacyRequest("admin_list_audit",{...(q.get("from")?{from:q.get("from")}:{}),...(q.get("to")?{to:q.get("to")}:{}),...(q.get("limit")?{limit:Number(q.get("limit"))}:{})});
     return legacyPayloadList(payload) as T;
   }
   if (method === "POST" && statusMatch) {
@@ -616,7 +618,7 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
   };
   const policy = method === "GET" ? cachePolicy(endpoint) : null;
   const cacheKey = policy ? `${boundGeneration}:${tokenFingerprint(boundToken)}:${endpoint}` : "";
-  const { timeoutMs: requestedTimeout, retries: requestedRetries, signal: callerSignal, ...fetchOptions } = options;
+  const { timeoutMs: requestedTimeout, retries: requestedRetries, signal: callerSignal, cache: cacheMode, ...fetchOptions } = options;
   const timeoutMs = requestedTimeout === undefined ? (method === "GET" || method === "HEAD" ? 30_000 : 60_000) : Math.max(0, requestedTimeout);
   const maxRetries = method === "GET" || method === "HEAD" ? Math.min(2, Math.max(0, requestedRetries ?? 1)) : 0;
 
@@ -742,8 +744,8 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}): Pr
       apiInFlight.set(cacheKey, next);
       return next;
     };
-    if (cached && age <= policy.freshMs) return cloneCached(cached.value) as T;
-    if (cached && age <= policy.staleMs) {
+    if (cacheMode !== "reload" && cached && age <= policy.freshMs) return cloneCached(cached.value) as T;
+    if (cacheMode !== "reload" && cached && age <= policy.staleMs) {
       void revalidate().catch(() => undefined);
       return cloneCached(cached.value) as T;
     }

@@ -1,5 +1,6 @@
 import { previewEnvValue } from "../config/previewBackend";
 import { isBoundTokenCurrent } from "./apiClient";
+import { cachedRead, invalidateReadCache, tokenFingerprint } from "../utils/readCache";
 import { LearningProgress, LearningStatus, QuizAttempt } from "../types";
 import { ReviewPack, ReviewSourceType } from "./reviewService";
 
@@ -261,16 +262,19 @@ export const persistenceService = {
   },
 
   async getProgress(token: string, topicId?: string): Promise<LearningProgress[]> {
+    return cachedRead(`persistence:${tokenFingerprint(token)}:progress:${topicId||"all"}`, 90_000, async () => {
     const result = await request<{ ok: true; items: any[] }>("progress.get", token, topicId ? { topicId } : {});
     if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
     const byTopic = new Map<string, LearningProgress>();
     result.items.map(mapRemoteProgress).filter(item=>item.topicId).forEach(item=>byTopic.set(item.topicId, resolveProgressConflict(byTopic.get(item.topicId) as any, item as any)));
     return [...byTopic.values()];
+    });
   },
 
   async upsertProgress(token: string, payload: ProgressWritePayload) {
     const result = await request<{ ok: true; created: boolean; item: any }>("progress.upsert", token, payload as unknown as Record<string, unknown>, true);
     if (!result.item || String(result.item.topicId || result.item.TopicID || "") !== payload.topicId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    invalidateReadCache(`persistence:${tokenFingerprint(token)}:`);
     return result;
   },
 
@@ -279,13 +283,16 @@ export const persistenceService = {
     const result = await request<{ ok: true; created: boolean; item: any }>("quizAttempt.save", token, payload as unknown as Record<string, unknown>, true);
     const confirmedId = String(result.item?.attemptId || result.item?.AttemptID || result.item?.id || "");
     if (!result.item || confirmedId !== payload.attemptId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    invalidateReadCache(`persistence:${tokenFingerprint(token)}:`);
     return result;
   },
 
   async listQuizAttempts(token: string): Promise<QuizAttempt[]> {
-    const result = await request<{ ok: true; items: any[] }>("quizAttempt.listMine", token);
-    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
-    return mergeAttemptsById([], result.items.map(mapRemoteQuizAttempt));
+    return cachedRead(`persistence:${tokenFingerprint(token)}:quizAttempts`, 90_000, async () => {
+      const result = await request<{ ok: true; items: any[] }>("quizAttempt.listMine", token);
+      if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+      return mergeAttemptsById([], result.items.map(mapRemoteQuizAttempt));
+    });
   },
 
   async saveReview(token: string, payload: ReviewWritePayload) {
@@ -293,21 +300,26 @@ export const persistenceService = {
     const result = await request<{ ok: true; created: boolean; item: any }>("review.save", token, payload as unknown as Record<string, unknown>, true);
     const confirmedId = String(result.item?.attemptId || result.item?.AttemptID || result.item?.id || "");
     if (!result.item || confirmedId !== payload.attemptId) throw new PersistenceError("UNCONFIRMED_SAVE", true);
+    invalidateReadCache(`persistence:${tokenFingerprint(token)}:`);
     return result;
   },
 
   async listReviews(token: string): Promise<ReviewPack[]> {
-    const result = await request<{ ok: true; items: any[] }>("review.listMine", token);
-    if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
-    return mergeReviewsByAttempt([], result.items.map(mapRemoteReview));
+    return cachedRead(`persistence:${tokenFingerprint(token)}:reviews`, 90_000, async () => {
+      const result = await request<{ ok: true; items: any[] }>("review.listMine", token);
+      if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
+      return mergeReviewsByAttempt([], result.items.map(mapRemoteReview));
+    });
   },
 
   async listBookmarks(token: string): Promise<BookmarkRecord[]> {
+    return cachedRead(`persistence:${tokenFingerprint(token)}:bookmarks`, 90_000, async () => {
     const result = await request<{ ok: true; items: any[] }>("bookmark.list", token);
     if (!Array.isArray(result.items)) throw new PersistenceError("INVALID_RESPONSE", true);
     const byResource = new Map<string, BookmarkRecord>();
     result.items.map(mapRemoteBookmark).filter(item=>item.resourceId).forEach(item=>byResource.set(item.resourceId, resolveBookmarkConflict(byResource.get(item.resourceId), item)));
     return [...byResource.values()];
+    });
   },
 
   async toggleBookmark(token: string, payload: BookmarkWritePayload) {
@@ -318,6 +330,7 @@ export const persistenceService = {
     if (!confirmed || confirmed.resourceId !== payload.resourceId || confirmed.active !== payload.active) {
       throw new PersistenceError("UNCONFIRMED_SAVE", true);
     }
+    invalidateReadCache(`persistence:${tokenFingerprint(token)}:`);
     return result;
   },
 

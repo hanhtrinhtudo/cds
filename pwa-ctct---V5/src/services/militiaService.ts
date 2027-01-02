@@ -607,6 +607,9 @@ export const militiaService = {
     };
   },
   async getAssignmentReport(page=1,pageSize=50): Promise<any> { const p=Math.max(1,Math.floor(page)||1),ps=Math.min(100,Math.max(1,Math.floor(pageSize)||50)); return apiClient.get<any>(`/api/militia/assignments/report?page=${p}&pageSize=${ps}`); },
+  /** Báo cáo: một lượt quét máy chủ trả đủ nhiệm vụ (compact bỏ history),
+   *  thay vì mỗi trang 100 lại quét toàn bộ người dùng + nhiệm vụ. */
+  async getAssignmentReportAll(force=false): Promise<any> { return apiClient.get<any>("/api/militia/assignments/report?all=1&compact=1",undefined,force?{cache:"reload"}:{}); },
   async achievementCandidates(page=1,pageSize=50){return apiClient.get<any>(`/api/achievements/candidates?page=${page}&pageSize=${pageSize}`);},
   async proposeAchievement(learnerId:string,achievementType:string,period?:string,idempotencyKey?:string){return apiClient.post<any>("/api/achievements/proposals",{learnerId,achievementType,period,idempotencyKey:idempotencyKey||`ach_${learnerId}_${achievementType}_${period||"current"}`});},
   async decideAchievement(id:string,decision:string,expectedVersion:number,reason=""){return apiClient.post<any>(`/api/achievements/${encodeURIComponent(id)}/decision`,{decision,expectedVersion,reason});},
@@ -614,6 +617,7 @@ export const militiaService = {
   async publishedAchievements(){return apiClient.get<any>("/api/achievements/published?page=1&pageSize=50");},
   async achievementStats(){return apiClient.get<any>("/api/achievements/stats?page=1&pageSize=50");},
   async centralizedSessions(){return apiClient.get<any>("/api/centralized-sessions?page=1&pageSize=50");},
+  async centralizedSessionsAllCompact(force=false){return apiClient.get<any>("/api/centralized-sessions?all=1&compact=1",undefined,force?{cache:"reload"}:{});},
   async createCentralizedSession(body:any){return apiClient.post<any>("/api/centralized-sessions",{...body,idempotencyKey:body?.idempotencyKey||`session_${globalThis.crypto?.randomUUID?.()||Date.now()}`});},
   async transitionCentralizedSession(id:string,status:string,expectedVersion:number,reason?:string){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/transition`,{status,expectedVersion,reason});},
   async registerCentralizedSession(id:string){return apiClient.post<any>(`/api/centralized-sessions/${encodeURIComponent(id)}/register`,{});},

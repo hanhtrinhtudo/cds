@@ -321,6 +321,9 @@ export const analyticsService = {
    * trang. Backend cũ không trả hasNext/total mà trả đúng giới hạn trang
    * thì ném lỗi chưa đầy đủ thay vì công bố số tối thiểu như số cuối. */
   async getMyEventsAll(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
+    const all:any = await request<any>("analytics.events.mine", token, { ...filters, all: true } as Record<string, unknown>).catch(()=>null);
+    if (all && all.complete === true && Array.isArray(all.items) && Number(all.total) === all.items.length)
+      return normalizeAnalyticsEvents(all.items);
     return collectAnalyticsPages(cursor => this.getMyEventsPage(token, { ...filters, cursor, pageSize: filters.pageSize || 200 }));
   },
 
@@ -332,6 +335,11 @@ export const analyticsService = {
     return { ...result, items: normalizeAnalyticsEvents(result.items || []) };
   },
   async adminListEventsAll(token: string, filters: AnalyticsFilters = {}): Promise<AnalyticsEventRecord[]> {
+    // Một lượt quét máy chủ trả đủ kỳ; bản cũ mỗi trang cursor lại quét
+    // toàn bộ sheet. Backend chưa hỗ trợ all/complete thì rơi về cursor.
+    const all:any = await request<any>("analytics.events.adminlist", token, { ...filters, all: true } as Record<string, unknown>).catch(()=>null);
+    if (all && all.complete === true && Array.isArray(all.items) && Number(all.total) === all.items.length)
+      return normalizeAnalyticsEvents(all.items);
     return collectAnalyticsPages(cursor => this.adminListEventsPage(token, { ...filters, cursor, pageSize: filters.pageSize || 500 }));
   },
 
