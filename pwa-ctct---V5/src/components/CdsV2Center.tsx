@@ -19,58 +19,57 @@ import { ViDateInput, ViDateTimeInput, ViMonthInput } from "./ui/ViDateInput";
 
 type PendingConfirm = { title: string; description?: string; confirmLabel: string; danger?: boolean; inputLabel?: string; inputRequired?: boolean; inputMultiline?: boolean; inputInitialValue?: string; onConfirm: (value?: string) => void; onCancel?: () => void };
 
-type Area = "admin-plan" | "admin-education" | "admin-exams" | "admin-quality" | "learner-learning" | "learner-review" | "learner-explore";
+type Area = "admin-plan" | "admin-education" | "admin-exams" | "learner-learning" | "learner-review" | "learner-explore";
 type RecType = "plan" | "lesson" | "library" | "interactive" | "spaced_review" | "scenario" | "register" | "inspection" | "resolution_task";
 type FieldKind = "text" | "textarea" | "plan" | "lesson" | "learner" | "partyLearner" | "question" | "session" | "topic" | "datetime" | "date" | "month" | "phase" | "inspectionKind" | "result" | "sourceRef" | "linkedRef";
 interface Field { key: string; label: string; kind?: FieldKind; required?: boolean; placeholder?: string }
-interface Business { type: RecType; label: string; title: string; intro: string; createLabel: string; fields: Field[]; transitions: Array<[string, string, string]> }
+interface Business { type: RecType; label: string; title: string; createLabel: string; fields: Field[]; transitions: Array<[string, string, string]> }
 
 const AREAS: Record<Area, { heading: string; types: RecType[] }> = {
-  "admin-plan": { heading: "Kế hoạch giáo dục", types: ["plan", "lesson", "resolution_task"] },
+  "admin-plan": { heading: "Kế hoạch giáo dục", types: ["plan", "resolution_task"] },
   "admin-education": { heading: "Tổ chức giáo dục", types: ["lesson", "library", "interactive", "scenario"] },
   "admin-exams": { heading: "Sổ đăng ký và phúc tra", types: ["register", "inspection"] },
-  "admin-quality": { heading: "Chất lượng và hồ sơ", types: ["register", "inspection", "resolution_task"] },
   "learner-learning": { heading: "Bài giảng và lớp học", types: ["lesson", "library", "interactive", "resolution_task"] },
   "learner-review": { heading: "Ôn tập củng cố", types: ["spaced_review", "scenario"] },
   "learner-explore": { heading: "Thư viện và tình huống học tập", types: ["library", "scenario"] },
 };
 
 const BUSINESS: Record<RecType, Business> = {
-  plan: { type: "plan", label: "Kế hoạch", title: "Danh sách kế hoạch giáo dục", intro: "Đăng ký kế hoạch làm căn cứ truy vết bài giảng, nhiệm vụ và buổi học. Phần mềm không thay thế thẩm quyền phê duyệt.", createLabel: "Tạo kế hoạch", fields: [
+  plan: { type: "plan", label: "Kế hoạch", title: "Kế hoạch", createLabel: "Tạo kế hoạch", fields: [
     { key: "title", label: "Tên kế hoạch", required: true }, { key: "basis", label: "Căn cứ", required: true }, { key: "approver", label: "Cấp phê duyệt", required: true },
     { key: "audience", label: "Đối tượng", required: true }, { key: "program", label: "Nội dung/chương trình", kind: "textarea", required: true },
     { key: "startsAt", label: "Bắt đầu", kind: "datetime", required: true }, { key: "endsAt", label: "Kết thúc", kind: "datetime", required: true }, { key: "evidenceRef", label: "Minh chứng phê duyệt được phép lưu", required: true }],
     transitions: [["draft", "registered", "Đăng ký kế hoạch"], ["registered", "approved", "Ghi nhận phê duyệt"], ["approved", "active", "Đưa vào thực hiện"], ["active", "closed", "Đóng kế hoạch"]] },
-  lesson: { type: "lesson", label: "Bài giảng", title: "Danh sách bài giảng", intro: "Soạn thảo, trình thông qua, phê duyệt rồi mới phát hành; mỗi lần chuyển trạng thái giữ nguyên bản ghi.", createLabel: "Thêm bài giảng", fields: [
+  lesson: { type: "lesson", label: "Bài giảng", title: "Bài giảng", createLabel: "Thêm bài giảng", fields: [
     { key: "title", label: "Tên bài giảng", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
     { key: "source", label: "Nguồn tài liệu", required: true }, { key: "instructor", label: "Cán bộ giảng dạy", required: true }, { key: "versionLabel", label: "Phiên bản", required: true },
     { key: "objective", label: "Mục tiêu bài học", kind: "textarea", required: true }, { key: "content", label: "Nội dung bài giảng (khi soạn trực tiếp)", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn học liệu được phép" }, { key: "reviewQuestions", label: "Câu hỏi củng cố", kind: "textarea", required: true }, { key: "lessonsLearned", label: "Rút kinh nghiệm", kind: "textarea" },
     { key: "effectiveFrom", label: "Hiệu lực từ", kind: "date" }, { key: "effectiveTo", label: "Hiệu lực đến", kind: "date" },
     { key: "unitName", label: "Đơn vị áp dụng" }, { key: "audience", label: "Đối tượng áp dụng" }],
     transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["submitted", "draft", "Trả lại bổ sung"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
-  library: { type: "library", label: "Thư viện", title: "Thư viện học liệu", intro: "Kéo thả hoặc chọn Word/PDF/PowerPoint; hệ thống tự điền thông tin, kiểm tra AI và lập chỉ mục. Tài liệu mới ở trạng thái chờ duyệt.", createLabel: "Tải tài liệu lên", fields: [
+  library: { type: "library", label: "Thư viện", title: "Thư viện", createLabel: "Tải tài liệu lên", fields: [
     { key: "title", label: "Tên học liệu", placeholder: "Tự lấy từ tên file" }, { key: "source", label: "Nguồn", placeholder: "Tự điền theo đơn vị" }, { key: "scope", label: "Phạm vi sử dụng", placeholder: "Tự điền theo đơn vị" },
     { key: "versionLabel", label: "Phiên bản", placeholder: "Bản 1" }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
     transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
-  interactive: { type: "interactive", label: "Lớp tương tác", title: "Câu hỏi trong buổi học", intro: "Cán bộ phát câu hỏi đầu, giữa hoặc cuối buổi; người học nhận câu hỏi tự động và hệ thống chấm, tổng hợp ẩn danh.", createLabel: "Phát câu hỏi", fields: [
+  interactive: { type: "interactive", label: "Lớp tương tác", title: "Câu hỏi trong buổi học", createLabel: "Phát câu hỏi", fields: [
     { key: "sessionId", label: "Buổi học tập trung đã công bố", kind: "session", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan" },
     { key: "questionId", label: "Câu hỏi từ ngân hàng", kind: "question", required: true }, { key: "phase", label: "Thời điểm", kind: "phase", required: true },
     { key: "opensAt", label: "Mở nhận trả lời", kind: "datetime", required: true }, { key: "closesAt", label: "Đóng nhận trả lời", kind: "datetime", required: true }],
     transitions: [["question", "closed", "Đóng câu hỏi"]] },
-  spaced_review: { type: "spaced_review", label: "Ôn ngắt quãng", title: "Câu hỏi đến hạn ôn", intro: "Lịch ôn do hệ thống tự sinh từ câu trả lời sai và đồng bộ giữa các thiết bị.", createLabel: "", fields: [], transitions: [] },
-  scenario: { type: "scenario", label: "Tình huống", title: "Bài tập tình huống", intro: "Chỉ công bố tình huống đã duyệt, có hướng xử lý, giải thích, căn cứ và nguồn.", createLabel: "Soạn tình huống", fields: [
+  spaced_review: { type: "spaced_review", label: "Ôn ngắt quãng", title: "Câu hỏi đến hạn ôn", createLabel: "", fields: [], transitions: [] },
+  scenario: { type: "scenario", label: "Tình huống", title: "Bài tập tình huống", createLabel: "Soạn tình huống", fields: [
     { key: "title", label: "Tên tình huống", required: true }, { key: "topic", label: "Chủ đề", required: true }, { key: "context", label: "Bối cảnh", kind: "textarea", required: true },
     { key: "question", label: "Câu hỏi", kind: "textarea", required: true }, { key: "options", label: "Phương án xử lý (mỗi phương án một dòng)", kind: "textarea", required: true },
     { key: "guidance", label: "Hướng xử lý đúng", kind: "textarea", required: true },
     { key: "explanation", label: "Giải thích", kind: "textarea", required: true }, { key: "basis", label: "Căn cứ", required: true }, { key: "source", label: "Nguồn", required: true }, { key: "versionLabel", label: "Phiên bản", required: true }],
     transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
-  register: { type: "register", label: "Sổ đăng ký", title: "Sổ đăng ký kết quả giáo dục", intro: "Số liệu tự tổng hợp từ kết quả kiểm tra đã được ghi nhận; điều chỉnh thủ công phải có căn cứ và lưu lịch sử. Khóa kỳ để bảo toàn báo cáo.", createLabel: "Tổng hợp vào sổ", fields: [
+  register: { type: "register", label: "Sổ đăng ký", title: "Sổ đăng ký", createLabel: "Tổng hợp vào sổ", fields: [
     { key: "learnerId", label: "Người học", kind: "learner", required: true },
     { key: "sourceRef", label: "Kết quả đã được ghi nhận", kind: "sourceRef", required: true },
     { key: "period", label: "Kỳ báo cáo", kind: "month" }, { key: "result", label: "Kết quả (chỉ điều chỉnh khi có căn cứ)", kind: "result" },
     { key: "adjustmentBasis", label: "Căn cứ điều chỉnh thủ công" }],
     transitions: [["open", "locked", "Khóa kỳ"]] },
-  inspection: { type: "inspection", label: "Hồ sơ phúc tra", title: "Hồ sơ kiểm tra lại, phúc khảo, phúc tra", intro: "Ba loại hồ sơ tách riêng và liên kết kết quả/hồ sơ gốc. Lập hồ sơ không tự thay đổi kết quả gốc; điều chỉnh sổ chỉ theo quyết định có căn cứ.", createLabel: "Lập hồ sơ", fields: [
+  inspection: { type: "inspection", label: "Hồ sơ phúc tra", title: "Phúc tra", createLabel: "Lập hồ sơ", fields: [
     { key: "kind", label: "Loại hồ sơ", kind: "inspectionKind", required: true },
     { key: "learnerId", label: "Người học (bắt buộc với kiểm tra lại/phúc khảo)", kind: "learner" },
     { key: "linkedRef", label: "Kết quả/hồ sơ gốc đã liên kết", kind: "linkedRef" },
@@ -80,7 +79,7 @@ const BUSINESS: Record<RecType, Business> = {
     { key: "outcome", label: "Kết luận xử lý (khi có quyết định)" },
     { key: "decisionBasis", label: "Căn cứ quyết định xử lý" }],
     transitions: [["prepared", "submitted", "Trình hồ sơ"], ["submitted", "closed", "Đóng hồ sơ"]] },
-  resolution_task: { type: "resolution_task", label: "Nhiệm vụ nghị quyết", title: "Nghiên cứu, học tập nghị quyết", intro: "Chỉ giao cho đúng đối tượng áp dụng theo Quy định 19, kèm kế hoạch hành động cá nhân.", createLabel: "Giao nhiệm vụ", fields: [
+  resolution_task: { type: "resolution_task", label: "Nhiệm vụ nghị quyết", title: "Nhiệm vụ nghị quyết", createLabel: "Giao nhiệm vụ", fields: [
     { key: "learnerId", label: "Đảng viên/cán bộ thuộc diện", kind: "partyLearner", required: true }, { key: "title", label: "Nội dung nghị quyết", required: true },
     { key: "basis", label: "Căn cứ (nghị quyết/Quy định 19)", required: true }, { key: "planId", label: "Kế hoạch đã phê duyệt", kind: "plan", required: true },
     { key: "dueDate", label: "Hạn hoàn thành", kind: "date", required: true }, { key: "actionPlan", label: "Kế hoạch hành động cá nhân", kind: "textarea" },
@@ -298,15 +297,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [libraryDragOver, setLibraryDragOver] = useState(false);
   const libraryUploadBusyRef = useRef(false);
   const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
-  const businessLabel = (id: RecType) => id === "lesson"
-    ? effectiveArea === "admin-plan" ? "Bài giảng trong kế hoạch"
-      : effectiveArea === "admin-education" ? "Bài giảng tổ chức giáo dục" : BUSINESS[id].label
-    : id === "register" ? effectiveArea === "admin-quality" ? "Sổ đăng ký chất lượng" : "Sổ đăng ký kết quả"
-    : BUSINESS[id].label;
-  const businessTitle = (id: RecType) => id === "lesson"
-    ? effectiveArea === "admin-plan" ? "Danh sách bài giảng trong kế hoạch"
-      : effectiveArea === "admin-education" ? "Danh sách bài giảng tổ chức giáo dục" : BUSINESS[id].title
-    : id === "register" ? "Danh sách sổ đăng ký kết quả giáo dục" : BUSINESS[id].title;
+  const businessLabel = (id: RecType) => BUSINESS[id].label;
+  const businessTitle = (id: RecType) => BUSINESS[id].title;
   const biz = { ...BUSINESS[type], label: businessLabel(type), title: businessTitle(type) };
 
   const sessionGuard = () => `${currentUser?.id || ""}:${localStorage.getItem("app_auth_token") || ""}`;
@@ -1181,7 +1173,6 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     </section>
   );
 
-  if (effectiveArea === "admin-quality") return null;
   const listRows = visible.filter(r => !["spaced_review", "interactive"].includes(type));
   // Lock scope is unit+period: a locked Phòng HC-KT period must not hide
   // edits on an open Ban CHQS xã Yên Thế row of the same period.
@@ -1219,18 +1210,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       {/* No sr-only heading here: the page h1 plus this section's aria-label
           already name the area; a hidden duplicate polluted heading
           navigation. The visible business title below is the h2. */}
-      {effectiveArea === "learner-explore" && onNavigate && (
-        <nav className="flex flex-wrap gap-2" aria-label="Khám phá thêm">
-          <button type="button" onClick={() => onNavigate("legal")} className={`${btnCls} border bg-white`}>Pháp luật</button>
-          <button type="button" onClick={() => onNavigate("news")} className={`${btnCls} border bg-white`}>Tin tức và văn bản</button>
-          <button type="button" onClick={() => onNavigate("aitutor")} className={`${btnCls} border bg-white`}>Hỏi AI</button>
-        </nav>
-      )}
       <nav className="flex flex-wrap gap-2" aria-label={`Chọn nghiệp vụ ${AREAS[effectiveArea].heading}`}>{types.map(id => <button type="button" key={id} onClick={() => { setType(id); setEditing(null); setForm({}); setFormOpen(false); setOpened(null); setListPage(1); setSessionPage(1); setListSearch(""); setListStatusFilter("all"); resetDocumentFormState(); }} aria-label={`Mục ${businessLabel(id)} trong ${AREAS[effectiveArea].heading}`} aria-pressed={type === id} className={`${btnCls} ${type === id ? "app-tab-selected font-extrabold" : "border bg-white"}`}>{businessLabel(id)}</button>)}</nav>
       {msg && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{msg}</p>}
       {loading && rows.length === 0 && <p role="status" className="rounded-lg bg-[var(--app-color-surface-soft)] p-3 text-sm font-semibold">Đang tải dữ liệu…</p>}
       {!loading && loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold">{loadError} <button type="button" onClick={() => void load()} className={`${btnCls} border bg-white ml-2`}>Tải lại</button></div>}
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2>{type === "lesson" && <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{listRows.length} bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này); khác danh mục chuyên đề/bài học người học gộp chuyên đề gốc và bài giảng/học liệu đã phát hành.</p>}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2></div>
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
         <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); if (!(type === "library" && !editing)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
@@ -1259,13 +1243,12 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                     <button type="button" disabled={busy || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{form.fileId ? "Thay thế file" : "Tải file lên"}</button>
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form)} className={`${btnCls} border bg-white`}>Xem trước / mở kiểm tra</button>}
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form, true)} className={`${btnCls} border bg-white`}>Tải xuống kiểm tra</button>}
-                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("check")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
-                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Lập chỉ mục lại</button>}
-                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem text AI đọc</button>}
+                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
+                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>}
                   </div>
                   {fileStatus && <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm font-semibold">{fileStatus}</p>}
-                  {documentCheck && documentText && <details><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Text AI đọc được</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
-                  <p className="text-sm">Thay file chỉ thực hiện trước khi phát hành; bản đã phát hành được bảo toàn, muốn đổi phải lưu trữ và tạo phiên bản mới.</p>
+                  {documentCheck && documentText && <details><summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Nội dung AI đọc được</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
+                  
                 </div>
               ) : null}
             </fieldset>
@@ -1290,7 +1273,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                   className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-dashed p-6 text-center ${libraryDragOver ? "border-[var(--app-color-brand-primary)] bg-[var(--app-color-surface-soft)]" : "border-[var(--app-color-border-strong)] bg-white"}`}>
                   <span className="text-base font-extrabold">Kéo thả tài liệu vào đây hoặc bấm để chọn file</span>
                   <span className="text-sm font-semibold text-[var(--app-color-text-muted)]">Word, PDF hoặc PowerPoint · chọn nhiều file cùng lúc · tối đa 10 MB/file</span>
-                  <span className="text-sm">Hệ thống tự lấy tên file, điền nguồn/phiên bản/phạm vi, kiểm tra AI, chia đoạn và lập chỉ mục.</span>
+                  <span className="text-sm">Tự kiểm tra AI và lập chỉ mục.</span>
                   <input type="file" multiple accept={LESSON_FILE_ACCEPT} className="sr-only"
                     aria-label="Chọn tài liệu Word PDF PowerPoint để tải lên Thư viện"
                     onChange={e=>{addLibraryFiles(e.target.files || []);e.currentTarget.value="";}} />
@@ -1331,27 +1314,25 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         </form>
       )}
 
-      {manager && effectiveArea === "admin-education" && ["lesson","library"].includes(type) && (
+      {manager && effectiveArea === "admin-education" && type === "library" && (
         <section aria-label="Kho tri thức CDS" className="rounded-[10px] border bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h3 className="font-extrabold">Kho tri thức CDS</h3>
-            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu ({libraryItems.filter((x:any)=>x.sourceKind==="lesson").length} bài giảng file · {libraryItems.filter((x:any)=>x.sourceKind==="library").length} tài liệu thư viện · {libraryItems.filter((x:any)=>x.sourceKind==="legacy").length} tài liệu gốc) · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
             <button type="button" disabled={libraryBusy||loading||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : loading ? "Đang tải kho…" : "Rà soát toàn kho"}</button>
           </div>
           <div className="mt-3 grid gap-2">
             {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra"; const meta=knowledgeMeta(item, check);
               return <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
                 <div className="min-w-0 flex-1 basis-64"><p className="font-bold">{item.title}</p>
-                  <p className="text-sm">{item.sourceKind==="legacy" ? "Tài liệu gốc" : item.sourceKind==="library" ? "Tài liệu thư viện" : "Bài giảng file"}{item.recordStatus ? ` · ${statusVn(item.recordStatus)}` : ""} · Nguồn: {meta.source || "Chưa ghi"} · Phiên bản: {meta.versionLabel || "Chưa ghi"} · Hiệu lực: {effectiveLabel(meta)}</p>
-                  <p className="text-sm font-semibold">Đơn vị: {meta.unitName || "Chưa ghi"} · Đối tượng: {meta.audience || "Chưa ghi"} · AI: {label} · {meta.chunkCount != null ? `${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : "Số đoạn: chưa ghi"} · {meta.textChars != null ? `${meta.textChars.toLocaleString("vi-VN")} ký tự` : "Số ký tự: chưa ghi"}</p></div>
+                  <p className="text-sm font-semibold">AI: {label}{meta.chunkCount != null ? ` · ${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : ""}{item.recordStatus ? ` · ${statusVn(item.recordStatus)}` : ""}</p></div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem text AI đọc</button>
-                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"check")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>
-                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Lập chỉ mục lại</button>
+                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem nội dung AI đọc</button>
+                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>
                 </div></div>; })}
             {libraryItems.length > 50 && <p className="text-sm font-semibold">Hiển thị 50/{libraryItems.length} tài liệu; Rà soát toàn kho vẫn kiểm tra toàn bộ danh sách chung.</p>}
           </div>
-          {documentCheck && documentText && <details className="mt-3" open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Text AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
+          {documentCheck && documentText && <details className="mt-3" open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Nội dung AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
         </section>
       )}
       {centralizedSection}
@@ -1425,11 +1406,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         <p className="rounded-[10px] border bg-white p-4 text-sm font-semibold">Tổng hợp nhiệm vụ nghị quyết: {st.completed}/{st.total} đã xác nhận hoàn thành{st.completionRate == null ? " (chưa có nhiệm vụ)" : ` (${formatViPercent(st.completionRate, 1)})`} · Đang thực hiện {st.inProgress} · Đã giao {st.assigned} · Quá hạn {st.overdue} · {st.completedLearners}/{st.uniqueLearners} đảng viên/cán bộ{st.completedUnverified ? ` · ${st.completedUnverified} bản hoàn thành cũ thiếu minh chứng, không tính vào tỷ lệ` : ""}</p>); })()}
       {planListTools && !["interactive", "spaced_review"].includes(type) && (
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end" role="search" aria-label={`Tìm và lọc ${biz.title.toLocaleLowerCase("vi")}`}>
-          <label className="block min-w-0 text-sm font-semibold">Tìm kiếm {biz.label.toLocaleLowerCase("vi")}
+          <label className="block min-w-0 text-sm font-semibold">Tìm kiếm
             <input type="search" value={listSearch} placeholder="Tên, căn cứ, đối tượng, người học…"
               onChange={e => { setListSearch(e.target.value); setListPage(1); }} className={inputCls} />
           </label>
-          <label className="block min-w-0 text-sm font-semibold">Trạng thái {biz.label.toLocaleLowerCase("vi")}
+          <label className="block min-w-0 text-sm font-semibold">Trạng thái
             <select value={listStatusFilter} onChange={e => { setListStatusFilter(e.target.value); setListPage(1); }} className={inputCls}>
               <option value="all">Tất cả trạng thái</option>
               {listStatusOptions.map((status, index) => <option key={status} value={status}>{listStatusLabels[index]}</option>)}
@@ -1454,8 +1435,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
               <div className="flex flex-wrap items-start gap-2">
                 {(["lesson","library","scenario"].includes(type) && (r.status === "published" || (manager && type === "lesson"))) && <button type="button" onClick={() => { setOpened(r); setScenarioChoice(""); setScenarioRevealed(false); setTakeaway(""); }} aria-label={`${type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}: ${pagedRecordLabels[recordIndex]}`} className={manager ? btnSecondaryCls : btnPrimaryCls}>{type === "scenario" ? "Làm bài tình huống" : "Mở nội dung học"}</button>}
               {manager && <div className="flex flex-wrap gap-2">
-                <details><summary aria-label={`Thao tác thêm cho ${pagedRecordLabels[recordIndex]}`} className="flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border bg-white px-3 text-center font-bold leading-snug">Thao tác thêm</summary><div className="mt-2 flex flex-wrap gap-2">{!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} aria-label={`Chỉnh sửa ${pagedRecordLabels[recordIndex]}`} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
-                </div></details>
+                {!((type === "resolution_task" && r.status === "completed") || (type === "register" && isRegisterLocked(r, lockedUnitPeriods, learnerUnitOf(r))) || (type === "inspection" && r.status === "closed") || (type === "lesson" && r.status !== "draft") || (type === "plan" && !["draft", "registered"].includes(r.status)) || (["library","scenario"].includes(type) && r.status === "published")) && <button type="button" onClick={() => startEdit(r)} aria-label={`Chỉnh sửa ${pagedRecordLabels[recordIndex]}`} className={`${btnCls} border bg-white`}>Chỉnh sửa</button>}
                 {biz.transitions.filter(([from]) => from === r.status).map(([, to, label]) => <button type="button" key={to} onClick={() => transition(r, to)} aria-label={`${label}: ${pagedRecordLabels[recordIndex]}`} className={["retired", "closed", "locked"].includes(to) ? btnDangerCls : btnSecondaryCls}>{label}</button>)}
               </div>}</div>
             </div>

@@ -205,7 +205,6 @@ export default function Dashboard({
             >
               {heroLoading ? "Đang tải…" : priorityTask && !priorityTask.actionable ? "Chưa đến giờ mở" : priorityTask?.kind === "exam" ? "Bắt đầu kiểm tra" : priorityTask?.kind === "remediation"||priorityTask?.kind==="spaced" ? "Ôn tập củng cố ngay" : priorityTask?.kind==="session" ? "Mở buổi học" : priorityTask ? "Làm nhiệm vụ này" : "Vào Học tập"}
             </Button>
-            <p className="mt-3 text-sm text-[var(--app-color-text-muted)]">Kết quả gần nhất: <strong className="text-[var(--app-color-text-primary)]">{averageScore === null ? "Chưa có" : formatViScore(averageScore)}</strong></p>
             </div>
           </section>
 

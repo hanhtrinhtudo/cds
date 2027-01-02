@@ -753,7 +753,6 @@ export default function AITutor({
             <div className="relative shrink-0">
               <button ref={menuButtonRef} type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu thao tác phụ" aria-expanded={menuOpen} className="flex h-11 w-10 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-color-brand-primary)] sm:w-11"><MoreVertical size={21} aria-hidden="true" /></button>
               {menuOpen && <div className="absolute right-0 top-12 z-50 w-56 rounded-[12px] border border-[var(--app-color-border)] bg-[var(--app-color-surface)] p-1.5 shadow-lg" role="menu">
-                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); toolsButtonRef.current = menuButtonRef.current; openTools(); }} className="min-h-11 w-full rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]">Công cụ hỗ trợ học tập</button>
                 {messages.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); clearHistory(); }} className="flex min-h-11 w-full items-center gap-2 rounded-[9px] px-3 text-left text-sm font-bold hover:bg-[var(--app-color-surface-soft)]"><Trash2 size={16} aria-hidden="true" />Xóa lịch sử trò chuyện</button>}
               </div>}
             </div>
@@ -792,7 +791,7 @@ export default function AITutor({
               <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--app-color-brand-primary)] text-white">
                 <Sparkles size={16} className="text-yellow-300" />
               </div>
-<p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p><p className="mt-1 text-sm text-[var(--app-color-text-muted)]">Nhập câu hỏi bên dưới hoặc bấm dấu cộng để chọn tài liệu, gợi ý học tập.</p>
+<p className="text-lg font-bold text-[var(--app-color-text-primary)]">Đồng chí cần hỗ trợ nội dung nào?</p>
             </div>
           )}
 
@@ -844,9 +843,9 @@ export default function AITutor({
       </AppWorkspace>
       {toolsOpen && (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 sm:items-center" role="presentation" onClick={() => setToolsOpen(false)}>
-          <section role="dialog" aria-modal="true" aria-label="Công cụ hỗ trợ học tập" className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[18px] bg-[var(--app-color-surface)] p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:max-w-[560px] sm:rounded-[18px]" onClick={event => event.stopPropagation()}>
+          <section role="dialog" aria-modal="true" aria-label="Tài liệu và gợi ý" className="max-h-[88dvh] w-full overflow-y-auto rounded-t-[18px] bg-[var(--app-color-surface)] p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:max-w-[560px] sm:rounded-[18px]" onClick={event => event.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-lg font-extrabold">Công cụ hỗ trợ học tập</h2>
+              <h2 className="text-lg font-extrabold">Tài liệu và gợi ý</h2>
               <button ref={toolsCloseRef} type="button" onClick={() => { setToolsOpen(false); toolsButtonRef.current?.focus(); }} aria-label="Đóng công cụ" className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[var(--app-color-surface-soft)]"><X size={20} aria-hidden="true" /></button>
             </div>
             <label className="relative block">

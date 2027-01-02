@@ -96,7 +96,7 @@ export default function PoliticalEducationQualityCenter({
   // Chỉ khử trùng cùng bản ghi (id). Hai chuyên đề khác nhau trùng tên vẫn
   // là hai lựa chọn thật và được phân biệt bằng nhãn hiển thị bên dưới.
   topics = topics.filter((topic, index) => topics.findIndex(item => item.id === topic.id) === index);
-  const [tab, setTab] = useState<QualityTab>("overview");
+  const [tab, setTab] = useState<QualityTab>("remediation");
   const [discussionPage, setDiscussionPage] = useState(1);
   const [records, setRecords] = useState<EducationQualityRecords>(() => educationQualityService.load());
   const [message, setMessage] = useState("");
@@ -106,12 +106,13 @@ export default function PoliticalEducationQualityCenter({
   const [reloadKey, setReloadKey] = useState(0);
   const [officialExamId, setOfficialExamId] = useState("");
   const canManageQuality = !previewAsLearner && permissionService.canViewUnitQuality(user);
+  React.useEffect(() => { if (canManageQuality) setTab(current => current === "remediation" ? "overview" : current); }, [canManageQuality]);
   const canManageRemediation = canManageQuality && permissionService.canManageRemediation(user);
   const canAssessLearners = canManageQuality && permissionService.canAssessLearners(user);
   const canMeasureEffectiveness = canManageQuality && permissionService.canMeasureEffectiveness(user);
   const canApproveRecognition = canManageQuality && permissionService.canApproveRecognition(user);
   const visibleTabs = tabs
-    .filter(item => canManageQuality || item.id !== "effectiveness")
+    .filter(item => canManageQuality || ["remediation", "assessment", "recognition"].includes(item.id))
     .map(item => ({
       ...item,
       label: canManageQuality ? item.label : item.id === "remediation" ? "Bồi dưỡng của tôi" : item.id === "assessment" ? "Đánh giá của tôi" : item.label
@@ -655,9 +656,9 @@ export default function PoliticalEducationQualityCenter({
 
   return (
     <section className="space-y-3" id="political-education-quality-center">
-      <header className="flex justify-end">
+      {canManageQuality && <header className="flex justify-end">
         <details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-sm font-bold">Báo cáo chất lượng</summary><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="secondary" leftIcon={<Download size={17} aria-hidden="true" />} onClick={exportReport}>{canManageQuality ? "Xuất báo cáo đơn vị" : "Xuất báo cáo cá nhân"}</Button><Button type="button" variant="secondary" leftIcon={<Printer size={17} aria-hidden="true" />} onClick={() => window.print()}>In báo cáo</Button></div></details>
-      </header>
+      </header>}
 
       {message && <div role="status" className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{message}</div>}
       {recordsLoading && <p role="status" className="text-sm font-semibold text-[var(--app-color-text-muted)]">Đang tải hồ sơ chất lượng…</p>}

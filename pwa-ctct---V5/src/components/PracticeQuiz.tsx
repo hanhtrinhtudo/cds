@@ -775,7 +775,7 @@ export default function PracticeQuiz({
 
           {/* Mode selections */}
           <div className="space-y-2">
-            <label className="block text-sm font-semibold text-[var(--app-color-text-secondary)]">Hình thức tự luyện</label>
+            
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <button
                 type="button"
@@ -855,33 +855,6 @@ export default function PracticeQuiz({
                 ))}
               </select>
             </div>
-          )}
-
-          {/* Kiến thức trọng tâm của chuyên đề đã phát hành */}
-          {quizType === "topic" && selectedTopic && (
-            <details className="rounded-[9px] bg-[var(--app-color-surface-soft)] p-3">
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">Kiến thức trọng tâm</summary>
-              <div className="mt-2 space-y-2">
-              {keyKnowledge.hasContent ? (
-                <>
-                  {keyKnowledge.objective && <p className="text-sm"><span className="font-bold">Mục tiêu:</span> {keyKnowledge.objective}</p>}
-                  {keyKnowledge.situation && <p className="text-sm"><span className="font-bold">Tình huống:</span> {keyKnowledge.situation}</p>}
-                  {keyKnowledge.discussionQuestions.length > 0 && (
-                    <ul className="list-disc space-y-1 pl-5 text-sm">
-                      {keyKnowledge.discussionQuestions.map((item, index) => <li key={index}>{item}</li>)}
-                    </ul>
-                  )}
-                  {keyKnowledge.references.length > 0 && <p className="text-xs text-[var(--app-color-text-muted)]">Tài liệu: {keyKnowledge.references.join("; ")}</p>}
-                </>
-              ) : (
-                <p className="text-sm text-[var(--app-color-text-secondary)]">Chuyên đề chưa ghi mục tiêu/kiến thức trọng tâm đã xác nhận. Đồng chí mở tài liệu để nghiên cứu trước khi luyện.</p>
-              )}
-              <button type="button" onClick={() => onNavigate("learning", selectedTopic)}
-                className="min-h-11 rounded-[9px] border border-[var(--app-color-border)] bg-white px-3 text-xs font-extrabold">
-                Mở bài học
-              </button>
-              </div>
-            </details>
           )}
 
           {/* Lịch ôn ngắt quãng 1–3–7–21: máy chủ giữ lịch, đồng bộ thiết bị */}

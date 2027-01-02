@@ -706,7 +706,7 @@ export default function LearningCenter({
                 <button type="button" className="min-h-11 rounded-[9px] bg-[var(--app-color-brand-primary)] px-4 text-sm font-extrabold text-white" onClick={async () => { try { await lessonFileService.open(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { setCompletionMessage(e.message || "Không mở được tài liệu."); } }}>Mở tài liệu</button>
                 <button type="button" className="min-h-11 rounded-[9px] border bg-white px-4 text-sm font-extrabold" onClick={async () => { try { await lessonFileService.save(detailTopic.lessonFile!.fileId, detailTopic.lessonFile!.fileName); } catch (e:any) { setCompletionMessage(e.message || "Không tải được tài liệu."); } }}>Tải tài liệu</button>
               </div>
-              <p className="mt-2 text-sm">Mở hoặc tải file chưa xác nhận hoàn thành; đồng chí vẫn thực hiện câu hỏi củng cố/bài thu hoạch theo yêu cầu.</p>
+              <p className="mt-2 text-sm">Hoàn thành câu hỏi củng cố/bài thu hoạch để ghi nhận.</p>
             </section>
           )}
           {/* References Section inside the same card */}
