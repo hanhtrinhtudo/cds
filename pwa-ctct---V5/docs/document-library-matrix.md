@@ -37,7 +37,7 @@ Chưa DONE đến khi upload PR #4, deploy backend TEST và live verify.
 | Hạng mục | Local | Live cần |
 |---|---|---|
 | Kéo thả/chọn nhiều Word/PDF/PPTX | Dropzone + input multiple, tối đa 20 file/lượt, tiến độ/trạng thái/thử lại từng file | Admin kéo thả và chọn nhiều file Preview |
-| Không bắt nhập form | Tự lấy tên file; nguồn/phạm vi/phiên bản/đơn vị/đối tượng mặc định theo tài khoản/đơn vị; thông tin mặc định thu gọn, sửa sau khi cần | Mở Thư viện → Tải tài liệu lên |
+| Không bắt nhập form | Tên/Nguồn/Phạm vi/Phiên bản không required, không dấu sao; để trống vẫn upload/lưu, giao diện gợi ý và máy chủ tự điền từ tên file/đơn vị/Bản 1; thông tin mặc định thu gọn, sửa sau khi cần | Mở Thông tin mặc định, xóa trống rồi tải file Preview |
 | Tự xử lý | Upload riêng tư → kiểm tra AI → chia đoạn/lập chỉ mục → lưu bản nháp chờ duyệt; lỗi từng file không mất file khác | File đạt + file lỗi/scan |
 | Kho chung | Tài liệu thư viện cùng danh sách Kho tri thức với bài giảng file/tài liệu gốc, có số đoạn/ký tự/trạng thái AI | Rà soát toàn kho + reload |
 | RBAC/duyệt/phát hành | Manager upload; người học chỉ mở file thư viện đã phát hành cùng đơn vị; chưa đạt AI/thay file bị chặn phát hành UI+backend | Người học/Admin TEST |
