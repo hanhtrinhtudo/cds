@@ -48,7 +48,7 @@ const BUSINESS: Record<RecType, Business> = {
     { key: "effectiveFrom", label: "Hiệu lực từ", kind: "date" }, { key: "effectiveTo", label: "Hiệu lực đến", kind: "date" },
     { key: "unitName", label: "Đơn vị áp dụng" }, { key: "audience", label: "Đối tượng áp dụng" }],
     transitions: [["draft", "submitted", "Trình thông qua"], ["submitted", "approved", "Phê duyệt"], ["submitted", "draft", "Trả lại bổ sung"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
-  library: { type: "library", label: "Thư viện", title: "Thư viện học liệu", intro: "Chỉ phát hành học liệu đã duyệt, có nguồn và phạm vi sử dụng rõ ràng.", createLabel: "Thêm học liệu", fields: [
+  library: { type: "library", label: "Thư viện", title: "Thư viện học liệu", intro: "Kéo thả hoặc chọn Word/PDF/PowerPoint; hệ thống tự điền thông tin, kiểm tra AI và lập chỉ mục. Tài liệu mới ở trạng thái chờ duyệt.", createLabel: "Tải tài liệu lên", fields: [
     { key: "title", label: "Tên học liệu", required: true }, { key: "source", label: "Nguồn", required: true }, { key: "scope", label: "Phạm vi sử dụng", required: true },
     { key: "versionLabel", label: "Phiên bản", required: true }, { key: "content", label: "Nội dung học liệu", kind: "textarea" }, { key: "contentRef", label: "Đường dẫn được phép" }],
     transitions: [["draft", "approved", "Phê duyệt"], ["approved", "published", "Phát hành"], ["published", "retired", "Lưu trữ"]] },
@@ -292,6 +292,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       try { localStorage.setItem(libraryAuditKey, JSON.stringify(next)); } catch {} return next; });
   };
   const [libraryBusy, setLibraryBusy] = useState(false);
+  type LibraryUploadItem = { id:string; file:File; title:string; stage:"waiting"|"uploading"|"checking"|"saving"|"done"|"error";
+    message:string; meta?:any; check?:DocumentAICheck; recordId?:string };
+  const [libraryUploads, setLibraryUploads] = useState<LibraryUploadItem[]>([]);
+  const [libraryDragOver, setLibraryDragOver] = useState(false);
+  const libraryUploadBusyRef = useRef(false);
   const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
   const businessLabel = (id: RecType) => id === "lesson"
     ? effectiveArea === "admin-plan" ? "Bài giảng trong kế hoạch"
@@ -409,7 +414,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     const now = new Date();
     setForm(type === "interactive" ? { launchId: educationQualityService.createId(type), phase: "pre", opensAt: toLocalInput(now.toISOString()), closesAt: toLocalInput(new Date(now.getTime() + 10 * 60000).toISOString()) }
       : type === "inspection" ? { kind: "inspection" }
-      : type === "lesson" ? { instructor: currentUser?.fullName || "", unitName: knowledgeText(currentUser?.organizationName, currentUser?.unitName, currentUser?.unit, currentUser?.unitId), versionLabel: "Bản 1" } : {});
+      : type === "lesson" ? { instructor: currentUser?.fullName || "", unitName: knowledgeText(currentUser?.organizationName, currentUser?.unitName, currentUser?.unit, currentUser?.unitId), versionLabel: "Bản 1" }
+      : type === "library" ? libraryDefaults() : {});
   };
   const startEdit = (r: any) => { setEditing(r); setForm({ ...r.payload }); setFormOpen(true); setSelectedLessonFile(null); setLessonAdvancedOpen(false); autoLessonTitleRef.current = "";
     setFileStatus(r.payload?.fileId ? `Đã lưu: ${r.payload.fileName} (${formatFileSize(r.payload.fileSize)})${r.payload?.aiIndexLabel ? ` · AI: ${r.payload.aiIndexLabel}` : ""}${knowledgeCount(r.payload?.aiChunkCount) != null ? ` · ${knowledgeCount(r.payload?.aiChunkCount)!.toLocaleString("vi-VN")} đoạn` : ""}` : "");
@@ -474,13 +480,13 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   };
   const libraryItems = useMemo(() => {
     const seen = new Set<string>(); const items:any[] = [];
-    lessons.filter((r:any)=>r.payload?.fileId).forEach((r:any)=>{ if(seen.has(r.payload.fileId))return; seen.add(r.payload.fileId);
+    rows.filter((r:any)=>["lesson","library"].includes(r.type)&&r.payload?.fileId).forEach((r:any)=>{ if(seen.has(r.payload.fileId))return; seen.add(r.payload.fileId);
       const p = r.payload;
       items.push({ key:p.fileId, recordId:r.id, title:p.title||p.fileName, fileId:p.fileId,
-        fileName:p.fileName, fileExt:p.fileExt, fileSha256:p.fileSha256, sourceKind:"lesson",
+        fileName:p.fileName, fileExt:p.fileExt, fileSha256:p.fileSha256, sourceKind:r.type,
         status:p.aiIndexStatus, label:p.aiIndexLabel, recordStatus:r.status,
         source:p.source, versionLabel:p.versionLabel, effectiveFrom:p.effectiveFrom, effectiveTo:p.effectiveTo,
-        unitName:knowledgeText(p.unitName, p.unit, r.unitName, r.unit), audience:knowledgeText(p.audience, p.scope),
+        unitName:knowledgeText(p.unitName, p.knowledgeUnit, p.unit, r.unitName, r.unit), audience:knowledgeText(p.audience, p.knowledgeAudience, p.scope),
         aiChunkCount:knowledgeCount(p.aiChunkCount), aiIndexTextChars:knowledgeCount(p.aiIndexTextChars) }); });
     (topics||[]).filter((t:any)=>String(t.id||"").startsWith("cds_material_")).forEach((t:any)=>{
       const fileId=String(t.lessonFile?.fileId||t.id.replace(/^cds_material_/,"")); if(!fileId||seen.has(fileId))return; seen.add(fileId);
@@ -490,7 +496,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         unitName:knowledgeText(t.unitName, t.unit, t.assignedUnitIds), audience:knowledgeText(t.audience, t.scope, t.category),
         aiChunkCount:knowledgeCount(t.aiChunkCount, t.chunkCount), aiIndexTextChars:knowledgeCount(t.aiIndexTextChars, t.textChars) }); });
     return items;
-  }, [lessons, topics]);
+  }, [rows, topics]);
   const auditLibrary = async () => {
     // Snapshot toàn kho tại thời điểm bấm: bài giảng có file + catalog legacy.
     // Nút bị khóa khi dữ liệu bài giảng còn đang tải để không rà soát thiếu.
@@ -539,6 +545,91 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       mergeLibraryAudit([check]); setDocumentCheck(check); setDocumentText(check.text||check.preview||"");
     } catch(e:any){ setMsg(e.message||"Chưa kiểm tra được tài liệu."); }
     finally{ setLibraryBusy(false); }
+  };
+
+  const libraryDefaults = () => {
+    const unitName = knowledgeText(currentUser?.organizationName, currentUser?.unitName, currentUser?.unit, currentUser?.unitId);
+    return { source: unitName ? `Tài liệu của ${unitName}` : "Tài liệu học tập",
+      scope: unitName ? `Người học thuộc ${unitName}` : "Người học trong đơn vị",
+      versionLabel: "Bản 1", unitName, audience: "Người học trong đơn vị" };
+  };
+  const uniqueLibraryTitle = (base:string, taken:Set<string>) => {
+    let title = base || "Tài liệu học tập"; let n = 2;
+    while (taken.has(normKey(title))) title = `${base} (${n++})`;
+    taken.add(normKey(title)); return title;
+  };
+  const processLibraryUploads = async (items:LibraryUploadItem[]) => {
+    if (libraryUploadBusyRef.current || !items.length) return;
+    libraryUploadBusyRef.current = true; setLibraryBusy(true);
+    const patch = (id:string, next:Partial<LibraryUploadItem>) =>
+      setLibraryUploads(cur => cur.map(x => x.id === id ? { ...x, ...next } : x));
+    let done = 0; const failed:string[] = [];
+    try {
+      for (const item of items) {
+        try {
+          const validation = validateLessonFile(item.file);
+          if (validation) throw new Error(validation);
+          let meta = item.meta;
+          if (!meta) {
+            patch(item.id, { stage:"uploading", message:"Đang tải lên…" });
+            meta = await lessonFileService.upload(item.file);
+            patch(item.id, { meta });
+          }
+          let check = item.check;
+          if (!check) {
+            patch(item.id, { stage:"checking", meta, message:"Đã tải lên. Đang kiểm tra AI, chia đoạn và lập chỉ mục…" });
+            const defaults = { ...libraryDefaults(), ...Object.fromEntries(
+              ["source","scope","versionLabel","unitName","audience"].filter(k=>String(form[k]||"").trim()).map(k=>[k,form[k]])) };
+            check = await documentLibraryService.check({ fileId:meta.fileId, fileName:meta.fileName,
+              fileExt:meta.fileExt, fileSha256:meta.fileSha256, title:item.title,
+              recordId:item.recordId || "", sourceKind:"library", source:defaults.source,
+              versionLabel:defaults.versionLabel, unitName:defaults.unitName, audience:defaults.audience });
+            patch(item.id, { check, meta });
+          }
+          if (!item.recordId) {
+            patch(item.id, { stage:"saving", meta, check, message:"Đang lưu vào Thư viện để chờ duyệt…" });
+            const defaults = { ...libraryDefaults(), ...Object.fromEntries(
+              ["source","scope","versionLabel","unitName","audience"].filter(k=>String(form[k]||"").trim()).map(k=>[k,form[k]])) };
+            const recordId = educationQualityService.createId("library");
+            await educationQualityService.saveRecord("library" as any, { id:recordId, status:"draft",
+              title:item.title, source:defaults.source, scope:defaults.scope,
+              versionLabel:defaults.versionLabel, unitName:defaults.unitName, audience:defaults.audience,
+              knowledgeUnit:defaults.unitName, knowledgeAudience:defaults.audience,
+              content:"", contentRef:"", fileId:meta.fileId, fileName:meta.fileName,
+              fileMime:meta.fileMime, fileSize:String(meta.fileSize), fileExt:meta.fileExt,
+              fileSha256:meta.fileSha256 || check.checksum || "", fileUploadedAt:meta.uploadedAt,
+              fileUploadedBy:meta.uploadedBy, aiIndexStatus:check.status, aiIndexLabel:check.label,
+              aiIndexTextChars:String(check.textChars), aiChunkCount:String(check.chunkCount ?? 0),
+              aiIndexReadableRatio:String(check.readableRatio), aiIndexChecksum:check.checksum,
+              aiExtractorVersion:check.extractorVersion, aiIndexedAt:check.indexedAt });
+            patch(item.id, { recordId });
+            item.recordId = recordId;
+          }
+          mergeLibraryAudit([check]);
+          patch(item.id, { stage:"done", meta, check,
+            message:`Đã đưa vào Thư viện, chờ duyệt · AI: ${check.label}${check.chunkCount != null ? ` · ${check.chunkCount.toLocaleString("vi-VN")} đoạn` : ""} · ${check.textChars.toLocaleString("vi-VN")} ký tự` });
+          done += 1;
+        } catch (e:any) {
+          failed.push(item.file.name);
+          patch(item.id, { stage:"error", message:e?.message || "Chưa tải được tài liệu; hãy thử lại." });
+        }
+      }
+      await load(); notifyChanged();
+      setMsg(failed.length ? `Đã xử lý ${done}/${items.length} tài liệu; chưa xong: ${failed.join(", ")}. Bấm Thử lại ở từng file lỗi.`
+        : `Đã đưa ${done} tài liệu vào Thư viện, chờ duyệt.`);
+    } finally { libraryUploadBusyRef.current = false; setLibraryBusy(false); }
+  };
+  const addLibraryFiles = (files:FileList|File[]) => {
+    const selected = Array.from(files || []).slice(0, 20);
+    if (!selected.length) return;
+    const taken = new Set(rows.filter(r=>["lesson","library"].includes(r.type)).map(r=>normKey(r.payload?.title)));
+    libraryUploads.forEach(x=>taken.add(normKey(x.title)));
+    const items:LibraryUploadItem[] = selected.map((file,i)=>({
+      id:`${Date.now()}-${i}-${file.name}`, file,
+      title:uniqueLibraryTitle(titleFromFileName(file.name), taken),
+      stage:"waiting", message:"Chờ xử lý…" }));
+    setLibraryUploads(cur=>[...items, ...cur].slice(0,50));
+    void processLibraryUploads(items);
   };
   const uploadLessonFile = async () => {
     if (!selectedLessonFile) { setFileStatus("Chưa chọn file bài giảng."); return; }
@@ -629,7 +720,8 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   };
   const transition = (r: any, status: string) => {
     const payload = { ...r.payload };
-    if (r.type === "lesson" && status === "published" && payload.contentMethod === "upload"
+    if (((r.type === "lesson" && payload.contentMethod === "upload") || (r.type === "library" && payload.fileId))
+      && status === "published"
       && !(["ready","partial"].includes(String(payload.aiIndexStatus||"")) && payload.aiIndexChecksum === payload.fileSha256 && payload.aiExtractorVersion)) {
       setMsg("Chưa phát hành được: tài liệu chưa đạt kiểm tra AI đọc được hoặc đã thay file sau kiểm tra. Hãy mở bài giảng, kiểm tra/lập chỉ mục lại rồi lưu trước khi phát hành."); return;
     }
@@ -1141,7 +1233,7 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-base font-extrabold">{biz.title}</h2>{type === "lesson" && <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{listRows.length} bản ghi bài giảng quản trị (mọi trạng thái trong phạm vi này); khác danh mục chuyên đề/bài học người học gộp chuyên đề gốc và bài giảng/học liệu đã phát hành.</p>}</div>
         {manager && biz.createLabel && !formOpen && <button type="button" onClick={startCreate} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white`}>{biz.createLabel}</button>}</div>
       {manager && formOpen && biz.fields.length > 0 && (
-        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
+        <form aria-label={`Biểu mẫu ${biz.label}`} className="grid gap-3 rounded-[10px] border bg-white p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); if (!(type === "library" && !editing)) save(); }} onKeyDown={e => { if (e.key === "Escape" && !busy) closeFormDiscardingDraft(); }}>
           {editing && <p className="font-bold md:col-span-2">Chỉnh sửa: {recordBaseTitle(editing)}</p>}
           {type === "lesson" && (
             <fieldset className="rounded-lg border p-3 md:col-span-2">
@@ -1188,9 +1280,52 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                   .map(f => renderField(f, lessonAdvancedOpen ? undefined : false))}
               </div>
             </details>
+          </> : type === "library" ? <>
+            {!editing && (
+              <div className="md:col-span-2">
+                <label
+                  onDragOver={e=>{e.preventDefault();setLibraryDragOver(true);}}
+                  onDragLeave={()=>setLibraryDragOver(false)}
+                  onDrop={e=>{e.preventDefault();setLibraryDragOver(false);addLibraryFiles(e.dataTransfer.files);}}
+                  className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-dashed p-6 text-center ${libraryDragOver ? "border-[var(--app-color-brand-primary)] bg-[var(--app-color-surface-soft)]" : "border-[var(--app-color-border-strong)] bg-white"}`}>
+                  <span className="text-base font-extrabold">Kéo thả tài liệu vào đây hoặc bấm để chọn file</span>
+                  <span className="text-sm font-semibold text-[var(--app-color-text-muted)]">Word, PDF hoặc PowerPoint · chọn nhiều file cùng lúc · tối đa 10 MB/file</span>
+                  <span className="text-sm">Hệ thống tự lấy tên file, điền nguồn/phiên bản/phạm vi, kiểm tra AI, chia đoạn và lập chỉ mục.</span>
+                  <input type="file" multiple accept={LESSON_FILE_ACCEPT} className="sr-only"
+                    aria-label="Chọn tài liệu Word PDF PowerPoint để tải lên Thư viện"
+                    onChange={e=>{addLibraryFiles(e.target.files || []);e.currentTarget.value="";}} />
+                </label>
+                {libraryUploads.length > 0 && (
+                  <div className="mt-3 grid gap-2" aria-label="Tiến độ tải tài liệu">
+                    {libraryUploads.map(item=>(
+                      <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                        <div className="min-w-0 flex-1 basis-64">
+                          <p className="break-words font-bold">{item.title}</p>
+                          <p className="text-sm">{item.file.name} · {formatFileSize(item.file.size)}</p>
+                          <p role="status" className="text-sm font-semibold">{item.message}</p>
+                        </div>
+                        {item.stage === "error" && <button type="button" disabled={libraryBusy}
+                          onClick={()=>void processLibraryUploads([item])}
+                          className={`${btnSecondaryCls} disabled:opacity-50`}>Thử lại</button>}
+                      </div>))}
+                  </div>)}
+              </div>)}
+            {editing?.payload?.fileId && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold md:col-span-2">
+              File: {editing.payload.fileName} · {formatFileSize(editing.payload.fileSize)}
+              {editing.payload.aiIndexLabel ? ` · AI: ${editing.payload.aiIndexLabel}` : ""}
+              {knowledgeCount(editing.payload.aiChunkCount) != null ? ` · ${knowledgeCount(editing.payload.aiChunkCount)!.toLocaleString("vi-VN")} đoạn` : ""}
+            </p>}
+            <details className="rounded-lg border p-3 md:col-span-2" open={Boolean(editing)}>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-extrabold">
+                {editing ? "Thông tin tài liệu" : "Thông tin mặc định (không bắt buộc)"}
+              </summary>
+              <div className="mt-2 grid gap-3 md:grid-cols-2">
+                {biz.fields.map(f => renderField(f))}
+              </div>
+            </details>
           </> : biz.fields.map(f => renderField(f))}
           <div className="flex flex-wrap gap-2 md:col-span-2">
-            <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>
+            {!(type === "library" && !editing) && <button type="submit" disabled={busy} className={`${btnCls} bg-[var(--app-color-brand-primary)] text-white disabled:opacity-50`}>{busy ? "Đang lưu…" : editing ? "Lưu thay đổi" : biz.createLabel}</button>}
             <button type="button" onClick={closeFormDiscardingDraft} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
           </div>
         </form>
@@ -1200,14 +1335,14 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
         <section aria-label="Kho tri thức CDS" className="rounded-[10px] border bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h3 className="font-extrabold">Kho tri thức CDS</h3>
-            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu ({libraryItems.filter((x:any)=>x.sourceKind==="lesson").length} bài giảng file · {libraryItems.filter((x:any)=>x.sourceKind==="legacy").length} tài liệu gốc) · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu ({libraryItems.filter((x:any)=>x.sourceKind==="lesson").length} bài giảng file · {libraryItems.filter((x:any)=>x.sourceKind==="library").length} tài liệu thư viện · {libraryItems.filter((x:any)=>x.sourceKind==="legacy").length} tài liệu gốc) · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length} · Chưa kiểm tra {libraryItems.filter((x:any)=>!["ready","partial","ocr_required","unreadable"].includes(libraryAudit[x.fileId]?.status||x.status)).length}</p></div>
             <button type="button" disabled={libraryBusy||loading||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? (libraryProgress || "Đang rà soát…") : loading ? "Đang tải kho…" : "Rà soát toàn kho"}</button>
           </div>
           <div className="mt-3 grid gap-2">
             {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra"; const meta=knowledgeMeta(item, check);
               return <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
                 <div className="min-w-0 flex-1 basis-64"><p className="font-bold">{item.title}</p>
-                  <p className="text-sm">{item.sourceKind==="legacy" ? "Tài liệu gốc" : "Bài giảng file"}{item.recordStatus ? ` · ${statusVn(item.recordStatus)}` : ""} · Nguồn: {meta.source || "Chưa ghi"} · Phiên bản: {meta.versionLabel || "Chưa ghi"} · Hiệu lực: {effectiveLabel(meta)}</p>
+                  <p className="text-sm">{item.sourceKind==="legacy" ? "Tài liệu gốc" : item.sourceKind==="library" ? "Tài liệu thư viện" : "Bài giảng file"}{item.recordStatus ? ` · ${statusVn(item.recordStatus)}` : ""} · Nguồn: {meta.source || "Chưa ghi"} · Phiên bản: {meta.versionLabel || "Chưa ghi"} · Hiệu lực: {effectiveLabel(meta)}</p>
                   <p className="text-sm font-semibold">Đơn vị: {meta.unitName || "Chưa ghi"} · Đối tượng: {meta.audience || "Chưa ghi"} · AI: {label} · {meta.chunkCount != null ? `${meta.chunkCount.toLocaleString("vi-VN")} đoạn` : "Số đoạn: chưa ghi"} · {meta.textChars != null ? `${meta.textChars.toLocaleString("vi-VN")} ký tự` : "Số ký tự: chưa ghi"}</p></div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem text AI đọc</button>
