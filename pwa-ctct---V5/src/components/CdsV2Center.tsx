@@ -6,7 +6,7 @@ import { learnerVisibleScenarios, publishedLibrary, scenarioOptions, registerCsv
 import { interactivePhaseAggregate, qualityDateLabel } from "../utils/educationQualityRecords";
 import { attemptScore, dedupeAttempts, resolveAttemptKind } from "../utils/assessment";
 import { centralizedSessionHistoryLabel, isCurrentInteractiveSession, isHistoricalCentralizedSession, sessionReport } from "../utils/centralizedSessions";
-import { lessonFileService } from "../services/lessonFileService";
+import { lessonFileService, documentLibraryService, type DocumentAICheck } from "../services/lessonFileService";
 import { LESSON_FILE_ACCEPT, formatFileSize, validateLessonFile } from "../utils/lessonFile";
 import { isRegisterLocked, lockedRegisterLabels, lockedRegisterUnitPeriods, registerUnitLabel } from "../utils/registerLock";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -167,6 +167,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   const [lessonMethod, setLessonMethod] = useState<"upload"|"direct">("upload");
   const [selectedLessonFile, setSelectedLessonFile] = useState<File|null>(null);
   const [fileStatus, setFileStatus] = useState("");
+  const [documentCheck, setDocumentCheck] = useState<DocumentAICheck|null>(null);
+  const [documentText, setDocumentText] = useState("");
+  const [libraryAudit, setLibraryAudit] = useState<Record<string,DocumentAICheck>>({});
+  const [libraryBusy, setLibraryBusy] = useState(false);
   const [queuedAnswers, setQueuedAnswers] = useState<any[]>(() => { try { return JSON.parse(localStorage.getItem(`cds_interactive_queue:${currentUser?.id || ""}`) || "[]"); } catch { return []; } });
   const businessLabel = (id: RecType) => id === "lesson"
     ? effectiveArea === "admin-plan" ? "Bài giảng trong kế hoạch"
@@ -247,7 +251,11 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     const now = new Date();
     setForm(type === "interactive" ? { launchId: educationQualityService.createId(type), phase: "pre", opensAt: toLocalInput(now.toISOString()), closesAt: toLocalInput(new Date(now.getTime() + 10 * 60000).toISOString()) } : type === "inspection" ? { kind: "inspection" } : {});
   };
-  const startEdit = (r: any) => { setEditing(r); setForm({ ...r.payload }); setFormOpen(true); setSelectedLessonFile(null); setFileStatus(r.payload?.fileId ? `Đã lưu: ${r.payload.fileName} (${formatFileSize(r.payload.fileSize)})` : ""); setLessonMethod(r.payload?.contentMethod === "direct" ? "direct" : "upload"); };
+  const startEdit = (r: any) => { setEditing(r); setForm({ ...r.payload }); setFormOpen(true); setSelectedLessonFile(null); setFileStatus(r.payload?.fileId ? `Đã lưu: ${r.payload.fileName} (${formatFileSize(r.payload.fileSize)})` : ""); setLessonMethod(r.payload?.contentMethod === "direct" ? "direct" : "upload");
+    setDocumentCheck(r.payload?.aiIndexStatus ? { fileId:r.payload.fileId, title:r.payload.title, sourceKind:"lesson", status:r.payload.aiIndexStatus,
+      label:r.payload.aiIndexLabel||r.payload.aiIndexStatus, message:"", textChars:Number(r.payload.aiIndexTextChars||0),
+      readableRatio:Number(r.payload.aiIndexReadableRatio||0), checksum:r.payload.aiIndexChecksum||"", extractorVersion:r.payload.aiExtractorVersion||"",
+      preview:"", indexedAt:r.payload.aiIndexedAt||"" } : null); setDocumentText(""); };
   const payloadFromForm = () => {
     const payload = { ...form, ...(type === "lesson" ? { contentMethod: lessonMethod } : {}) };
     for (const f of biz.fields) if (f.kind === "datetime" && payload[f.key]) payload[f.key] = new Date(payload[f.key]).toISOString();
@@ -255,6 +263,57 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
     if (type === "register" && !payload.result) delete payload.result;
     if (type === "inspection" && payload.kind === "inspection") { delete payload.learnerId; delete payload.learnerName; }
     return payload;
+  };
+
+  const applyDocumentCheck = (check: DocumentAICheck) => {
+    setDocumentCheck(check); setDocumentText(check.text || check.preview || "");
+    setForm((cur:any) => ({ ...cur, aiIndexStatus: check.status, aiIndexLabel: check.label,
+      aiIndexTextChars: String(check.textChars), aiIndexReadableRatio: String(check.readableRatio),
+      aiIndexChecksum: check.checksum, aiExtractorVersion: check.extractorVersion, aiIndexedAt: check.indexedAt }));
+    setFileStatus(`Kiểm tra AI: ${check.label} · ${check.textChars.toLocaleString("vi-VN")} ký tự đọc được. ${check.message}`);
+  };
+  const checkCurrentDocument = async (mode: "check"|"reindex"|"text", payload:any = form) => {
+    if (!payload.fileId) { setFileStatus("Chưa có file để kiểm tra AI."); return; }
+    setBusy(true); setFileStatus(mode === "reindex" ? "Đang lập chỉ mục lại…" : "File lưu riêng tư, chưa chia sẻ công khai. Đang kiểm tra AI đọc tài liệu…");
+    try {
+      const input = { fileId: payload.fileId, fileName: payload.fileName, fileExt: payload.fileExt, fileSha256: payload.fileSha256,
+        title: payload.title || payload.fileName, recordId: editing?.id || "", sourceKind: "lesson" };
+      const check = mode === "reindex" ? await documentLibraryService.reindex(input)
+        : mode === "text" ? await documentLibraryService.text(input) : await documentLibraryService.check(input);
+      applyDocumentCheck(check);
+    } catch (e:any) { setFileStatus(e.message || "Chưa kiểm tra được AI đọc tài liệu."); }
+    finally { setBusy(false); }
+  };
+  const libraryItems = useMemo(() => {
+    const seen = new Set<string>(); const items:any[] = [];
+    lessons.filter((r:any)=>r.payload?.fileId).forEach((r:any)=>{ if(seen.has(r.payload.fileId))return; seen.add(r.payload.fileId);
+      items.push({ key:r.payload.fileId, recordId:r.id, title:r.payload.title||r.payload.fileName, fileId:r.payload.fileId,
+        fileName:r.payload.fileName, fileExt:r.payload.fileExt, fileSha256:r.payload.fileSha256, sourceKind:"lesson",
+        status:r.payload.aiIndexStatus, label:r.payload.aiIndexLabel }); });
+    (topics||[]).filter((t:any)=>String(t.id||"").startsWith("cds_material_")).forEach((t:any)=>{
+      const fileId=String(t.lessonFile?.fileId||t.id.replace(/^cds_material_/,"")); if(!fileId||seen.has(fileId))return; seen.add(fileId);
+      items.push({ key:fileId, title:t.title||t.name||"Tài liệu học tập", fileId, fileName:t.lessonFile?.fileName||"", fileExt:"pdf", sourceKind:"legacy" }); });
+    return items;
+  }, [lessons, topics]);
+  const auditLibrary = async () => {
+    setLibraryBusy(true);
+    try {
+      for (let i=0;i<libraryItems.length;i+=20) {
+        const result = await documentLibraryService.audit(libraryItems.slice(i,i+20));
+        setLibraryAudit(cur=>({ ...cur, ...Object.fromEntries(result.items.map(x=>[x.fileId,x])) }));
+      }
+      setMsg(`Đã rà soát ${libraryItems.length} tài liệu trong kho.`);
+    } catch(e:any){ setMsg(e.message||"Chưa rà soát được kho tài liệu."); }
+    finally{ setLibraryBusy(false); }
+  };
+  const libraryItemAction = async (item:any, mode:"check"|"reindex"|"text") => {
+    setLibraryBusy(true);
+    try {
+      const check = mode==="reindex" ? await documentLibraryService.reindex(item)
+        : mode==="text" ? await documentLibraryService.text(item) : await documentLibraryService.check(item);
+      setLibraryAudit(cur=>({ ...cur, [item.fileId]: check })); setDocumentCheck(check); setDocumentText(check.text||check.preview||"");
+    } catch(e:any){ setMsg(e.message||"Chưa kiểm tra được tài liệu."); }
+    finally{ setLibraryBusy(false); }
   };
   const uploadLessonFile = async () => {
     if (!selectedLessonFile) { setFileStatus("Chưa chọn file bài giảng."); return; }
@@ -270,7 +329,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
           : cur.versionLabel || "Bản 1";
         return { ...cur, contentMethod: "upload", fileId: meta.fileId, fileName: meta.fileName, fileMime: meta.fileMime, fileSize: String(meta.fileSize), fileExt: meta.fileExt, fileSha256: meta.fileSha256 || "", fileUploadedAt: meta.uploadedAt, fileUploadedBy: meta.uploadedBy, previousFiles: previous, versionLabel };
       });
-      setFileStatus(`Tải lên thành công: ${meta.fileName} (${formatFileSize(meta.fileSize)}). File lưu riêng tư, chưa chia sẻ công khai.`);
+      setFileStatus(`Tải lên thành công: ${meta.fileName}. File lưu riêng tư, chưa chia sẻ công khai. Đang kiểm tra AI đọc tài liệu…`);
+      const check = await documentLibraryService.check({ fileId: meta.fileId, fileName: meta.fileName, fileExt: meta.fileExt,
+        fileSha256: meta.fileSha256, title: form.title || meta.fileName, recordId: editing?.id || "", sourceKind: "lesson" });
+      applyDocumentCheck(check);
     } catch (e:any) { setFileStatus(e.message || "Tải file thất bại; bài giảng chưa được ghi nhận có file."); }
     finally { setBusy(false); }
   };
@@ -321,6 +383,10 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
   };
   const transition = (r: any, status: string) => {
     const payload = { ...r.payload };
+    if (r.type === "lesson" && status === "published" && payload.contentMethod === "upload"
+      && !(["ready","partial"].includes(String(payload.aiIndexStatus||"")) && payload.aiIndexChecksum === payload.fileSha256 && payload.aiExtractorVersion)) {
+      setMsg("Chưa phát hành được: tài liệu chưa đạt kiểm tra AI đọc được hoặc đã thay file sau kiểm tra. Hãy mở bài giảng, kiểm tra/lập chỉ mục lại rồi lưu trước khi phát hành."); return;
+    }
     const recordName = r.type === "register"
       ? `Sổ đăng ký ${learnerName(payload.learnerId || r.learnerId)} kỳ ${payload.period ? formatViMonthLabel(payload.period) : "chưa ghi"}${registerUnitLabel(r) ? ` (${registerUnitLabel(r)})` : ""}`
       : r.type === "inspection"
@@ -846,9 +912,17 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
                     <button type="button" disabled={busy || !selectedLessonFile} onClick={() => void uploadLessonFile()} className={`${btnSecondaryCls} disabled:opacity-50`}>{form.fileId ? "Thay thế file" : "Tải file lên"}</button>
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form)} className={`${btnCls} border bg-white`}>Xem trước / mở kiểm tra</button>}
                     {form.fileId && <button type="button" onClick={() => void openLessonFile(form, true)} className={`${btnCls} border bg-white`}>Tải xuống kiểm tra</button>}
+                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("check")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>}
+                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Lập chỉ mục lại</button>}
+                    {form.fileId && <button type="button" disabled={busy} onClick={() => void checkCurrentDocument("text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem text AI đọc</button>}
                   </div>
                   {form.fileId && <p className="text-sm font-semibold">File đã lưu: {form.fileName} · {formatFileSize(form.fileSize)} · Phiên bản: {form.versionLabel || "Bản 1"}</p>}
                   {fileStatus && <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm font-semibold">{fileStatus}</p>}
+                  {documentCheck && <div className="rounded-lg border p-3 text-sm"><p className="font-extrabold">AI đọc tài liệu: {documentCheck.label}</p>
+                    <p>{documentCheck.textChars.toLocaleString("vi-VN")} ký tự · Tỷ lệ đọc được {Math.round(documentCheck.readableRatio*100)}%{documentCheck.pageCount ? ` · ${documentCheck.pageCount} trang/slide` : ""}</p>
+                    <p>{documentCheck.message}</p>
+                    {documentText && <details className="mt-2"><summary className="flex min-h-11 cursor-pointer items-center font-bold">Text AI đọc được</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3">{documentText}</pre></details>}
+                  </div>}
                   <p className="text-sm">Thay file chỉ thực hiện trước khi phát hành; bản đã phát hành được bảo toàn, muốn đổi phải lưu trữ và tạo phiên bản mới.</p>
                 </div>
               ) : null}
@@ -860,6 +934,27 @@ export default function CdsV2Center({ currentUser, users = [], questions = [], t
             <button type="button" onClick={() => { setEditing(null); setForm({}); setFormOpen(false); }} className={`${btnCls} border bg-white`}>Đóng biểu mẫu</button>
           </div>
         </form>
+      )}
+
+      {manager && effectiveArea === "admin-education" && ["lesson","library"].includes(type) && (
+        <section aria-label="Kho tài liệu" className="rounded-[10px] border bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="font-extrabold">Kho tài liệu</h3>
+            <p className="text-sm font-semibold text-[var(--app-color-text-muted)]">{libraryItems.length} tài liệu · Đạt {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ready").length} · Đọc một phần {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="partial").length} · Cần OCR {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="ocr_required").length} · Không đọc được {libraryItems.filter((x:any)=>(libraryAudit[x.fileId]?.status||x.status)==="unreadable").length}</p></div>
+            <button type="button" disabled={libraryBusy||!libraryItems.length} onClick={() => void auditLibrary()} className={`${btnSecondaryCls} disabled:opacity-50`}>{libraryBusy ? "Đang rà soát…" : "Rà soát catalog"}</button>
+          </div>
+          <div className="mt-3 grid gap-2">
+            {libraryItems.slice(0,50).map((item:any)=>{ const check=libraryAudit[item.fileId]; const label=check?.label||item.label||"Chưa kiểm tra";
+              return <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                <div className="min-w-0"><p className="font-bold">{item.title}</p><p className="text-sm font-semibold">AI: {label}{check ? ` · ${check.textChars.toLocaleString("vi-VN")} ký tự` : ""}</p></div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"text")} className={`${btnCls} border bg-white disabled:opacity-50`}>Xem text AI đọc</button>
+                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"check")} className={`${btnCls} border bg-white disabled:opacity-50`}>Kiểm tra lại</button>
+                  <button type="button" disabled={libraryBusy} onClick={() => void libraryItemAction(item,"reindex")} className={`${btnCls} border bg-white disabled:opacity-50`}>Lập chỉ mục lại</button>
+                </div></div>; })}
+          </div>
+          {documentCheck && documentText && <details className="mt-3" open><summary className="flex min-h-11 cursor-pointer items-center font-bold">Text AI đọc: {documentCheck.title} · {documentCheck.label}</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded bg-[var(--app-color-surface-soft)] p-3 text-sm">{documentText}</pre></details>}
+        </section>
       )}
       {centralizedSection}
       {queuedAnswers.length > 0 && (
