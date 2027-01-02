@@ -153,10 +153,19 @@ export function canReadQualityRecord(a:QualityActor,r:StoredQualityRecord):boole
   if(r.type==="recognition")return isQualityManager(a)&&sameUnit(a,r);
   return isQualityManager(a)&&sameUnit(a,r);
 }
-function validatePayload(type:QualityRecordType,input:any,legacyMigration=false):Record<string,unknown>{
+function validatePayload(type:QualityRecordType,input:any,legacyMigration=false,actor?:QualityActor,existing?:StoredQualityRecord):Record<string,unknown>{
   if(!input||typeof input!=="object"||Array.isArray(input))throw new QualityRecordError("INVALID_PAYLOAD","Dữ liệu hồ sơ không hợp lệ.");
   const out:Record<string,unknown>={};
   for(const f of FIELDS[type]) if(input[f]!==undefined) out[f]=typeof input[f]==="number"?input[f]:text(input[f]);
+  if(type==="library"){
+    // Upload Thư viện một chạm: thông tin mặc định để trống vẫn lưu được;
+    // máy chủ tự điền từ tên file/đơn vị, sửa bản cũ thì giữ giá trị cũ.
+    const old=existing?.payload||{}; const unit=unitOf(actor||{id:"",role:""})||text(old.unitName||old.knowledgeUnit||existing?.unit,200);
+    if(!text(out.title)) out.title=text(old.title,4000)||text(input.fileName,4000).replace(/\.[^.]+$/,"").replace(/[_-]+/g," ").replace(/\s+/g," ").trim()||"Tài liệu học tập";
+    if(!text(out.source)) out.source=text(old.source,4000)||(unit?`Tài liệu của ${unit}`:"Tài liệu học tập");
+    if(!text(out.scope)) out.scope=text(old.scope,4000)||(unit?`Người học thuộc ${unit}`:"Người học trong đơn vị");
+    if(!text(out.versionLabel)) out.versionLabel=text(old.versionLabel,4000)||"Bản 1";
+  }
   const req:Record<QualityRecordType,string[]>={reflection:["topicId","situationResponse","commitment"],remediation:["learnerId","topicId","reason","action","dueDate"],assessment:["learnerId","period","evidence"],effectiveness:["cohort","phase","measuredAt"],recognition:["nomineeId","category","evidence"],plan:["title","basis","approver"],lesson:["title","planId","source"],library:["title","source","scope"],interactive:["sessionId","phase"],spaced_review:["learnerId","topicId","dueAt"],scenario:["title","context","question","guidance","basis","source"],register:["learnerId","sourceRef"],inspection:["kind","period","basis"],resolution_task:["learnerId","title","basis","planId","dueDate"]};
   for(const f of req[type]) if(!text(out[f]))throw new QualityRecordError("MISSING_FIELD",`Thiếu trường bắt buộc: ${f}.`);
   if(type==="assessment"){if(input.mission!==undefined&&input.mission!==""){const n=Number(input.mission);if(!Number.isFinite(n)||n<1||n>5)throw new QualityRecordError("INVALID_SCORE","Điểm nhiệm vụ phải từ 1 đến 5.");out.mission=n;}if(!text(out.result)&&out.mission===undefined)throw new QualityRecordError("MISSING_FIELD","Đánh giá phải có kết luận kèm minh chứng, không suy từ thang điểm.");}
@@ -204,7 +213,7 @@ export function normalizeQualityRecord(actor:QualityActor,input:any,existing?:St
     if(declared.some(id=>id!==owner))
       throw new QualityRecordError("FORBIDDEN","Không được ghi bài thu hoạch dưới danh nghĩa người học khác.",403);
   }
-  const payload=validatePayload(type,input.payload||input,!!backendOrigin);
+  const payload=validatePayload(type,input.payload||input,!!backendOrigin,actor,existing);
   const id=text(input.id||payload.id,160); if(!id)throw new QualityRecordError("MISSING_ID","Thiếu mã bản ghi.");
   let learnerId=text(input.learnerId||payload.learnerId||payload.userId||payload.nomineeId,160);
   if(["remediation","assessment","recognition"].includes(type)&&!learnerId)throw new QualityRecordError("MISSING_SUBJECT_ID","Hồ sơ bắt buộc có ID đối tượng hợp lệ.",422);
