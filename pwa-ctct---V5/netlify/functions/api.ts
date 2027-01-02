@@ -995,6 +995,126 @@ async function legacyCatalogTextUncached(catalogUrl:string,fileId:string,title:s
     const code=drive.sawPdf?"legacy_drive_pdf_extract_empty_ocr_required":"legacy_drive_pdf_download_failed";return{text:"",row,diagnostic:code,diagnostics:diag(drive.sawPdf?"pdf_extract_empty":"drive_download_failed",code)};
   }catch{return{text:"",row:null,diagnostic:"legacy_catalog_timeout_or_network",diagnostics:diag("catalog_timeout_or_network","legacy_catalog_timeout_or_network")};}
 }
+
+// ===== Kho tài liệu: kiểm tra AI ngay khi tải lên + chỉ mục bền vững =====
+export const DOCUMENT_EXTRACTOR_VERSION="doc-extractor-v2";
+export type DocumentAIStatus="ready"|"partial"|"ocr_required"|"unreadable";
+export function classifyDocumentText(rawText:string,fileExt=""){
+  const text=repairVietnameseMojibake(String(rawText||"")).trim();
+  const tokens=text.split(/\s+/).filter(Boolean);
+  const readableTokens=tokens.filter(t=>/[A-Za-zÀ-ỹĐđ]/.test(t)&&!/�|Ã.|Æ.|â€|Ä‘|áº|á»/.test(t)).length;
+  const readableRatio=tokens.length?Math.round((readableTokens/tokens.length)*1000)/1000:0;
+  const ext=String(fileExt||"").toLowerCase().replace(/^\./,"");
+  let status:DocumentAIStatus;
+  if(text.length>=500&&readableRatio>=0.85&&isReadableSourceText(text))status="ready";
+  else if(text.length>=80&&readableRatio>=0.55)status="partial";
+  else if(ext==="pdf")status="ocr_required";
+  else status="unreadable";
+  const labels={ready:"Đạt",partial:"Đọc một phần",ocr_required:"Cần OCR",unreadable:"Không đọc được"};
+  const messages={ready:"AI đọc được nội dung tài liệu.",partial:"AI đọc được một phần; cán bộ cần rà soát trước khi phát hành.",ocr_required:"Tài liệu chưa có lớp chữ đọc được; cần OCR hoặc bản có chữ.",unreadable:"Chưa đọc được nội dung; hãy thay file chuẩn Word/PDF/PowerPoint có chữ."};
+  return{status,label:labels[status],message:messages[status],text,textChars:text.length,readableRatio};
+}
+function unzipEntries(bytes:Uint8Array){
+  const buf=Buffer.from(bytes);const out=new Map<string,Buffer>();
+  let eocd=-1;for(let i=buf.length-22;i>=Math.max(0,buf.length-66000);i--){if(buf.readUInt32LE(i)===0x06054b50){eocd=i;break;}}
+  if(eocd<0)return out;let off=buf.readUInt32LE(eocd+16);const count=buf.readUInt16LE(eocd+10);
+  for(let n=0;n<count&&off+46<=buf.length;n++){
+    if(buf.readUInt32LE(off)!==0x02014b50)break;
+    const method=buf.readUInt16LE(off+10),compSize=buf.readUInt32LE(off+20),nameLen=buf.readUInt16LE(off+28),extraLen=buf.readUInt16LE(off+30),commentLen=buf.readUInt16LE(off+32),localOff=buf.readUInt32LE(off+42);
+    const name=buf.subarray(off+46,off+46+nameLen).toString("utf8");
+    if(localOff+30<=buf.length&&buf.readUInt32LE(localOff)===0x04034b50){
+      const ln=buf.readUInt16LE(localOff+26),le=buf.readUInt16LE(localOff+28),start=localOff+30+ln+le;
+      const comp=buf.subarray(start,start+compSize);
+      try{out.set(name,method===0?Buffer.from(comp):method===8?inflateRawSync(comp):Buffer.alloc(0));}catch{}
+    }
+    off+=46+nameLen+extraLen+commentLen;
+  }return out;
+}
+const xmlText=(xml:string)=>xml.replace(/<a:br\s*\/?>/g,"\n").replace(/<\/(?:w:p|a:p|w:tr)>/g,"\n").replace(/<[^>]+>/g," ")
+  .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&")
+  .replace(/[ \t]+/g," ").replace(/\n\s+/g,"\n").trim();
+export function extractOfficeText(bytes:Uint8Array,fileExt=""){
+  const ext=String(fileExt||"").toLowerCase().replace(/^\./,"");
+  if(ext==="docx"||ext==="pptx"){
+    const entries=unzipEntries(bytes);const names=[...entries.keys()].filter(n=>ext==="docx"?/^word\/(document|header\d*|footer\d*)\.xml$/.test(n):/^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+)\.xml$/.test(n)).sort();
+    return{text:names.map(n=>xmlText(entries.get(n)!.toString("utf8"))).filter(Boolean).join("\n\n").slice(0,45000),pageCount:ext==="pptx"?names.filter(n=>n.includes("/slides/")).length:undefined};
+  }
+  if(ext==="doc"||ext==="ppt"){
+    const buf=Buffer.from(bytes);const runs:string[]=[];
+    for(const m of buf.toString("utf16le").matchAll(/[\u0020-\u024F\u1E00-\u1EFF]{4,}/g))runs.push(m[0]);
+    return{text:repairVietnameseMojibake(runs.join("\n")).slice(0,45000),pageCount:undefined};
+  }
+  return{text:"",pageCount:undefined};
+}
+const documentIndexKey=(fileId:string,checksum:string)=>"document-index/"+createHash("sha256").update(`${fileId}\0${checksum}\0${DOCUMENT_EXTRACTOR_VERSION}`).digest("hex");
+async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,includeText=false){
+  const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
+  const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
+  let checksum=String(input.fileSha256||input.checksum||"").trim().toLowerCase();
+  if(!fileId)throw new Error("Thiếu tài liệu cần kiểm tra.");
+  if(checksum&&input.force!==true){
+    const hit=await blobGetJson(documentIndexKey(fileId,checksum),1_500);
+    if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.checksum===checksum&&hit?.status){
+      const {text,...rest}=hit;return{...rest,fileId,title,sourceKind,...(includeText?{text:String(text||"").slice(0,45000)}:{})};
+    }
+  }
+  let text="",pageCount:number|undefined,fileExt=String(input.fileExt||"").toLowerCase().replace(/^\./,"");
+  if(sourceKind==="legacy"){
+    const legacy=await legacyCatalogText(event,{},fileId,title,deadline);text=legacy.text||"";fileExt=fileExt||"pdf";
+    if(!checksum)checksum=createHash("sha256").update(text||fileId).digest("hex");
+  }else{
+    const out=await backendAction(event,{action:"lesson_file_download",fileId},boundedTimeout(deadline,12_000,700),0,deadline,false);
+    const encoded=String(out?.data?.file?.dataBase64||"");
+    if(!out?.r.ok||out.data?.ok===false||!encoded)throw new Error(String(out?.data?.error||"Chưa tải được file để kiểm tra AI."));
+    const bytes=Buffer.from(encoded,"base64");
+    checksum=createHash("sha256").update(bytes).digest("hex");
+    fileExt=String(out.data.file.fileExt||fileExt||"").toLowerCase();
+    if(bytes.subarray(0,5).toString("latin1")==="%PDF-"){
+      text=extractPdfText(bytes);pageCount=(bytes.toString("latin1").match(/\/Type\s*\/Page\b/g)||[]).length||undefined;fileExt="pdf";
+    }else{const office=extractOfficeText(bytes,fileExt);text=office.text;pageCount=office.pageCount;}
+  }
+  const classified=classifyDocumentText(text,fileExt);
+  const result:any={fileId,title,sourceKind,fileExt,status:classified.status,label:classified.label,message:classified.message,
+    textChars:classified.textChars,readableRatio:classified.readableRatio,pageCount,checksum,
+    extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:classified.text.slice(0,1200),indexedAt:new Date().toISOString()};
+  const stored={...result,text:classified.text.slice(0,45000)};
+  await blobSetJson(documentIndexKey(fileId,checksum),stored,2_000);
+  // Chỉ mục backend bền vững (sheet) cho ready/partial; lỗi ghi không đổi kết quả kiểm tra.
+  if(classified.text.length>=80){
+    try{
+      const catalogUrl=process.env.CONTEXT==="deploy-preview"?String(process.env.CDS_PREVIEW_CATALOG_URL||""):String(process.env.VITE_LEARNING_API_URL||process.env.VITE_MATERIALS_API_URL||"");
+      await backendAction(event,{action:"ai_document_index_put",catalogUrl,fileId,title,recordId:String(input.recordId||""),
+        sourceKind,status:classified.status,checksum,extractorVersion:DOCUMENT_EXTRACTOR_VERSION,fileExt,
+        text:classified.text.slice(0,45000),source:"Tài liệu học tập",versionLabel:String(input.versionLabel||"Hiện hành")},
+        boundedTimeout(deadline,5_000,500),0,deadline,false);
+    }catch{}
+  }
+  return includeText?{...result,text:classified.text.slice(0,45000)}:result;
+}
+async function handleDocumentLibraryRequest(event:NetlifyEvent,pathname:string,body:any){
+  const deadline=Date.now()+25_000;
+  const verified=await fetchVerifiedAIContext(event,{},deadline);
+  if(verified.status==="unauthorized")return aiError(401,"AI_UNAUTHORIZED","Chưa xác minh được phiên đăng nhập.");
+  if(verified.status!=="ok")return aiError(502,"AI_CONTEXT_UNAVAILABLE","Máy chủ học tập tạm thời chưa xác minh được phiên.",{retryable:true});
+  const role=String(verified.data.actorRole||verified.data.role||"").toLowerCase();
+  if(!["admin","leader","political_officer","instructor"].includes(role))
+    return aiError(403,"DOCUMENT_LIBRARY_FORBIDDEN","Chỉ giáo viên/cán bộ quản lý mới kiểm tra kho tài liệu.");
+  try{
+    if(pathname==="/api/ai/catalog-audit"){
+      const items=(Array.isArray(body.items)?body.items:[]).slice(0,20);const results:any[]=[];
+      for(const item of items){
+        try{results.push(await documentCheckOne(event,{...item,sourceKind:item.sourceKind||"legacy"},Date.now()+25_000));}
+        catch(e:any){results.push({fileId:String(item.fileId||""),title:String(item.title||"Tài liệu"),sourceKind:item.sourceKind||"legacy",status:"unreadable",label:"Không đọc được",message:String(e?.message||"Chưa kiểm tra được tài liệu."),textChars:0,readableRatio:0,checksum:"",extractorVersion:DOCUMENT_EXTRACTOR_VERSION,preview:"",indexedAt:new Date().toISOString()});}
+      }
+      const counts={ready:0,partial:0,ocr_required:0,unreadable:0};results.forEach(r=>counts[r.status as DocumentAIStatus]++);
+      return jsonResponse(200,{ok:true,data:{items:results,counts,extractorVersion:DOCUMENT_EXTRACTOR_VERSION}});
+    }
+    const includeText=pathname==="/api/ai/document-text";
+    const data=await documentCheckOne(event,{...body,force:pathname==="/api/ai/document-index"?true:body.force},deadline,includeText);
+    return jsonResponse(200,{ok:true,data});
+  }catch(e:any){return aiError(400,"DOCUMENT_CHECK_FAILED",String(e?.message||"Chưa kiểm tra được tài liệu."),{retryable:true});}
+}
+
 async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,deadline=Date.now()+aiDeadlineMs()){
   lastLessonContentDiagnostic="not_attempted";
   const titleNorm=(v:any)=>String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
@@ -1100,7 +1220,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
     return jsonResponse(200, {...getAIStatus(),backendConfigured:Boolean(aiBackendUrl()),contextVerification:aiBackendUrl()?"configured":"not_configured",verifiedCacheMs:15_000,durableDocumentIndex:true,durableBlobCache:true,verifiedContextVersion:"minimal-v3+blobs",deadlineMs:aiDeadlineMs()});
   }
 
-  if (pathname !== "/api/ai/chat" && pathname !== "/api/ai/chat/message" && pathname !== "/api/ai/preload") {
+  if (!["/api/ai/chat","/api/ai/chat/message","/api/ai/preload","/api/ai/document-check","/api/ai/document-index","/api/ai/document-text","/api/ai/catalog-audit"].includes(pathname)) {
     return aiError(404, "AI_ENDPOINT_NOT_FOUND", "Không tìm thấy điểm kết nối AI.");
   }
   if (event.httpMethod === "OPTIONS") {
@@ -1120,6 +1240,7 @@ async function handleAIRequest(event: NetlifyEvent, pathname: string): Promise<F
 
   const body = parseRequestBody(event);
   if (!body) return aiError(400, "AI_BAD_REQUEST", "Dữ liệu gửi tới AI không đúng định dạng JSON.");
+  if(pathname.startsWith("/api/ai/document-")||pathname==="/api/ai/catalog-audit")return handleDocumentLibraryRequest(event,pathname,body);
   if(pathname==="/api/ai/preload"){
     // Chọn tài liệu là preload/index ngay trong lúc người học đọc tiêu đề/
     // gõ câu hỏi; lượt overview/summary/review sau join in-flight hoặc hit
