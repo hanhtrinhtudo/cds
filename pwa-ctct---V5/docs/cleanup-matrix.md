@@ -16,6 +16,7 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 | Thư viện | Nhãn AI/số đoạn, nút Xem nội dung AI đọc/Kiểm tra lại/Rà soát toàn kho, mục Thông tin mặc định; form chỉnh sửa hiện Nguồn/Phạm vi/Phiên bản/Nội dung/Đường dẫn | Thư viện chỉ là kho chứa dữ liệu: kéo thả/chọn file, một danh sách, duyệt/phát hành; chỉnh sửa chỉ tên tài liệu + trạng thái + Lưu/Đóng, metadata giữ ngầm trong payload; kiểm tra/lập chỉ mục ngầm khi tải lên |
 | Bài giảng | Form tải file hiện mục tiêu/câu hỏi/thông tin bổ sung như soạn trực tiếp | Tải file có sẵn chỉ file + tên + kế hoạch; soạn trực tiếp mới hiện kết cấu Mở đầu → Ý định → Nội dung → Kết luận → Hướng dẫn thảo luận, ôn luyện |
 | Admin | Khối Theo dõi tiến độ; render admin-quality trả null; tab Bài giảng trùng ở Kế hoạch; lớp Thao tác thêm bọc một nút | Bài giảng chỉ ở Tổ chức giáo dục; nút Chỉnh sửa hiện thẳng khi được sửa |
+| Biểu mẫu Tổ chức giáo dục | Cờ `busy` dùng chung cho nút lưu mọi biểu mẫu | State lưu tách theo biểu mẫu/bản ghi, `finally` reset trước khi tải lại danh sách; tải file bài giảng có trạng thái riêng — lưu Chỉnh sửa Thư viện không làm nút Thêm bài giảng kẹt “Đang lưu…” |
 | Thư viện phát hành | Sửa lọc người học bỏ qua fileId | Tài liệu upload một chạm đã phát hành phải hiện trong Học tập |
 
 ## Giữ nguyên
@@ -29,6 +30,6 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 
 ## Kiểm chứng cần live
 
-- Admin desktop/mobile: Tổ chức giáo dục → Bài giảng/Thư viện/Kho tri thức; Chất lượng; Báo cáo.
+- Admin desktop/mobile: Tổ chức giáo dục → Bài giảng/Thư viện/Kho tri thức; Chất lượng; Báo cáo. Riêng hồi quy: lưu Chỉnh sửa Thư viện xong mở Thêm bài giảng, nút phải là “Thêm bài giảng” (không kẹt “Đang lưu…”) mà không cần reload.
 - Người học desktop/mobile: Trang chủ, Học tập, Ôn tập, Kiểm tra, Hồ sơ, Hỏi AI, Khám phá.
 - Không tràn ngang, không mất nút duyệt/phát hành/kiểm tra, người học không thấy chức năng Admin.
