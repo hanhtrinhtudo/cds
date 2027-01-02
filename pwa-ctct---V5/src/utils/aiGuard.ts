@@ -56,7 +56,7 @@ export function sourceFromRecord(r:any):ApprovedSource{
     topicId:String(p.topicId||""),versionLabel:String(p.versionLabel||""),scope:String(p.scope||""),topic:String(p.topic||""),
     source:String(p.source||p.basis||""),fileId:String(p.fileId||""),fileExt:String(p.fileExt||""),extracted:p.contentExtracted===true,
     chunkId:String(p.chunkId||"")||undefined,documentId:String(p.documentId||"")||undefined,
-    sourceKind:String(p.sourceKind||"")||undefined,
+    sourceKind:String(p.sourceKind||(String(r.type||"").toLowerCase()==="library"?"library":""))||undefined,
     page:Number(p.page)||undefined,slide:Number(p.slide)||undefined,
     section:String(p.section||p.heading||"")||undefined,heading:String(p.heading||p.section||"")||undefined,
     version:String(p.version||p.versionLabel||"")||undefined,

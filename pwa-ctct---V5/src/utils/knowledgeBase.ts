@@ -5,7 +5,7 @@
 // import từ đây, tránh vòng lặp) và không tự suy diễn quyền: lọc hiệu lực/
 // đơn vị/đối tượng/trạng thái chỉ theo metadata đã ghi trên tài liệu.
 
-export type KnowledgeSourceKind = "legacy" | "lesson";
+export type KnowledgeSourceKind = "legacy" | "lesson" | "library";
 
 export interface KnowledgeDocument {
   id: string;
@@ -109,7 +109,7 @@ export function knowledgeDocument(input: any): KnowledgeDocument {
   const id = str(input?.id || p.recordId || p.id || (fileId ? `cds_material_${fileId}` : ""));
   const sourceKind: KnowledgeSourceKind =
     p.sourceKind === "legacy" || input?.sourceKind === "legacy" || id.startsWith("cds_material_")
-      ? "legacy" : "lesson";
+      ? "legacy" : (p.sourceKind === "library" || input?.sourceKind === "library" || input?.type === "library" ? "library" : "lesson");
   const audience = p.audience ?? p.audiences ?? input?.audience;
   return {
     id: id || fileId,
