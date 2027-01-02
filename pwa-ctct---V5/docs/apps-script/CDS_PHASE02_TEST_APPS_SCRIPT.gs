@@ -1670,7 +1670,7 @@ function actionAiDocumentIndexGet_(body){
   const text=String(row[6]||'');
   if(foldText_(row[3]||'')!==foldText_(title)||text.trim().length<80||!isFinite(updatedAt)||updatedAt<Date.now()-7*86400000)
     return j({ok:true,indexed:false,timingsMs:{total:Date.now()-startedAt}});
-  const entry={fileId:fileId,title:String(row[3]||title),source:'Tài liệu học tập',versionLabel:'Hiện hành',text:text,updatedAt:updatedAt};
+  const metaParts=String(row[5]||'').split('|');const entry={fileId:fileId,title:String(row[3]||title),source:'Tài liệu học tập',versionLabel:'Hiện hành',text:text,updatedAt:updatedAt,status:metaParts[0]||'indexed',extractorVersion:metaParts[1]||'',checksum:String(row[1]||''),fileExt:String(row[4]||'')};
   aiDocumentIndexCachePut_(entry);
   return j({ok:true,indexed:true,content:entry,timingsMs:{total:Date.now()-startedAt},cacheHit:false});
 }
@@ -1682,19 +1682,31 @@ function actionAiDocumentIndexPut_(body){
   let actor=aiVerifiedCachedActor_(body.token);
   const ss=getOrCreateSpreadsheet_();
   if(!actor){actor=aiVerifiedActor_(ss,body.token);aiVerifiedStoreActor_(body.token,actor);}
-  // Backend tự xác minh exact fileId+tiêu đề trong catalog cho phép; client
-  // không thể tự ghi text giả vào index bền vững.
-  const catalogRow=aiCatalogVerifiedRow_(body.catalogUrl,fileId,title);
-  const entry={fileId:fileId,title:String(catalogRow['tieu-de']||catalogRow.title||title),
-    source:String(catalogRow.source||catalogRow.nguon||catalogRow['chu-de']||body.source||'Tài liệu học tập'),
-    versionLabel:String(catalogRow.versionLabel||catalogRow.version||body.versionLabel||'Hiện hành'),
-    text:text,updatedAt:Date.now()};
+  // Backend tự xác minh exact fileId: legacy theo catalog cho phép; bài
+  // giảng theo file riêng tư thuộc đơn vị/người tải. Client không ghi text giả.
+  if(['admin','leader','political_officer','instructor'].indexOf(actor.role)<0)
+    throw new Error('DOCUMENT_LIBRARY_FORBIDDEN: Chỉ giáo viên/cán bộ quản lý mới lập chỉ mục tài liệu.');
+  let verifiedTitle=title,verifiedSource=String(body.source||'Tài liệu học tập'),verifiedVersion=String(body.versionLabel||'Hiện hành');
+  if(String(body.sourceKind||'legacy')==='lesson'){
+    const file=DriveApp.getFileById(fileId);const folder=lessonFileFolder_();const meta=lessonFileAssertStored_(file,folder);
+    if(actor.role!=='admin'&&canonicalUnitName_(actor.unit)!==canonicalUnitName_(meta.unit||'')&&String(meta.uploadedBy||'')!==actor.id)
+      throw new Error('DOCUMENT_LIBRARY_FORBIDDEN: Tài liệu ngoài phạm vi đơn vị.');
+    verifiedTitle=title||file.getName();
+  }else{
+    const catalogRow=aiCatalogVerifiedRow_(body.catalogUrl,fileId,title);
+    verifiedTitle=String(catalogRow['tieu-de']||catalogRow.title||title);
+    verifiedSource=String(catalogRow.source||catalogRow.nguon||catalogRow['chu-de']||verifiedSource);
+    verifiedVersion=String(catalogRow.versionLabel||catalogRow.version||verifiedVersion);
+  }
+  const entry={fileId:fileId,title:verifiedTitle,source:verifiedSource,versionLabel:verifiedVersion,
+    text:text,updatedAt:Date.now(),status:String(body.status||'indexed'),
+    extractorVersion:String(body.extractorVersion||''),checksum:String(body.checksum||aiSha256Hex_(text))};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     let sheet=aiDocumentIndexSheetExisting_(ss);
     if(!sheet){sheet=ss.insertSheet('AI_LESSON_TEXT_INDEX');
       sheet.appendRow(['fileId','sha256','recordId','title','fileExt','status','text','updatedAt']);}
-    const values=[fileId,aiSha256Hex_(text),String(body.recordId||''),entry.title,'pdf','indexed',text,new Date(entry.updatedAt).toISOString()];
+    const values=[fileId,entry.checksum,String(body.recordId||''),entry.title,String(body.fileExt||'pdf'),entry.status+'|'+entry.extractorVersion,text,new Date(entry.updatedAt).toISOString()];
     const rowIndex=aiDocumentIndexFindRow_(sheet,fileId);
     if(rowIndex)sheet.getRange(rowIndex,1,1,8).setValues([values]);else sheet.appendRow(values);
   }finally{lock.releaseLock();}
@@ -1727,7 +1739,7 @@ function actionAiVerifiedContext_(body){
   // Câu chung/tài liệu không kèm câu sai chỉ cần xác thực phiên + kỳ kiểm
   // tra. Không đọc review pack/ngân hàng câu hỏi/attempt snapshot.
   if(minimal)return j({ok:true,activeOfficialExam:activeOfficialExam,wrongAnswers:[],correctAnswer:'',explanation:'',minimal:true,
-    verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
+    actorId:actor.id,actorRole:actor.role,actorUnit:actor.unit,verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
   if(!ss)ss=getOrCreateSpreadsheet_();
   const reviewSheet=getOrCreateSheet_(PERSISTENCE_SHEETS_.reviews);
   const ownWrong=[];
@@ -1762,7 +1774,7 @@ function actionAiVerifiedContext_(body){
   const questionMatch=ctx.questionText?ownWrong.filter(function(o){return norm(o.questionText)===norm(ctx.questionText);})[0]:null;
   return j({ok:true,activeOfficialExam:activeOfficialExam,wrongAnswers:wrongAnswers,
     correctAnswer:questionMatch?questionMatch.correctText:'',explanation:questionMatch?questionMatch.explanation:'',
-    verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
+    actorId:actor.id,actorRole:actor.role,actorUnit:actor.unit,verifiedContextVersion:'minimal-v3',timingsMs:{actor:actorMs,exam:examMs,total:Date.now()-verifiedStartedAt,actorCacheHit:actorCacheHit,examCacheHit:examCacheHit}});
 }
 
 function externalOfficialResult_(body){
@@ -4505,7 +4517,7 @@ const QUALITY_FIELDS_ = {
   remediation:['learnerId','learnerName','unitName','topicId','topicTitle','reason','action','dueDate','status','createdBy','createdAt','updatedAt','version','sourceAttemptId','evidenceRefs','evidenceSummary','weakTopics','baselineScore','baselineAttemptId','reviewAssignmentId','retestAttemptId','afterScore','completionEvidence','history'],
   assessment:['learnerId','learnerName','period','mission','evidence','assessorName','createdAt'],
   effectiveness:['cohort','phase','measuredAt','completionRate','knowledgeScore','missionScore','note','createdBy'],
-  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId','history'],lesson:['reviewNote','history','title','planId','topicId','reflectionRequired','reflectionReviewRequired','quizRequired','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef','content','assignmentId','objective','contentMethod','fileId','fileName','fileMime','fileSize','fileExt','fileUploadedAt','fileUploadedBy','fileSha256','previousFiles'],library:['title','topicId','source','versionLabel','scope','contentRef','content','assignmentId'],interactive:['kind','launchId','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','topicId','context','question','options','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history','sourceRef','sourceRefs','aggregate','computedFrom','adjustmentBasis','adjustmentHistory','manualAdjustment'],inspection:['kind','period','basis','history','dossierRef','learnerId','learnerName','linkedRef','linkedType','linkedPeriod','linkedResult','linkedSource','evidenceRef','outcome','decisionBasis'],resolution_task:['learnerId','title','basis','planId','dueDate','actionPlan','evidence','evidenceRef','reviewNote','reviewedBy','reviewedAt','submittedAt','audienceBasis','history']
+  recognition:['nomineeId','nomineeName','category','evidence','status','proposedBy','createdAt','phase05','achievementType','period','basis','sourceRefs','sourceSummary','evaluatedAt','history','confirmedBy','confirmedAt','publishedAt','revokedBy','revokedAt','decisionReason','uniqueKey'],plan:['title','basis','startsAt','endsAt','audience','program','approver','evidenceRef','planId','history'],lesson:['reviewNote','history','title','planId','topicId','reflectionRequired','reflectionReviewRequired','quizRequired','source','instructor','versionLabel','reviewQuestions','lessonsLearned','contentRef','content','assignmentId','objective','contentMethod','fileId','fileName','fileMime','fileSize','fileExt','fileUploadedAt','fileUploadedBy','fileSha256','previousFiles','aiIndexStatus','aiIndexLabel','aiIndexTextChars','aiIndexReadableRatio','aiIndexChecksum','aiExtractorVersion','aiIndexedAt'],library:['title','topicId','source','versionLabel','scope','contentRef','content','assignmentId'],interactive:['kind','launchId','sessionId','planId','phase','questionId','choice','correct','aggregate','opensAt','closesAt','questionText','optionsJson','gradedByBackend','answeredAt','promptId'],spaced_review:['learnerId','topicId','questionId','stage','dueAt','correct','sourceAttemptId','questionText','optionsJson','gradedByBackend','lastResult','history'],scenario:['title','topic','topicId','context','question','options','guidance','explanation','basis','source','versionLabel'],register:['period','learnerId','result','source','history','sourceRef','sourceRefs','aggregate','computedFrom','adjustmentBasis','adjustmentHistory','manualAdjustment'],inspection:['kind','period','basis','history','dossierRef','learnerId','learnerName','linkedRef','linkedType','linkedPeriod','linkedResult','linkedSource','evidenceRef','outcome','decisionBasis'],resolution_task:['learnerId','title','basis','planId','dueDate','actionPlan','evidence','evidenceRef','reviewNote','reviewedBy','reviewedAt','submittedAt','audienceBasis','history']
 };
 const QUALITY_STATUSES_ = {reflection:['submitted','reviewed','returned'],remediation:['planned','in_progress','retest','completed'],assessment:['recorded'],effectiveness:['baseline','follow_up'],recognition:['proposed','approved','announced','revoked'],plan:['draft','registered','approved','active','closed'],lesson:['draft','submitted','approved','published','retired'],library:['draft','approved','published','retired'],interactive:['open','pre','teaching','question','post','closed','answered'],spaced_review:['scheduled','due','completed'],scenario:['draft','approved','published','retired'],register:['open','locked'],inspection:['prepared','submitted','closed'],resolution_task:['assigned','in_progress','completed']};
 const QUALITY_TRANSITIONS_={reflection:{submitted:['reviewed','returned'],returned:['submitted'],reviewed:[]},remediation:{planned:['in_progress','retest'],in_progress:['retest','completed'],retest:['in_progress','completed'],completed:[]},assessment:{recorded:[]},effectiveness:{baseline:[],follow_up:[]},recognition:{proposed:['approved','revoked'],approved:['announced','revoked'],announced:['revoked'],revoked:[]},plan:{draft:['registered'],registered:['approved'],approved:['active'],active:['closed'],closed:[]},lesson:{draft:['submitted'],submitted:['approved','draft'],approved:['published'],published:['retired'],retired:[]},library:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},interactive:{open:['closed'],pre:['closed'],teaching:['closed'],question:['closed'],post:['closed'],closed:[],answered:[]},spaced_review:{scheduled:['due','completed','scheduled'],due:['completed','scheduled'],completed:['scheduled']},scenario:{draft:['approved'],approved:['published'],published:['retired'],retired:[]},register:{open:['locked'],locked:[]},inspection:{prepared:['submitted'],submitted:['closed'],closed:[]},resolution_task:{assigned:['in_progress'],in_progress:['completed'],completed:[]}};
@@ -5735,6 +5747,14 @@ function lessonFileAssertRecord_(actor,next,existing){
   }
   if(direct){payload.fileId='';payload.fileName='';payload.fileMime='';payload.fileSize='';
     payload.fileExt='';payload.fileSha256='';payload.fileUploadedBy='';payload.fileUploadedAt='';}
+  if(next.status==='published'&&!direct&&currentId){
+    const unchangedPublished=existing&&existing.status==='published'&&String(existing.payload.fileId||'')===currentId;
+    const aiOk=['ready','partial'].indexOf(String(payload.aiIndexStatus||''))>=0
+      &&String(payload.aiIndexChecksum||'')===String(payload.fileSha256||'')
+      &&String(payload.aiExtractorVersion||'').trim();
+    if(!unchangedPublished&&!aiOk)
+      throw new Error('AI_DOCUMENT_NOT_READY: Tài liệu chưa đạt kiểm tra AI đọc được hoặc đã thay file sau kiểm tra. Hãy kiểm tra/lập chỉ mục lại trước khi phát hành.');
+  }
   payload.previousFiles=merged.length?JSON.stringify(merged):'';
   if(payload.previousFiles.length>90000)
     throw new Error('LESSON_FILE_HISTORY_TOO_LARGE: Lịch sử phiên bản file quá dài; không cắt ngắn lịch sử.');
