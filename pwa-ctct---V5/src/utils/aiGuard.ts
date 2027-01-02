@@ -1,4 +1,8 @@
-export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; fileId?:string; fileExt?:string; extracted?:boolean; }
+import { knowledgeCitationLabel } from "./knowledgeBase";
+// Nguồn đã duyệt có thể là cả tài liệu (đường cũ) hoặc một đoạn Kho tri
+// thức (chunkId/page/section): citation phải chỉ đúng trang/mục của đoạn.
+export interface ApprovedSource { id:string; title:string; text:string; source?:string; status:string; type?:string; topicId?:string; versionLabel?:string; scope?:string; topic?:string; metadataOnly?:boolean; fileId?:string; fileExt?:string; extracted?:boolean; chunkId?:string; documentId?:string; sourceKind?:string; page?:number; slide?:number; section?:string; heading?:string; version?:string; effectiveFrom?:string; effectiveTo?:string; unit?:string; audience?:string|string[]; checksum?:string; extractor?:string; }
+export const approvedSourceCitationLabel=(s:ApprovedSource)=>knowledgeCitationLabel(s);
 export interface SourceScope { recordId?:string; topicId?:string; versionLabel?:string; source?:string; title?:string; }
 export const AI_NO_SOURCE = "Chưa đủ căn cứ từ học liệu đã duyệt để trả lời chính thức. Đồng chí vui lòng đối chiếu tài liệu/hướng dẫn có thẩm quyền hoặc báo cán bộ giảng dạy bổ sung nguồn đã duyệt.";
 // Fold for guard matching: NFKC, strip zero-width/control characters and
@@ -40,6 +44,14 @@ export function sourceFromRecord(r:any):ApprovedSource{
   return {id:String(r.id),title:String(p.title||p.topic||r.id),status:String(r.status),type:String(r.type),
     topicId:String(p.topicId||""),versionLabel:String(p.versionLabel||""),scope:String(p.scope||""),topic:String(p.topic||""),
     source:String(p.source||p.basis||""),fileId:String(p.fileId||""),fileExt:String(p.fileExt||""),extracted:p.contentExtracted===true,
+    chunkId:String(p.chunkId||"")||undefined,documentId:String(p.documentId||"")||undefined,
+    sourceKind:String(p.sourceKind||"")||undefined,
+    page:Number(p.page)||undefined,slide:Number(p.slide)||undefined,
+    section:String(p.section||p.heading||"")||undefined,heading:String(p.heading||p.section||"")||undefined,
+    version:String(p.version||p.versionLabel||"")||undefined,
+    effectiveFrom:String(p.effectiveFrom||"")||undefined,effectiveTo:String(p.effectiveTo||"")||undefined,
+    unit:String(p.unit||p.unitId||"")||undefined,audience:p.audience,
+    checksum:String(p.checksum||p.fileSha256||"")||undefined,extractor:String(p.extractor||p.extractorVersion||"")||undefined,
     metadataOnly:String(r.type||"").toLowerCase()!=="scenario"&&p.contentExtracted!==true&&textLen(p.content)<30&&textLen(p.program)<30,
     // Scenario guidance/explanation stay out of the AI source text: quoting
     // them would hand over the handling direction before the learner answers.
@@ -492,7 +504,8 @@ export function guardAIAnswer(answer:string,sources:ApprovedSource[],focus=""):{
   // Lesson published là đã duyệt; thiếu source/version không loại trích dẫn thật.
   // Nguồn/phiên bản hiển thị một lần ở mục Nguồn tham khảo của giao diện;
   // không lặp dòng nguồn trong từng câu trả lời.
-  const clean=`Học liệu đã duyệt${ex.source.versionLabel?` · ${ex.source.versionLabel}`:""}: “${ex.quote}” [S${idx}]`;
+  const locator=knowledgeCitationLabel(ex.source);
+  const clean=`Học liệu đã duyệt${ex.source.versionLabel?` · ${ex.source.versionLabel}`:""}${locator?` · ${locator}`:""}: “${ex.quote}” [S${idx}]`;
   return{ok:true,answer:clean,citations:[ex.source]};
 }
 // The grounded endpoint publishes only a verbatim approved excerpt, so the
@@ -509,6 +522,9 @@ export const AI_GROUNDED_SYSTEM_INSTRUCTION=[
   "Nếu không câu nào trong nguồn trả lời trực tiếp, chỉ trả lời: Chưa đủ căn cứ từ học liệu đã duyệt."
 ].join("\n");
 const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400):string=>{
+  // Đoạn Kho tri thức đã được truy xuất/chia ~700-1000 ký tự: gửi nguyên
+  // đoạn, không cắt thêm theo câu hỏi (cắt nữa làm mất ngữ cảnh trang/mục).
+  if(source.chunkId)return reconstructSourceText(source.text).slice(0,Math.max(maxChars,1200));
   const entries=sentenceEntries(source.text);
   if(source.text.length<=maxChars&&!isDefinitionQuestion(question)&&entries.every(x=>isCleanSentence(x.sent)))
     return reconstructSourceText(source.text);
@@ -533,7 +549,7 @@ const compactSourceExcerpt=(question:string,source:ApprovedSource,maxChars=1400)
   return picked.sort((a,b)=>a.index-b.index).map(x=>x.sent).join("\n");
 };
 export function aiPromptWithSources(question:string,sources:ApprovedSource[]):string{
-  return `Chọn đúng một câu trong nguồn đã duyệt dưới đây trả lời trực tiếp câu hỏi và chép lại nguyên văn từng chữ, kết thúc bằng [S1], [S2]... đúng số nguồn chứa câu đó. Chỉ xuất ra câu trích kèm [S#]: không mở đầu, không gạch đầu dòng, không tóm tắt/diễn giải lại, không thêm số liệu/thời gian/đối tượng/điều kiện ngoài câu trích, không dòng lưu ý. Nếu không câu nào trả lời trực tiếp, chỉ nói chưa đủ căn cứ.\n\n${sources.map((s,i)=>`[S${i+1}] ${s.title}${s.versionLabel?` · phiên bản ${s.versionLabel}`:""}\n${compactSourceExcerpt(question,s)}`).join("\n\n")}\n\nCâu hỏi: ${redactSensitivePII(correctKnownProperNames(question))}`;
+  return `Chọn đúng một câu trong nguồn đã duyệt dưới đây trả lời trực tiếp câu hỏi và chép lại nguyên văn từng chữ, kết thúc bằng [S1], [S2]... đúng số nguồn chứa câu đó. Chỉ xuất ra câu trích kèm [S#]: không mở đầu, không gạch đầu dòng, không tóm tắt/diễn giải lại, không thêm số liệu/thời gian/đối tượng/điều kiện ngoài câu trích, không dòng lưu ý. Nếu không câu nào trả lời trực tiếp, chỉ nói chưa đủ căn cứ.\n\n${sources.map((s,i)=>{const locator=knowledgeCitationLabel(s);return `[S${i+1}] ${s.title}${s.versionLabel?` · phiên bản ${s.versionLabel}`:""}${locator?` · ${locator}`:""}\n${compactSourceExcerpt(question,s)}`;}).join("\n\n")}\n\nCâu hỏi: ${redactSensitivePII(correctKnownProperNames(question))}`;
 }
 // Fast path xác định: khi một câu nguồn khớp rõ câu hỏi, công bố nguyên văn
 // ngay, không gọi model. Ngưỡng cao + thắng cách biệt để câu mơ hồ vẫn qua
@@ -575,6 +591,7 @@ export interface AIExactContext {
   versionLabel?:string; source?:string; scope?:string;
   questionText?:string; chosenAnswer?:string; correctAnswer?:string; explanation?:string;
   wrongAnswers:AIWrongAnswer[]; remediationTitle?:string; activeOfficialExam?:boolean; verifiedContext?:boolean; taskOrigin?:string;
+  unit?:string; audience?:string;
 }
 const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
 const asObj=(v:any)=>v&&typeof v==="object"&&!Array.isArray(v)?v:{};
@@ -602,6 +619,8 @@ export function normalizeAIContext(payload:any):AIExactContext{
     versionLabel:clip(exact.versionLabel||material.versionLabel||material.version||p.versionLabel,80)||undefined,
     source:clip(exact.source||material.source||p.source,200)||undefined,
     scope:clip(exact.scope||material.scope,200)||undefined,
+    unit:clip(exact.unit||exact.unitId||material.unit||material.unitId,120)||undefined,
+    audience:clip(exact.audience||material.audience,120)||undefined,
     questionText:clip(sanitizeAIContextText(String(exact.questionText||ctx.questionText||"")),600)||undefined,
     chosenAnswer:clip(sanitizeAIContextText(String(exact.chosenAnswer||ctx.chosenAnswer||"")),300)||undefined,
     correctAnswer:clip(exact.correctAnswer||ctx.correctAnswer,300)||undefined,
@@ -880,7 +899,7 @@ export function groundedPresetAnswer(task:string,sources:ApprovedSource[],ctx:AI
     return (picks.length?picks:pool.slice(0,limit)).sort((a,b)=>a.index-b.index);
   };
   const summaryPicks=pickDiverse(ranked,3);
-  const citation=(pick:{source:ApprovedSource})=>`[S${sources.indexOf(pick.source)+1}]`;
+  const citation=(pick:{source:ApprovedSource})=>{const locator=knowledgeCitationLabel(pick.source);return `[S${sources.indexOf(pick.source)+1}]${locator?` (${locator})`:""}`;};
   if(task==="summary"||task==="overview"){
     const metadataNote=summaryPicks.some(x=>x.source.metadataOnly)?"Lưu ý: bản ghi chưa có toàn văn; phần dưới chỉ dựa trên mục tiêu/câu hỏi củng cố/metadata đã duyệt, không phải toàn bộ file bài giảng.":"";
     const title=ctx.lessonTitle||ctx.topicTitle||summaryPicks[0].source.title;
