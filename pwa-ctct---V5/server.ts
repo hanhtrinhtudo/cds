@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import crypto from "crypto";
 import { gradeAnswers, classifyOfficialScore, summarizeAttempts } from "./src/utils/assessment";
-import { eligibleExamQuestions, examSubmitDecision, gradeExamSnapshot, normalizeBankStatus, normalizeQuestionBankInput, paginateQuestionBank, questionBankEditError, questionBankTransitionError, questionBankValidationIssues, redactSnapshotForLearner, snapshotExamQuestions, validSnapshotAnswers } from "./src/utils/questionBank.ts";
+import { eligibleExamQuestions, examSubmitDecision, gradeExamSnapshot, matchesQuestionBankStatusFilter, normalizeBankStatus, normalizeQuestionBankInput, paginateQuestionBank, questionBankEditError, questionBankTransitionError, questionBankValidationIssues, redactSnapshotForLearner, snapshotExamQuestions, validSnapshotAnswers } from "./src/utils/questionBank.ts";
 import { ACHIEVEMENT_LABELS, ACHIEVEMENT_TYPES, achievementStats, achievementSummary } from "./src/utils/achievements";
 import { analyzeRemediation, findRemediationAssignment, selectRemediationComparison, validateRetestStart, validExamAnswers } from "./src/utils/remediation.ts";
 import { participationRate, effectiveStatus, effectiveDeadline, paginate, validDate, canLearnerProgress, completionEvidence } from "./src/utils/learningParticipation";
@@ -2576,7 +2576,7 @@ app.get("/api/quiz/questions", requireActiveUser, async (req, res) => {
   const manager = [UserRole.ADMIN, UserRole.INSTRUCTOR, UserRole.POLITICAL_OFFICER].includes(req.user!.role);
   const rows = (await dbEngine.getQuestions())
     .filter(q => !req.query.topicId || q.topicId === String(req.query.topicId))
-    .filter(q => !req.query.bankStatus || normalizeBankStatus(q.bankStatus) === normalizeBankStatus(String(req.query.bankStatus)))
+    .filter(q => matchesQuestionBankStatusFilter(q.bankStatus, req.query.bankStatus))
     .filter(q => !req.query.assessmentType || !(q.assessmentTypes?.length) || q.assessmentTypes.includes(String(req.query.assessmentType) as any))
     .filter(q => !req.query.type || q.type === String(req.query.type))
     .filter(q => { const needle=String(req.query.search||"").trim().toLowerCase(); return !needle || [q.questionText,q.topicTitle,q.lessonTitle,q.source,q.reference,...(q.tags||[])].join(" ").toLowerCase().includes(needle); })
