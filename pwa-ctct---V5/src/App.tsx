@@ -2,7 +2,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import { lazyRoute as lazy } from "./utils/lazyRoute";
 import { User, UserRole, LearningTopic, LearningProgress, QuizAttempt, ExamAttempt, AccountStatus, LearningStatus, Exam, Unit, Question, News, TopicCategory } from "./types";
 import Auth from "./components/Auth";
-import Dashboard from "./components/Dashboard";
+const Dashboard = lazy(() => import("./components/Dashboard"));
 import { AppCaption, AppHeading, AppLabel, ConfirmDialog } from "./components/ui";
 // Heavy route screens load on first navigation instead of blocking login/home.
 const LearningCenter = lazy(() => import("./components/LearningCenter"));
@@ -19,12 +19,11 @@ const Wp04BrowserVerifier = lazy(() => import("./components/Wp04BrowserVerifier"
 const Wp04AiGoldenVerifier = lazy(() => import("./components/Wp04AiGoldenVerifier"));
 const Wp05BrowserVerifier = lazy(() => import("./components/Wp05BrowserVerifier"));
 const Wp06BrowserVerifier = lazy(() => import("./components/Wp06BrowserVerifier"));
-import Wp05CaptureStrip from "./components/Wp05CaptureStrip";
+const Wp05CaptureStrip = lazy(() => import("./components/Wp05CaptureStrip"));
 const AdminCommandShell = lazy(() => import("./components/admin/AdminCommandShell"));
 const NewsCenter = lazy(() => import("./components/NewsCenter"));
 const RouteFallback = () => <div className="p-6 text-sm font-semibold text-[var(--app-color-text-muted)]" role="status" aria-live="polite" aria-busy="true">Đang tải…</div>;
 import { BookOpen, HelpCircle, MessageSquare, Award, Shield, User as UserIcon, LogOut, Bell, Menu, X, Landmark, Compass, Flame, Home, GraduationCap, ClipboardCheck, MessageCircleCode, UserSquare2, Newspaper, Scale, Trophy, FileQuestion, Target, RefreshCw, AlertTriangle } from "lucide-react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { apiClient, bindSession, isSessionCurrent, runIfSessionCurrent, type SessionBinding } from "./services/apiClient";
 import { authService, isLegacyAppsScriptAuthMode } from "./services/authService";
@@ -39,7 +38,7 @@ import { dedupeNews, NEWS_UNAVAILABLE_MESSAGE, newsService } from "./services/ne
 import { notificationService } from "./services/notificationService";
 import { auditService } from "./services/auditService";
 import { permissionService } from "./services/permissionService";
-import { RankingEntry, reportService } from "./services/reportService";
+import type { RankingEntry } from "./services/reportService";
 import { legacyUnits } from "./data/cdsLegacyData";
 import { reviewService } from "./services/reviewService";
 import { educationQualityService } from "./services/educationQualityService";
@@ -240,7 +239,6 @@ const enterManagementHomeIfDefaultRoute = (user: User | null, setTab: (tab: stri
 };
 
 export default function App() {
-  const prefersReducedMotion = useReducedMotion();
   // App state
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -373,35 +371,31 @@ export default function App() {
     const begun = beginSources(sourceStatesRef.current, keys);
     sourceStatesRef.current = begun;
     setSourceStates(begun);
-    const settled = await settleSources(
-      Object.fromEntries(keys.map(key => [key, loaders[key].load()])) as Record<string, Promise<any>>
-    );
-    if (!isSessionCurrent(binding)) return { succeeded: [] as string[], failed: keys };
-    const results: Record<string, PromiseSettledResult<unknown>> = {};
-    for (const key of keys) {
-      // Superseded by a newer run of the same source: discard whole.
-      if (sourceRunSeqRef.current[key] !== runSeq[key]) continue;
-      const result = settled[key];
+    const succeeded: string[] = []; const failed: string[] = [];
+    // Apply each source as soon as it returns; a slow Apps Script source
+    // must not hold back data that is already ready on mobile.
+    await Promise.all(keys.map(async key => {
+      let result: PromiseSettledResult<unknown>;
+      try { result = { status: "fulfilled", value: await loaders[key].load() }; }
+      catch (reason) { result = { status: "rejected", reason }; }
+      if (!isSessionCurrent(binding) || sourceRunSeqRef.current[key] !== runSeq[key]) return;
       if (result.status === "fulfilled") {
-        try { loaders[key].apply(result.value); results[key] = result; }
-        catch (error) { results[key] = { status: "rejected", reason: error }; }
-      } else {
-        // Partial load (BUG-B3-02): show/select what did load, merged
-        // over previously loaded data, while the source stays flagged
-        // stale/error with retry — never a silent empty/zero.
+        try { loaders[key].apply(result.value); }
+        catch (error) { result = { status: "rejected", reason: error }; }
+      }
+      if (result.status === "rejected") {
         const partial = (result.reason as any)?.partial;
         if (partial !== undefined && loaders[key].applyPartial) {
           try { loaders[key].applyPartial(partial); } catch { /* keep previous data */ }
         }
-        results[key] = result;
       }
-    }
-    if (!Object.keys(results).length) return { succeeded: [] as string[], failed: [] as string[] };
-    const applied = applySettledSources(sourceStatesRef.current, results,
-      key => `Chưa tải được ${SOURCE_LABELS[key] || key}.`);
-    sourceStatesRef.current = applied.states;
-    setSourceStates(applied.states);
-    return { succeeded: applied.succeeded, failed: applied.failed };
+      const applied = applySettledSources(sourceStatesRef.current, { [key]: result },
+        k => `Chưa tải được ${SOURCE_LABELS[k] || k}.`);
+      sourceStatesRef.current = applied.states;
+      setSourceStates(applied.states);
+      succeeded.push(...applied.succeeded); failed.push(...applied.failed);
+    }));
+    return { succeeded, failed };
   };
 
   // Anonymous (init) binding that is still current may adopt the session
@@ -575,7 +569,7 @@ export default function App() {
         load: () => canViewAuditLogs ? auditService.getAuditLogs() : Promise.resolve([]),
         apply: value => setAuditLogs(value)
       },
-      rankings: { load: () => reportService.getRankings(), apply: value => setRankings(dedupeById(value as any) as RankingEntry[]) },
+      rankings: { load: async () => (await import("./services/reportService")).reportService.getRankings(), apply: value => setRankings(dedupeById(value as any) as RankingEntry[]) },
       publishedLessons: {
         load: () => educationQualityService.loadRemoteRecords(),
         apply: (records: any[]) => {
@@ -1250,11 +1244,21 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
     if (!currentUser || currentUser.mustChangePassword) return;
     const binding = bindSession(currentUser.id);
     if (!isSessionCurrent(binding)) return;
-    void loadPublishedLessonTopics(binding);
+    const stale = (key: string) => {
+      const state = sourceStatesRef.current[key];
+      return !state || state.status === "error" || Boolean(state.error) || !state.updatedAt || Date.now() - Date.parse(state.updatedAt) > 45_000;
+    };
+    if (["dashboard", "learning", "quiz", "quality", "admin"].includes(tab || "") && stale("publishedLessons")) void loadPublishedLessonTopics(binding);
     if (isLegacyAppsScriptAuthMode()) {
-      void runSources(pickLoaders(sourceLoaders(currentUser, binding), ["topics", "exams"]), binding);
-      void loadOptionalLegacyData(currentUser, binding, tab);
-    } else {
+      const wanted: Record<string, string[]> = {
+        dashboard: ["topics", "exams", "quizHistory", "examHistory"],
+        learning: ["topics"], quiz: ["questions", "quizHistory"], exams: ["exams", "examHistory"],
+        ranking: ["examHistory", "quizHistory", "rankings"], admin: ["topics", "exams", "questions", "users", "auditLogs", "examHistory"],
+        quality: ["topics", "examHistory"], aitutor: [], news: [], news_detail: [], legal: []
+      };
+      const keys = (wanted[tab || "dashboard"] || []).filter(stale);
+      if (keys.length) void runSources(pickLoaders(sourceLoaders(currentUser, binding), keys), binding);
+    } else if (["dashboard", "learning", "quiz", "exams", "ranking", "admin", "quality"].includes(tab || "")) {
       void loadAllData(binding);
     }
   };
@@ -1471,7 +1475,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
   if (isAdminRole && activeTab === "admin" && !showAccessDenied) {
     return (<>
-      <Wp05CaptureStrip role={currentUser.role} />
+      {new URLSearchParams(location.search).has("wp05_capture") && <Suspense fallback={null}><Wp05CaptureStrip role={currentUser.role} /></Suspense>}
       <Suspense fallback={<RouteFallback />}>
       <AdminCommandShell
         topBanner={renderSyncBanners()}
@@ -1507,7 +1511,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
   }
 
   return (<>
-    <Wp05CaptureStrip role={currentUser.role} />
+    {new URLSearchParams(location.search).has("wp05_capture") && <Suspense fallback={null}><Wp05CaptureStrip role={currentUser.role} /></Suspense>}
     <div className="w-full max-w-full min-h-dvh bg-[var(--app-color-bg)] flex items-stretch justify-center p-0 font-sans text-[var(--app-color-text-primary)]" id="app-root-shell">
       <div className="app-shell w-full h-dvh min-h-dvh bg-[var(--app-color-bg)] flex overflow-hidden relative">
         <aside className={`app-desktop-sidebar hidden lg:flex ${activeTab === "aitutor" ? "app-desktop-sidebar--ai-focus" : ""}`} aria-label="Điều hướng chính">
@@ -1655,14 +1659,9 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
 
         {/* 2. MAIN WORKSPACE VIEWPORT (With smooth fade transition animations) */}
         <div className={`app-main-viewport flex-1 min-h-0 min-w-0 max-w-full px-2.5 lg:px-8 select-text bg-[var(--app-color-bg)] ${activeTab === "aitutor" ? "overflow-hidden px-0 pb-0 pt-0 lg:px-4 lg:py-0" : "overflow-y-auto pb-2.5 pt-2.5 lg:py-6"}`} ref={mainViewportRef} id="app-main-viewport">
-          <AnimatePresence mode="wait">
-            <motion.div
+          <div
               key={`${activeTab}-${navigationSequence}`}
-              initial={{ opacity: 0, y: prefersReducedMotion || activeTab === "aitutor" ? 0 : 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: prefersReducedMotion || activeTab === "aitutor" ? 0 : -4 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
-              className={activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}
+              className={`${activeTab === "aitutor" ? "" : "motion-page-enter "}${activeTab === "aitutor" ? "mx-auto h-full min-h-0 w-full max-w-[1180px]" : "mx-auto w-full max-w-[1220px] pb-2"}`}
             >
               {showAccessDenied ? (
                 <section className="pixel-surface mx-auto mt-8 max-w-xl p-6 text-center" role="alert" aria-labelledby="access-denied-title">
@@ -1880,8 +1879,7 @@ const calculateLatestResultScore = (userId: string, quizzes: QuizAttempt[], exam
                   onNavigate={handleNavigate}
                 /></Suspense>
               )}
-            </motion.div>
-          </AnimatePresence>
+            </div>
         </div>
 
         <ConfirmDialog
