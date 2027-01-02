@@ -1108,7 +1108,7 @@ export function qualityDateLabel(value?: string, withTime = false): string {
   return (withTime ? formatViDateTime(value, "") : formatViDate(value)) || "Chưa ghi";
 }
 export const REFLECTION_STATUS_VN: Record<string, string> = { submitted: "Đã nộp, chờ duyệt", reviewed: "Đã duyệt", returned: "Trả lại bổ sung" };
-export const REMEDIATION_STATUS_VN: Record<string, string> = { planned: "Đã lập kế hoạch", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
+export const REMEDIATION_STATUS_VN: Record<string, string> = { planned: "Đã giao nhiệm vụ", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
 export const RECOGNITION_STATUS_VN: Record<string, string> = { proposed: "Đang đề xuất", approved: "Đã phê duyệt", announced: "Đã biểu dương", published: "Đã biểu dương", revoked: "Không phê duyệt/thu hồi" };
 
 /**
@@ -1242,7 +1242,7 @@ export function remediationEvidenceFor(input: {
   if (weak.size) parts.push(`nội dung yếu: ${[...weak.values()].map(w => w.topicTitle).join("; ")}`);
   if (overdue.length) parts.push(`${overdue.length} bài bắt buộc quá hạn`);
   if (!parts.length) parts.push(candidates.length
-    ? "Chọn lượt kiểm tra chính thức làm căn cứ nguồn cho kế hoạch"
+    ? "Chọn lượt kiểm tra chính thức làm căn cứ nguồn cho nhiệm vụ bồi dưỡng"
     : "Chưa có lượt kiểm tra chính thức đủ điều kiện làm nguồn; cán bộ ghi rõ căn cứ quan sát trực tiếp");
   return {
     summary: parts.join(" · "),

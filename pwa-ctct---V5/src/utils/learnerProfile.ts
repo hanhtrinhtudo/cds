@@ -103,13 +103,13 @@ export interface LearnerProfile {
 const TASK_STATUS: Record<string, string> = {
   not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", completed: "Đã hoàn thành",
   equivalent: "Đã công nhận tương đương", overdue: "Quá hạn", exempt: "Được miễn",
-  deferred: "Được hoãn", pending: "Chờ thực hiện", planned: "Đã lên kế hoạch",
+  deferred: "Được hoãn", pending: "Chờ thực hiện", planned: "Đã giao nhiệm vụ",
   retest: "Chờ kiểm tra lại", submitted: "Đã nộp", reviewed: "Đã có nhận xét",
   returned: "Trả lại bổ sung", approved: "Đã xác nhận", announced: "Đã biểu dương"
 };
 export const profileStatusLabel = (status?: string) =>
   TASK_STATUS[String(status || "")] || "Chưa xác định";
-const REMEDIATION_STATUS: Record<string, string> = { planned: "Đã lập kế hoạch", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
+const REMEDIATION_STATUS: Record<string, string> = { planned: "Đã giao nhiệm vụ", in_progress: "Đang bồi dưỡng", retest: "Chờ kiểm tra lại", completed: "Đã hoàn thành" };
 export const remediationStatusLabel = (status?: string) =>
   REMEDIATION_STATUS[String(status || "")] || profileStatusLabel(status);
 
