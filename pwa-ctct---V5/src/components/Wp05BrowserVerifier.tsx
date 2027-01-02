@@ -331,7 +331,7 @@ export default function Wp05BrowserVerifier({ currentUser }: { currentUser: any 
           <Badge variant={statusBadgeVariant("published")}>{statusLabel("published")}</Badge>
           <Badge variant={statusBadgeVariant("overdue")}>{statusLabel("overdue")}</Badge>
         </div>
-        <Input label="Tên kế hoạch" required placeholder="Nhập tên kế hoạch" />
+        <Input label="Tên nhiệm vụ" required placeholder="Nhập tên nhiệm vụ" />
         <Alert variant="warning" title="Dữ liệu đã cũ" description="Kiểm tra lúc 08:30 28/12/2026. Bấm làm mới để cập nhật." />
         <div data-wp05-state="success"><Alert variant="success" title="Đã lưu" description="Thao tác mẫu hoàn thành." /></div>
         <div data-wp05-state="error"><Alert variant="danger" title="Chưa tải được dữ liệu" description="Lỗi tải khác trạng thái trống và khác số 0. Bấm Tải lại để thử lại." /></div>

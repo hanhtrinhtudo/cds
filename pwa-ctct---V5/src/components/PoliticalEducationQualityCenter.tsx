@@ -400,7 +400,7 @@ export default function PoliticalEducationQualityCenter({
   const effectivenessRows: Array<[string, keyof EffectivenessSnapshot, string, (item: EffectivenessSnapshot) => string]> = [
     ["Hoàn thành nhiệm vụ bắt buộc đến hạn", "completionRate", "%", item => item.completionDenominator ? `${item.completionNumerator}/${item.completionDenominator} nhiệm vụ` : "Chưa ghi tử/mẫu số"],
     ["Điểm kiểm tra chính thức trung bình", "knowledgeScore", "điểm", item => item.knowledgeCount ? `Tổng ${formatViNumber(item.knowledgeScoreSum, 1)} điểm / ${item.knowledgeCount} lượt chính thức` : "Chưa ghi số lượt"],
-    ["Hoàn thành bồi dưỡng", "remediationRate", "%", item => item.remediationDenominator ? `${item.remediationNumerator}/${item.remediationDenominator} kế hoạch` : "Chưa ghi tử/mẫu số"]
+    ["Hoàn thành bồi dưỡng", "remediationRate", "%", item => item.remediationDenominator ? `${item.remediationNumerator}/${item.remediationDenominator} nhiệm vụ bồi dưỡng` : "Chưa ghi tử/mẫu số"]
   ];
 
   const weakTopicRows = topics.map(topic => ({
@@ -468,7 +468,7 @@ export default function PoliticalEducationQualityCenter({
     if (!learner || !topic || !remediation.action.trim()) { setMessage("Chọn đúng người học, chuyên đề và ghi biện pháp bồi dưỡng."); return; }
     const evidence = remediationEvidenceFor({ learnerId: learner.id, topics, progress, quizAttempts, examAttempts, topicId: topic.id, sourceAttemptId: remediation.sourceAttemptId || undefined });
     if (evidence.candidates.length && !evidence.sourceAttemptId) {
-      setMessage("Chọn lượt kiểm tra chính thức làm căn cứ nguồn trước khi ghi kế hoạch."); return;
+      setMessage("Chọn lượt kiểm tra chính thức làm căn cứ nguồn trước khi ghi nhiệm vụ bồi dưỡng."); return;
     }
     if (records.remediationPlans.some(plan => plan.learnerId === learner.id && plan.topicId === topic.id &&
         (plan.status !== "completed" || (evidence.sourceAttemptId && plan.sourceAttemptId === evidence.sourceAttemptId)))) {
@@ -513,7 +513,7 @@ export default function PoliticalEducationQualityCenter({
     const completion = status === "completed" ? (completionEvidence[id] || "").trim() : changed.completionEvidence;
     if (status === "completed" && !completion) { setMessage("Ghi minh chứng hoàn thành trước khi xác nhận hoàn thành bồi dưỡng."); return; }
     if (status === "completed" && changed.sourceAttemptId && (!cmp.retestAttemptId || cmp.afterScore === undefined)) {
-      setMessage("Chưa có lượt kiểm tra lại riêng đã liên kết với kế hoạch; chưa thể xác nhận hoàn thành."); return;
+      setMessage("Chưa có lượt kiểm tra lại riêng đã liên kết với nhiệm vụ bồi dưỡng; chưa thể xác nhận hoàn thành."); return;
     }
     const next = { ...changed, status, updatedAt: new Date().toISOString(), completionEvidence: completion,
       afterScore: changed.afterScore ?? cmp.afterScore, retestAttemptId: changed.retestAttemptId || cmp.retestAttemptId };
@@ -525,11 +525,11 @@ export default function PoliticalEducationQualityCenter({
     try {
       const result: any = await militiaService.assignRemedial(plan.sourceAttemptId, plan.topicId, plan.dueDate);
       const assignmentId = result?.assignment?.id || result?.assignmentId || result?.id || result?.data?.assignment?.id || result?.data?.assignmentId;
-      if (!assignmentId) { setMessage("Máy chủ chưa trả nhiệm vụ ôn tập liên kết; kế hoạch vẫn giữ lượt nguồn để giao lại."); return; }
+      if (!assignmentId) { setMessage("Máy chủ chưa trả nhiệm vụ ôn tập liên kết; nhiệm vụ bồi dưỡng vẫn giữ lượt nguồn để giao lại."); return; }
       const next = { ...plan, reviewAssignmentId: assignmentId, status: "in_progress" as const, updatedAt: new Date().toISOString() };
       const base = basePlans || records.remediationPlans;
       await persist("remediation", next, { ...records, remediationPlans: base.map(item => item.id === plan.id ? next : item) },
-        result?.deduplicated ? "Nhiệm vụ ôn tập liên kết đã tồn tại; đã gắn vào kế hoạch, không tạo trùng." : "Đã giao nhiệm vụ ôn tập liên kết cho người học.");
+        result?.deduplicated ? "Nhiệm vụ ôn tập liên kết đã tồn tại; đã gắn vào nhiệm vụ bồi dưỡng, không tạo trùng." : "Đã giao nhiệm vụ ôn tập liên kết cho người học.");
     } catch (error: any) { setMessage(error?.message || "Chưa giao được nhiệm vụ ôn tập liên kết. Nhiệm vụ bồi dưỡng và lượt nguồn đã lưu, có thể giao lại."); }
   };
 
@@ -701,7 +701,7 @@ export default function PoliticalEducationQualityCenter({
               ["Hoàn thành nhiệm vụ đến hạn", unitCompletionValue, unitCompletionDetail],
               ["Điểm kiểm tra chính thức (30 ngày)", examAttemptsLoadError && !unitSummary.count ? "Chưa tải được" : unitAverageScore === undefined ? "Chưa có" : formatViScore(unitAverageScore), officialSummaryText(unitSummary)],
               ["Học viên cần theo dõi", String(learnerRisks.length), `${learnerRisks.length}/${riskScopeLearners.length} quân số hiện tại thuộc phạm vi`],
-              ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} kế hoạch đã hoàn thành`]
+              ["Bồi dưỡng đang mở", String(visibleRemediationPlans.filter(plan => plan.status !== "completed").length), `${visibleRemediationPlans.filter(plan => plan.status === "completed").length}/${visibleRemediationPlans.length} nhiệm vụ bồi dưỡng đã hoàn thành`]
             ] : [
               ["Hoàn thành nhiệm vụ đến hạn của tôi", ownCompletion.rate === null ? "Chưa có nhiệm vụ đến hạn" : formatPercentVi(ownCompletion.rate), `${ownCompletion.numerator}/${ownCompletion.denominator} nhiệm vụ bắt buộc đã đến hạn`],
               ["Điểm kiểm tra chính thức của tôi (30 ngày)", examAttemptsLoadError && !ownSummary.count ? "Chưa tải được" : averageScore === undefined ? "Chưa có" : formatViScore(averageScore), officialSummaryText(ownSummary)],
@@ -783,7 +783,7 @@ export default function PoliticalEducationQualityCenter({
               <textarea id="remediation-action" required rows={3} className={inputClass} value={remediation.action} onChange={event => setRemediation({ ...remediation, action: event.target.value })} placeholder="Học lại, trao đổi, giao bài bổ sung, kiểm tra lại" /></div>
             <div><label className={labelClass} htmlFor="remediation-due">Hạn hoàn thành</label>
               <ViDateInput id="remediation-due" required className={inputClass} value={remediation.dueDate} onChange={v => setRemediation({ ...remediation, dueDate: v })} /></div>
-            <Button type="submit" variant="primary" className="w-full">Ghi kế hoạch</Button>
+            <Button type="submit" variant="primary" className="w-full">Ghi nhiệm vụ bồi dưỡng</Button>
           </form>}
 
           <section className={cardClass}>
