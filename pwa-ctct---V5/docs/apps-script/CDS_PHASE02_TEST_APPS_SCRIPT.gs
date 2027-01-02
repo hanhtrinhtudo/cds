@@ -100,16 +100,19 @@ function publicError_(code){
 /* ---------- Persist Spreadsheet ID ---------- */
 const SP = PropertiesService.getScriptProperties();
 
+let cachedSpreadsheet_ = null;
 function getOrCreateSpreadsheet_(){
+  if (cachedSpreadsheet_) return cachedSpreadsheet_;
   const savedId = SP.getProperty('SS_ID');
   if (savedId) {
-    try { return SpreadsheetApp.openById(savedId); } catch (e) { /* recreated below */ }
+    try { cachedSpreadsheet_ = SpreadsheetApp.openById(savedId); return cachedSpreadsheet_; } catch (e) { /* recreated below */ }
   }
 
   const it = DriveApp.getFilesByName(CONFIG.SPREADSHEET_NAME);
   if (it.hasNext()) {
     const ss = SpreadsheetApp.open(it.next());
     SP.setProperty('SS_ID', ss.getId());
+    cachedSpreadsheet_ = ss;
     return ss;
   }
 
