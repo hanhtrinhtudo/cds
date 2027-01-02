@@ -43,3 +43,12 @@ Phạm vi: PR #4/Preview TEST. Không xóa dữ liệu, không merge, không Pro
 - Backend chặn ghi mới `plan`/`resolution_task` bằng `FEATURE_REMOVED`; dữ liệu lịch sử không bị xóa, không tính vào tổng/chỉ số hiện hành.
 - Cần deploy backend TEST một lần vào `V6_PRO_SHEET_API_REBUILT_STAGING`, giữ URL; không merge/Production.
 - Rà nhãn còn sót sau live `19a7373`: “quân số kế hoạch” đổi thành “quân số theo danh sách đơn vị” (Tổng quan/Người học/Dân quân); “1/2 kế hoạch bồi dưỡng”, “Ghi kế hoạch”, “Đã lập/lên kế hoạch” đổi thành “nhiệm vụ bồi dưỡng đã hoàn thành”, “Ghi nhiệm vụ bồi dưỡng”, “Đã giao nhiệm vụ”; bỏ chữ kế hoạch khỏi chi tiết Báo cáo bài giảng và mô tả bài kiểm tra. Nhiệm vụ học tập/bồi dưỡng giữ nguyên. Chỉ đổi nhãn giao diện, không cần deploy backend thêm. Loại văn bản “Kế hoạch/Nghị quyết” trong tra cứu văn bản chính sách Công báo là phân loại văn bản thật, không phải module đã gỡ.
+
+## Tối ưu toàn hệ thống 02/01/2027
+- Entry JS 771,46 kB/gzip 241,46 -> index 382,67/gzip 117,81 + vendor 193,83/gzip 60,55; tổng initial JS gzip 178,36 (giảm 26%).
+- CSS 151,0/gzip 27,2 -> 148,93/gzip 26,71. Dist 4,0 MB -> 2,1 MB (bỏ server.cjs/sourcemap khỏi publish).
+- Bỏ motion, Dashboard/capture/reportService lazy, vendor cache riêng, Tailwind chỉ quét src/index, bỏ deps thừa.
+- runSources hiện từng nguồn khi về; chuyển tab chỉ refresh nguồn liên quan đã quá 45s/lỗi.
+- AI empty state có Tóm tắt/Ôn tập 1 chạm khi đã chọn tài liệu.
+- Preview proxy timeout 25s; AI body cap; Apps Script memoize spreadsheet trong execution.
+- Chưa DONE live: cần upload PR #4, deploy backend TEST, đo Preview/mobile thật.
