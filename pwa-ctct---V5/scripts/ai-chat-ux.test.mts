@@ -10,6 +10,7 @@ ok((app.match(/tab: "aitutor", label: "Hỏi AI"/g)||[]).length===2,"AI direct d
 ok(app.includes('app-bottom-nav--ai-focus')&&css.includes('.app-bottom-nav--ai-focus { display: none !important; }'),'bottom nav hidden in AI focus, restored on exit');
 ok(css.includes("app-desktop-sidebar--ai-focus")&&css.includes("width: 76px"),"desktop sidebar collapsed");
 ok(ai.includes('className="ai-chat-header relative flex min-h-14')&&ai.includes('aria-label="Quay lại"')&&ai.includes('aria-label="Menu thao tác phụ"'),"single 56px header back/menu");
+ok(ai.includes("{messages.length > 0 && <div className=\"relative shrink-0\">")&&!ai.includes("{messages.length > 0 && <button type=\"button\" role=\"menuitem\""),"overflow menu hidden until history exists, never an empty menu");
 ok(!ai.includes("Sẵn sàng tiếp nhận câu hỏi"),"no unverified connected status");
 ok(bubble.includes("max-w-full sm:max-w-[96%]")&&bubble.includes("ml-auto"),"AI wide left, user right");
 ok(!bubble.includes('"AI" : "ĐC"'),"no repeated avatar");

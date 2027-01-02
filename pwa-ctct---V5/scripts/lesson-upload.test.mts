@@ -235,7 +235,14 @@ const uploadBody = (token: string, name: string, bytes: Uint8Array, mime = "appl
   const ui=readFileSync(new URL("../src/components/CdsV2Center.tsx",import.meta.url),"utf8");
   const svc=readFileSync(new URL("../src/services/lessonFileService.ts",import.meta.url),"utf8");
   const api=readFileSync(new URL("../netlify/functions/api.ts",import.meta.url),"utf8");
-  for(const needle of ["Kho tri thức CDS","Rà soát toàn kho","Xem nội dung AI đọc","Kiểm tra lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {libraryItems.filter","libraryBusy||loading"])
+  for(const needle of ["Rà soát toàn kho","Xem nội dung AI đọc","Kiểm tra lại","aiIndexStatus","Chưa phát hành được","cds_document_library_audit","resetDocumentFormState","libraryProgress","i+=5","snapshot = [...libraryItems]","Chưa kiểm tra {unifiedLibraryItems.filter","libraryBusy||loading"])
+    assert.ok(ui.includes(needle),needle);
+  // Thư viện quản trị một danh sách chung duy nhất: không heading Kho tri
+  // thức riêng, không danh sách/phân trang bản ghi riêng trùng danh sách
+  // tài liệu; duyệt/phát hành/chỉnh sửa + trạng thái AI trên cùng dòng.
+  assert.ok(!ui.includes("<h3 className=\"font-extrabold\">Kho tri thức CDS</h3>"),"không heading Kho tri thức trùng Thư viện");
+  for(const needle of ["unifiedLibraryItems","Danh sách Thư viện","!unifiedLibrary && pagedRows.map",
+    "!unifiedLibrary && filteredRows.length > 0 && <PaginationControls","biz.transitions.filter(([from]) => from === record.status)"])
     assert.ok(ui.includes(needle),needle);
   for(const needle of ["document-check","document-index","document-text","catalog-audit","document-status"])assert.ok(svc.includes(needle)&&api.includes(needle),needle);
   // Kho tri thức CDS + form giáo viên tối thiểu: danh sách chung legacy/bài

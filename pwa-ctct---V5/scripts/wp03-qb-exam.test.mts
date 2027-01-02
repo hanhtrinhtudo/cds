@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   eligibleExamQuestions, examSubmitDecision, gradeExamSnapshot,
-  normalizeBankStatus, paginateQuestionBank, questionBankEditError,
+  matchesQuestionBankStatusFilter, normalizeBankStatus, paginateQuestionBank, questionBankEditError,
   questionBankTransitionError, questionBankValidationIssues,
   redactSnapshotForLearner, snapshotExamQuestions, validSnapshotAnswers,
 } from "../src/utils/questionBank.ts";
@@ -72,6 +72,20 @@ ok("QB02 lifecycle transitions + locked content", () => {
   assert.equal(normalizeBankStatus("active"), "published"); // legacy rows
   assert.equal(normalizeBankStatus(""), "published");
   assert.equal(normalizeBankStatus("bogus"), "draft");
+  // Lọc "Đã duyệt": approved là giai đoạn trung gian, câu đã duyệt thường
+  // đã công bố (legacy active/trống cũng đọc là published) nên lọc phải
+  // gồm approved+published; trạng thái khác vẫn lọc đúng từng trạng thái.
+  assert.equal(matchesQuestionBankStatusFilter("approved", "approved"), true);
+  assert.equal(matchesQuestionBankStatusFilter("published", "approved"), true);
+  assert.equal(matchesQuestionBankStatusFilter("active", "approved"), true);
+  assert.equal(matchesQuestionBankStatusFilter("", "approved"), true);
+  assert.equal(matchesQuestionBankStatusFilter("draft", "approved"), false);
+  assert.equal(matchesQuestionBankStatusFilter("retired", "approved"), false);
+  assert.equal(matchesQuestionBankStatusFilter("approved", "published"), false);
+  assert.equal(matchesQuestionBankStatusFilter("published", "published"), true);
+  assert.equal(matchesQuestionBankStatusFilter("draft", "draft"), true);
+  assert.equal(matchesQuestionBankStatusFilter("published", ""), true);
+  assert.equal(matchesQuestionBankStatusFilter("draft", undefined), true);
 });
 
 // ---------- QB-04 pagination >100 (shared TS) ----------
@@ -280,6 +294,20 @@ for (const [label, path] of [
     const ids = new Set([...page1.items, ...api.actionAssessmentQuestionsList_({ ...admin, page: 2, pageSize: 50 }).items, ...page3.items].map((q: any) => q.id));
     assert.ok(ids.size >= 125, "every bank question reachable across pages");
     assert.equal(api.actionAssessmentQuestionsList_({ ...admin, page: 1, pageSize: 500 }).pagination.pageSize, 100);
+    // Lọc "Đã duyệt" gồm approved (chờ công bố) + published (đã duyệt và
+    // công bố), không gồm nháp; lọc "Đã công bố" vẫn đúng riêng published.
+    api.actionAssessmentQuestionUpsert_({ ...admin, question: completeQuestion("qb-approved") });
+    api.actionAssessmentQuestionTransition_({ ...officer, id: "qb-approved", status: "approved" });
+    const approvedFilter = api.actionAssessmentQuestionsList_({ ...admin, bankStatus: "approved", search: "Câu hỏi qb", page: 1, pageSize: 100 });
+    assert.deepEqual(approvedFilter.items.map((q: any) => q.id).sort(), ["qb-approved", "qb1"],
+      "Đã duyệt = approved + published, drafts excluded");
+    assert.equal(approvedFilter.total, 2);
+    const publishedFilter = api.actionAssessmentQuestionsList_({ ...admin, bankStatus: "published", search: "Câu hỏi qb", page: 1, pageSize: 100 });
+    assert.deepEqual(publishedFilter.items.map((q: any) => q.id), ["qb1"],
+      "Đã công bố stays exact published");
+    const draftFilter = api.actionAssessmentQuestionsList_({ ...admin, bankStatus: "draft", search: "Câu hỏi qb", page: 1, pageSize: 100 });
+    assert.deepEqual(draftFilter.items.map((q: any) => q.id), ["qb-self"],
+      "Nháp stays exact draft");
     // Learner: published review only, answers/explanation redacted.
     const learnerList = api.actionAssessmentQuestionsList_({ ...learner, page: 1, pageSize: 100 });
     assert.ok(learnerList.items.length >= 1);

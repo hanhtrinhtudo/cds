@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport,
+  analyticsRangeForPeriod, buildReportExportRows, buildUnifiedReport, reportSectionDisplayMetrics, reportSourcesForKind,
   formatReportValue, normalizeAuditRows, resolveReportPeriod, safeReportDateLabel
 } from "../src/services/reportService.ts";
 
@@ -131,6 +131,21 @@ assert.match(flat, /Thời gian xuất/);
 assert.match(flat, /Hoàn thành nhiệm vụ bắt buộc đến hạn\|50%/);
 assert.match(flat, /Nhật ký hoạt động quản trị/);
 assert.ok(!flat.includes("secret"));
+
+// Báo cáo theo loại: chỉ tải nguồn của loại đang chọn, chỉ xuất phần đó;
+// KPI trùng bảng bị bỏ khỏi hiển thị nhưng số liệu gốc/xuất giữ nguyên.
+assert.deepEqual(reportSourcesForKind("official"), ["quality", "official"]);
+assert.deepEqual(reportSourcesForKind("plan"), ["quality"]);
+assert.equal(reportSourcesForKind("all").length, 6);
+const officialOnly = buildUnifiedReport({ ...base, filters: { period: "month", kind: "official" } });
+const officialCsv = buildReportExportRows(officialOnly, { period: "month", kind: "official" }, now).flat().join("|");
+assert.ok(!officialCsv.includes("Hoạt động học tập trong kỳ"), "loại riêng không xuất KPI hoạt động chung");
+assert.ok(!officialCsv.includes("Nhật ký hoạt động quản trị"), "loại riêng không xuất nhật ký");
+assert.match(officialCsv, /Lượt kiểm tra chính thức\|2/, "số liệu loại đang chọn giữ nguyên trong file xuất");
+assert.deepEqual(reportSectionDisplayMetrics(section("classification")), [], "KPI phân loại trùng bảng bị bỏ");
+assert.deepEqual(reportSectionDisplayMetrics(section("official")).map(m => m.label),
+  ["Điểm chính thức trung bình", "Tỷ lệ đạt"], "chỉ giữ KPI không có trong bảng");
+assert.equal(section("official").metrics.length, 4, "metrics gốc không bị cắt");
 
 // Audit normalize độc lập: không lộ thông tin đăng nhập
 const audit = normalizeAuditRows(base.auditLogs, users);
