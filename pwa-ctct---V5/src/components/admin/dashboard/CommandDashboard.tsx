@@ -66,7 +66,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
 
       try {
         // Root-cause UAT-114: no health preflight + duplicate summary/events sheet reads.
-        // One summary call carries recentEvents; assignment/plan data load in parallel and
+        // One summary call carries recentEvents; assignment/quality data load in parallel and
         // degrade independently instead of blanking the whole overview.
         const requestFilters = buildOverviewRequestFilters(filters);
         const [summaryResult,assignmentResult,recordsResult,eventsResult]=await Promise.allSettled([
@@ -82,8 +82,7 @@ export default function CommandDashboard({ users, onNavigateSection, onOpenLearn
         const nextEvents=eventsResult.value.map(event=>{const known:any=directory.get(event.userId)||directory.get(event.username||"");return known?{...event,userId:known.id,fullName:known.fullName,username:(known as any).username||known.email,unit:resolveUserUnitName(known)}:event;});
         const report:any=assignmentResult.status==="fulfilled"?assignmentResult.value:null;
         const records:any[]=recordsResult.status==="fulfilled"?recordsResult.value:[];
-        const plans=records.filter(r=>r.type==="plan");
-        if(!cancelled){setSummary(nextSummary);setEvents(nextEvents);setAvailable(true);setUnitProgress(Array.isArray(report?.byUnit)?report.byUnit:[]);setWork({participation:report?.participation,overdue:report?.overdue,incomplete:report?.incomplete,plansTotal:recordsResult.status==="fulfilled"?plans.length:undefined,plansActive:plans.filter(r=>["approved","active"].includes(r.status)).length,remediationNeeded:records.filter(r=>r.type==="remediation"&&!["completed","closed"].includes(r.status)).length||undefined});}
+        if(!cancelled){setSummary(nextSummary);setEvents(nextEvents);setAvailable(true);setUnitProgress(Array.isArray(report?.byUnit)?report.byUnit:[]);setWork({participation:report?.participation,overdue:report?.overdue,incomplete:report?.incomplete,remediationNeeded:records.filter(r=>r.type==="remediation"&&!["completed","closed"].includes(r.status)).length||undefined});}
       } catch {
         if (!cancelled) {
           setAvailable(false);
