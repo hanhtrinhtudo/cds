@@ -26,9 +26,10 @@ type ExpressApp = (req: any, res: any) => void;
 type FunctionResponse = { statusCode: number; headers: Record<string, string>; body: string };
 
 let cachedApp: ExpressApp | null = null;
+let appLookupDone = false;
 
 async function getApp(): Promise<ExpressApp | null> {
-  if (cachedApp) return cachedApp;
+  if (cachedApp || appLookupDone) return cachedApp;
   // Specifier dựng lúc chạy (không phải literal) để bundler của Netlify không
   // kéo dist/server.cjs vào function: bản bundle đó không export app và tự
   // listen() khi import, từng khiến function hỏng ngay từ khâu đóng gói/chạy.
@@ -49,6 +50,7 @@ async function getApp(): Promise<ExpressApp | null> {
       // Thử ứng viên tiếp theo; route AI bên dưới không phụ thuộc Express.
     }
   }
+  appLookupDone = true;
   return null;
 }
 
@@ -262,6 +264,7 @@ const buildContextText = (payload: Record<string, any>): string => {
 
 const parseRequestBody = (event: NetlifyEvent): Record<string, any> | null => {
   if (!event.body) return {};
+  if (event.body.length > 15_000_000) return null;
   const raw = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
   try {
     return asRecord(JSON.parse(raw));
