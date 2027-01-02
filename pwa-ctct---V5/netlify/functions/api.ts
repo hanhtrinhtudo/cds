@@ -1075,7 +1075,7 @@ const documentIndexKey=(fileId:string,checksum:string)=>"document-index/"+create
 const documentLatestKey=(fileId:string)=>"document-latest/"+createHash("sha256").update(`${fileId}\0${DOCUMENT_EXTRACTOR_VERSION}`).digest("hex");
 async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,includeText=false){
   const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
-  const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
+  const sourceKind=input.sourceKind==="legacy"?"legacy":input.sourceKind==="library"?"library":"lesson";
   let checksum=String(input.fileSha256||input.checksum||"").trim().toLowerCase();
   if(!fileId)throw new Error("Thiếu tài liệu cần kiểm tra.");
   if(checksum&&input.force!==true){
@@ -1133,7 +1133,7 @@ async function documentCheckOne(event:NetlifyEvent,input:any,deadline:number,inc
 }
 async function documentStoredStatus(event:NetlifyEvent,input:any,deadline:number){
   const fileId=String(input.fileId||"").trim(),title=String(input.title||input.fileName||"Tài liệu").trim();
-  const sourceKind=input.sourceKind==="legacy"?"legacy":"lesson";
+  const sourceKind=input.sourceKind==="legacy"?"legacy":input.sourceKind==="library"?"library":"lesson";
   const hit=await blobGetJson(documentLatestKey(fileId),1_500);
   if(hit?.extractorVersion===DOCUMENT_EXTRACTOR_VERSION&&hit?.status){
     const {text,chunks,...rest}=hit;
@@ -1206,7 +1206,7 @@ async function enrichLessonFileContent(event:NetlifyEvent,records:any[],ctx:any,
         versionLabel:String(legacy.row.versionLabel||legacy.row.version||ctx.versionLabel||"Hiện hành"),fileId:selectedFileId,content:legacy.text,contentExtracted:true}}];
     }
   }
-  const scoped=records.filter((r:any)=>r?.type==="lesson"&&r?.status==="published"&&r?.payload?.fileId
+  const scoped=records.filter((r:any)=>["lesson","library"].includes(r?.type)&&r?.status==="published"&&r?.payload?.fileId
     &&String(r.payload.content||"").trim().length<30
     &&(!ctx.recordId&&!ctx.fileId&&!ctx.lessonTitle
       ||String(r.id)===String(ctx.recordId||"")
@@ -1296,7 +1296,7 @@ function approvedSourcesFromRecords(records:any[],question:string,ctx:any){
     ||isSelectedDocumentQuestion(question,ctx);
   const chunksBySource=documents.map(source=>chunkDocumentText(knowledgeDocument({
     id:source.documentId||source.id,fileId:source.fileId,title:source.title,
-    sourceKind:source.sourceKind||(String(source.id).startsWith("cds_material_")?"legacy":"lesson"),
+    sourceKind:source.sourceKind||(String(source.id).startsWith("cds_material_")?"legacy":source.type==="library"?"library":"lesson"),
     status:source.status,versionLabel:source.versionLabel,source:source.source,topicId:source.topicId,
     effectiveFrom:source.effectiveFrom,effectiveTo:source.effectiveTo,
     unit:source.unit,audience:source.audience,checksum:source.checksum,extractor:source.extractor,
